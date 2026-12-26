@@ -46,9 +46,11 @@ every thing of the loaded map, not only those its document added
 | Goal | netgame flags of the flag, bomb, ball, hill and territory types | the engine's goal object where it makes one, else a world mark |
 | Teleporter | netgame flags of the two teleporter types | a world mark; the map's own scenery beside it is a separate object |
 
-Sound scenery and starting equipment are listed by the editor and are
-not things: the first has no body (`forge_map::placeable`), the second
-no decoded field worth a row (scenario-editor.md section 2).
+Sound scenery, lights, decals, device groups, controls and starting
+equipment are listed by the editor and are not things. The first four
+have no body, a control is placed in Studio (`forge_map::placeable` names
+each), and starting equipment has no decoded field worth a row
+(scenario-editor.md section 2).
 
 A thing is an **own** entry (the base map has it) or an **added** one
 (a `Placement::Add` op of the document made it). Every tool treats the
@@ -99,8 +101,11 @@ Endpoint::Added (OpId)
   selects, so the print holds no salted ID. It is a digest, as a tag
   write's `was` is: no value of the map can be read back from it.
 - The field list a print covers is the layout's typed fields
-  (`scenario_layout::BlockDef::fields`) as of `builder.forge_build`. A
-  layout that types another field takes the next builder number, which a
+  (`scenario_layout::BlockDef::fields`), and of a machine and a sound
+  scenery the placement head alone (`forge_doc::entry::printed_fields`):
+  the base hash proves the device and reach fields after it. A netgame
+  flag's `flags` are left out in the same way (`PRINTED_FLAG`). A layout that
+  types another field inside a print takes the next builder number, which a
   machine with another number already refuses by name.
 - **The check.** An adapter computes the print of the entry at
   `(block, index)` before its first write to it: the materialiser from
@@ -267,6 +272,7 @@ between it and a row.
 | Starting point | weight | none in the entry (**C**); the engine's weight is its position's, with a random term, so a property is a bias added to it | **E** for the routine (notes/2026-11-26-forge-loose-ends.md) | a Forge property, built (D5) |
 | Goal | role: the netgame flag's type | `type` | **V**, **C**; the roles traced are in `forge_doc::builtin_label` | nothing |
 | Goal | team | `team` | **V**, **C** | nothing |
+| Goal | flag or bomb settings | `flags`, following the type and team | **E** (scenario-editor.md section 2) | nothing |
 | Goal | order: the hill corner or territory number | the type for a hill corner, `identifier` otherwise | **V** for the identifier; **Code** for the corner (`builtin_label`) | nothing |
 | Teleporter | channel | `identifier`, through a link | **V**; built for the map's own flags and the flags a kit session adds (F6) | nothing |
 

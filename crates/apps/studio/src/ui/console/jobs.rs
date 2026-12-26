@@ -110,7 +110,7 @@ pub(super) fn task_view(ui: &Ui, app: &mut App, task: &Task) {
     let cy = y + ui.text_line_height() * 0.5;
     drawer::bar(ui, [x, cy - 2.0], [x + w - aw, cy + 2.0], task.amount.share());
     if !amount.is_empty() {
-        theme::paint().add_text([x + w - aw + drawer::GAP, y], theme::ACCENT, &amount);
+        theme::paint().add_text([x + w - aw + drawer::GAP, y], theme::ACCENT_BRIGHT, &amount);
     }
     ui.dummy([w, ui.text_line_height() + 6.0]);
     if task.key == "open" && crate::ui::controls::ghost(ui, "Cancel", "jobs-open-cancel") {

@@ -57,6 +57,7 @@ pub(crate) fn rows(scene: &scene::Scene) -> Result<KitRows, String> {
                 ("type", Value::Int(marker.kind.into())),
                 ("team", Value::Int(marker.team.into())),
                 ("identifier", Value::Int(marker.identifier.into())),
+                ("flags", Value::Int(marker.flags.into())),
             ],
         });
     }

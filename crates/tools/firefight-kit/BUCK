@@ -47,6 +47,7 @@ workspace_library(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
@@ -57,8 +58,10 @@ workspace_library(
         "//crates/games/h1-convert:h1-convert",
         "//crates/live/bots:bots",
         "//crates/tools/content-kit:content-kit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -80,6 +83,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
@@ -92,6 +96,8 @@ workspace_test(
         "//crates/live/bots:bots",
         "//crates/runtime/vfs:vfs",
         "//crates/tools/content-kit:content-kit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

@@ -56,6 +56,17 @@ Tools may depend on it; it depends on no tool (its tests use `scenario-edit` as 
 The rules file lists each dependency exception and the condition for
 removing it.
 
+### `scenario-core` and `scenario-edit`
+
+`scenario-core` is a scenario as data: blocks, edits, saving, geometry,
+collision, pathfinding and art, with no renderer below it. `scenario-edit`
+is the session, packages, recipes and the native viewport on top, and
+re-exports `scenario-core` at its own paths. Cargo builds one feature set
+per crate, so while `cli` or Studio turns on `scenario-edit/native-preview`
+every crate that depends on `scenario-edit` is rebuilt by a `native-render`
+edit, whatever features it asks for. A crate that needs no session takes
+`scenario-core`.
+
 ### The check
 
 ```sh

@@ -40,7 +40,6 @@
 //! variants in a package").
 use std::{
     collections::HashMap,
-    fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -49,6 +48,7 @@ use std::{
 
 use crate::{Manifest, ManifestError, MapId, manifest::{MANIFEST_FILE, relative}, patch::{FileSource, Overlay, OverlayView, Patch, PatchError, Source}};
 use content_hash::{Hasher, Sha256};
+use hostfs::{File, PathExt as _};
 
 /// The materialised-map cache, under the maps directory.
 pub const CACHE_DIR: &str = "cache";
@@ -229,6 +229,20 @@ pub struct Library {
 }
 
 impl Library {
+    /// A library that lists nothing and keeps `root` for its cache, whatever
+    /// the directory holds.
+    pub fn empty(root: impl AsRef<Path>) -> Self {
+        Self {
+            root: root.as_ref().to_path_buf(),
+            packages: Vec::new(),
+            active: HashMap::new(),
+            cache_cap: DEFAULT_CACHE_CAP,
+            notices: Vec::new(),
+            disc_hashes: None,
+            sandbox: None,
+        }
+    }
+
     /// Scan `root` (normally `<data>/maps`). A missing directory is an
     /// empty library; packages that cannot be read are skipped with a
     /// notice.
@@ -244,18 +258,13 @@ impl Library {
     pub fn open_with_sandbox(root: impl AsRef<Path>, sandbox: Option<&str>) -> Self {
         let root = root.as_ref();
         let mut lib = Self {
-            root: root.to_path_buf(),
-            packages: Vec::new(),
-            active: HashMap::new(),
-            cache_cap: DEFAULT_CACHE_CAP,
-            notices: Vec::new(),
-            disc_hashes: None,
             sandbox: sandbox.map(str::to_owned),
+            ..Self::empty(root)
         };
-        let Ok(entries) = std::fs::read_dir(root) else {
+        let Ok(entries) = hostfs::read_dir(root) else {
             return lib;
         };
-        if let Ok(root) = root.canonicalize() {
+        if let Ok(root) = root.fs_canonicalize() {
             lib.root = root;
         }
         let mut dirs: Vec<PathBuf> = entries
@@ -266,7 +275,7 @@ impl Library {
                 !name.starts_with('.') && name != CACHE_DIR
             })
             .map(|e| e.path())
-            .filter(|p| p.is_dir())
+            .filter(|p| p.fs_is_dir())
             .collect();
         dirs.sort();
         for dir in dirs {
@@ -283,7 +292,7 @@ impl Library {
 
     fn read_active(&mut self) {
         let path = self.root.join(ACTIVE_FILE);
-        let text = match std::fs::read_to_string(&path) {
+        let text = match hostfs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
             Err(e) => {
@@ -437,9 +446,9 @@ impl Library {
 }
 
 fn load(dir: &Path, sandbox: Option<&str>) -> Result<Package, ResolveError> {
-    let dir = dir.canonicalize()?;
+    let dir = dir.fs_canonicalize()?;
     let text =
-        std::fs::read_to_string(dir.join(MANIFEST_FILE)).map_err(|e| ResolveError::File {
+        hostfs::read_to_string(dir.join(MANIFEST_FILE)).map_err(|e| ResolveError::File {
             file: MANIFEST_FILE.into(),
             why: e.to_string(),
         })?;
@@ -466,7 +475,7 @@ fn open_in(dir: &Path, file: &str) -> Result<(PathBuf, File), ResolveError> {
         why,
     };
     let path = dir.join(relative(file)?);
-    let real = path.canonicalize().map_err(|e| bad(e.to_string()))?;
+    let real = path.fs_canonicalize().map_err(|e| bad(e.to_string()))?;
     if !real.starts_with(dir) {
         return Err(bad("leaves the package directory".into()));
     }
@@ -488,7 +497,7 @@ fn load_layer(dir: &Path, layer: &crate::manifest::Layer) -> Result<Loaded, Reso
     let mut head = [0; 5];
     let n = read_up_to(&mut file, &mut head)?;
     if Patch::recognises(&head[..n]) {
-        let bytes = std::fs::read(&path)?;
+        let bytes = hostfs::read(&path)?;
         if Sha256::of(&bytes) != layer.sha256 {
             return Err(ResolveError::Hash {
                 file: layer.file.clone(),
@@ -585,7 +594,7 @@ fn resolve_package(
     let mut packs = Vec::new();
     for l in &m.packs {
         let (path, _) = open_in(&package.dir, &l.file)?;
-        if Sha256::of(&std::fs::read(&path)?) != l.sha256 {
+        if Sha256::of(&hostfs::read(&path)?) != l.sha256 {
             return Err(ResolveError::Hash {
                 file: l.file.clone(),
             });
@@ -764,7 +773,7 @@ fn resolve_forge(
             why: "document hash or base differs from the manifest".into(),
         });
     }
-    let id = MapId::forge_game(want, header.id, layer.game);
+    let id = MapId::forge_built(want, header.id, layer.game, layer.build);
     if let Some(expected) = header.expect
         && expected.map_id != id
     {
@@ -854,7 +863,7 @@ fn touch(path: &Path) {
 /// Write `bytes` to `path` atomically (a temporary file, then a rename),
 /// then evict least recently used maps until the cache is within `cap`.
 fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> {
-    std::fs::create_dir_all(cache)?;
+    hostfs::create_dir_all(cache)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = cache.join(format!(
@@ -866,10 +875,10 @@ fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> 
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        hostfs::rename(&tmp, path)
     })();
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = hostfs::remove_file(&tmp);
         return Err(e);
     }
     evict(cache, path, cap)?;
@@ -880,7 +889,7 @@ fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> 
 /// until their total size is at most `cap`.
 fn evict(cache: &Path, keep: &Path, cap: u64) -> io::Result<()> {
     let mut maps = Vec::new();
-    for e in std::fs::read_dir(cache)?.flatten() {
+    for e in hostfs::read_dir(cache)?.flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "map")
             && let Ok(m) = e.metadata()
@@ -898,7 +907,7 @@ fn evict(cache: &Path, keep: &Path, cap: u64) -> io::Result<()> {
         if p == keep {
             continue;
         }
-        if std::fs::remove_file(&p).is_ok() {
+        if hostfs::remove_file(&p).is_ok() {
             total -= len;
         }
     }
@@ -1222,6 +1231,104 @@ pub(crate) mod tests {
         let mut lib = Library::open(&t.0);
         assert_eq!(lib.choose("lockout").unwrap().dir_name(), "lockout-2");
         assert!(Library::open(t.0.join("absent")).is_empty());
+    }
+
+    /// What a library lists, one line each: its packages in order
+    /// (directory, map, name), what each map in `maps` resolves to, then its
+    /// notices up to the reason. The maps folder is written `<maps>`.
+    fn listing(lib: &mut Library, root: &Path, maps: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = lib
+            .packages()
+            .iter()
+            .map(|p| {
+                format!(
+                    "package {} {} \"{}\"",
+                    p.dir_name(),
+                    p.manifest.base.map,
+                    p.manifest.package.name
+                )
+            })
+            .collect();
+        for map in maps {
+            let chosen = lib.choose(map).map(|p| p.dir_name().to_owned());
+            out.push(format!("{map} -> {}", chosen.as_deref().unwrap_or("disc")));
+        }
+        let canonical = root.canonicalize().unwrap();
+        for n in lib.take_notices() {
+            let n = n
+                .replace(canonical.to_str().unwrap(), "<maps>")
+                .replace(root.to_str().unwrap(), "<maps>")
+                .replace('\\', "/");
+            let n = match n.strip_prefix("warning: skipping package ") {
+                Some(rest) => format!("skipped {}", rest.split(": ").next().unwrap()),
+                None => n,
+            };
+            out.push(n);
+        }
+        out
+    }
+
+    /// One maps folder with every kind of entry a scan meets, and the exact
+    /// list it gives. The browser's file layer must not change this.
+    #[test]
+    fn the_library_lists_the_same_maps_and_packages() {
+        let t = Temp::new();
+        let disc = synthetic_map(&payload(0x100, 9));
+        let none = ips::tests::build(&[], None);
+        let ips: &[(&str, &[u8])] = &[("a.ips", &none)];
+        let two = package(&t.0, "lockout-2", "Lockout", Some(&disc), ips);
+        let one = package(&t.0, "lockout-1", "lockout", Some(&disc), ips);
+        let midship = package(&t.0, "a-midship", "midship", Some(&disc), ips);
+        let mine = package(&t.0, "mine", "mymap", None, &[("mymap.map", &disc)]);
+        package(&t.0, "turf", "turf", Some(&disc), ips);
+        // Not packages: hidden, the cache, a loose file, no manifest, and a
+        // manifest that does not read.
+        package(&t.0, ".hidden", "zanzibar", Some(&disc), ips);
+        package(&t.0, CACHE_DIR, "zanzibar", Some(&disc), ips);
+        std::fs::write(t.0.join("zanzibar.map"), &disc).unwrap();
+        std::fs::create_dir_all(t.0.join("empty")).unwrap();
+        std::fs::create_dir_all(t.0.join("broken")).unwrap();
+        std::fs::write(t.0.join("broken").join(MANIFEST_FILE), "not toml").unwrap();
+        std::fs::write(
+            t.0.join(ACTIVE_FILE),
+            "turf = false\nascension = \"gone\"\nmidship = \"a-midship\"\n",
+        )
+        .unwrap();
+        let maps = ["lockout", "MIDSHIP", "mymap", "turf", "ascension", "zanzibar"];
+        let want = [
+            "package a-midship midship \"a-midship package\"",
+            "package lockout-1 lockout \"lockout-1 package\"",
+            "package lockout-2 Lockout \"lockout-2 package\"",
+            "package mine mymap \"mine package\"",
+            "package turf turf \"turf package\"",
+            "lockout -> lockout-2",
+            "MIDSHIP -> a-midship",
+            "mymap -> mine",
+            "turf -> disc",
+            "ascension -> disc",
+            "zanzibar -> disc",
+            "skipped <maps>/broken",
+            "skipped <maps>/empty",
+            "lockout: 2 packages; using lockout-2 (last by name; set one in active.toml), not lockout-1",
+            "warning: active.toml picks gone for ascension, which is not a valid package; using the disc's",
+        ];
+        let mut lib = Library::open(&t.0);
+        assert_eq!(lib.root(), t.0.canonicalize().unwrap());
+        assert_eq!(listing(&mut lib, &t.0, &maps), want);
+        let ids: Vec<MapId> = lib.packages().iter().map(|p| p.id).collect();
+        assert_eq!(
+            ids[..4],
+            [&midship, &one, &two, &mine].map(Manifest::map_id),
+            "each package keeps its MapId"
+        );
+        // A rescan gives the same list.
+        assert_eq!(listing(&mut lib.reopen(), &t.0, &maps), want);
+        // A folder that is not there lists nothing and says nothing.
+        let mut absent = Library::open(t.0.join("absent"));
+        assert!(absent.packages().is_empty() && absent.take_notices().is_empty());
+        let mut empty = Library::empty(&t.0);
+        assert!(empty.packages().is_empty() && empty.choose("midship").is_none());
+        assert!(empty.take_notices().is_empty());
     }
 
     #[test]

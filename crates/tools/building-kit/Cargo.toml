@@ -1,0 +1,24 @@
+[package]
+name = "building-kit"
+description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and a floor plan filled with them (docs/apps/studio/building-tool.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/building-tool.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller decodes the disc's map and hands in a `Structure`.
+[dependencies]
+# The vector helpers the geometry tools share.
+mesh-edit = { path = "../mesh-edit" }
+serde.workspace = true
+# `building.yaml`.
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

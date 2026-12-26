@@ -24,3 +24,8 @@ web/scripts/halo2/fonts/*.ttf filter=lfs diff=lfs merge=lfs -text
 
 # The seam ledgers merge at the lower count per line (scripts/agenthooks/ledger.go).
 crates/engine/sim-bridge/seam-ledger.toml merge=ledger-min
+
+# Lists that every branch adds a line to: a merge keeps both sides' lines.
+docs/README.md merge=union
+crates/tools/README.md merge=union
+docs/apps/h2-tools/cli-tools.md merge=union

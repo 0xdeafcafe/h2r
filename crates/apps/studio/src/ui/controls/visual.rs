@@ -128,7 +128,7 @@ fn empty_view_in(
     if icon_h > 0.0 {
         let _icon = theme::icon_size(ui, 30.0);
         let left = (cx - ui.calc_text_size(glyph)[0] * 0.5).round();
-        theme::paint().add_text([left, top], theme::ACCENT, glyph);
+        theme::paint().add_text([left, top], theme::ACCENT_BRIGHT, glyph);
         top += icon_h;
     }
     if text_h > 0.0 && width >= line {
@@ -1101,7 +1101,7 @@ pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, not
             | ChildFlags::ALWAYS_AUTO_RESIZE
             | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
         theme::flagged_pane(ui, &format!("##{id}"), flags, || {
-            let _face = theme::panel_face(ui, true);
+            let _face = theme::panel_face(ui);
             last_op_head(ui, mark, title, note);
             body();
         });

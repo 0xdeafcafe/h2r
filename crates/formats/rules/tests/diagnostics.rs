@@ -303,6 +303,39 @@ on enter(base z, o) { b = b + 1 }
     assert_eq!((vm.global("g"), vm.global("b")), (Some(1), Some(2)));
 }
 
+/// An event may be answered more than once, a label's and a timer's too:
+/// the bodies run in source order, and each names its arguments for itself.
+#[test]
+fn an_event_answered_twice_runs_both_bodies_in_source_order() {
+    let src = script(
+        "",
+        "label goal: zone
+global var n: int = 1
+global var clock: timer = 1t
+on round_start { n = n * 10 }
+on enter(goal, o) { n = n + 1 }
+on timer(clock) { n = n + 5 }
+on round_start { n = n + 2 }
+on enter(goal z, other) { if z.number == 0 { n = n * 2 } }
+on timer(clock) { n = n * 3 }
+",
+    );
+    let ir = compile(&src).unwrap();
+    for event in [Event::RoundStart, Event::Enter, Event::Timer] {
+        assert_eq!(ir.handlers.iter().filter(|h| h.event == event).count(), 1, "{event:?}");
+    }
+    let mut g = FakeGame::with_players(1);
+    g.label("goal", 10, 0, 0);
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    vm.fire(&mut g, Input::RoundStart);
+    assert_eq!(vm.global("n"), Some(12));
+    vm.fire(&mut g, Input::Enter { zone: 10, object: 5 });
+    assert_eq!(vm.global("n"), Some(26));
+    vm.begin_tick(1);
+    vm.update(&mut g);
+    assert_eq!(vm.global("n"), Some(93));
+}
+
 #[test]
 fn is_narrows_an_object_to_its_labels_zone() {
     let with = script(

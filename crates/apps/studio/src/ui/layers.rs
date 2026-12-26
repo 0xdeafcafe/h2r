@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::{Key, Ui};
 use scenario_edit::layers::{LayerId, Preset};
+use scenario_edit::marker_view::game_markers::Style;
 
 use crate::app::{Action, App};
 use crate::theme;
@@ -109,6 +110,7 @@ enum Setting {
     Grid,
     Xray,
     AllLabels,
+    AreaMaterials,
 }
 
 /// The View list (docs/apps/studio/design-standards.md, "Menus"): Shading as one
@@ -141,7 +143,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 .switch(app.blockout.show_gauges)
                 .row(),
         );
-        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
+        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan.draft_of(m)).is_some() {
             settings.push(
                 MenuItem::new(Setting::Plan, "blockout-plan", icon::MAP_PLUS, "Plan", "The plan's regions, paths and points over the level")
                     .switch(app.plan.show)
@@ -163,6 +165,11 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     settings.push(
         MenuItem::new(Setting::AllLabels, "all-labels", icon::SCROLL, "All labels", "Caption every marker and volume, not only the hovered and selected")
             .switch(layers.all_labels)
+            .row(),
+    );
+    settings.push(
+        MenuItem::new(Setting::AreaMaterials, "area-materials", icon::PALETTE, "Areas as in the game", "Off draws hills, goals, territories and zones as simple outlines")
+            .switch(layers.area_style == Style::InGame)
             .row(),
     );
 
@@ -243,6 +250,13 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                     }
                     Setting::AllLabels => {
                         layers.all_labels = !layers.all_labels;
+                        changed = true;
+                    }
+                    Setting::AreaMaterials => {
+                        layers.area_style = match layers.area_style {
+                            Style::InGame => Style::Simple,
+                            Style::Simple => Style::InGame,
+                        };
                         changed = true;
                     }
                 }

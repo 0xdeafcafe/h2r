@@ -38,13 +38,13 @@ fn the_sealed_line_says_sealed_or_counts_the_edges() {
 #[test]
 fn surgery_needs_an_open_area_and_the_floor_grows_to_its_piece() {
     let (mut app, dir) = opened("area");
-    assert!(app.seal_status().is_none());
-    let before = app.log.len();
+    assert!(app.modeling.seal_status().is_none());
+    let before = app.log().len();
     app.dispatch(act(SurgeryAction::SelectConnected));
-    assert!(app.log[before..].iter().any(|l| l.status.is_error() && l.status.text().contains(OPEN_FIRST)));
+    assert!(app.log()[before..].iter().any(|l| l.status.is_error() && l.status.text().contains(OPEN_FIRST)));
 
     app.dispatch(Action::Bsp(BspAction::Pick { origin: [1.0, 1.0, 5.0], dir: [0.0, 0.0, -1.0], extend: false, mode: None }));
-    let seal = app.seal_status().expect("the floor is open");
+    let seal = app.modeling.seal_status().expect("the floor is open");
     assert_eq!((seal.seal.open.len(), seal.seal.non_manifold.len()), (4, 0));
     // One triangle of the floor grows to both: one plane, one material.
     app.dispatch(act(SurgeryAction::SelectConnected));

@@ -158,7 +158,7 @@ caches.
 Saving a derived map package includes the whole imported base in
 its first layer. A Halo 2 disc package carries only the patch.
 `crates/apps/studio/src/app/store_levels_tests.rs` covers both sources and
-`crates/tools/scenario-edit/src/save_tests.rs` checks that an unrelated raw
+`crates/tools/scenario-core/src/save_tests.rs` checks that an unrelated raw
 file can be missing during open.
 
 ### The World while a level loads
@@ -167,9 +167,10 @@ For the first 750 ms of a scenario read the editor stays quiet. On longer
 reads the right end of the footer shows the level and **Cancel**. On a
 narrow window a close icon offers the same action with a tooltip.
 The read leaves the Tags inspector and World clear. After the read,
-`PlayUi::world_note` draws one dim line in the World until the first game
-frame replaces it (`play::world_cut`, [game-view.md](game-view.md),
-"No loading screens").
+`PlayUi::world_note` draws one dim line in the World until the renderer's
+own process has drawn the level ([level-view.md](level-view.md)). Its
+picture stays, and can be edited in, until the first game frame replaces it
+(`play::world_cut`, [game-view.md](game-view.md), "No loading screens").
 
 With Live World on, the interactive window starts one held game once it
 opens the game disc, while there is no level or paired session. Headless

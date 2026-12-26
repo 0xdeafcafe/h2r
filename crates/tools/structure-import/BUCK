@@ -47,14 +47,18 @@ workspace_library(
         "//build/third-party/rust:thiserror",
         "//crates/engine/level-geo:level-geo",
         "//crates/formats/content:content",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/platform/assets:assets",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/mesh-edit:mesh-edit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -76,12 +80,16 @@ workspace_test(
         "//build/third-party/rust:thiserror",
         "//crates/engine/level-geo:level-geo",
         "//crates/formats/content:content",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/platform/assets:assets",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/mesh-edit:mesh-edit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

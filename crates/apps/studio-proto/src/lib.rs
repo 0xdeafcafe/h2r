@@ -397,6 +397,9 @@ pub mod method {
     pub const TAG_TREE: &str = "tag.tree";
     pub const TAG_REFS: &str = "tag.refs";
     pub const TAG_KINDS: &str = "tag.kinds";
+    // What a kind's numbers are measured in, a sensible range and a drag step
+    // (app/field_units.rs; docs/apps/studio/tag-fields.md).
+    pub const TAG_UNITS: &str = "tag.units";
     pub const TAG_OPEN: &str = "tag.open";
     pub const TAG_SUBJECT: &str = "tag.subject";
     pub const STRINGS_LIST: &str = "strings.list";
@@ -405,6 +408,13 @@ pub mod method {
     pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
     pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
     pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
+    // The map's names, which join tags to each other (api/string_ids.rs;
+    // docs/apps/studio/string-ids.md); strings.* is the text players read.
+    pub const STRING_ID_LIST: &str = "string_id.list";
+    pub const STRING_ID_USES: &str = "string_id.uses";
+    pub const STRING_ID_NEW: &str = "string_id.new";
+    pub const STRING_ID_RENAME: &str = "string_id.rename";
+    pub const STRING_ID_MERGE: &str = "string_id.merge";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -430,6 +440,15 @@ pub mod method {
     pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
     pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
     pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
+    // A field's value on the open level beside its value everywhere
+    // (api/level_values.rs; docs/apps/studio/editor-tags.md, "Everywhere, or
+    // one level").
+    pub const TAG_LEVEL_READ: &str = "tag.level.read";
+    pub const TAG_LEVEL_LIST: &str = "tag.level.list";
+    pub const TAG_LEVEL_REACH: &str = "tag.level.reach";
+    pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
+    pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
+    pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
@@ -560,12 +579,15 @@ pub mod method {
     pub const SCENARIO_DUPLICATE: &str = "scenario.duplicate";
     pub const SCENARIO_SELECT: &str = "scenario.select";
     pub const SCENARIO_GROUP: &str = "scenario.group";
+    pub const SCENARIO_FIX_FLAGS: &str = "scenario.fix_flags";
     pub const VOLUME_LIST: &str = "volume.list";
     pub const VOLUME_SELECT: &str = "volume.select";
     pub const VOLUME_SET: &str = "volume.set";
     pub const VOLUME_ADD: &str = "volume.add";
     pub const VOLUME_LINK_BSP: &str = "volume.link_bsp";
     pub const VOLUME_REMOVE: &str = "volume.remove";
+    pub const NAMES_LIST: &str = "names.list";
+    pub const NAMES_SET: &str = "names.set";
     pub const COLLISION_SURFACES: &str = "collision.surfaces";
     pub const COLLISION_AT: &str = "collision.at";
     pub const COLLISION_SELECT: &str = "collision.select";
@@ -715,6 +737,10 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    // The engine edit loop (docs/apps/studio/engine-loop.md; api/rebuild.rs).
+    pub const GAME_REBUILD: &str = "game.rebuild";
+    pub const GAME_REBUILD_STATUS: &str = "game.rebuild.status";
+    pub const GAME_REBUILD_CANCEL: &str = "game.rebuild.cancel";
     pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
@@ -820,6 +846,15 @@ pub mod method {
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // Strokes of another map's things (app/place_bring.rs).
+    pub const PLACE_WAITING: &str = "place.waiting";
+    pub const PLACE_SETTLE: &str = "place.settle";
+    pub const PLACE_UNBRING: &str = "place.unbring";
+    // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
+    pub const PALETTES_LIST: &str = "palettes.list";
+    pub const PALETTES_SIMILAR: &str = "palettes.similar";
+    pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
+    pub const PALETTES_SAVED: &str = "palettes.saved";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";
@@ -1159,6 +1194,15 @@ pub mod method {
     pub const ANIM_NODES: &str = "anim.nodes";
     pub const ANIM_KEY_POSE: &str = "anim.key_pose";
     pub const ANIM_KEYS: &str = "anim.keys";
+    // A graph's sets, states, transitions and events
+    // (docs/tools/anim-edit/animation-documents.md).
+    pub const ANIM_GRAPH: &str = "anim.graph";
+    pub const ANIM_GRAPH_FIND: &str = "anim.graph.find";
+    pub const ANIM_GRAPH_CLIP: &str = "anim.graph.clip";
+    pub const ANIM_GRAPH_EDIT: &str = "anim.graph.edit";
+    // Time, loop, mirror, foot lock and layers of an open document.
+    pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
+    pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.
@@ -1194,6 +1238,7 @@ pub mod method {
     // clips ported from another graph.
     pub const MODEL_SETUP_READ: &str = "model.setup.read";
     pub const MODEL_SETUP_SET: &str = "model.setup.set";
+    pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1216,6 +1261,7 @@ pub mod method {
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";
+    pub const MODEL_ATTACHMENTS: &str = "model.attachments";
     pub const MODEL_PARTS: &str = "model.parts";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";

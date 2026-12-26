@@ -39,7 +39,7 @@ pub fn schema(source: Option<&MapSource>) -> (Schema, bool) {
 /// beside a folder of maps).
 pub fn xbe_bytes(source: Option<&MapSource>) -> Option<Vec<u8>> {
     if let Some(p) = std::env::var_os("H2_XBE") {
-        return std::fs::read(p).ok();
+        return hostfs::read(p).ok();
     }
     source?.executable().ok().map(|(_, bytes)| bytes)
 }

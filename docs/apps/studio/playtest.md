@@ -307,6 +307,9 @@ files) and the spots proven (a verified run or a hand-measured one). It is
 **Ready** with a spot proven, and **Needs work** with none known or none
 proven; the bots' mesh must have loaded.
 
+A netgame flag the game leaves out (`app::flag_rules`) does not count as
+present; its need's button puts it in play instead of adding another.
+
 A fix button (`Fix`: **Add flag**, **Add bomb**, **Add plate**,
 **Add spawn**, ...) adds the netgame flag of that type and team, or the
 starting location, as one undo step (`Session::add_entry_with`), on the

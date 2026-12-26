@@ -139,7 +139,7 @@ fn row(ui: &Ui, label: &str, id: &str, on: bool) -> bool {
 /// The shown package cinematic's lists and verbs, at the inspector's top.
 /// Nothing for a map script.
 pub fn inspector(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let Some(i) = app.cinematic_shown_authored() else {
+    let Some(i) = app.cinematics.shown_authored() else {
         return;
     };
     let doc = app.cinematics.authored.docs[i].clone();

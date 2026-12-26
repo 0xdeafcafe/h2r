@@ -748,6 +748,7 @@ image = "preview.png"
 requires = ["core"]                # must be present and load first
 after = ["superbounce"]            # order only, when present
 features = ["pogo"]                # game features the content needs
+# built_from_disc = true           # holds the disc's geometry: it stays on the player's devices
 
 [credit]                           # live_proto::maps::Credit
 authors = ["Alexander Forbes-Reed"]
@@ -774,6 +775,8 @@ maps = "multiplayer"
 `maps` is `"multiplayer"`, `"campaign"`, `"mainmenu"`, `"shared"`,
 `"all"` (when omitted) or a list of map names. Unknown keys are refused
 (`deny_unknown_fields`, as `content::Manifest`).
+`built_from_disc` keeps a package off Live and out of every export
+([structure-pack.md](structure-pack.md), "Built from your disc").
 
 ### Contents
 
@@ -797,7 +800,8 @@ maps = "multiplayer"
 | `sky-preset` | one 3D sky preset YAML (`content/sky/tags/<name>.skyp.yaml`, `sky_light::preset::SkyPreset`); `maps` names the levels whose own sky it is, each entry `[game:]map[#slot,...]` (`content::package::SkyRoute`: the game `h1`, `h2` or `h3` and the scenario's sky index; a bare name is every game and sky; empty is picker-only) | no tag: the game resolves the map's own preset ([3d-sky note](../../engine/native-render/notes/2026-12-07-3d-sky.md), "Presets"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, texels per metre, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
-| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`workspace::cinematic::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | no tag yet: checked by `workspace::cinematic`, it changes no map; Studio compiles it to the cutscene script it times and plays | sim |
+| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
+| `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record; or, with no source, `preset = "<game type>/<preset name>"`, a preset of a game type the set holds ([rules-presets.md](../../formats/rules/rules-presets.md#preset-references)) | the boot list reads script-based and preset entries in manifest order | sim |
@@ -865,7 +869,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`, `level`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags
@@ -1481,7 +1485,10 @@ The source names the graph path, clip name, frame count and nodes.
 `{op: add, mode, class, weapon_type?, action, kind?}`. A channel names
 its `node` index and `channel` (rotation, translation or scale). Each
 key has a `frame`, `value` and optional `interp` and `tangent`.
-Values and tangents use the same coordinates as `anim.read`.
+Values and tangents use the same coordinates as `anim.read`. An optional
+`layers` list holds the clips laid over the channels
+([animation-documents.md](../../tools/anim-edit/animation-documents.md#clips)),
+and the bake plays them.
 
 - **Replace** keeps the existing clip's index, kind, links, checksums
   and events. The builder allocates new raw bytes and changes the
@@ -1521,6 +1528,7 @@ checked on a running game.
 | `anim.pose {tag, animation, frame?, model?, out?}` or `anim.pose {doc, frame?, base?, model?, out?}` | sample a source clip or document, with a model render when available |
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
+| `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides or feet, and the clips laid over it |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |
@@ -1733,7 +1741,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 | A tag's row in the Browser | A reference field (its text) | Sets the reference | The field does not take the tag's kind (the kinds are named); the tag is read only; the tag is not in the open map |
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
 | A tag's row in the tag library or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
-| | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
+| | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it or takes its kind: a palette that does not list it gets the entry in the same undo step (an item collection goes to the block that names its item itself) | No palette takes the tag's kind; the block or the palette is full and growth is off; the cursor is off the level |
 | A shader (`shad`) from the Browser | The level's surface | Changes the material of the faces under the pointer: every face of that material, or with Alt the flat area, or the selected faces when the face is one of them ([bsp-editing.md](bsp-editing.md#drop-a-shader-on-the-surface)) | No level is open; the pointer meets nothing; the faces already use the shader; the shader is not in the open map |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
@@ -1855,7 +1863,7 @@ section per context; its table scrolls under the fixed note. The menus take thei
 | `clipboard.copy {what, placements?, tag?, path?, indices?, from?, to?, text?}` | copy the selection, named placements, a field, a list element, a chunk of a list (`what: elements`), a tag's path or text |
 | `clipboard.cut {what, ...}` | copy and remove placements, a list element or a chunk of a list |
 | `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
-| `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
+| `clipboard.duplicate {what, ...}` | duplicate placements, a list element or a chunk of a list in place |
 | `clipboard.clear` | empty it |
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
 | `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |

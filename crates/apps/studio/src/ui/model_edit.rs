@@ -106,7 +106,7 @@ impl ModelEditor {
 
 /// The open model section, when the target in edit mode is one.
 fn model_target(app: &App) -> Option<Target> {
-    crate::viewport::mesh_tool::mesh_target(app).filter(|t| t.kind == TargetKind::ModeSection)
+    crate::viewport::mesh_tool::mesh_target(&app.modeling).filter(|t| t.kind == TargetKind::ModeSection)
 }
 
 /// The mesh's bounds, for framing.
@@ -196,7 +196,7 @@ fn body(
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
 ) {
-    let kind = app.geometry_kind(target);
+    let kind = app.desk().geometry_kind(target);
     header(ui, app, st, target, mesh, kind, actions);
 
     // The tools down the left, the mesh beside them.
@@ -426,7 +426,7 @@ fn input(
             st.hint = None;
             // The left click that confirmed is no selection click.
             st.down = None;
-            actions.extend(modeling::step(target, vec![op]));
+            actions.extend(modeling::step(target, vec![op]).map(Action::Model));
         } else if cancel {
             st.modal = None;
         }
@@ -484,7 +484,7 @@ fn input(
             mesh_tool::click_ops(mesh, &st.camera.ray(at[0], at[1], aspect), shift)
         };
         if !ops.is_empty() {
-            actions.extend(modeling::step(target, ops));
+            actions.extend(modeling::step(target, ops).map(Action::Model));
         }
     }
 
@@ -515,7 +515,7 @@ fn input(
                 } else if ops.last().is_some_and(|op| mesh_tool::adjusting(op).is_some()) {
                     st.adjust = Some(Adjust { start: mouse, base: None, waited: 0 });
                 }
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(Action::Model));
             }
             Ok(Dispatch::Gizmo(grab)) => {
                 let kind = match grab {

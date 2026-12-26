@@ -5,10 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+hostfs.workspace = true
 tags.workspace = true
 serde.workspace = true
 serde_yaml_ng.workspace = true
 serde_json.workspace = true
+key-curves.workspace = true
 
 [lints]
 workspace = true

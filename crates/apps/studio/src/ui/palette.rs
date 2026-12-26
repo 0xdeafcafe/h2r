@@ -1295,7 +1295,7 @@ impl PaletteUi {
     /// The Ask row's preview: the heading, the text, where it goes and
     /// where the reply shows, what stands in its way, and its verb at the foot.
     fn ask_preview(&mut self, ui: &Ui, app: &App) {
-        ui.text_colored(theme::ACCENT, icon::SPARKLES);
+        ui.text_colored(theme::ACCENT_BRIGHT, icon::SPARKLES);
         ui.same_line();
         ui.text("Ask the agent");
         ui.spacing();

@@ -22,7 +22,7 @@ use scenario_edit::geometry::{self, Vec3};
 use scenario_edit::marker_view::Vertex;
 
 use super::mirror::Scene;
-use crate::app::App;
+use super::desk::Desk;
 use crate::app::physics_lab::PhysicsLab;
 use crate::play::presence::placements;
 
@@ -246,7 +246,7 @@ fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, marks: &mut
 /// Every overlay's marks in world space, packed. `live` is the Live layer's
 /// scene and `live_changed` whether it is a new one.
 pub(crate) fn collect(
-    app: &App,
+    desk: &Desk<'_>,
     state: &mut State,
     mesh: &super::mesh_tool::MeshInput,
     live: &Scene,
@@ -259,20 +259,20 @@ pub(crate) fn collect(
         state.live = Some(marks.geometry());
     }
     let mut marks = Marks::default();
-    super::cinematics::world(app, &mut marks);
-    super::camera_track::world(app, &mut marks);
-    super::decals::world(app, &mut marks);
-    super::readiness::world(app, &mut marks);
-    super::spots_overlay::world(app, &mut marks);
-    super::encounters::world(app, &mut marks);
-    super::game_setup::world(app, &mut marks);
-    super::place_tools::world(app, &mut marks);
-    super::water_tool::world(app, &mut marks);
-    super::path_tool::world(app, &mut marks);
-    super::blockout::world(app, &mut marks);
-    super::bsp_area::world(app, frame, &mut marks);
-    super::mesh_tool::world(app, mesh, &mut marks);
-    physics_trail(&app.physics_lab, app.session.map_name(), frame, &mut marks);
+    super::cinematics::world(desk, &mut marks);
+    super::camera_track::world(&mut marks);
+    super::decals::world(desk, &mut marks);
+    super::readiness::world(desk, &mut marks);
+    super::spots_overlay::world(desk, &mut marks);
+    super::encounters::world(desk, &mut marks);
+    super::game_setup::world(desk, &mut marks);
+    super::place_tools::world(desk, &mut marks);
+    super::water_tool::world(desk, &mut marks);
+    super::path_tool::world(desk, &mut marks);
+    super::blockout::world(desk, &mut marks);
+    super::bsp_area::world(desk, frame, &mut marks);
+    super::mesh_tool::world(desk, mesh, &mut marks);
+    physics_trail(desk.physics_lab, desk.session.map_name(), frame, &mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {
         Some(live) if !live.is_empty() => placements::merge(live, &own),

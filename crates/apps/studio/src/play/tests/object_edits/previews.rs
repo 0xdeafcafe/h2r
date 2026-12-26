@@ -23,7 +23,8 @@ fn an_unlinked_preview_picks_and_marks_its_current_document_row() {
     });
     let hit = select::viewport_pick(&app, &ray).unwrap();
     let handle = format!("{:08x}", hit.object);
-    select::apply(&mut app, hit, false);
+    let picked = select::apply(&app, hit, false);
+    app.stage_dispatch(picked);
     assert_eq!(app.session.selected(), Some((WEAPONS, row)));
     until(&mut play, &mut app, "mark the salted preview", |_, _| {
         game.calls(MARKS).iter().any(|call| {
@@ -37,7 +38,8 @@ fn an_unlinked_preview_picks_and_marks_its_current_document_row() {
     app.session.remove_entry(WEAPONS, 0).unwrap();
     let moved = select::viewport_pick(&app, &ray).unwrap();
     assert_eq!(moved.placement, Some((WEAPONS, 0)));
-    select::apply(&mut app, hit, false);
+    let picked = select::apply(&app, hit, false);
+    app.stage_dispatch(picked);
     assert_eq!(app.session.selected(), moved.placement);
 
     // A replacement with the same object index but another salt has no receipt.

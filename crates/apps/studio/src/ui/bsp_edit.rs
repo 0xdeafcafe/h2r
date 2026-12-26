@@ -94,7 +94,7 @@ fn collision_view(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 /// An area picked but not in edit mode: the verb that opens it.
 pub fn closed(ui: &Ui, app: &App, t: Target, local: bool, actions: &mut Vec<Action>) {
-    kind_row(ui, app, app.geometry_kind(t), actions);
+    kind_row(ui, app, app.desk().geometry_kind(t), actions);
     if controls::primary_action_off(ui, "Edit geometry", "bsp-edit-open", None) {
         actions.push(Action::Bsp(BspAction::Open(t)));
     }
@@ -184,7 +184,7 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>) {
     let act = |a: SurgeryAction| Action::Bsp(BspAction::Surgery(a));
     theme::group_header(ui, "Surgery");
-    if let Some(seal) = app.seal_status() {
+    if let Some(seal) = app.modeling.seal_status() {
         let colour = (!seal.seal.is_sealed()).then_some(theme::WARN);
         controls::readout(ui, &seal.line(), colour);
         ui.same_line();
@@ -425,7 +425,7 @@ fn whole_tools(ui: &Ui, t: &mut WholeTools, actions: &mut Vec<Action>) {
             .collect();
         let now = Falloff::ALL.iter().position(|f| *f == t.falloff);
         let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
-            dl.add_rect(a, c, theme::INPUT).filled(true).build();
+            dl.add_rect(a, c, theme::WELL).filled(true).build();
             let points: Vec<[f32; 2]> = (0..=16)
                 .map(|k| {
                     let x = k as f32 / 16.0;

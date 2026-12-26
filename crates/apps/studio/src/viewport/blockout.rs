@@ -20,10 +20,10 @@ use scenario_edit::geometry::{Camera, Vec3};
 use scenario_edit::render::Vertex;
 
 use super::{Gpu, Pointer, Press};
-use crate::app::App;
 use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
+use crate::viewport::desk::{Desk, DeskMut};
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
@@ -66,43 +66,45 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 
 /// The pointer in block-out mode. Answers whether the mode took it (the
 /// ordinary tools then skip this frame).
-pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
-    if !app.blockout.on || app.blockout.doc().is_none() {
+pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    if !desk.blockout.on || desk.blockout.doc().is_none() {
         return false;
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
-    let ground = if inside || app.blockout.drag.is_some() {
+    let ground = if inside || desk.blockout.drag.is_some() {
         bo::ground_hit(&pointer.ray, 0.0)
     } else {
         None
     };
-    app.blockout.cursor = if inside { ground } else { None };
+    desk.blockout.cursor = if inside { ground } else { None };
     // The Plan tool takes the pointer from the brush tools while it is on.
-    if app.plan.tool.active() {
-        plan_input(ui, app, pointer, press, inside, size);
+    if desk.plan.tool.active() {
+        plan_input(ui, desk, pointer, press, inside, size);
         return true;
     }
     let down = ui.is_mouse_down(MouseButton::Left);
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     let mouse = ui.io().mouse_pos();
 
-    if press.cancel && app.blockout.drag.take().is_none() {
-        app.blockout.selected = None;
+    if press.cancel && desk.blockout.drag.take().is_none() {
+        desk.blockout.selected = None;
     }
     if inside
-        && app.blockout.drag.is_none()
+        && desk.blockout.drag.is_none()
         && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace))
     {
-        app.blockout_remove_selected();
+        if let Err(e) = desk.blockout.remove_selected(&*desk.store) {
+            desk.error(e);
+        }
         return true;
     }
 
-    if press.pressed && inside && app.blockout.drag.is_none() {
-        let selected = app
+    if press.pressed && inside && desk.blockout.drag.is_none() {
+        let selected = desk
             .blockout
             .selected
             .as_deref()
-            .and_then(|id| app.blockout.doc().and_then(|d| d.brush(id)))
+            .and_then(|id| desk.blockout.doc().and_then(|d| d.brush(id)))
             .cloned();
         let handle = selected.as_ref().and_then(|b| {
             bo::handles(b).into_iter().find(|h| {
@@ -124,32 +126,32 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                 note: None,
             })
         });
-        let hit = app.blockout.doc().and_then(|d| bo::pick(d, &pointer.ray));
-        app.blockout.drag = Some(face.unwrap_or(Drag::Pending { ground, screen: mouse, hit }));
+        let hit = desk.blockout.doc().and_then(|d| bo::pick(d, &pointer.ray));
+        desk.blockout.drag = Some(face.unwrap_or(Drag::Pending { ground, screen: mouse, hit }));
     }
 
-    if let Some(drag) = app.blockout.drag.take() {
+    if let Some(drag) = desk.blockout.drag.take() {
         let ended = press.released || !down;
-        app.blockout.drag = match drag {
+        desk.blockout.drag = match drag {
             Drag::Pending { ground: from, screen, hit } => {
-                let tool = app.blockout.tool.clone();
+                let tool = desk.blockout.tool.clone();
                 let click = tools::gesture(&tool) == Some(Gesture::Click);
                 if ended {
                     // A click on bare ground with a click tool makes its brush;
                     // any other click picks (a group is picked with its brushes).
                     match from {
                         Some(g) if click && hit.is_none() => {
-                            if let Err(e) = app.blockout_place(&tool, [g[0], g[1]], [g[0], g[1]]) {
-                                app.error(e);
+                            if let Err(e) = desk.blockout.place(&*desk.store, &tool, [g[0], g[1]], [g[0], g[1]]) {
+                                desk.error(e);
                             }
                         }
-                        _ => app.blockout.selected = hit,
+                        _ => desk.blockout.selected = hit,
                     }
                     None
                 } else if dist(mouse, screen) > DRAG_START
                     && let Some(g) = from
                 {
-                    let carries = hit.as_ref().is_some_and(|h| app.blockout_picked().contains(h));
+                    let carries = hit.as_ref().is_some_and(|h| desk.blockout.picked().contains(h));
                     if carries {
                         // The picked brush, with its group, is carried over the grid.
                         Some(Drag::Move { from: [g[0], g[1]], by: [0.0, 0.0] })
@@ -166,9 +168,9 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             Drag::Box { from, to } => {
                 let to = ground.map_or(to, |g| [g[0], g[1]]);
                 if ended {
-                    let tool = app.blockout.tool.clone();
-                    if let Err(e) = app.blockout_place(&tool, from, to) {
-                        app.error(e);
+                    let tool = desk.blockout.tool.clone();
+                    if let Err(e) = desk.blockout.place(&*desk.store, &tool, from, to) {
+                        desk.error(e);
                     }
                     None
                 } else {
@@ -176,13 +178,13 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                 }
             }
             Drag::Move { from, by } => {
-                let grid = app.blockout.doc().map_or(16, |d| d.grid);
+                let grid = desk.blockout.doc().map_or(16, |d| d.grid);
                 let by = ground.map_or(by, |g| [bo::snap(g[0] - from[0], grid), bo::snap(g[1] - from[1], grid)]);
                 if ended {
                     if by != [0.0, 0.0] {
-                        let ids = app.blockout_picked();
-                        if let Err(e) = app.blockout_move(&ids, [by[0], by[1], 0.0]) {
-                            app.error(e);
+                        let ids = desk.blockout.picked();
+                        if let Err(e) = desk.blockout.move_by(&*desk.store, &ids, [by[0], by[1], 0.0]) {
+                            desk.error(e);
                         }
                     }
                     None
@@ -193,7 +195,7 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             Drag::Face { axis, high, centre, dir, start, original, current, note } => {
                 let (current, note) = match bo::axis_param(&pointer.ray, centre, dir) {
                     Some(now) => {
-                        let doc = app.blockout.doc().cloned();
+                        let doc = desk.blockout.doc().cloned();
                         let (n, note) = match doc {
                             Some(d) => tools::resize_snapped(
                                 &d,
@@ -201,8 +203,8 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                                 axis,
                                 high,
                                 now - start,
-                                app.blockout.snaps,
-                                app.blockout.gauges.as_ref(),
+                                desk.blockout.snaps,
+                                desk.blockout.gauges.as_ref(),
                             ),
                             None => (None, None),
                         };
@@ -212,7 +214,9 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
                 };
                 if ended {
                     if current != original {
-                        app.blockout_apply_brush(&current);
+                        if let Err(e) = desk.blockout.apply_brush(&*desk.store, &current) {
+                            desk.error(e);
+                        }
                     }
                     None
                 } else {
@@ -229,15 +233,15 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
 /// point; a press on a mark's handle carries it; Delete removes the picked
 /// mark; while the two-point scale is picked, clicks pick its points. Every
 /// edit is an `Op` staged the way `plan.place` stages it.
-fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: bool, size: [f32; 2]) {
+fn plan_input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, inside: bool, size: [f32; 2]) {
     use crate::app::plan_marks::{self as pm, DRAG_START, Drag as PlanDrag, snap2};
     use plan_gen::Section;
-    let ground = if inside || app.plan.tool.drag.is_some() { bo::ground_hit(&pointer.ray, 0.0) } else { None };
+    let ground = if inside || desk.plan.tool.drag.is_some() { bo::ground_hit(&pointer.ray, 0.0) } else { None };
     let ground = ground.map(|g| [f64::from(g[0]), f64::from(g[1])]);
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     let mouse = ui.io().mouse_pos();
     let down = ui.is_mouse_down(MouseButton::Left);
-    let t = &mut app.plan.tool;
+    let t = &mut desk.plan.tool;
 
     if press.cancel {
         if t.drag.take().is_none() && std::mem::take(&mut t.path).is_empty() && t.scale.take().is_none() {
@@ -249,12 +253,12 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
         && t.path.len() >= 2
         && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
     {
-        app.plan_end_path();
+        desk.plan_end_path();
         return;
     }
     if inside && t.drag.is_none() && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) {
         if let Some(id) = t.picked.clone() {
-            app.plan_gesture_shown(&pm::Op::Remove { id });
+            desk.plan_gesture_shown(&pm::Op::Remove { id });
         }
         return;
     }
@@ -266,7 +270,7 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
             return;
         }
         // A press on a handle of the draft's marks carries it.
-        let marks = app.blockout.map().and_then(|m| app.plan_draft_of(m)).and_then(|d| d.plan.as_ref());
+        let marks = desk.blockout.map().and_then(|m| desk.plan.draft_of(m)).and_then(|d| d.plan.as_ref());
         let handle = marks.and_then(|p| {
             pm::handles(p)
                 .into_iter()
@@ -277,7 +281,7 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
         });
-        let t = &mut app.plan.tool;
+        let t = &mut desk.plan.tool;
         if let Some((_, id, handle, at)) = handle {
             t.picked = Some(id.clone());
             t.drag = Some(PlanDrag::Handle { id, handle, from: at, to: at });
@@ -287,14 +291,14 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
             Some(Section::Regions) => t.drag = Some(PlanDrag::Pending { from: g, screen: mouse }),
             Some(Section::Paths) => {
                 if ui.is_mouse_double_clicked(MouseButton::Left) {
-                    app.plan_end_path();
+                    desk.plan_end_path();
                 } else if t.path.last() != Some(&snap2(g)) {
                     t.path.push(snap2(g));
                 }
             }
             Some(Section::Points) => {
-                if let Err(e) = app.plan_draw_point(g) {
-                    app.error(format!("plan: {e}"));
+                if let Err(e) = desk.plan_draw_point(g) {
+                    desk.error(format!("plan: {e}"));
                 }
             }
             None => {}
@@ -303,12 +307,12 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
     }
 
     let ended = press.released || !down;
-    let Some(drag) = app.plan.tool.drag.take() else { return };
-    app.plan.tool.drag = match drag {
+    let Some(drag) = desk.plan.tool.drag.take() else { return };
+    desk.plan.tool.drag = match drag {
         PlanDrag::Pending { from, screen } => {
             if ended {
                 // A click on bare ground with the Region tool picks nothing.
-                app.plan.tool.picked = None;
+                desk.plan.tool.picked = None;
                 None
             } else if dist(mouse, screen) > DRAG_START {
                 Some(PlanDrag::Rect { from, to: ground.unwrap_or(from) })
@@ -320,9 +324,9 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
             let to = ground.unwrap_or(to);
             if ended {
                 if snap2(from) != snap2(to)
-                    && let Err(e) = app.plan_draw_rect(from, to)
+                    && let Err(e) = desk.plan_draw_rect(from, to)
                 {
-                    app.error(format!("plan: {e}"));
+                    desk.error(format!("plan: {e}"));
                 }
                 None
             } else {
@@ -333,9 +337,9 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
             let to = ground.map_or(to, snap2);
             if ended {
                 if to != from
-                    && let Err(e) = app.plan_drop_handle(&id, handle, to)
+                    && let Err(e) = desk.plan_drop_handle(&id, handle, to)
                 {
-                    app.error(format!("plan: {e}"));
+                    desk.error(format!("plan: {e}"));
                 }
                 None
             } else {
@@ -557,12 +561,12 @@ pub(crate) struct UnderlayTexture {
 
 impl UnderlayTexture {
     /// The texture of the sketch the Plan layer shows now, if any.
-    pub(crate) fn sync(&mut self, gpu: &mut Gpu<'_>, app: &App) -> Option<TextureId> {
-        let want = app
+    pub(crate) fn sync(&mut self, gpu: &mut Gpu<'_>, desk: &Desk<'_>) -> Option<TextureId> {
+        let want = desk
             .blockout
             .map()
-            .filter(|_| app.blockout.on && app.plan.show)
-            .and_then(|m| app.plan_draft_of(m))
+            .filter(|_| desk.blockout.on && desk.plan.show)
+            .and_then(|m| desk.plan.draft_of(m))
             .and_then(|d| d.underlay.as_ref());
         let Some(u) = want else {
             if let Some((_, _, id)) = self.shown.take() {
@@ -649,14 +653,14 @@ fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::ap
 /// place with why when the latest proposal makes nothing of it
 /// (unsupported, unread, a conflict); the brushes that proposal adds or
 /// changes as wire.
-fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App, underlay: Option<TextureId>) {
+fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: &Desk<'_>, underlay: Option<TextureId>) {
     use crate::app::blockout_plan::drawn;
     use plan_gen::Status;
-    let p = &app.plan;
-    let Some(map) = app.blockout.map().filter(|_| p.show) else {
+    let p = desk.plan;
+    let Some(map) = desk.blockout.map().filter(|_| p.show) else {
         return;
     };
-    let draft = app.plan_draft_of(map);
+    let draft = desk.plan.draft_of(map);
     if let Some(u) = draft.and_then(|d| d.underlay.as_ref()) {
         paint_underlay(ui, list, s, u, underlay);
     }
@@ -756,8 +760,8 @@ fn paint_plan_tool(list: &DrawListMut<'_>, s: &Screen<'_>, t: &crate::app::plan_
 /// thins it as the camera recedes: a camera is no part of the marks). The
 /// handles, the sketch's picture and every caption stay Studio's
 /// ([`overlay`]).
-pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    let b = &app.blockout;
+pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    let b = desk.blockout;
     let Some(doc) = b.doc().filter(|_| b.on) else { return };
     let vertices = |marks: &mut super::world_marks::Marks, list: &[Vertex], width: f32| {
         for pair in list.chunks_exact(2) {
@@ -781,7 +785,7 @@ pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
             marks.ring(r.at, r.radius, RING, 1.0);
         }
     }
-    plan_world(app, marks);
+    plan_world(desk, marks);
     for br in doc.of_form(blockout_build::Form::Cut) {
         marks.wire_box(brush_corners(br), CUT, 1.0);
     }
@@ -825,15 +829,15 @@ pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 
 /// The Plan layer's lines in world space ([`world`]); the same marks as
 /// [`paint_plan`] and [`paint_underlay`] draw.
-fn plan_world(app: &App, marks: &mut super::world_marks::Marks) {
+fn plan_world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
     use crate::app::blockout_plan::drawn;
     use crate::app::plan_marks::Drag as PlanDrag;
     use plan_gen::Status;
-    let p = &app.plan;
-    let Some(map) = app.blockout.map().filter(|_| p.show) else {
+    let p = desk.plan;
+    let Some(map) = desk.blockout.map().filter(|_| p.show) else {
         return;
     };
-    let draft = app.plan_draft_of(map);
+    let draft = desk.plan.draft_of(map);
     if let Some(u) = draft.and_then(|d| d.underlay.as_ref()) {
         let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.01];
         let corners = u.transform.corners();
@@ -901,8 +905,8 @@ fn plan_world(app: &App, marks: &mut super::world_marks::Marks) {
 
 /// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode.
-pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>, by_game: bool) {
-    let b = &app.blockout;
+pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>, by_game: bool) {
+    let b = desk.blockout;
     let Some(doc) = b.doc().filter(|_| b.on) else { return };
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size, by_game };
     let list = ui.get_window_draw_list();
@@ -929,7 +933,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
-    paint_plan(ui, &list, &s, app, underlay);
+    paint_plan(ui, &list, &s, desk, underlay);
     // Cuts are not in the built faces: shown as wire.
     for br in doc.of_form(blockout_build::Form::Cut) {
         wire_box(&list, &s, brush_corners(br), CUT, 1.0);

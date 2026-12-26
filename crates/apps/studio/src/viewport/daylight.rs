@@ -24,11 +24,11 @@ use std::time::Instant;
 
 use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 
-use crate::app::App;
-use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
+use super::desk::Desk;
+use super::stage::{Sky, Stage};
 use scenario_edit::geometry::Camera;
 use crate::theme::{self, Face, Paint, Press};
 use crate::ui::controls::CHEVRON;
@@ -76,13 +76,13 @@ struct Bar {
 
 /// Whether the open tool is about light: Lighting, or Environment, which
 /// owns the time of day. The other tools keep the picture clear of it.
-pub(crate) fn wanted(app: &App) -> bool {
-    matches!(app.level_tab(), Some(LevelTab::Lighting | LevelTab::Environment))
+pub(crate) fn wanted(desk: &Desk<'_>) -> bool {
+    matches!(desk.level_tab, Some(LevelTab::Lighting | LevelTab::Environment))
 }
 
 /// Whether a picture `size` points across shows the bar (and the handles).
-pub(crate) fn shown(app: &App, size: [f32; 2]) -> bool {
-    wanted(app) && size[0] >= 260.0 && size[1] >= 120.0
+pub(crate) fn shown(desk: &Desk<'_>, size: [f32; 2]) -> bool {
+    wanted(desk) && size[0] >= 260.0 && size[1] >= 120.0
 }
 
 /// How far above a picture's foot the status rows start: the time-of-day
@@ -162,33 +162,37 @@ impl Daylight {
     /// either and whether one is being dragged, so picking and the camera
     /// leave the mouse alone. Nothing shows with no level open, or outside
     /// the lighting tools ([`wanted`]).
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
-        let level = env::ensure(app).is_ok();
-        // A day that plays goes on under any tool.
-        if level && app.pairing.environment.playing() {
-            crate::perf::keep_drawing("time of day");
-        }
-        if !level || !shown(app, size) {
+    pub(crate) fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
+        let level = stage.sky_mut().is_some_and(|sky| {
+            let level = sky.ensure();
+            // A day that plays goes on under any tool.
+            if level && sky.state().playing() {
+                crate::perf::keep_drawing("time of day");
+            }
+            level
+        });
+        let shown = level && shown(&stage.desk(), size);
+        let Some(sky) = stage.sky_mut().filter(|_| shown) else {
             self.drag = None;
             return (false, false);
-        }
+        };
         let mouse = ui.io().mouse_pos();
         if !ui.is_mouse_down(MouseButton::Left) {
             self.drag = None;
             self.last = None;
             self.last_sun = None;
         }
-        let (over_sun, using_sun) = self.sun_handle(ui, app, origin, size, camera, mouse);
-        let (over_bar, using_bar) = self.bar(ui, app, origin, size, mouse);
+        let (over_sun, using_sun) = self.sun_handle(ui, sky, origin, size, camera, mouse);
+        let (over_bar, using_bar) = self.bar(ui, sky, origin, size, mouse);
         (over_sun || over_bar, using_sun || using_bar)
     }
 
     /// The sun's handle in the sky, and the moon's at night.
-    fn sun_handle(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera, mouse: [f32; 2]) -> (bool, bool) {
+    fn sun_handle(&mut self, ui: &Ui, sky: &mut dyn Sky, origin: [f32; 2], size: [f32; 2], camera: &Camera, mouse: [f32; 2]) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
         // Where the handles stand and which the pointer is on: the shared
         // test `view.pick` answers with (`app::sky_pick`).
-        let Some(lights) = sky_pick::lights(app, Instant::now()) else { return (false, false) };
+        let Some(lights) = sky.lights() else { return (false, false) };
         let scripted = lights.scripted;
         let handles = sky_pick::handles(camera, aspect, &lights, foot(size[1]));
         let px = |uv: Option<[f32; 2]>| uv.map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
@@ -199,7 +203,7 @@ impl Daylight {
         let hover_moon = on == Some(sky_pick::Light::Moon);
         if (hover_sun || hover_moon) && ui.is_mouse_clicked(MouseButton::Left) {
             self.drag = Some(Drag::Sun { moon: hover_moon });
-            app.pairing.environment.picked = Some(SkyPick::Sun);
+            sky.pick(Some(SkyPick::Sun));
         }
         let dragging = matches!(self.drag, Some(Drag::Sun { .. }));
         if let Some(Drag::Sun { moon }) = self.drag {
@@ -210,8 +214,8 @@ impl Daylight {
             let moved = self.last_sun.is_none_or(|[y, p]| (y - yaw).abs() > 0.05 || (p - pitch).abs() > 0.05);
             if moved {
                 self.last_sun = Some([yaw, pitch]);
-                if let Err(why) = env::set_sun(app, yaw, pitch) {
-                    app.pairing.environment.said = Some(why);
+                if let Err(why) = sky.set_sun(yaw, pitch) {
+                    sky.say(why);
                 }
             }
             ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
@@ -233,17 +237,17 @@ impl Daylight {
     }
 
     /// The time-of-day bar along the picture's foot.
-    fn bar(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], mouse: [f32; 2]) -> (bool, bool) {
+    fn bar(&mut self, ui: &Ui, sky: &mut dyn Sky, origin: [f32; 2], size: [f32; 2], mouse: [f32; 2]) -> (bool, bool) {
         let bar = Bar {
             a: [origin[0] + INSET, origin[1] + size[1] - INSET - HEIGHT],
             b: [origin[0] + size[0] - INSET, origin[1] + size[1] - INSET],
         };
         let over = inside(mouse, bar.a, bar.b);
         let now = Instant::now();
-        let scripted_by = env::scripted_by(app);
-        let speeds = env::speeds(app);
-        let cover_now = clouds::cover(app);
-        let state = &app.pairing.environment;
+        let scripted_by = sky.scripted_by();
+        let speeds = sky.speeds();
+        let cover_now = sky.cover();
+        let state = sky.state();
         let kind = state.draft.kind;
         let scripted = kind == CycleKind::Scripted;
         let hour = state.hour_now(now);
@@ -264,7 +268,7 @@ impl Daylight {
         let play_label = if playing { "||" } else { theme::icon::PLAY };
         let (clicked, b) = command(ui, &dl, [x, y], play_label, playing, mouse, !scripted);
         if clicked {
-            said = Some(env::set_playing(app, !playing).map(drop));
+            said = Some(sky.set_playing(!playing));
         }
         if inside(mouse, [x, y], b) {
             ui.tooltip_text(if playing { "Pause the day here" } else { "Play the day from here" });
@@ -318,7 +322,7 @@ impl Daylight {
             let h = (h * 60.0).round() / 60.0;
             if self.last.is_none_or(|l| (l - h).abs() > 1e-4) {
                 self.last = Some(h);
-                said = Some(env::set_hour(app, h).map(drop));
+                said = Some(sky.set_hour(h));
             }
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
@@ -329,7 +333,7 @@ impl Daylight {
             };
             dl.add_text([track.0[0] + 8.0, track.0[1] + (CONTROL - ui.text_line_height()) * 0.5], theme::TEXT, text);
         } else {
-            let hour = app.pairing.environment.hour_now(now);
+            let hour = sky.state().hour_now(now);
             let cy = (track.0[1] + track.1[1]) * 0.5;
             let p = native_render::sun_cycle::pose(hour);
             let behind = fill_of(hour);
@@ -360,7 +364,7 @@ impl Daylight {
         if custom {
             let (clicked, b) = command(ui, &dl, [x, y], "Reset", false, mouse, true);
             if clicked {
-                said = Some(env::reset_sun(app).map(drop));
+                said = Some(sky.reset_sun());
             }
             x = b[0] + 6.0;
         }
@@ -368,7 +372,7 @@ impl Daylight {
             for (name, h) in PRESETS {
                 let (clicked, b) = command(ui, &dl, [x, y], name, false, mouse, !scripted);
                 if clicked {
-                    said = Some(env::set_hour(app, h).map(drop));
+                    said = Some(sky.set_hour(h));
                 }
                 x = b[0] + 2.0;
             }
@@ -404,7 +408,7 @@ impl Daylight {
                 (Some(_), false) => "Cloud cover: the map's clds tag; drag the slider to change it",
             });
             if ui.is_mouse_clicked(MouseButton::Left) && cover_set {
-                said = Some(clouds::set_cover(app, None, true).map(drop));
+                said = Some(sky.set_cover(None, true));
             }
         }
         x += 22.0;
@@ -425,7 +429,7 @@ impl Daylight {
             if self.last.is_none_or(|l| (l - c).abs() > 1e-4) {
                 let begin = self.last.is_none();
                 self.last = Some(c);
-                said = Some(clouds::set_cover(app, Some(c), begin).map(drop));
+                said = Some(sky.set_cover(Some(c), begin));
             }
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         } else if slider_hover {
@@ -439,14 +443,14 @@ impl Daylight {
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
                 if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
-                    said = Some(env::set_speed(app, minutes).map(drop));
+                    said = Some(sky.set_speed(minutes));
                 }
             }
         }
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-kind") {
             for k in CycleKind::ALL {
                 if ui.selectable_config(k.label()).selected(k == kind).build() {
-                    said = Some(env::set_kind(app, k).map(drop));
+                    said = Some(sky.set_kind(k));
                 }
                 if ui.is_item_hovered() {
                     ui.set_item_tooltip(k.blurb());
@@ -455,7 +459,7 @@ impl Daylight {
         }
 
         if let Some(Err(why)) = said {
-            app.pairing.environment.said = Some(why);
+            sky.say(why);
         }
         let using = matches!(self.drag, Some(Drag::Track | Drag::Cover));
         (over, using)

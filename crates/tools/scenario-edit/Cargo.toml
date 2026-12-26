@@ -11,6 +11,9 @@ default = ["native-preview"]
 native-preview = ["dep:native-render", "dep:frame-scene", "dep:shaders", "dep:scene-extract", "dep:xbe", "dep:level-light", "level-light/gpu", "dep:wgpu", "gfx/gpu"]
 
 [dependencies]
+# The scenario, its geometry and art, re-exported.
+scenario-core = { path = "../scenario-core" }
+hostfs.workspace = true
 timeline = { path = "../../runtime/timeline" }
 map.workspace = true
 assets.workspace = true
@@ -19,10 +22,9 @@ content.workspace = true
 # The game type markers' shapes, palette and areas (src/marker_view.rs).
 game-markers = { path = "../../formats/game-markers" }
 tags.workspace = true
-# A structure's sections from its `wgeo` tag on a wide twin (src/geometry.rs).
+# A wide twin's `wgeo` tag in a package (src/package.rs).
 level-geo = { path = "../../engine/level-geo" }
 tags-material.workspace = true
-thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Test-map recipes (recipe.rs, recipes/*.toml).
@@ -30,7 +32,6 @@ toml = { workspace = true }
 wgpu = { version = "30", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 xbe = { workspace = true, optional = true }
-xiso.workspace = true
 # The Studio viewport uses the native renderer for the level and models.
 native-render = { path = "../../engine/native-render", optional = true }
 # The scene's object shadow casters the world's sun frame casts
@@ -46,11 +47,9 @@ scene-extract = { path = "../../engine/scene-extract", optional = true }
 gfx = { path = "../../platform/gfx", default-features = false }
 # The layered test map's invented pixel and vertex shaders (fixture.rs).
 shaders = { path = "../../formats/shaders", optional = true }
-# The textured level fixture's compiled room and its MOPP (fixture.rs).
-collision-build = { path = "../collision-build" }
-mopp = { path = "../../formats/mopp" }
-# The sun's one angles-to-direction conversion (scene.rs).
-sky-light = { path = "../../platform/sky-light" }
+
+[dev-dependencies]
+xiso.workspace = true
 
 [lints]
 workspace = true

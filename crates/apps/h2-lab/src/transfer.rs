@@ -1,7 +1,7 @@
 //! Bulk transfers after a JSON request on the same lab connection.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 
 use anyhow::{Context, Result, ensure};
+use content::disc_mark::{self, Refused, Way};
 
 use super::proto;
 
@@ -375,17 +376,78 @@ pub(super) fn resolve_commit(repo: &Path, rev: &str) -> Result<Option<String>> {
     Ok(Some(commit))
 }
 
+/// What a bundle of `source` holds: the ref, without what `bases` have.
+fn revisions(repo: &Path, source: &str, bases: &[String]) -> Result<Vec<String>> {
+    let mut args = vec![source.to_owned()];
+    for base in bases {
+        proto::check_commit(base)?;
+        if resolve_commit(repo, base)?.is_some() {
+            args.push(format!("^{base}"));
+        }
+    }
+    Ok(args)
+}
+
+/// Refuses a bundle of `source` when a file in any of its commits was built
+/// from the player's disc (docs/apps/studio/structure-pack.md, "Built from
+/// your disc").
+pub(super) fn check_marks(repo: &Path, source: &str, bases: &[String]) -> Result<()> {
+    let mut list = git(repo)
+        .args(["rev-list", "--objects"])
+        .args(revisions(repo, source, bases)?)
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("listing what the sync sends")?;
+    let objects = list.stdout.take().context("git gave no list")?;
+    let mut read = git(repo)
+        .args(["cat-file", "--batch=%(objecttype) %(objectsize) %(rest)"])
+        .stdin(objects)
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("reading what the sync sends")?;
+    let found = marks_in(BufReader::new(read.stdout.take().context("git gave no files")?));
+    if found.is_err() {
+        // They may still be writing to a reader that has stopped.
+        let _ = read.kill();
+        let _ = list.kill();
+    }
+    let ended = (list.wait()?, read.wait()?);
+    found?;
+    ensure!(ended.0.success() && ended.1.success(), "reading what the sync sends failed");
+    Ok(())
+}
+
+/// Looks for the mark in each file of a `git cat-file --batch`.
+fn marks_in(mut from: impl BufRead) -> Result<()> {
+    let mut head = Vec::new();
+    loop {
+        head.clear();
+        if from.read_until(b'\n', &mut head)? == 0 {
+            return Ok(());
+        }
+        let text = String::from_utf8_lossy(&head);
+        let mut words = text.trim_end_matches('\n').splitn(3, ' ');
+        let (_kind, size, name) = (words.next(), words.next(), words.next());
+        let size: u64 = size
+            .and_then(|n| n.parse().ok())
+            .with_context(|| format!("git could not read {}", text.trim_end()))?;
+        let mut file = (&mut from).take(size);
+        let marked = disc_mark::read_holds(&mut file)?;
+        if marked {
+            let name = name.filter(|n| !n.is_empty()).unwrap_or("A file").to_owned();
+            return Err(Refused { name, way: Way::Lab }.into());
+        }
+        ensure!(file.limit() == 0, "git's files ended early");
+        let mut end = [0];
+        from.read_exact(&mut end)?;
+    }
+}
+
 pub(super) fn make_bundle(source: &str, bases: &[String]) -> Result<TempFile> {
     let bundle = TempFile::new(&std::env::temp_dir())?;
     let repo = Path::new(".");
     let mut git = git(repo);
-    git.args(["bundle", "create", "-", source]);
-    for base in bases {
-        proto::check_commit(base)?;
-        if resolve_commit(repo, base)?.is_some() {
-            git.arg(format!("^{base}"));
-        }
-    }
+    git.args(["bundle", "create", "-"]).args(revisions(repo, source, bases)?);
     let status = git.stdout(bundle.file.try_clone()?).status()?;
     ensure!(status.success(), "creating git bundle failed");
     Ok(bundle)
@@ -512,6 +574,43 @@ mod tests {
         assert!(!dest.join("0002/run.log").exists());
         assert_eq!(Artifacts::Memory.command(), "mem");
         assert_eq!(Artifacts::Run.member("0002"), PathBuf::from("0002"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_marked_file_in_any_commit_is_not_synced() {
+        let root = std::env::temp_dir().join(live_proto::sign::random_id());
+        fs::create_dir(&root).unwrap();
+        let run = |args: &[&str]| {
+            let who = ["-c", "user.name=a", "-c", "user.email=a@example.invalid", "-c", "commit.gpgsign=false"];
+            let out = git(&root).args(who).args(args).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        let commit = |message| {
+            run(&["add", "-A"]);
+            run(&["commit", "-q", "--no-verify", "-m", message]);
+            resolve_commit(&root, "HEAD").unwrap().unwrap()
+        };
+        run(&["init", "-q", "-b", "work"]);
+        // Words about the mark are not the mark.
+        fs::write(root.join("notes.txt"), "H2: BUILT FROM YOUR DISC. KEEP.\n").unwrap();
+        fs::write(root.join("empty"), "").unwrap();
+        let plain = commit("plain");
+        let source = "refs/heads/work";
+        check_marks(&root, source, &[]).unwrap();
+        check_marks(&root, source, &[plain]).unwrap();
+
+        fs::write(root.join("a wall.bin"), disc_mark::seal(&[7; 5000])).unwrap();
+        let marked = commit("marked");
+        let why = check_marks(&root, source, &[]).unwrap_err().to_string();
+        assert!(why.starts_with("a wall.bin is built from your own disc"), "{why}");
+
+        // Taking it out again leaves it in the commit before.
+        fs::remove_file(root.join("a wall.bin")).unwrap();
+        commit("gone");
+        assert!(check_marks(&root, source, &[]).is_err());
+        // The host has that commit, so it isn't sent.
+        check_marks(&root, source, &[marked]).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

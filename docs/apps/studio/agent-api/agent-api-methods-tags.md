@@ -7,7 +7,8 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `units {group, query?}`, `follow {tag, ref}`, `set {tag, path, value, for?}`, `level.read`, `level.list`, `level.reach`, `level.choose`, `level.clear`, `level.move`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `string_id` | `list {query, from, used, sort, offset, limit}`, `uses {name}`, `new {name}`, `rename {from, to, tag, path, preview}`, `merge {from, into, preview}`: the names that join tags |
 
 Notes on some:
 
@@ -161,7 +162,7 @@ Notes on some:
   a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
-  bar's crumbs as drawn (the kind name alone while nothing is selected),
+  bar's crumbs as drawn (the tag's name first, alone while nothing is selected),
   `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
   `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
@@ -222,28 +223,31 @@ Notes on some:
   `reserved_fields: [{path, offset, type, size, evidence}]` in layout
   order. Offsets are relative to the containing element. A code that is not a
   group is refused with `INVALID_PARAMS`.
-- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?}`
-  returns a list's elements as the panel's rows show them (`1  scope`):
-  `{count, capacity, elements: [{index, title, path}], truncated}`. The
-  title is the value of the block's `title=` field, else of its first
-  named name or tag reference, else null (the row shows the index
-  alone; `fields::row::element_title`). `filter` keeps the elements whose
-  row words have every word of it, as the list's filter box does (a list
-  of more than 12 elements has one); `offset` and `limit` page the hits
-  and `truncated` says more follow. `path` that is not a list is refused
-  with `INVALID_PARAMS`.
+- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?,
+  around?}` returns a list's entries as rows to read: `{count, capacity,
+  offset, elements: [{index, title, path, facts: [{field, label, text}]}],
+  truncated}`. The title is a name, string ID, reference or palette name,
+  else the element's type. `facts` is up to two things that tell the entry
+  from the others ([Lists of entries](../tag-form-actions.md#lists-of-entries)).
+  `filter` keeps the entries whose index, title and facts hold every word
+  of it; `offset` and `limit` page the hits and `truncated` says more
+  follow. `around` is an entry's index: the page holds it in the middle
+  (`limit` 50 by default, no filter). A page reads its own rows only. A
+  `path` that is not a list is refused with `INVALID_PARAMS`.
 - **The form.** The Tags tool's one-page form
   ([editor-tags.md](../editor-tags.md), "The form") has five methods of its
   own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
-  `.remove`. `tag.block.remove` takes a chunk in place of `index`:
-  `indices` (in any order) or the range `from` to `to`, removed as one
-  undo step, all of it or none, and answers `{count, removed}`.
+  `.remove`. `.duplicate`, `.remove` and `.move` take a chunk in place of
+  one element: `indices` (in any order) or, but for `.move`, the range
+  `from` to `to`, as one undo step, all of it or none. A removed chunk
+  answers `{count, removed}`; a copied one `{count, index}`, its copies
+  together after its last element, from `index` on.
 
   | Method | Params | Result |
   |---|---|---|
-  | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
+  | `tag.block.insert` | `{tag, path, index, count?}` | `{count, index}`: `count` blank elements (1 by default, 4096 at most) from `index` on, the later ones moved up; `index` equal to the count appends |
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
-  | `tag.block.move` | `{tag, path, from, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; one undo step |
+  | `tag.block.move` | `{tag, path, from, to}` or `{tag, path, indices, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; a chunk goes together in the list's order, its first to `to`; one undo step |
   | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
   | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, blocks, notes}` |
   | `tag.table` | `{tag, path, columns?, filter?, changed?, sort?, from?, count?, at?, compare?}` | `{count, capacity, matched, opens, columns, rows, head, destination, full, commands, index_fields, compare?}` |
@@ -259,13 +263,20 @@ Notes on some:
   needs Export map (`App::notice`).
 
   `tag.block.add`, `.insert`, `.duplicate`, `.clear`, `.move` and
-  `.remove` with `index` run as one list command
-  (`app::tag_structure`): one undo step, the same refusals as the
-  form's list commands. Duplicate copies the element's nested lists and data
-  as new storage; the reply's `copied` is `{lists, elements, data}`
-  when it copied any. A delete, insert or move renumbers the fields
-  whose definition note says `index into <list>`; `renumbered` lists
-  their paths when any changed.
+  `.remove` run as one list command (`app::tag_structure`): one undo
+  step, the same refusals as the form's list commands. Duplicate copies
+  an element's nested lists and data as new storage; the reply's `copied`
+  is `{lists, elements, data}` when it copied any. Every one of them, and
+  `clipboard.cut`, `.paste` and `.duplicate` of elements, renumbers the
+  fields that name an entry of the list by its number
+  ([Numbers that point at entries](../tag-form-actions.md#numbers-that-point-at-entries));
+  `renumbered` counts them when any changed. A paste answers `unchecked`,
+  the numbers in the pasted elements left as copied, when they counted
+  another tag's or list's entries. In a list the game searches by name
+  ([Every name, and what uses it](../string-ids.md#every-name-and-what-uses-it))
+  a new entry goes in where its name does, answered as `sorted` with its
+  `index`, `.move` is refused, and `tag.set` on a name answers the `path`
+  its entry went to.
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing
@@ -280,7 +291,7 @@ Notes on some:
   Each row is `{index, title, changed, cells}`. A title falls back to
   the index as text. Fixed strings appear as text in `cells`.
 
-  `opens` is `empty`, `element`, `chips` or `table` by the count.
+  `opens` is `empty`, `element` or `list` by the count.
   `head` gives the count and room (`893 of 2,048`, or `2,049 elements`
   after growth). `destination` is `package` or `export_map`. `full` means
   the list is at capacity with no room to grow.
@@ -315,7 +326,9 @@ Notes on some:
   `all` is `open` or `closed`, and `element` is `{path, index}`, the
   drop-down's pick, which also opens the bar. Each of `blocks` is
   `{path, label, count, capacity, open, element, element_text, position,
-  buttons: {add, insert, duplicate, delete, delete_all}}`; `notes` is
+  buttons: {add, insert, duplicate, delete, delete_all}, level}`; `level`
+  is `{values, entries, text}` for a list that holds values of the open
+  level's own (`2 values only in this map`), else null; `notes` is
   `[{section, title, text}]`; `in_project` is whether the first edit has
   brought the tag into the project and `chip` the chip the page shows
   for it. A path that is not a list of the element, or an index past
@@ -329,9 +342,9 @@ Notes on some:
 
   | Method | Params | Result |
   |---|---|---|
-  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
+  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, for, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
   | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
-  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's); `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` `"all"` files every value for every map and the map's own name for it alone, a list of others gives new patches those maps; without it each value goes to the maps its edit was for; `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
   | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
   | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
@@ -344,6 +357,24 @@ Notes on some:
   say it), `off` (its patch is off) and `failed` (Save could not write
   it). `tag.save` and `tag.copy_changes` write packages: the owner's while
   a request waits for review.
+
+- **Everywhere, or one level.** A field's value on the open level beside its
+  value on every other map ([editor-tags.md](../editor-tags.md#everywhere-or-one-level);
+  `api/level_values.rs`).
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.level.read` | `{tag, path}` | `{tag, path, words, here, everywhere, disc, for, text, why, unsaved, package, patch}`: `for` is `level`, `everywhere` or null (the disc's); `text` is the row's grey words (`7.0 everywhere else`); `everywhere` is null, with `why`, where it cannot be told |
+  | `tag.level.list` | `{tag?}` | `{map, values, tags}`: every value of the level's own, saved or not, and how many each tag has |
+  | `tag.level.reach` | `{tag?}` | `{map, reach, label, choices}`: what the next edits are for, and the header's two choices |
+  | `tag.level.choose` | `{reach}` | the same: `everywhere` or `level` for the edits that follow |
+  | `tag.level.clear` | `{tag, path}` | the field as `tag.level.read` answers it: the level's value is gone, one undo step |
+  | `tag.level.move` | `{tag, path, to}` | the field, `saved` and `change`: an unsaved value is filed there at Save, a saved one moves in its package at once (the owner's while a request waits for review) |
+
+  `tag.set` with `for` says whose the one value is. Without it, a field
+  with a value of the level's own keeps it its own, and the reply has
+  `for` when that is not the header's choice. A `tag.data` row with a
+  value of the level's own has `level: {everywhere, text, why, unsaved}`.
 
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns the options available to the field at
@@ -364,6 +395,19 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
+- **Names.** `string_id.*` (`api/string_ids.rs`) is about the string IDs
+  that join tags to each other; `strings.*` is the text players read.
+  `string_id.list {query?, from?, used?, sort?, offset?, limit?}` answers
+  `{game, yours, matched, names: [{name, value, from, uses}], truncated}`.
+  `string_id.uses {name}` answers each field that holds it (`tag`, `path`,
+  the `place` in words, `read_only` with why) and `joins`, the kinds of
+  field it ties together. `string_id.new {name}` adds one.
+  `string_id.rename {from, to, tag?, path?, preview?}` and
+  `string_id.merge {from: [name], into, preview?}` change every use in one
+  undo step and answer `{changed, tags, added, uses, kept, sorted,
+  warnings, unread}`; a rename to a name the map has is `REFUSED`, and so
+  is a merge into one it lacks
+  ([string-ids.md](../string-ids.md#every-name-and-what-uses-it)).
 - **Scenario tree.** `tag.tree {"root":"scenario","depth":2}` reads the
   open scenario and returns `{root, unreachable, incomplete, truncated}`.
   The root's children are Structure (BSPs with their lightmaps), Skies,
@@ -377,6 +421,15 @@ Notes on some:
   scenario reference edits. `incomplete` marks a partial reachability
   walk and leaves `unreachable` empty. `truncated` indicates that an
   object chain hit its display walk budget.
+- **Units.** `tag.units {group, query?}` lists a kind's number fields with
+  no map open: `{path, label, unit, word, from, scale, min, max,
+  range_from, fills, step}`. `from` and `range_from` say whether the
+  definition gives it, the table of sensible ranges, or only the field's
+  name or the unit; `min`, `max` and `step` are for sliding and refuse
+  nothing. A `tag.data` row has the same as `drag`, null when it is not a
+  number. `tag.set` of an angle to the degrees a row shows keeps the
+  stored radians as they are
+  ([tag-fields.md](../tag-fields.md#units-sliders-and-drags)).
 - **Kinds.** `tag.kinds {group?}` reads the kind registry
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:
@@ -485,7 +538,8 @@ Notes on some:
   data references and raw pointers, and a bitmap's images or a sound's
   permutations. `tag.export` writes a tag bundle (`.h2tag`,
   [editor.md](../editor.md#tag-bundles)) to `out`, else under
-  `<data>/tag-bundles/`, refused in a Git checkout; `tag.import`
+  `<data>/tag-bundles/`, refused in a Git checkout and
+  for a map [built from the player's disc](../structure-pack.md#built-from-your-disc); `tag.import`
   replaces the open map's tags with a bundle's as one undo step of the
   `tags` document. It does not add tags: one the map lacks refuses the
   import unless `skip_missing`.
@@ -543,14 +597,16 @@ tree, [asset-store.md](../../../games/h1/asset-store.md)).
 
 Hits rank by their terms, then objects (bipeds, weapons, vehicles,
 scenery, equipment, machines) above models, bitmaps and sounds, then a
-tag the open level places now, then the shorter path. Each hit is
+tag the open level can place, then the shorter path. Each hit is
 `{tag, group, path, name, game, maps, map_count, here, palette,
-availability, reason, provenance, score}`:
+placeable, availability, reason, provenance, score}`:
 `tag` is `tag:<group>:<path>`, what `place.scatter`'s `item.tag`,
 `drop.apply` and `doc.open` take; `here` says the open level holds it;
 `palette` is `{block, index}`, the palette entry that places it
-(`App::palette_slot`), or null when this level cannot place it yet.
-`placeable` keeps only hits with a palette. `limit` defaults to 10, at
+(`App::palette_slot`), or null when no palette lists it; `placeable` says
+the open level can place it: a palette lists it, or takes its kind and
+gets the entry with the placement. The `placeable` param keeps only those
+hits. `limit` defaults to 10, at
 most 50. A source that cannot be read (no tags tree) is a line in
 `problems`, not a refusal. A query naming Halo 1 or Halo 3 reads only
 the open level's tags and the converted stores, not the Halo 2 manifests

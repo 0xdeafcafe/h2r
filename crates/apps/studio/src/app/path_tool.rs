@@ -31,6 +31,7 @@ use scenario_edit::{BlockKind, Role};
 use serde::{Deserialize, Serialize};
 
 use super::App;
+use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The recipes' file in a map package's `sources/<map>/`. Beside a map file
 /// it is the map's name with this as its extension.
@@ -45,10 +46,6 @@ const PREVIEW_BOXES: usize = 1000;
 
 /// A piece's length when its model has no box, world units.
 const PLAIN_LENGTH: f64 = 1.0;
-
-/// Where an object placement keeps its unique id (`Scenario::new_entry`
-/// writes it).
-const OBJECT_ID: std::ops::Range<usize> = 0x28..0x2c;
 
 const NO_LEVEL: &str = "Open a level first: a path places pieces on it";
 
@@ -372,7 +369,7 @@ impl PathTool {
         &self.revisions[placed.revision].line
     }
 
-    /// The preview as last made ([`App::path_preview`] makes it): what the
+    /// The preview as last made ([`DeskMut::path_preview`] makes it): what the
     /// world marks read.
     pub fn preview_made(&self) -> Option<&Preview> {
         self.preview.as_ref()
@@ -385,171 +382,26 @@ impl PathTool {
             .find(|id| self.revisions.iter().all(|r| r.id != *id))
             .expect("there is always another number")
     }
-}
-
-impl App {
-    /// Why no path can be drawn, if none can.
-    pub fn path_off(&self) -> Option<&'static str> {
-        if self.session.scenario().is_none() {
-            return Some(NO_LEVEL);
-        }
-        self.forge_mode_on().then_some(super::forge_mode::USE_PANEL)
-    }
-
-    /// Follow the open level: another one drops the paths of the last and
-    /// reads its own; an edit or an undo finds the paths again.
-    pub fn paths_follow(&mut self) {
-        // Forge mode, or a level closed, takes the tool away, as Esc in a
-        // drag: the point goes back, or it would be written where the drag
-        // had it when the tool returns.
-        if self.path_tool.on && self.path_off().is_some() {
-            self.path_cancel_drag();
-            (self.path_tool.on, self.path_tool.picker) = (false, None);
-        }
-        let world = self.session.world_rev();
-        if self.path_tool.world != Some(world) {
-            self.path_tool = PathTool { on: self.path_tool.on, world: Some(world), ..Default::default() };
-            self.paths_load();
-        }
-        let rev = self.session.placement_rev();
-        if self.path_tool.placed_at == Some(rev) {
-            return;
-        }
-        self.path_tool.placed = self.paths_placed();
-        self.path_tool.placed_at = Some(rev);
-        let t = &mut self.path_tool;
-        if let Some(id) = t.id.clone() {
-            match t.placed.iter().find(|p| p.id == id) {
-                Some(p) if t.drag.is_none() && !t.dirty => t.doc = t.revisions[p.revision].doc.clone(),
-                Some(_) => {}
-                // An undo took its pieces: the path in hand is a new one
-                // again, and a redo picks it back up.
-                None => {
-                    (t.id, t.was) = (None, Some(id));
-                    (t.drag, t.dirty) = (None, false);
-                }
-            }
-        } else if let Some(p) = t.was.as_ref().and_then(|was| t.placed.iter().find(|p| p.id == *was)) {
-            t.doc = t.revisions[p.revision].doc.clone();
-            (t.id, t.was) = (Some(p.id.clone()), None);
-        }
-        t.point = t.point.filter(|i| *i < t.doc.recipe.points.len());
-    }
-
-    /// Each path's newest revision with a piece in the scenario.
-    fn paths_placed(&self) -> Vec<Placed> {
-        let revisions = &self.path_tool.revisions;
-        let Some(s) = self.session.scenario().filter(|_| !revisions.is_empty()) else { return Vec::new() };
-        let mut entries: HashMap<(BlockKind, PlacementId), usize> = HashMap::new();
-        let blocks: HashSet<BlockKind> = revisions.iter().flat_map(|r| r.group.iter().map(|g| g.0)).collect();
-        for kind in blocks {
-            let block = s.block(kind);
-            entries.extend((0..block.len()).filter_map(|i| Some(((kind, block.placement_id(i)?), i))));
-        }
-        let mut out: Vec<Placed> = Vec::new();
-        for (revision, r) in revisions.iter().enumerate().rev() {
-            if out.iter().any(|p| p.id == r.id) {
-                continue;
-            }
-            let here: Vec<_> = r.group.iter().filter_map(|g| Some((g.0, *entries.get(g)?))).collect();
-            if !here.is_empty() {
-                out.push(Placed { id: r.id.clone(), revision, missing: r.group.len() - here.len(), entries: here });
-            }
-        }
-        out.sort_by_key(|p| revisions.iter().position(|r| r.id == p.id));
-        out
-    }
-
-    // The tool in hand.
-
-    /// Put the tool in hand or away. A path drawn and not placed waits for
-    /// the tool to come back; a changed one is written first.
-    pub fn path_set_tool(&mut self, on: bool) -> Result<(), String> {
-        self.paths_follow();
-        if on {
-            if let Some(why) = self.path_off() {
-                return Err(why.into());
-            }
-            if self.water.on {
-                self.water_set_tool(false)?;
-            }
-            // The tool's Delete is a point's, not the selection's.
-            self.session.select(None);
-        } else {
-            self.path_cancel_drag();
-            self.path_settle();
-            self.path_tool.picker = None;
-        }
-        self.path_tool.on = on;
-        Ok(())
-    }
-
-    /// Pick placed path `id`, or none: a new path in hand.
-    pub fn path_select(&mut self, id: Option<&str>) -> Result<(), String> {
-        self.path_cancel_drag();
-        self.path_settle();
-        self.paths_follow();
-        let t = &mut self.path_tool;
-        let doc = match id {
-            Some(id) => {
-                let p = t.placed.iter().find(|p| p.id == id).ok_or_else(|| format!("no path {id:?} on this level"))?;
-                let doc = t.revisions[p.revision].doc.clone();
-                // An undone path's curve comes back with Redo: it does not
-                // take the place of a drawing already set aside.
-                let undone = t.was.is_some() && t.draft.is_some();
-                if t.id.is_none() && !t.doc.recipe.points.is_empty() && !undone {
-                    t.draft = Some(std::mem::take(&mut t.doc));
-                }
-                doc
-            }
-            // The one set aside, else one that repeats what the last did.
-            None => t.draft.take().unwrap_or_else(|| PathDoc {
-                recipe: PathRecipe { points: Vec::new(), ..t.doc.recipe.clone() },
-                pieces: t.doc.pieces.clone(),
-            }),
-        };
-        (t.doc, t.id, t.was, t.point) = (doc, id.map(str::to_owned), None, None);
-        Ok(())
-    }
 
     /// Note an edit of the path in hand: a placed one is written when the
-    /// gesture ends ([`Self::path_settle`]).
-    pub fn path_touch(&mut self) {
-        let t = &mut self.path_tool;
-        t.dirty = t.id.is_some();
-        t.was = None;
-    }
-
-    /// Write the picked path's changes as one step. One that cannot be
-    /// written goes back to what is placed and says why.
-    pub fn path_settle(&mut self) {
-        if !self.path_tool.dirty || self.path_tool.drag.is_some() {
-            return;
-        }
-        self.path_tool.dirty = false;
-        let Some(id) = self.path_tool.id.clone() else { return };
-        let doc = self.path_tool.doc.clone();
-        if let Err(why) = self.path_set(&id, doc) {
-            let t = &mut self.path_tool;
-            if let Some(p) = t.placed.iter().find(|p| p.id == id) {
-                t.doc = t.revisions[p.revision].doc.clone();
-            }
-            self.error(format!("{id} is as it was: {why}"));
-        }
+    /// gesture ends ([`DeskMut::path_settle`]).
+    pub fn touch(&mut self) {
+        self.dirty = self.id.is_some();
+        self.was = None;
     }
 
     /// Put a dragged point back. Whether there was a drag.
-    pub fn path_cancel_drag(&mut self) -> bool {
-        let Some(drag) = self.path_tool.drag.take() else { return false };
-        self.path_tool.doc = drag.before;
-        self.path_tool.dirty = false;
+    pub fn cancel_drag(&mut self) -> bool {
+        let Some(drag) = self.drag.take() else { return false };
+        self.doc = drag.before;
+        self.dirty = false;
         true
     }
 
     /// Add a point at the path's end, its handles and its neighbour's
     /// carrying the curve through it.
-    pub fn path_push_point(&mut self, at: Vec3) {
-        let recipe = &mut self.path_tool.doc.recipe;
+    pub fn push_point(&mut self, at: Vec3) {
+        let recipe = &mut self.doc.recipe;
         recipe.points.push(ControlPoint::corner(at.map(f64::from)));
         let i = recipe.points.len() - 1;
         let closed = recipe.closed;
@@ -560,14 +412,14 @@ impl App {
         if closed {
             auto_handles(&mut recipe.points, 0, closed, true);
         }
-        self.path_tool.point = Some(i);
-        self.path_touch();
+        self.point = Some(i);
+        self.touch();
     }
 
     /// Join the path's end to its start, or part them. An end without the
     /// handle a loop needs gets it.
-    pub fn path_set_closed(&mut self, closed: bool) {
-        let recipe = &mut self.path_tool.doc.recipe;
+    pub fn set_closed(&mut self, closed: bool) {
+        let recipe = &mut self.doc.recipe;
         recipe.closed = closed;
         let last = recipe.points.len().saturating_sub(1);
         if closed && last > 1 {
@@ -579,379 +431,64 @@ impl App {
                 auto_handles(&mut recipe.points, last, true, true);
             }
         }
-        self.path_touch();
+        self.touch();
     }
 
     /// Take the picked point out of the path in hand. A placed path keeps
     /// the two a curve needs.
-    pub fn path_remove_point(&mut self) -> Result<(), String> {
-        let t = &mut self.path_tool;
-        let i = t.point.filter(|i| *i < t.doc.recipe.points.len()).ok_or("Pick a point first")?;
-        if t.id.is_some() && t.doc.recipe.points.len() <= 2 {
+    pub fn remove_point(&mut self) -> Result<(), String> {
+        let i = self.point.filter(|i| *i < self.doc.recipe.points.len()).ok_or("Pick a point first")?;
+        if self.id.is_some() && self.doc.recipe.points.len() <= 2 {
             return Err("A path needs two points: remove the path instead".into());
         }
-        t.doc.recipe.points.remove(i);
-        t.point = i.checked_sub(1).or((!t.doc.recipe.points.is_empty()).then_some(0));
-        self.path_touch();
+        self.doc.recipe.points.remove(i);
+        self.point = i.checked_sub(1).or((!self.doc.recipe.points.is_empty()).then_some(0));
+        self.touch();
         Ok(())
     }
+}
 
-    /// Esc: the drag, the picker, the point, the picked path, the tool.
-    pub fn path_step_out(&mut self) {
-        if self.path_cancel_drag() || self.path_tool.picker.take().is_some() || self.path_tool.point.take().is_some() {
-            return;
-        }
-        let done = if self.path_tool.id.is_some() { self.path_select(None) } else { self.path_set_tool(false) };
-        if let Err(why) = done {
-            self.error(why);
-        }
-    }
-
-    /// The path in hand as it would be placed, made again when it or the
-    /// placements change. `None` with nothing drawn.
-    pub fn path_preview(&mut self) -> Option<&Preview> {
-        self.paths_follow();
-        let rev = self.session.placement_rev();
-        let t = &self.path_tool;
-        if t.doc.recipe.points.is_empty() {
-            self.path_tool.preview = None;
-        } else if t.preview.as_ref().is_none_or(|p| p.rev != rev || p.doc != t.doc) {
-            let old = t.id.as_deref().and_then(|id| t.find(id)).map_or(Vec::new(), |p| p.entries.clone());
-            self.path_tool.preview = Some(self.path_preview_of(t.doc.clone(), &old));
-        }
-        self.path_tool.preview.as_ref()
-    }
-
-    /// `doc` as it would be placed in the stead of the entries `old`.
-    pub fn path_preview_of(&self, doc: PathDoc, old: &[(BlockKind, usize)]) -> Preview {
-        let layout = doc.layout();
-        let (mut boxes, mut budget) = (Vec::new(), Vec::new());
-        if let Ok(l) = &layout {
-            let puts = doc.puts(l);
-            budget = self.path_budget(&puts, old);
-            let shapes: Vec<Bounds> = doc
-                .pieces
-                .iter()
-                .zip(&doc.recipe.pieces)
-                .map(|(p, spec)| {
-                    let half = spec.length as f32 * 0.5;
-                    let plain = Bounds { min: [p.middle as f32 - half, -0.15, 0.0], max: [p.middle as f32 + half, 0.15, 0.3] };
-                    self.path_bounds(p).unwrap_or(plain)
-                })
-                .collect();
-            for (put, p) in puts.iter().zip(&l.placements).take(PREVIEW_BOXES) {
-                let axes = geometry::rotation(put.ypr);
-                let b = &shapes[p.piece];
-                boxes.push(std::array::from_fn(|corner| {
-                    let c = [0, 1, 2].map(|k| (if corner >> k & 1 == 0 { b.min[k] } else { b.max[k] }) * put.scale);
-                    [0, 1, 2].map(|k| put.at[k] + axes[0][k] * c[0] + axes[1][k] * c[1] + axes[2][k] * c[2])
-                }));
-            }
-        }
-        Preview { rev: self.session.placement_rev(), line: doc.line(), doc, layout, boxes, budget }
-    }
-
-    // The pieces.
-
-    /// The item `palette` of `block` as a piece, and its length: the model's
-    /// box along its facing, 1 world unit with no model.
-    pub fn path_piece(&self, block: BlockKind, palette: usize) -> Result<(Piece, PieceSpec), String> {
-        let s = self.session.scenario().ok_or(NO_LEVEL)?;
-        let def = layout::block(block);
-        if def.role(Role::Position).is_none() || def.role(Role::PaletteIndex).is_none() {
-            return Err(format!("{} has no palette: a path repeats palette items", block.name()));
-        }
-        let items = &s.block(block).palette;
-        match items.get(palette) {
-            None => return Err(format!("{}'s palette has {} items; no item {palette}", block.name(), items.len())),
-            Some(r) if r.is_none() => return Err(format!("{}'s palette item {palette} is empty", block.name())),
-            Some(_) => {}
-        }
-        let mut piece = Piece { block, palette, middle: 0.0 };
-        let mut length = PLAIN_LENGTH;
-        if let Some(b) = self.path_bounds(&piece) {
-            let round = |n: f32| (f64::from(n) * 1000.0).round() / 1000.0;
-            let long = round(b.max[0] - b.min[0]);
-            if long.is_finite() && long >= 0.05 {
-                (length, piece.middle) = (long, round((b.max[0] + b.min[0]) * 0.5));
-            }
-        }
-        Ok((piece, PieceSpec { length }))
-    }
-
-    /// The tag a piece places.
-    pub fn path_piece_tag(&self, piece: &Piece) -> Option<TagId> {
-        self.session.scenario()?.block(piece.block).palette.get(piece.palette).map(|r| r.id)
-    }
-
-    /// The model-space box of a piece's model (x is its facing).
-    fn path_bounds(&self, piece: &Piece) -> Option<Bounds> {
-        let marker = Marker {
-            block: piece.block,
-            index: usize::MAX,
-            position: [0.0; 3],
-            axes: geometry::rotation([0.0; 3]),
-            scale: 1.0,
-            object: Some(self.path_piece_tag(piece)?),
-        };
-        self.session.placement_bounds(&marker).filter(|b| !b.is_empty())
-    }
-
-    /// Put `block`'s `palette` item in slot `i` of the path in hand's
-    /// pieces; one past the last adds it.
-    pub fn path_pick_piece(&mut self, i: usize, block: BlockKind, palette: usize) -> Result<(), String> {
-        let (piece, spec) = self.path_piece(block, palette)?;
-        let doc = &mut self.path_tool.doc;
-        if i < doc.pieces.len() {
-            (doc.pieces[i], doc.recipe.pieces[i]) = (piece, spec);
-        } else {
-            doc.pieces.push(piece);
-            doc.recipe.pieces.push(spec);
-        }
-        self.path_touch();
-        Ok(())
-    }
-
-    // The writes, each one scenario step.
-
-    /// What placing `puts` in the stead of the entries `old` does to each
-    /// block.
-    fn path_budget(&self, puts: &[Put], old: &[(BlockKind, usize)]) -> Vec<Budget> {
-        let Some(s) = self.session.scenario() else { return Vec::new() };
-        let mut out: Vec<Budget> = Vec::new();
-        for p in puts {
-            let block = p.piece.block;
-            match out.iter_mut().find(|b| b.block == block) {
-                Some(b) => b.after += 1,
-                None => {
-                    let now = s.block(block).len();
-                    let after = now - old.iter().filter(|e| e.0 == block).count() + 1;
-                    out.push(Budget { block, now, after, max: layout::block(block).max_count, off: None });
-                }
-            }
-        }
-        for b in &mut out {
-            b.off = layout::block(b.block)
-                .add_refusal
-                .map(str::to_owned)
-                .or_else(|| {
-                    let max = b.max.filter(|m| b.after > *m)?;
-                    Some(format!("{} would hold {} entries, past the engine's {max}", b.block.name(), b.after))
-                })
-                .or_else(|| self.session.kind_growth_refusal(b.block, b.after).map(str::to_owned));
-        }
-        out
-    }
-
-    /// Place `doc` as a new path, `id` or the next free name. Its id.
-    pub fn path_add(&mut self, id: Option<&str>, doc: PathDoc) -> Result<String, String> {
-        self.paths_follow();
-        let id = match id.map(str::trim) {
-            Some("") => return Err("a path's id cannot be empty".into()),
-            Some(id) if self.path_tool.find(id).is_some() => return Err(format!("path {id:?} is already on this level")),
-            Some(id) => id.to_owned(),
-            None => self.path_tool.new_id(),
-        };
-        self.path_write(&id, doc, Vec::new())?;
-        Ok(id)
-    }
-
-    /// Change path `id` to `doc`: its pieces out, the new ones in. Nothing
-    /// is written when `doc` is what is placed, whole.
-    pub fn path_set(&mut self, id: &str, doc: PathDoc) -> Result<(), String> {
-        self.paths_follow();
-        let t = &self.path_tool;
-        let p = t.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?;
-        if p.missing == 0 && *t.doc_of(p) == doc {
-            return Ok(());
-        }
-        let old = p.entries.clone();
-        self.path_write(id, doc, old)
-    }
-
-    /// Place the path in hand (the panel's Place, Enter), and pick it.
-    pub fn path_place(&mut self) -> Result<String, String> {
-        if self.path_tool.id.is_some() {
-            return Err("this path is placed: its changes are written as you make them".into());
-        }
-        let id = self.path_add(None, self.path_tool.doc.clone())?;
-        (self.path_tool.id, self.path_tool.was) = (Some(id.clone()), None);
-        Ok(id)
-    }
-
-    /// Remove path `id` and its pieces. How many went.
-    pub fn path_remove(&mut self, id: &str) -> Result<usize, String> {
-        self.paths_follow();
-        let old = self.path_tool.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?.entries.clone();
-        let n = old.len();
-        let ops = self.path_removals(old)?;
-        self.session.apply(Command { label: format!("remove {id}"), ops, merge: None }).map_err(|e| e.to_string())?;
-        self.session.select(None);
-        if self.path_tool.id.as_deref() == Some(id) {
-            (self.path_tool.drag, self.path_tool.dirty) = (None, false);
-            self.path_select(None)?;
-        }
-        self.paths_follow();
-        self.info(format!("removed {id} and its {n} pieces"));
-        Ok(n)
-    }
-
+/// What a save, the socket and the panel call.
+impl App {
     /// Forget path `id`'s recipe and leave its pieces as plain placements.
     /// It writes nothing in the scenario, so it is no undo step; the map's
     /// recipe file holds the path until a save, so the map counts as
     /// unsaved ([`Self::paths_unsaved`]).
     pub fn path_bake(&mut self, id: &str) -> Result<usize, String> {
-        self.paths_follow();
+        self.desk_mut().paths_follow();
         let n = self.path_tool.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?.entries.len();
         if self.path_tool.id.as_deref() == Some(id) {
-            self.path_select(None)?;
+            self.desk_mut().path_select(None)?;
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
         // The file it is in, or will be once the write under way lands.
-        let file = self.saved_path().map(paths_file_beside).or_else(|| self.paths_file());
+        let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
         if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
             self.path_tool.baked += 1;
         }
-        self.paths_follow();
+        self.desk_mut().paths_follow();
         self.info(format!("{id} is {n} plain placements"));
         Ok(n)
     }
 
-    /// The ops that take `old` out: from the last entry of a block down, as
-    /// a removal moves the block's last entry into the gap.
-    fn path_removals(&self, mut old: Vec<(BlockKind, usize)>) -> Result<Vec<Op>, String> {
-        if let Some(why) = old.iter().find_map(|e| self.session.remove_refusal(e.0)) {
-            return Err(why.into());
-        }
-        old.sort_by_key(|e| std::cmp::Reverse(e.1));
-        Ok(old.into_iter().map(|(block, index)| Op::Remove { block, index }).collect())
-    }
-
-    /// Write `doc` as path `id` in the stead of the entries `old`, as one
-    /// scenario step, and remember its recipe with the placements made.
-    fn path_write(&mut self, id: &str, doc: PathDoc, old: Vec<(BlockKind, usize)>) -> Result<(), String> {
-        if let Some(why) = self.path_off() {
-            return Err(why.into());
-        }
-        let fitted = doc.layout()?;
-        if fitted.placements.is_empty() {
-            return Err(format!("no piece fits on the path: it is {:.2} world units long", fitted.length));
-        }
-        for p in &doc.pieces {
-            // An item that is not in the palette, or a palette since changed.
-            self.path_piece(p.block, p.palette)?;
-        }
-        let puts = doc.puts(&fitted);
-        if let Some(why) = self.path_budget(&puts, &old).into_iter().find_map(|b| b.off) {
-            return Err(why);
-        }
-        let mut ops = self.path_removals(old)?;
-        ops.extend(self.path_entries(&puts)?);
-        self.session
-            .apply(Command { label: format!("path {id}: {} pieces", puts.len()), ops, merge: None })
-            .map_err(|e| e.to_string())?;
-        // The new entries are the last of each block, in the path's order.
-        let s = self.session.scenario().ok_or(NO_LEVEL)?;
-        let mut next: HashMap<BlockKind, usize> = HashMap::new();
-        for p in puts.iter().rev() {
-            *next.entry(p.piece.block).or_insert_with(|| s.block(p.piece.block).len()) -= 1;
-        }
-        let mut group = Vec::with_capacity(puts.len());
-        for p in &puts {
-            let at = next.get_mut(&p.piece.block).expect("every piece's block was counted");
-            group.extend(s.block(p.piece.block).placement_id(*at).map(|entry| (p.piece.block, entry)));
-            *at += 1;
-        }
-        let line = doc.line();
-        self.path_tool.revisions.push(Revision { id: id.to_owned(), doc, group, line });
-        self.path_tool.placed_at = None;
-        // The entries moved under the selection.
-        self.session.select(None);
-        self.paths_follow();
-        self.info(format!("{id}: {} pieces", puts.len()));
-        Ok(())
-    }
-
-    /// The adds of `puts`: each entry whole, so a step is adds and removals
-    /// alone.
-    fn path_entries(&self, puts: &[Put]) -> Result<Vec<Op>, String> {
-        let s = self.session.scenario().ok_or(NO_LEVEL)?;
-        let mut blank: HashMap<BlockKind, Vec<u8>> = HashMap::new();
-        // An object's id is its own: `new_entry` gives the first free one,
-        // which every entry of one command would share.
-        let mut ids: HashSet<u32> = s
-            .blocks
-            .iter()
-            .filter(|b| b.def.object_type.is_some())
-            .flat_map(|b| (0..b.len()).filter_map(|i| b.entry(i)))
-            .filter_map(|e| Some(u32::from_le_bytes(e.get(OBJECT_ID)?.try_into().ok()?)))
-            .collect();
-        let mut next_id = 1u32;
-        let mut ops = Vec::with_capacity(puts.len());
-        for p in puts {
-            let block = p.piece.block;
-            let def = layout::block(block);
-            let mut entry = match blank.entry(block) {
-                Entry::Occupied(e) => e.get().clone(),
-                Entry::Vacant(e) => e.insert(s.new_entry(block, None, None).map_err(|e| e.to_string())?).clone(),
-            };
-            if block == BlockKind::Scenery {
-                while !ids.insert(next_id) {
-                    next_id += 1;
-                }
-                entry[OBJECT_ID].copy_from_slice(&next_id.to_le_bytes());
-            }
-            let mut put = |field: Option<&FieldDef>, bytes: &[u8]| {
-                if let Some(f) = field {
-                    let at = f.offset as usize;
-                    entry[at..at + bytes.len()].copy_from_slice(bytes);
-                }
-            };
-            let floats = |v: &[f32]| v.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>();
-            let item = i16::try_from(p.piece.palette).map_err(|_| "a palette index is 16 bits")?;
-            put(def.role(Role::PaletteIndex), &item.to_le_bytes());
-            put(def.role(Role::Position), &floats(&p.at));
-            match def.role(Role::Rotation) {
-                Some(f) => put(Some(f), &floats(&p.ypr)),
-                None => put(def.role(Role::Facing), &floats(&p.ypr[..1])),
-            }
-            if p.scale != 1.0 {
-                put(def.role(Role::Scale), &floats(&[p.scale]));
-            }
-            ops.push(Op::Add { block, entry });
-        }
-        Ok(ops)
-    }
-
-    // The recipes on disk.
-
-    /// The recipe file of the open map: its package's, else the one beside
-    /// its map file. `None` for a level of the game's own.
-    fn paths_file(&self) -> Option<PathBuf> {
-        if let Some(dir) = self.session.package_dir() {
-            return Some(self.paths_file_in(&self.session.maps_dir().join(dir)));
-        }
-        let source = self.session.source()?;
-        (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
-    }
-
     /// The recipe file of the open map in the map package at `dir`.
     pub fn paths_file_in(&self, dir: &Path) -> PathBuf {
-        dir.join("sources").join(self.session.map_name().unwrap_or("map")).join(FILE)
+        paths_file_in(&self.session, dir)
     }
 
     /// The recipes of the paths the level has now. A save takes them with
     /// the map it writes: both are of the same moment.
     pub fn paths_now(&mut self) -> Recipes {
-        self.paths_follow();
-        let paths = self
+        self.desk_mut().paths_follow();
+        let desk = self.desk();
+        let paths = desk
             .path_tool
             .placed
             .iter()
             .map(|p| {
-                let doc = self.path_tool.doc_of(p);
-                Stored { id: p.id.clone(), recipe: doc.recipe.clone(), pieces: doc.pieces.iter().map(|p| self.path_stored(p)).collect() }
+                let doc = desk.path_tool.doc_of(p);
+                Stored { id: p.id.clone(), recipe: doc.recipe.clone(), pieces: doc.pieces.iter().map(|p| desk.path_stored(p)).collect() }
             })
             .collect();
         Recipes { stored: StoredPaths { paths }, unread: self.path_tool.unread.clone(), baked: self.path_tool.baked }
@@ -966,10 +503,15 @@ impl App {
 
     /// What of the open map only a save of the whole map keeps: the
     /// scenario's own ([`scenario_edit::Session::edits_beyond_lines`]) and
-    /// its paths' recipes.
+    /// its paths' recipes, less what the level document holds
+    /// ([`super::level_file`]).
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
-        beyond.extend(self.paths_unsaved().then_some("paths"));
+        if self.level_goes_to_package() {
+            beyond.retain(|kind| *kind != "placements");
+        } else {
+            beyond.extend(self.paths_unsaved().then_some("paths"));
+        }
         beyond
     }
 
@@ -1001,43 +543,211 @@ impl App {
         }
         written.is_ok()
     }
+}
+
+impl Desk<'_> {
+    /// Why no path can be drawn, if none can.
+    pub(crate) fn path_off(&self) -> Option<&'static str> {
+        if self.session.scenario().is_none() {
+            return Some(NO_LEVEL);
+        }
+        self.forge_mode.then_some(super::forge_mode::USE_PANEL)
+    }
+
+    /// Each path's newest revision with a piece in the scenario.
+    fn paths_placed(&self) -> Vec<Placed> {
+        let revisions = &self.path_tool.revisions;
+        let Some(s) = self.session.scenario().filter(|_| !revisions.is_empty()) else { return Vec::new() };
+        let mut entries: HashMap<(BlockKind, PlacementId), usize> = HashMap::new();
+        let blocks: HashSet<BlockKind> = revisions.iter().flat_map(|r| r.group.iter().map(|g| g.0)).collect();
+        for kind in blocks {
+            let block = s.block(kind);
+            entries.extend((0..block.len()).filter_map(|i| Some(((kind, block.placement_id(i)?), i))));
+        }
+        let mut out: Vec<Placed> = Vec::new();
+        for (revision, r) in revisions.iter().enumerate().rev() {
+            if out.iter().any(|p| p.id == r.id) {
+                continue;
+            }
+            let here: Vec<_> = r.group.iter().filter_map(|g| Some((g.0, *entries.get(g)?))).collect();
+            if !here.is_empty() {
+                out.push(Placed { id: r.id.clone(), revision, missing: r.group.len() - here.len(), entries: here });
+            }
+        }
+        out.sort_by_key(|p| revisions.iter().position(|r| r.id == p.id));
+        out
+    }
+
+    /// `doc` as it would be placed in the stead of the entries `old`.
+    pub(crate) fn path_preview_of(&self, doc: PathDoc, old: &[(BlockKind, usize)]) -> Preview {
+        let layout = doc.layout();
+        let (mut boxes, mut budget) = (Vec::new(), Vec::new());
+        if let Ok(l) = &layout {
+            let puts = doc.puts(l);
+            budget = self.path_budget(&puts, old);
+            let shapes: Vec<Bounds> = doc
+                .pieces
+                .iter()
+                .zip(&doc.recipe.pieces)
+                .map(|(p, spec)| {
+                    let half = spec.length as f32 * 0.5;
+                    let plain = Bounds { min: [p.middle as f32 - half, -0.15, 0.0], max: [p.middle as f32 + half, 0.15, 0.3] };
+                    self.path_bounds(p).unwrap_or(plain)
+                })
+                .collect();
+            for (put, p) in puts.iter().zip(&l.placements).take(PREVIEW_BOXES) {
+                let axes = geometry::rotation(put.ypr);
+                let b = &shapes[p.piece];
+                boxes.push(std::array::from_fn(|corner| {
+                    let c = [0, 1, 2].map(|k| (if corner >> k & 1 == 0 { b.min[k] } else { b.max[k] }) * put.scale);
+                    [0, 1, 2].map(|k| put.at[k] + axes[0][k] * c[0] + axes[1][k] * c[1] + axes[2][k] * c[2])
+                }));
+            }
+        }
+        Preview { rev: self.session.placement_rev(), line: doc.line(), doc, layout, boxes, budget }
+    }
+
+    /// The item `palette` of `block` as a piece, and its length: the model's
+    /// box along its facing, 1 world unit with no model.
+    pub(crate) fn path_piece(&self, block: BlockKind, palette: usize) -> Result<(Piece, PieceSpec), String> {
+        let s = self.session.scenario().ok_or(NO_LEVEL)?;
+        let def = layout::block(block);
+        if def.role(Role::Position).is_none() || def.role(Role::PaletteIndex).is_none() {
+            return Err(format!("{} has no palette: a path repeats palette items", block.name()));
+        }
+        let items = &s.block(block).palette;
+        match items.get(palette) {
+            None => return Err(format!("{}'s palette has {} items; no item {palette}", block.name(), items.len())),
+            Some(r) if r.is_none() => return Err(format!("{}'s palette item {palette} is empty", block.name())),
+            Some(_) => {}
+        }
+        let mut piece = Piece { block, palette, middle: 0.0 };
+        let mut length = PLAIN_LENGTH;
+        if let Some(b) = self.path_bounds(&piece) {
+            let round = |n: f32| (f64::from(n) * 1000.0).round() / 1000.0;
+            let long = round(b.max[0] - b.min[0]);
+            if long.is_finite() && long >= 0.05 {
+                (length, piece.middle) = (long, round((b.max[0] + b.min[0]) * 0.5));
+            }
+        }
+        Ok((piece, PieceSpec { length }))
+    }
+
+    /// The tag a piece places.
+    pub(crate) fn path_piece_tag(&self, piece: &Piece) -> Option<TagId> {
+        self.session.scenario()?.block(piece.block).palette.get(piece.palette).map(|r| r.id)
+    }
+
+    /// The model-space box of a piece's model (x is its facing).
+    fn path_bounds(&self, piece: &Piece) -> Option<Bounds> {
+        let marker = Marker {
+            block: piece.block,
+            index: usize::MAX,
+            position: [0.0; 3],
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: Some(self.path_piece_tag(piece)?),
+        };
+        self.session.placement_bounds(&marker).filter(|b| !b.is_empty())
+    }
+
+    /// What placing `puts` in the stead of the entries `old` does to each
+    /// block.
+    fn path_budget(&self, puts: &[Put], old: &[(BlockKind, usize)]) -> Vec<Budget> {
+        let Some(s) = self.session.scenario() else { return Vec::new() };
+        let mut out: Vec<Budget> = Vec::new();
+        for p in puts {
+            let block = p.piece.block;
+            match out.iter_mut().find(|b| b.block == block) {
+                Some(b) => b.after += 1,
+                None => {
+                    let now = s.block(block).len();
+                    let after = now - old.iter().filter(|e| e.0 == block).count() + 1;
+                    out.push(Budget { block, now, after, max: layout::block(block).max_count, off: None });
+                }
+            }
+        }
+        for b in &mut out {
+            b.off = layout::block(b.block)
+                .add_refusal
+                .map(str::to_owned)
+                .or_else(|| {
+                    let max = b.max.filter(|m| b.after > *m)?;
+                    Some(format!("{} would hold {} entries, past the engine's {max}", b.block.name(), b.after))
+                })
+                .or_else(|| self.session.kind_growth_refusal(b.block, b.after).map(str::to_owned));
+        }
+        out
+    }
+
+    /// The ops that take `old` out: from the last entry of a block down, as
+    /// a removal moves the block's last entry into the gap.
+    fn path_removals(&self, mut old: Vec<(BlockKind, usize)>) -> Result<Vec<Op>, String> {
+        if let Some(why) = old.iter().find_map(|e| self.session.remove_refusal(e.0)) {
+            return Err(why.into());
+        }
+        old.sort_by_key(|e| std::cmp::Reverse(e.1));
+        Ok(old.into_iter().map(|(block, index)| Op::Remove { block, index }).collect())
+    }
+
+    /// The adds of `puts`: each entry whole, so a step is adds and removals
+    /// alone.
+    fn path_entries(&self, puts: &[Put]) -> Result<Vec<Op>, String> {
+        let s = self.session.scenario().ok_or(NO_LEVEL)?;
+        let mut blank: HashMap<BlockKind, Vec<u8>> = HashMap::new();
+        // `new_entry` gives the first free object ID, which every entry of
+        // one command would share.
+        let mut ids = s.object_ids();
+        let mut ops = Vec::with_capacity(puts.len());
+        for p in puts {
+            let block = p.piece.block;
+            let def = layout::block(block);
+            let mut entry = match blank.entry(block) {
+                Entry::Occupied(e) => e.get().clone(),
+                Entry::Vacant(e) => e.insert(s.new_entry(block, None, None).map_err(|e| e.to_string())?).clone(),
+            };
+            if def.object_type.is_some() {
+                ids.give(&mut entry).map_err(|e| e.to_string())?;
+            }
+            let mut put = |field: Option<&FieldDef>, bytes: &[u8]| {
+                if let Some(f) = field {
+                    let at = f.offset as usize;
+                    entry[at..at + bytes.len()].copy_from_slice(bytes);
+                }
+            };
+            let floats = |v: &[f32]| v.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>();
+            let item = i16::try_from(p.piece.palette).map_err(|_| "a palette index is 16 bits")?;
+            put(def.role(Role::PaletteIndex), &item.to_le_bytes());
+            put(def.role(Role::Position), &floats(&p.at));
+            match def.role(Role::Rotation) {
+                Some(f) => put(Some(f), &floats(&p.ypr)),
+                None => put(def.role(Role::Facing), &floats(&p.ypr[..1])),
+            }
+            if p.scale != 1.0 {
+                put(def.role(Role::Scale), &floats(&[p.scale]));
+            }
+            ops.push(Op::Add { block, entry });
+        }
+        Ok(ops)
+    }
+
+    /// The recipe file of the open map: its map package's, else the one
+    /// beside its level document, else the one beside its map file. `None`
+    /// for a level of the game's own nobody saved.
+    fn paths_file(&self, store: &dyn ToolStore) -> Option<PathBuf> {
+        if let Some(dir) = self.session.package_dir() {
+            return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
+        }
+        if let Some(file) = self.session.map_name().and_then(|map| store.level_paths_file(map)) {
+            return Some(file);
+        }
+        let source = self.session.source()?;
+        (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
+    }
 
     fn path_stored(&self, piece: &Piece) -> StoredPiece {
         let tag = self.path_piece_tag(piece).and_then(|id| self.session.scenario()?.tags.get(&id)?.name.clone());
         StoredPiece { block: piece.block.name().into(), palette: piece.palette, tag, middle: piece.middle }
-    }
-
-    /// Read the open map's recipes and find their pieces in it.
-    fn paths_load(&mut self) {
-        if self.session.scenario().is_none() {
-            return;
-        }
-        let Some(file) = self.paths_file() else { return };
-        let text = match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(e) => {
-                self.error(format!("the map's paths: {}: {e}", file.display()));
-                self.path_tool.unread = Some(file);
-                return;
-            }
-        };
-        let stored: StoredPaths = match serde_json::from_str(&text) {
-            Ok(stored) => stored,
-            Err(e) => {
-                self.error(format!("the map's paths: {}: {e}", file.display()));
-                self.path_tool.unread = Some(file);
-                return;
-            }
-        };
-        let mut taken = HashSet::new();
-        for path in stored.paths {
-            let id = path.id.clone();
-            match self.path_found(path, &mut taken) {
-                Ok(revision) => self.path_tool.revisions.push(revision),
-                Err(why) => self.error(format!("{id} cannot be edited as a path: {why}")),
-            }
-        }
     }
 
     /// A stored path with the placements where its recipe puts its pieces;
@@ -1082,6 +792,300 @@ impl App {
         let line = doc.line();
         Ok(Revision { id: path.id, doc, group, line })
     }
+}
+
+impl DeskMut<'_> {
+    /// Follow the open level: another one drops the paths of the last and
+    /// reads its own; an edit or an undo finds the paths again.
+    pub(crate) fn paths_follow(&mut self) {
+        // Forge mode, or a level closed, takes the tool away, as Esc in a
+        // drag: the point goes back, or it would be written where the drag
+        // had it when the tool returns.
+        if self.path_tool.on && self.read().path_off().is_some() {
+            self.path_tool.cancel_drag();
+            (self.path_tool.on, self.path_tool.picker) = (false, None);
+        }
+        let world = self.session.world_rev();
+        if self.path_tool.world != Some(world) {
+            *self.path_tool = PathTool { on: self.path_tool.on, world: Some(world), ..Default::default() };
+            self.paths_load();
+        }
+        let rev = self.session.placement_rev();
+        if self.path_tool.placed_at == Some(rev) {
+            return;
+        }
+        self.path_tool.placed = self.read().paths_placed();
+        self.path_tool.placed_at = Some(rev);
+        let t = &mut *self.path_tool;
+        if let Some(id) = t.id.clone() {
+            match t.placed.iter().find(|p| p.id == id) {
+                Some(p) if t.drag.is_none() && !t.dirty => t.doc = t.revisions[p.revision].doc.clone(),
+                Some(_) => {}
+                // An undo took its pieces: the path in hand is a new one
+                // again, and a redo picks it back up.
+                None => {
+                    (t.id, t.was) = (None, Some(id));
+                    (t.drag, t.dirty) = (None, false);
+                }
+            }
+        } else if let Some(p) = t.was.as_ref().and_then(|was| t.placed.iter().find(|p| p.id == *was)) {
+            t.doc = t.revisions[p.revision].doc.clone();
+            (t.id, t.was) = (Some(p.id.clone()), None);
+        }
+        t.point = t.point.filter(|i| *i < t.doc.recipe.points.len());
+    }
+
+    // The tool in hand.
+
+    /// Put the tool in hand or away. A path drawn and not placed waits for
+    /// the tool to come back; a changed one is written first.
+    pub(crate) fn path_set_tool(&mut self, on: bool) -> Result<(), String> {
+        self.paths_follow();
+        if on {
+            if let Some(why) = self.read().path_off() {
+                return Err(why.into());
+            }
+            if self.water.on {
+                self.water_set_tool(false)?;
+            }
+            // The tool's Delete is a point's, not the selection's.
+            self.session.select(None);
+        } else {
+            self.path_tool.cancel_drag();
+            self.path_settle();
+            self.path_tool.picker = None;
+        }
+        self.path_tool.on = on;
+        Ok(())
+    }
+
+    /// Pick placed path `id`, or none: a new path in hand.
+    pub(crate) fn path_select(&mut self, id: Option<&str>) -> Result<(), String> {
+        self.path_tool.cancel_drag();
+        self.path_settle();
+        self.paths_follow();
+        let t = &mut *self.path_tool;
+        let doc = match id {
+            Some(id) => {
+                let p = t.placed.iter().find(|p| p.id == id).ok_or_else(|| format!("no path {id:?} on this level"))?;
+                let doc = t.revisions[p.revision].doc.clone();
+                // An undone path's curve comes back with Redo: it does not
+                // take the place of a drawing already set aside.
+                let undone = t.was.is_some() && t.draft.is_some();
+                if t.id.is_none() && !t.doc.recipe.points.is_empty() && !undone {
+                    t.draft = Some(std::mem::take(&mut t.doc));
+                }
+                doc
+            }
+            // The one set aside, else one that repeats what the last did.
+            None => t.draft.take().unwrap_or_else(|| PathDoc {
+                recipe: PathRecipe { points: Vec::new(), ..t.doc.recipe.clone() },
+                pieces: t.doc.pieces.clone(),
+            }),
+        };
+        (t.doc, t.id, t.was, t.point) = (doc, id.map(str::to_owned), None, None);
+        Ok(())
+    }
+
+    /// Write the picked path's changes as one step. One that cannot be
+    /// written goes back to what is placed and says why.
+    pub(crate) fn path_settle(&mut self) {
+        if !self.path_tool.dirty || self.path_tool.drag.is_some() {
+            return;
+        }
+        self.path_tool.dirty = false;
+        let Some(id) = self.path_tool.id.clone() else { return };
+        let doc = self.path_tool.doc.clone();
+        if let Err(why) = self.path_set(&id, doc) {
+            let t = &mut *self.path_tool;
+            if let Some(p) = t.placed.iter().find(|p| p.id == id) {
+                t.doc = t.revisions[p.revision].doc.clone();
+            }
+            self.error(format!("{id} is as it was: {why}"));
+        }
+    }
+
+    /// Esc: the drag, the picker, the point, the picked path, the tool.
+    pub(crate) fn path_step_out(&mut self) {
+        if self.path_tool.cancel_drag() || self.path_tool.picker.take().is_some() || self.path_tool.point.take().is_some() {
+            return;
+        }
+        let done = if self.path_tool.id.is_some() { self.path_select(None) } else { self.path_set_tool(false) };
+        if let Err(why) = done {
+            self.error(why);
+        }
+    }
+
+    /// The path in hand as it would be placed, made again when it or the
+    /// placements change. `None` with nothing drawn.
+    pub(crate) fn path_preview(&mut self) -> Option<&Preview> {
+        self.paths_follow();
+        let rev = self.session.placement_rev();
+        let t = &*self.path_tool;
+        if t.doc.recipe.points.is_empty() {
+            self.path_tool.preview = None;
+        } else if t.preview.as_ref().is_none_or(|p| p.rev != rev || p.doc != t.doc) {
+            let old = t.id.as_deref().and_then(|id| t.find(id)).map_or(Vec::new(), |p| p.entries.clone());
+            self.path_tool.preview = Some(self.read().path_preview_of(t.doc.clone(), &old));
+        }
+        self.path_tool.preview.as_ref()
+    }
+
+    /// Put `block`'s `palette` item in slot `i` of the path in hand's
+    /// pieces; one past the last adds it.
+    pub(crate) fn path_pick_piece(&mut self, i: usize, block: BlockKind, palette: usize) -> Result<(), String> {
+        let (piece, spec) = self.read().path_piece(block, palette)?;
+        let doc = &mut self.path_tool.doc;
+        if i < doc.pieces.len() {
+            (doc.pieces[i], doc.recipe.pieces[i]) = (piece, spec);
+        } else {
+            doc.pieces.push(piece);
+            doc.recipe.pieces.push(spec);
+        }
+        self.path_tool.touch();
+        Ok(())
+    }
+
+    // The writes, each one scenario step.
+
+    /// Place `doc` as a new path, `id` or the next free name. Its id.
+    pub(crate) fn path_add(&mut self, id: Option<&str>, doc: PathDoc) -> Result<String, String> {
+        self.paths_follow();
+        let id = match id.map(str::trim) {
+            Some("") => return Err("a path's id cannot be empty".into()),
+            Some(id) if self.path_tool.find(id).is_some() => return Err(format!("path {id:?} is already on this level")),
+            Some(id) => id.to_owned(),
+            None => self.path_tool.new_id(),
+        };
+        self.path_write(&id, doc, Vec::new())?;
+        Ok(id)
+    }
+
+    /// Change path `id` to `doc`: its pieces out, the new ones in. Nothing
+    /// is written when `doc` is what is placed, whole.
+    pub(crate) fn path_set(&mut self, id: &str, doc: PathDoc) -> Result<(), String> {
+        self.paths_follow();
+        let t = &*self.path_tool;
+        let p = t.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?;
+        if p.missing == 0 && *t.doc_of(p) == doc {
+            return Ok(());
+        }
+        let old = p.entries.clone();
+        self.path_write(id, doc, old)
+    }
+
+    /// Place the path in hand (the panel's Place, Enter), and pick it.
+    pub(crate) fn path_place(&mut self) -> Result<String, String> {
+        if self.path_tool.id.is_some() {
+            return Err("this path is placed: its changes are written as you make them".into());
+        }
+        let id = self.path_add(None, self.path_tool.doc.clone())?;
+        (self.path_tool.id, self.path_tool.was) = (Some(id.clone()), None);
+        Ok(id)
+    }
+
+    /// Remove path `id` and its pieces. How many went.
+    pub(crate) fn path_remove(&mut self, id: &str) -> Result<usize, String> {
+        self.paths_follow();
+        let old = self.path_tool.find(id).ok_or_else(|| format!("no path {id:?} on this level"))?.entries.clone();
+        let n = old.len();
+        let ops = self.read().path_removals(old)?;
+        self.session.apply(Command { label: format!("remove {id}"), ops, merge: None }).map_err(|e| e.to_string())?;
+        self.session.select(None);
+        if self.path_tool.id.as_deref() == Some(id) {
+            (self.path_tool.drag, self.path_tool.dirty) = (None, false);
+            self.path_select(None)?;
+        }
+        self.paths_follow();
+        self.info(format!("removed {id} and its {n} pieces"));
+        Ok(n)
+    }
+
+    /// Write `doc` as path `id` in the stead of the entries `old`, as one
+    /// scenario step, and remember its recipe with the placements made.
+    fn path_write(&mut self, id: &str, doc: PathDoc, old: Vec<(BlockKind, usize)>) -> Result<(), String> {
+        if let Some(why) = self.read().path_off() {
+            return Err(why.into());
+        }
+        let fitted = doc.layout()?;
+        if fitted.placements.is_empty() {
+            return Err(format!("no piece fits on the path: it is {:.2} world units long", fitted.length));
+        }
+        for p in &doc.pieces {
+            // An item that is not in the palette, or a palette since changed.
+            self.read().path_piece(p.block, p.palette)?;
+        }
+        let puts = doc.puts(&fitted);
+        if let Some(why) = self.read().path_budget(&puts, &old).into_iter().find_map(|b| b.off) {
+            return Err(why);
+        }
+        let mut ops = self.read().path_removals(old)?;
+        ops.extend(self.read().path_entries(&puts)?);
+        self.session
+            .apply(Command { label: format!("path {id}: {} pieces", puts.len()), ops, merge: None })
+            .map_err(|e| e.to_string())?;
+        // The new entries are the last of each block, in the path's order.
+        let s = self.session.scenario().ok_or(NO_LEVEL)?;
+        let mut next: HashMap<BlockKind, usize> = HashMap::new();
+        for p in puts.iter().rev() {
+            *next.entry(p.piece.block).or_insert_with(|| s.block(p.piece.block).len()) -= 1;
+        }
+        let mut group = Vec::with_capacity(puts.len());
+        for p in &puts {
+            let at = next.get_mut(&p.piece.block).expect("every piece's block was counted");
+            group.extend(s.block(p.piece.block).placement_id(*at).map(|entry| (p.piece.block, entry)));
+            *at += 1;
+        }
+        let line = doc.line();
+        self.path_tool.revisions.push(Revision { id: id.to_owned(), doc, group, line });
+        self.path_tool.placed_at = None;
+        // The entries moved under the selection.
+        self.session.select(None);
+        self.paths_follow();
+        self.info(format!("{id}: {} pieces", puts.len()));
+        Ok(())
+    }
+
+    // The recipes on disk.
+
+    /// Read the open map's recipes and find their pieces in it.
+    fn paths_load(&mut self) {
+        if self.session.scenario().is_none() {
+            return;
+        }
+        let Some(file) = self.read().paths_file(&*self.store) else { return };
+        let text = match self.store.read_paths(&file) {
+            Ok(Some(text)) => text,
+            Ok(None) => return,
+            Err(e) => {
+                self.error(format!("the map's paths: {}: {e}", file.display()));
+                self.path_tool.unread = Some(file);
+                return;
+            }
+        };
+        let stored: StoredPaths = match serde_json::from_str(&text) {
+            Ok(stored) => stored,
+            Err(e) => {
+                self.error(format!("the map's paths: {}: {e}", file.display()));
+                self.path_tool.unread = Some(file);
+                return;
+            }
+        };
+        let mut taken = HashSet::new();
+        for path in stored.paths {
+            let id = path.id.clone();
+            match self.read().path_found(path, &mut taken) {
+                Ok(revision) => self.path_tool.revisions.push(revision),
+                Err(why) => self.error(format!("{id} cannot be edited as a path: {why}")),
+            }
+        }
+    }
+
+}
+
+/// The recipe file of `session`'s map in the map package at `dir`.
+fn paths_file_in(session: &scenario_edit::Session, dir: &Path) -> PathBuf {
+    dir.join("sources").join(session.map_name().unwrap_or("map")).join(FILE)
 }
 
 /// The recipe file beside the map file `map`: `<name>.paths.json`.

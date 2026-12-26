@@ -63,8 +63,12 @@ impl std::fmt::Display for Message {
 }
 
 /// Resolves a name of a scenario thing (an object, a trigger volume, AI,
-/// ...) the map's scripts do not already use: `(type, type name, token)`
-/// to the literal's value bits.
+/// ...): `(type, type name, token)` to the literal's value bits. It is
+/// asked before the names the map's scripts already use, so a thing named
+/// or renamed since those were compiled is found. Where an object is
+/// wanted it is asked for the object type, then for the name type of that
+/// object (`object`, then `object_name`), which the literal then carries:
+/// the interpreter turns a name into the object ([`crate::cast`]).
 pub type Resolve<'a> = &'a dyn Fn(u16, &str, &[u8]) -> Option<u32>;
 
 /// What the compiler may use beyond the scenario and the catalog.
@@ -76,7 +80,8 @@ pub struct Options<'a> {
     /// Most node slots the tables may hold; [`RETAIL_NODES`] by default.
     /// A scenario already larger keeps its size as the limit.
     pub node_limit: Option<usize>,
-    /// Names of scenario things, read from its blocks by the caller.
+    /// Names of scenario things as they are, read from its blocks by the
+    /// caller.
     pub resolve: Option<Resolve<'a>>,
 }
 
@@ -887,14 +892,21 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// A name of type `t`: as the map's scripts already use it, a script,
-    /// or what the caller's resolver finds.
+    /// A name of type `t` and the literal's own type: what the caller's
+    /// resolver finds, as the map's scripts already use it, or a script.
     fn symbol(&self, t: u16, token: &[u8], text: Option<&str>) -> Option<(u16, u32)> {
-        if let Some(&Some(v)) = self.by_value.get(&(t, token.to_vec())) {
-            return Some(v);
+        let key = (t, token.to_vec());
+        let used = match (self.by_value.get(&key), self.by_source.get(&key)) {
+            (Some(&Some(v)), _) => Some(v),
+            (_, Some(&Some(d))) => Some((t, d)),
+            _ => None,
+        };
+        if let Some(found) = self.resolved(t, token) {
+            // The same thing keeps the type the map's scripts give it.
+            return used.filter(|(_, d)| *d == found.1).or(Some(found));
         }
-        if let Some(&Some(d)) = self.by_source.get(&(t, token.to_vec())) {
-            return Some((t, d));
+        if used.is_some() {
+            return used;
         }
         if t == SCRIPT
             && let Some(name) = text
@@ -902,8 +914,24 @@ impl<'a> Cx<'a> {
         {
             return Some((SCRIPT, self.script_high | u32::from(i)));
         }
+        None
+    }
+
+    /// What the caller's resolver finds for a name where type `t` is
+    /// wanted, with the type the literal carries: `t` itself, or for an
+    /// object the name type a literal converts to it from. An object list
+    /// takes an object's name or an AI's; a name both have is neither.
+    fn resolved(&self, t: u16, token: &[u8]) -> Option<(u16, u32)> {
         let resolve = self.resolve?;
-        resolve(t, &self.type_name(t), token).map(|d| (t, d))
+        let ask = |t: u16| resolve(t, &self.type_name(t), token).map(|d| (t, d));
+        ask(t).or_else(|| match t {
+            types::OBJECT..=types::SCENERY => ask(t - types::OBJECT + types::OBJECT_NAME),
+            types::OBJECT_LIST => match (ask(types::OBJECT_NAME), ask(types::AI)) {
+                (Some(x), None) | (None, Some(x)) => Some(x),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// A literal's own type, from its form: `true`, `false`, `none`, a

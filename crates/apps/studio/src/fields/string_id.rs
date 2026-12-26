@@ -19,12 +19,18 @@
 //! the press chose nothing.
 use dear_imgui_rs::{Key, MouseButton, WindowFlags};
 use map::TagId;
-use tags::registry::Field;
 
-use super::{Cx, le};
+use super::{Cx, Row, le, rows};
 use crate::app::tag_doc::strings::{self, Found, Match};
 use crate::app::{Action, TagAction, TagDoc};
-use crate::theme::{self, icon};
+use crate::theme;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::field::{Boxed, typed};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row as list_row;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch;
+use crate::ui::kit::menu::rule;
 
 /// The list under one string ID box, while open.
 pub(super) struct Open {
@@ -189,10 +195,11 @@ fn dismiss(
 }
 
 impl Cx<'_, '_> {
-    /// The string ID box at `a` (`b` its bytes): the text of its value, the
+    /// The row's string ID box (`b` its bytes): the text of its value, the
     /// list while editing, and the Add row for new text.
-    pub(super) fn string_id(&mut self, a: u32, f: &Field, b: &[u8]) {
+    pub(super) fn string_id(&mut self, r: &Row, b: &[u8], width: f32) {
         let ui = self.ui;
+        let (a, f) = (r.address, r.field);
         let key = (self.tag, a);
         let v = le(b, 0, 4) as u32;
         let current = match self.doc.string(v) {
@@ -200,12 +207,11 @@ impl Cx<'_, '_> {
             None if v == u32::MAX => String::new(),
             None => format!("#{v:#010x}"),
         };
+        let facts = self.facts(r);
+        let change = self.change(r);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::unset_ink());
-        let entered = theme::field_input(ui, "##v", || {
-            ui.input_text("##v", text).auto_select_all(true).hint("None").enter_returns_true(true).build()
-        });
-        drop(hint);
+        let boxed = Boxed { tip: rows::tip(r, &facts), width, icon: Some(Icon::Label), change, ..Boxed::default() };
+        let entered = boxed.show(ui, |w| typed(ui, "##v", text, "None", w));
         let active = ui.is_item_active();
         let left = ui.is_item_deactivated_after_edit() || (ui.is_item_active() && ui.is_key_pressed(Key::Tab));
         let hovered = ui.is_item_hovered();
@@ -224,14 +230,14 @@ impl Cx<'_, '_> {
         };
         open.refresh(self.doc, &typed);
         open.anchor = [min[0], max[1] + 2.0];
-        open.width = (max[0] - min[0]).max(super::TEXT_BOX);
+        open.width = max[0] - min[0];
         // Text the map has no string for says so in the box before it is
         // committed.
         if active && is_new(&typed, &current, open.found.exact) {
             let w = ui.calc_text_size(NEW_STRING)[0];
-            let y = (min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5).round();
-            if max[0] - w - 8.0 > min[0] + ui.calc_text_size(&typed)[0] + 16.0 {
-                ui.get_window_draw_list().add_text([max[0] - w - 8.0, y], theme::WARN, NEW_STRING);
+            let x = max[0] - w - space::FIELD;
+            if x > min[0] + ui.calc_text_size(&typed)[0] + 16.0 {
+                touch::text(ui, &theme::paint(), x, min[1], size::FIELD, w + 1.0, theme::WARN, NEW_STRING);
             }
         }
         if active && ui.is_key_pressed(Key::DownArrow) {
@@ -327,6 +333,8 @@ fn list(ui: &dear_imgui_rs::Ui, open: &Open, typed: &str) -> (Option<u32>, bool)
     let found = &open.found;
     let mut chosen = None;
     let shown = found.matches.len();
+    // The rows fill the window, which is as wide as the field.
+    ui.dummy([(open.width - 2.0 * theme::GAP).max(1.0), 0.0]);
     if typed.is_empty() {
         ui.text_disabled(format!("{} strings in this map", found.total));
     } else if found.total == 0 {
@@ -340,41 +348,27 @@ fn list(ui: &dear_imgui_rs::Ui, open: &Open, typed: &str) -> (Option<u32>, bool)
     }
     for (i, m) in found.matches.iter().enumerate() {
         if i > 0 && found.matches[i - 1].close && !m.close {
-            ui.separator();
+            rule(ui);
         }
-        let label = format!("{}##s{i}", m.text);
-        if ui
-            .selectable_config(&label)
-            .selected(open.pick == Some(i))
-            .size([open.width - 16.0, 0.0])
-            .build()
-        {
+        let note = if m.added { "added, unsaved" } else if m.close { "close" } else { "" };
+        let id = format!("string-{i}");
+        let row = list_row::Row::new(&id, &m.text).list().note(note).does("Uses this string").selected(open.pick == Some(i), true);
+        if row.show(ui).clicked {
             chosen = Some(m.value);
-        }
-        if m.added || m.close {
-            let note = if m.added { "added, unsaved" } else { "close" };
-            ui.same_line();
-            ui.text_disabled(note);
         }
     }
     let mut add = false;
     if found.exact.is_none() && !typed.is_empty() {
         if shown > 0 {
-            ui.separator();
+            rule(ui);
         }
         let tone = if open.asked { theme::WARN } else { theme::DIM };
-        ui.text_colored(tone, format!("{} \"{typed}\" is not in this map", icon::ALERT));
-        add = crate::ui::controls::action_off(
-            ui,
-            &format!("{} Add as new string ID", icon::PLUS),
-            "string-id-add",
-            open.problem.as_deref(),
-        );
-        if open.problem.is_none() && ui.is_item_hovered() {
-            ui.set_item_tooltip(
-                "Add and assign in one undo step · Written when you save the map",
-            );
-        }
+        ui.text_colored(tone, format!("\"{typed}\" is not in this map"));
+        add = Button::new("string-id-add", "Add as new string ID", "Adds it and uses it here in one undo step. It is written when you save the map")
+            .icon(Icon::New)
+            .beside_field()
+            .off(open.problem.as_deref())
+            .show(ui);
     }
     ui.text_disabled("Up/Down choose · Enter set · Esc cancel");
     (chosen, add)

@@ -299,7 +299,7 @@ impl App {
         let mut out = vec![doc.to_path_buf(), doc.with_file_name(RECEIPT_FILE)];
         if let Some(pin) = &g.draft {
             out.push(doc.with_file_name(PLAN_FILE));
-            if self.plan_draft(pin.draft).is_some_and(|d| d.underlay.is_some()) {
+            if self.plan.draft(pin.draft).is_some_and(|d| d.underlay.is_some()) {
                 out.push(doc.with_file_name(SKETCH_PNG));
                 out.push(doc.with_file_name(SKETCH_FILE));
             }
@@ -393,7 +393,7 @@ impl App {
         let mut files: Vec<(PathBuf, Vec<u8>)> = vec![(doc_path.with_file_name(RECEIPT_FILE), receipt.to_json().into_bytes())];
         let mut published_plan = None;
         if let Some(pin) = &pin {
-            let d = self.plan_draft(pin.draft).ok_or_else(|| {
+            let d = self.plan.draft(pin.draft).ok_or_else(|| {
                 err(code::REFUSED, format!("draft {} of proposal {id} is gone; stage it again", pin.draft))
             })?;
             if d.digest() != pin.digest {
@@ -426,7 +426,7 @@ impl App {
             published_plan = Some(plan);
         }
         self.blockout
-            .commit_with(document, format!("accept plan proposal {id}"), files)
+            .commit_with(&self.tool_store(), document, format!("accept plan proposal {id}"), files)
             .map_err(|e| err(code::FAILED, e))?;
         self.plan.accepted.insert(map, receipt);
         if let Some(plan) = published_plan {

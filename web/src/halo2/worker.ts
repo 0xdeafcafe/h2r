@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { DocOpened, DocSaved, MovieFrame, Request, Reply } from "./protocol";
+import type { DocOpened, DocSaved, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -23,6 +23,7 @@ interface Exports {
   h2w_map_tags(handle: number, ptr: number, len: number): number;
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
+  h2w_scenario_open(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
@@ -193,6 +194,12 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         // A copy out of the module's memory, handed over without another.
         const ranges = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, ranges } satisfies DocOpened }, [ranges]);
+        break;
+      }
+      case "scenario.open": {
+        const info = call(m, (p, n) => m.h2w_scenario_open(p, n), JSON.stringify(q.files)) as Omit<ScenarioOpened, "files">;
+        const files = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, files } satisfies ScenarioOpened }, [files]);
         break;
       }
       case "doc.save": {

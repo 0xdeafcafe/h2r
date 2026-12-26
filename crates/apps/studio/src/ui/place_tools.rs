@@ -12,7 +12,7 @@ use scenario_edit::{BlockKind, Role};
 
 use super::controls::{self, Mark, ToolItem};
 use crate::app::App;
-use crate::app::place_tools::AreaKind;
+use crate::app::place_tools::{AreaKind, Item};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Yaw};
@@ -165,9 +165,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         .map(|(i, b)| ToolItem::new(block_mark(*b), format!("scatter-block-{i}"), scatter_block_label(*b)).on(*b == tool.item.block))
         .collect();
     if let Some(i) = controls::icon_modes(ui, &blocks) {
-        tool.item.block = SCATTER_BLOCKS[i];
-        tool.item.palette = Some(0);
-        tool.item.like = None;
+        tool.item = Item { block: SCATTER_BLOCKS[i], ..Item::default() };
     }
     let has_palette = scenario_edit::layout::block(tool.item.block).role(Role::PaletteIndex).is_some();
     let palette_len = app.session.scenario().map_or(0, |s| s.block(tool.item.block).palette.len());
@@ -176,7 +174,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         if let Some(_c) = theme::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0) {
             for i in 0..palette_len {
                 if crate::ui::controls::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
-                    tool.item.palette = Some(i);
+                    (tool.item.palette, tool.item.tag) = (Some(i), None);
                 }
             }
         }
@@ -190,6 +188,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     };
     if controls::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy) {
         tool.item.like = if copy { selected.map(|(_, i)| i) } else { None };
+        tool.item.tag = None;
     }
 
     // How many and how far apart.
@@ -237,7 +236,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     app.place_tools.scatter = tool;
     let item = app.place_tools.scatter.item;
     let refusal = app.scatter_item_refusal(&item);
-    let (points, short) = match app.scatter_preview() {
+    let (points, short) = match app.desk_mut().scatter_preview() {
         Some(s) => (s.points.clone(), s.short()),
         None => (Vec::new(), None),
     };
@@ -366,7 +365,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
         ui.text_disabled("No target yet");
         return;
     };
-    let plan = app.launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
+    let plan = app.desk().launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
     match &plan {
         Ok(plan) => {
             let l = &plan.launch;

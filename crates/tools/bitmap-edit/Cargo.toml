@@ -1,13 +1,13 @@
 [package]
 name = "bitmap-edit"
-description = "The Textures tool's canvas of h2studio: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md)"
+description = "The picture document, the brush engine and the canvas of h2studio: layers, masks, selections, painting on the flat picture or through a model's UVs, developing a picture from settings, resampling, PNG in and out and undo by shared tiles (docs/tools/bitmap-edit/picture-document.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["tools/mesh-edit/modeling.md"]
+doc = ["tools/bitmap-edit/picture-document.md", "tools/mesh-edit/modeling.md"]
 status = "in progress"
 
 # No crate of the workspace: the canvas knows nothing of Halo formats.

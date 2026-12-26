@@ -513,7 +513,7 @@ mod tests {
         assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
         app.show_library(None);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("###tag-library-scope-1")).unwrap();
+        h.step(&mut app, &click("###tag-library-scope-0")).unwrap();
         assert!(app.home_front());
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.library.showing() && app.frame.library.scope == crate::app::frame::LibraryScope::Everything);

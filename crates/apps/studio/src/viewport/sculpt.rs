@@ -10,8 +10,9 @@ use geometry_edit::TargetKind;
 use geometry_edit::mesh_edit::MeshOp;
 use scenario_edit::geometry::Camera;
 
+use super::StageAction;
+use super::stage::Stage;
 use crate::app::modeling::ModelAction;
-use crate::app::{Action, App};
 
 /// Segments of a drawn ring.
 const SEGMENTS: usize = 48;
@@ -37,14 +38,14 @@ impl SculptBrush {
     /// Draws the brush and runs its stroke. Returns whether the mouse is
     /// over the mesh with the brush on, and whether a stroke is being
     /// dragged, so the camera and picking leave the mouse alone.
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
-        let settings = app.modeling.brush.clone();
-        let target = app.modeling.session.active.filter(|t| t.kind == TargetKind::Cluster);
+        let settings = stage.desk().modeling.brush.clone();
+        let target = stage.desk().modeling.session.active.filter(|t| t.kind == TargetKind::Cluster);
         let (Some(target), true) = (target, settings.on) else {
             return self.reset();
         };
-        let Some(mesh) = app.modeling.session.mesh(target) else {
+        let Some(mesh) = stage.desk().modeling.session.mesh(target) else {
             return self.reset();
         };
         let mouse = ui.io().mouse_pos();
@@ -71,8 +72,8 @@ impl SculptBrush {
         if self.drawing && !ui.is_mouse_down(MouseButton::Left) {
             self.drawing = false;
             let points = std::mem::take(&mut self.points);
-            app.dispatch(Action::Model(ModelAction::Seal));
-            app.dispatch(Action::Model(ModelAction::Apply {
+            stage.dispatch(StageAction::Model(ModelAction::Seal));
+            stage.dispatch(StageAction::Model(ModelAction::Apply {
                 target,
                 ops: vec![MeshOp::Sculpt(settings.stroke(points))],
                 merge: None,

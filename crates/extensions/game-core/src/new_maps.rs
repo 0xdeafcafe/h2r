@@ -300,7 +300,19 @@ fn large_picture(rgba: Vec<u8>) -> crate::hires::Picture {
     }
 }
 
+/// The packages the game lists from the maps folder. The browser's game
+/// lists its tag store's levels alone, whatever is in its `/data/maps`: the
+/// packages there are Studio's, and the page has no `MapGate` to fetch a
+/// joined game's map.
+fn listed_library(maps: &Path, browser: bool) -> Library {
+    if browser { Library::empty(maps) } else { Library::open(maps) }
+}
+
 pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
+    install_for(data_root, disc, cfg!(target_arch = "wasm32"))
+}
+
+fn install_for(data_root: &Path, disc: &mut dyn Disc, browser: bool) -> Result<Report> {
     let cfg = vfs::Config::new(data_root, HALO2_TITLE);
     let content_root = cfg.title_data_dir().join(vfs::CONTENT_DIR);
     let maps = crate::map_override::packages_dir(data_root);
@@ -319,7 +331,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     }
     let mut keep = BTreeSet::new();
     {
-        let mut library = Library::open(&maps);
+        let mut library = listed_library(&maps, browser);
         if maps.fs_is_dir() {
             report.notices.extend(library.take_notices());
         }

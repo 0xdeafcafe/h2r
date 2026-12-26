@@ -216,12 +216,14 @@ What goes through actions, from both sides:
 | Slide along the ground | `GestureSlide {ray, grab, offsets, opts}`, `EndGesture` (a drag: one step) | the move gizmo in slide mode (the Snap popover's switch, or Shift held) dispatches it every frame of a drag | `place.slide` |
 | Move and turn a placement | `MovePlacement` (one step); `GestureSet {position, ypr}`, `GestureScale`, `EndGesture` (a drag: one step, a multi-selection riding along) | the viewport gizmo dispatches the gesture actions every frame of a drag | `scenario.move` |
 | Add, duplicate, delete | `Add`, `DuplicateEntry`, `DeleteEntry` | outliner, toolbar, keys | `scenario.add`, `.duplicate`, `.delete`, `tag.block.*` |
+| Put left out netgame flags in play | `FixLeftOutFlags` (one step) | Problems, **Fix all flags** | `scenario.fix_flags` |
 | Select, frame | `Select`, `FocusSelected`, `FrameAll` | Scene, viewport, keys | `scenario.select`, `view.camera` |
 | Select a trigger volume | `SelectVolume` (clears the placements; selecting a placement clears it), `FocusSelected` | a click on a box the viewport shows, the Scene tab's Volumes group, the inspector's Frame | `volume.select {index?, focus?}` |
 | Move, turn and resize a trigger volume | `SetVolumeFrame {index, frame, merge}` (one step, or one per merge run); `VolumeGesture(frame)`, `EndGesture` (a gizmo drag: one step) | the viewport gizmo (move, turn, and scale along each axis), the inspector's centre, size and facing | `volume.set` |
 | Select a level collision surface | `SelectSurface` (clears the placements and the volume), `FocusSelected` | a click on a surface a collision layer shows when nothing else is under the cursor | `collision.select {index?, focus?}`, `collision.at {..., select: true}` |
 | Select a pathfinding sector, bot polygon, bot link or spot | `SelectNav` (clears the placements, the volume and the surface), `FocusSelected` | a click on what a Navigation layer shows when no placement or volume is under the cursor | `nav.pick {kind, index, focus?}`, `nav.pick {..., select: true}` |
 | Add a trigger volume, make a kill volume, remove either | `AddVolume {frame, kill}` (with `kill`, the volume and a kill trigger naming it in one step), `RemoveVolume(kind, index)`; `Delete` on a selected volume | the Scene tab's Volumes menu, the inspector's Delete and a kill trigger's Remove, the Delete key | `volume.add`, `volume.remove` |
+| Name an object, a device group or a trigger volume for scripts | `NameObject {block, index, name}`, `NameVolume {index, name}` (a squad: `Encounter(Set)`) | the agent API only | `names.set`, `names.list` |
 | Set fly speed | `SetFlySpeed` | viewport toolbar, wheel while flying | `view.camera {fly_speed}` |
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
 | Choose what the level is drawn with | `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; it applies to whichever picture shows) | the View menu's Shading rows | `view.lighting {mode?}` |
@@ -238,7 +240,7 @@ What goes through actions, from both sides:
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
-| Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, live_world?, game_audio?}` |
+| Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, game_start?, live_world?, game_audio?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
 | Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
@@ -339,7 +341,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 | Call | Writes |
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}`. A playlist whose file has map variants beside it for another version of the file is `REFUSED` with `data: {why: "map_variants_mismatch", path}`, by `doc.save_as` too, until the call has `replace_map_variants: true` |
-| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`) and the level geometry goes in as its map patch; returns `{saved: true, edit_target}`. Edits a package cannot hold (placements first, `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
+| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`), the level geometry goes in as its map patch and the placements as the level document ([level-document.md](../../../tools/scenario-edit/level-document.md)); returns `{saved: true, edit_target}`. Edits a package cannot hold (encounters, areas and the rest of `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
 | `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
 
 A write with no package goes to Unsorted (`scratch`) and answers `package: "scratch"`; nothing asks for one. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.

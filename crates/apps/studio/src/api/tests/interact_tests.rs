@@ -461,6 +461,34 @@ fn a_palette_tag_drops_on_the_viewport_as_a_placement() {
     assert!(why.contains("palette"), "{why}");
 }
 
+/// A weapon the map holds and no palette lists: the drop adds its palette
+/// entry with the placement, one undo step for both.
+#[test]
+fn a_dropped_tag_no_palette_lists_joins_the_palette_in_the_same_step() {
+    let t = Temp::new("drop-new-palette-entry");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    open_map(&mut api, &mut app, &t, "spare.map", fixture::fixture_with_spare_weapon());
+    let palette = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).palette.len();
+    let (n, listed) = (entries(&app, BlockKind::Weapons).len(), palette(&app));
+    let tag = "tag:weap:objects\\test\\kit";
+    let drop = json!({"payload": {"tag": tag}, "target": {"viewport": [3, 4, 5]}});
+    let found = call(&mut api, &mut app, m::TAG_SEARCH, json!({"query": "kit", "placeable": true}));
+    assert_eq!((&found["hits"][0]["tag"], &found["hits"][0]["palette"]), (&json!(tag), &Value::Null), "{found}");
+
+    app.dispatch(Action::SetAllowGrowth(false));
+    let why = call(&mut api, &mut app, m::DROP_CHECK, drop.clone())["why"].as_str().unwrap().to_owned();
+    assert!(why.contains("growing"), "{why}");
+
+    app.dispatch(Action::SetAllowGrowth(true));
+    assert_eq!(call(&mut api, &mut app, m::DROP_CHECK, drop.clone())["ok"], true);
+    call(&mut api, &mut app, m::DROP_APPLY, drop);
+    assert_eq!((entries(&app, BlockKind::Weapons).len(), palette(&app)), (n + 1, listed + 1));
+    assert_eq!(app.session.scenario().unwrap().label(BlockKind::Weapons, n), format!("{n}: kit"));
+    app.dispatch(Action::Undo);
+    assert_eq!((entries(&app, BlockKind::Weapons).len(), palette(&app)), (n, listed), "one step");
+}
+
 /// A Scene row dropped on another of its block reorders the block; a
 /// named placement and another block's row are refused.
 #[test]

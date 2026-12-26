@@ -11,12 +11,16 @@
 //! A seed makes a run repeat; re-roll draws a new one. The window's
 //! Scatter section ([`crate::ui::place_tools`]) and `place.scatter`
 //! ([`crate::api`]) call [`scatter`] with the same inputs.
+//!
+//! What is laid when there is more than one thing, and the limits of slope,
+//! height, walls, water, spawns and paths, are the brush's
+//! ([`super::brush`]), which throws the darts for both.
 
-use scenario_edit::geometry::{self, Ray, Tri, Vec3};
+use scenario_edit::geometry::{self, Tri, Vec3};
 use scenario_edit::marker_view::game_markers::{Area, Shape};
 use scenario_edit::volumes::Frame;
 
-use super::placing;
+use super::brush::{self, Brush};
 
 /// The most points one scatter makes.
 pub const MAX_POINTS: usize = 500;
@@ -27,7 +31,11 @@ pub const DENSITY_FLOOR: f32 = 100.0;
 /// The most scale jitter: a point's scale stays within 1 ± this.
 pub const MAX_JITTER: f32 = 0.9;
 /// How far above the area's top the drop to the ground starts.
-const DROP_ABOVE: f32 = 0.01;
+pub(super) const DROP_ABOVE: f32 = 0.01;
+/// Cells across a stroke's radius, and at most across the whole of it, when
+/// its floor is counted.
+const STROKE_CELLS: f32 = 8.0;
+const MOST_CELLS: f32 = 256.0;
 
 /// Where the points go.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,9 +50,58 @@ pub enum Region {
     Volume(Frame),
     /// A netgame flag's area round its marker at `centre`, facing `yaw`.
     Flag { centre: Vec3, yaw: f32, area: Area },
+    /// Where a brush of `radius` was held along `points`, reaching `height`
+    /// under and over it. Made by [`Region::stroke`].
+    Stroke { points: Vec<Vec3>, radius: f32, height: f32 },
 }
 
 impl Region {
+    /// The area of a brush drawn through `points`. Points nearer than half
+    /// the brush to the last are left out, but for the end: a slow hand gives
+    /// the same area as a quick one.
+    pub fn stroke(points: &[Vec3], radius: f32, height: f32) -> Self {
+        let mut kept: Vec<Vec3> = Vec::new();
+        for (i, p) in points.iter().enumerate() {
+            let near = kept.last().is_some_and(|l| floor_dist2([l[0], l[1]], [p[0], p[1]]) < (radius / 2.0).powi(2));
+            if !near || (i + 1 == points.len() && kept.last() != Some(p)) {
+                kept.push(*p);
+            }
+        }
+        Self::Stroke { points: kept, radius, height }
+    }
+
+    /// Where the brush was held for the point at `xy`: the nearest of its
+    /// path, or a circle's centre. `None` for an area nobody stands in.
+    pub fn held_at(&self, xy: [f32; 2]) -> Option<Vec3> {
+        match self {
+            Self::Stroke { points, .. } => brush::nearest(points, xy).map(|(p, _)| p),
+            Self::Circle { center, .. } => Some(*center),
+            _ => None,
+        }
+    }
+
+    /// The lowest and highest the ground may be at `xy`: a stroke goes up and
+    /// down with the ground it was drawn over.
+    pub fn column(&self, xy: [f32; 2]) -> (f32, f32) {
+        match (self, self.held_at(xy)) {
+            (Self::Stroke { height, .. }, Some(held)) => (held[2] - height, held[2] + height),
+            _ => self.z_range(),
+        }
+    }
+
+    /// The least and most x and y of its floor.
+    pub fn across(&self) -> [[f32; 2]; 2] {
+        let (corners, more) = match self {
+            Self::Stroke { points, radius, .. } => (points.clone(), *radius),
+            _ => (self.outline(), 0.0),
+        };
+        corners.iter().fold([[f32::MAX; 2], [f32::MIN; 2]], |[lo, hi], p| {
+            [
+                [lo[0].min(p[0] - more), lo[1].min(p[1] - more)],
+                [hi[0].max(p[0] + more), hi[1].max(p[1] + more)],
+            ]
+        })
+    }
     /// The lowest and highest points the ground may be at.
     pub fn z_range(&self) -> (f32, f32) {
         match self {
@@ -58,6 +115,11 @@ impl Region {
                 Shape::Sphere(r) => (centre[2] - r, centre[2] + r),
                 _ => (centre[2] - area.below, centre[2] + area.above),
             },
+            Self::Stroke { points, height, .. } => {
+                let z = points.iter().map(|p| p[2]);
+                let (lo, hi) = z.fold((f32::MAX, f32::MIN), |(lo, hi), z| (lo.min(z), hi.max(z)));
+                (lo - height, hi + height)
+            }
         }
     }
 
@@ -68,6 +130,7 @@ impl Region {
             Self::Box { .. } | Self::Volume(_) => self.z_range().0,
             Self::Circle { center, .. } => center[2],
             Self::Flag { centre, .. } => centre[2],
+            Self::Stroke { points, .. } => points.first().map_or(0.0, |p| p[2]),
         }
     }
 
@@ -82,6 +145,24 @@ impl Region {
                 Shape::Box { half } => 4.0 * half[0] * half[1],
                 Shape::Path(points) => shoelace(points).abs(),
             },
+            // A stroke crosses itself, so its floor is counted in cells.
+            Self::Stroke { points, radius, .. } => {
+                if points.is_empty() || *radius <= 0.0 {
+                    return 0.0;
+                }
+                let [lo, hi] = self.across();
+                let span = [hi[0] - lo[0], hi[1] - lo[1]];
+                let cell = (radius / STROKE_CELLS).max(span[0].max(span[1]) / MOST_CELLS);
+                let cells = |k: usize| (span[k] / cell).ceil() as usize;
+                let middle = |i: usize, k: usize| lo[k] + (i as f32 + 0.5) * cell;
+                let held = (0..cells(0))
+                    .flat_map(|i| (0..cells(1)).map(move |j| (i, j)))
+                    .filter(|(i, j)| {
+                        brush::nearest(points, [middle(*i, 0), middle(*j, 1)]).is_some_and(|(_, d2)| d2 <= radius * radius)
+                    })
+                    .count();
+                held as f32 * cell * cell
+            }
         }
     }
 
@@ -119,6 +200,7 @@ impl Region {
                     area.contains_turned(*centre, *yaw, [p[0], p[1], centre[2]]).then_some(p)
                 }
             },
+            Self::Stroke { points, radius, .. } => stroke_sample(points, *radius, u, v),
         }
     }
 
@@ -153,8 +235,89 @@ impl Region {
                         .collect()
                 }
             },
+            Self::Stroke { points, radius, .. } => match points.as_slice() {
+                [] => Vec::new(),
+                [only] => ring(*only, *radius),
+                // Down one side, round the end and back up the other.
+                line => {
+                    let turned: Vec<Vec3> = line.iter().rev().copied().collect();
+                    let mut out = stroke_side(line, *radius);
+                    out.extend(stroke_side(&turned, *radius));
+                    out
+                }
+            },
         }
     }
+}
+
+/// The left side of a stroke as it runs, with the half ring round its end.
+fn stroke_side(line: &[Vec3], radius: f32) -> Vec<Vec3> {
+    let heading = |i: usize| {
+        let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        (b[1] - a[1]).atan2(b[0] - a[0])
+    };
+    let off = |p: Vec3, turn: f32| [p[0] + radius * turn.cos(), p[1] + radius * turn.sin(), p[2]];
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let mut out: Vec<Vec3> = line.iter().enumerate().map(|(i, p)| off(*p, heading(i) + quarter)).collect();
+    if let Some(end) = line.last() {
+        let along = heading(line.len() - 1) + quarter;
+        out.extend((1..12).map(|i| off(*end, along - std::f32::consts::PI * i as f32 / 12.0)));
+    }
+    out
+}
+
+/// The point of a stroke's floor that `u`, `v` map to. The stroke is a disc
+/// at each point and a rectangle between each two. A point two of them hold
+/// counts for the first only, so where the stroke crosses itself is no denser
+/// than the rest.
+fn stroke_sample(points: &[Vec3], radius: f32, u: f32, v: f32) -> Option<[f32; 2]> {
+    if radius <= 0.0 {
+        return None;
+    }
+    let disc = std::f32::consts::PI * radius * radius;
+    let long = |i: usize| floor_dist2([points[i][0], points[i][1]], [points[i + 1][0], points[i + 1][1]]).sqrt();
+    let n = points.len();
+    // Part 2i is the disc at point i, 2i + 1 the rectangle after it.
+    let parts = (2 * n).checked_sub(1)?;
+    let area = |part: usize| if part % 2 == 0 { disc } else { 2.0 * radius * long(part / 2) };
+    let mut left = u * (0..parts).map(area).sum::<f32>();
+    let part = (0..parts)
+        .find(|&part| {
+            let here = left < area(part);
+            if !here {
+                left -= area(part);
+            }
+            here
+        })
+        .unwrap_or(parts - 1);
+    let part_u = (left / area(part).max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+    let i = part / 2;
+    let a = points[i];
+    let at = if part % 2 == 0 {
+        let (s, c) = (std::f32::consts::TAU * v).sin_cos();
+        let d = radius * part_u.sqrt();
+        [a[0] + d * c, a[1] + d * s]
+    } else {
+        let b = points[i + 1];
+        let l = long(i).max(f32::MIN_POSITIVE);
+        let (dx, dy) = ((b[0] - a[0]) / l, (b[1] - a[1]) / l);
+        let (along, aside) = (part_u * l, (2.0 * v - 1.0) * radius);
+        [a[0] + along * dx - aside * dy, a[1] + along * dy + aside * dx]
+    };
+    let held = |part: usize| {
+        let p = points[part / 2];
+        if part % 2 == 0 {
+            return floor_dist2([p[0], p[1]], at) < radius * radius;
+        }
+        let q = points[part / 2 + 1];
+        let d = [q[0] - p[0], q[1] - p[1]];
+        let l2 = d[0] * d[0] + d[1] * d[1];
+        let w = [at[0] - p[0], at[1] - p[1]];
+        let along = w[0] * d[0] + w[1] * d[1];
+        let across = w[0] * d[1] - w[1] * d[0];
+        l2 > 0.0 && (0.0..=l2).contains(&along) && across * across <= radius * radius * l2
+    };
+    (!(0..part).any(held)).then_some(at)
 }
 
 fn shoelace(points: &[[f32; 2]]) -> f32 {
@@ -242,19 +405,43 @@ pub struct Scatter {
     pub no_ground: usize,
     /// Darts too near a point or another placement.
     pub crowded: usize,
+    /// Which of the brush's things each point is ([`Brush::pieces`]).
+    pub pieces: Vec<usize>,
+    /// Darts on ground too steep or too flat.
+    pub steep: usize,
+    /// Darts on ground too low or too high.
+    pub outside: usize,
+    /// Darts past a wall, or whose thing would stand in one.
+    pub walled: usize,
+    /// Darts under water.
+    pub wet: usize,
+    /// Darts on a spawn or a path.
+    pub kept: usize,
 }
 
 impl Scatter {
     /// Why fewer points came than were asked for, if they did.
     pub fn short(&self) -> Option<String> {
         (self.points.len() < self.wanted).then(|| {
-            format!(
+            let mut why = format!(
                 "{} of {} fit: {} darts found no ground in the area and {} were too near another",
                 self.points.len(),
                 self.wanted,
                 self.no_ground,
                 self.crowded
-            )
+            );
+            for (n, what) in [
+                (self.steep, "the slope is not asked for"),
+                (self.outside, "the height is not asked for"),
+                (self.walled, "a wall is in the way"),
+                (self.wet, "it is under water"),
+                (self.kept, "a spawn or a path is kept clear"),
+            ] {
+                if n > 0 {
+                    why.push_str(&format!("; {n} fell where {what}"));
+                }
+            }
+            why
         })
     }
 }
@@ -275,7 +462,7 @@ pub fn reroll(seed: u64) -> u64 {
 }
 
 /// splitmix64: a seed gives the same run on every machine.
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
     fn next_u64(&mut self) -> u64 {
@@ -286,92 +473,20 @@ impl Rng {
         z ^ (z >> 31)
     }
     /// A unit in [0, 1).
-    fn unit(&mut self) -> f32 {
+    pub(super) fn unit(&mut self) -> f32 {
         (self.next_u64() >> 40) as f32 / (1u64 << 24) as f32
     }
 }
 
 /// The squared distance across the floor.
-fn floor_dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn floor_dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
 }
 
 /// The points of a scatter over `region` on `world`, keeping clear of
 /// `others` (the other placements' positions) by [`Spec::avoid`].
 pub fn scatter(spec: &Spec, region: &Region, world: &[Tri], others: &[Vec3]) -> Scatter {
-    let wanted = wanted(spec.amount, region);
-    let mut out = Scatter { wanted, ..Scatter::default() };
-    if wanted == 0 {
-        return out;
-    }
-    let (bottom, top) = region.z_range();
-    // Only the triangles that can be under a point: across the area's
-    // floor and between its heights.
-    let (lo, hi) = region.outline().iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-        ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-    });
-    let near: Vec<Tri> = if spec.ground {
-        world
-            .iter()
-            .filter(|t| {
-                let x = t.p.iter().map(|p| p[0]);
-                let y = t.p.iter().map(|p| p[1]);
-                let z = t.p.iter().map(|p| p[2]);
-                x.clone().fold(f32::MAX, f32::min) <= hi[0]
-                    && x.fold(f32::MIN, f32::max) >= lo[0]
-                    && y.clone().fold(f32::MAX, f32::min) <= hi[1]
-                    && y.fold(f32::MIN, f32::max) >= lo[1]
-                    && z.clone().fold(f32::MAX, f32::min) <= top + DROP_ABOVE
-                    && z.fold(f32::MIN, f32::max) >= bottom - DROP_ABOVE
-            })
-            .copied()
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let reach = spec.avoid.max(0.0);
-    let others: Vec<[f32; 2]> = others
-        .iter()
-        .filter(|p| p[0] >= lo[0] - reach && p[0] <= hi[0] + reach && p[1] >= lo[1] - reach && p[1] <= hi[1] + reach)
-        .map(|p| [p[0], p[1]])
-        .collect();
-    let spacing2 = spec.spacing.max(0.0).powi(2);
-    let avoid2 = reach * reach;
-    let jitter = spec.scale_jitter.clamp(0.0, MAX_JITTER);
-    let mut rng = Rng(spec.seed);
-    for _ in 0..wanted * ATTEMPTS {
-        if out.points.len() >= wanted {
-            break;
-        }
-        let (u, v) = (rng.unit(), rng.unit());
-        let Some(xy) = region.sample(u, v) else { continue };
-        if out.points.iter().any(|p| floor_dist2([p.at[0], p.at[1]], xy) < spacing2)
-            || (avoid2 > 0.0 && others.iter().any(|o| floor_dist2(*o, xy) < avoid2))
-        {
-            out.crowded += 1;
-            continue;
-        }
-        let (at, normal) = if spec.ground {
-            let ray = Ray { origin: [xy[0], xy[1], top + DROP_ABOVE], dir: [0.0, 0.0, -1.0] };
-            match placing::surface_hit(&near, &ray).filter(|h| h.point[2] >= bottom - DROP_ABOVE) {
-                Some(hit) => (hit.point, hit.normal),
-                None => {
-                    out.no_ground += 1;
-                    continue;
-                }
-            }
-        } else {
-            ([xy[0], xy[1], region.rest_z()], [0.0, 0.0, 1.0])
-        };
-        let yaw = match spec.yaw {
-            Yaw::Random => rng.unit() * std::f32::consts::TAU,
-            Yaw::Fixed(y) => y,
-        };
-        let [pitch, roll] = if spec.align { placing::tilt_to_normal(yaw, normal).unwrap_or([0.0; 2]) } else { [0.0; 2] };
-        let scale = if jitter > 0.0 { 1.0 + (rng.unit() * 2.0 - 1.0) * jitter } else { 1.0 };
-        out.points.push(Point { at, ypr: [yaw, pitch, roll], scale, normal });
-    }
-    out
+    brush::lay(spec, &Brush::default(), region, world, others)
 }
 
 #[cfg(test)]

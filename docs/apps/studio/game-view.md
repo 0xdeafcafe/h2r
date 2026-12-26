@@ -515,9 +515,20 @@ first surface between (`play::fly_out`, `Play::drive_fly_out`):
 | 0 to 1 over 0.6 s, eased | straight back and up, only away from him | blended |
 | 1 | behind and above, looking at him | the editor's (70 by default) |
 
-Any camera input ends the flight where it is. The camera ends there, so
-the Draft and the game at rest both start from it; the flight back into his eye is not
-drawn.
+The game goes on drawing the frozen Spartan with his gun
+([editor-play.md](editor-play.md), "The Spartan stays"), so the camera is
+never left in his head, where the gun is across the whole picture:
+
+- The flight is stepped by Studio's update, not by the viewport, so it
+  lands under `h2studio --serve` too.
+- Camera input ends the flight where it is, or 1.1 m out of him
+  (`fly_out::OUT`) when it is nearer.
+- With a wall at his back the spot is beside him or before him.
+- A camera placed by something else (`view.camera`, a framing) ends the
+  flight and stays.
+
+The camera ends there, so the Draft and the game at rest both start from
+it; the flight back into his eye is not drawn.
 - `free`: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
   eye, or at the `eye` `game.camera` gives, or at a cinematic's camera
@@ -629,7 +640,9 @@ frames past the level's first at most. Playing as the Spartan, the
 level's first frame shows. The selection and the editor camera are
 Studio's, and a reload leaves both as they were. Tests:
 `studio::play::world_cut::tests::a_reload_is_first_seen_from_the_editor_camera`,
-`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`.
+`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`,
+`studio::play::stress_tests::an_edit_that_loads_the_level_again_does_not_start_play`,
+`studio::play::stress_tests::a_refused_load_at_rest_starts_the_level_again_at_rest`.
 
 ### Menu work at launch
 
@@ -661,15 +674,18 @@ Studio pairs the game after installing the document (`Play::drive_rest`, `Reques
 
 After Stop, an unmounted game keeps receiving live edits. Changes that
 require a layout reload wait for Play. A game with only session pause
-also waits for Play to receive edits.
+also waits for Play to receive edits. In a game at rest since its start,
+an edit that needs a layout reload reloads the level at once and ends at
+rest (`Play::reload_at_rest`): only Play mounts the simulation. When the
+game refuses the reload, the one started in its place is at rest too.
 
 | Step | What happens |
 |---|---|
-| Open a map | The game starts at rest and draws the World |
-| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
+| Open a map | The renderer's own process draws the World while the game starts at rest behind it, then the game does ([level-view.md](level-view.md)) |
+| The game is set to start on Play, or never | The renderer's picture stays. With none, **Enable Live World** sets the game to start in the background and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
 | The game cannot start | The empty World shows the reason and **Restart game** (`Play::retry_rest`) |
 | The level falls back to the game's menu | The game is alive: the World says `The level didn't load` with **Reload level** (`Play::reload_world`, which ends that game and its link and starts the level again) and **Stop** |
-| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
+| The game exits | started again once, at rest, after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's position |
 | **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+Alt+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
@@ -709,7 +725,8 @@ is built once, and start work only when a Forge session or a Firefight
 round does. `load.timeline`'s `launch` reads the boot phase
 by phase, up to `first level frame`.
 
-`game.settings {live_world}` turns the start at rest off (on by default,
+**Start the game** in the Game menu, or `game.settings {game_start}`, turns
+the start at rest off ([level-view.md](level-view.md#starting-the-game);
 off under tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 
@@ -725,16 +742,18 @@ An own game that exits without Studio ending it (`Play::child_exited`,
 
 ```
 exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
-  at rest, not restarted yet ─> started again after 2 s (restarts = 1)
-  at rest, restarted already  ─> stop: the reason and Restart game
-  playing (simulation mounted) ─> stop: the reason and Restart game
+  at rest or played, not restarted yet ─> at rest again after 2 s (restarts = 1)
+  restarted already                    ─> stop: the reason and Restart game
+  a start for Play, its level not up   ─> stop: the reason and Restart game
 ```
 
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
-| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart game** |
-| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count |
+| The World | the renderer's picture with the reason and **Restart game** under it ([level-view.md](level-view.md#who-draws)). With no such picture, and under its **Details**, the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, `The last game stopped: <reason>` on the new start until its picture shows (`recovery.after`), then, when that one ends too, the crash with its log, its crash report and **Restart game** |
+| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count. A game that was played comes back at rest, not in Play. A film, a stage and a package preview are not started again |
+| Another level | an exit belongs to its level (`Play::exited_on`): while another level loads the old one's game is not started, and the next level's first start waits for nothing and owes its own restart |
+| A stop meanwhile | `game.stop` and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The game's log | everything the game printed, in `<data>/logs/preview/<unix>-<pid>-<n>.log` (`launch::log_file`: when this Studio first started a game, its pid, and the launch's number), beside the `logs/play` of a windowed `h2 play`. It stays after Studio closes. The newest 20 are kept (`launch::LOGS_KEPT`, pruned at each start). The crash screen and `game.status` (`exited.log`, `recovery.log`, `world.run.log`) name the path |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
@@ -844,7 +863,7 @@ A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_res
 
 `game.status`' `recovery` is the same state:
 `{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
-with `starting {level, step, steps, elapsed_ms, slow, load, reload}` (`reload`: what a reload is for, `null` for a first start), `retrying {why,
+with `starting {level, step, steps, elapsed_ms, slow, load, reload, after}` (`reload`: what a reload is for, `null` for a first start; `after`: why the last game stopped, on the start after it), `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
 due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
@@ -857,6 +876,25 @@ max_restarts, gave_up, log, tail, report}`. Tests:
 `studio::play::warm_tests::stop_ends_a_game_whose_level_failed_to_load`,
 `studio::api::tests::game_tests::status_reports_the_worlds_recovery_screen`,
 `studio::play::feedback::tests::link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting`.
+
+### The stress tests
+
+`studio::play::stress_tests` goes through a level as a person does, by the
+methods an agent calls, on invented games behind an `h2` that is a shell
+script. No disc or game is needed. After every frame `game.status` is
+read: the World may be loading or reconnecting, and never says a game
+exited, was lost or is being started again. After every step the open
+level's picture shows with nothing over it, and its game holds every edit.
+
+| Test | The steps |
+|---|---|
+| `rounds_of_editing_and_playing_keep_the_one_game` | camera, delete, add, move, undo, redo, lighting, Play, pause, resume, Edit, a dropped link, twice: one process throughout |
+| `switching_levels_runs_one_game_on_the_open_one` | three levels in turn and back, then three opened over each other, `game.stop`, `game.start`: one process at a time, the open level's |
+| `an_edit_that_loads_the_level_again_does_not_start_play` | an edit at rest that needs a layout reload |
+| `a_refused_load_at_rest_starts_the_level_again_at_rest` | the same, on a game that refuses `map.reload` |
+
+They do not cover what only a real game shows: its load times, its
+picture and its snapshots.
 
 ### An h2 older than Studio
 
@@ -1425,7 +1463,7 @@ crosses, links, players' names and views) and for each kind of volume
 (`ui::layers::show_menu`). The presets **Gameplay**, **Function** and
 **Everything** switch every kind on, and the others switch them off. The choice
 is kept in `<data root>/studio/world-show.json` (`app::world_show`) and is
-there at the next start; Solo is not part of it.
+there at the next start, with whether the areas draw simple; Solo is not part of it.
 
 
 ### The overlays' marks are the game's
@@ -1477,11 +1515,11 @@ whole geometry again each time it changes.
 
 ### The placements' markers are the game's
 
-The markers' glyphs, fills and
-wires are packed once in world space with no camera in them
+The markers' glyphs, fills,
+wires and the areas' strips are packed once in world space with no camera in them
 (`gameplay_view::pack_selection`, `picture_marks::PictureMarks::refresh`;
 `play/presence/placements.rs`: wires grouped by look, triangles as ten
-numbers a vertex), under a revision that changes only when the placements,
+numbers a vertex, an area's strip as one triangle strip), under a revision that changes only when the placements,
 the layers, the selection, the palette or the map's tags do. The viewport
 leaves them in `Published` each frame; `play::presence` puts them in the
 `editor.marks` set as a `placements` entry
@@ -1496,9 +1534,18 @@ and a camera move sends nothing.
 
 ```
  viewport: pack_selection ─> Placed {rev, geometry} ─> Published
- Published ─> play::presence ─> editor.marks {placements: rev (+ geometry)} ─> game: tris + lines, same present
+ Published ─> play::presence ─> editor.marks {placements: rev (+ geometry)} ─> game: tris + lines + strips, same present
  game refuses "revision N is not held" ─> the next set carries the geometry again
 ```
+
+A hill, a goal, a territory or a zone is sent as its boundary's strip
+(`PlacementGeometry::strips`) with its ground glow and edge, and the game draws
+the strip with the hill shader and bitmap of the map it runs, in the pass its
+own walls use (`editor_glue::Converted`, `markers_world::publish_editor_strips`,
+`Batch::hill`). A map with no hill shader has an upright glow there. The
+panel's fallback over the picture has the glow too, since ImGui's draw list
+binds no shader ([gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md),
+"Boundaries as in the game").
 
 While the game draws them (`Published::drawn_by_game`, true on a reply that
 is drawn or waits for its frame, as the gizmo's) the viewport stops making
@@ -1642,7 +1689,7 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 the game's live sun for a look that is not saved with the map. Under
 Dynamic, once the strip is set, Studio's own drawing takes the same sun
 (its time, or its yaw and pitch, and its strength) in place of the bar's
-(`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
+(`app::environment::level_inputs`, `level_frame::Look::sun_scale`), so the
 Draft and the game stand under one clock.
 
 Dynamic draws the live sun and the sky term at once; it never waits on a bake.

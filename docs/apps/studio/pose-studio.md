@@ -6,7 +6,7 @@ from the light of the level's floor under it; the Lighting card has no Level pre
 level** switch stands in), and a level draws its worlds and sky, not its
 objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
-`crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
+`crates/tools/anim-edit/src/ik.rs` (IK, Look) and `mirror.rs`,
 `crates/apps/studio/src/app/pose_clip.rs` (Save as animation),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
@@ -124,8 +124,8 @@ the key map read.
 
 Limbs are found by name: a bone with `hand` under ones with `forearm` and
 `upperarm`, a bone with `foot` under `calf` and `thigh`
-(`app::pose_ik::limb`); the head is the bone ending in `head`, the neck
-its parent when named so (`pose_ik::head_and_neck`).
+(`anim_edit::ik::limb`); the head is the bone ending in `head`, the neck
+its parent when named so (`ik::head_and_neck`).
 
 ## Mirror
 
@@ -406,7 +406,7 @@ The skies are each map's own. Presets of ick's 3D sky come later.
 
 The Level background draws a map's level by the game's renderer as the
 World viewport draws it: its BSPs' worlds (`NativeWorld`, Game
-lighting, `viewport::level::world_layers`) and its sky
+lighting, `level_picture::layers::world_layers`) and its sky
 (`app::pose_level`), loaded off the UI thread (`GameStage::level_route`).
 The level is a frame of its own from the stage's camera carried into the
 level (`pose_level::level_view`): the stage's point under the

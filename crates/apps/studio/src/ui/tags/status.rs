@@ -1,8 +1,10 @@
 //! The tag page's status bar, band F (docs/apps/studio/design-standards.md,
 //! "The tag document grid"): one row of Meta text on `CHROME`, its parts on
-//! one centre line inset the grid's edge from both ends. At the left the
-//! selected field in words (`Parts 0 › Value`; on the Bytes tab with its
-//! offset and size, `· +0x4C · 8 bytes`); in the middle the tag's
+//! one centre line inset the grid's edge from both ends. At the left, on
+//! Tag data, what the row the cursor is on is and how it is stored, or the
+//! keys that drive the rows; on the other tabs the selected field in words
+//! (`Parts 0 › Value`; on the Bytes tab with its offset and size, `· +0x4C
+//! · 8 bytes`); in the middle the tag's
 //! problems; pinned right, how edits reach a game (a click shows the Live
 //! tab), the tag's format, its size and the maps that hold it. A narrow
 //! document drops the size and the format first; the order never changes.
@@ -115,7 +117,7 @@ fn parts(f: &Facts, w: f32) -> Vec<Part> {
 }
 
 /// The facts of the tag at `a` as the app has them now.
-fn facts(app: &mut App, a: &Address) -> Facts {
+fn facts(app: &mut App, a: &Address, help: Option<&str>) -> Facts {
     let maps = app.index().ok().and_then(|ix| ix.reach(a)).map(|m| m.len());
     let Address::Tag { key, .. } = a else {
         return Facts { selected: None, problems: 0, live: Live::Off, game: "Halo 2", size: None, maps: None, live_tip: "" };
@@ -130,6 +132,7 @@ fn facts(app: &mut App, a: &Address) -> Facts {
         .as_ref()
         .filter(|s| Some(s.tag) == id)
         .map(|s| (s.path.words(), bytes_tab.then_some((s.at, s.len))));
+    let selected = help.map(|h| (h.to_owned(), None)).or(selected);
     let issue = id.and_then(|id| crate::ui::frame::issue_of(app, id));
     let live = match (app.live.target(), issue) {
         (_, Some(Kind::Mismatch | Kind::Refused)) => Live::Blocked,
@@ -152,8 +155,10 @@ fn facts(app: &mut App, a: &Address) -> Facts {
 /// The bar for the tag at `a`, one row [`STATUS_H`] high at the cursor of a
 /// window `w` wide, its parts inset [`EDGE`] from both ends. What a click
 /// asked.
-pub(crate) fn bar(ui: &Ui, app: &mut App, a: &Address, w: f32) -> Option<StatusClick> {
-    let f = facts(app, a);
+///
+/// `help` is the form's line about the row its cursor is on.
+pub(crate) fn bar(ui: &Ui, app: &mut App, a: &Address, w: f32, help: Option<&str>) -> Option<StatusClick> {
+    let f = facts(app, a, help);
     let list = parts(&f, w);
     let [x0, y0] = ui.cursor_screen_pos();
     let text_y = (y0 + (STATUS_H - ui.text_line_height()) * 0.5).round();
@@ -198,8 +203,11 @@ pub(crate) fn bar(ui: &Ui, app: &mut App, a: &Address, w: f32) -> Option<StatusC
     let mut left = x0 + EDGE;
     for p in list.iter().filter(|p| p.side == Side::Left) {
         let room = (right_start - 2.0 * GAP - left).max(0.0);
-        let cut = Part { text: theme::fit_middle(ui, &p.text, room), ..p.clone() };
+        let cut = Part { text: if help.is_some() { theme::fit(ui, &p.text, room) } else { theme::fit_middle(ui, &p.text, room) }, ..p.clone() };
         draw(&cut, left);
+        if cut.text != p.text {
+            ui.set_item_tooltip(&p.text);
+        }
         left += width(&cut) + 2.0 * GAP;
     }
     for p in list.iter().filter(|p| p.side == Side::Middle) {

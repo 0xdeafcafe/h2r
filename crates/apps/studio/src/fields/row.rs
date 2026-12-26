@@ -480,16 +480,14 @@ pub fn unit(f: &Field) -> Option<&'static str> {
     }
 }
 
-/// Compact suffix for the editor. The field tooltip and API keep the full unit name.
+/// The unit as it stands in the field, in words but for a sign everyone
+/// reads. The field's tip and the API have its whole name.
 pub(super) fn suffix(f: &Field) -> Option<&'static str> {
     match f.unit {
-        Some(Unit::WorldUnits) => Some("wu"),
-        Some(Unit::WorldUnitsPerSecond) => Some("wu/s"),
-        Some(Unit::Seconds) => Some("s"),
-        Some(Unit::DegreesPerSecond) => Some("°/s"),
+        Some(Unit::WorldUnitsPerSecond) => Some("world units a second"),
+        Some(Unit::DegreesPerSecond) => Some("° a second"),
         Some(Unit::Degrees) => Some("°"),
         Some(Unit::Percent) => Some("%"),
-        Some(Unit::Pixels) => Some("px"),
         None if matches!(f.kind, Kind::Float { hint: Hint::Angle, .. }) => Some("°"),
         _ => unit(f),
     }
@@ -695,7 +693,7 @@ pub fn disc_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8
 /// file's, the disc's with the enabled packages' patches, which is the
 /// baseline a draft is compared with ([`unsaved`]). Where a package
 /// changes a field, Saved and Disc differ.
-fn saved_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8>> {
+pub fn saved_bytes(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Vec<u8>> {
     doc.read_origin(tag, at, f.offset, f.kind.width()).ok().flatten().map(<[u8]>::to_vec)
 }
 
@@ -759,6 +757,23 @@ pub fn radians_json(v: &Value) -> Value {
     }
 }
 
+/// [`radians_json`], with each number that is what the row shows of the
+/// `stored` radians as it is stored: a value read and written back is the
+/// same single, not the nearest to its four places.
+pub fn radians_keeping(v: &Value, stored: &Value) -> Value {
+    let one = |given: &Value, stored: Option<&Value>| match (given.as_f64(), stored.and_then(Value::as_f64)) {
+        (Some(d), Some(r)) if degrees_json(&json!(r)).as_f64() == Some(d) || (r as f32).to_degrees() == d as f32 => json!(r),
+        _ => radians_json(given),
+    };
+    match (v, stored) {
+        (Value::Array(given), Value::Array(stored)) => {
+            Value::Array(given.iter().enumerate().map(|(i, x)| one(x, stored.get(i))).collect())
+        }
+        (Value::Array(_), _) => radians_json(v),
+        (x, stored) => one(x, Some(stored)),
+    }
+}
+
 /// The bytes a field takes, in words (`4-byte float`, `2-byte signed
 /// integer ×3`).
 pub fn storage_words(kind: &Kind) -> String {
@@ -802,35 +817,6 @@ pub fn int_range(kind: &Kind) -> Option<(i64, i64)> {
         (_, false) => (0, 0xffff_ffff),
         (_, true) => (i64::from(i32::MIN), i64::from(i32::MAX)),
     })
-}
-
-/// A large grid's header, with names only when folded: how many named switches are on of
-/// how many, which, and the unnamed bits that are on apart (`2 of 13 on:
-/// Does not cast shadow, Hidden +1 unnamed`). With no names, the count is
-/// of every bit and the ones on are listed as `Bit 4`.
-pub fn flags_well_text(bits: &[String], v: u64, width: u32, open: bool) -> String {
-    let width = width.min(64);
-    let named = |b: u32| bits.get(b as usize).is_some_and(|n| is_name(n));
-    let on: Vec<u32> = (0..width).filter(|b| v >> b & 1 == 1).collect();
-    let total = (0..width).filter(|&b| named(b)).count();
-    if total == 0 {
-        let mut out = format!("{} of {width} on", on.len());
-        if !open && !on.is_empty() {
-            let names: Vec<String> = on.iter().map(|&b| bit_text(bits, b)).collect();
-            out.push_str(&format!(": {}", names.join(", ")));
-        }
-        return out;
-    }
-    let (named_on, unnamed_on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(|&b| named(b));
-    let mut out = format!("{} of {total} on", named_on.len());
-    if !open && !named_on.is_empty() {
-        let names: Vec<String> = named_on.iter().map(|&b| bit_text(bits, b)).collect();
-        out.push_str(&format!(": {}", names.join(", ")));
-    }
-    if !unnamed_on.is_empty() {
-        out.push_str(&format!(" +{} unnamed", unnamed_on.len()));
-    }
-    out
 }
 
 /// Whether the tag's preview reads the field (the preview indicator,
@@ -1205,6 +1191,12 @@ impl Row<'_> {
         out["out_of_range"] = json!(
             crate::app::field_range::outside(f, &crate::app::field_range::numbers(&tag_api::value(doc, tag, at, f))).is_some()
         );
+        // How to show and drag it: the unit, a sensible span and a step
+        // (app/field_units.rs).
+        out["drag"] = doc
+            .tag(tag)
+            .and_then(|t| crate::app::field_units::guide(t.group, &self.path, f))
+            .map_or(Value::Null, |g| g.json());
         out["mark"] = json!(mark(self).id());
         if axis(f, 0).is_some() {
             out["axes"] = Value::Array((0..).map_while(|i| axis(f, i)).map(Value::from).collect());

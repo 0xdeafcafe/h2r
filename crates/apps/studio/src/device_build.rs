@@ -379,8 +379,13 @@ fn recipe(root: &Path) -> Command {
     #[cfg(not(target_os = "macos"))]
     let mut cmd = Command::new("just");
     cmd.current_dir(root);
-    // Finder launches don't source the user's shell profile. Keep any tool
-    // selections on PATH first and add the standard Mac tool locations.
+    add_tool_paths(&mut cmd);
+    cmd
+}
+
+/// Finder launches don't source the user's shell profile. Keep any tool
+/// selections on PATH first and add the standard Mac tool locations.
+pub(crate) fn add_tool_paths(cmd: &mut Command) {
     #[cfg(target_os = "macos")]
     {
         let mut paths: Vec<_> = std::env::var_os("PATH")
@@ -400,7 +405,8 @@ fn recipe(root: &Path) -> Command {
             cmd.env("PATH", path);
         }
     }
-    cmd
+    #[cfg(not(target_os = "macos"))]
+    let _ = cmd;
 }
 
 /// How an installed Apple app carries its game content. Data stages files

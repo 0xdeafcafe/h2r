@@ -11,6 +11,24 @@ use crate::edit::Op;
 pub const GROUND_LIFT: f32 = 0.5;
 
 impl Session {
+    /// Put every netgame flag the game leaves out in play
+    /// ([`Scenario::left_out_flags`](crate::Scenario::left_out_flags)), as
+    /// one undo step. Returns the flags, by index: none, and no step, when
+    /// every flag is in play.
+    pub fn fix_left_out_flags(&mut self) -> Result<Vec<usize>> {
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let flags = s.left_out_flags();
+        let ops = s.left_out_flag_fixes();
+        if !ops.is_empty() {
+            self.apply(Command {
+                label: format!("put {} netgame flags in play", flags.len()),
+                ops,
+                merge: None,
+            })?;
+        }
+        Ok(flags)
+    }
+
     /// The first level surface straight below `at` (from
     /// [`GROUND_LIFT`] above it), or `None` over nothing.
     pub fn ground_below(&self, at: Vec3) -> Option<Vec3> {

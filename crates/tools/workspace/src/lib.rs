@@ -13,7 +13,8 @@
 //!   ours, with its scroll arrows moved), `animation` (authored
 //!   keys baked to a `jmad` resource), `rules` (Firefight's wave sets, as
 //!   [`wave_sets`] lists a set's), `tag-delta` (a BPS patch of one asset's
-//!   image: [`delta`]) and `kit` (a named builder of ours,
+//!   image: [`delta`]), `level` (a level document: a map's placements as
+//!   Studio saved them) and `kit` (a named builder of ours,
 //!   [`kits`]). A package's `[[item]]` names
 //!   one by its `kind`.
 //! - [`script_registry`] and [`hopper_fragments`]: what a set's `rules`, `variant` and
@@ -121,8 +122,10 @@ mod model;
 mod modes;
 mod onto;
 pub mod h2pkg;
+pub mod patch_layers;
 pub mod patches;
 pub mod journal;
+pub mod picture_output;
 pub mod pixels;
 pub mod reach;
 pub mod pogo_kit;
@@ -148,6 +151,7 @@ mod sandbox_health_band;
 mod sandbox_health_meter;
 mod sandbox_weapon_icon;
 pub mod sandbox_source;
+mod level_item;
 pub mod level_sandbox;
 mod rewrite;
 mod sound;

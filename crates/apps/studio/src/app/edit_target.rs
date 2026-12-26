@@ -14,9 +14,9 @@
 //! not end ([`App::restore_draft`], [`App::discard_draft`]).
 //!
 //! Save ([`App::save_tags`]) files the draft's lines in the package
-//! (`workspace::patches::file_draft`): each tag's `block` lines as one new
-//! patch, each `set` line in the patch that holds its field over the map or
-//! a new one scoped to the bench's maps (`App::default_maps`), and a field
+//! (`workspace::patch_layers`): each tag's `block` lines as one new patch, each
+//! `set` line for every map or for the open one alone, as its edit was made
+//! (`app/level_values.rs`), and a field
 //! taken back to the disc's value out of the package when no other package
 //! gives it. Save then reads the package's build receipt for the open map
 //! ([`SaveReceipt`]): a line the build applies is Saved (the tag's draft
@@ -42,12 +42,17 @@ use map::TagId;
 use tags::registry::Kind;
 
 use super::edit_lines::{self, LineKind, Lines};
+use super::level_values::Reach;
 use super::package_doc;
 use super::tag_api;
 use super::tag_changes::{Record, SaveReceipt, State};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::App;
 
+
+/// A recovery file's comment that names a line for every map: the tag, a
+/// tab, the line's path.
+const EVERYWHERE: &str = "# everywhere: ";
 
 /// The answer to the package picker (the bar's **New package...**).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +162,11 @@ pub struct EditState {
     /// (`App::tag_refusal`): the side panel's inspector says it under the
     /// tag's fields, so a refusal never needs another page.
     pub(super) refused: Option<(map::TagId, String)>,
+    /// The header's last choice for each map: everywhere, or that level
+    /// (`app/level_values.rs`).
+    pub(super) reach: BTreeMap<String, Reach>,
+    /// What the packages give a map, by layer, for the packages' revision.
+    pub(super) level_index: Option<(String, u64, std::sync::Arc<super::level_values::LevelIndex>)>,
 }
 
 /// What Save and the Changes account keep of one tag document's draft:
@@ -173,6 +183,8 @@ pub struct DraftNotes {
     /// state the Changes account gives the line while the draft still
     /// holds it.
     pub(super) left: BTreeMap<(String, String), State>,
+    /// Which maps each edit was for (`app/level_values.rs`).
+    pub(super) reaches: super::level_values::ReachNotes,
 }
 
 /// Which tag document an edit, a Save or the Changes account is of: the
@@ -382,7 +394,7 @@ impl App {
     }
 
     /// `of`, the open map's when no map is browsed.
-    fn resolve_of(&self, of: TagsOf) -> TagsOf {
+    pub(super) fn resolve_of(&self, of: TagsOf) -> TagsOf {
         if self.tag_browse.is_some() { of } else { TagsOf::Open }
     }
 
@@ -407,6 +419,23 @@ impl App {
             (TagsOf::Browsed, Some(b)) => &mut b.notes,
             _ => &mut self.edits.open,
         }
+    }
+
+    pub(super) fn notes_ref(&self, of: TagsOf) -> &DraftNotes {
+        match (of, &self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &b.notes,
+            _ => &self.edits.open,
+        }
+    }
+
+    /// The notes of document `of`, emptied when they are another load's.
+    pub(super) fn fresh_notes(&mut self, of: TagsOf) -> &mut DraftNotes {
+        let for_rev = self.tags_of(of).for_rev;
+        let notes = self.notes_of(of);
+        if notes.rev != for_rev {
+            *notes = DraftNotes { rev: for_rev, ..DraftNotes::default() };
+        }
+        notes
     }
 
     /// The map document `of` is of: the browsed map, else the session's.
@@ -531,6 +560,15 @@ impl App {
             return;
         };
         let lines = self.doc_lines(None);
+        // A patch's line says no maps: the ones for every map are named in
+        // comments, the rest are the level's.
+        let everywhere: Vec<(String, String)> = if lines.edits.is_empty() {
+            Vec::new()
+        } else {
+            let index = self.level_index(&map);
+            let of = self.line_reaches(TagsOf::Open, &index, &lines);
+            of.into_iter().filter(|(_, r)| *r == Reach::Everywhere).map(|(k, _)| k).collect()
+        };
         let path = draft_file(&self.data_root(), &map);
         let r = if lines.edits.is_empty() && self.edits_checkpoint_names().is_empty() {
             match std::fs::remove_file(&path) {
@@ -544,6 +582,9 @@ impl App {
                 let mut head = String::new();
                 for name in self.edits_checkpoint_names() {
                     head.push_str(&format!("# checkpoint: {name}\n"));
+                }
+                for (tag, path) in &everywhere {
+                    head.push_str(&format!("{EVERYWHERE}{tag}\t{path}\n"));
                 }
                 if let Some(dir) = path.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -570,14 +611,7 @@ impl App {
     /// [`Self::doc_lines`] of document `of`.
     pub(crate) fn doc_lines_of(&mut self, of: TagsOf, only: Option<TagId>) -> Lines {
         let of = self.resolve_of(of);
-        let for_rev = self.tags_of(of).for_rev;
-        let notes = self.notes_of(of);
-        if notes.rev != for_rev {
-            notes.rev = for_rev;
-            notes.said.clear();
-            notes.left.clear();
-            notes.receipt = None;
-        }
+        self.fresh_notes(of);
         let doc = self.tags_of(of);
         let now = match only {
             Some(tag) => edit_lines::of_one(doc, tag),
@@ -591,21 +625,25 @@ impl App {
         now
     }
 
-    /// The `(tag, line path)` of every `set` line the local packages other
-    /// than `pkg` give the open map, as the build applies them.
-    fn held_elsewhere(&mut self, pkg: &str, map: &str) -> BTreeSet<(String, String)> {
-        let mut out = BTreeSet::new();
-        for other in self.stack_packages() {
-            if other == pkg {
+    /// The patches the enabled local packages give `map`, each with its
+    /// package, in load order as the build's receipt applies them. The
+    /// placement patches read into the open level are its rows, and not
+    /// among them (`App::read_level_patches`).
+    pub(super) fn patches_on(&mut self, map: &str) -> Vec<(String, Patch)> {
+        let open = self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map));
+        let mut out = Vec::new();
+        for pkg in self.stack_packages() {
+            if self.patches_read(&pkg).map_or(true, |l| l.is_empty()) {
                 continue;
             }
-            let Ok((list, receipt)) = self.patches_receipt(&other) else {
+            let Ok((list, receipt)) = self.patches_receipt(&pkg) else {
                 continue;
             };
             let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r);
             for p in &list {
-                if verdict(&list, on_map, &p.id, map).is_none() {
-                    out.extend(p.set.iter().map(|l| (p.tag.clone(), l.path.clone())));
+                let read = open && self.level_file.has_patch(&pkg, &p.id);
+                if !read && verdict(&list, on_map, &p.id, map).is_none() {
+                    out.push((pkg.clone(), p.clone()));
                 }
             }
         }
@@ -630,8 +668,8 @@ impl App {
     }
 
     /// Save the draft of document `of`'s tags, or of tag `only`, to package
-    /// `pkg` (module docs). New patches reach `reach`, else the bench's
-    /// maps (`App::default_maps`), or for a browsed map that map alone.
+    /// `pkg` (module docs). Every line is for `reach` (a list of other maps:
+    /// its new patches are), else for the maps its edit was for.
     /// Answers the receipt, verified from the package's build receipt for
     /// the document's map; an `Err` is a package that does not read
     /// (nothing was written).
@@ -657,18 +695,26 @@ impl App {
         // A field the draft took back to the disc's value comes out of the
         // package; when another package gives it, a line saying the disc's
         // value goes in instead.
-        let elsewhere = if lines.items.iter().any(|i| i.reset) {
-            self.held_elsewhere(pkg, &map)
-        } else {
-            BTreeSet::new()
+        let index = self.level_index(&map);
+        let held_elsewhere = |tag: &str, path: &str| index.without(&(tag.to_owned(), path.to_owned()), pkg).is_some();
+        // Asked for every map or for this one, a Save is a choice of layer; for
+        // a list of others, the new patches take that list.
+        let forced = match &reach {
+            Some(Maps::Scope(MapScope::All)) => Some(Reach::Everywhere),
+            Some(Maps::Names(n)) if n.len() == 1 && n[0].eq_ignore_ascii_case(&map) => Some(Reach::Level),
+            _ => None,
         };
+        let by_layer = reach.is_none() || forced.is_some();
         let mut edits = lines.edits.clone();
         let mut resets = Vec::new();
         for it in lines.items.iter().filter(|i| i.reset && i.kind == LineKind::Set) {
-            if elsewhere.contains(&(it.tag_ref.clone(), it.line.clone())) {
+            if held_elsewhere(&it.tag_ref, &it.line) {
                 continue;
             }
             resets.push((it.tag_ref.clone(), it.line.clone()));
+            if by_layer {
+                continue;
+            }
             for e in edits.iter_mut().filter(|e| e.tag == it.tag_ref) {
                 e.set.retain(|l| l.path != it.line);
             }
@@ -702,7 +748,15 @@ impl App {
                 left.insert((i.tag_ref.clone(), i.addr.path.as_str().to_owned()), State::NeedsExport(why.clone()));
             }
         }
-        let filed = ::workspace::patches::file_draft(&mut list, &edits, &resets, &reaches, &maps_for);
+        // Each value to the maps its edit was for (`app/level_values.rs`).
+        let filed = if !by_layer {
+            ::workspace::patches::file_draft(&mut list, &edits, &resets, &reaches, &maps_for)
+        } else {
+            let (filed, words) =
+                self.file_layers(of, &map, pkg, &mut list, &lines, &index, &resets, &reaches, forced);
+            out.reach = words;
+            filed
+        };
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
         if !(filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
@@ -756,6 +810,7 @@ impl App {
             let doc = self.tags_of_mut(of);
             if let Some(id) = tag_by_ref(doc, tag) {
                 doc.settle_tag(id);
+                self.notes_of(of).reaches.settle(id);
             }
         }
         // Saved changes of these tags that another package holds.
@@ -817,28 +872,17 @@ impl App {
     /// Apply every patch the enabled local packages give `map`, in load
     /// order as the build's receipt applies them, to `doc`, and fold the
     /// result into its Saved layer: the open map's on open, a browsed map's
-    /// as it is browsed (`App::open_browse`). Answers what did not apply.
+    /// as it is browsed (`App::open_browse`). The placement patches read
+    /// into the open level are not among them. Answers what did not apply.
     /// A document whose edits go to no package (a test's) is left alone.
     pub(super) fn fold_saved(&mut self, doc: &mut TagDoc, map: &str) -> Vec<String> {
         if !self.edits.armed {
             return Vec::new();
         }
         let mut failed = Vec::new();
-        for pkg in self.stack_packages() {
-            if self.patches_read(&pkg).map_or(true, |l| l.is_empty()) {
-                continue;
-            }
-            let Ok((list, receipt)) = self.patches_receipt(&pkg) else {
-                continue;
-            };
-            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r.clone());
-            for p in &list {
-                if verdict(&list, on_map.as_ref(), &p.id, map).is_some() {
-                    continue;
-                }
-                let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
-                failed.extend(apply_edit(doc, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
-            }
+        for (pkg, p) in self.patches_on(map) {
+            let e = TagEdit { tag: p.tag, was: None, block: p.block, set: p.set };
+            failed.extend(apply_edit(doc, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
         }
         doc.fold_base();
         failed
@@ -887,6 +931,14 @@ impl App {
             failed.extend(lost);
         }
         let _ = std::fs::remove_file(&path);
+        for (tag, line) in text.lines().filter_map(|l| l.strip_prefix(EVERYWHERE)?.split_once('\t')) {
+            let of = TagsOf::Open;
+            if let Some(id) = tag_by_ref(&self.tags, tag)
+                && let Ok(a) = tag_api::addr(&self.tags, id, line)
+            {
+                self.fresh_notes(of).reaches.everywhere(id, a.at, a.len);
+            }
+        }
         self.push_tag_patches();
         if !failed.is_empty() {
             self.error(format!("restored {n} lines; not restored: {}", failed.join("; ")));
@@ -910,6 +962,8 @@ impl App {
         let lines = self.doc_lines_of(of, only);
         let target = self.patch_package(None);
         let left = self.notes_of(of).left.clone();
+        let index = self.map_of(of).map(|m| self.level_index(&m)).unwrap_or_default();
+        let reaches = self.line_reaches(of, &index, &lines);
         let doc = self.tags_of(of);
         let mut out: Vec<Record> = lines
             .items
@@ -922,6 +976,7 @@ impl App {
                 };
                 Record {
                     addr: i.addr.clone(),
+                    reach: reaches.get(&key).copied(),
                     disc: i.disc.clone(),
                     saved: i.saved.clone(),
                     draft: i.draft.clone(),
@@ -968,6 +1023,10 @@ impl App {
                     let disc = read(doc.read_disc(tag, addr.at, addr.len));
                     let now = read(doc.read(tag, addr.at, addr.len));
                     out.push(Record {
+                        reach: Some(match p.maps {
+                            Maps::Names(_) => Reach::Level,
+                            Maps::Scope(_) => Reach::Everywhere,
+                        }),
                         owners: doc.owners(tag, addr.at, addr.len).tags,
                         addr,
                         disc,

@@ -1,0 +1,19 @@
+[package]
+name = "key-curves"
+description = "Keys on a value over time and the curve between them: stepped, linear, smooth, eased and free handles, evaluated at any time, with the edits a curve editor makes"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["formats/key-curves/key-curves.md"]
+status = "in progress"
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

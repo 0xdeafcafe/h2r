@@ -249,10 +249,11 @@ fn inspection(method: &str) -> bool {
         | m::CHANGE_LIST | m::CHANGE_READ
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
-        | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS
-        | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
-        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST
-        | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
+        | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS | m::TAG_UNITS
+        | m::TAG_USES | m::STRING_ID_LIST | m::STRING_ID_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
+        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
+        | m::ANIM_GRAPH | m::ANIM_GRAPH_FIND | m::ANIM_GRAPH_CLIP
+        | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
@@ -272,6 +273,8 @@ fn is_edit(method: &str) -> bool {
             | m::TAG_BLOCK_MOVE
             | m::TAG_CHECKPOINT_ADD
             | m::TAG_CHECKPOINT_RESTORE
+            | m::TAG_LEVEL_CLEAR
+            | m::ANIM_GRAPH_EDIT
             | m::ENCOUNTERS_EDIT
 
     )
@@ -280,7 +283,7 @@ fn is_edit(method: &str) -> bool {
 /// The methods that write the map or package to disk: the owner's while a
 /// request waits for review.
 fn is_save(method: &str) -> bool {
-    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS | m::TAG_SAVE | m::TAG_COPY_CHANGES)
+    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS | m::TAG_SAVE | m::TAG_COPY_CHANGES | m::TAG_LEVEL_MOVE)
 }
 
 /// Whether a call stays inside `subject`; why not. A tag named by an id is
@@ -294,7 +297,7 @@ pub fn in_scope(subject: &Subject, method: &str, params: &Value) -> Result<(), S
                     _ => Err(format!("review.add's target is {{\"tag\":{}}} for this request", json!(key))),
                 };
             }
-            if !method.starts_with("tag.") {
+            if !method.starts_with("tag.") && method != m::ANIM_GRAPH_EDIT {
                 return Err(format!("{method} is outside this request: it is about the tag {key}"));
             }
             match params["tag"].as_str() {
@@ -669,7 +672,7 @@ impl App {
         if !renames {
             return None;
         }
-        Some(self.encounters()?.now.squads.get(*index)?.name())
+        Some(self.session.encounters()?.now.squads.get(*index)?.name())
     }
 
     /// Makes the Chat's steps of request `id` one undo step.

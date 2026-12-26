@@ -53,9 +53,53 @@ disabled with the reason as tooltip.
 kept in `NavLocation::element`, so Back returns to it): the panel shows
 it as the whole element (`fields::panel`'s `path`) under breadcrumbs,
 the tag then each list step (`Parts 1  scope`, `fields::row::breadcrumbs`),
-each a button back. `tag.elements` returns a display title for each row,
-using its name field, string ID, palette or element type where needed.
+each a button back.
 `tag.view path` shows one element alone.
+
+## Lists of entries
+
+A row of a long list is its number, its name and the two facts that tell
+it from the others (`12  sniper  Magazine 1  Automatic`):
+`app/tag_rows.rs`, `tag.elements` over the API.
+
+| Part | Rule |
+|---|---|
+| Name | the element's name field, string ID, reference or palette name, else its type |
+| Which facts | up to four fields of the list, chosen from 48 entries spread over it: choices before switches, then names and references, then numbers, by how many entries they say something of and how much they vary. A field with one value everywhere is left out |
+| A row's facts | the first two of those that say something of the entry: a choice of `none`, no switches on, no tag, or -1 says nothing, nor does one that repeats the name |
+| Kept | the choice stays while the list keeps its shape, so an edited value does not change which facts are shown |
+| Search | every word in the index, the name or the facts; it stops when the page is full |
+| Page | reads its own rows only |
+
+One command changes one entry or many, as one undo step
+(`app/tag_structure.rs`): insert blank ones, delete, duplicate (the copies
+go together after the last one picked), move (together, in the list's
+order) and paste. Copied entries paste into any list of the same element,
+in the tag or in another, and start with empty nested lists and data. The
+clip says which map, tag and list it is from. Entries that name tags or
+string IDs are refused in another map, where those numbers mean other
+things: copy their fields instead.
+
+A list that is full grows into new room when growing is on, and so does a
+list inside an entry that is itself new. A duplicate of an entry with nested
+lists needs growing on for the copies of them.
+
+## Numbers that point at entries
+
+Some fields hold the number of an entry of another list: a trigger's
+barrel, a barrel's magazine, a node's parent. Every list command, the
+clipboard's included, renumbers them in its own undo step and says how
+many. One that named a deleted entry becomes -1, where the field can hold
+it.
+
+| Which fields | Where |
+|---|---|
+| a definition note says `index into <list>` | the nearest element that holds a list of that name (`tag_structure::indexes`) |
+| a known link with no such note | `app/index_links.rs`: the group, the field, the list, and the field beside it that says the number is another tag's (an animation's `graph_index`) |
+
+A number that is negative or past the list stays as it is. A copy of an
+entry keeps naming what the original names. An entry pasted from another
+tag keeps its numbers, and the paste says how many to check.
 
 ## Agent API
 
@@ -68,10 +112,10 @@ and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
 | Form action | Method |
 |---|---|
 | Add, Duplicate, Delete | `tag.block.add`, `tag.block.duplicate`, `tag.block.remove` |
-| Insert before, Insert after | `tag.block.insert {tag, path, index}` (`index + 1` for after) |
+| Insert before, Insert after | `tag.block.insert {tag, path, index, count?}` (`index + 1` for after) |
 | Delete all | `tag.block.clear {tag, path}` |
-| Delete a chunk | `tag.block.remove {tag, path, indices}` or `{from, to}` |
-| Move up, down, to first, to last; a dragged chip | `tag.block.move {tag, path, from, to}` |
+| Delete or duplicate a chunk | `tag.block.remove`, `tag.block.duplicate` with `{tag, path, indices}` or `{from, to}` |
+| Move up, down, to first, to last; a dragged chip; a chunk | `tag.block.move {tag, path, from, to}`, or `indices` in place of `from` |
 | Copy, Cut an element or a chunk | `clipboard.copy`, `clipboard.cut` with `what: element` (`path: parts[1]`) or `what: elements` (`path: parts`, `indices` or `from` and `to`) |
 | Copy all | `clipboard.copy {what: field, path: parts}` |
 | Paste before, after, over, at end | `clipboard.paste` with `to: element`, `after`, `over` (`path: parts[1]`) or `to: field` (`path: parts`) |

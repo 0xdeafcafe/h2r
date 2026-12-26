@@ -12,6 +12,12 @@ use super::view_as::{self, Op, ViewAs};
 use super::{Cx, view_as_key};
 use crate::app::{Action, TagAction};
 use crate::theme;
+use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::field::{Combo, typed};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch;
 
 /// The popover's id.
 const POPOVER: &str = "##view-math";
@@ -49,17 +55,18 @@ impl Cx<'_, '_> {
     pub(super) fn view_as_items(&mut self, a: u32, f: &Field, count: usize) {
         let ui = self.ui;
         let chosen = self.chosen_view(f, count);
-        if crate::ui::controls::option_row(ui, "Numbers", chosen.is_none()) {
+        let does = "Kept for this field of every tag of the kind";
+        if MenuRow::new("view-numbers", "Numbers").does(does).radio(chosen.is_none()).show(ui) {
             self.set_view(f, None);
         }
-        ui.separator();
         for kind in ViewAs::options(count) {
-            if crate::ui::controls::option_row(ui, kind.words(), chosen == Some(kind)) {
+            let id = format!("view-{}", kind.id());
+            if MenuRow::new(&id, kind.words()).does(does).radio(chosen == Some(kind)).show(ui) {
                 self.set_view(f, Some(kind));
             }
         }
-        ui.separator();
-        if ui.selectable_config("Math...").build() {
+        menu::rule(ui);
+        if MenuRow::new("view-math", "Math...").does("Scales, offsets or works out the numbers").show(ui) {
             self.math_asked = Some(a);
         }
     }
@@ -92,31 +99,21 @@ impl Cx<'_, '_> {
         let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
-        let mut apply = false;
+        let apply;
         let n = d.vals.len();
 
         ui.text(f.name.replace('_', " "));
-        // The view: a chip each, wrapped to the body's width.
-        let mut used = 0.0;
-        for (i, kind) in ViewAs::options(n).into_iter().enumerate() {
-            let w = theme::caption_width(ui, kind.words()) + 2.0 * theme::BADGE_PAD + 4.0;
-            if i > 0 && used + w <= BODY {
-                ui.same_line_with_spacing(0.0, 4.0);
-                used += w;
-            } else {
-                used = w;
-            }
-            if theme::filter_chip(ui, None, kind.words(), &format!("math-as-{}", kind.id()), d.kind == kind) {
-                d.kind = kind;
-                d.message = None;
-            }
+        let kinds = ViewAs::options(n);
+        let words: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
+        let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
+        let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), 180.0);
+        if let Some(kind) = view.choose(ui, &words, on).and_then(|i| kinds.get(i)) {
+            d.kind = *kind;
+            d.message = None;
         }
         if d.kind.is_length() {
-            let mut metres = d.metres;
-            if theme::checkbox(ui, "Metres##math-metres", &mut metres) {
-                d.metres = metres;
-            }
-            ui.set_item_tooltip(format!("Show lengths in metres: 1 world unit is {} m", view_as::WORLD_UNIT_METRES));
+            let does = format!("Shows lengths in metres. 1 world unit is {} m", view_as::WORLD_UNIT_METRES);
+            button::check(ui, "math-metres", &Tip::new("Metres", &does), &mut d.metres, false, None);
         }
 
         // The numbers, each under its name.
@@ -168,45 +165,40 @@ impl Cx<'_, '_> {
 
         // The operations.
         ui.separator();
+        let press = |id: &str, words: &str, does: &str| Button::new(id, words, does).beside_field().show(ui);
         theme::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3);
         ui.same_line();
-        if crate::theme::ButtonKind::Secondary.draw(ui, "Scale##math-scale-go") {
+        if press("math-scale-go", "Scale", "Multiplies the numbers; bounds and a rect grow about their centre") {
             d.run(&Op::Scale(d.scale));
         }
-        ui.set_item_tooltip("Multiply the numbers; bounds and a rect grow about their centre");
         ui.same_line();
         theme::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3);
         ui.same_line();
-        if crate::theme::ButtonKind::Secondary.draw(ui, "Offset##math-offset-go") {
+        if press("math-offset-go", "Offset", "Adds to the numbers: bounds and a rect move, a colour's alpha stays") {
             d.run(&Op::Offset(d.offset));
         }
-        ui.set_item_tooltip("Add to the numbers: bounds and a rect move, a colour's alpha stays");
-        if crate::theme::ButtonKind::Secondary.draw(ui, "Normalise##math-normalise") {
+        if press("math-normalise", "Normalise", "Vectors to length 1, colours into 0 to 1, angles into half a turn either side") {
             d.run(&Op::Normalise);
         }
-        ui.set_item_tooltip("Vectors to length 1, colours into 0 to 1, angles into half a turn either side");
         if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect) {
             ui.same_line();
-            if crate::theme::ButtonKind::Secondary.draw(ui, "Swap min/max##math-swap") {
+            if press("math-swap", "Swap min/max", "Puts each min under its max, and makes a rect's negative size positive") {
                 d.run(&Op::SwapMinMax);
             }
-            ui.set_item_tooltip("Put each min under its max; a rect's negative size positive");
         }
         ui.same_line();
-        if crate::theme::ButtonKind::Secondary.draw(ui, "Reset##math-reset") {
+        if press("math-reset", "Reset", "Goes back to the field's values") {
             d.reset();
         }
-        ui.set_item_tooltip("Back to the field's values");
 
         ui.text_disabled("An expression per number (empty keeps it): x*2, x+0.5, max(x0, 0), c1");
         for i in 0..n {
             if i > 0 {
                 ui.same_line_with_spacing(0.0, 4.0);
             }
-            ui.set_next_item_width(each);
-            ui.input_text(format!("##math-expr{i}"), &mut d.exprs[i]).hint(names[i].clone()).build();
+            typed(ui, &format!("##math-expr{i}"), &mut d.exprs[i], &names[i], each);
         }
-        if crate::theme::ButtonKind::Secondary.draw(ui, "Run expressions##math-expr-go") {
+        if press("math-expr-go", "Run expressions", "Works out each number that has an expression") {
             let op = Op::Expr(d.exprs.clone());
             d.run(&op);
         }
@@ -223,13 +215,10 @@ impl Cx<'_, '_> {
             } else {
                 None
             };
-            let _off = theme::off(ui, why);
-            if crate::theme::ButtonKind::Primary.draw(ui, "Apply##math-apply") {
-                apply = true;
-            }
+            apply = Button::new("math-apply", "Apply", "Writes the numbers as one undo step").tone(Tone::Primary).off(why).show(ui);
         }
         ui.same_line();
-        if crate::theme::ButtonKind::Ghost.draw(ui, "Close##math-close") {
+        if Button::new("math-close", "Close", "Keeps the numbers here for the next time").show(ui) {
             ui.close_current_popup();
         }
         if apply {
@@ -248,8 +237,10 @@ impl Cx<'_, '_> {
 fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) {
     let dl = ui.get_window_draw_list();
     let end = [at[0] + size[0], at[1] + size[1]];
-    dl.add_rect(at, end, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
-    dl.add_rect([at[0] + 0.5, at[1] + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::RULE).rounding(theme::CONTAINER_R).build();
+    let paint = theme::paint();
+    touch::fill(&paint, at, end, theme::WELL);
+    touch::line(&paint, at, end, theme::RULE);
+    let caption = |words: &str| touch::text(ui, &paint, at[0] + 8.0, at[1] + 4.0, size::FIELD, size[0] - 16.0, theme::DIM, words);
     let pad = 14.0;
     let centre = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
     let reach = (size[0].min(size[1]) * 0.5 - pad).max(1.0);
@@ -281,7 +272,7 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
                 }
             }
             let note = if kind == ViewAs::Quaternion { "x axis, seen from z" } else { "x, y" };
-            dl.add_text([at[0] + 8.0, at[1] + 6.0], theme::FAINT, note);
+            caption(note);
         }
         ViewAs::Bounds | ViewAs::Rect => {
             // The x and y ranges, as (low, high).
@@ -300,9 +291,11 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
             dl.add_line(p(lx, 0.0), p(hx, 0.0), theme::RULE).build();
             dl.add_line(p(0.0, ly), p(0.0, hy), theme::RULE).build();
             let (a, b) = (p(rx.0.min(rx.1), ry.0.min(ry.1)), p(rx.0.max(rx.1), ry.0.max(ry.1)));
-            dl.add_rect([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])], theme::TEXT).build();
-            dl.add_circle(p((rx.0 + rx.1) * 0.5, (ry.0 + ry.1) * 0.5), 2.5, theme::DIM).filled(true).build();
-            dl.add_text([at[0] + 8.0, at[1] + 6.0], theme::FAINT, "x, y; the cross is the origin");
+            let (low, high) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);
+            touch::line(&paint, low, high, theme::TEXT);
+            let [x, y] = p((rx.0 + rx.1) * 0.5, (ry.0 + ry.1) * 0.5);
+            touch::fill(&paint, [x - 2.0, y - 2.0], [x + 2.0, y + 2.0], theme::DIM);
+            caption("x, y; the cross is the origin");
         }
         ViewAs::Degrees | ViewAs::Radians | ViewAs::Euler => {
             let turn = |x: f32| if kind == ViewAs::Radians { x } else { x.to_radians() };

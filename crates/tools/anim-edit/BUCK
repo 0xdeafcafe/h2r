@@ -42,6 +42,8 @@ workspace_library(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/hostfs:hostfs",
+        "//crates/formats/key-curves:key-curves",
         "//crates/formats/tags:tags",
     ],
 )
@@ -60,6 +62,8 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/hostfs:hostfs",
+        "//crates/formats/key-curves:key-curves",
         "//crates/formats/tags:tags",
     ],
 )

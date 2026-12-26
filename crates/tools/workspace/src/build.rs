@@ -206,6 +206,8 @@ pub struct Cx<'a> {
     pub set: &'a mut TagSet,
     /// The package being built.
     pub package: &'a str,
+    /// The map's name, as an item's `maps` has it.
+    pub map: &'a str,
     /// The item's place in its manifest.
     pub item: usize,
     /// What the package `requires`.
@@ -250,6 +252,9 @@ pub(crate) struct State {
     /// The map's locale tables as `strings` items leave them
     /// ([`crate::strings`]).
     pub(crate) strings: Option<crate::strings::Held>,
+    /// The package whose level document each scenario has
+    /// ([`crate::level_item`]).
+    pub(crate) levels: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -811,6 +816,7 @@ fn run(
             let mut cx = Cx {
                 set: &mut *set,
                 package: name,
+                map: target.name,
                 requires: &manifest.package.requires,
                 item: index,
                 assets: crate::assets::lend(&mut assets),

@@ -897,7 +897,7 @@ fn far_glyphs_grow_and_stay_pickable() {
     }
 }
 
-fn disc_iso() -> std::path::PathBuf {
+pub(crate) fn disc_iso() -> std::path::PathBuf {
     std::env::var_os("H2_DISC")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -1932,20 +1932,45 @@ fn fresh_scenery_is_an_editor_object_not_a_biped() {
 #[test]
 fn new_entries_and_add_limits() {
     let mut s = read(fixture());
-    // Zeroed, with the palette's first item and no name.
+    // The palette's first item, no name, and an object's header: an ID of
+    // its own, type 2 from the editor, and no folder. The rest is zero.
     let e = s
         .new_entry(BlockKind::Weapons, None, Some([1.0, 2.0, 3.0]))
         .unwrap();
     assert_eq!(e.len(), 0x54);
     assert_eq!(&e[..4], &[0, 0, 0xff, 0xff]);
     assert_eq!(f32::from_le_bytes(e[0xc..0x10].try_into().unwrap()), 2.0);
-    assert!(e[0x14..].iter().all(|&b| b == 0));
+    assert_ne!(e[0x28..0x2c], [0; 4]);
+    assert_eq!(e[0x2e..0x34], [2, 1, 0, 0, 0xff, 0xff]);
+    assert!(e[0x14..0x28].iter().chain(&e[0x2c..0x2e]).chain(&e[0x34..]).all(|&b| b == 0));
     // No palette: -1.
     let e = s.new_entry(BlockKind::Vehicles, None, None).unwrap();
     assert_eq!(&e[..2], &[0xff, 0xff]);
-    // Blocks without a palette or name start zeroed.
-    let e = s.new_entry(BlockKind::NetgameFlags, None, None).unwrap();
-    assert!(e.iter().all(|&b| b == 0));
+    // Blocks without a palette or name start zeroed but for what puts them
+    // in play: a flag's flags, and the game types and null references of
+    // the two blocks the game matches by game type.
+    let set = |kind| -> Vec<(usize, u8)> {
+        let e = s.new_entry(kind, None, None).unwrap();
+        e.into_iter().enumerate().filter(|&(_, b)| b != 0).collect()
+    };
+    assert!(set(BlockKind::StartingLocations).is_empty());
+    assert_eq!(set(BlockKind::NetgameFlags), [(0x16, 3)]);
+    let null = |at: std::ops::Range<usize>| at.map(|i| (i, 0xff));
+    let all_games = std::iter::once((4, 12));
+    assert_eq!(
+        set(BlockKind::NetgameEquipment),
+        all_games.clone().chain(null(0x58..0x60)).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        set(BlockKind::StartingEquipment),
+        all_games.chain(null(0x3c..0x6c)).collect::<Vec<_>>()
+    );
+    for kind in [BlockKind::NetgameEquipment, BlockKind::StartingEquipment] {
+        let slots = layout::game_types::item_slots(&s.new_entry(kind, None, None).unwrap()).unwrap();
+        for engine in layout::game_types::ENGINE_CODES {
+            assert!(layout::game_types::first_match(&slots, Some(engine)).is_some(), "{kind:?} {engine}");
+        }
+    }
     assert!(s.new_entry(BlockKind::Weapons, Some(9), None).is_err());
     assert!(
         s.new_entry(BlockKind::Weapons, None, Some([f32::NAN, 0.0, 0.0]))

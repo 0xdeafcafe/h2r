@@ -63,7 +63,7 @@ pub(crate) fn tables() -> Tables {
     let mut t = Tables::new();
     let three = t.value(7, 3);
     t.global_definition("count", 7, three);
-    let door = t.literal(56, "door", 0);
+    let door = t.literal(56, "door", 0xffff_0000);
     let root = t.call(1, "invented_select", 4, &[door]);
     t.script("helper", 3, 4, root);
     let helper = t.script_call(0, "helper", 4, &[]);

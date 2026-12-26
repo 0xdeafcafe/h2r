@@ -18,10 +18,12 @@ use scenario_edit::geometry::Camera;
 
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
 use super::mesh_tool::imgui_key;
+use super::StageAction;
+use super::desk::Desk;
+use super::stage::Stage;
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
-use crate::app::{Action, App};
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -79,8 +81,8 @@ pub struct WholeInput {
     rect: Option<([f32; 2], [f32; 2], Camera)>,
 }
 
-fn whole(a: WholeAction) -> Action {
-    Action::Bsp(BspAction::Whole(a))
+fn whole(a: WholeAction) -> StageAction {
+    StageAction::Bsp(BspAction::Whole(a))
 }
 
 /// The view a modal drag is driven in at `pivot`'s depth.
@@ -105,12 +107,12 @@ impl WholeInput {
     }
 
     /// G, R or S: a modal drag about the whole selection's centre.
-    fn start(&mut self, app: &App, kind: ModalKind, mouse: [f32; 2], rigid: bool) {
-        let Some(pivot) = app.whole_frame().1 else {
+    fn start(&mut self, desk: &Desk<'_>, kind: ModalKind, mouse: [f32; 2], rigid: bool) {
+        let Some(pivot) = desk.whole_frame().1 else {
             self.hint = Some(format!("{}: select something first", kind.name()));
             return;
         };
-        let camera = self.rect.map_or(*app.session.camera(), |(_, _, c)| c);
+        let camera = self.rect.map_or(*desk.session.camera(), |(_, _, c)| c);
         let toward = math::scale(camera.forward(), -1.0);
         self.drag = Some(Drag { modal: Modal::new(kind, pivot, toward), start: mouse, sent: None, rigid });
         self.hint = None;
@@ -118,8 +120,8 @@ impl WholeInput {
 
     /// The keymap with the whole BSP open. Answers whether the whole BSP
     /// has the keys (so the level's own stand down).
-    pub fn keys(&mut self, ui: &Ui, app: &App, hovered: bool, actions: &mut Vec<Action>) -> bool {
-        if app.bsp.whole.is_none() {
+    pub fn keys(&mut self, ui: &Ui, desk: &Desk<'_>, hovered: bool, actions: &mut Vec<StageAction>) -> bool {
+        if desk.bsp.whole.is_none() {
             return false;
         }
         // A drag reads its own keys (`run`).
@@ -135,7 +137,7 @@ impl WholeInput {
                 return true;
             }
             // O proportional, B box, C paint selection, P paint the texture.
-            let mut t = app.bsp.whole_tools.clone();
+            let mut t = desk.bsp.whole_tools.clone();
             let changed = if pressed(Key::O) {
                 t.soft = !t.soft;
                 true
@@ -152,7 +154,7 @@ impl WholeInput {
                 false
             };
             if changed {
-                actions.push(Action::Bsp(BspAction::WholeTools(t)));
+                actions.push(StageAction::Bsp(BspAction::WholeTools(t)));
                 return true;
             }
         }
@@ -162,9 +164,9 @@ impl WholeInput {
                 continue;
             }
             match key {
-                ToolKey::Move => self.start(app, ModalKind::Move, mouse, false),
-                ToolKey::Rotate => self.start(app, ModalKind::Rotate, mouse, false),
-                ToolKey::Scale => self.start(app, ModalKind::Scale, mouse, false),
+                ToolKey::Move => self.start(desk, ModalKind::Move, mouse, false),
+                ToolKey::Rotate => self.start(desk, ModalKind::Rotate, mouse, false),
+                ToolKey::Scale => self.start(desk, ModalKind::Scale, mouse, false),
                 other => {
                     self.hint = None;
                     let ray = hovered.then(|| self.ray_at(mouse)).flatten();
@@ -189,11 +191,11 @@ impl WholeInput {
     /// One frame of the pointer, and the overlay, while the whole BSP is
     /// open. Answers whether the pointer is the whole BSP's (over the
     /// picture) and whether a drag holds it, as the sculpt brush does.
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera, hovered: bool) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, origin: [f32; 2], size: [f32; 2], camera: &Camera, hovered: bool) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
         self.ate_right = false;
         self.ate_wheel = false;
-        if app.bsp.whole.is_none() {
+        if stage.desk().bsp.whole.is_none() {
             *self = WholeInput::default();
             return (false, false);
         }
@@ -204,10 +206,10 @@ impl WholeInput {
         let uv = [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]];
         let inside = uv.iter().all(|c| (0.0..=1.0).contains(c));
         let ray = camera.ray(uv[0], uv[1], aspect);
-        let tools = app.bsp.whole_tools.clone();
+        let tools = stage.desk().bsp.whole_tools.clone();
 
         if std::mem::take(&mut self.pending_grab) {
-            self.start(app, ModalKind::Move, mouse, true);
+            self.start(&stage.desk(), ModalKind::Move, mouse, true);
         }
 
         // A modal drag owns the pointer and the keys until it ends.
@@ -238,30 +240,32 @@ impl WholeInput {
                 drag.modal.backspace();
             }
             if ui.is_key_pressed_with_repeat(Key::O, false) {
-                app.bsp.whole_tools.soft = !app.bsp.whole_tools.soft;
+                let desk = stage.desk_mut();
+                desk.bsp.whole_tools.soft = !desk.bsp.whole_tools.soft;
             }
             // The wheel (and Page Up, Page Down) grows and shrinks the
             // falloff, as Blender's proportional edit does.
             let wheel = io.mouse_wheel()
                 + if ui.is_key_pressed(Key::PageUp) { 1.0 } else { 0.0 }
                 - if ui.is_key_pressed(Key::PageDown) { 1.0 } else { 0.0 };
-            if wheel != 0.0 && app.bsp.whole_tools.soft {
-                let r = &mut app.bsp.whole_tools.radius;
+            if wheel != 0.0 && stage.desk().bsp.whole_tools.soft {
+                let desk = stage.desk_mut();
+                let r = &mut desk.bsp.whole_tools.radius;
                 *r = (*r * 1.15f32.powf(wheel)).clamp(0.05, 500.0);
                 self.ate_wheel = true;
             }
-            let t = &app.bsp.whole_tools;
+            let t = &stage.desk().bsp.whole_tools;
             let now = (drag.modal.affine().rows, if drag.rigid { 0.0 } else { t.drag_radius() });
+            let falloff = t.falloff;
             if drag.sent != Some(now) {
                 drag.sent = Some(now);
-                let sent = app.perform(
+                let sent = stage.perform(
                     whole(WholeAction::Drag(WholeShape::Transform {
                         matrix: now.0,
                         pivot: Some(drag.modal.pivot),
                         radius: now.1,
-                        falloff: t.falloff,
+                        falloff,
                     })),
-                    false,
                 );
                 self.hint = sent.err().map(|r| r.to_string());
             }
@@ -274,9 +278,9 @@ impl WholeInput {
             if confirm || cancel {
                 self.drag = None;
                 self.ate_right = cancel;
-                app.dispatch(whole(WholeAction::DragEnd { cancel }));
+                stage.dispatch(whole(WholeAction::DragEnd { cancel }));
             }
-            self.draw(ui, app, &camera, origin, size, aspect, None, Some((pivot, label)));
+            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, None, Some((pivot, label)));
             return (true, true);
         }
 
@@ -285,7 +289,7 @@ impl WholeInput {
         let shift = io.key_shift();
         // The surface under the pointer, for the tools that follow it.
         let follows = tools.paint || tools.select == SelectTool::Paint;
-        let hit = (inside && follows).then(|| app.whole_hit(&ray)).flatten();
+        let hit = (inside && follows).then(|| stage.desk().whole_hit(&ray)).flatten();
 
         // The pointer goes down: what the drag will be.
         if hovered && inside && !alt && self.gesture.is_none() && ui.is_mouse_clicked(MouseButton::Left) {
@@ -299,7 +303,7 @@ impl WholeInput {
                         // A fresh paint selection replaces the selection
                         // unless Shift adds to it or Ctrl takes from it.
                         if !shift && !cmd {
-                            app.dispatch(whole(WholeAction::Select(WholeSelect::None)));
+                            stage.dispatch(whole(WholeAction::Select(WholeSelect::None)));
                         }
                         Gesture::PaintSelect
                     }
@@ -317,15 +321,15 @@ impl WholeInput {
             Some(Gesture::PaintSelect) if down => {
                 if let Some(h) = hit {
                     let how = if cmd { SelectHow::Remove } else { SelectHow::Add };
-                    app.dispatch(whole(WholeAction::SelectDrag(WholeSelect::Sphere { centre: h.point, radius: tools.select_radius, how })));
+                    stage.dispatch(whole(WholeAction::SelectDrag(WholeSelect::Sphere { centre: h.point, radius: tools.select_radius, how })));
                 }
             }
             Some(Gesture::Paint) if down && hit.is_some() => {
                 // A face with nothing to paint ends the stroke and says why.
-                if let Err(why) = app.perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir }), false) {
+                if let Err(why) = stage.perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir })) {
                     self.hint = Some(why.to_string());
                     self.gesture = None;
-                    app.dispatch(whole(WholeAction::PaintEnd));
+                    stage.dispatch(whole(WholeAction::PaintEnd));
                 } else {
                     self.hint = None;
                 }
@@ -345,21 +349,21 @@ impl WholeInput {
                 Gesture::Down(from) => {
                     let dragged = (uv[0] - from[0]).abs() > CLICK_SLACK || (uv[1] - from[1]).abs() > CLICK_SLACK;
                     if dragged {
-                        app.dispatch(whole(WholeAction::Select(screen(vec![from, uv]))));
+                        stage.dispatch(whole(WholeAction::Select(screen(vec![from, uv]))));
                     } else {
-                        app.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }));
+                        stage.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }));
                     }
                 }
-                Gesture::Lasso(points) if points.len() >= 3 => app.dispatch(whole(WholeAction::Select(screen(points)))),
+                Gesture::Lasso(points) if points.len() >= 3 => stage.dispatch(whole(WholeAction::Select(screen(points)))),
                 Gesture::Lasso(_) => {
-                    app.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }))
+                    stage.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }))
                 }
-                Gesture::PaintSelect => app.dispatch(whole(WholeAction::DragEnd { cancel: false })),
-                Gesture::Paint => app.dispatch(whole(WholeAction::PaintEnd)),
+                Gesture::PaintSelect => stage.dispatch(whole(WholeAction::DragEnd { cancel: false })),
+                Gesture::Paint => stage.dispatch(whole(WholeAction::PaintEnd)),
             }
         }
         let cursor = hit.filter(|_| hovered && !alt).map(|h| (h.point, h.normal));
-        self.draw(ui, app, &camera, origin, size, aspect, cursor, None);
+        self.draw(ui, &stage.desk(), &camera, origin, size, aspect, cursor, None);
         (hovered && inside, self.gesture.is_some())
     }
 
@@ -369,7 +373,7 @@ impl WholeInput {
     fn draw(
         &self,
         ui: &Ui,
-        app: &App,
+        desk: &Desk<'_>,
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
@@ -377,7 +381,7 @@ impl WholeInput {
         cursor: Option<(Vec3, Vec3)>,
         drag: Option<(Vec3, String)>,
     ) {
-        let tools = &app.bsp.whole_tools;
+        let tools = &desk.bsp.whole_tools;
         let px = |p: Vec3| camera.project(p, aspect).map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]]);
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
@@ -386,8 +390,8 @@ impl WholeInput {
 
         // The selection, cluster by cluster.
         let mut filled = 0usize;
-        for t in app.whole_targets() {
-            let Some(mesh) = app.modeling.session.mesh(t) else {
+        for t in desk.whole_targets() {
+            let Some(mesh) = desk.modeling.session.mesh(t) else {
                 continue;
             };
             if mesh.selection().is_empty() {
@@ -451,9 +455,9 @@ impl WholeInput {
                 }
             }
             (None, Some((c, n))) if tools.paint => {
-                let b = &app.textures.brush;
+                let b = &desk.textures.brush;
                 if let Some(p) = px(c) {
-                    let [r, g, bl, _] = app.textures.fg.map(|x| f32::from(x) / 255.0);
+                    let [r, g, bl, _] = desk.textures.fg.map(|x| f32::from(x) / 255.0);
                     list.add_circle(p, (b.size * 0.5).clamp(3.0, 64.0), [r, g, bl, 0.9]).thickness(2.0).build();
                 }
                 let _ = n;
@@ -465,7 +469,7 @@ impl WholeInput {
             _ => {}
         }
         // At rest, the falloff a drag would use, faint round the selection.
-        if drag.is_none() && tools.soft && let Some(c) = app.whole_frame().1 {
+        if drag.is_none() && tools.soft && let Some(c) = desk.whole_frame().1 {
             ring(c, toward, tools.radius, [SOFT[0], SOFT[1], SOFT[2], 0.3], 1.0);
         }
         let mut y = origin[1] + 8.0;

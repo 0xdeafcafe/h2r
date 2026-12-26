@@ -434,11 +434,18 @@ type than its node's is accepted only where `castable` has the cast.
 **Literals.** `true`, `false`, `none`, integers (short where it fits,
 long otherwise, or the type the parent wants), reals and `#real-bits:`
 are read by their form; quoted strings take the decompiler's escapes. A
-symbolic literal (types from `script` on) resolves, in order, as this
-map's scripts already spell it for that type (harvested from the
-existing nodes), a script by its index, then the caller's
-`Options::resolve` (the scenario's blocks, read by the editor). Anything
-else is an error naming the type.
+symbolic literal (types from `script` on) resolves, in order, through the
+caller's `Options::resolve` (the scenario's names as they are, read by the
+editor), as this map's scripts already spell it for that type (harvested
+from the existing nodes), then a script by its index. Anything else is an
+error naming the type.
+
+Where an object is wanted (`object` to `scenery`), the resolver is asked
+for that type and then for its name type (`object_name` to
+`scenery_name`), which becomes the literal's source type: the VM converts
+an object only from a name ([hs_vm.md](hs_vm.md), "Casts"). An
+`object_list` takes an object's name or an `ai` name; a name both have is
+an error.
 
 **Slots and strings.** Nodes that only replaced definitions reach are
 freed (salt zero). New nodes take free slots in order, then new slots, up
@@ -466,6 +473,22 @@ round-trips:
 ```sh
 H2_DISC=disc/halo2.iso cargo test -p hs --release --test compile_disc -- --ignored --nocapture
 ```
+
+**Without the executable.** `Catalog::of_map(scenario)`
+(`crates/formats/hs/src/interface.rs`) is a catalogue for compiling into a
+map with no game executable at hand, as a package build does. It holds the
+types and the calls a cutscene uses: control, objects, cameras, fades,
+sounds, effects, animations. The map's own scripts add theirs: a builtin
+whose calls all have one shape gets those parameters, and one called in
+different shapes is taken without a parameter list. A call neither has is
+`call.unknown`.
+
+**Tables from a tag.** `Scenario::from_tables(nodes, strings, scripts,
+globals, references)` reads the five tables from their bytes, with no cache
+around them. `Scenario::calling_after(caller, called)` makes one script run
+another when it is done: the caller's body goes into a `begin` with the call
+after it. The caller is a `startup`, `dormant` or `static void` script, since
+a `continuous` one never ends and another's value is its last line.
 
 ## Casts (E)
 

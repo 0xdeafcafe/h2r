@@ -1,0 +1,256 @@
+//! Panes: the title with its grip and buttons, the frame of its content,
+//! the splitter between two, and where a pane that is carried would go.
+
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
+
+use super::button::Tool;
+use super::drag::{self, Cargo, Carried};
+use super::icon::Icon;
+use super::tips::{Bound, Tip};
+use super::tokens::{self as t, size, space};
+use super::touch::{end_at, fill, label, line, text, tight, touch, wash};
+use crate::theme;
+
+/// What was done to a pane's title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaneHit {
+    /// Pressed: it takes the keyboard.
+    Focus,
+    /// Double-clicked: it fills the window, or goes back.
+    Fill,
+    /// Its arrow: the pane's own menu.
+    Menu,
+    Pin,
+    Close,
+}
+
+/// A pane's title bar.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Title<'a> {
+    pub id: &'a str,
+    pub words: &'a str,
+    /// It has the keyboard: the bar is blue.
+    pub focused: bool,
+    pub pinned: bool,
+    pub closes: bool,
+    /// It can be dragged to another place and fill the window.
+    pub moves: bool,
+    /// The keys that go to it (Option and its number).
+    pub key: Bound,
+}
+
+impl Title<'_> {
+    pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<PaneHit> {
+        let [x, y] = ui.cursor_screen_pos();
+        let b = [x + width, y + size::PANE_TITLE];
+        let dl = theme::paint();
+        wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
+        let count = if self.closes { 3.0 } else { 2.0 };
+        let tools = count * size::FIELD + 2.0;
+        let does = if self.moves { "Goes to the pane. Double click fills the window, dragging docks it elsewhere" } else { "Goes to the pane" };
+        let tip = Tip::new(self.words, does).key(self.key);
+        let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
+        let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
+        let end = x + space::EDGE + text(ui, &dl, x + space::EDGE, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
+        let dots = if self.focused { t::GRIP_FOCUSED } else { t::GRIP };
+        grip(&dl, [end + space::EDGE, y + 8.0], [b[0] - tools - space::EDGE, y + 13.0], dots);
+        on.ring(ui, &dl, self.focused);
+        let mut hit = on.clicked.then_some(PaneHit::Focus);
+        if self.moves {
+            if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+                hit = Some(PaneHit::Fill);
+            }
+            drag::carry(ui, &on, || Carried {
+                what: Cargo::Entry { of: "dock".into(), key: self.id.to_owned() },
+                name: self.words.to_owned(),
+                icon: Icon::Device,
+                picture: None,
+                count: 1,
+            });
+        }
+        let pin = if self.pinned { ("Hide", "Slides the pane away to the window's edge") } else { ("Pin", "Keeps the pane open") };
+        let all = [
+            (Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
+            (Icon::Pin, pin.0, pin.1, PaneHit::Pin),
+            (Icon::Close, "Close", "Closes the pane. Window brings it back", PaneHit::Close),
+        ];
+        let mut left = b[0] - tools;
+        for (icon, name, does, answer) in all.into_iter().take(count as usize) {
+            ui.set_cursor_screen_pos([left, y + 2.0]);
+            if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(size::FIELD).over_accent(self.focused).show(ui) {
+                hit = Some(answer);
+            }
+            left += size::FIELD;
+        }
+        end_at(ui, [x, b[1]]);
+        hit
+    }
+}
+
+/// The dots a bar is held by.
+pub(super) fn grip(dl: &theme::Paint, a: [f32; 2], b: [f32; 2], ink: [f32; 4]) {
+    const PITCH: f32 = 4.0;
+    let mut row = 0;
+    let mut y = a[1];
+    while y < b[1] {
+        let mut x = a[0] + if row % 2 == 1 { PITCH * 0.5 } else { 0.0 };
+        while x < b[0] {
+            fill(dl, [x, y], [x + 1.0, y + 1.0], ink);
+            x += PITCH;
+        }
+        y += 2.0;
+        row += 1;
+    }
+}
+
+/// The ground of a pane's content, `size` big from the cursor, which stays
+/// where it is: the content draws over it.
+pub(crate) fn ground(ui: &Ui, size: [f32; 2], document: bool) {
+    let [x, y] = ui.cursor_screen_pos();
+    let b = [x + size[0], y + size[1]];
+    let dl = theme::paint();
+    fill(&dl, [x, y], b, if document { t::DOCUMENT } else { t::PANE });
+    line(&dl, [x, y], b, t::LINE);
+}
+
+/// How near a usual size a splitter catches, and what an arrow moves it.
+const CATCH: f32 = 6.0;
+const STEP: f32 = 8.0;
+
+fn caught(v: f32, usual: &[f32]) -> f32 {
+    usual.iter().copied().find(|u| (u - v).abs() <= CATCH).unwrap_or(v)
+}
+
+/// The gap between two panes, `length` long: dragging it sizes the pane
+/// before it (or after it, with `after`), catching at its `usual` sizes; a
+/// double click goes back to the first, and the arrows move it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Splitter<'a> {
+    pub id: &'a str,
+    /// It stands up, between panes side by side.
+    pub upright: bool,
+    pub length: f32,
+    pub after: bool,
+    pub usual: &'a [f32],
+    pub ends: [f32; 2],
+}
+
+thread_local! {
+    /// The splitter being dragged, and its size as the drag began.
+    static DRAGGED: std::cell::Cell<Option<(u32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+impl Splitter<'_> {
+    pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        let axis = usize::from(!self.upright);
+        let area = if self.upright { [size::PANE_GAP, self.length] } else { [self.length, size::PANE_GAP] };
+        let tip = Tip::new("Splitter", "Sizes the panes beside it. Double click gives them their usual size");
+        let on = tight(ui, || touch(ui, &format!("##{}", self.id), area, &tip));
+        let was = *value;
+        let sign = if self.after { -1.0 } else { 1.0 };
+        if on.hovered || on.held {
+            ui.set_mouse_cursor(Some(if self.upright { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
+        }
+        if theme::posed().is_none() {
+            if on.pressed {
+                DRAGGED.set(Some((on.id, was)));
+            }
+            if on.held && let Some((_, from)) = DRAGGED.get().filter(|(id, _)| *id == on.id) {
+                let by = ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[axis];
+                *value = if ui.is_key_pressed(Key::Escape) {
+                    DRAGGED.set(None);
+                    from
+                } else {
+                    caught(from + by * sign, self.usual)
+                };
+            }
+            if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && let Some(usual) = self.usual.first() {
+                DRAGGED.set(None);
+                *value = *usual;
+            }
+            let (more, less) = if self.upright { (Key::RightArrow, Key::LeftArrow) } else { (Key::DownArrow, Key::UpArrow) };
+            let step = f32::from(i8::from(on.key(ui, more)) - i8::from(on.key(ui, less)));
+            *value += step * STEP * sign;
+            *value = value.clamp(self.ends[0], self.ends[1].max(self.ends[0]));
+        }
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::ACCENT));
+        on.ring(ui, &dl, false);
+        *value != was
+    }
+}
+
+/// A side of a pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Left,
+    Right,
+    Top,
+    Foot,
+    /// As a tab with what is there.
+    Middle,
+}
+
+/// The side of `size` that `at` (from its top left) is nearest, or its
+/// middle.
+fn side_of(at: [f32; 2], size: [f32; 2]) -> Side {
+    let [x, y] = [at[0] / size[0].max(1.0), at[1] / size[1].max(1.0)];
+    let near = [(x, Side::Left), (1.0 - x, Side::Right), (y, Side::Top), (1.0 - y, Side::Foot)];
+    let (d, side) = near.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((1.0, Side::Middle));
+    if d > 0.25 { Side::Middle } else { side }
+}
+
+/// While a pane or a tab is carried over `a`..`b`, show where it would go.
+/// Where it was let go, and its id.
+pub(crate) fn dock_guide(ui: &Ui, a: [f32; 2], b: [f32; 2], of: &str) -> Option<(Side, String)> {
+    let mouse = ui.io().mouse_pos();
+    let area = [b[0] - a[0], b[1] - a[1]];
+    let side = side_of([mouse[0] - a[0], mouse[1] - a[1]], area);
+    let dropped = drag::land(ui, a, b, |c| match &c.what {
+        Cargo::Entry { of: from, .. } if from == of => Some(Ok(match side {
+            Side::Left => "Dock at the left",
+            Side::Right => "Dock at the right",
+            Side::Top => "Dock at the top",
+            Side::Foot => "Dock at the bottom",
+            Side::Middle => "Add as a tab here",
+        }
+        .into())),
+        _ => None,
+    });
+    if drag::carries(of) && ui.is_mouse_hovering_rect(a, b) {
+        let (mut p, mut q) = (a, b);
+        match side {
+            Side::Left => q[0] = a[0] + area[0] * 0.5,
+            Side::Right => p[0] = a[0] + area[0] * 0.5,
+            Side::Top => q[1] = a[1] + area[1] * 0.5,
+            Side::Foot => p[1] = a[1] + area[1] * 0.5,
+            Side::Middle => {}
+        }
+        fill(&theme::paint(), p, q, theme::faded(t::ACCENT, 0.35));
+    }
+    match dropped?.what {
+        Cargo::Entry { key, .. } => Some((side, key)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_splitter_catches_at_a_usual_size() {
+        assert_eq!(caught(281.0, &[284.0, 400.0]), 284.0);
+        assert_eq!(caught(300.0, &[284.0, 400.0]), 300.0);
+    }
+
+    #[test]
+    fn a_pane_goes_to_the_side_it_is_near() {
+        let size = [400.0, 200.0];
+        assert_eq!(side_of([10.0, 100.0], size), Side::Left);
+        assert_eq!(side_of([395.0, 100.0], size), Side::Right);
+        assert_eq!(side_of([200.0, 5.0], size), Side::Top);
+        assert_eq!(side_of([200.0, 195.0], size), Side::Foot);
+        assert_eq!(side_of([200.0, 100.0], size), Side::Middle);
+    }
+}

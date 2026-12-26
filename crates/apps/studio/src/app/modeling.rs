@@ -11,7 +11,7 @@ use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
 use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
 use scenario_edit::native_view::preview::SectionEdit;
-use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch};
+use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch, Session};
 use serde_json::Value;
 use tags::collision::shape_edit::{self, ShapeEdit};
 use tags::collision::{PHMO, PhysicsModel, ShapeType};
@@ -110,15 +110,8 @@ impl BrushSettings {
 /// `ops` on `target` as one undo step of its own: the run before it
 /// sealed, then the ops applied. What a key, a panel button and a click
 /// in the viewport dispatch.
-pub fn step(target: Target, ops: Vec<MeshOp>) -> [super::Action; 2] {
-    [
-        super::Action::Model(ModelAction::Seal),
-        super::Action::Model(ModelAction::Apply {
-            target,
-            ops,
-            merge: None,
-        }),
-    ]
+pub fn step(target: Target, ops: Vec<MeshOp>) -> [ModelAction; 2] {
+    [ModelAction::Seal, ModelAction::Apply { target, ops, merge: None }]
 }
 
 /// One Modeling command.
@@ -177,6 +170,17 @@ pub enum ModelAction {
     /// `map-patch` item ([`App::save_mesh_edits`],
     /// docs/apps/studio/model-editor.md, "Save").
     SaveToTarget,
+}
+
+/// The open map's structure targets.
+pub(crate) fn structure_targets(session: &Session) -> Result<Vec<TargetInfo>, String> {
+    let source = session.source().cloned().ok_or("no scenario is open")?;
+    let mut map = source.open().map_err(|e| e.to_string())?;
+    // A wide twin's counts are its `wgeo` render block's, which, like the
+    // part tables it is checked against, is in the map's own file.
+    let local = source.open().map_err(|e| e.to_string())?;
+    let mut raw = RawFiles::new(vec![(map::ResourceFile::Local, local)]);
+    Ok(geometry_edit::list(&mut map, &mut raw))
 }
 
 impl App {
@@ -249,15 +253,11 @@ impl App {
         &mut self,
         model: Option<map::TagId>,
     ) -> Result<Vec<TargetInfo>, String> {
+        let Some(model) = model else {
+            return structure_targets(&self.session);
+        };
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
-        let Some(model) = model else {
-            // A wide twin's counts are its `wgeo` render block's, which, like
-            // the part tables it is checked against, is in the map's own file.
-            let local = source.open().map_err(|e| e.to_string())?;
-            let mut raw = RawFiles::new(vec![(map::ResourceFile::Local, local)]);
-            return Ok(geometry_edit::list(&mut map, &mut raw));
-        };
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
     }
@@ -619,11 +619,11 @@ impl App {
     }
 
     /// The furthest-behind [`Self::modeling_in_game`] of the whole BSP's
-    /// own targets ([`Self::whole_targets`]): its strip's one line. Other
+    /// own targets (`Desk::whole_targets`): its strip's one line. Other
     /// open targets (a model section, a `coll` BSP, another structure) are
     /// not the whole BSP's.
     pub fn geometry_in_game(&self) -> Option<InGame> {
-        self.whole_targets()
+        self.desk().whole_targets()
             .into_iter()
             .filter_map(|t| self.modeling_in_game(t))
             .max_by_key(InGame::rank)
@@ -949,7 +949,7 @@ mod tests {
         app.pairing.pending.push(row("geometry", &t.id(), "now", "moved vertices show on the next frame"));
         assert_eq!(app.modeling_in_game(t), Some(InGame::Sending { grown: false }));
         // The whole BSP's line reads only the whole BSP's targets: none is open.
-        assert!(app.whole_targets().is_empty());
+        assert!(app.desk().whole_targets().is_empty());
         assert_eq!(app.geometry_in_game(), None, "an edited cluster outside the whole BSP is not its line");
         let _ = std::fs::remove_dir_all(dir);
     }

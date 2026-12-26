@@ -64,16 +64,16 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PLAY,
-        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. While the level's game is still starting, Play and walk are kept and made when it is ready (step wait; game.status' play_waits). Needs the window or --serve",
         r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
-        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask|wait","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
-        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
-        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
+        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), when the game starts (game_start: background, at rest behind the level's picture as soon as a level opens, so Play drops in at once, the default; play, when Play is asked for; never; live_world is its background as a switch), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
+        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","game_start?":"background|play|never","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","game_start":"background|play|never","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -311,6 +311,12 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if let Some(why) = Request::Play.refusal(link) {
                 return Err(err(code::REFUSED, why));
             }
+            // Kept until the game starting behind the picture is ready
+            // (`Play::play_when_ready`).
+            if link.play_waits && p.get("confirm").is_none() {
+                app.pairing.requests.push(Request::Play);
+                return Ok(json!({"step": "wait", "requested": true}));
+            }
             let offer = app.pairing.playtest.as_ref()
                 .ok_or_else(|| err(code::REFUSED, "waiting for the editor window"))?;
             if !offer.current_document(app) {
@@ -358,6 +364,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(reply)
         }
         m::GAME_SETTINGS => {
+            use crate::play::pair::GameStart;
             use crate::play::setup;
             let selected = setup::current(app).patch(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?;
             let spawn = match p.opt_str("spawn")? {
@@ -369,6 +376,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some("selection") => Some(Spawn::Selection),
                 Some(_) => return Err(err(code::INVALID_PARAMS, "unknown spawn choice")),
             };
+            let game_start = p.opt_str("game_start")?
+                .map(|id| GameStart::from_id(id).ok_or_else(|| err(code::INVALID_PARAMS, "game_start is background, play or never")))
+                .transpose()?;
             for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio"] {
                 if p.get(field).is_some() { p.bool(field)?; }
             }
@@ -388,7 +398,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 app.pairing.keep_game_loaded = p.bool("keep_game_loaded")?;
             }
             if p.get("live_world").is_some() {
-                app.pairing.live_world = p.bool("live_world")?;
+                let start = match (p.bool("live_world")?, app.pairing.game_start()) {
+                    (true, _) => GameStart::Background,
+                    (false, GameStart::Background) => GameStart::Play,
+                    (false, kept) => kept,
+                };
+                app.pairing.set_game_start(start);
+            }
+            if let Some(start) = game_start {
+                app.pairing.set_game_start(start);
             }
             let mut game_audio = app.pairing.game_audio;
             if p.get("game_audio").is_some() {
@@ -415,6 +433,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
                 "live_world": app.pairing.live_world,
+                "game_start": app.pairing.game_start().id(),
                 "game_audio": game_audio,
                 }))
         }
@@ -568,7 +587,8 @@ fn walk(app: &mut App, p: &P) -> Reply {
         .get("superbounce")
         .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "superbounce is true or false")))
         .transpose()?;
-    if !matches!(app.game_at(), crate::app::world::GameAt::Here) {
+    let waits = need_window(app).is_ok_and(|(_, link)| link.play_waits);
+    if !waits && !matches!(app.game_at(), crate::app::world::GameAt::Here) {
         return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
     }
     let before = app.pairing.superbounce;

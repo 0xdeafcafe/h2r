@@ -1,0 +1,271 @@
+//! Rows: a tree's and a list's, and a table's head and rows.
+
+use dear_imgui_rs::{Key, MouseButton, Ui};
+
+use super::icon::{self, Icon};
+use super::tokens::{self as t, size, space};
+use super::tips::{Bound, Tip};
+use super::touch::{Touch, fill, label, line, text, tight, touch};
+use crate::theme;
+
+/// What a row's fill says: selected, in a pane that has the keyboard or
+/// one that has not.
+fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
+    match (selected, focused) {
+        (true, true) => on.ease(t::SELECTED, theme::SELECT_HOVER, theme::SELECT_PRESS),
+        (true, false) => t::SELECTED_IDLE,
+        _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
+    }
+}
+
+/// What was done to a [`Row`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct RowHit {
+    pub clicked: bool,
+    /// Double-clicked, or Enter: open it.
+    pub opened: bool,
+    /// Its arrow, or Left and Right: fold or open its rows to this.
+    pub fold: Option<bool>,
+    /// The square at its right was pressed (hide, lock).
+    pub trail: bool,
+    /// F2, or a click on the name of one already selected: rename it.
+    pub rename: bool,
+    pub at: Touch,
+}
+
+/// A row of a tree or a list.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Row<'a> {
+    id: &'a str,
+    words: &'a str,
+    icon: Option<Icon>,
+    note: &'a str,
+    depth: usize,
+    open: Option<bool>,
+    list: bool,
+    selected: bool,
+    focused: bool,
+    changed: bool,
+    dim: bool,
+    trail: Option<(Icon, &'a str, &'a str)>,
+    does: &'a str,
+    off: Option<&'a str>,
+}
+
+impl<'a> Row<'a> {
+    pub(crate) fn new(id: &'a str, words: &'a str) -> Self {
+        Self { id, words, focused: true, ..Self::default() }
+    }
+
+    pub(crate) fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Words at its right: a count, a class.
+    pub(crate) fn note(mut self, note: &'a str) -> Self {
+        self.note = note;
+        self
+    }
+
+    /// How deep it is in its tree, and whether its own rows are open
+    /// (`None`: it has none).
+    pub(crate) fn tree(mut self, depth: usize, open: Option<bool>) -> Self {
+        (self.depth, self.open) = (depth, open);
+        self
+    }
+
+    /// A list's row: no room is kept for an arrow.
+    pub(crate) fn list(mut self) -> Self {
+        self.list = true;
+        self
+    }
+
+    /// Selected, and whether its pane has the keyboard.
+    pub(crate) fn selected(mut self, selected: bool, focused: bool) -> Self {
+        (self.selected, self.focused) = (selected, focused);
+        self
+    }
+
+    pub(crate) fn changed(mut self, changed: bool) -> Self {
+        self.changed = changed;
+        self
+    }
+
+    /// Hidden in the picture, or not of this level: its words are dim.
+    pub(crate) fn dim(mut self, dim: bool) -> Self {
+        self.dim = dim;
+        self
+    }
+
+    /// What it is, for its tooltip.
+    pub(crate) fn does(mut self, does: &'a str) -> Self {
+        self.does = does;
+        self
+    }
+
+    /// An icon at its right that is pressed: its name and what it does.
+    pub(crate) fn trail(mut self, icon: Icon, name: &'a str, does: &'a str) -> Self {
+        self.trail = Some((icon, name, does));
+        self
+    }
+
+    pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
+        self.off = why;
+        self
+    }
+
+    /// Draw it across `ui`'s width.
+    pub(crate) fn show(&self, ui: &Ui) -> RowHit {
+        let _off = theme::off(ui, self.off);
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0].max(size::ROW);
+        let trail = if self.trail.is_some() { size::ROW } else { 0.0 };
+        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW], &Tip::new(self.words, self.does).note(self.note)));
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
+        let lit = self.selected && self.focused;
+        let ink = match (lit, self.dim) {
+            (true, _) => t::ON_SELECTED,
+            (_, true) => t::DIM,
+            _ => t::TEXT,
+        };
+        let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
+        let mut at = x + space::ICON + self.depth as f32 * size::INDENT;
+        if !self.list {
+            if let Some(open) = self.open {
+                icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, y + 1.0]);
+                let mouse = ui.io().mouse_pos();
+                if on.clicked && !on.focused && mouse[0] < at + size::ICON {
+                    hit.fold = Some(!open);
+                    hit.clicked = false;
+                }
+                if on.key(ui, Key::RightArrow) && !open {
+                    hit.fold = Some(true);
+                } else if on.key(ui, Key::LeftArrow) && open {
+                    hit.fold = Some(false);
+                }
+            }
+            at += size::ARROW;
+        }
+        if let Some(icon) = self.icon {
+            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
+            icon::draw_at(ui, icon, [at, y + 1.0], size::ICON, faint);
+            at += size::ICON + space::ICON;
+        }
+        let end = x + w - trail - space::ICON;
+        // The name keeps at least half of the row.
+        let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
+        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
+        let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
+        text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
+        let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
+        text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
+        on.ring(ui, &dl, lit);
+        hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
+        hit.rename = on.key(ui, Key::F2);
+        if let Some((icon, name, does)) = self.trail {
+            ui.same_line_with_spacing(0.0, 0.0);
+            let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
+            icon::draw(ui, icon, [side.min[0] + 1.0, y + 1.0]);
+            side.ring(ui, &dl, lit);
+            hit.trail = side.clicked;
+        }
+        hit
+    }
+}
+
+/// A table's column: its title, its width (0 takes what is left) and
+/// whether its cells sit at the right, as numbers do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Column<'a> {
+    pub title: &'a str,
+    pub width: f32,
+    pub right: bool,
+}
+
+/// Each column's left and width across `room`.
+fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
+    let fixed: f32 = columns.iter().map(|c| c.width).sum();
+    let open = columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
+    let mut x = 0.0;
+    columns
+        .iter()
+        .map(|c| {
+            let w = if c.width == 0.0 { ((room - fixed) / open).max(24.0).floor() } else { c.width };
+            let at = (x, w);
+            x += w;
+            at
+        })
+        .collect()
+}
+
+/// A table's head: a column pressed is answered, to sort by. `sorted` is
+/// the column it is sorted by, and whether from the top down.
+pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let dl = theme::paint();
+    let mut hit = None;
+    fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
+    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+        ui.set_cursor_screen_pos([x + cx, y]);
+        let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
+        fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS));
+        cell(ui, c, [on.min[0], y], cw, size::BAND, t::LABEL, c.title);
+        fill(&dl, [on.max[0] - 1.0, y + 3.0], [on.max[0], on.max[1] - 3.0], t::LINE);
+        if let Some((_, down)) = sorted.filter(|(by, _)| *by == n) {
+            let mark = if down { Icon::Down } else { Icon::Opened };
+            icon::draw_at(ui, mark, [on.max[0] - 15.0, y + 4.0], 12.0, 1.0);
+        }
+        on.ring(ui, &dl, false);
+        if on.clicked {
+            hit = Some(n);
+        }
+    }
+    fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);
+    super::touch::end_at(ui, [x, y + size::BAND]);
+    hit
+}
+
+fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
+    let room = w - 2.0 * space::FIELD;
+    let shown = theme::fit(ui, words, room);
+    let at = if c.right { x + w - space::FIELD - ui.calc_text_size(&shown)[0] } else { x + space::FIELD };
+    text(ui, &theme::paint(), at.round(), y, h, room + 1.0, ink, &shown);
+}
+
+/// A table's row: a cell for each of `columns`.
+pub(crate) fn table_row(ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str], selected: bool, focused: bool, off: Option<&str>) -> Touch {
+    let _off = theme::off(ui, off);
+    let w = ui.content_region_avail()[0];
+    let words = cells.first().copied().unwrap_or("");
+    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Own("Return"))));
+    let dl = theme::paint();
+    fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
+    let lit = selected && focused;
+    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+        let ink = match (lit, n) {
+            (true, _) => t::ON_SELECTED,
+            (_, 0) => t::TEXT,
+            _ => t::LABEL,
+        };
+        cell(ui, c, [on.min[0] + cx, on.min[1]], cw, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+    }
+    if !lit {
+        line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+    }
+    on.ring(ui, &dl, lit);
+    on
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_column_with_no_width_takes_what_is_left() {
+        let c = |width| Column { title: "", width, right: false };
+        assert_eq!(columns_at(&[c(50.0), c(0.0), c(30.0)], 200.0), [(0.0, 50.0), (50.0, 120.0), (170.0, 30.0)]);
+    }
+}

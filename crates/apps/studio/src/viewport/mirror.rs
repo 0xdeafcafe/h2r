@@ -8,12 +8,16 @@ use map::TagId;
 use scenario_edit::geometry::{
     self, Bounds, Camera, Gameplay, Vec3, add, cross, dot, normalize, scale, sub, transform,
 };
-use scenario_edit::gameplay_view::{Annotation, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, Projected, Shape, Target};
 use scenario_edit::layers::LayerId;
+use scenario_edit::marker_view::GoalRole;
+use scenario_edit::marker_view::game_markers::{Source, SpawnUse};
 use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
 
-use crate::{App, theme};
+use crate::theme;
+use super::desk::Desk;
+use super::stage::{Live, LiveScene};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 
 #[derive(Clone, Copy)]
@@ -241,33 +245,30 @@ pub(super) struct SceneCache {
 }
 
 impl SceneCache {
-    pub(super) fn shown(&mut self, app: &App) -> (std::sync::Arc<Scene>, bool) {
+    pub(super) fn shown(&mut self, desk: &Desk<'_>, live: Option<&dyn Live>) -> (std::sync::Arc<Scene>, bool) {
         let mut changed = false;
         // Without Show's Live objects the scene still links and picks, and
         // draws only what is selected.
-        let marked = app.layers.marked(LayerId::Live);
-        let sample =
-            app.pairing.shown.as_ref().filter(|_| {
-                app.layers.visible(LayerId::Live) && crate::play::select::matching(app)
-            });
-        if let Some(sample) = sample {
+        let marked = desk.layers.marked(LayerId::Live);
+        let live = live.filter(|_| desk.layers.visible(LayerId::Live)).and_then(|l| l.scene());
+        if let Some(live) = live {
+            let sample = live.sample;
             let inputs = Some((
-                app.session.world_rev(),
-                app.session.markers_rev(),
+                desk.session.world_rev(),
+                desk.session.markers_rev(),
                 sample.epoch,
-                crate::play::select::selected_object(app),
-                placement_mask(app),
-                frustums_shown(app),
+                live.selected,
+                live.linked_kinds,
+                live.frustums,
                 marked,
             ));
-            let display = &app.pairing.display;
-            let revision = display.segment().map(|_| display.revision());
+            let revision = live.revision;
             let changed_records = self.display_revision != revision
                 || revision.is_none()
                     && (!crate::play::display::same_records(sample, &self.objects, &self.players)
                         || sample.cameras != self.cameras);
             if self.inputs != inputs || changed_records {
-                let mut scene = Scene::shown(app);
+                let mut scene = Scene::of(desk, &live);
                 if !marked {
                     scene.quiet();
                 }
@@ -313,11 +314,6 @@ const PATH_COLOR: [u8; 3] = [96, 220, 160];
 /// How far the drawn pyramid reaches along a view, in world units, when
 /// the view's far plane is further.
 pub(crate) const FRUSTUM_DEPTH: f32 = 2.0;
-
-/// Game views' frustums show in every camera mode but Game camera.
-fn frustums_shown(app: &App) -> bool {
-    app.pairing.camera.mode != crate::play::presence::CameraMode::Game
-}
 
 /// A view's wire pyramid: the eye, then the corners `depth` along it
 /// (top left, top right, bottom right, bottom left), from its vertical
@@ -441,16 +437,16 @@ fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
 
 /// The game type being edited. Game types are scripts, which name no fixed
 /// type, so none is: every marker kind draws on hover only.
-pub(crate) fn edited_game_type(_app: &App) -> Option<variants::GameType> {
+pub(crate) fn edited_game_type() -> Option<variants::GameType> {
     None
 }
 
 /// Build the captions from the same logical objects as the batches. A hull
 /// has one caption at its centre, even when a different corner is selected.
-pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
+pub(crate) fn label_sources(desk: &Desk<'_>, index: &[Annotation]) -> Vec<Label> {
     let [r, g, b, _] = theme::TEXT;
     let colour = [r, g, b].map(|c| (c * 255.0).round() as u8);
-    let mut labels: Vec<_> = app
+    let mut labels: Vec<_> = desk
         .map_text
         .labels()
         .iter()
@@ -461,19 +457,19 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
             label
         })
         .collect();
-    let markers: HashMap<_, _> = app
+    let markers: HashMap<_, _> = desk
         .session
         .markers()
         .iter()
         .map(|m| ((m.block, m.index), m))
         .collect();
-    let selection: BTreeSet<_> = app.session.selection().into_iter().collect();
-    let ty = edited_game_type(app);
+    let selection: BTreeSet<_> = desk.session.selection().into_iter().collect();
+    let ty = edited_game_type();
     for a in index {
         let at = a.anchor();
         let mut label = match a.target {
             Target::Volume(i) => {
-                let (Some(volumes), LayerId::Volume(kind)) = (app.session.volumes(), a.layer())
+                let (Some(volumes), LayerId::Volume(kind)) = (desk.session.volumes(), a.layer())
                 else {
                     continue;
                 };
@@ -486,7 +482,7 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                     format!("{} · {name}", zone.title()),
                     theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
                 );
-                label.selected = app.session.selected_volume() == Some(i);
+                label.selected = desk.session.selected_volume() == Some(i);
                 let roles = volumes
                     .caption(i)
                     .strip_prefix(&name)
@@ -507,11 +503,30 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.base = false;
                 label
             }
+            Target::SpawnZone(i) => {
+                let zones = desk.session.scenario().map(|s| s.spawn_zones());
+                let Some(zone) = zones.and_then(|z| z.zones.get(i)) else {
+                    continue;
+                };
+                let title = match zone.spawn {
+                    SpawnUse::Respawn => "Respawn zone",
+                    SpawnUse::Start => "Initial spawn zone",
+                };
+                let text = match &zone.name {
+                    Some(name) => format!("{title} · {name}"),
+                    None => title.to_owned(),
+                };
+                let colour = theme::placement_color(BlockKind::StartingLocations, zone.team().map(i64::from));
+                let mut label = Label::new(at, text, colour.map(|c| (255.0 * c).round() as u8));
+                label.detail = format!("weight {}", zone.weight);
+                label.base = false;
+                label
+            }
             Target::Placement(block, i) => {
                 let Some(marker) = markers.get(&(block, i)) else {
                     continue;
                 };
-                let game = Gameplay::of(app.session.scenario(), marker);
+                let game = Gameplay::of(desk.session.scenario(), marker);
                 let text = game.label().unwrap_or_else(|| {
                     format!("{} [{i}]", scenario_edit::layout::block(block).label)
                 });
@@ -523,24 +538,42 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.detail = game.detail().unwrap_or_default();
                 label.selected = a.members.iter().any(|m| selection.contains(m));
                 label.base = relevant(&game, ty);
+                if label.selected && let Some(material) = borrowed_material(desk, a) {
+                    let gap = if label.detail.is_empty() { "" } else { " · " };
+                    label.detail = format!("{}{gap}{material}", label.detail);
+                }
                 label
             }
         };
         label.target = Some(a.target);
-        label.show_detail = label.selected || app.layers.function;
+        label.show_detail = label.selected || desk.layers.function;
         label.base |= label.selected
-            || app.layers.all_labels
-            || (app.layers.function && !label.detail.is_empty());
+            || desk.layers.all_labels
+            || (desk.layers.function && !label.detail.is_empty());
         labels.push(label);
     }
     labels
 }
 
+/// What a selected area's caption says of its boundary when it is not the
+/// game's own for that marker, or the open map has no shader for it.
+fn borrowed_material(desk: &Desk<'_>, a: &Annotation) -> Option<&'static str> {
+    let Shape::Marker { placed, .. } = &a.shape else { return None };
+    let boundary = placed.boundary()?;
+    if placed.goal == GoalRole::Unused {
+        return Some("no flag or bomb rule uses it, so the game draws no ring");
+    }
+    if super::gameplay::hill_shader(desk.tags).is_none() {
+        return Some("no hill shader in this map, drawn as a plain glow");
+    }
+    (boundary.source == Source::Nearest).then_some("drawn with the hill's boundary")
+}
+
 #[cfg(test)]
-pub(crate) fn fixture_labels(app: &App) -> Vec<Label> {
+pub(crate) fn fixture_labels(app: &crate::App) -> Vec<Label> {
     let sources = super::gameplay::Sources::read(&app.session);
     let index = sources.index(app.session.markers(), &app.layers, &Default::default());
-    label_sources(app, &index)
+    label_sources(&app.desk(), &index)
 }
 
 /// Refresh only camera-dependent state. The map annotations keep their
@@ -831,19 +864,6 @@ pub(crate) fn snapshot_labels(rgba: &mut [u8], size: [u32; 2], cam: &Camera, lab
     );
 }
 
-/// Only placements whose block still has the game's index layout can link.
-fn placement_mask(app: &App) -> u32 {
-    scenario_edit::layout::BLOCKS
-        .iter()
-        .filter_map(|def| {
-            let kind = u32::try_from(def.object_type?).ok()?;
-            app.pairing
-                .placement_matches(&app.session, def.kind)
-                .then_some(1 << kind)
-        })
-        .fold(0, |a, b| a | b)
-}
-
 impl Scene {
     /// Leave out the marks of what is not selected: the links, the
     /// players' lines and names, the views and the loose objects' crosses.
@@ -855,23 +875,16 @@ impl Scene {
         self.glyphs.retain(|&(.., selected)| selected);
     }
 
-    pub(crate) fn shown(app: &App) -> Self {
-        let Some(sample) = app.pairing.shown.as_ref() else {
-            return Self::default();
-        };
-        if !app.layers.visible(LayerId::Live) || !crate::play::select::matching(app) {
+    /// What `live` shows, empty with the Live layer off.
+    pub(crate) fn of(desk: &Desk<'_>, live: &LiveScene<'_>) -> Self {
+        if !desk.layers.visible(LayerId::Live) {
             return Self::default();
         }
-        let mut bounds = app.pairing.selection.bounds.borrow_mut();
-        bounds.prepare(&app.session, sample);
-        let mut scene = Self::new(
-            sample,
-            &app.session,
-            &bounds,
-            crate::play::select::selected_object(app),
-            placement_mask(app),
-        );
-        if frustums_shown(app) {
+        let sample = live.sample;
+        let mut bounds = live.bounds.borrow_mut();
+        bounds.prepare(desk.session, sample);
+        let mut scene = Self::new(sample, desk.session, &bounds, live.selected, live.linked_kinds);
+        if live.frustums {
             // A game view of no player (player byte 255) is the eye the
             // editor's picture is seen from, not a player's: drawn in the
             // game its far face filled the screen and moved with every
@@ -883,7 +896,7 @@ impl Scene {
                 .filter_map(|v| frustum(v, FRUSTUM_DEPTH))
                 .collect();
         }
-        scene.path = app.pairing.path.points.clone();
+        scene.path = live.path.to_vec();
         scene
     }
 
@@ -1218,6 +1231,7 @@ impl Pixels<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use agent_proto::live::Player as LivePlayer;
     use scenario_edit::Reference;
     use scenario_edit::geometry::Marker;
@@ -1302,13 +1316,13 @@ mod tests {
             }],
         });
         let mut cache = SceneCache::default();
-        let (original, changed) = cache.shown(&app);
+        let (original, changed) = cache.shown(&app.desk(), Some(&app));
         assert!(changed);
-        let (again, changed) = cache.shown(&app);
+        let (again, changed) = cache.shown(&app.desk(), Some(&app));
         assert!(!changed);
         assert!(std::sync::Arc::ptr_eq(&original, &again));
         app.pairing.shown.as_mut().unwrap().players[0].aim[0] = f32::from_bits(0x7fc0_4322);
-        assert!(cache.shown(&app).1);
+        assert!(cache.shown(&app.desk(), Some(&app)).1);
     }
 
     /// With no Live marks asked for, the streamed objects are linked and
@@ -1463,7 +1477,7 @@ mod tests {
             |_| None,
         );
         let index = gameplay_view::index(placed, &[], &app.layers);
-        let labels = label_sources(&app, &index);
+        let labels = label_sources(&app.desk(), &index);
         assert_eq!(labels.len(), 1);
         assert_eq!(labels[0].position, [1.0, 1.0, 0.0]);
         assert!(labels[0].selected);

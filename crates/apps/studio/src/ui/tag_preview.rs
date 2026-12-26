@@ -67,23 +67,6 @@ const HOVER_SIZE: [u32; 2] = [384, 288];
 const RESIZE_DEBOUNCE: f32 = 0.2;
 
 impl Visual {
-    /// Borrow the aside's model for this frame. Without an aside, populate
-    /// the same cache at thumbnail size so the page needs no second render.
-    pub(super) fn summary_model(
-        &mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, aside: bool,
-    ) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
-        if !aside {
-            self.prepare(app, key, gpu, pictures, "tag-form", HOVER_SIZE);
-        }
-        if self.is_cold(app, key) {
-            return None;
-        }
-        match &self.current {
-            Some((_, Ok(Media::Model { id, size, .. }))) => Some((id.texture_id(), *size)),
-            _ => None,
-        }
-    }
-
     /// The picture in a well as wide as the pane and `height` high: filled,
     /// rounded, the picture centred and fitted (the stacked sheet's preview).
     #[allow(clippy::too_many_arguments)]
@@ -104,7 +87,7 @@ impl Visual {
             .filter(|&id| doc.is_changed(id))
             .and_then(|id| doc.tag(id))
             .is_some_and(|t| {
-                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).collect();
+                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).chain(doc.grown_trees().iter().map(|g| g.root)).collect();
                 behind_draft(&grown, t.address, t.size)
             });
         if behind {
@@ -169,7 +152,7 @@ impl Visual {
     /// The well's fill and its 1 pt rule border.
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
         let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
+        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::WELL)
             .rounding(theme::CONTAINER_R)
             .filled(true)
             .build();
@@ -238,7 +221,7 @@ impl Visual {
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let line = ui.text_line_height();
                 let mid = ((a[1] + b[1]) * 0.5 - line).round();
                 let room = b[0] - a[0] - 16.0;
@@ -556,7 +539,7 @@ impl Sound {
             Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => {
                 let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
                 dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
             }
@@ -587,7 +570,7 @@ fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
 fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32; 2], [width, height]: [f32; 2], alpha: f32) {
     let mid = origin[1] + height * 0.5;
     let step = width / peaks.len().max(1) as f32;
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::INPUT, alpha))
+    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::WELL, alpha))
         .rounding(theme::CONTAINER_R)
         .filled(true)
         .build();
@@ -694,6 +677,8 @@ thread_local! {
 }
 
 fn put(ui: &Ui, key: &TagKey, note: &str) {
+    // The card says all a part's own tip would.
+    crate::ui::kit::tips::withdraw();
     let offer = Offer { key: key.clone(), min: ui.item_rect_min(), max: ui.item_rect_max(), note: note.to_owned() };
     OFFER.with(|o| *o.borrow_mut() = Some(offer));
 }

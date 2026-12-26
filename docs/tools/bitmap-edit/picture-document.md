@@ -1,0 +1,157 @@
+# The picture document, painting and developing
+
+Status: Partly built. In Studio only the Pixels bench uses the document, as a flat stack of layers; model painting, developing and the format output have no tool yet.
+Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
+Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`; `workspace::picture_output::tests`.
+Switch: none.
+
+| You have | Use | It changes |
+|---|---|---|
+| a texture, a decal, a mask | `Document` | the document's layers, one undo step an edit |
+| a model that shows it | `MeshMap` and `Document::stroke_on` | the same layers, through the UVs |
+| a screenshot | `Photo` and `Develop` | nothing: the settings are kept beside the picture |
+| a document for the game | `workspace::picture_output` | nothing: it answers the bytes to store |
+
+`bitmap-edit` holds no Halo format, file, thread or clock, and builds for
+wasm32. The same edits make the same pixels in every run.
+
+## The document
+
+```mermaid
+flowchart LR
+  P[Pointer] --> S[BrushStroke: coverage]
+  H[MeshHit] --> S
+  S --> C{Selection}
+  C --> L[Layer or mask]
+  L --> B[Blend modes, masks, groups, adjustments]
+  B --> O[composite]
+  O --> G[picture_output: format and mips]
+```
+
+| Part | What it is |
+|---|---|
+| Layer (`Node`) | pixels, a group or an adjustment, with an opacity, a `BlendMode`, a mask, and a lock on its alpha |
+| Group | drawn alone and then blended, or passing through to what is under it |
+| Adjustment | levels, curves, hue and saturation, brightness and contrast, colour balance, invert; holds no pixels and can be changed again |
+| Selection (`Select`) | rectangle, ellipse, lasso, wand; added, taken away or met; grown, feathered, inverted |
+| Text | drawn from glyphs its owner passes in (`GlyphSource`); it stays text until it is painted |
+
+Layers blend in the encoded values, as Photoshop CS4 does. The Textures
+tool's own `Brush` blends in linear light
+([modeling.md](../mesh-edit/modeling.md)).
+
+An undo step is the state before the edit. Pixels are in tiles of 256 that
+states share, so a step costs only the tiles its edit wrote
+(`Document::history_bytes`).
+
+## A stroke
+
+`begin_stroke`, `stroke_to` or `stroke_on` as the pointer moves, then
+`end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
+with `Error::Busy`.
+
+| Setting | Means |
+|---|---|
+| `opacity` | the most the whole stroke covers, however often it crosses itself |
+| `flow` | how much of the way there one stamp goes |
+| `build` | `flow`, or `greatest` for a stroke that never builds up |
+| `spacing` | between stamps, as a share of the size |
+| `pressure` | what pressing harder changes: size, opacity, flow |
+| `tip` | a picture in place of the round tip |
+
+The stroke is a sheet of coverage over the pixels as they were when it
+began. The ink is put through that sheet: a colour, the eraser, a clone, or
+a heal, which tones its copy to the pixels round the stroke when it ends.
+
+## On a model
+
+The caller casts the ray. It gives the faces (`MeshFace`: corners and UVs)
+and the place that was hit (`MeshHit`: a face and its barycentrics).
+
+```
+   model                         picture
+   ______ ______                 .------.
+  |      |      |   the seam     |    ##|::   :: padding, painted as if
+  |    ( brush )|   is one       |    ##|::      the face went on
+  |______|______|   place        '------'   .------.
+                                          ::|##    |
+                                          ::|##    |
+                                            '------'
+```
+
+| Rule | Why |
+|---|---|
+| A pixel is covered by how far its place on the model is from the brush | both sides of a seam get the same coverage, whatever the islands' sizes and turns |
+| Padding pixels are painted as if the face went on flat past its edge | the game reads between pixels, so they show at the seam |
+| A stamp reaches faces turned up to 100 degrees from the one under it | it goes round a corner and not through a thin wall |
+| The brush's size is in units of the model | it is as large wherever it goes; `MeshMap::pixels_per_unit` converts |
+| Faces that share pixels are painted together | the picture has one place for both |
+
+`Document::pad_islands` fills the padding from inside each island, for a
+picture that came without it.
+
+## To the game's formats
+
+`picture_output` flattens documents (one, a cube's six faces, or a volume's
+slices) and hands them to `assets::encode`.
+
+| Call | Answers |
+|---|---|
+| `write` | the image's record and every mip chain it stores |
+| `changed` | the byte spans a stroke changed, to write in place or send |
+| `shown` | the stored image decoded, with the format's losses and its mips |
+| `suggested` | the image's own format when it holds the alpha, or the smallest that does |
+
+`Clear::Keep` stores the colour under clear pixels, for a texture whose
+alpha is a mask for its shader. `Clear::Spread` gives clear pixels the
+colour beside them, for a cut-out whose mips would darken at the edge.
+
+## Developing
+
+`Photo::develop` reads the source and the settings each time and answers a
+new picture. No call takes a `Photo` mutably.
+
+| Order | On | Settings |
+|---|---|---|
+| 1 | the frame | `crop`, `straighten` |
+| 2 | linear light, values over white still whole | `temperature`, `tint`, `exposure`, `highlights`, `shadows`, `whites`, `blacks`, `contrast`, `vignette` |
+| 3 | the values a screen has | `curves`, `mixer`, `vibrance`, `saturation`, `split_tone`, `sharpen`, `grain` |
+
+`Photo::from_linear` takes a renderer's own light, so `highlights` brings
+back what is over white. From an 8-bit picture there is nothing over white
+to bring back.
+
+| To | Use |
+|---|---|
+| copy the look to another picture | `Develop::paste` with `Part::LOOK` (all but the crop), or the parts you name |
+| keep a look | `Preset`: a name, its parts and settings |
+| do many pictures | `develop_all`, one at a time |
+| see before and after | `Photo::compare`: one picture, both sides cropped alike |
+| step back | `Developing` |
+
+## Rules and limits
+
+- A picture is at most `MAX_SIZE` pixels on a side.
+- Alpha is coverage. An opaque stroke on a layer over a texture whose alpha
+  is a shader's mask makes that alpha opaque: paint the texture's own layer
+  with `lock_alpha`, or its colour channels alone.
+- On a model the brush is round, and the clone stamp and the healing brush
+  are refused.
+- A face with no size on the picture, or that lies over more than 16
+  repeats of it, takes no paint (`MeshMap::left_out`).
+- An island thinner than a pixel may have no pixel to paint.
+- Sharpening and grain are in pixels, so a smaller preview shows them
+  larger than the whole picture does.
+
+## Not verified
+
+- A painted model and a developed screenshot in Studio: no tool calls
+  `MeshMap` or `Develop`.
+- An image from `picture_output` in the running game.
+
+## Related
+
+[Pixels](../../apps/studio/pixels.md),
+[Texture editor](../../apps/studio/texture-editor.md),
+[Texture editing](../mesh-edit/modeling.md),
+[Bitmaps](../../platform/assets/bitmaps.md).

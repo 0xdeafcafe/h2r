@@ -4,18 +4,26 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleVar, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
 use tags::repo::TagKey;
 
+use super::super::kit::button::{Button, Tone};
+use super::super::kit::feedback;
+use super::super::kit::icon::Icon;
+use super::super::kit::menu::{self, MenuRow};
+use super::super::kit::row::{Row, RowHit};
+use super::super::kit::tokens::size;
+use super::super::kit::touch::scroll;
+use super::super::tag_explorer;
 use super::super::tag_tree::{self, Node, Tag, Tree};
-use super::super::tags::preview;
+use super::super::tags::{class, preview};
 use super::{Pick, Related};
 use crate::app::graph::{Address, Index};
 use crate::app::map_tags::{self, Arrange, MapTags, neighbors};
-use crate::app::tag_doc::TagEntry;
+use crate::app::tag_doc::{Access, TagEntry};
+use crate::app::tag_tree::leaf;
 use crate::app::{App, TagDoc};
-use crate::theme::{self, icon};
 
 /// What the rows asked for this frame.
 #[derive(Default)]
@@ -26,12 +34,6 @@ pub(super) struct Out {
     pub hovered_id: Option<TagId>,
 }
 
-/// The mark of a tag no other map holds. A narrow row leaves it to the
-/// hover card, which says the same in full.
-fn scope_mark(only_here: bool, narrow: bool) -> Option<&'static str> {
-    (only_here && !narrow).then_some("This scenario only")
-}
-
 /// What every row is drawn against.
 pub(super) struct RowContext<'a> {
     pub index: Option<Arc<Index>>,
@@ -40,10 +42,10 @@ pub(super) struct RowContext<'a> {
     /// The tag in focus and what it is linked to.
     pub related: Option<(TagId, &'a Related)>,
     pub placed: &'a HashSet<TagId>,
-    /// The tag edited under the list.
+    /// The tag in front.
     pub front: Option<TagId>,
-    /// Too narrow for the scope mark and type note: the hover card has both.
-    pub narrow: bool,
+    /// Whether the pane has the keyboard.
+    pub focused: bool,
 }
 
 pub(super) fn address_of(t: &TagEntry) -> String {
@@ -55,91 +57,109 @@ fn key_of(t: &TagEntry) -> TagKey {
 }
 
 impl RowContext<'_> {
-    /// How the tag is shared: whether only this map holds it, and the words.
-    fn reach(&self, t: &TagEntry) -> (bool, String) {
+    /// How the tag is shared, in words.
+    fn reach(&self, t: &TagEntry) -> String {
         let maps = self.index.as_ref().and_then(|ix| ix.reach(&Address::tag(&key_of(t))));
         match maps {
             Some(maps) if maps.len() == 1 && Some(&maps[0]) == self.here.as_ref() => {
-                (true, " · This scenario only: an edit stays in this scenario".to_owned())
+                " · This scenario only: an edit stays in this scenario".to_owned()
             }
-            Some(maps) => (
-                false,
-                format!(" · shared by {} maps: an edit is This scenario's until the scope chip says All scenarios", maps.len()),
-            ),
-            None => (false, String::new()),
+            Some(maps) => {
+                format!(" · shared by {} maps: an edit is This scenario's until the scope chip says All scenarios", maps.len())
+            }
+            None => String::new(),
         }
     }
 
-    /// The row's one mark, and whether the row is highlighted.
-    pub(super) fn mark(&self, doc: &TagDoc, t: &TagEntry) -> (Option<&'static str>, bool) {
-        let relation = self.related.and_then(|(of, r)| {
-            if of == t.id {
-                None
-            } else if r.users.contains(&t.id) {
-                Some("uses it")
-            } else if r.used.contains(&t.id) {
-                Some("used by it")
-            } else {
-                None
-            }
-        });
-        let mark = if relation.is_some() {
-            relation
-        } else if doc.is_changed(t.id) {
-            Some("Edited")
-        } else if let Some(mark) = self.marks.and_then(|m| m.get(&address_of(t)).copied()) {
-            Some(mark)
+    /// How the tag is linked to the one under the pointer.
+    fn relation(&self, t: &TagEntry) -> Option<&'static str> {
+        let (of, r) = self.related?;
+        if of == t.id {
+            None
+        } else if r.users.contains(&t.id) {
+            Some("uses it")
+        } else if r.used.contains(&t.id) {
+            Some("used by it")
         } else {
-            scope_mark(self.reach(t).0, self.narrow)
-        };
-        (mark, self.placed.contains(&t.id) || self.front == Some(t.id) || relation.is_some())
+            None
+        }
     }
 
-    /// Everything a tag row does, called right after the row's item: drag,
-    /// hover card (with `about`, why the row is listed), clicks and menu.
-    pub(super) fn gestures(&self, ui: &Ui, t: &TagEntry, about: &str, clicked: bool, out: &mut Out) {
+    /// How the tag is changed: in this session, else by a package.
+    fn changed(&self, doc: &TagDoc, t: &TagEntry) -> Option<&'static str> {
+        if doc.is_changed(t.id) { Some("Edited") } else { self.marks.and_then(|m| m.get(&address_of(t)).copied()) }
+    }
+
+    /// A tag's row, `depth` levels in, and everything it does. At its right
+    /// is how it is linked to the tag under the pointer; else `about`, why
+    /// the row is listed; else the game it was converted from; else `rest`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn row(&self, ui: &Ui, doc: &TagDoc, t: &TagEntry, id: &str, depth: usize, rest: &str, about: &str, out: &mut Out) {
+        let words = crate::app::kinds::file_name(leaf(&t.name), t.group);
+        let changed = self.changed(doc, t);
+        let label = t.group_label();
+        let note = match (self.relation(t), label.split_once('·')) {
+            (Some(relation), _) => relation,
+            _ if !about.is_empty() => about,
+            (None, Some((_, game))) => game.trim(),
+            _ => rest,
+        };
+        let front = self.front == Some(t.id);
+        let hit = Row::new(id, &words)
+            .icon(class::icon(t.group))
+            .tree(depth, None)
+            .note(note)
+            .selected(front || self.placed.contains(&t.id), front && self.focused)
+            .changed(changed.is_some())
+            .dim(t.access != Access::Edit && changed.is_none())
+            .show(ui);
+        self.gestures(ui, t, &words, changed, about, &hit, out);
+    }
+
+    /// Called right after the row's item: drag, hover card, clicks and menu.
+    #[allow(clippy::too_many_arguments)]
+    fn gestures(&self, ui: &Ui, t: &TagEntry, words: &str, changed: Option<&str>, about: &str, hit: &RowHit, out: &mut Out) {
         let address = address_of(t);
-        let leaf = crate::app::tag_tree::leaf(&t.name);
-        let keep = super::super::library::double_click(ui)
-            || (ui.is_item_focused() && ui.is_key_pressed(dear_imgui_rs::Key::Enter));
-        super::super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
+        super::super::interact::drag_source(ui, words, || crate::app::interact::Payload::Tag(address.clone()));
         if ui.is_item_hovered() {
             // Space auditions a sound, so it is not offered to Studio's peek key.
             let sound = matches!(preview::peek_kind(t.group), preview::PeekKind::Sound { .. });
             out.hovered = Address::parse(&address).ok().filter(|_| !sound);
             out.hovered_id = Some(t.id);
             let about = if about.is_empty() { String::new() } else { format!("{about}\n") };
+            let changed = changed.map_or(String::new(), |c| format!("{c} · "));
             let note = format!(
-                "{about}{} · {}{}\nClick previews · Double-click keeps the tab · Drag to place",
+                "{about}{changed}{} · {}{}\nClick shows it · Double click keeps the tab · Cmd+click opens it beside · Drag to place",
                 t.group_label(),
                 map_tags::size_text(t.size),
-                self.reach(t).1
+                self.reach(t)
             );
             preview::offer(ui, &key_of(t), &note);
         }
-        if keep {
+        if hit.opened {
             out.pick = Some(Pick::Tab { address: address.clone(), id: t.id });
-        } else if clicked {
+        } else if hit.clicked {
             let io = ui.io();
             out.pick = Some(if io.key_ctrl() || io.key_super() { Pick::Beside(t.id) } else { Pick::Edit(t.id) });
         }
-        if let Some(_menu) = super::super::controls::context_menu(ui, &format!("map-tag-{}", t.name)) {
-            if theme::MenuEntry::new("Open in a tab").icon(icon::FILE).show(ui) {
+        if let Some(_menu) = menu::context(ui, &format!("map-tag-{}", t.name), &hit.at) {
+            if MenuRow::new("map-tag-open", "Open in a tab").does("Keeps the tag in a tab of its own").icon(Icon::Open).show(ui) {
                 out.pick = Some(Pick::Tab { address: address.clone(), id: t.id });
             }
-            if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
+            if MenuRow::new("map-tag-copy", "Copy path").does("Copies the tag's path").icon(Icon::Copy).show(ui) {
                 super::super::interact::set_system_text(ui, &t.name);
             }
-            if theme::MenuEntry::new("Open in Tags").icon(icon::TREE).show(ui) {
+            if MenuRow::new("map-tag-library", "Open in Tags").does("Shows it among every level's tags").icon(Icon::Folder).show(ui) {
                 out.pick = Some(Pick::Reveal(address.clone()));
             }
-            if theme::MenuEntry::new("Find uses").icon(icon::SEARCH).show(ui) {
+            menu::rule(ui);
+            if MenuRow::new("map-tag-uses", "Find uses").does("Lists only the tags that reach it").icon(Icon::Search).show(ui) {
                 out.pick = Some(Pick::Uses(t.id));
             }
-            if theme::MenuEntry::new("Show Related to this").icon(icon::LAYERS).show(ui) {
+            if MenuRow::new("map-tag-related", "Show Related to this").does("What it uses, and what uses it").show(ui) {
                 out.pick = Some(Pick::Show(Arrange::Related, key_of(t)));
             }
-            if theme::MenuEntry::new("Show Similar to this").icon(icon::LAYERS).show(ui) {
+            if MenuRow::new("map-tag-similar", "Show Similar to this").does("Tags of its class that resemble it").show(ui) {
                 out.pick = Some(Pick::Show(Arrange::Similar, key_of(t)));
             }
         }
@@ -153,24 +173,6 @@ pub(super) fn choose(view: &mut MapTags, arrange: Arrange) {
         view.anchor = None;
     }
     view.arrange = arrange;
-}
-
-/// The arrangement switch: the drawer kit's segments, as the drawer
-/// panels' filters; on a panel too narrow for them, the compact segmented
-/// control that fits its width.
-pub(super) fn switch(ui: &Ui, view: &mut MapTags, id: &str) {
-    use super::super::controls::{self, drawer};
-    let labels = Arrange::ALL.map(Arrange::label);
-    let segments: [drawer::Segment<'_>; 4] = labels.map(|l| (l, None));
-    let at = Arrange::ALL.iter().position(|a| *a == view.arrange).unwrap_or(0);
-    let picked = if drawer::segments_width(ui, &segments) <= ui.content_region_avail()[0] {
-        drawer::segments(ui, id, &segments, at)
-    } else {
-        controls::segmented(ui, &labels, id, at)
-    };
-    if let Some(i) = picked {
-        choose(view, Arrange::ALL[i]);
-    }
 }
 
 /// The anchor's tag. It is kept while the map holds it, whatever is opened
@@ -214,13 +216,18 @@ pub(super) struct State {
 }
 
 impl State {
-    /// Open the folders above the active tag and scroll to it.
-    fn reveal(&mut self, t: &TagEntry) {
+    /// Read the lists again.
+    pub(super) fn forget(&mut self) {
+        (self.path, self.neighbors) = (None, None);
+    }
+
+    /// Open the folders above a tag and scroll to it.
+    pub(super) fn reveal(&mut self, t: &TagEntry) {
         self.folds.reveal(tag_tree::folders_of(&t.name));
         self.scroll_to = Some(t.id);
     }
 
-    /// The tags as a tree of their paths' folders.
+    /// The tags as a tree of their paths' folders, `foot` left under it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn path(
         &mut self,
@@ -229,8 +236,7 @@ impl State {
         only: Option<&HashSet<TagId>>,
         cx: &RowContext<'_>,
         active: Option<TagId>,
-        id: &str,
-        reserve: f32,
+        foot: f32,
         out: &mut Out,
     ) {
         let doc = &app.tags;
@@ -254,18 +260,13 @@ impl State {
         }
         // Words open every match's folders; new words open them again.
         self.folds.set_filter(&view.text);
-        let current = active.and_then(|id| doc.tag(id));
-        if let Some(t) = current {
-            if self.revealed != Some(t.id) {
-                self.revealed = Some(t.id);
-                self.reveal(t);
-            }
-            if super::super::controls::ghost(ui, "Reveal current", &format!("{id}-reveal")) {
-                self.reveal(t);
-            }
+        if let Some(t) = active.and_then(|id| doc.tag(id))
+            && self.revealed != Some(t.id)
+        {
+            self.revealed = Some(t.id);
+            self.reveal(t);
         }
         let Some(path) = &self.path else { return };
-        ui.text_disabled(map_tags::count_text(path.tree.total, doc.tags().len()));
         let folds = &self.folds;
         let rows = folds.rows(&path.tree);
         let target = self.scroll_to.take().and_then(|of| {
@@ -273,62 +274,34 @@ impl State {
             path.tree.position(&rows, &address_of(t))
         });
         let mut toggle = None;
-        let dense = theme::density(ui, theme::Density::Compact);
-        theme::panel_body_above(ui, &format!("##{id}-path"), reserve, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
+        scroll(ui, "##sidebar-tags-path", [0.0, tag_explorer::list_height(ui, foot)], || {
             if let Some(row) = target {
-                ui.set_scroll_y((row as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
+                tag_explorer::scroll_to(ui, row);
             }
             if rows.is_empty() {
-                ui.text_disabled("No tags match");
+                tag_explorer::heading(ui, "No tags match");
             }
-            for i in ListClipper::new(rows.len()).begin(ui).iter() {
+            for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
                 let row = rows[i];
                 match &path.tree.nodes[row.node] {
                     Node::Folder { name, path: folder, count, .. } => {
+                        let open = folds.is_open(folder);
                         let count = super::super::library::grouped(*count);
-                        let hit = theme::tree_row(
-                            ui,
-                            &format!("##{id}-dir-{folder}"),
-                            theme::TreeRow {
-                                depth: row.depth,
-                                open: Some(folds.is_open(folder)),
-                                selected: false,
-                                icon: None,
-                                label: name,
-                                note: None,
-                                trailing: Some(&count),
-                            },
-                        );
-                        if hit {
+                        let icon = if open { Icon::FolderOpen } else { Icon::Folder };
+                        let id = format!("sidebar-tags-dir-{folder}");
+                        let hit = Row::new(&id, name).icon(icon).note(&count).tree(row.depth, Some(open)).show(ui);
+                        if hit.clicked || hit.fold.is_some() {
                             toggle = Some(folder.clone());
                         }
                     }
-                    Node::Tag { name, address, .. } => {
+                    Node::Tag { address, .. } => {
                         let Some(t) = path.at.get(address).and_then(|&i| doc.tags().get(i)) else { continue };
-                        let (mark, selected) = cx.mark(doc, t);
-                        let code = path.tree.has_adjacent_namesake(&rows, i)
-                            .then(|| crate::app::kinds::group_code_text(t.group));
-                        let kind = t.group_label();
-                        let clicked = theme::tree_row(
-                            ui,
-                            &format!("##{id}-{address}"),
-                            theme::TreeRow {
-                                depth: row.depth,
-                                open: None,
-                                selected: selected || current.is_some_and(|c| c.id == t.id),
-                                icon: Some(super::muted(theme::type_glyph::tag(t.group))),
-                                label: name,
-                                note: if code.is_some() { mark } else { (!cx.narrow).then_some(&*kind) },
-                                trailing: code.as_deref().or(mark),
-                            },
-                        );
-                        cx.gestures(ui, t, "", clicked, out);
+                        let code = crate::app::kinds::group_code_text(t.group);
+                        cx.row(ui, doc, t, &format!("sidebar-tags-{address}"), row.depth, &code, "", out);
                     }
                 }
             }
         });
-        drop(dense);
         if let Some(folder) = toggle {
             self.folds.toggle(&folder);
         }
@@ -344,26 +317,28 @@ impl State {
         cx: &RowContext<'_>,
         anchor: Option<TagId>,
         active: Option<TagId>,
-        id: &str,
-        reserve: f32,
+        foot: f32,
         out: &mut Out,
     ) {
         let doc = &app.tags;
         let view = &app.frame.map_tags;
         let Some(of) = anchor.and_then(|id| doc.tag(id)) else {
-            ui.text_wrapped("Open or click a tag to list its neighbors.");
+            let area = [ui.content_region_avail()[0], tag_explorer::list_height(ui, foot)];
+            feedback::empty(ui, "sidebar-tags-none", Icon::Label, "No tag to start from", "Open or click a tag to list its neighbors", None, area);
             return;
         };
-        ui.align_text_to_frame_padding();
-        let title = format!("{} of {}", view.arrange.label(), crate::app::tag_tree::leaf(&of.name));
-        ui.text(super::super::controls::fit_text(ui, &title, ui.content_region_avail()[0]));
+        let title = format!("{} of {}", view.arrange.label(), leaf(&of.name));
+        let hit = Row::new("sidebar-tags-of", &title).icon(class::icon(of.group)).list().does("Shows it").show(ui);
         preview::offer(ui, &key_of(of), "The tag this list is about");
+        if hit.clicked {
+            out.pick = Some(Pick::Edit(of.id));
+        }
         if let Some(now) = active.and_then(|id| doc.tag(id))
             && now.id != of.id
         {
-            let label = format!("Centre on {}", crate::app::tag_tree::leaf(&now.name));
-            let label = super::super::controls::fit_text(ui, &label, ui.content_region_avail()[0] - 16.0);
-            if super::super::controls::ghost(ui, &label, &format!("{id}-center")) {
+            let words = format!("Centre on {}", leaf(&now.name));
+            let does = "Lists the neighbors of the tag in front";
+            if Button::new("sidebar-tags-center", &words, does).tone(Tone::Link).beside_field().show(ui) {
                 out.pick = Some(Pick::Show(view.arrange, key_of(now)));
             }
         }
@@ -385,7 +360,7 @@ impl State {
         }
         let Some((_, found, incomplete)) = &self.neighbors else { return };
         if *incomplete {
-            ui.text_disabled("The reference walk was cut short");
+            tag_explorer::heading(ui, "The reference walk was cut short");
         }
         let at: HashMap<TagId, usize> = doc.tags().iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let mut lines = Vec::new();
@@ -399,58 +374,26 @@ impl State {
                         .then(|| Line::Tag { index, about: about.clone() })
                 })
                 .collect();
-            lines.push(Line::Head(format!("{head}  ({})", rows.len())));
+            lines.push(Line::Head(format!("{head}  {}", rows.len())));
             lines.extend(rows);
         }
-        let dense = theme::density(ui, theme::Density::Compact);
-        theme::panel_body_above(ui, &format!("##{id}-neighbors"), reserve, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
-            for i in ListClipper::new(lines.len()).begin(ui).iter() {
+        scroll(ui, "##sidebar-tags-neighbors", [0.0, tag_explorer::list_height(ui, foot)], || {
+            for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
                 match &lines[i] {
-                    Line::Head(head) => {
-                        theme::tree_row(
-                            ui,
-                            &format!("##{id}-head-{i}"),
-                            theme::TreeRow {
-                                depth: 0,
-                                open: None,
-                                selected: false,
-                                icon: None,
-                                label: head,
-                                note: None,
-                                trailing: None,
-                            },
-                        );
-                    }
+                    Line::Head(head) => tag_explorer::heading(ui, head),
                     Line::Tag { index, about } => {
                         let t = &doc.tags()[*index];
-                        let (mark, selected) = cx.mark(doc, t);
-                        let clicked = theme::tree_row(
-                            ui,
-                            &format!("##{id}-row-{i}-{:08x}", t.id.0),
-                            theme::TreeRow {
-                                depth: 0,
-                                open: None,
-                                selected: selected || active == Some(t.id),
-                                icon: Some(super::muted(theme::type_glyph::tag(t.group))),
-                                label: crate::app::tag_tree::leaf(&t.name),
-                                note: Some(about),
-                                trailing: mark,
-                            },
-                        );
-                        cx.gestures(ui, t, about, clicked, out);
+                        cx.row(ui, doc, t, &format!("sidebar-tags-row-{i}-{:08x}", t.id.0), 0, "", about, out);
                     }
                 }
             }
         });
-        drop(dense);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tag_doc::Access;
 
     fn entry(id: u32, name: &str) -> TagEntry {
         TagEntry {
@@ -464,13 +407,6 @@ mod tests {
             elsewhere: None,
             format: Default::default(),
         }
-    }
-
-    #[test]
-    fn only_a_wide_row_says_this_scenario_only() {
-        assert_eq!(scope_mark(true, false), Some("This scenario only"));
-        assert_eq!(scope_mark(true, true), None);
-        assert_eq!(scope_mark(false, false), None);
     }
 
     #[test]

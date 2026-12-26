@@ -27,7 +27,7 @@ serde_json.workspace = true
 # A material's picture, read and written as PNG.
 png.workspace = true
 # The map's BSP sections, shaders and bitmaps (`scenario_edit::geometry`, `scenario_edit::scene`).
-scenario-edit = { path = "../scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../scenario-core" }
 # The map a level is read from.
 map.workspace = true
 # A wide map's structure sections (`level_geo::store`, docs/engine/wide-geometry.md).
@@ -37,6 +37,10 @@ assets.workspace = true
 # The record of an imported structure (`structure.yaml`).
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
+# A mesh file and those beside it, on the page's file system too.
+hostfs.workspace = true
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 
 [lints]
 workspace = true

@@ -72,6 +72,9 @@ pub enum Purpose {
     Control(&'static str),
     /// The Spartan read before an unmount (`play::figure`).
     Figure(u64),
+    /// The `state.save` or `state.load` a rebuild asks of the game of this
+    /// launch (`play::rebuild::moment`).
+    Moment(u32),
     /// The script editor's `rules.reload`.
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).

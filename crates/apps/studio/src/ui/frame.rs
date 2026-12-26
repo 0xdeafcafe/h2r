@@ -69,7 +69,7 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    pub(crate) fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { pos: [x, y], size: [w.max(1.0), h.max(1.0)] }
     }
 
@@ -83,11 +83,20 @@ impl Rect {
     }
 
     /// `h` points on top, the rest directly below with no gap.
-    fn cut_top(self, h: f32) -> (Rect, Rect) {
+    pub(crate) fn cut_top(self, h: f32) -> (Rect, Rect) {
         let h = h.clamp(1.0, (self.size[1] - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], self.size[0], h),
             Rect::new(self.pos[0], self.pos[1] + h, self.size[0], self.size[1] - h),
+        )
+    }
+
+    /// `w` points at the left, the rest beside them with no gap.
+    pub(crate) fn cut_left(self, w: f32) -> (Rect, Rect) {
+        let w = w.clamp(1.0, (self.size[0] - 1.0).max(1.0));
+        (
+            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
+            Rect::new(self.pos[0] + w, self.pos[1], self.size[0] - w, self.size[1]),
         )
     }
 
@@ -134,7 +143,7 @@ pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window
 /// canvas and give keyboard focus to the same window as before.
 pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
     window.build(|| {
-        let _face = theme::panel_face(ui, false);
+        let _face = theme::panel_face(ui);
         body();
     });
 }
@@ -625,11 +634,15 @@ impl Studio {
                 app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
             }
             if beside {
-                self.sidebar(ui, app, gpu, places.sidebar, actions);
+                self.sidebar(ui, app, places.sidebar, actions);
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
+        // A page with a screen of its own (`ui::screens`); the match is the
+        // pages that have none yet.
+        let screen = self.screen(ui, app, gpu, page, body_main, actions);
         match shown {
+            _ if screen => {}
             Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
@@ -652,7 +665,7 @@ impl Studio {
             }
         }
         app.frame.body_drawn = Some(shown.id());
-        self.sidebar_overlay(ui, app, gpu, &places, actions);
+        self.sidebar_overlay(ui, app, &places, actions);
         // Where the library was drawn, for View > Panels and the agent API:
         // over the page when it is open there, else its strip or body beside
         // the page, and nowhere on a page it was not asked on.
@@ -925,7 +938,8 @@ impl Studio {
             let [x, y] = r.pos;
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
-            click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            let help = self.tags.data_active.then_some(self.tags.panel.help_line.as_str()).filter(|h| !h.is_empty());
+            click = super::tags::status::bar(ui, app, &l.address, r.size[0], help);
             // The bar places its parts with set_cursor_screen_pos; an
             // item after the last one closes the window cleanly (ImGui's
             // "SetCursorPos extends the window" check aborts otherwise).

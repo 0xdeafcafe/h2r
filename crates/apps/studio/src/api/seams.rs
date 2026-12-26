@@ -149,7 +149,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
     api.register(Box::new(super::tags_side::TagsSideApi));
-    // The World's source, a gizmo move as a level patch, and the Engine bench.
+    // The World's source, a placement moved, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
     // The Environment tool's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
@@ -164,6 +164,8 @@ pub fn register(api: &mut Api) {
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::path::PathApi));
     api.register(Box::new(super::place::PlaceApi));
+    // palettes.*: the disc's things by palette, favourites and last placed.
+    api.register(Box::new(super::palettes::PalettesApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
     // view.aim: where the owner looks, the Chat's context every turn.
@@ -181,6 +183,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::perf::Threads::default()));
     // studio.update and studio.restart: a newer Studio or game on disk.
     api.register(Box::new(super::update::Update));
+    // game.rebuild: the engine edit loop (app::rebuild, play::rebuild).
+    api.register(Box::new(super::rebuild::Rebuild));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));
@@ -219,6 +223,12 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
+    // string_id.*: the map's names, what uses them, rename and merge.
+    api.register(Box::new(super::string_ids::StringIds));
+    // tag.level.*: values for the open level alone (app/level_values.rs).
+    api.register(Box::new(super::level_values::LevelValues));
+    // model.damage.read: what damage does to a model (app/model_damage.rs).
+    api.register(Box::new(super::model_damage::ModelDamage));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).

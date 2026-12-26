@@ -149,7 +149,7 @@ fn the_tag_page_fixes_at_two_windows() {
             }
             h.frames(app, 3).unwrap();
         };
-        step(&mut h, &mut app, Step::Click("Name##label".into(), Button::Left), "select Name", &mut missing);
+        step(&mut h, &mut app, Step::Click("Name###name-name".into(), Button::Left), "select Name", &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
         selected(&app, "status on Tag data", false, size, &mut missing);
         step(&mut h, &mut app, Step::Click("##tag-tab-bytes".into(), Button::Left), "the Bytes tab", &mut missing);
@@ -159,7 +159,7 @@ fn the_tag_page_fixes_at_two_windows() {
         // Space with the pointer on the Name row peeks the tag in front;
         // the card stands beside the pointer.
         step(&mut h, &mut app, Step::Click("##tag-tab-data".into(), Button::Left), "the Tag data tab", &mut missing);
-        step(&mut h, &mut app, Step::Hover("Name##label".into()), "hover Name", &mut missing);
+        step(&mut h, &mut app, Step::Hover("Name###name-name".into()), "hover Name", &mut missing);
         step(&mut h, &mut app, Step::Key(dear_imgui_rs::Key::Space, 1), "Space", &mut missing);
         if app.frame.peek.is_none() {
             missing.push(format!("the peek card {size:?}: Space over the Name row opened no peek"));

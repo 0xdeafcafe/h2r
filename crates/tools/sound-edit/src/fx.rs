@@ -1,0 +1,398 @@
+//! Effects as settings: a clip, a track and the whole mix each carry a
+//! [`Chain`] of them, applied in order.
+mod denoise;
+mod dynamics;
+mod filters;
+pub mod presets;
+pub(crate) mod run;
+mod space;
+mod stretch;
+pub(crate) mod whole;
+
+use serde::{Deserialize, Serialize};
+
+use crate::edit::{DEFAULT_CEILING_DBFS, MAX_GAIN_DB, reorder};
+
+/// The shape of one band of [`Effect::Eq`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BandShape {
+    /// A bell round `hz`.
+    #[default]
+    Peak,
+    /// Everything below `hz`.
+    LowShelf,
+    /// Everything above `hz`.
+    HighShelf,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Band {
+    #[serde(default)]
+    pub shape: BandShape,
+    pub hz: f64,
+    pub gain_db: f64,
+    /// Width: higher is narrower.
+    #[serde(default = "flat_q")]
+    pub q: f64,
+}
+
+/// Frames of a source, at the project's rate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceRange {
+    pub source: String,
+    pub from: u64,
+    pub len: u64,
+}
+
+fn flat_q() -> f64 {
+    std::f64::consts::FRAC_1_SQRT_2
+}
+
+fn ceiling() -> f64 {
+    DEFAULT_CEILING_DBFS
+}
+
+fn slope() -> u32 {
+    12
+}
+
+fn knee() -> f64 {
+    6.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(on: &bool) -> bool {
+    *on
+}
+
+/// One effect and its settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Effect {
+    Gain {
+        db: f64,
+    },
+    /// One gain so the largest sample is at `dbfs`.
+    NormalisePeak {
+        dbfs: f64,
+    },
+    /// One gain so the integrated loudness is `lufs`, or as near as keeps
+    /// the largest sample under `ceiling_dbfs`: the `normalise` edit.
+    NormaliseLoudness {
+        lufs: f64,
+        #[serde(default = "ceiling")]
+        ceiling_dbfs: f64,
+    },
+    Eq {
+        bands: Vec<Band>,
+    },
+    /// Cuts below `hz`, `slope` dB an octave (12, 24, 36 or 48).
+    HighPass {
+        hz: f64,
+        #[serde(default = "slope")]
+        slope: u32,
+    },
+    /// Cuts above `hz`.
+    LowPass {
+        hz: f64,
+        #[serde(default = "slope")]
+        slope: u32,
+    },
+    /// Above `threshold_db`, `ratio` dB in makes 1 dB out.
+    Compressor {
+        threshold_db: f64,
+        ratio: f64,
+        attack_ms: f64,
+        release_ms: f64,
+        #[serde(default = "knee")]
+        knee_db: f64,
+        #[serde(default)]
+        makeup_db: f64,
+    },
+    /// No sample leaves above `ceiling_dbfs`.
+    Limiter {
+        #[serde(default = "ceiling")]
+        ceiling_dbfs: f64,
+        release_ms: f64,
+    },
+    /// Repeats `delay_ms` apart, each `feedback` of the one before.
+    Echo {
+        delay_ms: f64,
+        feedback: f64,
+        mix: f64,
+    },
+    /// A room, through the game mixer's own reverb.
+    Reverb {
+        decay_s: f64,
+        #[serde(default)]
+        pre_delay_ms: f64,
+        /// How much sooner the highs die than the lows, 0 to 1.
+        damping: f64,
+        mix: f64,
+    },
+    /// Soft overload: `db` of drive, `mix` of it heard.
+    Drive {
+        db: f64,
+        mix: f64,
+    },
+    /// Higher or lower, the same length.
+    Pitch {
+        semitones: f64,
+    },
+    /// `factor` times as fast, the same pitch.
+    Speed {
+        factor: f64,
+    },
+    Reverse,
+    /// Takes out the steady noise heard alone in `sample`.
+    NoiseRemoval {
+        sample: SourceRange,
+        /// How far the noise is turned down.
+        reduce_db: f64,
+        /// How far over the noise a sound must be to be kept.
+        sensitivity_db: f64,
+        /// Bins each side the turn-down is spread over.
+        smooth_bins: u32,
+    },
+}
+
+fn within(name: &str, v: f64, lo: f64, hi: f64) -> Result<(), String> {
+    if (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{name}: {v} is not from {lo} to {hi}"))
+    }
+}
+
+const LOWEST_HZ: f64 = 10.0;
+const HIGHEST_HZ: f64 = 24_000.0;
+
+/// How long `frames` frames are at `factor` times the speed.
+pub fn stretched(frames: u64, factor: f64) -> u64 {
+    if frames == 0 || factor == 1.0 {
+        frames
+    } else {
+        ((frames as f64 / factor).round() as u64).max(1)
+    }
+}
+
+impl Effect {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Effect::Gain { .. } => "gain",
+            Effect::NormalisePeak { .. } => "normalise_peak",
+            Effect::NormaliseLoudness { .. } => "normalise_loudness",
+            Effect::Eq { .. } => "eq",
+            Effect::HighPass { .. } => "high_pass",
+            Effect::LowPass { .. } => "low_pass",
+            Effect::Compressor { .. } => "compressor",
+            Effect::Limiter { .. } => "limiter",
+            Effect::Echo { .. } => "echo",
+            Effect::Reverb { .. } => "reverb",
+            Effect::Drive { .. } => "drive",
+            Effect::Pitch { .. } => "pitch",
+            Effect::Speed { .. } => "speed",
+            Effect::Reverse => "reverse",
+            Effect::NoiseRemoval { .. } => "noise_removal",
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let db = |name: &str, v: f64| within(name, v, -MAX_GAIN_DB, MAX_GAIN_DB);
+        let hz = |v: f64| within("hz", v, LOWEST_HZ, HIGHEST_HZ);
+        let pass = |f: f64, slope: u32| {
+            hz(f)?;
+            if [12, 24, 36, 48].contains(&slope) {
+                Ok(())
+            } else {
+                Err(format!("slope: {slope} is not 12, 24, 36 or 48"))
+            }
+        };
+        match self {
+            Effect::Gain { db: v } => db("db", *v),
+            Effect::NormalisePeak { dbfs } => within("dbfs", *dbfs, -MAX_GAIN_DB, 0.0),
+            Effect::NormaliseLoudness { lufs, ceiling_dbfs } => {
+                within("lufs", *lufs, -70.0, 0.0)?;
+                within("ceiling_dbfs", *ceiling_dbfs, -MAX_GAIN_DB, 0.0)
+            }
+            Effect::Eq { bands } => bands.iter().try_for_each(|b| {
+                hz(b.hz)?;
+                db("gain_db", b.gain_db)?;
+                within("q", b.q, 0.1, 30.0)
+            }),
+            Effect::HighPass { hz, slope } | Effect::LowPass { hz, slope } => pass(*hz, *slope),
+            Effect::Compressor {
+                threshold_db,
+                ratio,
+                attack_ms,
+                release_ms,
+                knee_db,
+                makeup_db,
+            } => {
+                within("threshold_db", *threshold_db, -MAX_GAIN_DB, 0.0)?;
+                within("ratio", *ratio, 1.0, 100.0)?;
+                within("attack_ms", *attack_ms, 0.0, 1000.0)?;
+                within("release_ms", *release_ms, 0.0, 5000.0)?;
+                within("knee_db", *knee_db, 0.0, 40.0)?;
+                db("makeup_db", *makeup_db)
+            }
+            Effect::Limiter {
+                ceiling_dbfs,
+                release_ms,
+            } => {
+                within("ceiling_dbfs", *ceiling_dbfs, -MAX_GAIN_DB, 0.0)?;
+                within("release_ms", *release_ms, 0.0, 5000.0)
+            }
+            Effect::Echo {
+                delay_ms,
+                feedback,
+                mix,
+            } => {
+                within("delay_ms", *delay_ms, 1.0, 5000.0)?;
+                within("feedback", *feedback, 0.0, 0.95)?;
+                within("mix", *mix, 0.0, 1.0)
+            }
+            Effect::Reverb {
+                decay_s,
+                pre_delay_ms,
+                damping,
+                mix,
+            } => {
+                within("decay_s", *decay_s, 0.1, 20.0)?;
+                within("pre_delay_ms", *pre_delay_ms, 0.0, 300.0)?;
+                within("damping", *damping, 0.0, 1.0)?;
+                within("mix", *mix, 0.0, 1.0)
+            }
+            Effect::Drive { db, mix } => {
+                within("db", *db, 0.0, MAX_GAIN_DB)?;
+                within("mix", *mix, 0.0, 1.0)
+            }
+            Effect::Pitch { semitones } => within("semitones", *semitones, -24.0, 24.0),
+            Effect::Speed { factor } => within("factor", *factor, 0.25, 4.0),
+            Effect::Reverse => Ok(()),
+            Effect::NoiseRemoval {
+                sample,
+                reduce_db,
+                sensitivity_db,
+                smooth_bins,
+            } => {
+                if sample.len == 0 {
+                    return Err("sample: it holds no frames".into());
+                }
+                within("reduce_db", *reduce_db, 0.0, MAX_GAIN_DB)?;
+                within("sensitivity_db", *sensitivity_db, 0.0, 24.0)?;
+                within("smooth_bins", f64::from(*smooth_bins), 0.0, 12.0)
+            }
+        }
+    }
+}
+
+/// An effect in a chain, on or off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub on: bool,
+    pub effect: Effect,
+}
+
+/// Effects one after another.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Chain {
+    pub slots: Vec<Slot>,
+}
+
+impl Chain {
+    /// The effects that are on, in order.
+    pub fn active(&self) -> impl DoubleEndedIterator<Item = &Effect> {
+        self.slots.iter().filter(|s| s.on).map(|s| &s.effect)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// Put `effect` at `at` (the end by default); its place.
+    pub fn insert(&mut self, effect: Effect, at: Option<usize>) -> Result<usize, String> {
+        effect.check()?;
+        let at = at.unwrap_or(self.slots.len());
+        if at > self.slots.len() {
+            return Err(format!("at {at}: the chain has {}", self.slots.len()));
+        }
+        self.slots.insert(at, Slot { on: true, effect });
+        Ok(at)
+    }
+
+    pub fn remove(&mut self, index: usize) -> Result<Slot, String> {
+        if index >= self.slots.len() {
+            return Err(format!("index {index}: the chain has {}", self.slots.len()));
+        }
+        Ok(self.slots.remove(index))
+    }
+
+    pub fn reorder(&mut self, from: usize, to: usize) -> Result<(), String> {
+        reorder(&mut self.slots, from, to)
+    }
+
+    pub fn slot_mut(&mut self, index: usize) -> Result<&mut Slot, String> {
+        let n = self.slots.len();
+        self.slots
+            .get_mut(index)
+            .ok_or_else(|| format!("index {index}: the chain has {n}"))
+    }
+
+    /// How long `frames` frames are after the chain, without the tail an
+    /// echo or a reverb leaves.
+    pub fn frames(&self, frames: u64) -> u64 {
+        self.active().fold(frames, |n, e| match e {
+            Effect::Speed { factor } => stretched(n, *factor),
+            _ => n,
+        })
+    }
+
+    /// Whether the chain plays its input backwards.
+    pub fn reversed(&self) -> bool {
+        self.active().filter(|e| **e == Effect::Reverse).count() % 2 == 1
+    }
+
+    /// The source ranges the chain learns noise from.
+    pub fn samples(&self) -> impl Iterator<Item = &SourceRange> {
+        self.slots.iter().filter_map(|s| match &s.effect {
+            Effect::NoiseRemoval { sample, .. } => Some(sample),
+            _ => None,
+        })
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        for (i, s) in self.slots.iter().enumerate() {
+            s.effect
+                .check()
+                .map_err(|e| format!("effect {i} ({}): {e}", s.effect.name()))?;
+        }
+        Ok(())
+    }
+}
+
+impl From<Vec<Effect>> for Chain {
+    fn from(effects: Vec<Effect>) -> Self {
+        Chain {
+            slots: effects
+                .into_iter()
+                .map(|effect| Slot { on: true, effect })
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod run_tests;
+#[cfg(test)]
+#[path = "fx_tests.rs"]
+mod tests;

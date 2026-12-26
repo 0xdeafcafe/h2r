@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::viewport::StageAction;
 
 /// A wgpu device for offscreen renders, made on the first.
 pub struct Gpu {
@@ -189,6 +190,8 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
             .map_err(super::scenario::refused)?;
     }
     apply_camera(app.session.camera_mut(), p)?;
+    // A pose given here ends the flight out of the Spartan's head.
+    app.pairing.flight = app.pairing.flight.filter(|f| f.holds(app.session.camera()));
     // The level's opening camera does not take the pose back on the
     // next frame drawn.
     app.keep_level_camera();
@@ -260,6 +263,11 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     if p.has("all_labels") {
         next.all_labels = p.bool("all_labels")?;
     }
+    if let Some(name) = p.opt_str("areas")? {
+        next.area_style = scenario_edit::marker_view::game_markers::Style::of_name(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("areas must be in_game or simple, not {name:?}"))
+        })?;
+    }
     // The outliner's filter, which also picks the placements the view marks.
     if let Some(filter) = p.opt_str("filter")? {
         app.filter = filter.to_owned();
@@ -309,7 +317,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "layers": rows, "solo": app.layers.solo().map(LayerId::id), "function": app.layers.function,
         "transparent_geometry": app.layers.transparent_geometry, "xray": app.layers.xray,
-        "all_labels": app.layers.all_labels, "filter": app.filter, "diff": diff,
+        "all_labels": app.layers.all_labels, "areas": app.layers.area_style.name(), "filter": app.filter, "diff": diff,
     }))
 }
 
@@ -542,18 +550,18 @@ fn draw_framed(
     vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
     vp.set_overlays(true);
-    crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
+    crate::viewport::follow_paint(&mut vp, &gpu.queue, &app.desk());
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
     let mut placements = crate::viewport::placements::Placements::default();
-    placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
-    crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
+    placements.sync(&mut vp, &gpu.device, &gpu.queue, &app.desk(), Some(&*app), &live.linked, &cam, size, None, true);
+    crate::viewport::upload_overlays(&mut vp, &gpu.device, &app.desk(), &halo1_overlay(app));
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
     // The level as the viewport draws it: the game's frame, then the edit
     // view's overlays over it; a map with no native world draws no level.
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
-        let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
+        let inputs = crate::app::environment::level_inputs(app, std::time::Instant::now());
         // The sky and the objects load off the UI thread and their
         // pipelines are visible a frame after they compile: a fresh view
         // draws again (a bounded number of times) until they have.
@@ -575,7 +583,7 @@ fn draw_framed(
         vp.render(&gpu.device, &gpu.queue, &cam, size);
     }
     let picture = level.drawn.clone();
-    placements.record_frame(app, &vp);
+    app.record_placements(&placements, &vp);
     let texture = vp
         .color_texture()
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
@@ -591,6 +599,18 @@ fn draw_framed(
     crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
     Ok((texture.width(), texture.height(), picture))
+}
+
+/// The Halo 1 source of an open converted map: its triangles and markers.
+fn halo1_overlay(app: &App) -> Vec<scenario_edit::render::Vertex> {
+    use scenario_edit::render;
+    let Some(source) = app.compare().and_then(|c| c.view.as_ref().ok()) else {
+        return Vec::new();
+    };
+    let color = crate::theme::layer_color(LayerId::Halo1);
+    let mut tris = render::overlay_vertices(&crate::app::library_tris(source), color);
+    tris.extend(render::glyph_vertices_styled(&crate::app::library_markers(source), &[], |_| false, |_| (color, None)));
+    tris
 }
 
 /// A scale bar `length` pixels long, 6 high, white with a black edge, 16
@@ -672,7 +692,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let _ = crate::app::environment::ensure(app);
     let camera = *app.session.camera();
     let ray = camera.ray(uv[0], uv[1], aspect);
-    let lit = crate::viewport::daylight::shown(app, size);
+    let lit = crate::viewport::daylight::shown(&app.desk(), size);
     let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.
@@ -696,21 +716,21 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         "live"
     } else {
         match Some(crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, cycle)) {
-            Some(Action::Select(Some((block, index)))) => {
+            Some(StageAction::Select(Some((block, index)))) => {
                 out["block"] = json!(super::params::block_name(block));
                 out["index"] = json!(index);
                 "placement"
             }
-            Some(Action::SelectVolume(Some(index))) => {
+            Some(StageAction::SelectVolume(Some(index))) => {
                 out["index"] = json!(index);
                 "volume"
             }
-            Some(Action::SelectNav(Some(pick))) => {
+            Some(StageAction::SelectNav(Some(pick))) => {
                 out["nav"] = json!(pick.kind());
                 out["index"] = json!(pick.index());
                 "nav"
             }
-            Some(Action::SelectSurface(Some(index))) => {
+            Some(StageAction::SelectSurface(Some(index))) => {
                 out["index"] = json!(index);
                 "surface"
             }
@@ -738,10 +758,10 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             }
             _ => {
                 let mut actions = Vec::new();
-                crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
+                crate::viewport::pick_click(&app.desk(), Some(&*app), &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
-                    app.dispatch(a);
+                    app.stage_dispatch(a);
                 }
             }
         }

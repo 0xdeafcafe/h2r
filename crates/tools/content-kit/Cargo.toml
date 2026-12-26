@@ -10,6 +10,9 @@ doc = ["apps/studio/content-stage.md", "extensions/forge/forge-blockout.md"]
 status = "in progress"
 
 [dependencies]
+hostfs.workspace = true
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 anyhow.workspace = true
 content-hash.workspace = true
 content.workspace = true
@@ -28,7 +31,7 @@ h1-objects = { path = "../../games/h1-objects" }
 map.workspace = true
 png.workspace = true
 # The structure BSPs' drawn parts, for the block-out palette survey.
-scenario-edit = { path = "../scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../scenario-core" }
 pogo = { path = "../../formats/pogo" }
 serde.workspace = true
 serde_json.workspace = true

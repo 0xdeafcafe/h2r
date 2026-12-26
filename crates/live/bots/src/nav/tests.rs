@@ -926,6 +926,35 @@ fn parallel_nav_and_places_match_serial_cache_bytes() {
     assert_eq!(build(1), build(4));
 }
 
+/// The browser builds on the page's one thread: a build of one starts no
+/// thread, so every step of it is on the caller, and its mesh, walls,
+/// places and visibility grid are a threaded build's byte for byte.
+#[test]
+fn a_build_on_the_callers_thread_matches_a_threaded_one() {
+    use std::sync::Mutex;
+    let caller = std::thread::current().id();
+    let on: Mutex<Vec<std::thread::ThreadId>> = Mutex::default();
+    let one = Threads { count: 1, background: false };
+    let order = ordered_build_chunks(10, 3, one, |r| {
+        on.lock().unwrap().push(std::thread::current().id());
+        r
+    });
+    assert_eq!(order, [0..3, 3..6, 6..9, 9..10]);
+    assert_eq!(*on.lock().unwrap(), [caller; 4]);
+
+    let bsp = jump_course(8, 5);
+    let stamp = crate::cache::Stamp::now(1);
+    let build = |count| {
+        let threads = Threads { count, background: false };
+        let mut data = crate::cache::build_with(&bsp, &[], threads).unwrap();
+        data.places = crate::places::Places::build_with(&data.nav, &data.walls, &[], threads);
+        let grid = crate::vis::build_with(&data.nav, &data.walls, threads);
+        assert!(grid.cells() > 1);
+        (data.to_bytes(stamp), grid.to_bytes(stamp))
+    };
+    assert_eq!(build(1), build(4));
+}
+
 /// All shared links have an independent fixture: the east side of a tile,
 /// then its north side, in tile order. Outer boundary probes link nothing.
 #[test]

@@ -7,10 +7,11 @@
 //! [`scenario_edit::Session::edit_encounters`], so it is one step of the
 //! map's own undo, and a drag (the gizmo, a scrubbed number) is one step
 //! until [`EncounterAction::EndGesture`].
-use scenario_edit::encounters::{AreaSet, EncounterState, Target, Val};
+use scenario_edit::encounters::{AreaSet, Target, Val};
 use scenario_edit::geometry::Vec3;
 
 use super::App;
+use crate::viewport::desk::Desk;
 use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
 
 /// What a click on the level adds.
@@ -169,12 +170,13 @@ impl From<scenario_edit::Error> for Refusal {
     }
 }
 
-/// The name `prefix_<n>` with the first `n` none of `taken` has.
+/// The name `prefix_<n>` with the first `n` none of `taken` has, ignoring
+/// case.
 pub fn fresh_name(prefix: &str, taken: impl Iterator<Item = String>) -> String {
     let taken: Vec<String> = taken.collect();
     (0..)
         .map(|n| format!("{prefix}_{n}"))
-        .find(|n| !taken.contains(n))
+        .find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n)))
         .expect("a free name")
 }
 
@@ -203,25 +205,37 @@ pub fn fill_region(points: &[Vec3], fallback: Vec3, spacing: f32) -> Region {
     Region::Circle { center: centre, radius, height: radius.max(6.0) }
 }
 
-impl App {
-    /// The open map's encounters, if a map is open.
-    pub fn encounters(&self) -> Option<&EncounterState> {
-        self.session.encounters()
+impl EncountersTool {
+    /// Whether a drag of an encounter is under way.
+    pub fn in_gesture(&self) -> bool {
+        self.gesture.is_some()
+    }
+}
+
+impl<'a> Desk<'a> {
+    /// Whether the Encounters tab is the level's editor.
+    pub(crate) fn encounters_open(&self) -> bool {
+        self.level_tab == Some(super::level_tab::LevelTab::Encounters)
     }
 
     /// The selection, if it still names an element of the open map.
-    pub fn encounter_selected(&self) -> Option<Target> {
+    pub(crate) fn encounter_selected(&self) -> Option<Target> {
         let target = self.encounters.selected?;
-        let state = self.encounters()?;
+        let state = self.session.encounters()?;
         (self.encounters.world == Some(self.session.world_rev()) && state.now.raw(target).is_some())
             .then_some(target)
     }
 
-    /// Whether the Encounters tab is the level's editor.
-    pub fn encounters_open(&self) -> bool {
-        self.level_tab() == Some(crate::app::level_tab::LevelTab::Encounters)
+    /// The last check's findings, while they still describe the map as it
+    /// is (the viewport draws them; it does not make them).
+    pub(crate) fn encounter_findings_current(&self) -> Option<&'a [scenario_edit::encounters::Finding]> {
+        let sectors = self.session.pathfinding().map_or(0, |n| n.sectors.len());
+        let key = (self.session.world_rev(), self.session.placement_rev(), sectors);
+        (self.encounters.check.key == Some(key)).then_some(&self.encounters.check.findings[..])
     }
+}
 
+impl App {
     pub(crate) fn run_encounter(&mut self, action: EncounterAction) {
         if let Err(r) = self.encounter_apply(action) {
             self.error(format!("Encounters: {}", r.message()));
@@ -235,13 +249,13 @@ impl App {
             self.encounters.selected = None;
             self.encounters.gesture = None;
         }
-        if self.encounters().is_none() {
+        if self.session.encounters().is_none() {
             return Err(Refusal::Refused("open a scenario to edit its encounters".into()));
         }
         let made = match action {
             EncounterAction::Select(target) => {
                 if let Some(t) = target
-                    && self.encounters().and_then(|s| s.now.raw(t)).is_none()
+                    && self.session.encounters().and_then(|s| s.now.raw(t)).is_none()
                 {
                     return Err(Refusal::Params(format!("no {} there", t.kind())));
                 }
@@ -377,7 +391,7 @@ impl App {
     /// order's first area.
     pub fn encounter_point(&self, target: Target) -> Option<Vec3> {
         use scenario_edit::encounters as enc;
-        let e = &self.encounters()?.now;
+        let e = &self.session.encounters()?.now;
         let centre = |points: Vec<Vec3>| {
             let n = points.len() as f32;
             (n > 0.0).then(|| std::array::from_fn(|k| points.iter().map(|p| p[k]).sum::<f32>() / n))
@@ -401,11 +415,6 @@ impl App {
                 e.squads.iter().filter(|s| s.group() as i64 == g as i64).filter_map(|s| s.centre()).collect(),
             ),
         }
-    }
-
-    /// Whether a drag of an encounter is under way.
-    pub fn encounter_in_gesture(&self) -> bool {
-        self.encounters.gesture.is_some()
     }
 
     fn encounter_end_gesture(&mut self) {
@@ -443,14 +452,6 @@ impl App {
         Ok(())
     }
 
-    /// The last check's findings, while they still describe the map as it
-    /// is (the viewport draws them; it does not make them).
-    pub fn encounter_findings_current(&self) -> Option<&[scenario_edit::encounters::Finding]> {
-        let sectors = self.session.pathfinding().map_or(0, |n| n.sectors.len());
-        let key = (self.session.world_rev(), self.session.placement_rev(), sectors);
-        (self.encounters.check.key == Some(key)).then_some(&self.encounters.check.findings[..])
-    }
-
     /// The encounter checks for the map as it is now, made again only
     /// after an edit ([`scenario_edit::encounters::audit`]).
     pub fn encounter_findings(&mut self) -> &[scenario_edit::encounters::Finding] {
@@ -482,7 +483,7 @@ impl App {
     /// ground round it (Scatter's points, [`fill_region`]), as one step.
     /// Answers where they landed in the zone.
     fn encounter_fill(&mut self, zone: usize, area: usize) -> Result<Vec<usize>, Refusal> {
-        let state = self.encounters().ok_or_else(|| Refusal::Refused("no scenario is open".into()))?;
+        let state = self.session.encounters().ok_or_else(|| Refusal::Refused("no scenario is open".into()))?;
         let z = state.now.zone(zone)?;
         if area >= z.areas.len() {
             return Err(Refusal::Params(format!("zone {zone} has no area {area}")));
@@ -551,6 +552,7 @@ impl App {
         let nav = self.session.pathfinding().filter(|n| !n.is_empty())?;
         let Region::Circle { center, radius, height } = *region else { return None };
         let bsp = self
+            .session
             .encounters()?
             .now
             .zones

@@ -21,6 +21,7 @@ crate needs another it depends on it directly (`tags` on `map`, `asf` on
 | [host-log](host-log/) | Canonical hash-chained host commands for Forge and Firefight |
 | [hs](hs/) | Compiled HaloScript: decode, check, cast, and the script VM |
 | [jma](jma/) | JMA animation source text, and a camera's frames as `trak` control points |
+| [key-curves](key-curves/) | Keys on a value over time and the curve between them, for anything with a timeline |
 | [level-packs](level-packs/) | The per-level files our bakes write: lightmap bundle, texture and water packs, relight pages |
 | [map](map/) | Cache v8 `.map` reader and writer |
 | [mopp](mopp/) | Havok MOPP code for structure BSPs: query model, validator, compiler |
@@ -28,6 +29,7 @@ crate needs another it depends on it directly (`tags` on `map`, `asf` on
 | [pathfind](pathfind/) | AI pathfinding data: decode, generate, compare, emit |
 | [rules](rules/) | Scripted game types: the rules language, verified IR, capabilities and VM |
 | [settings](settings/) | Host settings as a schema, one store, one writer for `settings.toml` |
+| [shader-program](shader-program/) | A compiled shader of our own as plain data, for its editor and the renderer |
 | [shaders](shaders/) | NV2A vertex microcode and register combiners to WGSL |
 | [tag-defs-data](tag-defs-data/) | The checked-in tag definition files, installed into `tags` at startup |
 | [tags](tags/) | Tag definitions, codecs, repository and owned domain types |

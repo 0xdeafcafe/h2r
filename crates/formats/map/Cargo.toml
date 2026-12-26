@@ -5,6 +5,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# `Map::open` reads the file system of the target: std::fs, or the page's.
+hostfs.workspace = true
 thiserror.workspace = true
 
 [lints]

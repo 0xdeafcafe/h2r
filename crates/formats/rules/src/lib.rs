@@ -11,6 +11,7 @@
 pub mod bodies;
 pub mod builtin;
 pub mod caps;
+pub mod events;
 pub mod fake;
 pub mod fields;
 pub mod ide;
@@ -25,6 +26,7 @@ pub mod scenario;
 pub mod settings;
 pub mod show;
 pub mod sim;
+pub mod sun;
 pub mod ty;
 pub mod types;
 pub mod vehicles;

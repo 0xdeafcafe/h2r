@@ -592,8 +592,8 @@ the window and the API stay one path.
   `dirty` until its edits have been saved. `doc.undo`, `doc.redo` work on
   that doc (a reshape, an added image, an added sequence and a sequence or sprite
   edit are one undo step each). docs/tools/mesh-edit/modeling.md, "Texture editing" and "Interfaces".
-- **Models.** `api/models.rs`: `model.list`, `model.read`, `model.parts`,
-  `model.render` and `model.check`, read-only over a map of their own
+- **Models.** `api/models.rs`: `model.list`, `model.read`,
+  `model.attachments`, `model.parts`, `model.render` and `model.check`, read-only over a map of their own
   (no actions, no undo); see "Models and customisation" below.
   `model.colors`, `model.emblem` and `custom.*` are planned there.
   `api/geometry/physics.rs` serves the open map’s `model.physics.*`.
@@ -875,7 +875,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 
-`structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map.
+`structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map. `structure.export` is `REFUSED` for a map that holds something [built from the player's disc](../structure-pack.md#built-from-your-disc).
 
 ### Water
 
@@ -909,6 +909,10 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 `through` is `[[x, y, z]]`, a smooth curve through the points (`smooth: false` for straight lines); `recipe.points` gives the handles, tilt and scale as well, and the two are not given together. A piece is `{block, palette?, length?}` or `{tag, block?, length?}`, an item of the level's palettes; `length` defaults to the model's.
 
 No level open is `NO_DOCUMENT`. A recipe that cannot be fitted, an unknown field, path, point or piece, and a taken id are `INVALID_PARAMS`. A write is `REFUSED` in Forge mode, when nothing fits on the path, or when a block cannot grow or hold as many; the level and the path stay as they were.
+
+### Palettes
+
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite` and `palettes.saved`. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
 
 ### Plan
 
@@ -962,8 +966,8 @@ hill), item spawners and trigger volumes, all from the shared
 
 - `markers.list {kind?, layer?}`: every marker of the open map, whatever
   the layers show, as `{id, kind, layer, team, icon, use, position, facing,
-  label, number, area, area_from, members, bounds, lines, triangles,
-  colour}`, with `counts` by kind. `colour` is the marker's in the open
+  label, number, area, area_from, material, members, bounds, lines,
+  triangles, colour}`, with `counts` by kind. `colour` is the marker's in the open
   map's palette: its multiplayer globals' team colours
   (`viewport::gameplay::map_palette`), the shared stand-ins where the map
   has none. `icon` names the drawing on the marker's plate
@@ -975,12 +979,20 @@ hill), item spawners and trigger volumes, all from the shared
   corner flags is one row, `id` its first corner, `members` all of them,
   `area` the path of their hull and `area_from: "corners"`. `area` is
   written as the document writes it (floats as hex bits) and `area_from:
-  "default"` marks a flag with no shaped area. `kind` is a name of
+  "default"` marks a flag with no shaped area; `flags` is a goal sized by
+  its identifier-1 flags, `rules` a race checkpoint and `scenario` a spawn
+  zone, whose `id` is `respawn_zones[n]` or `initial_spawn_zones[n]`.
+  `material` is `{shader, source, height, colour, note}` for an area: the open
+  map's hill shader (`null` when it holds none), `game` where Halo 2 draws
+  that boundary itself, in the game's own `colour`, and `nearest` where it
+  stands in, and both in words, with what else an author should know: a goal
+  flag no flag or bomb rule uses, a spawn zone whose height is the
+  multiplayer globals'. `kind` is a name of
   `markers.render`'s `kinds`; `layer` one of `spawn_points`, `flags`,
   `netgame_items`, `trigger_volumes`, `kill_volumes`, `bsp_switches`. A
   name that is neither is `INVALID_PARAMS`. A flag of a type the game
   does not read has no row. `NO_DOCUMENT` with no map open.
-- `markers.render {kind?, team?, teams?, form?, use?, area?, view?, background?, size?, out?}`:
+- `markers.render {kind?, team?, teams?, form?, areas?, state?, use?, area?, view?, background?, size?, out?}`:
   the shapes drawn offscreen through the viewport's renderer on a floor
   grid, to a PNG under the cache directory's `studio/markers/`, never into
   a Git checkout (`REFUSED`). It needs no map and no disc. With no `kind`
@@ -1003,11 +1015,20 @@ hill), item spawners and trigger volumes, all from the shared
   no `below` or `above`) replaces the area of a flag return, bomb goal,
   hill, territory, siege site or siege goal, and a refused area gives
   `Area::validate`'s sentence. A spawn is on the sheet twice, a respawn
-  point and a starting location (`SpawnUse`). `view` is `angled`
+  point and a starting location (`SpawnUse`). `areas` (`in_game` or
+  `simple`) draws the kinds that cover ground as the level view draws them
+  in that style (`gameplay_view::pack_dressed`), in place of the forms:
+  `in_game` with the hill shader of the open map, and `material` is then
+  `{shader, why}`, the shader's name or why the map lends none and an upright
+  glow stands in. `state` is `rest`, `hover`, `selected`, `filtered` or
+  `active`; with none, the sheet has a block of rows for each of the first
+  three. `areas` with `form`, with a `kind` that covers no ground, or
+  `state` without `areas` is `INVALID_PARAMS`. `view` is `angled`
   (default), `top` or `front`, +x to the right; `size` defaults to
   `[1280, 720]`. The answer is `{path, width, height, view, background,
-  forms, covered, kinds}`: `covered` counts the pixels that are not the corner's
-  background, and each of `kinds` has its `form`, `icon`, `cell`, its
+  forms, areas, states, material, covered, kinds}`: `covered` counts the
+  pixels that are not the corner's background, and each of `kinds` has its
+  `form` or `state`, `icon`, `cell`, its
   `center` in pixels and its mesh's `lines`, `triangles` and `bounds`
   (`null` for an empty cell), and `pixels`, the pixels inside its
   projected box that differ from the same view drawn with no markers, so

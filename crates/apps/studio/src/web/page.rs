@@ -17,7 +17,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
-use super::shell::{DiscMap, Incoming, Request, too_big};
+use super::shell::{DiscMap, Incoming, Request, level_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
@@ -74,6 +74,15 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             }
             Incoming::Opened { file, ranges: ranges.to_vec() }
         }
+        "scenario" => {
+            let file = string(e, "file");
+            let files = field(e, "files").dyn_into::<Uint8Array>().ok()?;
+            // Refused before it is copied into the shared memory.
+            if let Some(why) = level_too_big(&file, u64::from(files.length()), memory()) {
+                return Some(Incoming::Failed(why));
+            }
+            Incoming::Scenario { file, files: files.to_vec() }
+        }
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
         "failed" => Incoming::Failed(string(e, "why")),
@@ -98,6 +107,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
         Request::OpenMap(path) => host_request("openMap", &path, None),
+        Request::OpenScenario => host_request("openScenario", "", None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::Navigate(href) => {
             navigate(&href);
@@ -105,6 +115,18 @@ pub fn ask(request: Request) -> Option<Incoming> {
         }
     };
     sent.err().map(|e| Incoming::Failed(format!("the page's host: {}", text(e))))
+}
+
+/// Make the page's `performance.now()` and `Date.now()` the host clock
+/// (`timeline::host_clock`), which the documents time and stamp with.
+pub fn install_clock() {
+    timeline::host_clock::install(timeline::host_clock::Source {
+        monotonic_ns: || {
+            let ms = web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now());
+            (ms * 1e6) as u64
+        },
+        wall_unix_ns: || (js_sys::Date::now() * 1e6) as u64,
+    });
 }
 
 /// Show `message` over the canvas, or hide the status line (`None`).

@@ -46,12 +46,15 @@ workspace_library(
         "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/hud-kit-core:hud-kit-core",
         "//crates/formats/font:font",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/platform/assets:assets",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -72,12 +75,15 @@ workspace_test(
         "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/hud-kit-core:hud-kit-core",
         "//crates/formats/font:font",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/platform/assets:assets",
         "//crates/tools/hud-edit:hud-edit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

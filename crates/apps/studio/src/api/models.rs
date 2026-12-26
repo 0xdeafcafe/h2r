@@ -144,6 +144,13 @@ fn methods() -> Vec<MethodDef> {
                     r#"{"tag":"pogo_unsc","map":"court"}"#,
                 ),
                 def(
+                    m::MODEL_ATTACHMENTS,
+                    "An object's parts that come and go, in groups worked out from its model's variants, regions, child objects and damage: a `choice` is parts that replace each other (a turret: each gun, or none), a `switch` parts that only come off (the wheels, a windshield). `current` is what the variant has; a switch whose parts differ reads `some`. A switch's parts are by their own names too. model.render's `parts` takes any of them",
+                    with_map(r#""tag":"string","variant?":"string""#),
+                    r#"{"tag":"string","name":"string","model":"string","variant":"string|null","groups":"[{name,kind:choice|switch,options:[string],current:string,parts:[{name,on,object?,tag?,marker?,region?,permutation?}]}]"}"#,
+                    r#"{"tag":"pogo_unsc","map":"court"}"#,
+                ),
+                def(
                     m::MODEL_PARTS,
                     "Every drawn part of an object's (or a standalone render model's) render model, each region's every permutation at its highest-detail section: the part's kind, its material's shader tag and path, the shader's template, the first pass's blend (ALPHABLENDENABLE, SRCBLEND, DESTBLEND by D3DBLEND name), and how model.render's preview draws it: opaque (solid), transparent (the geometry's own transparent part, left out) or see_through (a shader that blends its first pass or has a transparent template, left out). Says which part draws a slab the game does not",
                     with_map(r#""tag":"string (an object or a mode)""#),
@@ -153,8 +160,8 @@ fn methods() -> Vec<MethodDef> {
                 def(
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","camera":"object","notes":"[string]"}"#,
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -184,7 +191,7 @@ impl Provider for Models {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_GRIP_DRAFT | m::MODEL_CHECK
+            m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_GRIP_DRAFT | m::MODEL_CHECK
         ) {
             return None;
         }
@@ -210,6 +217,7 @@ impl Models {
         match method {
             m::MODEL_LIST => self.list(p),
             m::MODEL_READ => self.read(p),
+            m::MODEL_ATTACHMENTS => self.attachments(p),
             m::MODEL_PARTS => self.parts(p),
             m::MODEL_RENDER => self.render(p),
             m::MODEL_GRIP_DRAFT => self.grip_draft(p),
@@ -431,6 +439,27 @@ impl Models {
         Ok(out)
     }
 
+    /// The parts that come and go, as the variant has them
+    /// ([`attach::Authored::groups`]).
+    fn attachments(&self, p: &P) -> Reply {
+        let o = self.open();
+        let ctx = &o.ctx;
+        let object = find_tag(ctx, p.str("tag")?)?;
+        let (definition, model) = model_of(ctx, object, p.opt_str("variant")?)?;
+        let groups = attach::authored(ctx, model.id).map_err(failed)?.groups(model.variant.index());
+        let name = |id: TagId| ctx.catalog.get(id).and_then(|t| t.name.clone());
+        Ok(json!({
+            "tag": tag_id(definition),
+            "name": name(definition),
+            "model": model.name,
+            "variant": match &model.variant {
+                VariantChoice::First { name, .. } | VariantChoice::Named { name, .. } => json!(name),
+                VariantChoice::Missing(_) | VariantChoice::None => Value::Null,
+            },
+            "groups": groups.iter().map(attach::Group::json).collect::<Vec<_>>(),
+        }))
+    }
+
     /// Every drawn part of the render model, with its shader and how the
     /// preview draws it (`preview::parts`).
     fn parts(&self, p: &P) -> Reply {
@@ -524,6 +553,9 @@ impl Models {
                 "animation and hands_model require view first_person",
             ));
         }
+        if p.has("parts") && view != "ground" {
+            return Err(err(code::INVALID_PARAMS, "parts requires view ground"));
+        }
         if p.has("pose") && view != "third_person" {
             return Err(err(code::INVALID_PARAMS, "pose requires view third_person"));
         }
@@ -602,7 +634,7 @@ impl Models {
                 row
             })
             .collect();
-        Ok(json!({
+        let mut answer = json!({
             "path": out.display().to_string(),
             "width": texture.width(),
             "height": texture.height(),
@@ -611,7 +643,11 @@ impl Models {
             "pieces": pieces,
             "camera": camera_json(&scene.camera),
             "notes": notes,
-        }))
+        });
+        if let Some(groups) = scene.groups {
+            answer["groups"] = json!(groups.iter().map(attach::Group::json).collect::<Vec<_>>());
+        }
+        Ok(answer)
     }
 
     fn check(&self, p: &P) -> Reply {
@@ -656,6 +692,8 @@ struct Scene {
     pose: Option<Vec<Vec<Matrix>>>,
     camera: Camera,
     notes: Vec<String>,
+    /// The parts drawn, when the render was asked for them.
+    groups: Option<Vec<attach::Group>>,
 }
 
 impl Open {
@@ -751,7 +789,31 @@ impl Open {
         let mut notes = Vec::new();
         let cam = p.get("camera").map(P);
         let mut pose = None;
+        let mut groups = None;
         let pieces = match view {
+            "ground" if p.has("parts") => {
+                let asked = p
+                    .get("parts")
+                    .and_then(Value::as_object)
+                    .ok_or_else(|| err(code::INVALID_PARAMS, "parts: {group: option}"))?;
+                let (definition, model) = model_of(ctx, object, variant)?;
+                let authored = attach::authored(ctx, model.id).map_err(failed)?;
+                let mut set = authored.groups(model.variant.index());
+                attach::choose(&mut set, asked).map_err(|e| err(code::INVALID_PARAMS, format!("parts: {e}")))?;
+                let pieces = attach::draw(
+                    &mut map,
+                    ctx,
+                    &mut files,
+                    (definition, &model),
+                    &authored,
+                    &set,
+                    (identity, 0),
+                    &mut notes,
+                )
+                .map_err(|e| reason(code::REFUSED, "model_fails", e))?;
+                groups = Some(set);
+                pieces
+            }
             "ground" => {
                 let piece = if is_mode(ctx, object) {
                     preview::render_model(&mut map, &mut files, object)
@@ -1005,6 +1067,7 @@ impl Open {
             pose,
             camera,
             notes,
+            groups,
         })
     }
 }
@@ -1234,6 +1297,31 @@ fn find_tag(ctx: &Context, text: &str) -> Result<TagId, RpcError> {
         .filter(|t| t.name.as_deref().is_some_and(|n| n.to_ascii_lowercase().contains(&lower)))
         .collect())
     .unwrap_or_else(|| Err(none()))
+}
+
+/// The object `tag` is and its model at the variant named, or its default.
+fn model_of(
+    ctx: &Context,
+    tag: TagId,
+    variant: Option<&str>,
+) -> Result<(TagId, tags::object::ResolvedModel), RpcError> {
+    let no_model = || reason(code::REFUSED, "no_model", "the object names no model");
+    if is_mode(ctx, tag) {
+        return Err(reason(code::REFUSED, "no_model", "a render model alone has no variants: name the object that draws it"));
+    }
+    let (definition, model) = scenario_edit::object_collision::resolve(ctx, tag).map_err(failed)?;
+    let model = model.ok_or_else(no_model)?;
+    let Some(name) = variant else {
+        return Ok((definition, model));
+    };
+    let missing = || err(code::INVALID_PARAMS, format!("variant: the model has no {name:?}"));
+    let named = ctx
+        .resolve_model(model.id, preview::string_id(ctx, name).ok_or_else(missing)?)
+        .map_err(failed)?;
+    if named.variant.index().is_none() {
+        return Err(missing());
+    }
+    Ok((definition, named))
 }
 
 fn is_mode(ctx: &Context, id: TagId) -> bool {
@@ -2068,6 +2156,7 @@ mod checks {
     }
 }
 
+mod attach;
 mod fp_pose;
 mod grip;
 mod hold;

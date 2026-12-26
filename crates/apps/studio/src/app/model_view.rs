@@ -16,9 +16,10 @@
 //! - **Writing.** Save, New, Delete and Rename change the `hlmt`'s
 //!   `variants` block through the tag editor's own commands
 //!   ([`tag_api::set_field`], [`tag_api::block`]) as one undo step
-//!   ([`App::tag_step`]). Save writes each region's pick as the variant's
-//!   one permutation at probability 1, adding the variant region (and its
-//!   `region_map` entry) when the variant lacks it.
+//!   ([`App::tag_step`]). Save writes the regions picked over the variant
+//!   and no other: the pick is drawn every time, and the region's other
+//!   choices stay at no chance ([`write_picks`]). Copy keeps every choice,
+//!   chance and damage state.
 //! - **Posing.** [`App::model_view_pose`] samples the chosen animation
 //!   ([`player::Chain`]), adds an overlay at a weight with the engine's
 //!   scaled-add rule, pins the root nodes when root motion is off, and
@@ -45,6 +46,7 @@ use super::anim::player::{self, Chain, Entry};
 use super::anim::{GraphKey, Transport};
 use super::modeling::section_edit;
 use super::tag_doc::{BlockOp, TagDoc};
+use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
 pub mod raster;
@@ -374,11 +376,21 @@ pub enum SetupEdit {
     Show { region: String, visible: bool },
     /// Drop every override: the variant's picks again.
     Reset,
-    /// Write the picks into variant `index`, one undo step.
+    /// Write the regions picked over the variant into variant `index`, one
+    /// undo step. Its other regions, and the picked ones' other choices,
+    /// stay in it.
     Save { index: usize },
-    /// Add a variant named `name` (one undo step), then write the picks
-    /// into it (a second one, when the tag document lets its regions grow).
+    /// Add a variant named `name` that draws exactly the picture (one undo
+    /// step for the variant, a second for its picks, when the tag document
+    /// lets its regions grow).
     New { name: String },
+    /// Copy variant `index` as `name`, with every choice, chance, damage
+    /// state and child object, one undo step. Refused, with nothing
+    /// changed, where the copy has no room.
+    Copy { index: usize, name: String },
+    /// Give `permutation` (none: draw nothing) the chance `probability`
+    /// among the choices of variant `index` for `region`, one undo step.
+    Chance { index: usize, region: String, permutation: Option<String>, probability: f32 },
     Delete { index: usize },
     Rename { index: usize, name: String },
 }
@@ -581,8 +593,8 @@ impl App {
     }
 
     /// A number that changes when what the picture is drawn from does: a
-    /// session document of the model's graph (a key, a port) or an open
-    /// section's mesh (an edit, undo or redo).
+    /// session document of the model's graph (a key, a port), an edit of
+    /// that graph or an open section's mesh (an edit, undo or redo).
     pub fn model_view_revision(&self) -> u64 {
         let Some(source) = self.model_view.source.as_ref() else {
             return 0;
@@ -598,7 +610,9 @@ impl App {
         self.anim_docs(graph)
             .into_iter()
             .filter_map(|d| self.anim_doc(d).ok().map(|doc| (d, doc.revision())))
-            .fold(meshes, |h, (d, r)| mix(h, d.wrapping_mul(31).wrapping_add(r)))
+            .fold(mix(meshes, self.shown_tags().draft_mark(graph)), |h, (d, r)| {
+                mix(h, d.wrapping_mul(31).wrapping_add(r))
+            })
     }
 
     /// The animation graph `tag` names: a `jmad` itself, else its model's
@@ -714,7 +728,8 @@ impl App {
         piece
     }
 
-    /// The model's graph chain, read again when its documents change.
+    /// The model's graph chain, read again when its documents or a graph of
+    /// it change.
     fn model_view_chain(&mut self) -> Option<&mut Result<Chain, String>> {
         let graph = self.model_view.source.as_ref()?.target.graph?;
         let docs = self.anim_docs(graph).len();
@@ -722,7 +737,10 @@ impl App {
             .model_view
             .source
             .as_ref()
-            .is_none_or(|s| s.chain.as_ref().is_none_or(|(n, _)| *n != docs));
+            .is_none_or(|s| {
+                let edited = |c: &Result<Chain, String>| c.as_ref().is_ok_and(|c| c.stale(self));
+                s.chain.as_ref().is_none_or(|(n, chain)| *n != docs || edited(chain))
+            });
         if stale {
             let chain = Chain::read(self, graph).map_err(|e| e.to_string());
             if let Some(s) = self.model_view.source.as_mut() {
@@ -906,21 +924,18 @@ impl App {
             SetupEdit::Save { index } => {
                 let hlmt = self.writable_hlmt(&setup)?;
                 let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                if !setup.regions.iter().any(|r| r.overridden) {
+                    return Ok(format!("nothing is picked over variant {}: it stays as it is", v.name));
+                }
                 let label = format!("save variant {}", v.name);
-                let notes = self.write_variant(hlmt, index, &setup, label.clone())?;
+                let notes = self.write_variant(hlmt, index, &setup, false, label.clone())?;
                 self.model_view.state.overrides.clear();
                 self.model_view.state.variant = Some(index);
                 Ok(said(label, notes))
             }
             SetupEdit::New { name } => {
                 let hlmt = self.writable_hlmt(&setup)?;
-                let name = name.trim().to_owned();
-                if name.is_empty() {
-                    return Err("a variant needs a name".into());
-                }
-                if setup.variants.iter().any(|v| v.name == name) {
-                    return Err(format!("the model already has a variant {name:?}"));
-                }
+                let name = free_name(&setup, &name)?;
                 let index = setup.variants.len();
                 let label = format!("new variant {name}");
                 self.tag_step(label.clone(), |app| {
@@ -930,15 +945,58 @@ impl App {
                     set(app, hlmt, &format!("variants[{index}].name"), json!(name))
                 })?;
                 self.model_view.state.variant = Some(index);
-                // The picks are a second step: a variant added past the
-                // block's room is grown, and its regions cannot grow until
-                // the map is saved and opened again (`NESTED_GROWTH`).
-                let picks = self.write_variant(hlmt, index, &setup, format!("save variant {name}"));
+                // The picks are a second step, so a variant whose regions
+                // have no room to go in is still made.
+                let picks = self.write_variant(hlmt, index, &setup, true, format!("save variant {name}"));
                 self.model_view.state.overrides.clear();
                 Ok(match picks {
                     Ok(notes) => said(format!("{label} with the picks"), notes),
                     Err(why) => format!("{label}; its picks are not written: {why}"),
                 })
+            }
+            SetupEdit::Copy { index, name } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let name = free_name(&setup, &name)?;
+                let label = format!("copy variant {} as {name}", v.name);
+                let copy = Command {
+                    tag: hlmt,
+                    path: "variants".into(),
+                    op: Op::Block(BlockOp::Duplicate(index as u32)),
+                };
+                let mut made = index + 1;
+                self.tag_step(label.clone(), |app| {
+                    let done = tag_structure::run(&mut app.tags, &copy)
+                        .map_err(|e| format!("variant {} is not copied: {e}", v.name))?;
+                    made = done.index.map_or(made, |i| i as usize);
+                    set(app, hlmt, &format!("variants[{made}].name"), json!(name))
+                })?;
+                // The picks stay over the copy: the picture is the same, and
+                // a Save puts them in it.
+                self.model_view.state.variant = Some(made);
+                Ok(label)
+            }
+            SetupEdit::Chance { index, region: name, permutation, probability } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let row = region(&name)?;
+                if let Some(p) = &permutation
+                    && !row.permutations.contains(p)
+                {
+                    return Err(format!("region {name} has no permutation {p:?}"));
+                }
+                if !(0.0..=1.0).contains(&probability) {
+                    return Err(format!("a chance is 0 to 1, not {probability}"));
+                }
+                let label = format!(
+                    "variant {}: {name} is {} at chance {probability}",
+                    v.name,
+                    permutation.as_deref().unwrap_or("hidden")
+                );
+                self.tag_step(label.clone(), |app| {
+                    write_chance(app, hlmt, index, &setup, &name, permutation.as_deref(), probability)
+                })?;
+                Ok(label)
             }
             SetupEdit::Delete { index } => {
                 let hlmt = self.writable_hlmt(&setup)?;
@@ -975,14 +1033,33 @@ impl App {
             .ok_or_else(|| "a render model alone has no variants: open its hlmt or object".into())
     }
 
-    fn write_variant(&mut self, hlmt: TagId, index: usize, setup: &Setup, label: String) -> Result<Vec<String>, String> {
+    fn write_variant(
+        &mut self,
+        hlmt: TagId,
+        index: usize,
+        setup: &Setup,
+        all: bool,
+        label: String,
+    ) -> Result<Vec<String>, String> {
         let mut notes = Vec::new();
         self.tag_step(label, |app| {
-            notes = write_picks(app, hlmt, index, setup)?;
+            notes = write_picks(app, hlmt, index, setup, all)?;
             Ok(())
         })?;
         Ok(notes)
     }
+}
+
+/// `name` for a variant the model does not have yet.
+fn free_name(setup: &Setup, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a variant needs a name".into());
+    }
+    if setup.variants.iter().any(|v| v.name == name) {
+        return Err(format!("the model already has a variant {name:?}"));
+    }
+    Ok(name.to_owned())
 }
 
 fn said(label: String, notes: Vec<String>) -> String {
@@ -1012,66 +1089,181 @@ fn variant_now(app: &App, hlmt: TagId, index: usize) -> Result<Value, String> {
         .ok_or_else(|| format!("no variant {index}"))
 }
 
-/// Writes each shown region's pick into variant `index` as its one
-/// permutation at probability 1. A hidden region is left as the variant
-/// has it (a note says so); a region the `hlmt` lacks is skipped.
-fn write_picks(app: &mut App, hlmt: TagId, index: usize, setup: &Setup) -> Result<Vec<String>, String> {
-    let mut notes = Vec::new();
+/// Where region `name` is in the `hlmt` and in the variant, an entry being
+/// added when the variant leaves the region out. `None`, with a note,
+/// for a region the game could not find.
+fn variant_region(
+    app: &mut App,
+    hlmt: TagId,
+    index: usize,
+    hlmt_regions: &[String],
+    name: &str,
+    notes: &mut Vec<String>,
+) -> Result<Option<(usize, usize)>, String> {
     let base = format!("variants[{index}]");
-    for row in &setup.regions {
+    let Some(r) = hlmt_regions.iter().position(|n| n == name) else {
+        notes.push(format!("the hlmt has no region {name}"));
+        return Ok(None);
+    };
+    let v = variant_now(app, hlmt, index)?;
+    let regions = v["regions"].as_array().cloned().unwrap_or_default();
+    let mut map: Vec<i64> = v["region_map"]
+        .as_array()
+        .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(-1)).collect())
+        .unwrap_or_default();
+    let listed = map
+        .get(r)
+        .copied()
+        .filter(|&k| k >= 0 && (k as usize) < regions.len())
+        .map(|k| k as usize)
+        .filter(|&k| regions[k]["model_region"].as_i64() == Some(r as i64))
+        .or_else(|| regions.iter().position(|x| x["region"].as_str() == Some(name)));
+    let vr = match listed {
+        Some(k) => k,
+        None => {
+            if r >= map.len() {
+                notes.push(format!("{name}: the region map has no entry for region {r}"));
+                return Ok(None);
+            }
+            block(app, hlmt, &format!("{base}.regions"), BlockOp::Add)?;
+            let k = regions.len();
+            set(app, hlmt, &format!("{base}.regions[{k}].region"), json!(name))?;
+            set(app, hlmt, &format!("{base}.regions[{k}].model_region"), json!(r))?;
+            set(app, hlmt, &format!("{base}.regions[{k}].parent_variant_index"), json!(-1))?;
+            k
+        }
+    };
+    if map.get(r).is_some_and(|&k| k != vr as i64) {
+        map[r] = vr as i64;
+        set(app, hlmt, &format!("{base}.region_map"), json!(map))?;
+    }
+    Ok(Some((r, vr)))
+}
+
+/// The choices variant `index` lists for its region `vr`.
+fn choices_now(app: &App, hlmt: TagId, index: usize, vr: usize) -> Result<Vec<VariantPermutation>, String> {
+    read_variants(&app.tags, hlmt)?
+        .0
+        .get_mut(index)
+        .and_then(|v| v.regions.get_mut(vr))
+        .map(|r| std::mem::take(&mut r.permutations))
+        .ok_or_else(|| format!("no region {vr} in variant {index}"))
+}
+
+/// Names the choice at `path`: the permutation, and its place in the
+/// `hlmt`'s region, which is what the game draws by (`0x0016dbee`,
+/// docs/formats/tags/objects.md). None is the choice that draws nothing:
+/// no name and -1.
+fn name_choice(app: &mut App, hlmt: TagId, path: &str, region: usize, permutation: Option<&str>) -> Result<(), String> {
+    let place = match permutation {
+        None => -1,
+        Some(name) => {
+            let tag = tag_api::read_tag(&app.tags, hlmt)?;
+            let listed = tag["fields"]["regions"][region]["permutations"].as_array().cloned().unwrap_or_default();
+            listed
+                .iter()
+                .position(|p| p["name"].as_str() == Some(name))
+                .and_then(|i| i8::try_from(i).ok())
+                .map(i64::from)
+                .ok_or_else(|| format!("the hlmt's region has no permutation {name:?}, so the game could not draw it"))?
+        }
+    };
+    set(app, hlmt, &format!("{path}.permutation"), json!(permutation.unwrap_or_default()))?;
+    set(app, hlmt, &format!("{path}.runtime_model_permutation_index"), json!(place))
+}
+
+/// Writes the picks into variant `index`: each region picked over it, or
+/// with `all` every region of the model (a new variant's). The pick is the
+/// one the game draws every time; the region's other choices, their damage
+/// states with them, stay in the variant at no chance. A region that is not
+/// picked is not touched. A region hidden in the picture is left as the
+/// variant has it (a note says so); one the `hlmt` lacks is skipped.
+fn write_picks(app: &mut App, hlmt: TagId, index: usize, setup: &Setup, all: bool) -> Result<Vec<String>, String> {
+    let mut notes = Vec::new();
+    for row in setup.regions.iter().filter(|r| all || r.overridden) {
         let Some(perm) = &row.picked else {
             notes.push(format!("{} is hidden. Its saved selection stays unchanged.", row.name));
             continue;
         };
-        let Some(r) = setup.hlmt_regions.iter().position(|n| *n == row.name) else {
-            notes.push(format!("the hlmt has no region {}", row.name));
+        let Some((r, vr)) = variant_region(app, hlmt, index, &setup.hlmt_regions, &row.name, &mut notes)? else {
             continue;
         };
-        let v = variant_now(app, hlmt, index)?;
-        let regions = v["regions"].as_array().cloned().unwrap_or_default();
-        let mut map: Vec<i64> = v["region_map"]
-            .as_array()
-            .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(-1)).collect())
-            .unwrap_or_default();
-        let listed = map
-            .get(r)
-            .copied()
-            .filter(|&k| k >= 0 && (k as usize) < regions.len())
-            .map(|k| k as usize)
-            .filter(|&k| regions[k]["model_region"].as_i64() == Some(r as i64))
-            .or_else(|| regions.iter().position(|x| x["region"].as_str() == Some(row.name.as_str())));
-        let vr = match listed {
+        let perms = format!("variants[{index}].regions[{vr}].permutations");
+        let has = choices_now(app, hlmt, index, vr)?;
+        let slot = match has.iter().position(|p| !p.hidden && p.name == *perm) {
             Some(k) => k,
-            None => {
-                if r >= map.len() {
-                    notes.push(format!("{}: the region map has no entry for region {r}", row.name));
-                    continue;
+            // The only choice is no random one: the pick takes its place,
+            // which needs no room.
+            None if has.len() == 1 => {
+                name_choice(app, hlmt, &format!("{perms}[0]"), r, Some(perm))?;
+                let states = variant_now(app, hlmt, index)?["regions"][vr]["permutations"][0]["states"]
+                    .as_array()
+                    .map_or(0, Vec::len);
+                if states > 0 {
+                    notes.push(format!("{}: its {states} damage states are the ones it had", row.name));
                 }
-                block(app, hlmt, &format!("{base}.regions"), BlockOp::Add)?;
-                let k = regions.len();
-                set(app, hlmt, &format!("{base}.regions[{k}].region"), json!(row.name))?;
-                set(app, hlmt, &format!("{base}.regions[{k}].model_region"), json!(r))?;
-                k
+                0
+            }
+            None => {
+                block(app, hlmt, &perms, BlockOp::Add).map_err(|e| {
+                    format!("{} does not list {perm} among its {} choices, and another does not fit: {e}", row.name, has.len())
+                })?;
+                name_choice(app, hlmt, &format!("{perms}[{}]", has.len()), r, Some(perm))?;
+                has.len()
             }
         };
-        if map.get(r).is_some_and(|&k| k != vr as i64) {
-            map[r] = vr as i64;
-            set(app, hlmt, &format!("{base}.region_map"), json!(map))?;
+        for (k, p) in has.iter().enumerate().filter(|&(k, p)| k != slot && p.probability != 0.0) {
+            set(app, hlmt, &format!("{perms}[{k}].probability"), json!(0.0))
+                .map_err(|e| format!("{}: {e}", p.name))?;
         }
-        let perms = format!("{base}.regions[{vr}].permutations");
-        let count = variant_now(app, hlmt, index)?["regions"][vr]["permutations"]
-            .as_array()
-            .map_or(0, Vec::len);
-        if count == 0 {
-            block(app, hlmt, &perms, BlockOp::Add)?;
+        set(app, hlmt, &format!("{perms}[{slot}].probability"), json!(1.0))?;
+        let others = has.len() - usize::from(slot < has.len());
+        if others > 0 {
+            notes.push(format!(
+                "{} is always {perm}; its {others} other choice{} at no chance",
+                row.name,
+                if others == 1 { " stays" } else { "s stay" }
+            ));
         }
-        for k in (1..count).rev() {
-            block(app, hlmt, &perms, BlockOp::Remove(k as u32))?;
-        }
-        set(app, hlmt, &format!("{perms}[0].permutation"), json!(perm))?;
-        set(app, hlmt, &format!("{perms}[0].probability"), json!(1.0))?;
     }
     Ok(notes)
+}
+
+/// Gives `permutation` (none: draw nothing) the chance `probability` among
+/// variant `index`'s choices for `region`, listing it there when it is not.
+/// The other choices keep theirs.
+fn write_chance(
+    app: &mut App,
+    hlmt: TagId,
+    index: usize,
+    setup: &Setup,
+    region: &str,
+    permutation: Option<&str>,
+    probability: f32,
+) -> Result<(), String> {
+    let mut notes = Vec::new();
+    let (r, vr) = variant_region(app, hlmt, index, &setup.hlmt_regions, region, &mut notes)?
+        .ok_or_else(|| notes.join("; "))?;
+    let perms = format!("variants[{index}].regions[{vr}].permutations");
+    let has = choices_now(app, hlmt, index, vr)?;
+    let is_it = |p: &VariantPermutation| match permutation {
+        None => p.hidden,
+        Some(name) => !p.hidden && p.name == name,
+    };
+    let slot = has.iter().position(is_it);
+    let rest = has.iter().enumerate().any(|(k, p)| Some(k) != slot && p.probability > 0.0);
+    if probability == 0.0 && !rest {
+        return Err(format!("{region} would have no choice left with a chance: give another one first"));
+    }
+    let slot = match slot {
+        Some(k) => k,
+        None => {
+            block(app, hlmt, &perms, BlockOp::Add)?;
+            name_choice(app, hlmt, &format!("{perms}[{}]", has.len()), r, permutation)?;
+            has.len()
+        }
+    };
+    set(app, hlmt, &format!("{perms}[{slot}].probability"), json!(probability))
 }
 
 /// Where a point lands in a picture: 0..1 across and down, and its

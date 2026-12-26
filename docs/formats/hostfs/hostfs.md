@@ -1,6 +1,6 @@
 # hostfs: the data root's file system
 
-Status: The browser import and level build use `hostfs`. Some package and converter paths still use the native file system.
+Status: The browser import, the level build and Studio's documents use `hostfs`. The package resolver and some converter paths use the native file system.
 Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/pack.rs` (`PackFs`), `src/api.rs` (the `std::fs`-shaped functions), `src/overlay.rs` (`Overlay`).
 Tests: `crates/formats/hostfs/src/tests.rs`, `crates/tools/workspace/src/level_sandbox_tests.rs` (`level_sandbox_reopens_a_qualified_level_through_the_vfs`).
 Switch: none.
@@ -30,9 +30,10 @@ flowchart LR
   `remove_dir`, `rename`) and `FileOps` a cursor over bytes; everything
   `std::fs` offers on top (`read`, `write`, `create_dir_all`,
   `remove_dir_all`, `copy`, `canonicalize`) is built from those.
-- `Path::exists`, `is_dir` and `is_file` go through `std::fs` and find
-  nothing in the browser, so readers use `hostfs::PathExt`'s `fs_exists`,
-  `fs_is_dir` and `fs_is_file`. Paths are virtual: `.` and `..` resolve
+- `Path::exists`, `is_dir`, `is_file` and `canonicalize` go through
+  `std::fs` and find nothing in the browser, so readers use
+  `hostfs::PathExt`'s `fs_exists`, `fs_is_dir`, `fs_is_file` and
+  `fs_canonicalize`. Paths are virtual: `.` and `..` resolve
   lexically and a relative path is under the root.
 - `hostfs::tmp_id` stands in for `std::process::id()`, which panics there.
 - `hostfs::portable` is `api.rs` on every target, so host tests run the
@@ -61,12 +62,21 @@ The level build uses the same file system throughout.
    Only native cache hits update the extent table's modification time.
    The browser pack has no file timestamps.
 
+Studio's documents (`workspace`, `editor-core`, `scenario-edit`,
+`hopper-edit`, `hud-edit`, `content-kit`, `anim-edit`) and the format crates
+under them read and write through it too, `map::Map::open` and
+`assets::ResourceFiles` included
+([studio-crates.md](../../apps/studio-web/studio-crates.md)).
+
 ## Not converted yet
 
-The native package resolver (`content::Library`), package directory
-management and the native disc compiler in `tag-repo-build::compile` use
-the host file system. The page assembles imported levels directly from
-the store.
+The native disc compiler in `tag-repo-build::compile` uses the host file
+system; the page assembles imported levels directly from the store. In
+`vfs`, the disc, the host partitions, a map override and a film's pinned map
+(`film_map`) are host files: they need a mapping or positional reads. Map
+packages (`content::Library`, `vfs::content_maps`, `vfs::packages`) go
+through `hostfs`, and a film over one reads through the backend in the
+browser.
 
 ## The pack
 

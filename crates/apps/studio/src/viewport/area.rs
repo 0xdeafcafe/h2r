@@ -14,7 +14,8 @@ use scenario_edit::area_edit::{self, Handle};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 use scenario_edit::layers::LayerId;
 
-use crate::app::{Action, App};
+use super::StageAction;
+use super::stage::Stage;
 
 /// The merge key of one handle drag of flag `index`: a drag is one undo
 /// step.
@@ -78,26 +79,27 @@ impl AreaHandles {
     pub fn run(
         &mut self,
         ui: &Ui,
-        app: &mut App,
+        stage: &mut dyn Stage,
         origin: [f32; 2],
         size: [f32; 2],
         camera: &Camera,
     ) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
-        let selected = app
+        let selected = stage
+            .desk()
             .session
             .selected()
             .filter(|&(kind, _)| {
-                kind == BlockKind::NetgameFlags && app.layers.visible(LayerId::Markers)
-                    && app.layers.placement(kind)
+                kind == BlockKind::NetgameFlags && stage.desk().layers.visible(LayerId::Markers)
+                    && stage.desk().layers.placement(kind)
             });
         let Some((_, index)) = selected else {
             return self.reset();
         };
-        let Some((centre, area, _)) = app.session.editable_area(index) else {
+        let Some((centre, area, _)) = stage.desk().session.editable_area(index) else {
             return self.reset();
         };
-        let yaw = app.session.flag_yaw(index);
+        let yaw = stage.desk().session.flag_yaw(index);
         let handles = area_edit::handles(centre, yaw, &area);
         let px = |p: Vec3| {
             camera
@@ -125,7 +127,7 @@ impl AreaHandles {
         }
         if self.drag.is_some() && !ui.is_mouse_down(MouseButton::Left) {
             self.drag = None;
-            app.dispatch(Action::SealEdit);
+            stage.dispatch(StageAction::SealEdit);
         }
         // Delete removes the point under the mouse.
         if let Some(Handle::Point(i)) = hovered
@@ -133,12 +135,12 @@ impl AreaHandles {
             && ui.is_key_pressed(Key::Delete)
         {
             match area_edit::remove_point(&area, i) {
-                Ok(next) => app.dispatch(Action::SetArea {
+                Ok(next) => stage.dispatch(StageAction::SetArea {
                     index,
                     area: Some(next),
                     merge: None,
                 }),
-                Err(e) => app.error(e.to_string()),
+                Err(e) => stage.desk_mut().error(e.to_string()),
             }
         }
         // Follow the mouse.
@@ -158,7 +160,7 @@ impl AreaHandles {
                         if let Handle::Edge(i) = h {
                             self.drag = Some((index, Handle::Point(i + 1)));
                         }
-                        app.dispatch(Action::SetArea {
+                        stage.dispatch(StageAction::SetArea {
                             index,
                             area: Some(next),
                             merge: Some(merge_key(index)),
@@ -169,7 +171,7 @@ impl AreaHandles {
                         // handle snaps back to it.
                         let why = e.to_string();
                         if self.said.as_deref() != Some(&why) {
-                            app.error(why.clone());
+                            stage.desk_mut().error(why.clone());
                             self.said = Some(why);
                         }
                     }

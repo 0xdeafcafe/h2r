@@ -1,0 +1,29 @@
+[package]
+name = "effect-edit"
+description = "The effect documents of h2studio: an effe tag as events, items and curves on a timeline, with undo, copy and paste and templates, that writes back the same bytes when unchanged (docs/tools/effect-edit/effect-documents.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/effect-edit/effect-documents.md", "formats/tags/effects.md"]
+status = "in progress"
+
+[dependencies]
+# Loose tags, their definitions and the game's curve (`effects::function`).
+tags.workspace = true
+map.workspace = true
+# Keys and the curve between them, as every timeline in Studio has them.
+key-curves.workspace = true
+# The snapshot undo stack every tool uses.
+editor-core = { path = "../editor-core" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tag-defs-data.workspace = true
+
+[lints]
+workspace = true

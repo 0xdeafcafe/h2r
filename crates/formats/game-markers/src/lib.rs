@@ -18,6 +18,7 @@
 //! Every shape is generated here from numbers of ours.
 pub mod area;
 pub mod area_look;
+pub mod boundary;
 pub mod digits;
 pub mod form;
 pub mod hill_strip;
@@ -35,6 +36,7 @@ mod tests;
 
 pub use area::{Area, AreaError, Shape};
 pub use area_look::AreaState;
+pub use boundary::{Boundary, Source, Style};
 pub use form::{Form, Part, Parts};
 pub use icon::Icon;
 pub use kind::{Item, Kind, Solid, SpawnUse, Volume};

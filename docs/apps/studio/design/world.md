@@ -1,0 +1,213 @@
+# The World
+
+Status: Planned. The level's document: one 3D view, one tool in hand, and the
+panes that go with it.
+Code: `crates/apps/studio/src/viewport.rs` (`ViewportView`), `crates/apps/studio/src/ui/toolbar.rs`, `crates/apps/studio/src/ui/inspector.rs`, `crates/apps/studio/src/ui/outliner.rs`.
+Switch: none.
+
+```text
+ options of the tool in hand                [Perspective] [Show] | [light] [Retail]
+ +--+------------------------------------------------------+   +--------------+
+ |Q | the running game's picture                           |   | Properties,  |
+ |G |                                                      |   | or the tool  |
+ |R |                                                      |   | in hand      |
+ |..|                                                      |   |              |
+ |M | facts line                                           |   |              |
+ +--+------------------------------------------------------+   +--------------+
+```
+
+The tool decides three things: the options bar, the right pane and what a
+click does. Everything else stays put. The frame round it is
+[the shell](shell.md).
+
+## Tools
+
+| Key | Tool | Right pane | Click | Drag |
+|---|---|---|---|---|
+| Q | Select | Properties | Picks; ⇧ adds, ⌘ takes away | On nothing, a box. On a thing, moves it over the ground |
+| G R S | Move, Rotate, Scale | Properties | As Select | On an arrow, a ring or a square, along it |
+| A | Place | Place | Places one | Places and turns it |
+| P | Path | Path | Adds a point | Bends the curve |
+| V | Volume | Volume | | Draws a box, then its height |
+| T | Ground | Ground | One dab | One stroke |
+| B | Paint | Paint | One dab | One stroke |
+| W | Water | Water | Picks a sheet | A new sheet on the ground |
+| K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
+| L | Light | Light | Picks a light, or puts one where there is none | Moves it |
+| Tab | Geometry | Geometry | Picks a point, edge or face | On the arrow, the operation in hand |
+| H | Building | Building | Picks a room or an open edge | A room's wall |
+| N | Squad | Squad | Puts a squad or a member | Moves it |
+| J | Event | Event | Picks an area, a door, a squad | Draws an area |
+| U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
+
+- G, R or S, then X, Y or Z, then a number, then Return, moves without the
+  mouse.
+- Holding a tool's key uses it and gives the last one back on letting go.
+- Letters are tools until the right button is held; then W A S D Q E fly and
+  the wheel sets the speed. A controller flies at any time.
+- The keyboard cursor: arrows move it over the surface, Space presses the
+  tool there.
+
+## In every tool
+
+| Gesture | Does |
+|---|---|
+| Double click | Opens the thing's tag. On a group, edits inside it |
+| Right click | Open, go to it, play from here, copy, duplicate, delete, drop to the ground, group, swap for, find what uses it |
+| Middle drag, wheel | Pans, zooms on the pointer |
+| F, Home | Goes to the selection, to the whole level |
+| Hover | A thin outline and its name after 400 ms |
+| Z | Lights off and on |
+| End | Drops the selection to the surface under it |
+| Escape | The drag, then the selection, then back to Select |
+
+| Dropped on it | Does |
+|---|---|
+| A piece or an object tag | Shows the real model on the surface under the pointer, then places it |
+| A material | Shows on the surface under the pointer, then paints it |
+| A picture | A decal |
+| A sound, a light, an effect | Placed there, playing while it is dragged |
+| A character or squad | A squad facing the camera |
+| A mesh file | Opens **Bring in** |
+
+**Show** ticks what is drawn over the picture: names, player starts, flags,
+areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
+arrow shows only that one.
+
+**Light** is one button: on, the game's lighting; off, plain. Beside it is
+**Retail** or **Evolve**. There is nothing else to choose.
+
+## Level pane
+
+| Part | Does |
+|---|---|
+| A group's row | Its count. A group with none is grey and has no triangle |
+| Click, double click | Selects and leaves the camera, goes to it |
+| The eye, on hover | Hides it here. The game still has it |
+| Drag a row | Into a group; onto the World, a copy there |
+| The house | Back out of a building or a group to the whole level |
+| A group of hundreds | The first few, then **Show all 61** |
+
+## The tools' panes
+
+### Select
+
+Name and kind, then what it is, where it is, when it comes back, which game
+types have it, and its state in the running game with **Put it back**. Many
+picked at once show the values they share; the rest say "differ" and a typed
+value goes to all. **Every field** at the foot opens its whole entry as a tag
+form.
+
+### Place
+
+The Library turns to **Pieces**: palettes at the top, pictures below. The pane
+says how a piece lands (what it rests on, how far it leans, how deep it
+sinks), how each one differs (turn, size, which piece), what is like it, and
+how much room the level has. **One**, **Along a path** and **Scatter** are in
+the options bar.
+
+### Ground
+
+Twelve tools: raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull
+up, slice, mirror, lock. Size, strength and soft edge are in the options bar;
+`[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
+held.
+
+A label at the brush gives the height and slope, and turns gold with "A
+Warthog can't climb this" when that is so. **Whole ground** makes new ground
+from a style and a seed, or wears down what is there; both run in steps and
+Escape stops them.
+
+### Paint
+
+Up to four layers, as in a picture editor: an eye, a sample, the name, what
+lays it, its share of the ground. **Lies on its own** sets the slope and
+height a layer takes without painting. A stroke is by hand and stays over it.
+The facts line says what is under the pointer.
+
+### Water
+
+**Sheet** draws a flat sheet; **Fill the ground** fills every low place to a
+height; **Stream** follows a path. Corners drag, a double click on an edge
+adds one, Delete takes it away. The arrow in the middle is the height. Looks
+are pictures.
+
+### Sky and air
+
+Skies as pictures, the day as a curve with the sun on it, clouds, fog, night
+and weather. Dragging the sun along the curve sets the hour. **Run the day**
+plays it. **Clock** says whether it stands still, runs, or is a script's.
+
+### Light
+
+Colour, strength, reach, cone and pattern of the picked light, when it
+shines, its flare, and what has changed since the last bake. The status bar
+says how many places use the same light, since a change is for all of them.
+
+### Geometry
+
+Points, edges or faces, then an operation: pull out, inset, bevel, cut, loop
+cut, bridge, join, mirror, room, doorway. The pane has the operation's
+numbers, the surface, the room and the limits. Return keeps it, Escape puts
+it back. A cut that would open the level to the void says so before Return.
+
+### Building
+
+The Level pane shows the building alone: floors, rooms, open edges. A click
+on a gold edge fills **Pieces that fit** with what closes it, best first; Tab
+goes through them in place and Return keeps one. A piece that does not fit
+says by how much. **Fill open edges** does the rest.
+
+### Squads and events
+
+An event reads as a sentence: when, only if, after, how often, do. The list
+is at the bottom and the picked event in the right pane. Drag its **Do** rows
+to order them. **Play** in the options bar tries this event alone. **Script**
+shows the same events as text, and an edit in either shows in the other.
+
+## Limits
+
+| Of | Most | From |
+|---|---|---|
+| Collision faces | 32,767 | `Limits::STRUCTURE`, `crates/tools/collision-build` |
+| Rooms, openings between them | 512, 512 | `MAX_CLUSTERS`, `MAX_PORTALS`, `crates/engine/scene-extract/src/visibility/graph.rs` |
+| Drawn corners, indices in one room | 65,535, 65,535 | `ROOM_CAP` |
+| Ground blocks, painted layers | 256, 4 | `MAX_BLOCKS`, `MAX_MATERIALS`, `crates/tools/ground-edit` |
+| Water sheets | 64 | `MAX_SURFACES`, `crates/formats/level-packs/src/water_authored.rs` |
+| Weapons and vehicles that come back | 255; 100 on an Xbox | `Limits`, `crates/formats/map/src/limits.rs` |
+| Scenery | 32,767; 2,000 on an Xbox | the same |
+| Crates | 8,192; 1,024 on an Xbox | the same |
+
+The pane shows ours. The Xbox's shows under it when the package is for an
+Xbox, or the level is over it.
+
+## States
+
+| State | Shows |
+|---|---|
+| Loading | The level from the renderer alone; the game starts behind it |
+| Too much of something | The limit's bar turns gold at 90 in 100, red when full. The pane says which |
+| A tool that can't work here | The pane says why and what to use: "Coagulation has no ground sheet. Its ground is structure." **Edit as geometry** |
+| Something wrong with a thing | A red outline, its row in the Level pane, and a line in Problems with its fix |
+| Part of an event a game can't do | A gold line in the event: "Squads run in campaign and Firefight" |
+
+## Calls
+
+| For | Uses |
+|---|---|
+| Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
+| Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
+| Ground, paint | `Ground`, `Op` and `Drag` in `crates/tools/ground-edit`; `world.patch.set` for the game |
+| Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
+| Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
+| Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
+| Geometry | `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.mesh.sealed` |
+| Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
+| Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
+| Events | `EventList`, `read`, `write` and `check` in `crates/formats/rules/src/events` |
+| In the game | `game.play`, `game.possession` |
+
+## Not verified
+
+- Ground, building and events have no Studio calls. The crates named above do
+  the work; the app's side is to be made with the screens.

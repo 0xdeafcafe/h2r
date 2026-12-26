@@ -1,6 +1,6 @@
 # Scenario editor (`crates/tools/scenario-edit`)
 
-Status: Built. Code: `crates/tools/scenario-edit/src`. Tests: in-source unit tests.
+Status: Built. Code: `crates/tools/scenario-core/src` (the blocks, edits, geometry and saving), `crates/tools/scenario-edit/src` (the session, packages, recipes and viewport). Tests: in-source unit tests.
 Switch: none.
 
 A Sapien-style placement editor for Halo 2 cache files. It reads the
@@ -48,6 +48,10 @@ or two placement blocks that share bytes, make the read fail.
 | Machines / palette | `+0xa8` / `+0xb0` | `0x48` / `0x28` | E, same |
 | Sound scenery / palette | `+0xd8` / `+0xe0` | `0x50` / `0x28` | E, same |
 | Crates / palette | `+0x328` / `+0x330` | `0x4c` / `0x28` | E for `0x4c`; palette stride V |
+| Device groups | `+0xa0` | `0x28` | V, the names on the disc's maps; C |
+| Controls / palette | `+0xb8` / `+0xc0` | `0x44` / `0x28` | E, object type table `0x00468630` |
+| Lights / palette | `+0xe8` / `+0xf0` | `0x6c` / `0x28` | V, palette indices and positions; C |
+| Decals / palette | `+0x138` / `+0x140` | `0x10` / `0x8` | V, same; C |
 | Player starting locations | `+0x100` | `0x34` | **E**: `0x0014ef96` `imul eax,34h` on `[scnr+0x104]`; `0x0014bcb8` steps `0x34` |
 | Netgame flags | `+0x118` | `0x20` | **E**: `0x0019cbcb`, `0x00241875` `shl eax,5` on `[scnr+0x11c]` |
 | Netgame equipment | `+0x120` | `0x90` | E: `0x0015aeea` `(i*9)<<4` |
@@ -62,7 +66,7 @@ Only these fields are typed. Every other byte of an element is kept as
 read and is never written.
 
 **Object placements** (scenery, vehicles, equipment, weapons, machines,
-sound scenery, crates) share a head:
+controls, sound scenery, crates) share a head, and a light has the same:
 
 | Offset | Field | Type | Editable | Evidence |
 |---|---|---|---|---|
@@ -74,7 +78,45 @@ sound scenery, crates) share a head:
 | `+0x20` | scale, 0 meaning 1 | f32 | yes, ≥ 0 | V (live-art.md), C |
 
 A palette entry starts with an 8-byte tag reference: the group as a
-little-endian FourCC, then the full salted tag ID.
+little-endian FourCC, then the full salted tag ID. The rest is kept as
+read, and is zero in an entry the editor adds ("Palettes" in section 6).
+
+Every object placement on the disc also has a header the editor writes in
+a new one and does not type: an ID no other placement has at `+0x28`, its
+object type at `+0x2e` (zero is a biped), its source at `+0x2f` (1, the
+editor) and -1 for no folder at `+0x32` (V, eleven retail multiplayer
+maps).
+
+**Machines and controls** end in four fields: power group `+0x34` and
+position group `+0x36` (i16, -1 or a device group; "Device groups" in
+section 6), device flags `+0x38` u32 (starts open, starts off, changes
+only once, position reversed, not usable from any side; E `0x001076e0`),
+and the machine's (E `0x00115020`) or control's (C) own flags `+0x3c` u32.
+
+**Device groups** (`0x28`): a name of 32 bytes, up to the first NUL, the
+value it starts at `+0x20` f32 (0 off or closed, 1 on or open) and flags
+`+0x24` u32 (bit 0 changes only once) (C).
+
+**Sound scenery** has its reach after the head: volume type `+0x34` (0
+sphere, 1 vertical cylinder), height `+0x38`, minimum and maximum distance
+`+0x3c` and `+0x40`, inner and outer cone angle `+0x44` and `+0x48` in
+radians, and outer cone gain `+0x4c` in dB. The sound build `0x0018cbc0`
+reads each, and leaves the sound's own where one is not set (E).
+
+**Lights** (`0x6c`) are not objects: their type and ID are zero, and an
+object name that names one has no type (V). After the head come the light
+type `+0x3c` (sphere, orthogonal, projective, pyramid), light flags
+`+0x3e` (bit 0 the shape below and not the tag's), lightmap type `+0x40`,
+target point `+0x4c`, width `+0x58`, height scale `+0x5c`, field of view
+`+0x60`, falloff `+0x64` and cutoff `+0x68` (C). The two group fields are
+-1 on every retail light (V) and read only.
+
+**Decals** (`0x10`): palette index `+0x0`, yaw `+0x2` and pitch `+0x3`,
+position `+0x4` (V, C). Yaw and pitch are signed bytes, 127 for half a
+turn (C). The Properties panel shows and edits them in degrees
+(`app::props::half_turn_degrees`), in the byte's steps of about 1.4. The
+level document, the package and `scenario.get` and `scenario.set` have the
+byte. The editor does not work them out from the surface.
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type
@@ -92,7 +134,34 @@ kept and not typed.
 facing `+0x0c` (E `0x0019cf65`), type `+0x10` u16, team `+0x12` u16
 (V, C) and identifier `+0x14` i16 (V: the teleporter channel; on every
 retail map with teleporters a source pairs with the destinations of its
-identifier, while the team is 8 or mixed).
+identifier, while the team is 8 or mixed). Flags `+0x16` u16 say which
+flag or bomb setting of the game type uses the entry
+(`map::scenario_layout::flag_rules`):
+
+| Bit | Definition's name | Used when the setting is |
+|---|---|---|
+| 0 (1) | `multi_flag_bomb` | one for each team |
+| 1 (2) | `single_flag_bomb` | a single one |
+| 2 (4) | `neutral_flag_bomb` | a neutral one |
+
+`0x00243b10` tests them for types 0 to 3 alone (flag and bomb spawns and
+goals) and skips an entry that lacks the bit (E). They are not game types:
+the type field says which game uses the entry. All 926 flags of the retail
+multiplayer maps hold the same values (V):
+
+| Type | Team | Flags |
+|---|---|---|
+| 0, 2: flag spawn, bomb spawn | 0 to 3 | 3 |
+| 0, 2 | 8 (neutral) | 4 |
+| 1, 3: flag goal, bomb goal | any | 7 |
+| 4 and up | any | 0 |
+
+A new flag gets the flags of its type and team, and a step that changes
+either changes the flags with it, unless they were chosen by hand
+(`Scenario::with_flag_rules`). Opening a map changes no flag.
+`Scenario::left_out_flags` lists those of types 0 to 3 with no bit their
+kind needs, and `Session::fix_left_out_flags` puts them in play in one
+undo step.
 
 **Netgame equipment** (`0x90`), all read in the spawner `0x0015aad0` and
 its tick `0x0015ae70`:
@@ -202,7 +271,9 @@ in `edit.rs`) follow the placement rules of §6:
   It is refused while a kill trigger or BSP switch names the volume (the
   refusal names them), and, in a map with compiled script nodes
   (`scnr+0x238` count), for a volume the map came with: script atoms
-  name volumes by index, and the editor does not read the atoms' types.
+  name volumes by index, and the editor does not read the source atoms'
+  types. A script compiled in Studio holds the volumes it names in place
+  the same way (section 6, "Names").
 - Adding appends, in place up to the source count and as a grown copy
   past it (saved with the other grown blocks, `Changes::tag_grown`).
 - BSP switches are read only: what else refers to a switch by index has
@@ -225,8 +296,15 @@ in `edit.rs`) follow the placement rules of §6:
   back exactly. `Scenario::add(block, bytes)` appends one element;
   `new_entry(block, like, position)` makes one (a copy of `like`, or
   zeroed with the palette's first entry and name index -1) with its
-  position set. A fresh scenery row also has its own object ID, scenery
-  type, editor source and folder index -1. A zero type identifies a biped.
+  position set. A fresh object placement has its header (section 2) with
+  an ID of its own, and a fresh device is in no device group. A fresh
+  netgame flag has the flags of its kind. Fresh netgame and starting
+  equipment is in every game type (slot 12) with null collection
+  references: the zeros would mean King of the Hill alone and tag 0.
+- `Scenario::palette_slot(tag)` says which palette entry places a tag, or
+  which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
+- `Op::ObjectName` and `Op::VolumeName` give a placement or a trigger
+  volume the name scripts call it by, or take it off (section 6, "Names").
 - `History` applies `Command`s (one or more `Op`s: set, remove, add) with
   undo and redo. A command that fails part-way is rolled back. Commands
   of field sets with the same merge key in a row (one drag, or typing
@@ -342,6 +420,17 @@ The BSP walk repeats `cli::live_geometry::bsp_triangles` in a few lines
 (the CLI crate is a binary with many dependencies). Object models come
 from `tags::object` (editor.md, "What the viewport shows").
 
+### The level's own water
+
+`Session::water` is the water the open map came with
+(`scenario_core::water`), read with its structure. Water the editor lays
+([water.md](../../apps/studio/water.md)) is not in it.
+
+| Water | In the map | Read as |
+|---|---|---|
+| Open water | A BSP's first water definition (`sbsp +0x214`): its height `+0x84`. The game draws it round the camera at that height, and not at all with the angle `+0x7c` zero or no shader ([display.md](../../engine/render-bridge/display.md), "The water end") | That height over the whole floor the BSP covers |
+| Pools, lakes | Drawn parts whose shader's template is in a `water` folder | Their triangles, but for those steeper than 45 degrees: a waterfall is no surface |
+
 ### Tool options
 
 Open **Options** on the World toolbar. One set, held by the
@@ -376,12 +465,13 @@ A nudge or a placement with an option that turns it is one undo step.
 
 ### In the edit target (the default)
 
-Every change to a base map is an edit line in the edit target, a local
+Every tag change to a base map is an edit line in the edit target, a local
 package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
 `<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
-writes the package's files. With no package chosen it goes to Unsorted
+writes the package's files, the placements as a level document
+([level-document.md](level-document.md)). With no package chosen it goes to Unsorted
 (`scratch`); nothing asks, and there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
 §8) that **Open package...** lists, and that
 `scenario_edit::package` writes, contains
@@ -465,7 +555,9 @@ Read in the XBE (**E**) unless marked:
   moves with the element. HaloScript and the runtime keep name indices,
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
-  (`0x000bf760`), not by index.
+  (`0x000bf760`), not by index. New scenery rows each take the lowest free
+  ID (`scenario/object_ids.rs`), several in one command included; a
+  duplicate of one placement keeps its source's.
 - Runtime objects keep their placement index (`+0x1a`) and the
   placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
   `0x000d5640` rebuilds its mask from them each time it runs (see "Object
@@ -521,6 +613,102 @@ engine's entry limit (255 entries)`). Studio's place tools, the agent's
 `world.placement.edit`, Forge's budgets and the Halo 3 converter read the
 same `max_count`. An Xbox export refuses a count past
 `Limits::RETAIL` (`tags::cache_export`).
+
+### Palettes
+
+A tag the map holds can be placed whether or not a palette lists it.
+`Scenario::palette_slot` (`scenario/palette.rs`) finds the entry that
+lists the tag, else the block whose palette takes the tag's group and the
+entry it needs. The placing command then starts with `Op::PaletteAdd`, so
+the entry and the placement are one undo step. A viewport drop and
+`place.scatter` both place this way.
+
+Placements name palette entries by index, so entries are only appended,
+and only an undo takes one off. The save appends the whole palette to the
+metadata and points the root pair at it, as for a block that grew; it
+needs the same tag memory and the same **Allow growing full blocks**
+setting. No engine limit on a palette's length is known. A placement's
+index is 16 bits, so the editor refuses a 32,769th entry. No game has
+loaded a map with a grown palette.
+
+A tag another map holds is copied into the open map's package first
+([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
+drop"); from then on it is placed as above.
+
+### Device groups
+
+A device group is a value from 0 to 1 that devices share. A machine or
+control names one as its power, one as its position, or neither (-1), by
+index. `scenario/devices.rs` keeps the index right:
+
+- A device takes only a group the level has.
+- A group a device names is not removed, and the refusal names the device.
+- Removing a group moves the last one to its slot. The devices of the one
+  that moved follow, in the same undo step.
+- A group a compiled script names stays where it is, as does one that came
+  with a map that has scripts.
+
+`Op::Add`, `Op::Remove` and `Op::Set` edit a group as any row, and
+`Op::ObjectName` names it ("Names").
+
+### Names
+
+Scripts name objects, trigger volumes, squads, squad groups and device
+groups. The compiled script holds the thing's index, never its text
+(`NameKind::script_value`, V in
+[scripts.md](../../games/h1/campaign/scripts.md), "Step 4"):
+
+| Kind | Where the name is | A literal's data |
+|---|---|---|
+| Object | the object names block (`+0x48`), and the placement's `+0x02` points back at the entry | `0xffff0000 \| entry` |
+| Trigger volume | a string ID at the volume's `+0x0` | the volume's index |
+| Squad | 32 bytes at the squad's `+0x0` | the squad's index |
+| Squad group | 32 bytes at the group's `+0x0` | `0x40000000 \| group` |
+| Device group | 32 bytes at the group's `+0x0` | `(0xe564 + group) << 16 \| group` |
+
+`scenario/names.rs` adds, changes and looks them up:
+
+- **Rename** writes the text in the entry the placement already has, so
+  scripts compiled before still find the object.
+- **Name an object that has none** appends an entry, up to the 640 the
+  engine reads. It takes an entry with that text that names nothing,
+  when there is one.
+- **Take a name off** leaves its entry in the block, naming nothing (-1):
+  removing it would move the entries scripts hold by index.
+- **Name a volume** uses the map's own string when its table has the text.
+  Otherwise the save adds the string after the tag editor's, and only when
+  a volume still uses it.
+- **Squads and groups** are named through the encounters
+  ([encounters.md](encounters.md)).
+- **A device group's** name is written in its row. A copy of a group has
+  none.
+
+A name is unique among its kind, ignoring case; squads and groups are one
+kind, since one script type (`ai`) names both. It is ASCII with no space,
+bracket, quote or semicolon, at most 31 characters (127 for a volume),
+and not `none`, `true` or `false`. A map's own names are kept as they
+are, repeats included.
+
+`Scenario::script_value(type, token)` answers the script compiler
+(`hs::Options::resolve`) from the names as they are. It answers nothing
+for a name two things share, one that names nothing, or an object of
+another type than the literal's (`weapon_name` takes weapons only).
+`Session::set_script_uses` holds the volumes, squads and device groups the
+scripts compiled in Studio name: none is removed, or moved to another index by a
+removal, until the script stops naming it. An undo or redo that would do
+either, or leave a name a script holds with no object, is refused and says
+to undo or change the script first (`History::step_refusal`). The scripts
+keep their own undo steps; one that would bring back a script naming a
+thing the level has lost since is refused too.
+
+Not covered: a squad's starting locations. Their value is known
+(`0xc0000000 | squad << 16 | location`), but not how a script spells one,
+so only one the map's scripts already spell compiles. No game has loaded
+a map with a name added here.
+
+The agent API is `names.list` and `names.set`
+([agent-api-pairing.md](../../apps/studio/agent-api/agent-api-pairing.md)).
+No panel sets an object's or a volume's name.
 
 ### Object placement limits
 

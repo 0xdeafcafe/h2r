@@ -345,6 +345,19 @@ pub struct ForgeLayer {
     /// (docs/extensions/forge/forge-map-variants.md, "Game types"). Part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<u8>,
+    /// The materialiser's build that made the map ([`crate::FORGE_BUILD`]),
+    /// left out for the first. Part of the `MapId`.
+    #[serde(default = "first_build", skip_serializing_if = "is_first_build")]
+    pub build: u32,
+}
+
+const fn first_build() -> u32 {
+    1
+}
+// serde passes the field by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_first_build(build: &u32) -> bool {
+    *build == 1
 }
 
 /// The largest engine index a Forge layer's `game` names.
@@ -593,6 +606,9 @@ impl Manifest {
         if layer.game.is_some_and(|game| game > MAX_FORGE_GAME) {
             return Err(ManifestError::Forge("game names no engine"));
         }
+        if layer.build == 0 {
+            return Err(ManifestError::Forge("builds are numbered from 1"));
+        }
         Ok(())
     }
 
@@ -634,13 +650,13 @@ impl Manifest {
         if let Some(image) = &self.package.image {
             let bad = |why: String| ManifestError::Image(image.clone(), why);
             let path = dir.join(relative(image)?);
-            let len = std::fs::metadata(&path)
+            let len = hostfs::metadata(&path)
                 .map_err(|e| bad(e.to_string()))?
                 .len();
             if len > MAX_IMAGE_BYTES {
                 return Err(bad(format!("{len} bytes, over {MAX_IMAGE_BYTES}")));
             }
-            let bytes = std::fs::read(&path).map_err(|e| bad(e.to_string()))?;
+            let bytes = hostfs::read(&path).map_err(|e| bad(e.to_string()))?;
             if image_signature(&bytes).is_none() {
                 return Err(bad("not a PNG or JPEG file".into()));
             }

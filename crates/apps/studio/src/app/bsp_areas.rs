@@ -15,10 +15,11 @@ use std::sync::Arc;
 use geometry_edit::areas::{self, AreaGeom, BspGroup};
 use geometry_edit::{Target, TargetKind};
 use map::TagId;
+use scenario_edit::Session;
 use scenario_edit::geometry::RawFiles;
 
 use super::App;
-use super::modeling::ModelAction;
+use super::modeling::{ModelAction, structure_targets};
 
 /// What the viewport's click does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -153,45 +154,61 @@ pub fn framing(min: [f32; 3], max: [f32; 3]) -> ([f32; 3], f32) {
     (centre, (radius * 2.2).max(5.0))
 }
 
-impl App {
+/// Every cluster's triangles, read from the open map.
+fn read_geoms(session: &Session) -> Vec<AreaGeom> {
+    let Some(source) = session.source().cloned() else {
+        return Vec::new();
+    };
+    let (Ok(mut map), Ok(mut raw)) = (source.open(), RawFiles::open(&source)) else {
+        return Vec::new();
+    };
+    areas::read_areas(&mut map, &mut raw)
+}
+
+/// What is read from the open map, once a map.
+impl BspAreas {
     /// Forget the picker's state when another map opens.
-    fn sync_areas(&mut self) {
-        let rev = Some(self.session.world_rev());
-        if self.areas.rev != rev {
-            let rendered = std::mem::take(&mut self.areas.rendered);
-            self.areas = BspAreas { rev, rendered, ..BspAreas::default() };
+    fn sync(&mut self, session: &Session) {
+        let rev = Some(session.world_rev());
+        if self.rev != rev {
+            let rendered = std::mem::take(&mut self.rendered);
+            *self = BspAreas { rev, rendered, ..BspAreas::default() };
         }
     }
 
-    /// The open map's BSPs with their clusters and instanced definitions,
-    /// read once a map.
-    pub fn bsp_groups(&mut self) -> Arc<Vec<BspGroup>> {
-        self.sync_areas();
-        if self.areas.groups.is_none() {
-            let list = self.modeling_targets(None).unwrap_or_default();
-            self.areas.groups = Some(Arc::new(areas::groups(&list)));
+    /// The open map's BSPs with their clusters and instanced definitions.
+    pub fn groups(&mut self, session: &Session) -> Arc<Vec<BspGroup>> {
+        self.sync(session);
+        if self.groups.is_none() {
+            let list = structure_targets(session).unwrap_or_default();
+            self.groups = Some(Arc::new(areas::groups(&list)));
         }
-        self.areas.groups.clone().unwrap_or_default()
+        self.groups.clone().unwrap_or_default()
     }
 
     /// Every cluster's triangles, read the first time a hover needs them.
-    pub fn bsp_geoms(&mut self) -> Arc<Vec<AreaGeom>> {
-        self.sync_areas();
-        if self.areas.geoms.is_none() {
-            let read = self.read_bsp_geoms();
-            self.areas.geoms = Some(Arc::new(read));
+    pub fn geoms(&mut self, session: &Session) -> Arc<Vec<AreaGeom>> {
+        self.sync(session);
+        if self.geoms.is_none() {
+            self.geoms = Some(Arc::new(read_geoms(session)));
         }
-        self.areas.geoms.clone().unwrap_or_default()
+        self.geoms.clone().unwrap_or_default()
     }
 
-    fn read_bsp_geoms(&self) -> Vec<AreaGeom> {
-        let Some(source) = self.session.source().cloned() else {
-            return Vec::new();
-        };
-        let (Ok(mut map), Ok(mut raw)) = (source.open(), RawFiles::open(&source)) else {
-            return Vec::new();
-        };
-        areas::read_areas(&mut map, &mut raw)
+    /// The area under the ray, which becomes the hover (`None` clears it).
+    pub fn hover_at(&mut self, session: &Session, origin: [f32; 3], dir: [f32; 3]) -> Option<(Target, f32)> {
+        self.groups(session);
+        let geoms = self.geoms(session);
+        let hit = areas::pick_area(&geoms, origin, dir);
+        self.hover = hit.map(|h| h.0);
+        hit
+    }
+}
+
+impl App {
+    /// [`BspAreas::groups`] of the open map.
+    pub fn bsp_groups(&mut self) -> Arc<Vec<BspGroup>> {
+        self.areas.groups(&self.session)
     }
 
     /// The BSP tag's name as the map has it.
@@ -209,22 +226,8 @@ impl App {
         areas::chip(&t, &name)
     }
 
-    /// The area under the ray, which becomes the hover (`None` clears it).
-    pub fn hover_area(&mut self, origin: [f32; 3], dir: [f32; 3]) -> Option<(Target, f32)> {
-        self.bsp_groups();
-        let geoms = self.bsp_geoms();
-        let hit = areas::pick_area(&geoms, origin, dir);
-        self.areas.hover = hit.map(|h| h.0);
-        hit
-    }
-
-    /// Drop the hover.
-    pub fn clear_area_hover(&mut self) {
-        self.areas.hover = None;
-    }
-
     pub(super) fn run_area(&mut self, a: AreaAction) {
-        self.sync_areas();
+        self.areas.sync(&self.session);
         match a {
             AreaAction::Render(index) => self.render_bsp(index, super::rendered_bsp::Why::Picked),
             AreaAction::Follow(on) => self.areas.rendered.follow = on,
@@ -281,7 +284,7 @@ impl App {
     /// Bring the camera round to the area, keeping the way it looks.
     /// Returns whether the area has a picture to frame.
     pub fn frame_area(&mut self, t: Target) -> bool {
-        self.bsp_geoms();
+        self.areas.geoms(&self.session);
         let Some(g) = self.areas.geom(t) else {
             return false;
         };

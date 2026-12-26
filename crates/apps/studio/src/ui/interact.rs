@@ -381,6 +381,13 @@ pub(crate) fn pick_element(tag: TagId, list: &str, index: u32, how: Pick, seed: 
     });
 }
 
+/// Pick exactly `indices` of the list at `list`.
+pub(crate) fn set_elements(tag: TagId, list: &str, mut indices: Vec<u32>) {
+    indices.sort_unstable();
+    let anchor = indices.first().copied();
+    with(|s| s.elements = ElementPick { tag: Some(tag), list: list.to_owned(), indices, anchor });
+}
+
 /// Drop the picked elements (a plain click, a change to the list).
 pub(crate) fn clear_elements() {
     with(|s| s.elements = ElementPick::default());
@@ -492,6 +499,16 @@ pub(crate) fn drop_target(
     target: impl FnOnce(&Payload) -> Option<Target>,
     check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
 ) -> Option<Action> {
+    dropped(ui, target, check).map(|(payload, target)| Action::Drop { payload, target })
+}
+
+/// [`drop_target`], giving what was dropped and where in place of the
+/// action.
+pub(crate) fn dropped(
+    ui: &Ui,
+    target: impl FnOnce(&Payload) -> Option<Target>,
+    check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
+) -> Option<(Payload, Target)> {
     let payload = dragged()?;
     let slot = ui.drag_drop_target()?;
     let mut out = None;
@@ -509,7 +526,7 @@ pub(crate) fn drop_target(
                 }
             }
             if hit.delivery {
-                out = Some(Action::Drop { payload, target });
+                out = Some((payload, target));
             }
         }
     }
@@ -718,25 +735,6 @@ pub(crate) fn toggle_sheet(app: &mut crate::app::App) {
         app.close_tool_page(LinkPage::Shortcuts);
     } else {
         app.open_tool_page(LinkPage::Shortcuts);
-    }
-}
-
-/// The keyboard shortcuts page's body (`LinkPage::Shortcuts`): the table,
-/// a section per context, scrolling under the note. Escape closes it.
-pub(crate) fn sheet_page(ui: &Ui, app: &mut crate::app::App) {
-    ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
-    crate::theme::fixed_pane(ui, "##shortcut-table", [0.0, 0.0], || {
-        for (context, lines) in shortcuts::cheat_sheet() {
-            ui.separator_with_text(context.title());
-            for (keys, does) in lines {
-                ui.text(keys);
-                ui.same_line_with_pos(150.0);
-                ui.text_disabled(does);
-            }
-        }
-    });
-    if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Escape, false) {
-        app.close_tool_page(crate::app::shell::LinkPage::Shortcuts);
     }
 }
 

@@ -72,7 +72,7 @@ pub(super) fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut Ins
         selection: &selection,
         step: app.tool_options.nudge,
         angle: app.tool_options.angle_nudge,
-        game: crate::viewport::mirror::edited_game_type(app),
+        game: crate::viewport::mirror::edited_game_type(),
         pasted,
     };
     let mut fields = app.session.shared_fields();
@@ -288,11 +288,17 @@ fn shown(f: &FieldDef, v: Value) -> String {
         (Role::Facing, Value::Float(x)) => format!("{:.1}°", degrees(x)),
         (_, Value::Float(x)) => format!("{x}"),
         (_, Value::Int(x)) if f.name == "team" => words::team_name(x),
+        (_, Value::Int(x)) if words::is_half_turn(f) => half_turn_text(x),
         (_, Value::Int(x)) => x.to_string(),
         (_, Value::Vec3(p)) => words::vector_text(p),
         (_, Value::Tag(r)) if r.is_none() => "none".to_owned(),
         (_, Value::Tag(_)) => "its first reference".to_owned(),
     }
+}
+
+/// A decal's angle byte in degrees.
+fn half_turn_text(raw: i64) -> String {
+    format!("{:.1}°", words::half_turn_degrees(raw))
 }
 
 /// Reset: every selected placement's own shipped value, one undo step.
@@ -509,6 +515,23 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
             }
             menu |= props::right_clicked(ui);
         }
+        (_, Value::Int(x)) if ctx.kind == BlockKind::NetgameFlags && f.name == "flags" => {
+            let choices: Vec<Choice> = words::FLAG_RULES
+                .map(|v| Choice {
+                    value: v,
+                    text: words::flag_rules_label(v),
+                    note: v.to_string(),
+                    group: String::new(),
+                    mark: Mark::None,
+                })
+                .collect();
+            let shown_text = if mixed { "Mixed".to_owned() } else { words::flag_rules_label(x) };
+            if let Some(v) = props::menu(ui, "flag-rules", &shown_text, Mark::None, "", (!mixed).then_some(x), &choices, &mut state.search, 0.0) {
+                out.edits.push((f.name, FieldEdit::Set(Value::Int(v))));
+                out.done = true;
+            }
+            menu |= props::right_clicked(ui);
+        }
         (_, Value::Int(x)) if f.name == "team" => {
             let mut values: Vec<i64> = words::team_choices(ctx.kind);
             if !values.contains(&x) {
@@ -569,6 +592,14 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
             }
             off.end();
             ui.set_item_tooltip(format!("Set it to {next}, the first {} no flag of this type uses", text.to_lowercase()));
+        }
+        (_, Value::Int(x)) if words::is_half_turn(f) => {
+            let (v, e) = props::half_turn(ui, &format!("##{}-turn", f.name), x, mixed);
+            if let Some(v) = v {
+                out.edits.push((f.name, FieldEdit::Set(Value::Int(v))));
+            }
+            out.done |= e.done;
+            menu |= e.menu;
         }
         (_, Value::Int(x)) => {
             let (lo, hi) = match f.ty {
@@ -759,9 +790,9 @@ fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool
             }
         }
         (_, Value::Int(x)) => {
-            let label = format!("Copy {x}");
-            if entry(&label, icon::COPY).show(ui) {
-                out.actions.push(copy(x.to_string()));
+            let text = if words::is_half_turn(f) { half_turn_text(x) } else { x.to_string() };
+            if entry(&format!("Copy {text}"), icon::COPY).show(ui) {
+                out.actions.push(copy(text.trim_end_matches('°').to_owned()));
             }
         }
         (_, Value::Float(x)) if entry(&format!("Copy {x}"), icon::COPY).show(ui) => {

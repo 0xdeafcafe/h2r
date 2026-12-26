@@ -5,12 +5,15 @@
 
 use std::path::PathBuf;
 
+use scenario_edit::BlockKind;
+use scenario_edit::gameplay_view::{self, AreaDress, Batches, State};
 use scenario_edit::geometry::{Camera, Gameplay, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::{
-    self, Area, Form, Kind, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Tint,
+    self, Area, AreaState, Form, Kind, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Style, Tint,
+    boundary::TELEPORTER_SHADER,
 };
-use scenario_edit::marker_view::{self, Placed};
+use scenario_edit::marker_view::{self, GoalRole, Placed};
 use scenario_edit::render::{self, Viewport};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -18,6 +21,7 @@ use studio_proto::{code, method as m};
 use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
+use crate::viewport::placements::read_hill_look;
 
 /// The floor of a `markers.render` sheet on a bright background.
 const BRIGHT_FLOOR: [f32; 3] = [0.92, 0.92, 0.90];
@@ -31,17 +35,17 @@ pub struct Markers {
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::MARKERS_LIST,
-        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), item spawners and trigger volumes. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
+        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), race checkpoints, item spawners, the scenario's respawn and initial spawn zones, and trigger volumes. `area_from` says where an area came from: corners (a hill's flags), flags (the flags that size a goal), rules (a race checkpoint), scenario (a spawn zone), default, or null for one the document stores. `material` is what the level view draws the area's boundary with as in the game: the map's `shader` (null when it holds none, and a plain glow stands in), `source` game when Halo 2 draws this marker so itself and nearest when it is a stand-in, the strip's `height` and `colour` (the game's own where `source` is game) and a `note` in words, which also names a goal flag no flag or bomb rule uses. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
         params: r#"{"kind?":"string","layer?":"string"}"#,
-        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
+        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,material:{shader,source,height,colour,note},members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
         example: r#"{"kind":"spawn"}"#,
         planned: None,
     },
     MethodDef {
         name: m::MARKERS_RENDER,
-        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team; `teams: \"all\"` draws every team and neutral. The edit form carries the team pips (team n draws n + 1). `background` (dark, the default, or bright) is the floor, to check a marker reads on both. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site or siege goal. `view`: angled (default), top or front, with +x to the right. Needs no map and no disc",
-        params: r#"{"kind?":"string","team?":"integer (0 to 7)","form?":"edit|play","use?":"respawn|start","area?":"object","view?":"angled|top|front","teams?":"all","background?":"dark|bright","size?":"[w,h] (default [1280,720])","out?":"string"}"#,
-        result: r#"{"path":"string","width":"integer","height":"integer","view":"string","background":"dark|bright","forms":"[string]","covered":"integer (pixels off the floor's background)","kinds":"[{kind,team,form,icon,cell:[col,row],center:[x,y] (pixels),lines,triangles,bounds,pixels (pixels in its projected box the marker changed)}]"}"#,
+        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team; `teams: \"all\"` draws every team and neutral. The edit form carries the team pips (team n draws n + 1). `background` (dark, the default, or bright) is the floor, to check a marker reads on both. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site, siege goal, race checkpoint or spawn zone. `view`: angled (default), top or front, with +x to the right. `areas` (in_game or simple) draws the kinds that cover ground as the level view draws them instead of in their forms: in_game with the hill shader of the open map (`material` names it, or says why there is none and an upright glow stands in), simple as plain outlines; a block of rows a `state` (rest, hover and selected with none; filtered and active too). Needs no map and no disc, but for that shader",
+        params: r#"{"kind?":"string","team?":"integer (0 to 7)","form?":"edit|play","areas?":"in_game|simple","state?":"rest|filtered|active|hover|selected","use?":"respawn|start","area?":"object","view?":"angled|top|front","teams?":"all","background?":"dark|bright","size?":"[w,h] (default [1280,720])","out?":"string"}"#,
+        result: r#"{"path":"string","width":"integer","height":"integer","view":"string","background":"dark|bright","forms":"[string]","areas":"in_game|simple|null","states":"[string]","material":"{shader,why}|null","covered":"integer (pixels off the floor's background)","kinds":"[{kind,team,form,state,icon,cell:[col,row],center:[x,y] (pixels),lines,triangles,bounds,pixels (pixels in its projected box the marker changed)}]"}"#,
         example: r#"{"kind":"spawn","form":"edit","out":"$OUT/markers.png","size":[64,48]}"#,
         planned: None,
     },
@@ -72,7 +76,7 @@ impl Provider for Markers {
         let p = P(params);
         match method {
             m::MARKERS_LIST => Some(list(app, &p)),
-            m::MARKERS_RENDER => Some(self.render(&p)),
+            m::MARKERS_RENDER => Some(self.render(app, &p)),
             m::MARKERS_AREA_SET => Some(area_set(app, &p)),
             m::MARKERS_AREA_CONVERT => Some(area_convert(app, &p)),
             _ => None,
@@ -187,6 +191,8 @@ fn list(app: &App, p: &P) -> Reply {
     let placed = placed_now(app, scenario);
     // The map's team colours, as the viewport draws them (GO2).
     let palette = crate::viewport::gameplay::map_palette(&app.tags);
+    let shader = crate::viewport::gameplay::hill_shader(&app.tags);
+    let plasma = app.tags.tags().iter().any(|t| t.name == TELEPORTER_SHADER);
     let mut counts = serde_json::Map::new();
     let rows: Vec<Value> = placed
         .iter()
@@ -198,6 +204,8 @@ fn list(app: &App, p: &P) -> Reply {
             *n = json!(n.as_u64().unwrap_or(0) + 1);
             let mut r = row(x, &mesh);
             r["colour"] = json!(x.rest_colour(&palette));
+            let zone = x.zone.and_then(|i| scenario.spawn_zones().zones.get(i));
+            r["material"] = material(x, &palette, shader, plasma, zone.is_some_and(|z| z.globals_height));
             r
         })
         .collect();
@@ -205,10 +213,10 @@ fn list(app: &App, p: &P) -> Reply {
 }
 
 /// Every marker of the open map as the viewport draws it: the document's
-/// areas included.
+/// areas and the scenario's spawn zones included.
 pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<Placed> {
     let session = &app.session;
-    marker_view::placed_with(
+    let mut placed = marker_view::placed_with(
         session.markers(),
         |m| Gameplay::of(Some(scenario), m),
         |m| {
@@ -221,7 +229,41 @@ pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<P
         |m| session.has_placement_model(m),
         session.volumes(),
         |m| session.marker_area(m),
-    )
+    );
+    placed.extend(marker_view::placed_zones(&scenario.spawn_zones().zones));
+    placed
+}
+
+/// What a marker's area is drawn with as in the game (`markers.list`'s
+/// `material`): the map's shader, or null when it holds none, whether Halo 2
+/// draws this marker that way itself, the strip's colour, and what an author
+/// should know in words. Null for a marker with no boundary.
+fn material(x: &Placed, palette: &Palette, shader: Option<&str>, plasma: bool, globals_height: bool) -> Value {
+    let Some(b) = x.boundary() else { return Value::Null };
+    let mut note = b.note.to_owned();
+    if matches!(x.marker.kind, Kind::TeleporterSender | Kind::TeleporterReceiver) {
+        note += if plasma {
+            " The map holds teleporter_plasma, whose several textures the strip cannot bind."
+        } else {
+            " The map holds no teleporter_plasma."
+        };
+    }
+    if x.goal == GoalRole::Unused {
+        note += " No flag or bomb rule uses this flag, so the game never makes its ring.";
+    }
+    if globals_height {
+        note += " Its height is the multiplayer globals', drawn here at a zone's default.";
+    }
+    if shader.is_none() {
+        note += " The map holds no hill shader, so a plain glow stands in the strip's place.";
+    }
+    json!({
+        "shader": shader,
+        "source": b.source.name(),
+        "height": b.height,
+        "colour": b.paint(x.rest_colour(palette)),
+        "note": note,
+    })
 }
 
 fn row(x: &Placed, mesh: &Mesh) -> Value {
@@ -268,6 +310,93 @@ fn front(marker: &Marker, form: Form, palette: &Palette) -> Mesh {
         mesh.extend(plate.placed(&Place::facing(at, 0.0)));
     }
     mesh
+}
+
+/// How a block of a sheet's rows draws its markers.
+#[derive(Clone, Copy)]
+enum Look {
+    /// The marker's detailed form.
+    Form(Form),
+    /// Its boundary, as the level view draws it in this state.
+    Area(State),
+}
+
+impl Look {
+    fn form(self) -> Option<Form> {
+        match self {
+            Look::Form(f) => Some(f),
+            Look::Area(_) => None,
+        }
+    }
+
+    fn state(self) -> Option<&'static str> {
+        match self {
+            Look::Form(_) => None,
+            Look::Area(s) => STATES.iter().find(|(state, _)| *state == s).map(|(_, name)| *name),
+        }
+    }
+}
+
+/// The states of the level view, by the name `state` takes.
+const STATES: [(State, &str); 5] = [
+    (State::Rest, "rest"),
+    (State::Filtered, "filtered"),
+    (State::Active, "active"),
+    (State::Hover, "hover"),
+    (State::Selected, "selected"),
+];
+
+/// One cell of a sheet, as drawn.
+struct Cell<'a> {
+    kind: &'a Kind,
+    team: Option<u8>,
+    look: Look,
+    at: [usize; 2],
+    centre: [f32; 3],
+    bounds: Option<([f32; 3], [f32; 3])>,
+    lines: usize,
+    triangles: usize,
+}
+
+/// What the level view draws for a marker of `kind` at `place`, seen from
+/// `eye`, in `state`.
+fn level_look(
+    kind: &Kind,
+    team: Option<u8>,
+    place: Place,
+    palette: &Palette,
+    dress: AreaDress,
+    eye: [f32; 3],
+    state: State,
+) -> Batches {
+    let placed = Placed {
+        id: String::new(),
+        layer: LayerId::Flags,
+        marker: Marker::new(kind.clone(), team),
+        modelled_item: false,
+        place,
+        members: vec![(BlockKind::NetgameFlags, 0)],
+        volume: None,
+        zone: None,
+        goal: GoalRole::Own,
+        area_from: None,
+        label: None,
+        number: None,
+        corners: Vec::new(),
+    };
+    let annotations = gameplay_view::index(vec![placed], &[], &Layers::default());
+    gameplay_view::pack_dressed(&annotations, palette, dress, Some(eye), |_| state)
+}
+
+/// The box round everything in `batches`.
+fn batches_bounds(batches: &Batches) -> Option<([f32; 3], [f32; 3])> {
+    let faces = batches.fills.iter().chain(&batches.glyphs).map(|v| v.position);
+    let ends = batches.wires.iter().flat_map(|w| [w.a, w.b]).map(|[x, y, z, _]| [x, y, z]);
+    let mut points = faces.chain(ends).chain(batches.hill.iter().map(|v| v.position));
+    let first = points.next()?;
+    Some(points.fold((first, first), |(lo, hi), p| {
+        (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
+    }))
 }
 
 fn unknown_kind(k: &str) -> agent_proto::RpcError {
@@ -357,7 +486,7 @@ fn area_param(v: &Value) -> Result<Area, agent_proto::RpcError> {
 }
 
 impl Markers {
-    fn render(&mut self, p: &P) -> Reply {
+    fn render(&mut self, app: &App, p: &P) -> Reply {
         let size = size(p)?;
         let view = p.opt_str("view")?.unwrap_or("angled");
         let (yaw, pitch) = match view {
@@ -409,6 +538,36 @@ impl Markers {
                 err(code::INVALID_PARAMS, format!("form: edit or play, not {f:?}"))
             })?],
         };
+        // The level view's look of the areas, a block of rows a state, in
+        // place of the forms.
+        let areas = match p.opt_str("areas")? {
+            None if p.opt_str("state")?.is_some() => {
+                return Err(err(code::INVALID_PARAMS, "state: give areas (in_game or simple) with it"));
+            }
+            None => None,
+            Some(_) if p.opt_str("form")?.is_some() => {
+                return Err(err(code::INVALID_PARAMS, "areas: draws the level view's look, not a form"));
+            }
+            Some(a) => Some(Style::of_name(a).ok_or_else(|| {
+                err(code::INVALID_PARAMS, format!("areas: in_game or simple, not {a:?}"))
+            })?),
+        };
+        let blocks: Vec<Look> = match (areas, p.opt_str("state")?) {
+            (None, _) => forms.iter().copied().map(Look::Form).collect(),
+            (Some(_), None) => [State::Rest, State::Hover, State::Selected].map(Look::Area).to_vec(),
+            (Some(_), Some(s)) => {
+                let (state, _) = STATES.iter().find(|(_, name)| *name == s).ok_or_else(|| {
+                    err(code::INVALID_PARAMS, format!("state: rest, filtered, active, hover or selected, not {s:?}"))
+                })?;
+                vec![Look::Area(*state)]
+            }
+        };
+        if areas.is_some() {
+            kinds.retain(|k| k.boundary().is_some());
+            if kinds.is_empty() {
+                return Err(err(code::INVALID_PARAMS, "areas: the kind covers no ground"));
+            }
+        }
         if let Some(u) = p.opt_str("use")? {
             let using = [SpawnUse::Respawn, SpawnUse::Start]
                 .into_iter()
@@ -440,8 +599,13 @@ impl Markers {
                     Some(k) => k.to_owned(),
                     None => "sheet".to_owned(),
                 };
-                if let [only] = forms[..] {
-                    stem = format!("{stem}_{}", only.name());
+                if let Some(areas) = areas {
+                    stem = format!("{stem}_{}", areas.name());
+                }
+                if let [only] = blocks[..]
+                    && let Some(name) = only.form().map(Form::name).or(only.state())
+                {
+                    stem = format!("{stem}_{name}");
                 }
                 studio_proto::output_dir()
                     .join("markers")
@@ -460,6 +624,12 @@ impl Markers {
         };
         let mut items: Vec<(Kind, Option<u8>)> = Vec::new();
         for k in kinds {
+            // The level view draws an area nobody owns in neutral, whatever
+            // its flag's team (`Placed::drawn_team`).
+            if areas.is_some() && !k.area_owned() {
+                items.push((k, None));
+                continue;
+            }
             let varies = !matches!(k.tint(), Tint::Fixed(_));
             for &t in &teams {
                 if varies || items.last().is_none_or(|(l, _)| *l != k) {
@@ -468,12 +638,16 @@ impl Markers {
             }
         }
         // The drawing of each, plate to the front, for the cell's size.
-        let fronts: Vec<Vec<Mesh>> = forms
+        let fronts: Vec<Vec<Mesh>> = blocks
             .iter()
-            .map(|&f| {
+            .map(|&look| {
                 items
                     .iter()
-                    .map(|(k, t)| front(&Marker::new(k.clone(), *t), f, &palette))
+                    .map(|(k, t)| match (look, k.boundary()) {
+                        (Look::Form(f), _) => front(&Marker::new(k.clone(), *t), f, &palette),
+                        (Look::Area(_), Some(b)) => b.edge([1.0; 3], AreaState::Rest),
+                        (Look::Area(_), None) => Mesh::default(),
+                    })
                     .collect()
             })
             .collect();
@@ -487,9 +661,9 @@ impl Markers {
         let aspect = size[0] as f32 / size[1] as f32;
         let cols = ((items.len() as f32 * aspect).sqrt().ceil() as usize)
             .clamp(1, items.len());
-        // A form takes its own rows.
-        let form_rows = items.len().div_ceil(cols);
-        let rows = form_rows * forms.len();
+        // A form, or a state, takes its own rows.
+        let block_rows = items.len().div_ceil(cols);
+        let rows = block_rows * blocks.len();
         let at = |col: usize, row: usize| {
             [
                 (col as f32 - (cols as f32 - 1.0) / 2.0) * cell,
@@ -529,16 +703,60 @@ impl Markers {
         }
         let eye = cam.eye();
 
+        let gpu = self
+            .gpu
+            .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
+        let gpu = match gpu {
+            Ok(g) => g,
+            Err(e) => return Err(err(code::NO_GPU, format!("no renderer here: {e}"))),
+        };
+        let mut vp = Viewport::new(&gpu.device);
+        vp.set_layers(&Layers::default());
+        // The open map's own material, as the level view reads it.
+        let material = match areas {
+            Some(Style::InGame) => Some(match read_hill_look(&*app) {
+                Ok((look, name)) => {
+                    vp.set_hill_look(&gpu.device, &gpu.queue, Some(std::sync::Arc::new(look)));
+                    json!({"shader": name, "why": null})
+                }
+                Err(e) => json!({"shader": null, "why": e}),
+            }),
+            _ => None,
+        };
+        let dress = AreaDress { style: areas.unwrap_or_default(), strips: vp.has_hill_look() };
+
+        let mut level = Batches::default();
         let (mut faces, mut lines) = (Vec::new(), Vec::new());
         let mut shown = Vec::new();
-        for (f, &form) in forms.iter().enumerate() {
+        for (f, &look) in blocks.iter().enumerate() {
             for (i, ((kind, t), front)) in items.iter().zip(&fronts[f]).enumerate() {
-                let (col, row) = (i % cols, f * form_rows + i / cols);
+                let (col, row) = (i % cols, f * block_rows + i / cols);
                 let [x, y] = at(col, row);
                 // A volume stands on the floor, whatever its solid.
                 let lift = match kind {
                     Kind::Volume(..) => -front.bounds().map_or(0.0, |b| b.0[2]),
                     _ => 0.0,
+                };
+                let as_cell = |bounds, lines, triangles| Cell {
+                    kind,
+                    team: *t,
+                    look,
+                    at: [col, row],
+                    centre: [x, y, 0.35],
+                    bounds,
+                    lines,
+                    triangles,
+                };
+                let form = match look {
+                    Look::Form(form) => form,
+                    Look::Area(state) => {
+                        let place = Place::facing([x, y, 0.0], 0.0);
+                        let drawn = level_look(kind, *t, place, &palette, dress, eye, state);
+                        let corners = drawn.fills.len() + drawn.glyphs.len() + drawn.hill.len();
+                        shown.push(as_cell(batches_bounds(&drawn), drawn.wires.len(), corners / 3));
+                        level.extend(drawn);
+                        continue;
+                    }
                 };
                 let marker = Marker::new(kind.clone(), *t);
                 // The plate turns about the upright to face the camera
@@ -559,7 +777,7 @@ impl Markers {
                 let (fa, li) = marker_view::vertices(&placed);
                 faces.extend(fa);
                 lines.extend(li);
-                shown.push((kind, *t, form, col, row, [x, y, 0.35], placed.bounds(), placed));
+                shown.push(as_cell(placed.bounds(), placed.lines.len(), placed.tris.len()));
             }
         }
         // The floor, and its grid a cell apart.
@@ -594,19 +812,10 @@ impl Markers {
             rule([-half[0], y, 0.004], [half[0], y, 0.004]);
         }
 
-        let gpu = self
-            .gpu
-            .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
-        let gpu = match gpu {
-            Ok(g) => g,
-            Err(e) => return Err(err(code::NO_GPU, format!("no renderer here: {e}"))),
-        };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir)
                 .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
-        let mut vp = Viewport::new(&gpu.device);
-        vp.set_layers(&Layers::default());
         if bright {
             let floor: Vec<render::Vertex> = tris
                 .iter()
@@ -624,6 +833,7 @@ impl Markers {
             vp.set_world(&gpu.device, &tris);
         }
         vp.set_layer_overlay(&gpu.device, LayerId::Flags, &faces, &lines);
+        vp.set_gameplay(&gpu.device, &gpu.queue, &level);
         vp.set_layer_overlay(&gpu.device, LayerId::Markers, &[], &grid);
         vp.render(&gpu.device, &gpu.queue, &cam, size);
         let texture = vp
@@ -642,6 +852,7 @@ impl Markers {
         let (tw, th) = (texture.width(), texture.height());
         // The same view with no markers: what each cell changed.
         vp.set_layer_overlay(&gpu.device, LayerId::Flags, &[], &[]);
+        vp.set_gameplay(&gpu.device, &gpu.queue, &Batches::default());
         vp.render(&gpu.device, &gpu.queue, &cam, size);
         let bare_texture = vp
             .color_texture()
@@ -680,21 +891,22 @@ impl Markers {
         };
         let kinds: Vec<Value> = shown
             .iter()
-            .map(|(kind, t, form, col, row, centre, bounds, mesh)| {
+            .map(|c| {
                 let px = cam
-                    .project(*centre, w / h)
+                    .project(c.centre, w / h)
                     .map(|[u, v]| [(u * w).round(), (v * h).round()]);
                 json!({
-                    "kind": kind.name(),
-                    "team": t,
-                    "form": form.name(),
-                    "icon": kind.icon().map(game_markers::Icon::name),
-                    "cell": [col, row],
+                    "kind": c.kind.name(),
+                    "team": c.team,
+                    "form": c.look.form().map(Form::name),
+                    "state": c.look.state(),
+                    "icon": c.kind.icon().map(game_markers::Icon::name),
+                    "cell": c.at,
                     "center": px,
-                    "lines": mesh.lines.len(),
-                    "triangles": mesh.tris.len(),
-                    "bounds": bounds_json(*bounds),
-                    "pixels": changed(*bounds),
+                    "lines": c.lines,
+                    "triangles": c.triangles,
+                    "bounds": bounds_json(c.bounds),
+                    "pixels": changed(c.bounds),
                 })
             })
             .collect();
@@ -704,7 +916,10 @@ impl Markers {
             "height": th,
             "view": view,
             "background": if bright { "bright" } else { "dark" },
-            "forms": forms.iter().map(|f| f.name()).collect::<Vec<_>>(),
+            "forms": blocks.iter().filter_map(|b| b.form()).map(Form::name).collect::<Vec<_>>(),
+            "areas": areas.map(Style::name),
+            "states": blocks.iter().filter_map(|b| b.state()).collect::<Vec<_>>(),
+            "material": material,
             "covered": covered,
             "kinds": kinds,
         }))

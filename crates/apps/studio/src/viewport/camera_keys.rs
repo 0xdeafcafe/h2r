@@ -8,8 +8,8 @@
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 
+use super::stage::Stage;
 use super::{GizmoAt, GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap};
-use crate::app::App;
 use crate::app::camera_keys::CameraKeys;
 
 impl ViewportView {
@@ -20,7 +20,7 @@ impl ViewportView {
     pub(super) fn camera_key_gizmo(
         &mut self,
         ui: &Ui,
-        app: &mut App,
+        stage: &mut dyn Stage,
         key: &dyn CameraKeys,
         op: GizmoOp,
         origin: [f32; 2],
@@ -48,7 +48,7 @@ impl ViewportView {
         let r = (gizmo.is_over(), gizmo.is_using());
         let at = GizmoAt {
             surface: GizmoSurface::Viewport,
-            camera: *app.session.camera(),
+            camera: *stage.desk().session.camera(),
             origin,
             size,
             aspect: size[0] / size[1].max(1.0),
@@ -62,10 +62,10 @@ impl ViewportView {
             self.drag[slot] = None;
         }
         if changed {
-            key.drag(app, &model);
+            key.drag(stage, &model);
         }
-        if !r.1 && key.dragging(app) {
-            key.end(app);
+        if !r.1 && key.dragging(stage) {
+            key.end(stage);
         }
         r
     }

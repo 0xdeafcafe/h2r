@@ -9,6 +9,11 @@ mod bar;
 mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
+pub(crate) mod kit;
+mod screens;
+// What the first screen does not use yet, the next ones do.
+#[allow(dead_code)]
+mod shell;
 mod chain_row;
 mod document_tabs;
 pub(crate) mod console;
@@ -34,6 +39,7 @@ mod imports_page;
 mod tool_pages;
 mod extract_page;
 mod light_dialog;
+mod rebuild;
 mod light_ab;
 mod light_inspect;
 mod lighting;
@@ -74,6 +80,7 @@ mod modeling;
 mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
+mod tag_explorer;
 mod palette;
 mod palette_pane;
 mod menu_commands;
@@ -307,6 +314,8 @@ pub struct Studio {
     pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    /// Rebuild game's Compare (`ui::rebuild`).
+    rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
@@ -332,6 +341,8 @@ pub struct Studio {
     pub(crate) workspace: workspace::WorkspaceUi,
     /// View > Performance (`crate::perf`).
     perf: perf_overlay::PerfOverlay,
+    /// The frame round the screens, and the screens (`ui::screens`).
+    shell: shell::Shell,
     /// What moved in the last frame, so the next is drawn at full rate
     /// (`crate::perf::Redraw`).
     busy: Option<&'static str>,
@@ -499,6 +510,7 @@ impl Studio {
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
+            rebuild: Default::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
             new_asset_ui: Default::default(),
@@ -513,6 +525,7 @@ impl Studio {
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
             perf: Default::default(),
+            shell: shell::Shell::new(),
             busy: None,
         }
     }
@@ -542,6 +555,13 @@ impl Studio {
             }) {
                 return Some("game");
             }
+        }
+        // The renderer's first picture of the level, until it comes: the
+        // World polls for it each frame it draws.
+        if app.pairing.level_view.coming(app.session.world_rev())
+            && app.pairing.level_view.picture().is_none_or(|p| p.is_shown(std::time::Instant::now()))
+        {
+            return Some("level");
         }
         if app.audition.is_playing() {
             return Some("sound");
@@ -646,10 +666,14 @@ impl Studio {
         self.play.update(app);
         self.playtest_ui.service(app, api);
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
+        self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
+        // The kit's icons, once.
+        kit::icon::upload(gpu, &mut self.map_list);
+        kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -707,6 +731,7 @@ impl Studio {
             open_menu: self.want_menu.take(),
             picker: &mut self.level_picker,
             pictures: &mut self.map_list,
+            rebuild: &mut self.rebuild,
             gpu,
         };
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
@@ -751,6 +776,7 @@ impl Studio {
         asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
+        rebuild::compare(ui, app, &mut self.rebuild, gpu);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
@@ -770,6 +796,7 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
+        kit::end_frame(ui);
         // Finish the square edges of popups and tooltips.
         theme::float_edges();
         // The text field being typed in keeps one steady outline.
@@ -846,7 +873,7 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
-        if map && (crate::viewport::mesh_tool::mesh_target(app).is_some() || app.bsp.whole.is_some()) {
+        if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
         if map && self.viewport.hovered() {
@@ -1268,12 +1295,18 @@ impl Studio {
         }
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
-        if self.viewport.mesh_keys(ui, app, actions) {
+        let mut asked = Vec::new();
+        let taken = self.viewport.mesh_keys(ui, &app.desk(), &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
+        if taken {
             return;
         }
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
-        if !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, actions) {
+        let mut asked = Vec::new();
+        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, &app.desk(), hovered, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
+        if taken {
             return;
         }
         // The nudge keys, under the mouse.
@@ -1962,6 +1995,7 @@ impl Studio {
                     picture.poll(now);
                 }
                 let engine_picture = play.show_engine_picture(app);
+                let level_picture = map_visible && play.take_level_picture(app, engine_picture);
                 if map_visible {
                     let can_edit = game_view::editable(
                         app.pairing.input.captured(),
@@ -2007,11 +2041,21 @@ impl Studio {
                     theme::settle_cursor(ui);
                     return;
                 }
-                // Until the game's first frame here, or with no game, the
-                // World shows launch progress or explains why the
-                // game is not there (`PlayUi::overlay`): Studio draws no
-                // picture of the level (docs/apps/studio/frame.md, "One
-                // World"). The footer owns the cancellable read.
+                // Until the game's first frame here, and with no game, the
+                // renderer's own picture of the level
+                // (docs/apps/studio/level-view.md, "Who draws").
+                if level_picture {
+                    let cancel = !self.popup_was_open
+                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+                        && ui.is_key_pressed(Key::Escape);
+                    play.level_drawn(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
+                    tool_options::footer(ui, app, &self.fonts, r);
+                    theme::settle_cursor(ui);
+                    return;
+                }
+                // With neither, the World shows launch progress or explains
+                // why there is no picture (`PlayUi::overlay`). The footer
+                // owns the cancellable read.
                 viewport.hide_surface();
                 if map_visible {
                     let origin = ui.cursor_screen_pos();
@@ -2041,7 +2085,7 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
@@ -2103,7 +2147,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).problems.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -2123,7 +2167,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;
@@ -2240,8 +2284,9 @@ impl Studio {
             };
             if let Some((id, kinds)) = &beyond {
                 ui.text_disabled(format!(
-                    "Its {} cannot be saved in {id}, which holds tag edits and level geometry only. Export map... writes the whole map with them.",
-                    kinds.join(", ")
+                    "Its {} cannot be saved in {id}, which holds {}. Export map... writes the whole map with them.",
+                    kinds.join(", "),
+                    app.package_holds()
                 ));
             }
             drop(wrap);
@@ -2426,8 +2471,9 @@ fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool 
 /// Dispatch the window's frame queue in order, including the placement
 /// inspector switch: a pick in the viewport goes through the one resolver
 /// ([`App::go`]), World in front on the placement tool.
-pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
+pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) {
     for a in actions {
+        let a = a.into();
         if app.surface() == Surface::Tags
             && matches!(
                 a,
@@ -2645,9 +2691,9 @@ impl Studio {
 /// placements do.
 pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     use scenario_edit::encounters::Target;
-    if app.encounters_open()
+    if app.desk().encounters_open()
         && !app.encounters.hide
-        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.encounter_selected()
+        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_selected()
     {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }

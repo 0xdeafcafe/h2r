@@ -6,7 +6,7 @@
 //! become one surface table ([`pathfind::soup`]) beside the loaded map's own
 //! floors and walls; the generator keeps the walkable surfaces, and
 //! [`NavMesh::from_collision`] adds the same step, drop and jump links a
-//! baked map gets. [`start`] runs it on a thread of its own whenever the
+//! baked map gets. [`start`] runs it in the background whenever the
 //! published ground changes and offers the result as the loaded map's data,
 //! so every brain, `player.bot` and `player.goto` reads it from
 //! [`cache::current`]. The game thread only publishes the collision.
@@ -16,8 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use background::Flow;
 use sim_collision::hulls::{self, Hull};
 use sim_collision::patches::{self, CELLS, Grid, Set};
+use timeline::host_clock::Instant;
 
 use crate::cache::{self, MapData};
 use crate::nav::V3;
@@ -194,87 +196,85 @@ pub fn published() -> Option<Arc<MapData>> {
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// Watches the published ground from a thread of its own (once per
-/// process): when the patches or hulls change on the loaded map, it builds
-/// the mesh again and offers it ([`crate::autonav::offer_loaded`]). A build
-/// that finishes after the ground moved on is thrown away and redone.
+/// Watches the published ground ([`background::every`], once per process: a
+/// thread of its own natively, between frames in the browser): when the
+/// patches or hulls change on the loaded map, it builds the mesh again and
+/// offers it ([`crate::autonav::offer_loaded`]). A build that finishes after
+/// the ground moved on is thrown away and redone.
 pub fn start() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("bots-live-nav".into()).spawn(|| {
-        background::lower_current();
-        let mut seen: Option<(usize, usize, String)> = None;
-        let mut base: Option<(String, Arc<MapData>)> = None;
-        let mut ours: Option<Arc<MapData>> = None;
-        let mut cached = HashMap::new();
-        loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let map = crate::autonav::loaded();
-            let Some(set) = patches::current().filter(|s| !s.is_empty()) else {
-                seen = None;
-                continue;
-            };
-            let solids = hulls::current();
-            let key = (
-                Arc::as_ptr(&set) as usize,
-                solids.as_ref().map_or(0, |h| Arc::as_ptr(h) as usize),
-                map.clone(),
-            );
-            // A fresh map load, or anyone else's offer, is the new base.
-            let current = cache::current();
-            let fresh = match (&current, &ours) {
-                (Some(c), Some(o)) => !Arc::ptr_eq(c, o),
-                (Some(_), None) => true,
-                (None, _) => false,
-            };
-            if fresh || base.as_ref().is_some_and(|(m, _)| *m != map) {
-                base = current.filter(|_| fresh).map(|c| (map.clone(), c));
-                seen = None;
-            }
-            if seen.as_ref() == Some(&key) || map.is_empty() {
-                continue;
-            }
-            let ground = Ground::of(
-                base.as_ref().map(|(_, b)| Arc::clone(b)),
-                &set,
-                solids.as_deref().map_or(&[][..], Vec::as_slice),
-                &mut cached,
-            );
-            let t = std::time::Instant::now();
-            let built = build(&ground, Threads::background());
-            let still = patches::current().is_some_and(|s| Arc::ptr_eq(&s, &set))
-                && hulls::current().as_ref().map(|h| Arc::as_ptr(h) as usize) == solids.as_ref().map(|h| Arc::as_ptr(h) as usize);
-            let mut status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
-            if still {
-                seen = Some(key.clone());
-            }
-            match built {
-                Ok(data) if still => {
-                    let data = Arc::new(data);
-                    status.polys = data.nav.polys.len();
-                    if crate::autonav::offer_loaded(&map, Arc::clone(&data)) {
-                        *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&data));
-                        ours = Some(data);
-                        status.builds += 1;
-                        status.patches = set.len();
-                        status.hulls = ground.hulls.len();
-                        status.step = step(set.len());
-                        status.millis = t.elapsed().as_millis();
-                        status.error = None;
-                        eprintln!("bots: live nav: {} polygons over {} patches and {} hulls in {} ms",
-                            status.polys, status.patches, status.hulls, status.millis);
-                    }
+    let mut seen: Option<(usize, usize, String)> = None;
+    let mut base: Option<(String, Arc<MapData>)> = None;
+    let mut ours: Option<Arc<MapData>> = None;
+    let mut cached = HashMap::new();
+    let watching = background::every("bots-live-nav", Duration::from_millis(500), move || {
+        let map = crate::autonav::loaded();
+        let Some(set) = patches::current().filter(|s| !s.is_empty()) else {
+            seen = None;
+            return Flow::Continue;
+        };
+        let solids = hulls::current();
+        let key = (
+            Arc::as_ptr(&set) as usize,
+            solids.as_ref().map_or(0, |h| Arc::as_ptr(h) as usize),
+            map.clone(),
+        );
+        // A fresh map load, or anyone else's offer, is the new base.
+        let current = cache::current();
+        let fresh = match (&current, &ours) {
+            (Some(c), Some(o)) => !Arc::ptr_eq(c, o),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        if fresh || base.as_ref().is_some_and(|(m, _)| *m != map) {
+            base = current.filter(|_| fresh).map(|c| (map.clone(), c));
+            seen = None;
+        }
+        if seen.as_ref() == Some(&key) || map.is_empty() {
+            return Flow::Continue;
+        }
+        let ground = Ground::of(
+            base.as_ref().map(|(_, b)| Arc::clone(b)),
+            &set,
+            solids.as_deref().map_or(&[][..], Vec::as_slice),
+            &mut cached,
+        );
+        let t = Instant::now();
+        let built = build(&ground, Threads::background());
+        let still = patches::current().is_some_and(|s| Arc::ptr_eq(&s, &set))
+            && hulls::current().as_ref().map(|h| Arc::as_ptr(h) as usize) == solids.as_ref().map(|h| Arc::as_ptr(h) as usize);
+        let mut status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+        if still {
+            seen = Some(key.clone());
+        }
+        match built {
+            Ok(data) if still => {
+                let data = Arc::new(data);
+                status.polys = data.nav.polys.len();
+                if crate::autonav::offer_loaded(&map, Arc::clone(&data)) {
+                    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&data));
+                    ours = Some(data);
+                    status.builds += 1;
+                    status.patches = set.len();
+                    status.hulls = ground.hulls.len();
+                    status.step = step(set.len());
+                    status.millis = t.elapsed().as_millis();
+                    status.error = None;
+                    eprintln!("bots: live nav: {} polygons over {} patches and {} hulls in {} ms",
+                        status.polys, status.patches, status.hulls, status.millis);
                 }
-                Ok(_) => {}
-                Err(error) => {
-                    eprintln!("bots: live nav: {error}");
-                    status.error = Some(error);
-                }
+            }
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("bots: live nav: {error}");
+                status.error = Some(error);
             }
         }
+        Flow::Continue
     });
-    if let Err(error) = spawned {
+    if let Err(error) = watching {
         STARTED.store(false, Ordering::SeqCst);
         eprintln!("bots: live nav: no thread: {error}");
     }

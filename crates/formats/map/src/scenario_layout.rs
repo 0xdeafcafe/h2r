@@ -35,6 +35,14 @@ pub enum BlockKind {
     NetgameEquipment,
     /// The starting equipment block.
     StartingEquipment,
+    /// The device groups block: what turns devices on and moves them.
+    DeviceGroups,
+    /// The device controls block.
+    Controls,
+    /// The placed lights block (`light_fixtures` in the tag definitions).
+    LightFixtures,
+    /// The placed decals block.
+    Decals,
 }
 
 impl BlockKind {
@@ -52,6 +60,10 @@ impl BlockKind {
             Self::NetgameFlags => "netgame_flags",
             Self::NetgameEquipment => "netgame_equipment",
             Self::StartingEquipment => "starting_equipment",
+            Self::DeviceGroups => "device_groups",
+            Self::Controls => "controls",
+            Self::LightFixtures => "light_fixtures",
+            Self::Decals => "decals",
         }
     }
 
@@ -199,6 +211,10 @@ pub const OBJECT_NAME_TYPE: usize = 0x20;
 /// Offset of the placement index in an object name element.
 pub const OBJECT_NAME_PLACEMENT: usize = 0x22;
 
+/// Width of the name an element of the device groups block starts with:
+/// text up to the first NUL.
+pub const DEVICE_GROUP_NAME: usize = 0x20;
+
 /// A palette block: elements start with a tag reference.
 #[derive(Debug)]
 pub struct PaletteDef {
@@ -261,6 +277,103 @@ const OBJECT: &[FieldDef] = &[
     ),
 ];
 
+/// A device placement's own fields, after the common head. A group index
+/// is -1 or an entry of the device groups block: every retail machine has
+/// -1 in both, and the one multiplayer control on the disc moves group 0 (V).
+const POWER_GROUP: FieldDef = f(POWER_GROUP_FIELD, 0x34, I16, Plain, true, "V: -1 or a device group; C");
+const POSITION_GROUP: FieldDef =
+    f(POSITION_GROUP_FIELD, 0x36, I16, Plain, true, "V: -1 or a device group; C");
+const DEVICE_FLAGS: FieldDef = f(
+    "device flags",
+    0x38,
+    U32,
+    Plain,
+    true,
+    "E: 0x001076e0; bits 0 to 4: starts open, starts off, changes only once, position reversed, not usable from any side",
+);
+
+/// The name of the field that names the device group whose value is a
+/// device's power.
+pub const POWER_GROUP_FIELD: &str = "power group";
+/// The same for its position.
+pub const POSITION_GROUP_FIELD: &str = "position group";
+
+const MACHINE: &[FieldDef] = &[
+    OBJECT[0],
+    OBJECT[1],
+    OBJECT[2],
+    OBJECT[3],
+    OBJECT[4],
+    OBJECT[5],
+    POWER_GROUP,
+    POSITION_GROUP,
+    DEVICE_FLAGS,
+    f("machine flags", 0x3c, U32, Plain, true, "E: 0x00115020; bits 0 to 5"),
+];
+
+const CONTROL: &[FieldDef] = &[
+    OBJECT[0],
+    OBJECT[1],
+    OBJECT[2],
+    OBJECT[3],
+    OBJECT[4],
+    OBJECT[5],
+    POWER_GROUP,
+    POSITION_GROUP,
+    DEVICE_FLAGS,
+    f("control flags", 0x3c, U32, Plain, true, "C: bit 0 usable from both sides"),
+];
+
+/// A sound scenery placement's reach, which the placement callback
+/// `0x00207bc0` copies into the object and the sound source build
+/// `0x0018cbc0` reads.
+const SOUND: &[FieldDef] = &[
+    OBJECT[0],
+    OBJECT[1],
+    OBJECT[2],
+    OBJECT[3],
+    OBJECT[4],
+    OBJECT[5],
+    f("volume type", 0x34, U32, Plain, true, "E: 0x0018cbc0; 0 sphere, 1 vertical cylinder"),
+    f("height", 0x38, F32, Plain, true, "E: 0x00127e20; a cylinder's"),
+    f("minimum distance", 0x3c, F32, Plain, true, "E: 0x0018cbc0; used above 0"),
+    f("maximum distance", 0x40, F32, Plain, true, "E: 0x0018cbc0; used above 0"),
+    f("inner cone angle", 0x44, F32, Plain, true, "E: 0x0018cbc0; radians, used above 0"),
+    f("outer cone angle", 0x48, F32, Plain, true, "E: 0x0018cbc0; radians, used above 0"),
+    f("outer cone gain", 0x4c, F32, Plain, true, "E: 0x002195f0; dB, used below 0"),
+];
+
+/// A placed light. Its head is an object placement's, and it is no object:
+/// the engine makes a light of each row (`0x000c09c0`), and on every retail
+/// map the row's object type and ID are zero and an object name it points
+/// at has no type (V).
+const LIGHT: &[FieldDef] = &[
+    OBJECT[0],
+    OBJECT[1],
+    OBJECT[2],
+    OBJECT[3],
+    OBJECT[4],
+    OBJECT[5],
+    f(POWER_GROUP_FIELD, 0x34, I16, Plain, false, "V: -1 on every retail light; C"),
+    f(POSITION_GROUP_FIELD, 0x36, I16, Plain, false, "V: -1 on every retail light; C"),
+    f("light type", 0x3c, U16, Plain, true, "C: 0 sphere, 1 orthogonal, 2 projective, 3 pyramid"),
+    f("light flags", 0x3e, U16, Plain, true, "C: bit 0 the shape below, not the tag's; bit 2 cinematics only"),
+    f(
+        "lightmap type",
+        0x40,
+        U16,
+        Plain,
+        true,
+        "C: 0 as the light tag says, 1 dynamic only, 2 dynamic with lightmaps, 3 lightmaps only",
+    ),
+    f("target point", 0x4c, Vec3, Plain, true, "C: in the level, not from the light"),
+    f("width", 0x58, F32, Plain, true, "C"),
+    f("height scale", 0x5c, F32, Plain, true, "C"),
+    f("field of view", 0x60, F32, Plain, true, "C: radians"),
+    f("falloff distance", 0x64, F32, Plain, true, "C"),
+    f("cutoff distance", 0x68, F32, Plain, true, "C"),
+];
+
 /// Object palettes: a tag reference at +0, stride 0x28 (E for the stride
 /// via the type table pairing, V for the reference).
 /// The engine's placement limit for an object type
@@ -277,7 +390,8 @@ const fn palette(offset: u32, groups: &'static [[u8; 4]]) -> Option<PaletteDef> 
     })
 }
 
-/// Every block, in `scnr` order.
+/// Every block: object placements, then the rest. The order is the one
+/// lists show.
 pub static BLOCKS: &[BlockDef] = &[
     BlockDef {
         kind: BlockKind::Scenery,
@@ -338,7 +452,7 @@ pub static BLOCKS: &[BlockDef] = &[
         stride: 0x48,
         stride_evidence: "E: object type table 0x00468630",
         palette: palette(0xb0, std::slice::from_ref(b"mach")),
-        fields: OBJECT,
+        fields: MACHINE,
         remove_refusal: None,
         add_refusal: None,
         max_count: Some(placements(7)),
@@ -351,7 +465,7 @@ pub static BLOCKS: &[BlockDef] = &[
         stride: 0x50,
         stride_evidence: "E: object type table 0x00468630",
         palette: palette(0xe0, std::slice::from_ref(b"ssce")),
-        fields: OBJECT,
+        fields: SOUND,
         remove_refusal: None,
         add_refusal: None,
         max_count: Some(placements(10)),
@@ -428,6 +542,14 @@ pub static BLOCKS: &[BlockDef] = &[
                 Plain,
                 true,
                 "V: teleporter channel (sources pair with destinations of the same value on coagulation, waterworks, beavercreek; team there is 8 or mixed)",
+            ),
+            f(
+                "flags",
+                flag_rules::FLAGS,
+                U16,
+                Plain,
+                true,
+                "E: 0x00243b10 tests bits 0, 1 and 2; V; C names them",
             ),
         ],
         remove_refusal: None,
@@ -557,6 +679,71 @@ pub static BLOCKS: &[BlockDef] = &[
         max_count: None,
         object_type: None,
     },
+    BlockDef {
+        kind: BlockKind::DeviceGroups,
+        label: "Device groups",
+        offset: 0xa0,
+        stride: 0x28,
+        stride_evidence: "V: named groups on the disc's maps; C",
+        palette: None,
+        // The name, `DEVICE_GROUP_NAME` bytes, is text and not a field.
+        fields: &[
+            f("initial value", 0x20, F32, Plain, true, "C: 0 off or closed, 1 on or open"),
+            f("flags", 0x24, U32, Plain, true, "C: bit 0 changes only once"),
+        ],
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(i16::MAX as usize),
+        object_type: None,
+    },
+    BlockDef {
+        kind: BlockKind::Controls,
+        label: "Controls",
+        offset: 0xb8,
+        stride: 0x44,
+        stride_evidence: "E: object type table 0x00468630",
+        palette: palette(0xc0, std::slice::from_ref(b"ctrl")),
+        fields: CONTROL,
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(placements(8)),
+        object_type: Some(8),
+    },
+    BlockDef {
+        kind: BlockKind::LightFixtures,
+        label: "Lights",
+        offset: 0xe8,
+        stride: 0x6c,
+        stride_evidence: "V: every retail multiplayer light's palette index and position; C",
+        palette: palette(0xf0, std::slice::from_ref(b"ligh")),
+        fields: LIGHT,
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(i16::MAX as usize),
+        object_type: None,
+    },
+    BlockDef {
+        kind: BlockKind::Decals,
+        label: "Decals",
+        offset: 0x138,
+        stride: 0x10,
+        stride_evidence: "V: palette indices and positions on the disc; C",
+        palette: Some(PaletteDef {
+            offset: 0x140,
+            stride: 0x8,
+            groups: std::slice::from_ref(b"deca"),
+        }),
+        fields: &[
+            f("palette index", 0x00, I16, PaletteIndex, true, "V: below the palette count on disc; C"),
+            f("yaw", 0x02, U8, Plain, true, "C: a signed byte, 127 is half a turn; the way the surface faces"),
+            f("pitch", 0x03, U8, Plain, true, "C: a signed byte, 127 is half a turn"),
+            f("position", 0x04, Vec3, Position, true, "V: inside the level; C"),
+        ],
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(i16::MAX as usize),
+        object_type: None,
+    },
 ];
 
 /// Groups a netgame equipment `item` reference may name: a collection, or any
@@ -607,6 +794,65 @@ impl BlockDef {
 /// after the reset `0x0015ad30`, respawns whatever its mode.
 pub const RESPAWN_MODES: std::ops::RangeInclusive<i16> = 0..=1;
 
+/// A netgame flag's flags: which settings of its game type take it. Capture
+/// the Flag and Assault look for their flag and bomb spawns (types 0 and 2)
+/// and their goals (types 1 and 3) with `0x00243b10`, which leaves out a
+/// flag none of whose bits is the variant's setting; no other type is
+/// asked for there. The bits name how many flags or bombs are in play, not
+/// a game type: the type does that.
+pub mod flag_rules {
+    /// Offset of the flags in a netgame flag, a `u16` (E: `0x00243b8f`).
+    pub const FLAGS: u32 = 0x16;
+    /// In play when each team has a flag or bomb (C: `multi_flag_bomb`).
+    pub const EACH_TEAM: u16 = 1;
+    /// In play with one flag or bomb (C: `single_flag_bomb`).
+    pub const ONE: u16 = 2;
+    /// In play with a neutral flag or bomb (C: `neutral_flag_bomb`).
+    pub const NEUTRAL: u16 = 4;
+    /// The team of a neutral flag.
+    pub const NEUTRAL_TEAM: u16 = 8;
+
+    /// Whether the game takes a flag with these `flags` under `setting`,
+    /// the variant's flag or bomb count (options `+0x240`): 1 is one flag,
+    /// 2 a neutral one, any other a flag for each team (E: `0x00243b10`).
+    pub const fn in_play(flags: u16, setting: u32) -> bool {
+        (flags & EACH_TEAM != 0 && setting != 1 && setting != 2)
+            || (flags & ONE != 0 && setting == 1)
+            || (flags & NEUTRAL != 0 && setting == 2)
+    }
+
+    /// The flags every retail multiplayer map gives a flag of `ty` and
+    /// `team` (V: 926 flags on 12 maps, no exception): a team's spawn is in
+    /// play with a flag for each team and with one, a neutral spawn with a
+    /// neutral one, and a goal with all three. Every other type has none.
+    pub const fn needed(ty: u16, team: u16) -> u16 {
+        match ty {
+            0 | 2 if team == NEUTRAL_TEAM => NEUTRAL,
+            0 | 2 => EACH_TEAM | ONE,
+            1 | 3 => EACH_TEAM | ONE | NEUTRAL,
+            _ => 0,
+        }
+    }
+
+    /// Whether a flag of `ty` and `team` with these `flags` is left out of
+    /// every setting its kind is for.
+    pub const fn left_out(ty: u16, team: u16, flags: u16) -> bool {
+        let needed = needed(ty, team);
+        needed != 0 && flags & needed == 0
+    }
+
+    /// The flags of a flag of kind `was` (type, team) that becomes `now`:
+    /// those `now` needs, unless the flag had others than `was` needs, which
+    /// somebody chose and which stay.
+    pub const fn follow(flags: u16, was: (u16, u16), now: (u16, u16)) -> u16 {
+        if flags == 0 || flags == needed(was.0, was.1) {
+            needed(now.0, now.1)
+        } else {
+            flags
+        }
+    }
+}
+
 /// A netgame equipment entry's game-type slots and the engine's matcher
 /// `0x0015a090`. Its only callers are the netgame equipment tick
 /// (`0x0015af32`) and the starting equipment pass (`0x0019ef91`, slots at
@@ -626,6 +872,23 @@ pub mod game_types {
     pub const ENGINE_CODES: [i32; 7] = [0, 1, 2, 3, 7, 8, 9];
     /// A slot that matches every engine (E: `0x0015a0db`).
     pub const ALL: i16 = 12;
+
+    /// Write into a zeroed new row of `block` what the two blocks the game
+    /// matches by game type need: the first slot takes every game (0 is
+    /// King of the Hill alone), and the collection references are null (the
+    /// game rolls a reference to tag 0 as a collection). A row of another
+    /// block stays as it is.
+    pub fn give(block: super::BlockKind, row: &mut [u8]) {
+        let references = match block {
+            super::BlockKind::NetgameEquipment => 0x58..0x60,
+            // The five collections and a sixth nothing reads.
+            super::BlockKind::StartingEquipment => 0x3c..0x6c,
+            _ => return,
+        };
+        let at = ITEM_SLOTS as usize;
+        row[at..at + 2].copy_from_slice(&ALL.to_le_bytes());
+        row[references].fill(0xff);
+    }
     /// Slots that match every engine but codes 1 and 9 (E: `0x0015a0e6`,
     /// `0x0015a0fd`; the two take the same path).
     pub const ALL_BUT_1_AND_9: [i16; 2] = [13, 14];

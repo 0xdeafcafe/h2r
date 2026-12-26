@@ -2,6 +2,7 @@
 
 mod lab;
 mod launch_options;
+mod level;
 mod loading;
 mod recovery;
 pub(super) mod possession;
@@ -39,6 +40,8 @@ use super::game_view::GameViewUi;
 pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
+/// The footer's hint over the World with no tool armed.
+const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform";
 
 /// What the Walk here split button's list offers: the click's own walk, or
 /// a walk with the Superbounce assist, readout and guide on
@@ -187,6 +190,10 @@ pub struct PlayUi {
     /// The mode picker's file box (`play::mode`).
     mode_file: String,
     pub game_view: GameViewUi,
+    /// The renderer's own picture of the level (`play::level_view`).
+    pub level_view: GameViewUi,
+    /// **Details** is open over it.
+    level_details: bool,
     level_game: bool,
     preview_kind: Option<(u64, map::CacheType)>,
     /// **Launch**'s game type search.
@@ -215,6 +222,8 @@ impl Default for PlayUi {
             step_ticks: 1,
             mode_file: String::new(),
             game_view: GameViewUi::default(),
+            level_view: GameViewUi::default(),
+            level_details: false,
             level_game: false,
             preview_kind: None,
             launch_search: String::new(),
@@ -562,11 +571,12 @@ impl PlayUi {
         self.play.request(start);
     }
 
-    /// F5: Walk here with a game at rest on the level, else Play.
+    /// F5: Walk here with a game at rest on the level or on its way there,
+    /// else Play.
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        if held {
+        if held || view.play_waits {
             self.walk_here(app, None);
         } else {
             app.pairing.hold_next = false;
@@ -672,7 +682,8 @@ impl PlayUi {
             }
             return;
         }
-        let walk_off = (!held).then_some("Wait until the live view of the level is ready");
+        let not_ready = if view.game_never { play::pair::GAME_NEVER } else { "Wait until the live view of the level is ready" };
+        let walk_off = (!held && !view.play_waits).then_some(not_ready);
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
@@ -695,7 +706,7 @@ impl PlayUi {
         // a secondary button that says what it starts.
         let launch_label = launch_label(campaign);
         super::controls::same_line_if_fits(ui, launch_label);
-        let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
+        let launch_off = (view.game_never || (!view.can_play && !held)).then_some(not_ready);
         if super::controls::action_off(ui, launch_label, "launch-level", launch_off) {
             if campaign {
                 self.launch(app, None);
@@ -798,9 +809,7 @@ impl PlayUi {
         if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
             *hint = Some(keys);
         } else if viewport.hovered() || viewport.looking() {
-            *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
-                "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
-            }));
+            *hint = Some(viewport.tool_hint().unwrap_or_else(|| WORLD_HINT.into()));
         } else if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
@@ -1037,16 +1046,20 @@ impl PlayUi {
         ui.set_item_tooltip("Where Play starts the player");
     }
 
-    fn advanced(&mut self, ui: &Ui, _app: &mut App) {
+    fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
         ui.set_next_item_width(-1.0);
-        ui.input_text("##h2-binary", &mut p.h2_path)
+        let named = ui
+            .input_text("##h2-binary", &mut p.h2_path)
             .hint(found.map_or_else(
                 || "h2 binary".into(),
                 |path| format!("h2: {}", path.display()),
             ))
             .build();
+        if named {
+            app.rebuild.use_found();
+        }
         ui.set_item_tooltip(
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
@@ -1125,44 +1138,21 @@ impl PlayUi {
             }
             return;
         }
+        // The renderer's picture of the level is moments away: a game
+        // starting behind it has nothing to say yet.
+        if app.pairing.level_view.coming(app.session.world_rev())
+            && matches!(app.pairing.recovery, play::recovery::Recovery::None | play::recovery::Recovery::Starting(_))
+        {
+            loading::draw(ui, [x, y, w, h], &format!("Drawing {level}\u{2026}"));
+            return;
+        }
         // Starting, lost, restarting or gone: the loading and recovery
         // screen (`play::recovery`), set by `Play::publish` this frame.
         if !matches!(app.pairing.recovery, play::recovery::Recovery::None) {
-            let shown = app.pairing.recovery.clone();
-            let off = recovery::retry_off(
-                app.pairing.phase,
-                Request::StartOwn.refusal(&link),
-                app.pairing.resolver.may_replace_map().err(),
-                link.paired || link.can_stop,
-            );
-            let run = app.pairing.run.clone();
-            let busy = app.pairing.busy.as_ref().map(play::recovery::Busy::short);
-            let screen = recovery::Screen {
-                recovery: &shown,
-                phase: app.pairing.phase,
-                run: &run,
-                map: Some(level),
-                retry_off: off,
-                reload_off: app.pairing.resolver.may_replace_map().err(),
-                own_game: link.can_stop,
-                busy: busy.as_deref(),
-            };
-            match recovery::draw(ui, [x, y, w, h], &screen) {
-                Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
-                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
-                Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
-                Some(recovery::Act::Stop) => self.play.stop_world(app),
-                // The Game panel's h2 path (Advanced), then the start again.
-                Some(recovery::Act::LocateH2) => {
-                    if self.locate_h2(app) {
-                        self.play.retry_world(app, std::time::Instant::now());
-                    }
-                }
-                None => {}
-            }
+            self.recovery_card(ui, app, &link, [x, y, w, h]);
             return;
         }
-        let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
+        let idle = !app.pairing.wants_game(app.session.world_rev()) && app.pairing.play_state == play::warm::PlayState::Idle
             && !link.paired && !link.can_stop && !self.play.restarting();
         if !failed && !idle {
             // The game starting, loading or about to present: one quiet
@@ -1189,17 +1179,76 @@ impl PlayUi {
         } else if let Some(why) = app.pairing.start_failure.as_deref() {
             (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
         } else {
-            (theme::icon::MAP, "Live World is off", "Preview this level without running the simulation.", "Enable Live World", "enable-live-world")
+            // Nothing draws the level: the renderer's process says why.
+            let hint = app.pairing.level_view.failure().unwrap_or("Preview this level without running the simulation.");
+            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world")
         };
-        let off = Request::StartOwn.refusal(&link)
+        // Enabling it is the setting itself: "never" does not refuse it.
+        let off = Some(&Request::StartOwn)
+            .filter(|_| !link.game_never)
+            .and_then(|start| start.refusal(&link))
             .or_else(|| app.pairing.resolver.may_replace_map().err())
             .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
         if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
             if missing && !self.locate_h2(app) {
                 return;
             }
-            app.pairing.live_world = true;
+            app.pairing.set_game_start(play::pair::GameStart::Background);
             self.play.retry_rest(app);
+        }
+    }
+
+    /// The recovery screen over `rect`, and what is asked of it.
+    fn recovery_card(&mut self, ui: &Ui, app: &mut App, link: &LinkView, rect: [f32; 4]) {
+        let shown = app.pairing.recovery.clone();
+        let run = app.pairing.run.clone();
+        let busy = app.pairing.busy.as_ref().map(play::recovery::Busy::short);
+        let screen = recovery::Screen {
+            recovery: &shown,
+            phase: app.pairing.phase,
+            run: &run,
+            map: app.session.map_name(),
+            retry_off: self.retry_off(app, link),
+            reload_off: app.pairing.resolver.may_replace_map().err(),
+            own_game: link.can_stop,
+            busy: busy.as_deref(),
+        };
+        if let Some(act) = recovery::draw(ui, rect, &screen) {
+            self.recover(app, act);
+        }
+    }
+
+    fn retry_off(&self, app: &App, link: &LinkView) -> Option<&'static str> {
+        recovery::retry_off(
+            app.pairing.phase,
+            Request::StartOwn.refusal(link),
+            app.pairing.resolver.may_replace_map().err(),
+            link.paired || link.can_stop,
+        )
+    }
+
+    /// Why `act` cannot run now.
+    fn recover_off(&self, app: &App, link: &LinkView, act: recovery::Act) -> Option<&'static str> {
+        recovery::phase_off(app.pairing.phase, act).or_else(|| match act {
+            recovery::Act::Retry => self.retry_off(app, link),
+            recovery::Act::Reload => app.pairing.resolver.may_replace_map().err(),
+            recovery::Act::Reconnect | recovery::Act::Stop | recovery::Act::LocateH2 => None,
+        })
+    }
+
+    fn recover(&mut self, app: &mut App, act: recovery::Act) {
+        let now = std::time::Instant::now();
+        match act {
+            recovery::Act::Retry => self.play.retry_world(app, now),
+            recovery::Act::Reconnect => self.play.reconnect_now(app, now),
+            recovery::Act::Reload => self.play.reload_world(app, now),
+            recovery::Act::Stop => self.play.stop_world(app),
+            // The Game panel's h2 path (Advanced), then the start again.
+            recovery::Act::LocateH2 => {
+                if self.locate_h2(app) {
+                    self.play.retry_world(app, now);
+                }
+            }
         }
     }
 
@@ -1216,6 +1265,7 @@ impl PlayUi {
             return false;
         };
         self.play.h2_path = path.display().to_string();
+        app.rebuild.use_found();
         true
     }
 
@@ -1248,8 +1298,8 @@ impl PlayUi {
     }
 
     /// G over the World: **Walk here** at the point under the cursor (else
-    /// the camera's spot), while the level's game is at rest and nothing
-    /// is selected to grab.
+    /// the camera's spot), while the level's game is at rest or on its way
+    /// there and nothing is selected to grab.
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
         // G is the mesh tool's grab while a model is in edit mode, and
@@ -1259,12 +1309,12 @@ impl PlayUi {
         if over
             && !editing_mesh
             && !grab
-            && held
             && !app.pairing.input.captured()
             && !ui.io().want_text_input()
             && !ui.io().key_ctrl()
             && !ui.io().key_super()
             && ui.is_key_pressed_with_repeat(Key::G, false)
+            && (held || self.play.displayed_link(app).play_waits)
         {
             let at = Play::cursor_destination(app);
             self.walk_here(app, at);
@@ -1332,7 +1382,7 @@ impl PlayUi {
             app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);

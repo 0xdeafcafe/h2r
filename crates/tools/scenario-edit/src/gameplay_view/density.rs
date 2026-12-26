@@ -11,6 +11,9 @@ const DOT_RADIUS: f32 = 1.5;
 const HIT_RADIUS: f32 = 4.0;
 const NUMBER_HEIGHT: f32 = 8.0;
 const NUMBER_X: f32 = 4.0;
+/// An area as in the game keeps its look at any distance while its radius
+/// covers the second of these pixel counts, and is a dot under the first.
+const CARRY: [f32; 2] = [4.0, 8.0];
 
 /// One counted dot. Its hit rectangle includes both the dot and the digits.
 #[derive(Clone, Debug)]
@@ -49,6 +52,9 @@ pub struct Projected {
     /// What the next [`Projected::repack`] draws filtered in or active.
     /// The caller keeps it current; a repack only reads it.
     pub marks: Marks,
+    /// How the next [`Projected::repack`] draws the areas. The caller keeps
+    /// it current, as it does the marks.
+    pub dress: AreaDress,
     glyphs: BTreeMap<Target, f32>,
     dots: Vec<Dot>,
     hovered: Vec<Target>,
@@ -160,6 +166,16 @@ impl View {
             }
             max >= 0.0
         })
+    }
+
+    /// How far a circle of `radius` at `distance` from the eye carries as a
+    /// shape rather than a dot ([`CARRY`]), 0 to 1.
+    fn carries(&self, radius: f32, distance: f32) -> f32 {
+        let units = self.ortho_units.unwrap_or(distance * self.perspective_units);
+        if units <= 0.0 {
+            return 1.0;
+        }
+        ((radius / units - CARRY[0]) / (CARRY[1] - CARRY[0])).clamp(0.0, 1.0)
     }
 
     fn billboard(&self, at: Vec3) -> impl Fn(f32, f32) -> Vec3 {
@@ -393,11 +409,13 @@ impl Projected {
             let pixel = view.pixel(at);
             let distance = a.distance(view.eye, at);
             let s = self.marks.state(a, selection_state(a, selected, selected_volume, hover));
+            // An area wide enough on screen is a shape at any distance.
+            let carries = a.dressed(self.dress).map_or(0.0, |g| view.carries(g.boundary.radius(), distance));
             // Filtered-in and active annotations draw their whole look at any
             // distance, but keep the resting tiers for captions and culling.
             let focused = matches!(s, State::Hover | State::Selected);
             if pixel.is_none()
-                && ((distance >= FAR && !focused) || !view.intersects(&a.bounds))
+                && ((distance >= FAR && !focused && carries == 0.0) || !view.intersects(&a.bounds))
             {
                 continue;
             }
@@ -421,11 +439,12 @@ impl Projected {
                 }
             }
             let dot_alpha = 1.0 - ((FAR - distance) / ((FAR - NEAR) * 0.25)).clamp(0.0, 1.0);
+            let shape_alpha = (1.0 - dot_alpha).max(carries);
             if DRAW && s != State::Rest {
                 expanded.push((s, distance, a));
-            } else if DRAW && dot_alpha < 1.0 {
-                a.push_rest(&mut self.batches, palette, 1.0 - dot_alpha);
-                a.push_hill(&mut self.batches, palette, State::Rest, 1.0 - dot_alpha);
+            } else if DRAW && shape_alpha > 0.0 {
+                let far = ((distance - NEAR) / (FAR - NEAR)).clamp(0.0, 1.0);
+                a.push_rest(&mut self.batches, palette, self.dress, shape_alpha, far);
             }
             let Some(pixel) = pixel.filter(|_| dot_alpha > 0.0) else {
                 continue;
@@ -437,7 +456,7 @@ impl Projected {
                 distance,
                 color: a.rest_colour(palette),
             };
-            if tier == 2 && view.cluster && s == State::Rest {
+            if tier == 2 && view.cluster && s == State::Rest && carries == 0.0 {
                 let cell = (
                     (pixel[0] / CELL) as u32,
                     (pixel[1] / CELL) as u32,
@@ -454,8 +473,9 @@ impl Projected {
                         first: d.target,
                     });
             } else {
-                if DRAW && s == State::Rest {
-                    view.draw_dot(&mut self.batches, &d, dot_alpha, 1);
+                // A carried area keeps the dot's hit target without the dot.
+                if DRAW && s == State::Rest && carries < 1.0 {
+                    view.draw_dot(&mut self.batches, &d, dot_alpha * (1.0 - carries), 1);
                 }
                 self.dots.push(d);
             }
@@ -493,7 +513,7 @@ impl Projected {
                 .then(b.target.cmp(&a.target))
         });
         for (s, _, a) in expanded {
-            push_annotation(&mut self.batches, a, palette, Some(view.eye), s);
+            push_annotation(&mut self.batches, a, palette, self.dress, Some(view.eye), s);
         }
     }
 }

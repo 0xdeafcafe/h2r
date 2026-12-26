@@ -1,6 +1,7 @@
 //! The placements' markers as an `editor.marks` entry
 //! (docs/apps/studio/game-view.md, "The placements' markers are the game's"):
-//! the glyphs, fills and volume wires `scenario_edit::gameplay_view` packs,
+//! the glyphs, fills, volume wires and the areas' strips
+//! `scenario_edit::gameplay_view` packs,
 //! in world space and with no camera in them, so they change only when the
 //! placements, the layers, the selection or the palette do. The viewport
 //! makes them (`viewport::picture_marks`) and leaves them in [`Published`];
@@ -11,13 +12,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_proto::editor::{
     Mark, MarkGeometry, MarkPlacements, PLACEMENT_GROUPS_MAX, PLACEMENT_SEGMENTS_MAX, PLACEMENT_VERTICES_MAX,
-    PlacementGeometry, PlacementWires,
+    PlacementGeometry, PlacementStrip, PlacementWires,
 };
 use scenario_edit::gameplay_view::Batches;
+use scenario_edit::marker_view::game_markers::hill_strip::StripVertex;
+use timeline::host_clock::Instant;
 
 /// Published geometry older than this is not what the panel still draws.
 const FRESH: Duration = Duration::from_millis(250);
@@ -33,9 +36,35 @@ fn unit(n: f32) -> f32 {
     n.clamp(0.0, 1.0)
 }
 
+/// The strips a list of `hill_strip::triangles` was made from, one to an
+/// area and colour: a third of the vertices to send. A strip with a number
+/// that is not finite is left out.
+fn strips_of(list: &[StripVertex]) -> Vec<PlacementStrip> {
+    let wire = |v: &StripVertex| {
+        let ([x, y, z], [s, t]) = (v.position, v.uv);
+        [x, y, z, s, t]
+    };
+    let mut out: Vec<PlacementStrip> = Vec::new();
+    let mut last: Option<&[StripVertex]> = None;
+    for t in list.chunks_exact(3) {
+        // Each triangle shares its first two corners with the one before.
+        let goes_on = last.is_some_and(|before| before[1..] == t[..2]);
+        match out.last_mut().filter(|_| goes_on) {
+            Some(strip) => strip.vertices.push(wire(&t[2])),
+            None => {
+                let [r, g, b, alpha] = t[0].colour.map(unit);
+                out.push(PlacementStrip { color: [r, g, b], alpha, vertices: t.iter().map(wire).collect() });
+            }
+        }
+        last = Some(t);
+    }
+    out.retain(|s| s.vertices.iter().flatten().all(|n| n.is_finite()));
+    out
+}
+
 /// The wire geometry of `batches`: the fills, the wires grouped by look (one
-/// line group in the game each), and the glyphs. A vertex or wire with a
-/// number that is not finite is left out.
+/// line group in the game each), the glyphs and the areas' strips. A vertex,
+/// wire or strip with a number that is not finite is left out.
 pub(crate) fn pack(batches: &Batches) -> PlacementGeometry {
     let vertices = |list: &[scenario_edit::marker_view::Vertex]| -> Vec<[f32; 10]> {
         list.chunks_exact(3)
@@ -74,12 +103,14 @@ pub(crate) fn pack(batches: &Batches) -> PlacementGeometry {
             })
             .collect(),
         glyphs: vertices(&batches.glyphs),
+        strips: strips_of(&batches.hill),
     }
 }
 
 /// `base` with `extras` after it (the overlays' marks,
 /// `viewport::world_marks`), within the counts the game accepts: what does
-/// not fit is left off the end of `extras`, whole triangles only.
+/// not fit is left off the end of `extras`, whole triangles only. The strips
+/// are `base`'s: no overlay has any.
 pub(crate) fn merge(base: &PlacementGeometry, extras: &PlacementGeometry) -> PlacementGeometry {
     let mut out = base.clone();
     for (list, more) in [(&mut out.fills, &extras.fills), (&mut out.glyphs, &extras.glyphs)] {
@@ -205,14 +236,55 @@ mod tests {
         assert!(geometry.check().is_ok());
     }
 
+    /// Two areas' triangles go as the two strips they were made from, each
+    /// in its colour, and come back as the same triangles.
+    #[test]
+    fn the_areas_strips_are_sent_as_strips_and_make_the_same_triangles() {
+        use scenario_edit::marker_view::game_markers::hill_strip::triangles;
+        let column = |x: f32, u: f32, colour: [f32; 4]| {
+            [(0.0, 1.0), (0.5, 0.0)].map(|(z, v)| StripVertex { position: [x, 0.0, z], uv: [u, v], colour })
+        };
+        let area = |x: f32, colour: [f32; 4]| -> Vec<StripVertex> {
+            (0..5).flat_map(|i| column(x + i as f32, -(i as f32), colour)).collect()
+        };
+        let areas = [area(0.0, [0.5, 0.5, 0.5, 1.0]), area(20.0, [1.0, 0.0, 0.0, 0.75])];
+        let hill: Vec<StripVertex> = areas.iter().flat_map(|a| triangles(a)).collect();
+        let geometry = pack(&Batches { hill: hill.clone(), ..Batches::default() });
+        assert!(geometry.check().is_ok() && !geometry.is_empty());
+        assert_eq!(geometry.strips.len(), 2);
+        assert_eq!(geometry.strips.iter().map(|s| s.vertices.len()).collect::<Vec<_>>(), [10, 10]);
+        assert_eq!((geometry.strips[1].color, geometry.strips[1].alpha), ([1.0, 0.0, 0.0], 0.75));
+        let back: Vec<StripVertex> = geometry
+            .strips
+            .iter()
+            .flat_map(|s| {
+                let [r, g, b] = s.color;
+                let strip: Vec<StripVertex> = s
+                    .vertices
+                    .iter()
+                    .map(|&[x, y, z, u, v]| StripVertex { position: [x, y, z], uv: [u, v], colour: [r, g, b, s.alpha] })
+                    .collect();
+                triangles(&strip)
+            })
+            .collect();
+        assert_eq!(back, hill);
+
+        let mut broken = hill;
+        broken[0].position[0] = f32::NAN;
+        let geometry = pack(&Batches { hill: broken, ..Batches::default() });
+        assert_eq!(geometry.strips.len(), 1, "the broken area alone is left out");
+    }
+
     #[test]
     fn extras_follow_the_base_and_stop_at_the_counts_the_game_accepts() {
         let v = [0.0; 10];
         let group = |n: usize| PlacementWires { color: [1.0; 3], alpha: 1.0, width: 1.0, segments: vec![[[0.0; 3]; 2]; n] };
-        let base = PlacementGeometry { fills: vec![v; 3], wires: vec![group(2)], glyphs: vec![v; 6] };
-        let extras = PlacementGeometry { fills: vec![v; 6], wires: vec![group(3)], glyphs: vec![v; 3] };
+        let strip = PlacementStrip { color: [0.5; 3], alpha: 1.0, vertices: vec![[0.0; 5]; 4] };
+        let base = PlacementGeometry { fills: vec![v; 3], wires: vec![group(2)], glyphs: vec![v; 6], strips: vec![strip] };
+        let extras = PlacementGeometry { fills: vec![v; 6], wires: vec![group(3)], glyphs: vec![v; 3], strips: Vec::new() };
         let merged = merge(&base, &extras);
         assert_eq!((merged.fills.len(), merged.glyphs.len(), merged.wires.len()), (9, 9, 2));
+        assert_eq!(merged.strips, base.strips, "the areas keep their strips");
         assert!(merged.check().is_ok());
         assert_eq!(merge(&base, &PlacementGeometry::default()), base);
 
@@ -221,7 +293,7 @@ mod tests {
         let full = PlacementGeometry {
             fills: vec![v; PLACEMENT_VERTICES_MAX - 3],
             wires: vec![group(PLACEMENT_SEGMENTS_MAX - 1)],
-            glyphs: Vec::new(),
+            ..PlacementGeometry::default()
         };
         let merged = merge(&full, &extras);
         assert_eq!(merged.fills.len(), PLACEMENT_VERTICES_MAX);

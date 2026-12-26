@@ -1,9 +1,9 @@
 //! The one-page form (docs/apps/studio/editor-tags.md, "The form"): the Tags
 //! tool's shape of the field panel. Every list of the element shown is a
-//! bar on the page ([`super::block_bar`]) that folds, with the element it
-//! shows picked from a drop-down and the fields of that element under it,
-//! so a tag reads top to bottom on one scroll; and a section whose struct
-//! has a `doc=` gets its note in a box over its fields.
+//! header on the page ([`super::block_bar`]) that folds, with a row for
+//! each element and the fields of the one picked under them, so a tag
+//! reads top to bottom on one scroll; and a section whose struct has a
+//! `doc=` gets its note over its fields.
 //!
 //! [`Shown`] is which bars are open and which element each shows. It is
 //! kept with the panel's settings ([`super::Settings::form`]), so the
@@ -19,6 +19,9 @@ use tags::registry::{Kind, Layout};
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::theme;
+use crate::ui::controls::sheet;
+use crate::ui::kit::touch;
+use crate::ui::kit::words::paragraph;
 
 /// Which bars are open and the element each shows, by tag and the list's
 /// `tag.set` path (`parts`, `parts[0].bones`). A list not in it is folded
@@ -133,6 +136,34 @@ impl Shown {
             s.retain(|path| !path.starts_with(prefix));
         }
         self.open.retain(|_, s| !s.is_empty());
+    }
+
+    /// Follow a new order of the list at `path` (`order`, the old indices):
+    /// the element it shows stays shown, and what was open in each element,
+    /// picked in it or typed goes with it.
+    pub fn reordered(&mut self, tag: TagId, path: &str, order: &[u32]) {
+        let to = |i: u32| order.iter().position(|&from| from == i).map(|p| p as u32);
+        let went = |p: &str| -> Option<String> {
+            let (i, rest) = p.strip_prefix(path)?.strip_prefix('[')?.split_once(']')?;
+            Some(format!("{path}[{}]{rest}", to(i.parse().ok()?)?))
+        };
+        for by_tag in [&mut self.open, &mut self.decided] {
+            if let Some(s) = by_tag.get_mut(&tag.0) {
+                *s = std::mem::take(s).into_iter().map(|p| went(&p).unwrap_or(p)).collect();
+            }
+        }
+        if let Some(m) = self.element.get_mut(&tag.0) {
+            *m = std::mem::take(m).into_iter().map(|(p, i)| (went(&p).unwrap_or(p), i)).collect();
+        }
+        let key = |(t, p): (u32, String)| if t == tag.0 { (t, went(&p).unwrap_or(p)) } else { (t, p) };
+        self.move_to = std::mem::take(&mut self.move_to).into_iter().map(|(k, v)| (key(k), v)).collect();
+        self.table = std::mem::take(&mut self.table).into_iter().map(|(k, v)| (key(k), v)).collect();
+        if let Some(v) = self.table.get_mut(&(tag.0, path.to_owned())) {
+            v.compare = v.compare.and_then(&to);
+        }
+        if let Some(i) = to(self.element(tag, path)) {
+            self.set_element(tag, path, i);
+        }
     }
 
     /// Follow a block command on the list at `path`, which had `n`
@@ -355,29 +386,13 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
     out
 }
 
-/// Space inside a note's box, in points.
-const NOTE_PAD: f32 = theme::GAP;
-
-/// A section's note in a box, under the section's rule.
-pub(super) fn note_box(ui: &Ui, text: &str) {
+/// A note over a section's rows, dim, as wide as its names and values.
+pub(super) fn note_line(ui: &Ui, text: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0];
-    ui.dummy([0.0, (NOTE_PAD - ui.clone_style().item_spacing()[1]).max(0.0)]);
-    ui.indent_by(NOTE_PAD);
-    {
-        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        let right = ui.cursor_pos()[0] + (width - 2.0 * NOTE_PAD).max(1.0);
-        let _wrap = ui.push_text_wrap_pos(right);
-        ui.text(text);
-    }
-    ui.unindent_by(NOTE_PAD);
-    let bottom = ui.item_rect_max()[1] + NOTE_PAD;
-    ui.get_window_draw_list()
-        .add_rect([x, y], [x + width, bottom], theme::RULE)
-        .rounding(theme::CONTAINER_R)
-        .build();
-    ui.set_cursor_screen_pos([x, bottom]);
-    ui.dummy([width, 0.0]);
+    ui.set_cursor_screen_pos([x + sheet::LEAD, y + 2.0]);
+    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::LABEL + sheet::VALUE);
+    paragraph(ui, text, theme::DIM, width.max(1.0));
+    touch::end_at(ui, [x, ui.item_rect_max()[1] + 4.0]);
 }
 
 impl Cx<'_, '_> {
@@ -435,6 +450,27 @@ mod tests {
 
     fn tag() -> TagId {
         TagId(7)
+    }
+
+    /// A new order takes the shown element, and what is open in each, to
+    /// where the elements went.
+    #[test]
+    fn a_new_order_keeps_the_element_shown() {
+        let mut shown = Shown::default();
+        shown.set_element(tag(), "modes", 1);
+        shown.set_open(tag(), "modes[1].classes", true);
+        shown.set_element(tag(), "modes[1].classes", 4);
+        shown.set_open(tag(), "sounds", true);
+        // 0 a, 1 b, 2 c become c, a, b.
+        shown.reordered(tag(), "modes", &[2, 0, 1]);
+        assert_eq!(shown.element(tag(), "modes"), 2);
+        assert!(shown.is_open(tag(), "modes[2].classes") && !shown.is_open(tag(), "modes[1].classes"));
+        assert_eq!(shown.element(tag(), "modes[2].classes"), 4);
+        assert!(shown.is_open(tag(), "sounds"), "another list stays");
+        // The first element is shown without being kept: it is followed too.
+        let mut first = Shown::default();
+        first.reordered(tag(), "modes", &[2, 0, 1]);
+        assert_eq!(first.element(tag(), "modes"), 1);
     }
 
     #[test]
@@ -530,7 +566,7 @@ mod tests {
         assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "2 of 2");
         assert_eq!(bar.json()["buttons"]["add"], full.unwrap());
         assert_eq!(bar.json()["position"], "1 of 2");
-        assert_eq!(bar.json()["opens"], "chips");
+        assert_eq!(bar.json()["opens"], "list");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
 
         shown.set_open(weap, "parts", true);

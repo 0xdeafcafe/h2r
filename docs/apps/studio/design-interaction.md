@@ -24,7 +24,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 | A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
 | Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
 | The live view on another level | `Live view of <map>` with **Open in ick** |
-| Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
+| Off | The session menu reads `No live view`. A canvas with no picture of the level offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
 | The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
 | Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
@@ -306,8 +306,8 @@ A number field is a text box (`theme::number_box`): one click puts the
 caret in with the value selected, ready to type: Enter, Tab or a click
 away commits, Escape puts the value back, and Up and Down step it by one,
 ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
-scrubs the value instead, the pointer an east-west arrow (Shift ten times
-faster, Alt a tenth); Escape during the drag puts back the value it
+scrubs the value instead, the pointer an east-west arrow (Shift a tenth
+as fast, Alt ten times); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
 

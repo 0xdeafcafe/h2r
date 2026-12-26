@@ -103,7 +103,7 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         return;
     }
     let names = names(app, state);
-    let selected = app.encounter_selected();
+    let selected = app.desk().encounter_selected();
     let state = app.session.encounters().expect("checked above");
     let tool = &mut app.encounters;
     toolbar(ui, tool, state, selected, actions);
@@ -136,7 +136,7 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// What "Ask Agent" in the inspector is about: the selected squad, or the
 /// squad of the selected spawn.
 fn squad_subject(app: &mut App) -> Option<AskSubject> {
-    let index = squad_of(app.encounter_selected())?;
+    let index = squad_of(app.desk().encounter_selected())?;
     let context = app.edit_context(None)?;
     let tag = app.session.scenario()?.tag;
     if app.tags.tag(tag).is_none() {
@@ -177,7 +177,7 @@ fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Opt
     }
     ui.same_line();
     if controls::action(ui, &format!("{} Squad", icon::PLUS), "enc-add-squad") {
-        let name = crate::app::encounters::fresh_name("squad", state.now.squads.iter().map(|s| s.name()));
+        let name = crate::app::encounters::fresh_name("squad", state.now.ai_names());
         actions.push(Action::Encounter(Ea::AddSquad { name }));
     }
     ui.set_item_tooltip("Add a squad with no spawns");

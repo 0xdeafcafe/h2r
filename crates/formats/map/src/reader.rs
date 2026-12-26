@@ -1,6 +1,6 @@
 use crate::*;
 use std::collections::HashMap;
-use std::fs::File;
+use hostfs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 

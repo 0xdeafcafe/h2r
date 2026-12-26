@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data", "dep:zstd-any"]
 # Halo 1's disc converted into the tag store (src/halo1.rs): the import the
 # `h2` CLI runs, with the data root's file system (`content::store`).
 halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
@@ -76,6 +76,9 @@ timeline = { path = "../../runtime/timeline", optional = true }
 # The tag definitions `h2rt_init` installs for the game (feature `services`).
 tags = { workspace = true, optional = true }
 tag-defs-data = { workspace = true, optional = true }
+# The films the game records keep the C library here: scripts/game-web.sh has
+# a C compiler for wasm32 (docs/formats/zstd-any/zstd-any.md).
+zstd-any = { path = "../../formats/zstd-any", features = ["c"], optional = true }
 # The services (feature `services`). No default features: no zstd (C), no
 # host input backends, no audio device.
 xapi = { path = "../../platform/xapi", default-features = false, optional = true }

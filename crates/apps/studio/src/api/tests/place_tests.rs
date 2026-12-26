@@ -181,6 +181,68 @@ fn scatter_takes_a_circle_and_a_trigger_volume_and_refuses_what_it_cannot_do() {
 }
 
 #[test]
+fn scatter_adds_one_palette_entry_for_a_tag_no_palette_lists() {
+    let t = Temp::new("place-scatter-new-tag");
+    let (mut api, mut app) = level(&t, Vec::new());
+    open_map(&mut api, &mut app, &t, "spare.map", fixture::fixture_with_spare_weapon());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(flat(0.0));
+    let palette = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).palette.len();
+    let (before, listed) = (weapons(&app), palette(&app));
+    let item = json!({"item": {"tag": "tag:weap:objects\\test\\kit"}, "count": 3});
+    let mut preview = item.clone();
+    preview["preview"] = json!(true);
+    call(&mut api, &mut app, m::PLACE_SCATTER, scatter(preview));
+    assert_eq!((weapons(&app), palette(&app)), (before, listed), "a preview adds no entry");
+
+    // Twice: the second finds the entry the first added.
+    for k in 1..=2 {
+        call(&mut api, &mut app, m::PLACE_SCATTER, scatter(item.clone()));
+        assert_eq!((weapons(&app), palette(&app)), (before + 3 * k, listed + 1));
+    }
+    let s = app.session.scenario().unwrap();
+    for i in before..before + 6 {
+        assert_eq!(s.get(BlockKind::Weapons, i, "palette index").unwrap().as_int(), Some(listed as i64));
+    }
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!((weapons(&app), palette(&app)), (before, listed));
+    let refused = api.call(&mut app, m::PLACE_SCATTER, scatter(json!({"item": {"tag": "tag:scnr:levels\\test\\fixture"}})));
+    assert_eq!(code_of(refused), code::REFUSED);
+}
+
+#[test]
+fn scattered_scenery_rows_each_have_their_own_object_id() {
+    let t = Temp::new("place-scatter-ids");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let ids = |app: &App| -> Vec<u32> {
+        let s = app.session.scenario().unwrap();
+        s.blocks
+            .iter()
+            .filter(|b| b.def.object_type.is_some())
+            .flat_map(|b| (0..b.len()).map(|i| b.entry(i).unwrap()[0x28..0x2c].try_into().unwrap()))
+            .map(u32::from_le_bytes)
+            .collect()
+    };
+    let before = ids(&app);
+    let scenery = app.session.scenario().unwrap().block(BlockKind::Scenery).len();
+    // Neither within one scatter nor across two.
+    for _ in 0..2 {
+        let item = json!({"block": "scenery", "like": 0});
+        call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"item": item, "count": 4})));
+    }
+    let s = app.session.scenario().unwrap();
+    assert_eq!(s.block(BlockKind::Scenery).len(), scenery + 8);
+    let mut added: Vec<u32> = (scenery..scenery + 8)
+        .map(|i| u32::from_le_bytes(s.block(BlockKind::Scenery).entry(i).unwrap()[0x28..0x2c].try_into().unwrap()))
+        .collect();
+    assert!(added.iter().all(|id| !before.contains(id)), "{added:?}");
+    added.sort_unstable();
+    added.dedup();
+    assert_eq!(added.len(), 8, "{added:?}");
+}
+
+#[test]
 fn scatter_keeps_clear_of_other_placements() {
     let t = Temp::new("place-scatter-avoid");
     let (mut api, mut app) = level(&t, flat(0.0));
@@ -197,6 +259,135 @@ fn scatter_keeps_clear_of_other_placements() {
             assert!((at[0] - o[0]).hypot(at[1] - o[1]) >= 2.0, "{at:?} near {o:?}");
         }
     }
+}
+
+/// A brush of `items` drawn along the floor from (0, 0) to (30, 0).
+fn stroke(over: Value) -> Value {
+    let mut p = json!({
+        "items": [{"block": "weapons", "palette": 0}],
+        "area": {"stroke": {"points": [[0, 0, 0], [15, 0, 0], [30, 0, 0]], "radius": 4}},
+        "count": 40,
+        "spacing": 0.5,
+        "keep_clear": 0,
+        "seed": 5,
+    });
+    for (k, v) in over.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    p
+}
+
+fn at_of(r: &Value) -> Vec<[f32; 3]> {
+    r["points"].as_array().unwrap().iter().map(|p| vec3(&p["position"])).collect()
+}
+
+#[test]
+fn a_stroke_of_several_things_is_one_undo_step() {
+    let t = Temp::new("place-brush-mixed");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let scenery = |app: &App| app.session.scenario().unwrap().block(BlockKind::Scenery).len();
+    let before = (weapons(&app), scenery(&app));
+    let items = json!([{"block": "weapons", "palette": 0, "weight": 3}, {"block": "scenery", "like": 0}]);
+    let r = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"items": items})));
+    assert_eq!(r["block"], Value::Null, "the items go in two blocks");
+    let points = r["points"].as_array().unwrap();
+    let placed = r["placed"].as_array().unwrap();
+    assert_eq!((points.len(), placed.len()), (40, 40), "{}", r["short"]);
+    let of = |i: u64| points.iter().filter(|p| p["item"] == i).count();
+    assert!(of(0) > of(1) && of(1) > 0, "{} and {}", of(0), of(1));
+    assert_eq!((weapons(&app), scenery(&app)), (before.0 + of(0), before.1 + of(1)));
+    // Each point's entry stands where the point is.
+    let s = app.session.scenario().unwrap();
+    for (p, i) in points.iter().zip(placed) {
+        let block = if p["block"] == "weapons" { BlockKind::Weapons } else { BlockKind::Scenery };
+        let at = s.get(block, i.as_u64().unwrap() as usize, "position").unwrap().as_vec3().unwrap();
+        assert_eq!(at, vec3(&p["position"]));
+        assert!(at[1].abs() <= 4.0 + 1e-3 && (-4.001..=34.001).contains(&at[0]), "{at:?}");
+    }
+    assert_eq!(app.session.selection().len(), 40);
+    app.dispatch(Action::Undo);
+    assert_eq!((weapons(&app), scenery(&app)), before);
+}
+
+#[test]
+fn a_brush_never_goes_through_a_wall_unless_told() {
+    let t = Temp::new("place-brush-wall");
+    let (mut api, mut app) = level(&t, [flat(0.0), wall(2.0, 3.0)].concat());
+    let area = json!({"stroke": {"points": [[0, 0, 0]], "radius": 6}});
+    let r = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"area": area, "count": 20, "preview": true})));
+    assert!(!at_of(&r).is_empty() && at_of(&r).iter().all(|p| p[0] < 2.0), "{r}");
+    assert!(r["walled"].as_u64().unwrap() > 0, "{r}");
+    let r = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"area": area, "walls": false, "preview": true})));
+    assert!(at_of(&r).iter().any(|p| p[0] > 2.0), "{r}");
+}
+
+#[test]
+fn a_brush_keeps_off_spawns_and_paths() {
+    let t = Temp::new("place-brush-keep");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    app.dispatch(Action::MovePlacement {
+        block: BlockKind::StartingLocations,
+        index: 0,
+        position: [5.0, 0.0, 0.0],
+        ypr: None,
+    });
+    let path = json!({"through": [[20, -10, 0], [20, 10, 0]], "pieces": [{"block": "weapons", "palette": 0}]});
+    call(&mut api, &mut app, m::PATH_ADD, path);
+    let near = |r: &Value| at_of(r).iter().filter(|p| (p[0] - 5.0).hypot(p[1]) < 2.0 || (p[0] - 20.0).abs() < 1.9).count();
+    let anywhere = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"preview": true})));
+    assert!(near(&anywhere) > 0, "{anywhere}");
+    let clear = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"keep_clear": 2, "preview": true})));
+    assert_eq!(near(&clear), 0, "{clear}");
+    assert!(!at_of(&clear).is_empty() && clear["kept"].as_u64().unwrap() > 0, "{clear}");
+}
+
+#[test]
+fn a_brush_keeps_out_of_placed_water() {
+    let t = Temp::new("place-brush-water");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    call(&mut api, &mut app, m::WATER_ADD, json!({"rect": [0, -10, 15, 10], "height": 1.5}));
+    let wet = |r: &Value| at_of(r).iter().filter(|p| (0.0..=15.0).contains(&p[0])).count();
+    let dry = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"preview": true})));
+    assert_eq!(wet(&dry), 0, "{dry}");
+    assert!(!at_of(&dry).is_empty() && dry["wet"].as_u64().unwrap() > 0, "{dry}");
+    let any = call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"water": false, "preview": true})));
+    assert!(wet(&any) > 0, "{any}");
+}
+
+#[test]
+fn a_brush_with_a_wrong_part_names_it() {
+    let t = Temp::new("place-brush-wrong");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let weapon = json!({"block": "weapons", "palette": 0});
+    for (bad, says) in [
+        (json!({"item": weapon}), "not both"),
+        (json!({"items": []}), "items"),
+        (json!({"items": [{"block": "weapons", "weight": 0}]}), "weight"),
+        (json!({"items": [{"block": "weapons", "weight": -1}]}), "weight"),
+        (json!({"items": [{"block": "weapons", "radius": -1}]}), "radius"),
+        (json!({"items": [{"block": "weapons"}, {"block": "weapons", "palette": 9}]}), "palette"),
+        (json!({"slope": [30, 10]}), "slope"),
+        (json!({"height": 4}), "height"),
+        (json!({"walls": "yes"}), "walls"),
+        (json!({"keep_clear": -1}), "keep_clear"),
+        (json!({"area": {"stroke": {"points": [], "radius": 2}}}), "stroke.points"),
+        (json!({"area": {"stroke": {"points": [[0, 0, 0]]}}}), "stroke.radius"),
+    ] {
+        let e = api.call(&mut app, m::PLACE_SCATTER, stroke(bad.clone())).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {}", e.message);
+        assert!(e.message.contains(says), "{bad}: {}", e.message);
+    }
+}
+
+#[test]
+fn a_brush_leaves_the_scatter_section_as_it_was() {
+    let t = Temp::new("place-brush-section");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"preview": true})));
+    let shown = app.place_tools.scatter.region.clone();
+    assert!(shown.is_some());
+    call(&mut api, &mut app, m::PLACE_SCATTER, stroke(json!({"preview": true})));
+    assert_eq!(app.place_tools.scatter.region, shown, "the section has one thing and no limits: it cannot show a brush");
 }
 
 #[test]

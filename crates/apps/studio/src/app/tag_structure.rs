@@ -1,24 +1,29 @@
 //! Structural edits of a tag's lists (docs/apps/studio/tag-editing.md,
-//! "Lists (blocks)"): Add, Insert, Duplicate, Delete, Delete all and Move,
-//! each one undo step with what has to change with it.
+//! "Lists (blocks)"): Add, Insert, Duplicate, Paste, Delete, Delete all and
+//! Move, of one element or of many, each one undo step with what has to
+//! change with it.
 //!
 //! - **Duplicate** copies deep: the copy's nested lists and data are new
 //!   room with the original's bytes, never shared with it ([`copy_plan`]).
 //! - **Index fields** that point into the list (a definition note saying
-//!   `index into <list>`, [`indexes`]) are renumbered in the same step
+//!   `index into <list>`, [`indexes`], or a row of
+//!   [`index_links::LINKS`]) are renumbered in the same step
 //!   ([`index_refs`], [`remapped`]).
 //! - **Preflight** ([`refusal`]) says why a command is off before it runs;
 //!   a refused command changes nothing.
 //! - The bar's head line states the count, the range and the room
 //!   ([`count_words`]) and where the change is kept ([`destination`]).
 //!
-//! The form's bar, the element table and `tag.block.*` all run a
-//! [`Command`] through [`App::structure`] (the window: `Action::Structure`).
+//! The form's bar, the element table, the clipboard and `tag.block.*` all
+//! run a [`Command`] through [`App::structure`] (the window:
+//! `Action::Structure`).
+use std::ops::Range;
 use std::sync::Arc;
 
-use map::TagId;
+use map::{FourCC, TagId};
 use tags::registry::{Field, Kind, Layout};
 
+use super::index_links::{self, Link};
 use super::tag_api;
 use crate::App;
 use crate::app::{BlockOp, TagDoc, TagWrite};
@@ -40,6 +45,29 @@ pub enum Op {
     /// Put the elements in a new order: the old indices, in it
     /// (`fields::form::moved_order`).
     Move(Vec<u32>),
+    /// Insert `count` blank elements, the first at `at`.
+    Insert { at: u32, count: u32 },
+    /// Delete these elements, in any order.
+    Remove(Vec<u32>),
+    /// Copy these elements (deep), the copies together after the last of
+    /// them, in the list's order.
+    Duplicate(Vec<u32>),
+    /// Insert copied elements, the first at `at`: each its bytes, laid out
+    /// as the list's. Their nested lists and data are left empty.
+    Paste { at: u32, elements: Vec<Vec<u8>>, from: PasteFrom },
+}
+
+/// Where pasted elements were copied from: whether the entry numbers in
+/// them name entries of the tag they go into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteFrom {
+    /// The list they go into: a number into it follows, as a copy's does.
+    ThisList,
+    /// Another list of the tag: only a number into a list of its own name
+    /// can mean another entry here.
+    ThisTag,
+    /// Another tag, or it is not known: every number is as it was there.
+    Elsewhere,
 }
 
 /// What a command did.
@@ -47,12 +75,40 @@ pub enum Op {
 pub struct Outcome {
     /// The list's elements after it.
     pub count: u32,
-    /// The element it made (an add, insert or copy), with its real index.
+    /// The first element it made (an add, insert, copy or paste), with its
+    /// real index.
     pub index: Option<u32>,
+    /// The game searches this list by name: what it made went where its
+    /// name does, not where it was asked for.
+    pub sorted: bool,
     /// Index fields it renumbered.
     pub renumbered: usize,
     /// What a copy copied besides the element.
     pub copied: Copied,
+    /// Entry numbers in pasted elements left as they were copied: they
+    /// counted another list's entries.
+    pub unchecked: usize,
+}
+
+impl Outcome {
+    /// What it did besides, for the status line: `; 2 index fields
+    /// renumbered`. Empty when it did nothing besides.
+    pub fn words(&self) -> String {
+        let mut out = String::new();
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        if self.renumbered > 0 {
+            out.push_str(&format!("; {} index field{} renumbered", self.renumbered, s(self.renumbered)));
+        }
+        if self.unchecked > 0 {
+            out.push_str(&format!(
+                "; {} index number{} in them left as copied, check {}",
+                self.unchecked,
+                s(self.unchecked),
+                if self.unchecked == 1 { "it" } else { "them" }
+            ));
+        }
+        out
+    }
 }
 
 /// The nested lists, their elements and the data a deep copy copies.
@@ -192,15 +248,16 @@ pub fn count_words(count: u32, capacity: u32) -> String {
     }
 }
 
-/// Whether the list may grow past its room: growing is on, and the list
-/// is not a structure BSP's or in room that grew and is not yet saved.
-pub fn can_grow(doc: &TagDoc, tag: TagId, list: &List) -> bool {
-    doc.allow_growth
-        && doc.tag(tag).is_some_and(|t| t.bsp.is_none())
-        && !doc.is_grown_room(list.pair)
+/// Whether a list of `tag` may grow past its room: growing is on, and the
+/// tag is not a structure BSP's.
+pub fn can_grow(doc: &TagDoc, tag: TagId) -> bool {
+    doc.allow_growth && doc.tag(tag).is_some_and(|t| t.bsp.is_none())
 }
 
 // --- Preflight ---
+
+/// Why the entries of a list the game searches by name do not move.
+const BY_NAME: &str = "the game finds these by their names, so they stay in the order it searches them in";
 
 /// Why `op` may not run on `list`, if it may not. Checked before the
 /// command, so a refused command changes nothing.
@@ -218,6 +275,31 @@ pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String>
             Err(why) => Some(why),
         },
         Op::Block(op) => doc.block_refusal(tag, list.pair, &list.child, op).map(str::to_owned),
+        Op::Insert { at, count } => room_refusal(doc, tag, list, *at, *count as usize),
+        Op::Paste { at, elements, .. } => {
+            let size = list.child.size as usize;
+            if elements.iter().any(|e| e.len() != size) {
+                return Some(format!("a copied element is not laid out as {}'s are", list.label));
+            }
+            room_refusal(doc, tag, list, *at, elements.len())
+        }
+        Op::Remove(indices) | Op::Duplicate(indices) => {
+            let named = picked(indices);
+            let Some(&last) = named.last() else {
+                return Some("no element was named".into());
+            };
+            if last >= list.count {
+                return Some(format!("{} has {} elements: none is at {last}", list.label, list.count));
+            }
+            if matches!(op, Op::Remove(_)) {
+                return None;
+            }
+            match copies_plan(doc, tag, list, &named) {
+                Ok(plan) if plan.is_empty() => room_refusal(doc, tag, list, last + 1, named.len()),
+                Ok(_) => None,
+                Err(why) => Some(why),
+            }
+        }
         Op::Move(order) => {
             let mut sorted = order.clone();
             sorted.sort_unstable();
@@ -225,6 +307,8 @@ pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String>
                 Some(format!("a new order names each of the {} elements once", list.count))
             } else if order.iter().copied().eq(0..list.count) {
                 Some("Already there".into())
+            } else if !super::string_ids::order_is_searchable(doc, tag, list, order) {
+                Some(BY_NAME.into())
             } else {
                 None
             }
@@ -232,20 +316,34 @@ pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String>
     }
 }
 
+/// Why `count` more elements may not go in at `at`, if they may not: room
+/// for all of them, in the list as it is or by growing it.
+fn room_refusal(doc: &TagDoc, tag: TagId, list: &List, at: u32, count: usize) -> Option<String> {
+    if count == 0 {
+        return Some("no element was named".into());
+    }
+    if at > list.count {
+        return Some(format!("{} has {} elements: nothing is before {at}", list.label, list.count));
+    }
+    if (list.count as usize).saturating_add(count) <= list.capacity as usize {
+        return None;
+    }
+    doc.growth_refusal(tag).map(str::to_owned)
+}
+
 /// Whether the list is full: no room left, and growing it refused. A
 /// full list's Add, Insert and Duplicate say so in their label.
 pub fn is_full(doc: &TagDoc, tag: TagId, list: &List) -> bool {
-    list.count >= list.capacity && !can_grow(doc, tag, list)
+    list.count >= list.capacity && !can_grow(doc, tag)
 }
 
 // --- Deep copy ---
 
 /// What a copy of element `i` copies besides its own bytes, or why it
 /// cannot be copied. An element with no nested elements or data is copied
-/// as it is. One with them needs room for the copy in the list as it is
-/// (a copy in grown room could not hold new room of its own until the map
-/// is saved), growing on for the nested room, and nested elements with no
-/// lists or data of their own: a copy goes one level deep.
+/// as it is. One with them needs growing on for the nested room, and
+/// nested elements with no lists or data of their own: a copy goes one
+/// level deep.
 pub fn copy_plan(doc: &TagDoc, tag: TagId, list: &List, i: u32) -> Result<Copied, String> {
     if i >= list.count {
         return Err("no such element".into());
@@ -283,19 +381,25 @@ pub fn copy_plan(doc: &TagDoc, tag: TagId, list: &List, i: u32) -> Result<Copied
     if plan.is_empty() {
         return Ok(plan);
     }
-    if doc.is_grown_room(list.address) {
-        return Err("the list lies in room that grew and is not saved yet: save, reopen the map, then copy".into());
-    }
-    if list.count >= list.capacity {
-        return Err(format!(
-            "{} is full: a copy with nested lists or data needs room in the list as it is",
-            list.label
-        ));
-    }
     if !doc.allow_growth {
         return Err("a copy's nested lists and data need new room: turn on Edit > Allow growing full blocks".into());
     }
+    if let Some(why) = doc.growth_refusal(tag) {
+        return Err(why.into());
+    }
     Ok(plan)
+}
+
+/// [`copy_plan`] of several elements: what their copies copy between them.
+pub fn copies_plan(doc: &TagDoc, tag: TagId, list: &List, indices: &[u32]) -> Result<Copied, String> {
+    let mut all = Copied::default();
+    for &i in indices {
+        let one = copy_plan(doc, tag, list, i)?;
+        all.lists += one.lists;
+        all.elements += one.elements;
+        all.data += one.data;
+    }
+    Ok(all)
 }
 
 /// Whether the element at `at` has a nested list with elements or data
@@ -388,6 +492,7 @@ fn copy_element(doc: &mut TagDoc, tag: TagId, from: u32, to: u32, layout: &Layou
 /// The list a field indexes: an integer whose definition note says
 /// `index into <list>`, where `<list>` is the list field's name (the
 /// `jmad` definitions' `0x0 i16 sound -- E index into sound_references`).
+/// [`index_links::LINKS`] has the ones no note says this way.
 pub fn indexes(f: &Field) -> Option<&str> {
     if !matches!(f.kind, Kind::Int { count: 1, .. }) {
         return None;
@@ -425,7 +530,8 @@ pub struct IndexRef {
 
 /// Every field of the tag that holds an index into the list at `path`:
 /// an index field whose nearest element with a list of that name (itself,
-/// or one it is inside) is the element holding this list.
+/// or one it is inside) is the element holding this list, and the ones
+/// [`index_links::LINKS`] ties to the list.
 pub fn index_refs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<IndexRef> {
     let Ok(list) = list(doc, tag, path) else {
         return Vec::new();
@@ -433,13 +539,19 @@ pub fn index_refs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<IndexRef> {
     let (Some(root), Some(t)) = (doc.layout(tag).cloned(), doc.tag(tag)) else {
         return Vec::new();
     };
+    let place = format!("{}{}", index_links::place(&list.owner), list.field);
+    let links: Links = index_links::into_list(t.group, &place).into_iter().map(|l| (l, l.field)).collect();
     let mut out = Vec::new();
-    if mentions(&root, &list.field, 0) {
+    if !links.is_empty() || mentions(&root, &list.field, 0) {
         let walk = Walk { doc, tag, name: &list.field, owner: &list.owner };
-        walk.element(t.address, &root, "", None, &mut out, 0);
+        walk.element(t.address, &root, "", None, &links, &mut out, 0);
     }
     out
 }
+
+/// The rows of [`index_links::LINKS`] a walk still follows, each with what
+/// is left of its field's place from the element the walk is at.
+type Links = Vec<(&'static Link, &'static str)>;
 
 struct Walk<'w> {
     doc: &'w TagDoc,
@@ -449,7 +561,17 @@ struct Walk<'w> {
 }
 
 impl Walk<'_> {
-    fn element<'p>(&self, at: u32, layout: &Layout, prefix: &'p str, nearest: Option<&'p str>, out: &mut Vec<IndexRef>, depth: u32) {
+    #[allow(clippy::too_many_arguments)]
+    fn element<'p>(
+        &self,
+        at: u32,
+        layout: &Layout,
+        prefix: &'p str,
+        nearest: Option<&'p str>,
+        links: &Links,
+        out: &mut Vec<IndexRef>,
+        depth: u32,
+    ) {
         if depth > 16 {
             return;
         }
@@ -459,9 +581,8 @@ impl Walk<'_> {
             .any(|f| f.name == self.name && matches!(f.kind, Kind::Block(_)));
         let here = if holds { Some(prefix) } else { nearest };
         for f in &layout.fields {
-            if indexes(f) == Some(self.name)
-                && here == Some(self.owner)
-                && let Kind::Int { bytes, signed, .. } = &f.kind
+            if let Kind::Int { bytes, signed, count: 1, .. } = &f.kind
+                && self.names_entry(at, layout, prefix, here, links, f)
             {
                 let address = at + f.offset;
                 if let Some(b) = self.doc.read(self.tag, address, u32::from(*bytes)) {
@@ -474,18 +595,67 @@ impl Walk<'_> {
                     });
                 }
             }
-            if let Kind::Block(child) = &f.kind
-                && mentions(child, self.name, 0)
+            let Kind::Block(child) = &f.kind else { continue };
+            let inside: Links = links
+                .iter()
+                .filter_map(|&(l, rest)| {
+                    let (step, rest) = rest.split_once('.')?;
+                    (step == f.name).then_some((l, rest))
+                })
+                .collect();
+            if (!inside.is_empty() || mentions(child, self.name, 0))
                 && let Some((n, a)) = self.doc.block(self.tag, at + f.offset, child)
             {
                 let step = tag_api::step_name(layout, f);
                 for i in 0..n {
                     let inner = format!("{prefix}{step}[{i}].");
-                    self.element(a + i * child.size, child, &inner, here, out, depth + 1);
+                    self.element(a + i * child.size, child, &inner, here, &inside, out, depth + 1);
                 }
             }
         }
     }
+
+    /// Whether field `f` of the element at `at` names an entry of the list
+    /// this walk is for.
+    fn names_entry(&self, at: u32, layout: &Layout, prefix: &str, here: Option<&str>, links: &Links, f: &Field) -> bool {
+        let Some((link, _)) = links.iter().find(|(_, rest)| *rest == f.name) else {
+            return indexes(f) == Some(self.name) && here == Some(self.owner);
+        };
+        index_links::same_branch(self.owner, prefix)
+            && link.other.is_none_or(|beside| {
+                layout.fields.iter().find(|o| o.name == beside).is_some_and(|o| {
+                    let Kind::Int { bytes, signed, .. } = &o.kind else { return false };
+                    self.doc
+                        .read(self.tag, at + o.offset, u32::from(*bytes))
+                        .is_some_and(|b| int_value(&b, *signed) == -1)
+                })
+            })
+    }
+}
+
+/// How many entry numbers the element `bytes` of the list at `place`
+/// ([`index_links::place`]) of a `group` tag holds: into the list named
+/// `only`, or into any. What a paste from another tag leaves as copied.
+fn entry_numbers(group: FourCC, place: &str, layout: &Layout, bytes: &[u8], only: Option<&str>) -> usize {
+    layout
+        .fields
+        .iter()
+        .filter(|f| {
+            let Kind::Int { bytes: width, signed, count: 1, .. } = &f.kind else { return false };
+            let field = format!("{place}.{}", f.name);
+            let list = index_links::LINKS
+                .iter()
+                .find(|l| l.group == group.0 && l.field == field)
+                .map(|l| l.list.rsplit('.').next().unwrap_or(l.list))
+                .or_else(|| indexes(f));
+            let at = f.offset as usize;
+            list.is_some_and(|l| only.is_none_or(|o| o == l))
+                && bytes
+                    .get(at..at + usize::from(*width))
+                    // None is -1, or all ones where the field has no sign.
+                    .is_some_and(|b| int_value(b, *signed) >= 0 && b.iter().any(|&x| x != 0xff))
+        })
+        .count()
 }
 
 fn int_value(b: &[u8], signed: bool) -> i64 {
@@ -504,6 +674,31 @@ fn encode(v: i64, bytes: u8) -> Vec<u8> {
     (v as u64).to_le_bytes()[..usize::from(bytes)].to_vec()
 }
 
+/// The elements a command names, in the list's order, once each.
+pub fn picked(indices: &[u32]) -> Vec<u32> {
+    let mut v = indices.to_vec();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// The elements `op` makes in a list of `n`: their indices after it.
+fn fresh(op: &Op, n: u32) -> Range<u32> {
+    let run = |at: u32, count: usize| at..at + count as u32;
+    match op {
+        Op::Block(BlockOp::Add) => run(n, 1),
+        Op::Block(BlockOp::Insert(i)) => run(*i, 1),
+        Op::Block(BlockOp::Duplicate(i)) => run(i + 1, 1),
+        Op::Insert { at, count } => run(*at, *count as usize),
+        Op::Duplicate(v) => {
+            let from = picked(v);
+            run(from.last().map_or(n, |i| i + 1), from.len())
+        }
+        Op::Paste { at, elements, .. } => run(*at, elements.len()),
+        Op::Block(BlockOp::Remove(_) | BlockOp::Clear) | Op::Remove(_) | Op::Move(_) => 0..0,
+    }
+}
+
 /// Where an index `v` into a list of `n` elements goes after `op`: none
 /// when the element it named is gone. A negative index (none) and one
 /// past the list stay as they are.
@@ -513,13 +708,17 @@ pub fn remapped(op: &Op, n: u32, v: i64) -> Option<i64> {
     }
     let k = v as u32;
     match op {
-        Op::Block(BlockOp::Add) => Some(v),
-        Op::Block(BlockOp::Insert(i)) => Some(if k >= *i { v + 1 } else { v }),
-        Op::Block(BlockOp::Duplicate(i)) => Some(if k > *i { v + 1 } else { v }),
         Op::Block(BlockOp::Remove(i)) if k == *i => None,
         Op::Block(BlockOp::Remove(i)) => Some(if k > *i { v - 1 } else { v }),
         Op::Block(BlockOp::Clear) => None,
+        Op::Remove(gone) if gone.contains(&k) => None,
+        Op::Remove(gone) => Some(v - picked(gone).iter().filter(|&&i| i < k).count() as i64),
         Op::Move(order) => order.iter().position(|&o| o == k).map(|p| p as i64),
+        // The rest make elements: the ones from there on move up.
+        _ => {
+            let new = fresh(op, n);
+            Some(if k >= new.start { v + i64::from(new.end - new.start) } else { v })
+        }
     }
 }
 
@@ -541,20 +740,27 @@ pub fn renumber_preview(refs: &[IndexRef], op: &Op, n: u32) -> Option<String> {
     ))
 }
 
+/// The element a path is in or under, of the list at `list`:
+/// `parts[3].value` is in 3 of `parts`.
+fn entry_of(path: &str, list: &str) -> Option<u32> {
+    path.strip_prefix(list)?.strip_prefix('[')?.split(']').next()?.parse().ok()
+}
+
 /// Renumber the index fields into the list at `path` after `op` changed
 /// it from `n` elements. A field that named a deleted element is set to
 /// none (`-1`) when it is signed. A new blank element's own fields are
-/// left at their defaults.
+/// left at their defaults, and one pasted from elsewhere keeps the numbers
+/// it came with ([`Outcome::unchecked`]); a copy of an element of this
+/// list follows as the element it copies does.
 fn renumber(doc: &mut TagDoc, tag: TagId, path: &str, op: &Op, n: u32) -> Result<usize, String> {
-    let fresh = match op {
-        Op::Block(BlockOp::Add) => Some(n),
-        Op::Block(BlockOp::Insert(i)) => Some(*i),
-        _ => None,
+    let own = match op {
+        Op::Block(BlockOp::Add | BlockOp::Insert(_)) | Op::Insert { .. } => fresh(op, n),
+        Op::Paste { from, .. } if *from != PasteFrom::ThisList => fresh(op, n),
+        _ => 0..0,
     };
-    let skip = fresh.map(|k| format!("{path}[{k}]."));
     let mut done = 0;
     for r in index_refs(doc, tag, path) {
-        if skip.as_deref().is_some_and(|s| r.path.starts_with(s)) {
+        if !own.is_empty() && entry_of(&r.path, path).is_some_and(|k| own.contains(&k)) {
             continue;
         }
         let to = match remapped(op, n, r.value) {
@@ -584,23 +790,24 @@ fn renumber(doc: &mut TagDoc, tag: TagId, path: &str, op: &Op, n: u32) -> Result
 pub fn step_label(list: &List, op: &Op) -> String {
     let name = &list.label;
     let n = list.count;
+    let elements = |m: usize| format!("{m} element{}", if m == 1 { "" } else { "s" });
     match op {
         Op::Block(BlockOp::Add) => format!("{name}: + element {n}"),
         Op::Block(BlockOp::Insert(i)) => format!("{name}: + element {i}"),
         Op::Block(BlockOp::Duplicate(i)) => format!("{name}: + element {} (copy of {i})", i + 1),
         Op::Block(BlockOp::Remove(i)) => format!("{name}: \u{2212} element {i}"),
         Op::Block(BlockOp::Clear) => format!("{name}: \u{2212} all {n} elements"),
+        Op::Insert { at, count } => format!("{name}: + {} at {at}", elements(*count as usize)),
+        Op::Remove(v) => match picked(v)[..] {
+            [i] => format!("{name}: \u{2212} element {i}"),
+            ref v => format!("{name}: \u{2212} {}", elements(v.len())),
+        },
+        Op::Duplicate(v) => match picked(v)[..] {
+            [i] => format!("{name}: + element {} (copy of {i})", i + 1),
+            ref v => format!("{name}: + {} (copies)", elements(v.len())),
+        },
+        Op::Paste { at, elements: e, .. } => format!("{name}: + {} pasted at {at}", elements(e.len())),
         Op::Move(_) => format!("{name}: elements moved"),
-    }
-}
-
-/// The element a command made, with its real index.
-fn made(op: &Op, n: u32) -> Option<u32> {
-    match op {
-        Op::Block(BlockOp::Add) => Some(n),
-        Op::Block(BlockOp::Insert(i)) => Some(*i),
-        Op::Block(BlockOp::Duplicate(i)) => Some(i + 1),
-        _ => None,
     }
 }
 
@@ -624,27 +831,131 @@ pub fn apply(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     }
 }
 
-fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
+pub(crate) fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     let tag = cmd.tag;
     let list = list(doc, tag, &cmd.path)?;
     if let Some(why) = refusal(doc, tag, &list, &cmd.op) {
         return Err(why);
     }
     let n = list.count;
+    let size = list.child.size;
     let mut copied = Copied::default();
+    let mut unchecked = 0;
     match &cmd.op {
         Op::Block(BlockOp::Duplicate(i)) => {
             copied = copy_plan(doc, tag, &list, *i)?;
             duplicate(doc, tag, &list, *i, copied)?;
         }
         Op::Block(op) => doc.block_op(tag, list.pair, &list.child, op)?,
+        Op::Insert { at, count } => {
+            append(doc, tag, &list, *count)?;
+            settle(doc, tag, &list, *count, *at, &cmd.path)?;
+        }
+        Op::Remove(indices) => {
+            // The ones that go move to the end in one write, then the list
+            // is that much shorter: hundreds go without the rest of the
+            // list written again for each.
+            let gone = picked(indices);
+            let kept = (0..n).filter(|i| gone.binary_search(i).is_err());
+            let order: Vec<u32> = kept.chain(gone.iter().copied()).collect();
+            if !order.iter().copied().eq(0..n) {
+                doc.reorder(tag, list.pair, &list.child, &order, &format!("move elements of {}", cmd.path))?;
+            }
+            for k in 0..gone.len() as u32 {
+                doc.block_op(tag, list.pair, &list.child, &BlockOp::Remove(n - 1 - k))?;
+            }
+        }
+        Op::Duplicate(indices) => {
+            let from = picked(indices);
+            let m = from.len() as u32;
+            copied = copies_plan(doc, tag, &list, &from)?;
+            append(doc, tag, &list, m)?;
+            // The list may have moved to grown room: read where it is.
+            let (_, a) = doc.block(tag, list.pair, &list.child).ok_or("the list moved out of the tag")?;
+            for (k, i) in from.iter().enumerate() {
+                copy_element(doc, tag, a + i * size, a + (n + k as u32) * size, &list.child, !copied.is_empty())?;
+            }
+            settle(doc, tag, &list, m, fresh(&cmd.op, n).start, &cmd.path)?;
+        }
+        Op::Paste { at, elements, from } => {
+            let m = elements.len() as u32;
+            append(doc, tag, &list, m)?;
+            let (_, a) = doc.block(tag, list.pair, &list.child).ok_or("the list moved out of the tag")?;
+            let group = doc.tag(tag).ok_or("the tag is gone")?.group;
+            let place = format!("{}{}", index_links::place(&list.owner), list.field);
+            for (k, bytes) in elements.iter().enumerate() {
+                let bytes = without_children(&list.child, bytes);
+                unchecked += match from {
+                    PasteFrom::ThisList => 0,
+                    PasteFrom::ThisTag => entry_numbers(group, &place, &list.child, &bytes, Some(&list.field)),
+                    PasteFrom::Elsewhere => entry_numbers(group, &place, &list.child, &bytes, None),
+                };
+                doc.write(TagWrite {
+                    tag,
+                    address: a + (n + k as u32) * size,
+                    bytes,
+                    label: format!("{} {}", list.child.name, n + k as u32),
+                    merge: None,
+                })?;
+            }
+            settle(doc, tag, &list, m, *at, &cmd.path)?;
+        }
         // The elements keep their origins, so a Save says the new order as
         // `move` lines (`app/edit_lines.rs`), not as every field rewritten.
         Op::Move(order) => doc.reorder(tag, list.pair, &list.child, order, &format!("move elements of {}", cmd.path))?,
     }
     let renumbered = renumber(doc, tag, &cmd.path, &cmd.op, n)?;
     let count = doc.pair(tag, list.pair).map_or(0, |(c, _)| c);
-    Ok(Outcome { count, index: made(&cmd.op, n), renumbered, copied })
+    let made = fresh(&cmd.op, n);
+    let mut index = (!made.is_empty()).then_some(made.start);
+    let mut renumbered = renumbered;
+    let mut sorted = false;
+    // New entries of a list the game searches go where their names do.
+    if let Some(was) = index {
+        let now = self::list(doc, tag, &cmd.path)?;
+        if let Some(order) = super::string_ids::search_order(doc, tag, &now) {
+            index = order.iter().position(|&i| i == was).map(|i| i as u32);
+            sorted = true;
+            renumbered += run(doc, &Command { tag, path: cmd.path.clone(), op: Op::Move(order) })?.renumbered;
+        }
+    }
+    Ok(Outcome {
+        count,
+        index,
+        sorted,
+        renumbered,
+        copied,
+        unchecked,
+    })
+}
+
+/// `m` blank elements at the end of the list.
+fn append(doc: &mut TagDoc, tag: TagId, list: &List, m: u32) -> Result<(), String> {
+    (0..m).try_for_each(|_| doc.block_op(tag, list.pair, &list.child, &BlockOp::Add))
+}
+
+/// Put the last `m` elements, new to a list that had `list.count`, at `at`:
+/// one write, however many there are.
+fn settle(doc: &mut TagDoc, tag: TagId, list: &List, m: u32, at: u32, path: &str) -> Result<(), String> {
+    let n = list.count;
+    if at >= n {
+        return Ok(());
+    }
+    let order: Vec<u32> = (0..at).chain(n..n + m).chain(at..n).collect();
+    doc.reorder(tag, list.pair, &list.child, &order, &format!("move elements of {path}"))
+}
+
+/// An element's bytes with every nested list and data reference blank: a
+/// pasted element does not share the copied one's.
+fn without_children(layout: &Layout, bytes: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    for f in layout.fields.iter().filter(|f| matches!(f.kind, Kind::Block(_) | Kind::Data)) {
+        let at = f.offset as usize;
+        if let Some(pair) = out.get_mut(at..at + 8) {
+            pair.fill(0);
+        }
+    }
+    out
 }
 
 impl App {
@@ -705,6 +1016,21 @@ mod tests {
         assert_eq!(remapped(&Op::Block(BlockOp::Clear), 5, 0), None);
         assert_eq!(remapped(&Op::Move(vec![2, 0, 1]), 3, 2), Some(0));
         assert_eq!(remapped(&Op::Move(vec![2, 0, 1]), 3, 0), Some(1));
+    }
+
+    #[test]
+    fn an_index_follows_past_many_elements() {
+        let rm = Op::Remove(vec![4, 1, 1]);
+        assert_eq!([0, 1, 2, 4, 5].map(|v| remapped(&rm, 6, v)), [Some(0), None, Some(1), None, Some(3)]);
+        // Copies of 0 and 2 go in together after 2.
+        let copies = Op::Duplicate(vec![2, 0]);
+        assert_eq!([0, 2, 3].map(|v| remapped(&copies, 5, v)), [Some(0), Some(2), Some(5)]);
+        assert_eq!(remapped(&Op::Insert { at: 1, count: 3 }, 4, 1), Some(4));
+        let paste = Op::Paste { at: 0, elements: vec![vec![], vec![]], from: PasteFrom::Elsewhere };
+        assert_eq!(remapped(&paste, 4, 3), Some(5));
+        assert_eq!(remapped(&paste, 4, -1), Some(-1));
+        assert_eq!(entry_of("parts[12].value", "parts"), Some(12));
+        assert_eq!(entry_of("parts_b[1].value", "parts"), None);
     }
 
     #[test]

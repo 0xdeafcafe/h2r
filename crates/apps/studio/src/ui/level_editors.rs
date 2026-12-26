@@ -121,8 +121,12 @@ impl Studio {
                                     camera: *app.session.camera(),
                                     steer: !shot,
                                     cancel: false,
+                                    marks_by_game: false,
+                                    gizmo_by_game: false,
                                 };
-                                self.viewport.draw(ui, app, gpu, &world, &mut stage_actions);
+                                let mut asked = Vec::new();
+                                self.viewport.draw(ui, app, gpu, &world, &mut asked);
+                                stage_actions.extend(crate::viewport::action::queued(asked));
                                 self.play.overlay(ui, app, Some(stage));
                             }
                         }

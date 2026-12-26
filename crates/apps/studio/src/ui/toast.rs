@@ -43,7 +43,7 @@ pub fn draw(ui: &Ui) {
     let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::CONTAINER_R));
     crate::ui::controls::toast_window(ui, "##studio-toast", flags)
         .build(|| {
-            let _face = theme::panel_face(ui, true);
+            let _face = theme::panel_face(ui);
             ui.text(&text);
         });
 }

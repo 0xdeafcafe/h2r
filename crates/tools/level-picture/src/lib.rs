@@ -1,0 +1,196 @@
+//! One frame of an open level, drawn by `native_render::Renderer` with no
+//! game (docs/apps/studio/level-view.md): what Studio's viewport, the
+//! `level-view` process and the browser editor share.
+//!
+//! ```text
+//!  LevelLook ──────────────┐
+//!  Level: worlds, objects, ├─> LevelPicture::draw ─> LevelFrame ─> Renderer
+//!   collision, fog, camera,│                                          │
+//!   the caller's layers ───┘                 Drawn: HostedFrame, gaps <┘
+//! ```
+//!
+//! The caller reads the level and adds what a crate of the game draws (the
+//! sky model, the lit objects) as [`Level::scene`] layers.
+
+use std::sync::Arc;
+
+use frame_types::RenderCamera;
+use level_frame::{LevelFrame, Look, Shared, SharedScene, share};
+use native_render::{HostedFrame, RenderOptions, Renderer};
+use scenario_edit::collision_view::LevelCollision;
+use scenario_edit::geometry::Camera;
+use scenario_edit::native_view::{self, NativeWorld};
+use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
+
+pub mod layers;
+mod look;
+
+pub use look::LevelLook;
+
+use layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
+
+/// What every level lacks here with no layer of the caller's, each with its
+/// cause: the page's table (docs/apps/studio/level-view.md, "What the
+/// renderer alone does not draw").
+pub const GAPS: &[&str] = &[
+    "sky model: its stage is in a game crate",
+    "lit objects and their shadows: their stage is in a game crate; the model pass draws the objects",
+    "animated objects and cloth: the simulation poses them",
+    "effects, particles and weather: the simulation spawns them",
+    "dynamic lights, decals, decorators and water: read from the game's memory",
+];
+
+/// The level a frame is drawn of.
+pub struct Level<'a> {
+    pub worlds: &'a SharedWorlds,
+    /// The placed objects for the model pass; none when a layer of `scene`
+    /// draws them.
+    pub objects: Option<&'a SharedObjects>,
+    /// What the Collision look draws in place of the world.
+    pub collision: Option<&'a LevelCollision>,
+    pub fog: frame_scene::ViewFog,
+    pub camera: RenderCamera,
+    /// The caller's own layers of the frame's scene.
+    pub scene: Vec<SharedScene>,
+}
+
+/// A frame, and what is known of it.
+pub struct Drawn {
+    pub frame: HostedFrame,
+    /// The stages it ran, in order.
+    pub names: Vec<&'static str>,
+    /// Whether the worlds drew the game's world programs
+    /// (`level_world::GameWorldDraw`).
+    pub game_world: bool,
+    /// What of the level's own stages the renderer could not draw, each
+    /// named.
+    pub gaps: Vec<String>,
+}
+
+/// The renderer that draws a level, kept from frame to frame.
+#[derive(Default)]
+pub struct LevelPicture {
+    renderer: Option<Renderer>,
+    tick: u32,
+    /// The collision stage, kept while the level's collision is the same
+    /// (its address and its surface count) so its upload is made once.
+    collision: Option<((usize, usize), Shared)>,
+}
+
+impl LevelPicture {
+    /// Another level is drawn next: nothing of the last one is kept.
+    pub fn level_changed(&mut self) {
+        self.collision = None;
+    }
+
+    /// Draws `level` in `look` at `size` ([`Viewport::target_size`]).
+    pub fn draw(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        level: Level<'_>,
+        look: &LevelLook,
+        size: [u32; 2],
+    ) -> Drawn {
+        let [width, height] = Viewport::target_size(size);
+        let Level {
+            worlds,
+            objects,
+            collision,
+            fog,
+            camera,
+            scene,
+        } = level;
+        // Each world names its own gap for the look (`NativeWorld::gap`).
+        let mut gaps = Vec::new();
+        for world in lock(worlds).iter_mut() {
+            world.set_transparent_geometry(look.transparent);
+            world.set_lighting(look.view);
+            gaps.extend(world.gap().map(|g| format!("world: {g}")));
+        }
+
+        let mut opaque: Vec<Shared> = Vec::new();
+        let mut after_lights: Vec<Shared> = Vec::new();
+        if look.world {
+            if look.view.draws_world() {
+                let (world, after) = world_layers(worlds);
+                opaque.push(world);
+                after_lights.push(after);
+            } else {
+                opaque.push(self.collision_stage(collision, &mut gaps));
+            }
+        }
+        if let Some(objects) = objects.filter(|_| look.objects) {
+            opaque.push(object_layer(objects));
+        }
+        let mut names: Vec<&'static str> = opaque
+            .iter()
+            .chain(&after_lights)
+            .map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name())
+            .collect();
+        names.extend(
+            scene
+                .iter()
+                .map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()),
+        );
+        let game_world = lock(worlds).iter().any(NativeWorld::draws_game_world);
+
+        let frame = LevelFrame {
+            camera,
+            opaque,
+            after_lights,
+            scene,
+            look: Look {
+                sun: look.sun,
+                sun_scale: look.sun_scale,
+                tag_sun: look.tag_sun,
+                clouds: look.clouds,
+                fog: look.fog.then_some(fog),
+                sky: Viewport::background(),
+                lighting: look.lighting(),
+                debug: look.view.debug_mode(),
+            },
+        };
+        let renderer = self.renderer.get_or_insert_with(|| {
+            Renderer::with_options(ctx.clone(), (width, height), RenderOptions::default())
+        });
+        self.tick = self.tick.wrapping_add(1);
+        let frame = frame.draw(renderer, (width, height), self.tick);
+        Drawn {
+            frame,
+            names,
+            game_world,
+            gaps,
+        }
+    }
+
+    /// The collision BSP in place of the world, by the game's model pass
+    /// (`level_frame::collision`).
+    fn collision_stage(
+        &mut self,
+        collision: Option<&LevelCollision>,
+        gaps: &mut Vec<String>,
+    ) -> Shared {
+        let surfaces = collision.map_or(0, |c| c.surfaces.len());
+        if surfaces == 0 {
+            gaps.push(NO_COLLISION_GAP.to_owned());
+        }
+        let key = (collision.map_or(0, |c| std::ptr::from_ref(c) as usize), surfaces);
+        if let Some((held, stage)) = &self.collision
+            && *held == key
+        {
+            return Arc::clone(stage);
+        }
+        let triangles = collision.map(collision_triangles).unwrap_or_default();
+        let stage = share(level_frame::collision::CollisionStage::new(triangles));
+        self.collision = Some((key, Arc::clone(&stage)));
+        stage
+    }
+}
+
+/// The editor's camera as a frame of `size` takes it: the frame graph draws
+/// every view on the guest's 640 by 480 and scales it to the target.
+pub fn camera(camera: &Camera, size: [u32; 2]) -> RenderCamera {
+    let mut view = native_view::render_camera(camera, Viewport::target_size(size));
+    view.viewport = [0, 0, 480, 640];
+    view
+}

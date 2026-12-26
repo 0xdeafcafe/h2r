@@ -380,9 +380,10 @@ fn the_listener_answers_a_knock_and_ignores_anything_else() {
     assert!(send("GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400"));
     assert_eq!(knocks.load(Ordering::SeqCst), 0);
     assert!(send("POST /knock HTTP/1.1\r\nContent-Length: 0\r\n\r\n").starts_with("HTTP/1.1 204"));
-    assert_eq!(knocks.load(Ordering::SeqCst), 1);
+    // The answer goes out before the knock is counted: count once it has ended.
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
+    assert_eq!(knocks.load(Ordering::SeqCst), 1);
 }
 
 /// Plugging a headset in is not a knock: the devices list changes and no

@@ -22,7 +22,9 @@ use std::sync::atomic::AtomicU64;
 mod area;
 mod collision;
 mod ground;
+mod level;
 mod multi;
+mod names;
 mod nav;
 mod props;
 mod read;
@@ -54,6 +56,9 @@ struct Doc {
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
+    /// The water the map came with, or why it did not read
+    /// ([`crate::water`]).
+    water: std::result::Result<crate::water::LevelWater, String>,
     /// The structure BSPs' collision surfaces, classified against the
     /// drawn triangles ([`crate::collision_view`]).
     collision: crate::collision_view::LevelCollision,
@@ -755,6 +760,11 @@ impl Session {
             (None, None) => (&[], 0),
         }
     }
+    /// The water the open map came with, or why it did not read. Water the
+    /// editor lays is not in it.
+    pub fn water(&self) -> std::result::Result<Option<&crate::water::LevelWater>, &str> {
+        self.doc.as_ref().map(|d| d.water.as_ref()).transpose().map_err(String::as_str)
+    }
     /// The open map's textured world and object models, if built.
     pub fn scene(&self) -> Option<&Arc<Scene>> {
         match (&self.doc, &self.reference) {
@@ -1127,8 +1137,9 @@ impl Session {
 
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
-    pub fn apply(&mut self, command: Command) -> Result<()> {
+    pub fn apply(&mut self, mut command: Command) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        command.ops = doc.scenario.with_flag_rules(command.ops);
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
@@ -1184,6 +1195,13 @@ impl Session {
     /// ([`Self::step_serial`]).
     pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
         self.steps = steps;
+    }
+    /// Why [`Self::undo`] (else [`Self::redo`]) is not taken, when a
+    /// compiled script holds what it would take or move
+    /// ([`crate::edit::History::step_refusal`]).
+    pub fn step_refusal(&self, undo: bool) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        doc.history.step_refusal(&doc.scenario, undo)
     }
     /// The number of the step [`Self::undo`] takes.
     pub fn step_serial(&self) -> Option<u64> {
@@ -1382,12 +1400,46 @@ impl Session {
         if !grown.is_empty() && !self.allow_growth {
             return Err(Error::Refused(GROWTH_OFF));
         }
+        let trees = self.scenario().map(|s| s.tag_trees().to_vec()).unwrap_or_default();
+        self.put_tag_blocks(grown, trees)
+    }
+
+    /// Replace the tag editor's grown blocks that hold blocks (see
+    /// [`Scenario::set_tag_trees`]); refused while growth is off. With no
+    /// room for them the ones before stay.
+    pub fn set_tag_trees(&mut self, trees: Vec<crate::TreeGrown>) -> Result<()> {
+        if !trees.is_empty() && !self.allow_growth {
+            return Err(Error::Refused(GROWTH_OFF));
+        }
+        let grown = self.scenario().map(|s| s.tag_grown().to_vec()).unwrap_or_default();
+        self.put_tag_blocks(grown, trees)
+    }
+
+    /// Replace both of the tag editor's sets of grown blocks at once (see
+    /// [`Scenario::set_tag_blocks`]), so a block can move from one to the
+    /// other; refused while growth is off. With no room both stay as they
+    /// were.
+    pub fn set_tag_blocks(
+        &mut self,
+        grown: Vec<crate::TagGrown>,
+        trees: Vec<crate::TreeGrown>,
+    ) -> Result<()> {
+        if !(grown.is_empty() && trees.is_empty()) && !self.allow_growth {
+            return Err(Error::Refused(GROWTH_OFF));
+        }
+        self.put_tag_blocks(grown, trees)
+    }
+    fn put_tag_blocks(
+        &mut self,
+        grown: Vec<crate::TagGrown>,
+        trees: Vec<crate::TreeGrown>,
+    ) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        let before = doc.scenario.tag_grown().to_vec();
-        doc.scenario.set_tag_grown(grown)?;
+        let before = (doc.scenario.tag_grown().to_vec(), doc.scenario.tag_trees().to_vec());
+        doc.scenario.set_tag_blocks(grown, trees)?;
         if self.out_of_room() {
             if let Some(doc) = self.doc.as_mut() {
-                let _ = doc.scenario.set_tag_grown(before);
+                let _ = doc.scenario.set_tag_blocks(before.0, before.1);
             }
             return Err(Error::Refused(GROWTH_REFUSAL));
         }
@@ -1512,6 +1564,23 @@ impl Session {
         }
         let len = self.scenario()?.block(kind).len() + 1;
         self.kind_growth_refusal(kind, len)
+    }
+
+    /// Why nothing can be placed from `slot`, if nothing can: the
+    /// block's own rule ([`Self::add_refusal`]), then, for a tag its
+    /// palette does not list yet, the palette's growth.
+    pub fn palette_slot_refusal(&self, slot: &crate::PaletteSlot) -> Option<&'static str> {
+        self.add_refusal(slot.kind).or_else(|| self.palette_growth_refusal(slot))
+    }
+
+    /// Why `slot`'s palette entry cannot be added, if it needs adding and
+    /// cannot be: a palette that outgrows the source is written whole at
+    /// the end of the tag memory, as any block is.
+    pub fn palette_growth_refusal(&self, slot: &crate::PaletteSlot) -> Option<&'static str> {
+        slot.add?;
+        let b = self.scenario()?.block(slot.kind);
+        let stride = b.def.palette.as_ref()?.stride as usize;
+        self.block_growth_refusal(b.palette.len() + 1, b.palette_capacity(), stride)
     }
 
     /// Remove an entry (the block's last entry takes its slot), as one undo
