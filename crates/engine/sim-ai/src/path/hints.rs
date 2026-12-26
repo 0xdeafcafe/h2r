@@ -558,5 +558,4 @@ pub async fn find_hoist_marker(cx: &mut AiCx<'_>, actor: u32, unit: u32, step: f
 }
 
 #[cfg(test)]
-#[path = "hints_tests.rs"]
 mod tests;

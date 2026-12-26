@@ -357,5 +357,4 @@ pub async fn path_state_approach_point(cx: &mut AiCx<'_>, state: u32, point: u32
 }
 
 #[cfg(test)]
-#[path = "build_tests.rs"]
 mod tests;
