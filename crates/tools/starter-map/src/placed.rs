@@ -20,12 +20,16 @@ use structure_import::{Options, Scene};
 use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
 use structure_pack::placed::{Brought, FILE};
-use structure_pack::{Field, Index, Packed, Stand, Thing, ThingKind};
+use structure_pack::{Field, Index, Packed, Placed, Stand, Thing, ThingKind};
 
 use crate::{Error, Result};
 
+pub use structure_pack::Sketch;
 pub use structure_pack::pack::Row;
 pub use structure_pack::placed::{Add, Change, Move, Placements};
+
+/// The file beside [`FILE`] with what is not built yet.
+const WAITING: &str = "placing.toml";
 
 /// What stands in a map and what of it did not come, for `report.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -134,6 +138,38 @@ pub(crate) fn keep_placed(package_dir: &Path, name: &str, placed: &Placements) -
         };
     }
     content::store::write_atomic(&at, placed.to_toml().as_bytes()).map_err(|e| unread(&at, e))
+}
+
+/// Where the structures wait that are to stand in map `name` of a package
+/// and are not built into it yet.
+fn waiting_in(package_dir: &Path, name: &str) -> PathBuf {
+    package_dir.join("sources").join(name).join(WAITING)
+}
+
+/// The structures map `name` is to have, when it is not built with them yet.
+pub fn load_waiting(package_dir: &Path, name: &str) -> Result<Option<Placements>> {
+    let at = waiting_in(package_dir, name);
+    match hostfs::read_to_string(&at) {
+        Ok(text) => Placements::parse(&text)
+            .map(Some)
+            .map_err(|e| unread(&at, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(unread(&at, e)),
+    }
+}
+
+/// Keeps `placed` for the next build of map `name`, or takes away what was
+/// kept. Like the map's own list it is words and numbers only.
+pub fn keep_waiting(package_dir: &Path, name: &str, placed: Option<&Placements>) -> Result<()> {
+    let at = waiting_in(package_dir, name);
+    match placed {
+        Some(placed) => content::store::write_atomic(&at, placed.to_toml().as_bytes())
+            .map_err(|e| unread(&at, e)),
+        None => match hostfs::remove_file(&at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(unread(&at, e)),
+            _ => Ok(()),
+        },
+    }
 }
 
 /// Whether the player's pack has every structure of `placed`, cut as the map
@@ -306,10 +342,12 @@ pub(crate) fn bring(
     structures: &[Packed],
     report: &mut Report,
 ) -> Result<()> {
+    // A number can be given again once the last structure is taken away.
+    let same = |p: &Placed, q: &Placed| (p.id, &p.key) == (q.id, &q.key);
     for gone in had
         .placed
         .iter()
-        .filter(|p| placed.placed.iter().all(|q| q.id != p.id))
+        .filter(|p| !placed.placed.iter().any(|q| same(p, q)))
     {
         for thing in &gone.things {
             let block = block_of(thing.kind);
@@ -325,7 +363,7 @@ pub(crate) fn bring(
     }
     for (p, packed) in placed.placed.iter_mut().zip(structures) {
         let stand = p.stand();
-        let Some(before) = had.placed.iter().find(|q| q.id == p.id) else {
+        let Some(before) = had.placed.iter().find(|q| same(p, q)) else {
             p.things = add(session, packed, &stand, report)?;
             continue;
         };

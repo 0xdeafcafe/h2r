@@ -55,7 +55,7 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use starter_map::{
-    Census, Kind, Mesh, Request, Template, build_with, load_mesh, load_placed, package_map, place_structures, restructure,
+    Census, Kind, Mesh, Request, Template, build_with, load_mesh, load_placed, package_map, place_structures, place_structures_if, restructure,
     write, write_again,
 };
 use structure_import::Mesh as SceneMesh;
@@ -443,6 +443,12 @@ fn a_structure_stands_in_a_map_and_leaves_it() -> Res<()> {
 
     let again = placed.clone();
     placed.remove(id);
+    // Told not to, a build leaves the package as it was.
+    let was = package_map(data.path(), &written.name)?;
+    let stopped = place_structures_if(data.path(), &written.name, &placed, &disc, &|| false);
+    assert!(matches!(stopped, Err(starter_map::Error::Stopped)));
+    assert_eq!(package_map(data.path(), &written.name)?, was);
+    assert_eq!(load_placed(&written.dir, &written.name)?, again);
     place_structures(data.path(), &written.name, &placed, &disc)?;
     let without = package_map(data.path(), &written.name)?;
     assert!(!disc_mark::holds(&without), "nothing of the disc is in it any more");

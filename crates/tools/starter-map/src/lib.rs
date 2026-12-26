@@ -56,7 +56,7 @@ pub mod template;
 
 pub use build::{
     BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
-    load_mesh, open, own_eye, package_map, place_structures, restructure, shader_of, write, write_again,
+    load_mesh, open, own_eye, package_map, place_structures, place_structures_if, restructure, shader_of, write, write_again,
 };
 pub use coverage::Census;
 pub use placed::load_placed;
@@ -101,6 +101,9 @@ pub enum Error {
     /// The built scenario does not cover a mode the template claims.
     #[error("new map modes: {0}")]
     Coverage(String),
+    /// Whoever asked for the build no longer wants it.
+    #[error("the map changed while it was being built")]
+    Stopped,
     /// Writing the package failed.
     #[error("new map package: {0}")]
     Package(String),
