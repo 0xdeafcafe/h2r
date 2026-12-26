@@ -197,7 +197,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `Ground`, `Op` and `Drag` in `crates/tools/ground-edit`; `world.patch.set` for the game |
+| Ground, paint | `terrain.state`, `terrain.do`, `terrain.look`, `terrain.tool`; `palettes.list` and `place.scatter` for things |
 | Water | `water.tool`, `water.add`, `water.set`, `water.looks` |
 | Sky | `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
@@ -209,5 +209,5 @@ Xbox, or the level is over it.
 
 ## Not verified
 
-- Ground, building and events have no Studio calls. The crates named above do
+- Building and events have no Studio calls. The crates named above do
   the work; the app's side is to be made with the screens.
