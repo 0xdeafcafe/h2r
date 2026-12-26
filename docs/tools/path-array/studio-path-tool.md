@@ -1,13 +1,13 @@
 # Studio's Path tool
 
 Status: Partly built. Built: the maths, the World's Path tool, the `path.*` API and the Level target. Design: the Forge target.
-Code: `crates/apps/studio/src/app/path_tool.rs` (state, writes, recipes), `crates/apps/studio/src/viewport/path_tool.rs` (the pointer and the drawing), `crates/apps/studio/src/ui/path_tool.rs` (the panel and piece picker), `crates/apps/studio/src/api/path.rs` (`path.*`), `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`).
+Code: `crates/apps/studio/src/app/path_tool.rs` (state, writes, recipes), `crates/apps/studio/src/viewport/path_tool.rs` (the pointer and the drawing), `crates/apps/studio/src/ui/path_tool.rs` (the pane's content and the piece picker), `crates/apps/studio/src/api/path.rs` (`path.*`), `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`).
 Switch: none.
 
 The Path tool repeats scenery, crates, weapons or any other palette item along a curve drawn over the World. The level gets plain placements. Studio keeps the curve and its options, the recipe, so the path stays editable after it is placed.
 
 ```
- pointer, panel, path.* ──> PathDoc { recipe, pieces }
+  pointer, pane, path.* ──> PathDoc { recipe, pieces }
                                  │ PathRecipe::place (path-array)
                                  v
                               Layout { placements } ──> boxes in the World, budget
@@ -21,7 +21,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 
 ## The tool
 
-**Path** is in the World toolbar's More menu, under Edit (Alt+L), and in the command bar as **Draw a path**. It needs an open level. Forge mode refuses it.
+**Path** is in the World's strip and in the command bar as **Draw a path**. It needs an open level. Forge mode refuses it.
 
 | Input in the World | Does |
 |---|---|
@@ -35,7 +35,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 | Enter | places a new path |
 | Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool. Forge mode takes the tool away and puts a dragged point back as Esc does |
 
-The panel down the picture's right edge holds the rest.
+The bar over the picture has **New path**, **Closed loop** and **Delete the point**; the **Path** pane at the right has the rest, and the status bar says what the next press does.
 
 | Section | Controls |
 |---|---|
@@ -58,7 +58,7 @@ A placed path is a set of entries in the scenario's own placement blocks (scener
 | A path knows its entries by their placement identity, so other edits may move their indices. Its recipe goes with Undo and Redo: the newest revision with a piece still in the level is the one shown | `PathTool::placed`, `Revision` |
 | A piece moved by hand stays moved until the path is written again, which puts it back on the curve. One deleted by hand counts as `missing` until then | `Desk::paths_placed` |
 | A piece takes its model's length along X to start with, and sits with its model's middle on the curve | `Desk::path_piece` |
-| A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the panel says so | `Desk::path_entries` |
+| A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the pane says so | `Desk::path_entries` |
 | Each scenery piece gets an object id of its own | `Desk::path_entries` |
 | **Keep pieces only** (`path.bake`) forgets the recipe. The scenario does not change, so it is no undo step. A recipe the map's file holds is there until a save, so the map counts as unsaved and Save writes the file without it | `App::path_bake`, `App::paths_unsaved` |
 
@@ -76,7 +76,7 @@ On opening, each recipe finds its pieces again by tag and position (within 0.001
 
 ## The `path.*` API
 
-`path.tool`, `path.list`, `path.preview`, `path.add`, `path.set`, `path.remove` and `path.bake` call the functions the pointer and the panel call. [agent-api-extensions.md](../../apps/studio/agent-api/agent-api-extensions.md#path) has their params, answers and refusals.
+`path.tool`, `path.list`, `path.preview`, `path.add`, `path.set`, `path.remove` and `path.bake` call the functions the pointer and the pane call. [agent-api-extensions.md](../../apps/studio/agent-api/agent-api-extensions.md#path) has their params, answers and refusals.
 
 ## The Forge target
 
