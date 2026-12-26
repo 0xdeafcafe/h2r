@@ -257,6 +257,52 @@ pub struct PictureEvent {
     pub height: u32,
 }
 
+/// The size a `src` frame shows at in a `width` x `width` box: its aspect
+/// kept, never scaled up, at least one pixel each way.
+pub fn fit(src: (u32, u32), width: u32) -> (u32, u32) {
+    let (w, h) = (src.0.max(1), src.1.max(1));
+    if w <= width && h <= width {
+        return (w, h);
+    }
+    let scale = width as f64 / w.max(h) as f64;
+    let dim = |v: u32| ((v as f64 * scale).round() as u32).clamp(1, width);
+    (dim(w), dim(h))
+}
+
+/// `src` (RGBA8, `from` pixels) scaled to `to` by averaging the source
+/// pixels under each target pixel.
+pub fn scale_rgba(src: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    if from == to {
+        return src.to_vec();
+    }
+    let (sw, sh) = (from.0 as usize, from.1 as usize);
+    let (dw, dh) = (to.0 as usize, to.1 as usize);
+    let mut out = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
+        let y0 = y * sh / dh;
+        let y1 = ((y + 1) * sh / dh).max(y0 + 1).min(sh);
+        for x in 0..dw {
+            let x0 = x * sw / dw;
+            let x1 = ((x + 1) * sw / dw).max(x0 + 1).min(sw);
+            let mut sum = [0u32; 4];
+            for sy in y0..y1 {
+                let row = &src[(sy * sw + x0) * 4..(sy * sw + x1) * 4];
+                for px in row.chunks_exact(4) {
+                    for c in 0..4 {
+                        sum[c] += u32::from(px[c]);
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let at = (y * dw + x) * 4;
+            for c in 0..4 {
+                out[at + c] = ((sum[c] + n / 2) / n) as u8;
+            }
+        }
+    }
+    out
+}
+
 // ---- the ring ----
 
 /// Frames the ring holds.

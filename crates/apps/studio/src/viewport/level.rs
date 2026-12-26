@@ -25,12 +25,12 @@
 use std::sync::{Arc, Mutex};
 
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
-use level_frame::{LevelFrame, LevelLayer, Look, SceneLayer, Shared, SharedScene, Sun, share};
-use native_render::program::ViewInputs;
+use level_frame::{LevelFrame, Look, SceneLayer, Shared, SharedScene, Sun, share};
+use level_view::layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
-use scenario_edit::native_view::{Lighting as WorldLook, NativeWorld, Phase};
-use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
+use scenario_edit::native_view::{Lighting as WorldLook, NativeWorld};
+use scenario_edit::render::{Viewport, lock};
 use timeline::host_clock::Instant;
 
 /// What a frame's look needs from the document, read before the frame
@@ -431,89 +431,12 @@ impl SkyLayer {
     }
 }
 
-/// The world's phases as a stage.
-struct WorldStage {
-    worlds: SharedWorlds,
-    phase: Phase,
-}
-
-/// `worlds` as a frame's opaque and after-lights layers, as the World
-/// viewport draws its level: the Pose stage's Level background
-/// (`app::pose_level`).
-pub(crate) fn world_layers(worlds: &SharedWorlds) -> (Shared, Shared) {
-    (share(WorldStage { worlds: Arc::clone(worlds), phase: Phase::Opaque }), share(WorldStage { worlds: Arc::clone(worlds), phase: Phase::After }))
-}
-
-impl LevelLayer for WorldStage {
-    fn name(&self) -> &'static str {
-        match self.phase {
-            Phase::After => "world layers",
-            _ => "world",
-        }
-    }
-
-    /// The world stage's own call when Dynamic finds no sun bake: the live
-    /// sky term follows the clock and the light is noted for the clouds and
-    /// the volumes later in the frame.
-    fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if self.phase == Phase::Opaque
-            && let Some(first) = lock(&self.worlds).first().filter(|w| !w.draws_game_world())
-        {
-            first.sky_frame(device, queue);
-        }
-    }
-
-    /// The game's world's sun frame casts the frame's object shadows.
-    fn set_casters(&mut self, map_epoch: u64, casters: Vec<frame_scene::NearbyCaster>) {
-        if self.phase != Phase::After {
-            for world in lock(&self.worlds).iter_mut() {
-                world.set_casters(map_epoch, casters.clone());
-            }
-        }
-    }
-
-    fn draw(&mut self, on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, camera: &frame_types::RenderCamera, view: &ViewInputs) -> usize {
-        let size = [on.size.0, on.size.1];
-        NativeWorld::record_worlds(
-            &mut lock(&self.worlds), self.phase, &on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth,
-            on.depth_format, size, camera, view, on.lighting,
-        )
-    }
-}
-
-/// The placed objects' native models as a stage: the debug views' (Flat,
-/// Lightmap only, Collision), drawn by the game's model pass in the
-/// frame's debug mode.
-struct ObjectStage(SharedObjects);
-
-impl LevelLayer for ObjectStage {
-    fn name(&self) -> &'static str {
-        "objects"
-    }
-
-    fn draw(&mut self, on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, camera: &frame_types::RenderCamera, _: &ViewInputs) -> usize {
-        let size = [on.size.0, on.size.1];
-        match lock(&self.0).as_mut() {
-            Some(objects) => objects.record(&on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth, on.depth_format, size, camera),
-            None => 0,
-        }
-    }
-}
-
-/// The collision look's gap: the level has no collision surfaces read.
-pub(crate) const NO_COLLISION_GAP: &str = "collision: the level's collision BSP did not read, so the collision stage draws nothing";
-
 /// What the game's renderer draws nothing of in `look`, nothing standing
 /// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
 /// look). The sky model's and the objects' are their own
 /// ([`LevelView::draw`]).
 pub(crate) fn gaps(look: WorldLook, bsp_gaps: impl IntoIterator<Item = String>) -> Vec<String> {
     if look == WorldLook::Game { bsp_gaps.into_iter().collect() } else { Vec::new() }
-}
-
-/// The level's collision surfaces as the collision stage's triangles.
-pub(crate) fn collision_triangles(collision: &scenario_edit::collision_view::LevelCollision) -> Vec<[[f32; 3]; 3]> {
-    collision.surfaces.iter().flat_map(|s| s.triangles()).collect()
 }
 
 impl LevelView {
@@ -575,8 +498,9 @@ impl LevelView {
                     opaque.push(Arc::clone(stage));
                 }
             } else {
-                opaque.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::Opaque }));
-                after_lights.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::After }));
+                let (world, after) = world_layers(&worlds);
+                opaque.push(world);
+                after_lights.push(after);
             }
         }
         // The sky model and the objects fill the frame's scene.
@@ -612,7 +536,7 @@ impl LevelView {
                     None => {}
                 }
             } else {
-                opaque.push(share(ObjectStage(objects)));
+                opaque.push(object_layer(&objects));
             }
         }
 

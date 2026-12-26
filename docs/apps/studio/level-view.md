@@ -1,0 +1,193 @@
+# The level without the game
+
+Status: Partly built. The renderer process is built; Studio does not start it yet. What is not built is marked **Design** in [the slices](#slices).
+Code: `crates/apps/level-view` (`level.rs` draws, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol). Tests: the same files, `crates/apps/level-view/tests/process.rs`.
+Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
+
+Opening a level starts two processes. `level-view` has the renderer and no
+simulation, and draws the level as soon as the map is read. `h2` starts
+behind it at low priority and is needed for Play. The rule that must hold:
+**the World shows a picture of the open level whether or not a game runs**.
+
+## How it works
+
+```text
+                     render.picture, render.view, host.window.resize, render.capture
+          ┌───────────────────────────────────────────────────────────┐
+ Studio ──┤                                                           │
+   │      └─> level-view   native-render + level-frame                │  no simulation
+   │            level.open, level.look, level.place                   │  no guest, no game crate
+   │                                                                  │
+   └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
+```
+
+Both processes answer the same picture and camera calls on a Unix socket,
+with the types of `agent-proto` and `agent-proto-render`. Studio opens
+either one's picture with the same reader (`play::picture::Picture`), so a
+frame's tools, overlays and picks work on both.
+
+### Why a process
+
+| | In Studio's window | A process |
+|---|---|---|
+| A renderer rebuild | relinks and restarts Studio | swaps the process; Studio stays open |
+| A GPU hang or a panic in the renderer | takes the edits with it | the picture stops, the process starts again |
+| The picture's path | a texture on the same device | a shared surface, the path the game's picture takes |
+| Memory | one copy of the level | a second copy of the level's textures while both run |
+
+### Who draws
+
+| Moment | World's picture | `h2` |
+|---|---|---|
+| A level is opening | the last level's frame is gone; the footer has the read's progress | starting, low priority |
+| The level is read | `level-view` | starting, low priority |
+| The game has drawn the level | the game | at rest, normal priority |
+| Play before the game is up | `level-view`, and one line of progress under it | normal priority |
+| Playing | the game | running |
+| The game stops or crashes | `level-view`, and the reason with **Restart game** under it | gone |
+| `level-view` is missing or dead | the game when it is up, else its waiting line | as without this feature |
+
+The game's picture takes over at rest because it has what the renderer
+alone lacks: [the gaps](#what-the-renderer-alone-does-not-draw) and tag
+edits. When slices 3 to 5 have closed those, `level-view` stays on show
+until Play and comes back on Edit (**Design**).
+
+### The handover
+
+1. Studio opens the game's picture beside the one on show. Both are
+   given the editor's camera.
+2. The game's picture replaces the other when its first frame of the
+   level is in hand (`play::world_cut`), in the same UI frame. No frame is
+   drawn with neither.
+3. `level-view` stays up and is sent the camera, so going back is the same
+   change the other way. It draws only when something changed and a reader
+   shows its picture: hidden, it costs memory and no GPU time.
+
+### Starting the game
+
+| `game_start` | Opening a level | Play |
+|---|---|---|
+| `background` (default) | starts `h2` at rest, low priority | mounts it in place |
+| `play` | starts nothing | starts `h2` |
+| `never` | starts nothing | refused, naming the setting |
+
+`game.settings {live_world}` is the same choice as `background` or `play`.
+Low priority is macOS's background state for the process (`setpriority`,
+`PRIO_DARWIN_BG`). Studio takes it off when Play is asked for, when the
+game is about to show the level, or when `level-view` is not drawing and
+the game's picture is what the user waits for. Other systems start the game
+at normal priority: they do not let a process raise it again.
+
+### Edits
+
+| Edit | To `level-view` | To the game |
+|---|---|---|
+| Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
+| Time of day, sun, clouds, Lighting look | `level.look` | `render.*`, as today |
+| Layers | `level.look` | the viewport's own |
+| Tag fields, bitmaps, geometry, undo of them | **Design**: the play copy the game takes is opened again (`level.open`) | the mount or the reload |
+
+### What the renderer alone does not draw
+
+`level.status` names each one that applies to the open level, and
+`game.status` passes the list on as `level_view.gaps`.
+
+| Missing at rest | Cause | What closes it |
+|---|---|---|
+| Sky model | `HostSky` is in `game-render`, which depends on `game-core` | a crate with `native_objects_glue::host` and its planner, used by both (slice 3) |
+| Lit objects and the shadows they cast | the same: `HostObjects`. The process draws them by the model pass, lit by the lightmap under them | slice 3 |
+| Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | lit objects from slice 3, functions at rest values |
+| Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |
+| Cloth | its points are simulated | the rest shape from the model |
+| Effects and particles | spawned by the simulation; `sim-effects` runs on guest state | none planned |
+| Weather | the rain and snow particles are the simulation's; the fog and the sky's colour are drawn | none planned |
+| Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
+| Decals and decorators | planned from guest tables by `game-render` | the BSP tag's own blocks through `native_render::load` |
+| Water and mirrors | their passes take the game's camera stack | `World::water` planes as stages |
+| Bloom and screen effects | read from the game's post state | the sky's and scenario's values as a struct |
+
+### The same picture, checked
+
+**Design.** `view.compare_renderers` takes `render.capture` from both
+processes at one camera and size, and gives
+`agent_proto_render::compare`'s numbers (the share of pixels that differ,
+the largest difference) and a difference picture. The two captures need the
+same Lighting look, clock and pane size, and a game that has drawn since the
+last camera move. It is the test for closing each gap above.
+
+### Rebuilding the renderer
+
+**Design.** `game.rebuild {target}`:
+
+| `target` | Builds | Restarts | Keeps |
+|---|---|---|---|
+| `renderer` | `-p level-view` | `level-view` | the game, the edits, the camera |
+| `game` (default) | `-p cli --bin h2` | the game | the edits, the camera ([engine-loop.md](engine-loop.md)) |
+
+A `native-render` edit rebuilds five crates of the process:
+
+| Crate | Seconds |
+|---|---|
+| `native-render` | 49 |
+| `level-light` | 7 |
+| `scenario-edit` | 45 |
+| `level-frame`, `level-view` | not measured |
+
+They compile one after the other, about 100 s and the link. The seconds are
+kache's medians for a play build
+([the figures](../../dev/notes/2026-12-26-rebuild-time.md)). The game's
+chain for the same edit ends in `boot` and `h2`, past `game-core` (154 s)
+and `game-render` (102 s). `level-view` is built with its own feature set,
+so its first build compiles the engine crates it uses once more.
+
+## Interfaces
+
+The process takes `--socket PATH`, exits when Studio does (`H2_EDITOR_PID`),
+and answers one JSON-RPC line per request.
+
+| Method | Does |
+|---|---|
+| `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial` |
+| `level.status` | the level, `opening` (what is being read), `ready` or `failed` with the reason, frames drawn, whether the picture has settled, the gaps |
+| `level.look` | sun, clouds, Lighting look and the layers shown |
+| `level.place` | the placements to draw, all of them, for the open its `serial` names |
+| `render.view`, `render.view.live` | the camera, as the game takes it |
+| `host.window.resize` | the picture's size in pixels |
+| `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |
+| `render.capture` | the picture as a PNG, once it has settled (two seconds after the last change or compiled program); `tick`, `pass`, `lighting`, `options` and `game_id` are refused |
+| `session.status`, `session.methods` | as the game's |
+
+## Slices
+
+| | What | State |
+|---|---|---|
+| 1 | The process: opens a level, draws it, publishes the picture | Built |
+| 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Design |
+| 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
+| 4 | Tag, bitmap and geometry edits reach the process | Design |
+| 5 | The process draws in Edit whether or not a game is at rest; the comparison | Design |
+| 6 | `game.rebuild {target: "renderer"}` | Design |
+
+## Rules and limits
+
+- `level-view` never depends on `game-core`, `game-render`, `agent` or `boot`.
+  The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
+- `level-view` is found beside Studio's binary, then beside the `h2` in use.
+- A level whose map is only in Studio's memory (a new map, a package) is
+  written to a file in the process's scratch folder for it to read.
+- A Halo 1 map read from its source has no Halo 2 map for the process and
+  keeps its card.
+
+## Not verified
+
+- The time from opening a level to its first picture, with and without the
+  game starting behind it.
+- How much longer a game takes to boot in the background state.
+- The memory both processes hold with one level open.
+
+## Related
+
+[game-view.md](game-view.md), [loading.md](loading.md),
+[engine-loop.md](engine-loop.md), [frame.md](frame.md),
+[sim-render-split.md](../../engine/sim-bridge/sim-render-split.md),
+[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).

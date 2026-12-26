@@ -1,7 +1,7 @@
 //! What the viewport draws when the map's art is at hand: the structure
 //! BSP textured with each shader's base map, and the placed objects' render
 //! models, read from the user's own map at run time. UI-free and GPU-free;
-//! `crate::render::Viewport::set_scene` uploads it.
+//! `scenario_edit::render::Viewport::set_scene` uploads it.
 //!
 //! - The base map of a shader is the first bitmap of its compiled
 //!   postprocess whose tag name reads as diffuse ([`bitmap_role`]), the
@@ -46,8 +46,7 @@ use tags::model::RenderModelGeometry;
 /// Bind-pose meshes missing from the open scene, resolved against the
 /// same map and shared resource files as the scenario's placed objects.
 /// The viewport's live instances (`render.rs`) are its only reader.
-#[cfg(feature = "native-preview")]
-pub(crate) fn streamed_models(source: &MapSource, objects: Vec<TagId>) -> crate::Result<Scene> {
+pub fn streamed_models(source: &MapSource, objects: Vec<TagId>) -> crate::Result<Scene> {
     let mut map = source.open()?;
     let mut raw = geometry::RawFiles::open(source)?;
     let mut builder = SceneBuilder::new(&mut map, &mut raw, resource_files(source));
@@ -1054,7 +1053,7 @@ pub struct LightFloor {
 /// Index the editor's floor triangles or the native world's index ranges
 /// without copying vertices out of the mesh.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FloorGrid<T> {
+pub struct FloorGrid<T> {
     cells: HashMap<(i32, i32), Vec<T>>,
     /// Triangles too wide to list per cell, tested by every query.
     wide: Vec<T>,
@@ -1104,7 +1103,7 @@ impl<T: Copy> FloorGrid<T> {
         (x / FLOOR_CELL).floor() as i32
     }
 
-    pub(crate) fn insert(&mut self, triangle: &[Vec3; 3], i: T) {
+    pub fn insert(&mut self, triangle: &[Vec3; 3], i: T) {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         for p in triangle {
             for k in 0..2 {
@@ -1127,7 +1126,7 @@ impl<T: Copy> FloorGrid<T> {
         }
     }
 
-    pub(crate) fn candidates(&self, p: Vec3) -> impl Iterator<Item = T> + '_ {
+    pub fn candidates(&self, p: Vec3) -> impl Iterator<Item = T> + '_ {
         let cell = (Self::cell(p[0]), Self::cell(p[1]));
         let listed = self.cells.get(&cell).map_or(&[][..], Vec::as_slice);
         listed.iter().chain(&self.wide).copied()
@@ -1355,7 +1354,7 @@ impl Scene {
     /// Pick the same authoring glyphs and static models the viewport draws.
     /// A live-linked placement has its glyph at the authored position and
     /// the stream supplies the mesh at the object's current position.
-    pub(crate) fn pick_visible(
+    pub fn pick_visible(
         &self,
         markers: &[Marker],
         ray: &Ray,
@@ -2777,72 +2776,6 @@ mod tests {
         assert!(Blend::ALL.windows(2).all(|w| w[0] < w[1]), "draw order");
     }
 
-    #[cfg(feature = "native-preview")]
-    #[test]
-    fn cpu_blends_match_the_viewport_translation() {
-        use gfx::state::{BlendFactor::*, BlendOp::*, RenderState};
-
-        fn preview_blend(state: &wgpu::BlendState) -> Option<Blend> {
-            use wgpu::BlendFactor as F;
-            let c = state.color;
-            if c.operation != wgpu::BlendOperation::Add {
-                return None;
-            }
-            match (c.src_factor, c.dst_factor) {
-                (F::Dst, F::Src) | (F::Src, F::Dst) => Some(Blend::Double),
-                (F::Dst, F::Zero) | (F::Zero, F::Src) => Some(Blend::Multiply),
-                (F::One | F::SrcAlpha, F::One) => Some(Blend::Additive),
-                (F::SrcAlpha, F::OneMinusSrcAlpha) => Some(Blend::Alpha),
-                _ => None,
-            }
-        }
-
-        let factors = [
-            Zero,
-            One,
-            SrcColor,
-            InvSrcColor,
-            SrcAlpha,
-            InvSrcAlpha,
-            DestAlpha,
-            InvDestAlpha,
-            DestColor,
-            InvDestColor,
-            SrcAlphaSat,
-            ConstantColor,
-            InvConstantColor,
-            ConstantAlpha,
-            InvConstantAlpha,
-        ];
-        for blend_op in [
-            Add,
-            AddSigned,
-            Subtract,
-            ReverseSubtract,
-            ReverseSubtractSigned,
-            Min,
-            Max,
-        ] {
-            for src_blend in factors {
-                for dst_blend in factors {
-                    let state = RenderState {
-                        blend_enable: true,
-                        blend_op,
-                        src_blend,
-                        dst_blend,
-                        ..Default::default()
-                    };
-                    let gpu = gfx::translate::blend_state(&state);
-                    assert_eq!(
-                        blend_of_state(&state),
-                        gpu.as_ref().and_then(preview_blend),
-                        "{blend_op:?} {src_blend:?} {dst_blend:?}"
-                    );
-                }
-            }
-        }
-    }
-
     #[test]
     fn illum_templates_emit_and_engine_bitmaps_are_never_pictures() {
         assert!(template_emits("shaders\\shader_templates\\opaque\\illum"));
@@ -2925,17 +2858,6 @@ mod tests {
         assert!(close3(a.direction, sun_direction(std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_4)));
         assert!(!close3(b.direction, a.direction));
         assert_eq!((before.fog.unwrap().density, after.fog.unwrap().density), (0.25, 0.75));
-        #[cfg(feature = "native-preview")]
-        {
-            // The viewport's words follow: the sun's xy turns from +x to +y.
-            let (ub, ua) = (
-                crate::render::AtmosphereUniforms::of(&before),
-                crate::render::AtmosphereUniforms::of(&after),
-            );
-            assert!(ub.sun[0] > 0.5 && ub.sun[1].abs() < 1e-4, "{:?}", ub.sun);
-            assert!(ua.sun[1] > 0.5 && ua.sun[0].abs() < 1e-4, "{:?}", ua.sun);
-            assert_eq!(ua.fog_color[3], 0.75);
-        }
     }
 
     /// No sky that decodes: the caller keeps the scene's atmosphere.

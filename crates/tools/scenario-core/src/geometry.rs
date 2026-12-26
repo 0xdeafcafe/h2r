@@ -1440,7 +1440,7 @@ impl Camera {
     /// sight. A candidate must share open air with an in-bounds placement:
     /// a clear segment to its lifted point crosses neither the shell nor
     /// a rock face. The centre itself may be inside the structure.
-    pub(crate) fn opening_coverage(
+    pub fn opening_coverage(
         &self,
         occluders: &Occluders,
         bounds: &Bounds,
