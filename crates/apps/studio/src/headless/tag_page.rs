@@ -1,14 +1,13 @@
 //! The tag page at the three reference windows (docs/apps/studio/tag-editing.md,
 //! "The tag sheet"): 900x640, 1280x800 and 1920x1080. The form's first
-//! row near the top, the panes side by side and apart, each its own
-//! scrolling window, the drawer's buttons with counts on a narrow page,
-//! the path bar naming the top row after a wheel scroll, and the layout
+//! row near the top, the panes side by side and apart, the bar's crumbs
+//! with nothing selected and with a field, and the layout
 //! gate clean; then each tab's own view, and Back to where a reference was
 //! followed from. One PNG each in `<temp>/studio-frame-shots/`.
 use super::*;
 use crate::app::{Action, App, Doc, NavAction};
 use crate::script::Step;
-use crate::ui::tags::layout::{Class, GRIP};
+use crate::ui::tags::layout::Class;
 
 /// The reference windows.
 const SIZES: [[f32; 2]; 3] = [[900.0, 640.0], [1280.0, 800.0], [1920.0, 1080.0]];
@@ -60,59 +59,19 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let first = drawn.first_row.expect("the form drew its rows");
         assert!(first - drawn.top <= 180.0, "{size:?}: the first row is {} points down: {drawn:?}", first - drawn.top);
 
-        // The width class follows the page; the panes stand side by side,
-        // a grip apart, each a window of its own that scrolls alone.
-        let bar = view.drawn.path_bar.expect("the path bar is drawn");
-        let class = Class::of(bar[2] - bar[0]);
-        assert_eq!(view.class, class.id(), "{size:?}");
+        // The form fills the document under the bar, in a window of its
+        // own that scrolls alone.
+        let bar = view.drawn.path_bar.expect("the bar is drawn");
+        assert_eq!(view.class, Class::of(bar[2] - bar[0]).id(), "{size:?}");
         let form = view.drawn.form.expect("the form pane");
-        let mut beside: Vec<[f32; 4]> = [view.drawn.outline, Some(form), view.drawn.second, view.drawn.aside].into_iter().flatten().collect();
-        beside.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        for pair in beside.windows(2) {
-            assert!(pair[0][2] + GRIP <= pair[1][0] + 0.5, "{size:?}: panes overlap: {beside:?}");
-        }
-        for r in &beside {
-            assert!(r[1] >= bar[3] - 0.5, "{size:?}: a pane starts under the path bar: {r:?} {bar:?}");
-            assert!(r[2] <= size[0] + 0.5 && r[3] <= size[1] + 0.5, "{size:?}: a pane runs off the window: {r:?}");
-        }
-        let panes = ["##tag-form", "##tag-outline", "##tag-aside"];
-        for id in panes.iter().take(beside.len()) {
-            let own = format!("{id}_");
-            let names: Vec<&str> = h.scene.windows.iter().filter(|w| w.name.rsplit('/').next().is_some_and(|n| n.contains(&own))).map(|w| w.name.as_str()).collect();
-            let windows = names.len();
-            assert!(windows <= 1, "{size:?}: {id} is one window, drawn {windows} times: {names:?}");
-        }
-        assert!(h.scene.windows.iter().any(|w| w.name.contains("##tag-form")), "{size:?}: the form scrolls in its own window");
-        match class {
-            Class::Narrow => {
-                assert!(view.drawn.outline.is_none() && view.drawn.aside.is_none(), "{size:?}: {view:?}");
-                // This weapon has a section and a list to jump between.
-                h.scene.find("###tag-path-sections").expect("Jump to replaces the outline");
-                // The aside's parts are buttons with counts that open the
-                // drawer, clear of the tabs; the tag's changes are its
-                // Changes tab alone.
-                let links = h.scene.find("tag-drawer-links").expect("the Links button");
-                assert!(h.scene.find("tag-drawer-changes").is_err(), "{size:?}: Changes is a tab, not a drawer part");
-                let preview = h.scene.items.iter().find(|i| i.label.contains("tag-drawer-preview")).expect("the Preview button");
-                let tabs_end = h.scene.items.iter().filter(|i| i.label.starts_with("##tag-tab-")).map(|i| i.rect[2]).fold(0.0, f32::max);
-                assert!(preview.rect[0] >= tabs_end, "{size:?}: the drawer's buttons start at {} over the tabs ending at {tabs_end}", preview.rect[0]);
-                let label = h.scene.items.iter().find(|i| i.label.contains("tag-drawer-links")).map(|i| i.label.clone()).unwrap_or_default();
-                assert!(label.starts_with("Links") || label.contains("##tag-drawer-links"), "{label}");
-                h.mouse(links.1, false);
-                h.step(&mut app, &Step::Click("tag-drawer-links".into(), crate::script::Button::Left)).unwrap();
-                h.frames(&mut app, 2).unwrap();
-                let open = app.tag_views.live.drawn.drawer.expect("the drawer opens");
-                // The drawer stays on the page edge when the form reaches its cap.
-                assert!((open[2] - bar[2]).abs() <= 0.5 && open[0] >= form[0], "drawer: {open:?} {bar:?}");
-                h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-                h.frames(&mut app, 2).unwrap();
-                assert!(app.tag_views.live.drawer.is_none(), "Escape closes the drawer");
-            }
-            Class::Medium | Class::Wide => {
-                assert!(view.drawn.outline.is_some(), "{size:?}: the outline column");
-                assert!(h.scene.find("tag-drawer-links").is_err(), "{size:?}: no drawer buttons beside an aside");
-            }
-        }
+        assert!(form[1] >= bar[3] - 0.5, "{size:?}: the form starts under the bar: {form:?} {bar:?}");
+        assert!(form[2] <= size[0] + 0.5 && form[3] <= size[1] + 0.5, "{size:?}: the form runs off the window: {form:?}");
+        let forms = h.scene.windows.iter().filter(|w| w.name.rsplit('/').next().is_some_and(|n| n.contains("##tag-form_"))).count();
+        assert_eq!(forms, 1, "{size:?}: the form scrolls in one window");
+        // The library at its left, the preview over the changes at its right.
+        let [library, preview, changes] = ["win:###pane-tag-library", "win:###pane-tag-preview", "win:###pane-tag-changes"].map(|p| h.scene.find(p).unwrap_or_else(|_| panic!("{size:?}: {p}")).0);
+        assert!(library[2] <= form[0] && form[2] <= preview[0] + 0.5, "{size:?}: {library:?} {form:?} {preview:?}");
+        assert!(preview[3] <= changes[1] + 0.5 && (preview[0] - changes[0]).abs() < 0.5, "{size:?}: {preview:?} {changes:?}");
 
         // A wheel over the form: with nothing selected, the path bar reads
         // the tag's name alone, never a place nobody picked.
@@ -160,7 +119,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         // The gate's geometry checks, on the page's own windows.
         let items = h.scene.items.clone();
         let windows = h.scene.windows.clone();
-        let mine = |w: &str| ["##bench-head", "##tag-"].iter().any(|n| w.contains(n));
+        let mine = |w: &str| ["-tag", "##tag-"].iter().any(|n| w.contains(n));
         let found: Vec<String> = crate::layout_check::check(&items, &windows, size)
             .into_iter()
             .chain(crate::layout_check::check_items(&items, &windows))
@@ -269,12 +228,11 @@ fn flat_registry() -> &'static ::tags::registry::Registry {
     })
 }
 
-/// A tag with nowhere to go (one section, no list) has no outline: the
-/// form takes its column up to 800, and the path bar reads the tag's name
-/// alone, then the section and the field once one is selected. One PNG in
+/// A tag of one section and no list: the bar reads its name alone, then the
+/// section and the field once one is selected. One PNG in
 /// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
 #[test]
-fn a_tag_with_one_section_has_no_outline_and_one_edge() {
+fn a_tag_with_one_section_has_one_edge() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let size = [1280.0, 800.0];
     let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -288,8 +246,6 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     let _ = std::fs::create_dir_all(&shots);
     h.screenshot(&mut app, 4, &shots.join("tag-page-flat-1280x800.png")).unwrap();
     let view = app.tag_views.live.clone();
-    assert!(view.drawn.outline.is_none(), "no outline for one section: {:?}", view.drawn);
-    assert!(h.scene.find("###tag-path-sections").is_err(), "no jump menu for a single destination");
     assert_eq!(view.path_bar.len(), 1, "the tag's name alone: {:?}", view.path_bar);
     let at = h.scene.find("###speed-name").expect("Speed is drawn").1;
     h.mouse(at, false);
@@ -300,7 +256,7 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     let (speed, mode) = (rect("###speed-name"), rect("###mode-name"));
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One value column, whatever a field holds.
-    let (number, choice) = (rect("##v-0"), rect("Off###choice"));
+    let (number, choice) = (rect("##v-0"), rect("###choice"));
     assert!((number[0] - choice[0]).abs() < 1.0, "one value column: {number:?} {choice:?}");
     assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -393,19 +349,12 @@ fn bytes_structure_and_inspector_show_the_same_float_at_each_precision() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
-/// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): its fold stands on the panel's top edge;
-/// folded, the form grows to 800 at most, the rail stays at the right
-/// edge and its top lines up with the form. Its unfold
-/// brings the panel back at its width. Speed fits beside its label in
-/// both widths, at the label edge for that width.
+/// The panes at the right fold away and come back (Alt+Cmd+0), and the form
+/// has their room meanwhile.
 #[test]
-fn folding_the_side_panel_frees_its_width_for_the_body() {
-    use crate::ui::tags::layout::RAIL;
+fn folding_the_side_panes_frees_their_width_for_the_form() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    // Leave a medium page beside the library. At 1280 the aside is a drawer.
-    let size = [1440.0, 900.0];
-    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = temp("fold");
@@ -413,54 +362,28 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     app.frame.aside_folded = false;
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app);
-    let check_number = |h: &Headless, form: [f32; 4]| {
+    let beside = |h: &Headless| {
         let label = h.scene.find("###speed-name").unwrap().0;
         let number = h.scene.find("##tag-form>##v-0").unwrap().0;
-        let edge = crate::ui::controls::sheet::LABEL;
-        assert!((number[0] - form[0] - edge).abs() < 24.0, "value column: {form:?} {number:?}");
-        assert!(number[1] < label[3] && number[3] > label[1], "beside: {label:?} {number:?}");
+        assert!(number[1] < label[3] && number[3] > label[1], "Speed is beside its label: {label:?} {number:?}");
+        number
     };
-    let open = app.tag_views.live.drawn;
-    let bar = open.path_bar.expect("the path bar");
-    assert_eq!(Class::of(bar[2] - bar[0]), Class::Medium, "the page beside the library");
-    let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel on a medium page"));
-    check_number(&h, form);
-    assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
-    let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
-    let offset = crate::ui::tags::grid::head_inset(fold[3] - fold[1]);
-    assert!((fold[1] - aside[1] - offset).abs() < 0.5, "the fold follows the preview head: {fold:?} {aside:?}");
-    assert!(fold[2] <= aside[2] + 0.5 && fold[0] >= aside[0], "inside the panel: {fold:?} {aside:?}");
-
-    h.step(&mut app, &Step::Click("##tag-aside-fold".into(), crate::script::Button::Left)).unwrap();
+    let form = app.tag_views.live.drawn.form.expect("the form");
+    let number = beside(&h);
+    assert!(h.scene.find("win:###pane-tag-changes").is_ok());
+    app.frame.aside_folded = true;
     h.frames(&mut app, 2).unwrap();
-    assert!(app.frame.aside_folded, "the fold is the user's setting");
-    let folded = app.tag_views.live.drawn;
+    let wide = app.tag_views.live.drawn.form.expect("the form");
+    assert!(h.scene.find("win:###pane-tag-changes").is_err(), "folded");
+    assert!(h.scene.find("win:###pane-tag-library").is_ok(), "the library stays");
+    assert!(wide[0] == form[0] && wide[2] > form[2], "folding widens the form: {form:?} {wide:?}");
+    assert_eq!(beside(&h)[0], number[0], "the values keep their column");
     let shots = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&shots);
-    h.screenshot(&mut app, 4, &shots.join("tag-page-folded-1280x800.png")).unwrap();
-    assert!(folded.aside.is_none(), "folded: {folded:?}");
-    let rail = folded.rail.expect("the rail");
-    let wide = folded.form.expect("the form");
-    check_number(&h, wide);
-    assert!((rail[2] - rail[0] - RAIL).abs() < 0.5 && (rail[2] - aside[2]).abs() < 0.5, "the rail at the right edge: {rail:?}");
-    assert!((rail[1] - wide[1]).abs() < 0.5, "the rail's top on the form's: {rail:?} {wide:?}");
-    assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
-    // Folding gives the form only the room it can use, up to 800.
-    assert_eq!(wide[0], form[0]);
-    assert!(wide[2] > form[2], "folding widens the form: {form:?} {wide:?}");
-    assert!((wide[2] - wide[0] - (rail[0] - GRIP - wide[0]).min(800.0)).abs() < 1.0, "{form:?} {wide:?}");
-    for id in ["##tag-aside-unfold", "##tag-rail-preview", "##tag-rail-links", "##tag-rail-history"] {
-        let (r, _) = h.scene.find(id).unwrap_or_else(|_| panic!("{id} on the rail"));
-        assert!(r[0] >= rail[0] - 0.5 && r[2] <= rail[2] + 0.5, "{id} inside the rail: {r:?} {rail:?}");
-    }
-    h.step(&mut app, &Step::Click("##tag-aside-unfold".into(), crate::script::Button::Left)).unwrap();
+    h.screenshot(&mut app, 4, &shots.join("tag-page-folded-1440x900.png")).unwrap();
+    app.frame.aside_folded = false;
     h.frames(&mut app, 2).unwrap();
-    assert!(!app.frame.aside_folded);
-    let back = app.tag_views.live.drawn;
-    assert_eq!(back.aside.map(|a| a[2] - a[0]), Some(aside[2] - aside[0]), "the panel comes back at its width");
-    assert_eq!(back.form, Some(form), "unfolding restores the form");
-    check_number(&h, form);
-    assert!(back.rail.is_none());
+    assert_eq!(app.tag_views.live.drawn.form, Some(form), "and back");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
@@ -527,4 +450,34 @@ fn the_path_bar_and_compare_at_1440_and_900() {
         let _ = std::fs::remove_dir_all(&dir);
     }
     drop(turn);
+}
+
+/// What a tag has from the kinds it is made from starts folded under its
+/// own fields, and a press on its name opens it.
+#[test]
+fn an_inherited_section_starts_folded_and_opens_on_a_press() {
+    use tags::registry::Registry;
+    static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        let text = "struct item 0x4\n  0x0 f32 speed\ngroup weap 0x8\n  0x0 struct item item\n  0x4 u32 magnification_levels\n";
+        defs.parse_into("layers", text).unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1100.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("layers");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), registry);
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
+    assert!(drawn(&h, "magnification_levels"));
+    assert!(!drawn(&h, "speed"));
+    h.step(&mut app, &Step::Click("Item###section-".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(drawn(&h, "speed"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

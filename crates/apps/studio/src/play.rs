@@ -503,6 +503,8 @@ pub struct Play {
     launches: u32,
     /// The engine edit loop's restart under way (`play::rebuild`).
     restart: Option<rebuild::Restart>,
+    /// The renderer's own process on its way back after a rebuild.
+    renderer_restart: Option<rebuild::renderer::Restart>,
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
@@ -629,6 +631,7 @@ impl Play {
             crash_look: None,
             guest_look: None,
             restart: None,
+            renderer_restart: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1314,7 +1317,7 @@ impl Play {
                 let endpoint = Endpoint::Unix(l.socket.clone());
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
-                app.rebuild.launched_from(&l.h2);
+                app.rebuild.launched_from(crate::app::rebuild::Part::Game, &l.h2);
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.sandbox_preview = document && l.map_dir.is_none();
                 if self.sandbox_preview {

@@ -1,0 +1,226 @@
+//! A tag open as a document (docs/apps/studio/design/tags.md): its bar
+//! ([`bar`]) and its form ([`form`]), with its preview, its changes, its
+//! links and its history in the panes beside it ([`side`]). An editor of a
+//! tag's kind that has no screen yet stays the old panel's; the switch in
+//! the bar goes there and back.
+
+pub(in crate::ui) mod bar;
+mod form;
+mod side;
+
+use map::TagId;
+use tags::repo::TagKey;
+
+use crate::app::App;
+use crate::app::frame::{self, Link};
+use crate::app::graph::Address;
+use crate::app::live::Target;
+use crate::app::shell::Page;
+use crate::app::tag_doc::TagEntry;
+use crate::app::{Doc, tag_api};
+use crate::fields::{self, rich};
+use crate::play::issues::Kind;
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+/// What the document shows of the tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    Form,
+    Bytes,
+}
+
+impl View {
+    /// The lens of the tag's link that shows it.
+    fn lens(self) -> &'static str {
+        match self {
+            View::Form => "data",
+            View::Bytes => "bytes",
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            View::Form => View::Bytes,
+            View::Bytes => View::Form,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Tag {
+    /// What the row the keys are on is, and how it is typed.
+    help: String,
+    /// A curve is open beside the form, and its pane was brought in front.
+    curve: bool,
+    curve_shown: bool,
+    /// The frame and the tag last made ready.
+    ready: Option<(usize, TagId)>,
+}
+
+impl Tag {
+    /// The tag in front, its own view back in place (its search, its open
+    /// lists, its scroll) before any part of the screen draws.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<TagEntry> {
+        let t = entry(cx.app)?.clone();
+        let frame = cx.ui.frame_count();
+        if self.ready == Some((frame, t.id)) {
+            return Some(t);
+        }
+        let st = &mut cx.studio.tags;
+        self.ready = Some((frame, t.id));
+        st.begin(cx.app, &t);
+        // The old panel's own tab follows the page, and nothing here moves it.
+        st.sheet_tab = None;
+        if cx.app.tag_fields.tab != rich::DATA_TAB {
+            cx.app.tag_fields.tab = rich::DATA_TAB.to_owned();
+        }
+        Some(t)
+    }
+}
+
+/// The link in front, when a tag's.
+fn front(app: &App) -> Option<(&Link, &TagKey)> {
+    let link = app.frame.chain.current()?;
+    match &link.address {
+        Address::Tag { key, .. } => Some((link, key)),
+        _ => None,
+    }
+}
+
+/// The view this screen draws of the link in front, if it does.
+fn view_of(app: &App) -> Option<View> {
+    let (link, _) = front(app)?;
+    (frame::tab_of(&link.address, &link.lens) == "data").then_some(View::Form)
+}
+
+/// The tag in front, where it is in the document shown: the one selected
+/// there when two have its name.
+fn entry(app: &App) -> Option<&TagEntry> {
+    let (_, key) = front(app)?;
+    let doc = app.shown_tags();
+    let is = |t: &&TagEntry| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path);
+    let picked = doc.selected.and_then(|id| doc.tag(id)).filter(is);
+    picked.or_else(|| tag_api::find_tag(doc, &::workspace::edits::key_text(key)).and_then(|id| doc.tag(id)))
+}
+
+/// Show the tag in front through `lens`.
+fn show(app: &mut App, lens: &str) {
+    if let Some(link) = app.frame.chain.cursor.and_then(|c| app.frame.chain.links.get_mut(c)) {
+        link.lens = lens.to_owned();
+    }
+}
+
+/// How the game takes the tag's edits, in the status bar: its words, what
+/// they mean.
+fn game(target: Target, issue: Option<Kind>) -> (&'static str, &'static str) {
+    let words = match (target, issue) {
+        (_, Some(Kind::Mismatch | Kind::Refused)) => "The game refused an edit",
+        (_, Some(Kind::Reload)) => "Shown once the level loads again",
+        (Target::Off, _) => "Not in a game",
+        (Target::Attached { edit: false }, _) => "Not sent to the game",
+        (_, Some(Kind::Waiting)) => "Waiting for the game",
+        _ => "Shown in the game as you type",
+    };
+    (words, crate::ui::frame::delivery(target, issue).1)
+}
+
+/// The cells of the status bar for tag `id`.
+fn cells(app: &App, id: TagId) -> Vec<Cell> {
+    let mut cells = Vec::new();
+    let problems = app.doc_problem_count(Doc::Tag(id));
+    if problems > 0 {
+        cells.push(Cell { id: "problems", words: frame::plural(problems, "problem", "problems"), does: "Shows what is wrong with the tag", acts: true });
+    }
+    let (words, does) = game(app.live.target(), crate::ui::frame::issue_of(app, id));
+    cells.push(Cell { id: "live", words: words.to_owned(), does, acts: true });
+    cells
+}
+
+impl Screen for Tag {
+    fn id(&self) -> &'static str {
+        "tag"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        view_of(app).is_some() && !app.textures_in_front() && !matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics)
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        match entry(app) {
+            Some(t) if !app.frame.aside_folded => side::panes(t.group, self.curve),
+            _ => Vec::new(),
+        }
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        (place == Place::Left).then_some("library")
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if let Some(t) = self.ready(cx) {
+            side::draw(id, cx, &t);
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let id = self.ready(cx).map(|t| t.id);
+        let view = view_of(cx.app).unwrap_or(View::Form);
+        if let Some(link) = front(cx.app).map(|(link, _)| link.clone()) {
+            bar::draw(cx, &link, id, view);
+        }
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        self.help.clear();
+        let Some(t) = self.ready(cx) else { return form::missing(cx) };
+        form::draw(cx, &t);
+        let panel = &cx.studio.tags.panel;
+        self.help.push_str(&panel.help_line);
+        let curve = fields::curve::is_open(panel);
+        // Its pane is there from the frame after it opens.
+        if curve && self.curve && !self.curve_shown {
+            cx.app.frame.aside_folded = false;
+            cx.show_pane("curve");
+        }
+        self.curve_shown = curve && self.curve;
+        self.curve = curve;
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        Status { hint: self.help.clone(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "live" => show(cx.app, "live"),
+            "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_status_bar_says_what_the_game_does_with_an_edit() {
+        assert_eq!(game(Target::Own, None).0, "Shown in the game as you type");
+        assert_eq!(game(Target::Off, None).0, "Not in a game");
+        assert_eq!(game(Target::Attached { edit: false }, None).0, "Not sent to the game");
+        // What went wrong comes before how the game is linked.
+        assert_eq!(game(Target::Off, Some(Kind::Refused)).0, "The game refused an edit");
+        assert_eq!(game(Target::Own, Some(Kind::Reload)).0, "Shown once the level loads again");
+    }
+
+    #[test]
+    fn the_switch_goes_there_and_back() {
+        assert_eq!(View::Form.other().other(), View::Form);
+        assert_eq!((View::Form.lens(), View::Bytes.lens()), ("data", "bytes"));
+    }
+}

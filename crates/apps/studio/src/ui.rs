@@ -1306,7 +1306,7 @@ impl Studio {
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
         let mut asked = Vec::new();
-        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, &app.desk(), hovered, &mut asked);
+        let taken = !self.viewport.looking() && self.viewport.tools.whole.keys(ui, &app.desk(), hovered, &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;
@@ -1539,7 +1539,7 @@ impl Studio {
     }
 
     /// The tree of the scenario's placements, volumes, block-out brushes
-    /// and AI labels (docs/apps/studio/frame.md, "The Outliner"), drawn
+    /// and AI labels (docs/apps/studio/frame.md, "The Level pane"), drawn
     /// into the current pane: a group a kind, one tag placed many times
     /// folded under one row, each row the kind's glyph, the name and the
     /// tag faint at the right.
@@ -1983,8 +1983,6 @@ impl Studio {
             .build(|| {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
-                // The strip's menus act as one: see `controls::Bar`.
-                let strip_menus = controls::Bar::begin();
                 let map_visible = map_is_visible(app);
                 let has_run = app.session.map_name().is_some();
                 self.play.preview_header(ui, app);
@@ -2054,7 +2052,6 @@ impl Studio {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
-                drop(strip_menus);
                 // The strip ends 4 pt under its row; the picture starts flush.
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };

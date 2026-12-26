@@ -1,4 +1,4 @@
-//! The one sholet pause: Vec<_> = rows.iter().filter(|r| r.chord == key("F6"))tcut table (docs/apps/studio/studio-redesign.md, "Interaction").
+//! The one shortcut table (docs/apps/studio/studio-redesign.md, "Interaction").
 //!
 //! Every key Studio answers is a row of [`TABLE`] (the mesh keymap's rows
 //! come from [`mesh_tool::KEYMAP`], its own list): the chord, the context
@@ -443,6 +443,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt_cmd("Backspace"), X::TagData, "Reset to disc"),
     panel(alt_cmd("Up"), X::TagData, "Previous section"),
     panel(alt_cmd("Down"), X::TagData, "Next section"),
+    panel(shift_cmd("B"), X::TagData, "Show the form or the bytes"),
     panel(cmd("J"), X::TagData, "Jump to a section or field"),
     panel(cmd("G"), X::TagData, "Next hit"),
     panel(shift_cmd("G"), X::TagData, "Previous hit"),
@@ -872,7 +873,7 @@ mod tests {
     #[test]
     fn pause_has_its_key_and_no_other_row_shares_it() {
         let rows = all();
-        let pause: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
+        let pause: Vec<_> = rows.iter().filter(|r| r.chord == key("F6")).collect();
         assert_eq!(pause.len(), 1, "{pause:?}");
         assert_eq!(pause[0].label, "Pause or resume the game");
         assert_eq!(pause[0].context, X::Global);

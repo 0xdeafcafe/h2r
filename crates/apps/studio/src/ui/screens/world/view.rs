@@ -166,6 +166,10 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
                 *on = !*on;
             }
         }
+        let guides = &mut cx.app.blockout.show_gauges;
+        if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
+            *guides = !*guides;
+        }
     });
     if layers != cx.app.layers {
         cx.actions.push(Action::SetLayers(layers));

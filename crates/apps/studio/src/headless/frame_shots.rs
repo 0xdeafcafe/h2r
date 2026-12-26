@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::app::frame::{Drawer, Link, Scope, Split};
+use crate::app::frame::{Drawer, Link, Scope};
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::play::testing::fake;
@@ -21,6 +21,11 @@ fn rect(h: &Headless, name: &str) -> Option<[f32; 4]> {
 /// Where the screens are written.
 pub(crate) fn out_dir() -> PathBuf {
     std::env::temp_dir().join("studio-frame-shots")
+}
+
+/// Where the level's picture is.
+fn world(h: &Headless) -> Option<[f32; 4]> {
+    rect(h, "screen-world")
 }
 
 /// Here's share of the width Here and the Bench split.
@@ -75,7 +80,7 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     found.extend(crate::ui::controls::check_chips(&h.chips));
     // No text of the World's overlay over another, or off its picture, and
     // no empty kind listed while Show empty kinds is off.
-    found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
+    found.extend(crate::ui::controls::check_overlay(&h.overlay, world(h)));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
@@ -86,19 +91,6 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
         .chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows));
     found.extend(geometry.map(|f| f.line()));
     assert!(found.is_empty(), "{name}: {found:#?}");
-}
-
-/// The toolbar keeps its tools and moves Find placements into More
-/// when the sidebar and Inspector leave too little room for the picker.
-fn find_placements(h: &mut Headless, app: &mut App) {
-    let click = |id: &str| Step::Click(id.into(), Button::Left);
-    if h.scene.find("###find-placements").is_ok() {
-        h.step(app, &click("###find-placements")).unwrap();
-    } else {
-        h.step(app, &click("###toolbar-more")).unwrap();
-        h.step(app, &click("###more-find")).unwrap();
-    }
-    h.scene.find("win:viewport-placement-picker").expect("Find placements opens the picker");
 }
 
 #[test]
@@ -140,63 +132,21 @@ fn the_frame_screens_render_with_one_shape() {
         link.address
     );
     assert_eq!(app.scenario_link(), Some(0));
-    assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
-    assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // Follow the side panel's rail of tools: one rail, beside the tool's head.
-    let rails = h.scene.windows.iter().filter(|w| w.name.contains("##side-rail")).count();
-    assert_eq!(rails, 1, "the map tools share one rail");
-    let panel_w = |h: &Headless| {
-        let strip = rect(h, "side-head").expect("the tool's name above it");
-        // The head over the tool, and the rail beside it.
-        strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
-    };
-    let w = panel_w(&h);
-    assert!((339.0..=421.0).contains(&w), "the default tool panel is a narrow column: {w}");
+    for pane in ["pane-world-level", "pane-world-properties"] {
+        assert!(rect(&h, pane).is_some(), "{pane} is beside the level");
+    }
+    assert!(world(&h).is_some(), "the level's picture");
     use crate::app::level_tab::LevelTab;
     let jobs = LevelTab::ALL;
-    let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The Map home has its tools in one place of the dock, Map tags and
-    // Environment among them, and no row of views in its panel.
-    shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    use crate::app::dock::{Panel, Region};
-    assert_eq!(Panel::Library.region(), Region::Library, "the tag library has a region of its own");
-    assert_eq!(Panel::Environment.region(), Region::Side, "Environment is a tool");
-    assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
-    // The place's rail lists its tools, and a click brings one to the front.
-    for job in jobs {
-        let label = format!("###level-tab-{}", job.label());
-        assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
-    }
-    assert!(rect(&h, "side-rail").is_some(), "the rail is beside the side panel's body");
-    h.step(&mut app, &click("###level-tab-Environment")).unwrap();
-    h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
-    let side = app.frame.dock_seen.iter().find(|(p, _)| p.region() == Region::Side).map(|(p, _)| *p);
-    assert_eq!(side, Some(Panel::Environment), "and brings it to the front of the side panel");
-    app.choose_level_tab(LevelTab::Outliner);
-    h.frames(&mut app, 3).unwrap();
-    app.choose_level_tab(LevelTab::Environment);
-    h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.level_tab(), Some(LevelTab::Environment));
-    assert_eq!(app.frame.chain.current().unwrap().lens, "primary", "a tool is not a lens of the scenario tag");
-    assert!(rect(&h, "level-light").is_some());
-    shot(&mut h, &mut app, &dir, "0b-environment-tool");
-    app.choose_level_tab(LevelTab::Outliner);
-    h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
-
-    // With the user's wide World, the panel and its rail stay at 360 pt
-    // and every tool is on the rail. The fixture has a typed flag
-    // with no script name and two weapons named by the scenario.
-    crate::app::bench_share::set_user(&mut app, Split::Wide);
+    // The fixture has a typed flag with no script name and two weapons
+    // named by the scenario.
     app.filter = "bomb spawn".into();
     h.frames(&mut app, 4).unwrap();
-    let w = panel_w(&h);
-    assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
-    assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
+    assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###place:netgame_flags:0"));
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
-    assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
+    assert!(h.scene.items.iter().any(|i| i.label == "nm###place:weapons:0"));
     app.filter.clear();
 
     for job in jobs.into_iter().skip(1).chain([jobs[0]]) {
@@ -205,14 +155,10 @@ fn the_frame_screens_render_with_one_shape() {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.level_tab(), Some(job));
         let body = match job {
-            LevelTab::Outliner => "bench-scenario",
-            LevelTab::Environment => "level-light",
-            LevelTab::Lighting => "level-lighting",
-            LevelTab::Geometry => "level-geometry",
-            LevelTab::Encounters => "level-encounters",
-            LevelTab::Firefight => "level-firefight",
-            LevelTab::Siege => "level-siege",
-            LevelTab::Playtest => "playtest",
+            LevelTab::Outliner => "pane-world-properties",
+            LevelTab::Environment => "pane-world-sky",
+            LevelTab::Lighting => "pane-world-light",
+            LevelTab::Geometry | LevelTab::Encounters | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
             LevelTab::Scripts => "scripts",
             LevelTab::Cinematics => "##cine-document",
         };
@@ -221,7 +167,7 @@ fn the_frame_screens_render_with_one_shape() {
         match job {
             LevelTab::Scripts => {
                 let source = rect(&h, "bench-script").expect("the source beside the definitions");
-                assert!(rect(&h, "viewport").is_none(), "Scripts takes the whole workspace");
+                assert!(world(&h).is_none(), "Scripts takes the whole workspace");
                 assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
             }
             LevelTab::Cinematics => {
@@ -235,17 +181,12 @@ fn the_frame_screens_render_with_one_shape() {
                 assert!(stage[3] <= tracks[1] && (tracks[2] - pane[2]).abs() < 2.0);
             }
             _ => {
-                let viewport = rect(&h, "viewport").unwrap_or_else(|| panic!("{name}: missing World"));
-                assert!(viewport[2] <= pane[0], "{name} sits beside the map");
+                let picture = world(&h).unwrap_or_else(|| panic!("{name}: missing World"));
+                assert!(picture[2] <= pane[0], "{name} sits beside the map");
             }
         }
     }
 
-    crate::app::bench_share::set_user(&mut app, Split::Half);
-    h.frames(&mut app, 4).unwrap();
-    assert!(jobs.iter().all(|job| Panel::of_tool(*job).region() == Region::Side));
-    crate::app::bench_share::reset(&mut app);
-    h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
     // and three-quarter), not left on the default camera.
     assert_eq!(
@@ -258,7 +199,7 @@ fn the_frame_screens_render_with_one_shape() {
     // example's placements lie along one diagonal, which the framing's view
     // looks nearly along, so the placements alone would project to a line.)
     {
-        let view = rect(&h, "viewport").expect("the World");
+        let view = world(&h).expect("the World");
         let (w, ht) = (view[2] - view[0], view[3] - view[1]);
         let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
         app.session.markers().iter().for_each(|m| bounds.add(m.position));
@@ -306,14 +247,11 @@ fn the_frame_screens_render_with_one_shape() {
         let labels = |h: &Headless, what: &str| -> Vec<String> {
             h.scene.items.iter().filter(|i| i.label.contains(what)).map(|i| i.label.clone()).collect()
         };
-        assert!(!labels(&h, "blockout-mode").is_empty(), "the tool strip has the mode");
-        assert!(!labels(&h, "blockout-cut").is_empty(), "and the Cut tool");
-        assert!(labels(&h, "blockout-strip").is_empty(), "no strip over the World");
-        assert!(rect(&h, "bench-brush").is_none(), "nothing picked, no brush bench");
-        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+        assert!(labels(&h, "brush-form").is_empty(), "nothing picked, no brush bench");
+        assert!(world(&h).is_some(), "the World is still drawn");
 
         // The ramp picked: a hop to its node, whose bench holds its form,
-        // material and size, and whose row the placement picker marks.
+        // material and size, and whose row the Level pane marks.
         app.blockout.selected = Some("ramp".into());
         shot(&mut h, &mut app, &dir, "0c-block-out-brush");
         assert_eq!(
@@ -321,53 +259,28 @@ fn the_frame_screens_render_with_one_shape() {
             Some(crate::app::blockout_bench::address("yard", "ramp")),
             "a picked brush is a hop to its node"
         );
-        assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
-        assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
-        let run = h.scene.find("###launch-level").unwrap().0;
-        let more = h.scene.find("###toolbar-more").unwrap().0;
-        let camera = h.scene.find("Camera###Camera mode").unwrap().0;
-        let view = h.scene.find("View###viewport-overlays").unwrap().0;
-        assert!(run[2] <= more[0] && more[2] <= camera[0] && camera[2] <= view[0]);
-        assert!((run[1] - view[1]).abs() < 4.0, "the wide viewport uses one tool rail");
-        for (id, name) in [("Camera mode", "Camera"), ("viewport-show", "Show"), ("viewport-overlays", "View")] {
-            assert!(h.controls.iter().any(|c| c.kind == crate::ui::controls::Kind::Menu
-                && c.label == format!("{name}###{id}")), "{name} uses the dropdown control");
-        }
         for id in ["brush-form", "brush-material", "brush-size-0", "brush-size-2"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
-        h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
-        // Outside Play the editor camera is the only camera: the list has
-        // the framing commands and no mode segments (Play's Spartan and
-        // Free cam, a stream's follow modes, are offered with a game).
-        assert!(h.scene.find("###camera-mode-1").is_err(), "no follow modes with no game");
-        assert!(h.scene.find("###camera-play-1").is_err(), "no Play modes outside Play");
-        assert!(h.scene.find("###camera-frame-selection").is_ok());
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        assert!(h.scene.find("###camera-frame-selection").is_err(), "Escape closes Camera");
-        h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
-        assert!(app.layers.blockout_edges);
-        for enabled in [false, true] {
-            h.step(&mut app, &Step::Click("###blockout-edges".into(), Button::Left)).unwrap();
-            assert_eq!(app.layers.blockout_edges, enabled);
+        let click = |target: &str| Step::Click(target.into(), Button::Left);
+        assert!(app.layers.blockout_edges && !app.blockout.show_gauges);
+        for (row, edges, guides) in [("###show-edges", false, false), ("###show-guides", false, true), ("###show-edges", true, true), ("###show-guides", true, false)] {
+            h.step(&mut app, &click("tools-world>###world-show")).unwrap();
+            h.step(&mut app, &click("###show-drawing")).unwrap();
+            h.step(&mut app, &click(row)).unwrap();
+            // A tick leaves the list open.
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
+            assert_eq!((app.layers.blockout_edges, app.blockout.show_gauges), (edges, guides), "{row}");
         }
-        assert!(!app.blockout.show_gauges);
-        for enabled in [true, false] {
-            h.step(&mut app, &Step::Click("###blockout-scale-guides".into(), Button::Left)).unwrap();
-            assert_eq!(app.blockout.show_gauges, enabled);
-        }
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter = "ramp".into();
-        find_placements(&mut h, &mut app);
-        assert!(!labels(&h, "brush-ramp").is_empty(), "the picker lists the ramp under Block-out");
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("pane-world-level>###brush-ramp").is_ok(), "the Level pane lists the ramp under Block-out");
         assert_eq!(app.blockout.selected.as_deref(), Some("ramp"));
         app.filter.clear();
-        assert!(rect(&h, "viewport").is_some(), "the World is still drawn");
+        assert!(world(&h).is_some(), "the World is still drawn");
         for id in ["brush-group", "brush-snap-face", "brush-snap-gauge"] {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
-        assert!(!labels(&h, "blockout-brush").is_empty(), "the tool strip has the brush tool's list");
 
         // Each brush tool made its brush by its gesture (the same function
         // the pointer calls), picked it, and the frame still passes the gate.
@@ -390,88 +303,51 @@ fn the_frame_screens_render_with_one_shape() {
             assert_eq!(made.shape.name(), shape, "{tool}");
             assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));
             shot(&mut h, &mut app, &dir, &format!("0e-block-out-{tool}"));
-            assert!(rect(&h, "bench-brush").is_some(), "{tool}: the new brush's bench");
+            assert!(!labels(&h, "brush-form").is_empty(), "{tool}: the new brush's bench");
             assert!(app.blockout.preview.built.is_some(), "{tool}: still builds: {:?}", app.blockout.preview.error);
         }
-        // The placement picker lists all three pieces under their bridge group.
-        app.filter = "bridge".into();
-        find_placements(&mut h, &mut app);
-        // A fold row's label is its title and key (`tree::Line::label`);
-        // the count is the row's faint meta, not in the label.
-        assert!(
-            !labels(&h, "bridge-1###block-group-bridge-1").is_empty(),
-            "the bridge is a group node in the picker: {:?}",
-            labels(&h, "block-group-")
-        );
+        // The three pieces are one group.
         let members = app.blockout.doc().map_or(0, |d| d.brushes.iter().filter(|b| b.group.as_deref() == Some("bridge-1")).count());
         assert_eq!(members, 3, "the bridge's deck and two rails are its group");
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        app.filter.clear();
 
         // Leaving the mode drops the pick and the bench goes back to the level.
         app.blockout_set_mode(false, None).expect("the mode turns off");
         shot(&mut h, &mut app, &dir, "0d-block-out-off");
-        assert!(rect(&h, "bench-brush").is_none(), "leaving the mode leaves the brush's bench");
-        assert!(rect(&h, "bench-scenario").is_some(), "the level's own lens is back");
+        assert!(labels(&h, "brush-form").is_empty(), "leaving the mode leaves the brush's bench");
+        assert!(rect(&h, "pane-world-properties").is_some(), "the level's own panes are back");
     }
 
-    // Placing, Here at 75 %: a placement picked in Here is a hop from the
+    // Placing: a placement picked in the level is a hop from the
     // scenario.
-    crate::app::bench_share::set_user(&mut app, Split::Wide);
     let first = {
         let s = app.session.scenario().expect("the map's scenario");
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
-    // The map stays full height until the placement picker opens: no
-    // Scene panel (`###outliner`) under it. The Outliner tool's own panes
-    // (`##outliner-properties`) sit in the side panel.
     app.filter = "blaster".into();
     h.frames(&mut app, 2).unwrap();
-    assert!(rect(&h, "###outliner").is_none());
-    find_placements(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
-    // The picker's own tree (the popup over the side panel's). Only
-    // unnamed placements of one tag fold (frame.md, "Folds"; 4c720d44c7):
-    // the fixture's object names call both blasters "nm", so each keeps its
-    // row, `{title}###{Kind}-{i}` (`tree::Line::label`).
-    let picker: Vec<(&str, &str)> = h
-        .scene
-        .items
-        .iter()
-        .filter(|i| i.window.contains("viewport-placement-picker") && i.label.contains("Weapons"))
-        .map(|i| (i.label.as_str(), i.window.as_str()))
-        .collect();
-    for row in ["nm###Weapons-0", "nm###Weapons-1"] {
-        assert!(picker.iter().any(|(l, _)| *l == row), "the named blaster {row} keeps its row: {picker:?}");
+    // Only placements with no name of their own fold: the fixture's object
+    // names call both blasters "nm", so each keeps its row.
+    for row in ["pane-world-level>###place:weapons:0", "pane-world-level>###place:weapons:1"] {
+        assert!(h.scene.find(row).is_ok(), "the named blaster {row} keeps its row");
     }
-    assert!(!picker.iter().any(|(l, _)| l.contains("###fold-Weapons-")), "named blasters do not fold: {picker:?}");
-    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", "side-head");
-    assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
+    let (picture, page) = (world(&h).unwrap(), h.size[0]);
+    assert!(picture[2] - picture[0] > 0.5 * page, "the level has most of the window: {picture:?}");
 
-    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
-    // edit is seen in the game as it is made. World beside off parks it.
+    // A tag is a document of its own: the library at its left, its panes at
+    // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
-    shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
-    h.scene.find("Weapon section###section-").expect("the kind's own section");
+    shot(&mut h, &mut app, &dir, "3-tag-data");
+    h.scene.find("Weapon###section-").expect("the kind's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
-    app.frame.world_beside = Some(false);
-    h.frames(&mut app, 3).unwrap();
-    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
-    app.frame.world_beside = None;
-    h.frames(&mut app, 3).unwrap();
-    // The Bench holds the tag's page alone: no Scenario tags column.
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
-    let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
-    let bench = head[2] - head[0];
-    let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
-    assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
+    assert!(rect(&h, "viewport").is_none(), "the form has the document");
+    let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
+    assert!(library[2] <= page[0] + 0.5, "{library:?} {page:?}");
 
     // Bitmap: an Editor, so the bench has the room: Here at 20 %, 288 pt
     // of this 1440 pt window, over the 260 pt floor (`bench_share::widths`
@@ -860,7 +736,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     app.open_page("tags").unwrap();
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
-    assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
+    assert!(world(&h).is_none(), "the Repository has no World");
     let tree = rect(&h, "tag-library").expect("the tree");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
@@ -1051,12 +927,12 @@ fn the_world_draws_through_a_load_in_flight() {
     app.wait_loads();
     h.frames(&mut app, 3).unwrap();
     assert!(app.session.is_open(), "alpha is open");
-    assert!(rect(&h, "viewport").is_some(), "the World draws the level");
+    assert!(world(&h).is_some(), "the World draws the level");
 
     app.dispatch(Action::SelectMap("beta".into()));
     assert!(app.loading().is_some(), "beta's open is in flight");
     h.frames(&mut app, 3).unwrap();
-    assert!(rect(&h, "viewport").is_some(), "the World draws while beta loads");
+    assert!(world(&h).is_some(), "the World draws while beta loads");
     app.wait_loads();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.loaded_map(), Some("beta"));

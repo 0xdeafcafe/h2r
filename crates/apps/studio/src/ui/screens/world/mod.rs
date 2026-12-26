@@ -254,6 +254,10 @@ impl Screen for World {
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
+        // Cmd+L is the search of the tags.
+        if cx.app.frame.library.focus {
+            cx.show_pane("library");
+        }
         if interact::find_requested(interact::Panel::Outliner) {
             cx.show_pane("level");
         }

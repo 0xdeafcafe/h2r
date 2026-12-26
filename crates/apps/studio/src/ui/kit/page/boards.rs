@@ -6,10 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
-use crate::ui::kit::tokens as t;
-
-const COLOUR: [f32; 4] = [0.851, 0.604, 0.306, 1.0];
-const NUMBER: [f32; 4] = [0.561, 0.714, 0.851, 1.0];
+use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
 
 /// What the two hold.
 pub(super) struct Boards {

@@ -542,7 +542,7 @@ pub fn label_meets_disc(at: [f32; 2], size: [f32; 2], disc: ([f32; 2], f32)) -> 
     meets_disc([at[0], at[1], at[0] + size[0], at[1] + size[1]], disc)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

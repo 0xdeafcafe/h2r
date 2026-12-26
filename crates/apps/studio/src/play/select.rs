@@ -11,20 +11,12 @@ use serde_json::{Value, json};
 
 use crate::app::{Action, App, NavAction, SelectionRevision};
 use crate::viewport::StageAction;
+pub(crate) use crate::viewport::live_records::Hit;
 use crate::viewport::mirror::WorldPoses;
 
 /// Eye above the unit origin in world units until the stream supplies its camera.
 pub(crate) const EYE_HEIGHT: f32 = 0.6;
 pub(crate) const AIM_DWELL: Duration = Duration::from_millis(600);
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Hit {
-    pub object: u32,
-    pub placement: Option<(BlockKind, usize)>,
-    pub tag: Option<u32>,
-    pub point: Vec3,
-    pub distance: f32,
-}
 
 impl Hit {
     pub(crate) fn json(&self) -> Value {
@@ -345,7 +337,8 @@ pub(crate) fn apply_loose(hit: Hit) -> StageAction {
     StageAction::SelectLive { object: hit.object, tag: hit.tag.map(TagId) }
 }
 
-/// The click that picks what `hit` is on.
+/// The click that picks what `hit` is on, for [`App::stage_dispatch`].
+#[must_use]
 pub(crate) fn apply(app: &App, hit: Hit, extend: bool) -> StageAction {
     placement_action(app, hit, extend).unwrap_or_else(|| apply_loose(hit))
 }
@@ -437,7 +430,8 @@ pub(crate) fn update(app: &mut App, now: Instant) {
     if state.dwell.observe(hit.map(|h| h.object), now)
         && let Some(hit) = hit
     {
-        apply(app, hit, false);
+        let picked = apply(app, hit, false);
+        app.stage_dispatch(picked);
     }
 }
 

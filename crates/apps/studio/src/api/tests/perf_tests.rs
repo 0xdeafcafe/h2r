@@ -1,10 +1,11 @@
 //! `studio.perf` (docs/apps/studio/agent-api/agent-api.md, "studio.perf"): the frames
 //! this thread recorded, summed, and a reset for before and after.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use crate::perf;
+use timeline::host_clock::Instant;
 
 fn frames(n: u64, stage: &'static str, ms: u64) {
     let t0 = Instant::now();

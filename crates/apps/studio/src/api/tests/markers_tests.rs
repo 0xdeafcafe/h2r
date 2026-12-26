@@ -467,7 +467,7 @@ fn markers_render_writes_the_sheet_with_every_kind() {
     for k in play.iter().filter(|k| !volume(k["kind"].as_str().unwrap())) {
         let empty = k["lines"] == 0 && k["triangles"] == 0;
         let none = matches!(k["kind"].as_str().unwrap(), "spawn" | "weapon_spawn" | "vehicle_spawn"
-            | "equipment_spawn" | "ff_drop" | "ff_base" | "ff_cover" | "siege_line");
+            | "equipment_spawn" | "ff_drop" | "ff_base" | "ff_cover" | "siege_line" | "respawn_zone" | "initial_spawn_zone");
         assert_eq!(empty, none, "{}", k["kind"]);
     }
     // A play render of a flag return is its capture plate, and the same

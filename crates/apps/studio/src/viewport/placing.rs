@@ -17,7 +17,7 @@
 //!   than this is refused.
 
 use scenario_edit::geometry::{self, Marker, Ray, Tri, Vec3};
-use scenario_edit::{BlockKind, Transform};
+use scenario_edit::{BlockKind, LabelKind, Scenario, Transform};
 
 use super::StageAction;
 
@@ -375,7 +375,31 @@ pub fn nudge(
     Ok((position, ypr))
 }
 
-#[cfg(test)]
+/// The team and phase the next label of `kind` takes in the window: a
+/// base or a siege line takes the team the placed ones leave short (red,
+/// then blue, as the build wants one base for each team), and a siege line
+/// the phase its pair of sides is in. The same rule Forge's marker
+/// placing has.
+pub fn next_team_phase(scenario: &Scenario, kind: LabelKind) -> (u8, u16) {
+    let placed = scenario
+        .flag_labels()
+        .iter()
+        .filter(|(_, l)| l.kind == kind)
+        .count();
+    let team = if kind.has_team() {
+        (placed % 2) as u8
+    } else {
+        0
+    };
+    let phase = if kind.has_phase() {
+        (placed / 2) as u16
+    } else {
+        0
+    };
+    (team, phase)
+}
+
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

@@ -7,13 +7,13 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{ChildFlags, FocusedFlags, Key as Press, MouseButton, MouseCursor, Ui, sys};
+use dear_imgui_rs::{FocusedFlags, Key as Press, MouseButton, MouseCursor, Ui, sys};
 
 use super::drag::{self, Carried};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, fill, finish, label, line, mid, text, tight, touch, wash};
+use super::touch::{Touch, aside, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint, motion};
 
 /// The names' column to start, and how narrow and how wide it goes.
@@ -39,14 +39,7 @@ const TICK_W: f32 = 16.0;
 const NEARER: f32 = 1.15;
 
 /// What a bar is, by its colour.
-pub(crate) mod ink {
-    pub(crate) const PARTICLE: [f32; 4] = [0.627, 0.365, 0.227, 1.0];
-    pub(crate) const SOUND: [f32; 4] = [0.18, 0.478, 0.42, 1.0];
-    pub(crate) const LIGHT: [f32; 4] = [0.627, 0.522, 0.227, 1.0];
-    pub(crate) const PICTURE: [f32; 4] = [0.243, 0.42, 0.604, 1.0];
-    pub(crate) const THING: [f32; 4] = [0.42, 0.361, 0.604, 1.0];
-    pub(crate) const EVENT: [f32; 4] = [0.518, 0.318, 0.216, 1.0];
-}
+pub(crate) use super::tokens::ink;
 
 /// How times are written on the ruler.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -373,7 +366,7 @@ impl Timeline<'_> {
             self.ruler(ui, corner, names, room[0], &across, live, span, &mut hits);
             ui.set_cursor_screen_pos([corner[0], corner[1] + size::RULER]);
             let size = [room[0], (room[1] - size::RULER).max(1.0)];
-            ui.child_window(format!("##{}-tracks", self.id)).size(size).child_flags(ChildFlags::NAV_FLATTENED).build(ui, || {
+            scroll(ui, &format!("##{}-tracks", self.id), size, || {
                 self.rows(ui, size, names, &across, live, span, &mut hits);
             });
         });
@@ -562,7 +555,7 @@ impl Timeline<'_> {
         }
         let clip = dl.clip([x + names, sight], [x + width, sight + room[1]]);
         let end = across.x(self.length);
-        fill(&dl, [end, sight], [x + width, sight + room[1]], [0.0, 0.0, 0.0, 0.25]);
+        fill(&dl, [end, sight], [x + width, sight + room[1]], t::SHADE);
         let head = across.x(span.head).round();
         fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::ON_SELECTED);
         drop(clip);
@@ -933,7 +926,7 @@ impl Timeline<'_> {
 
     /// The wheel and a pinch zoom on the pointer or go along.
     fn look(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2], across: &Across, span: &mut Span) {
-        if !ui.is_mouse_hovering_rect(corner, [corner[0] + room[0], corner[1] + room[1]]) || !ui.is_window_hovered_with_flags(dear_imgui_rs::HoveredFlags::CHILD_WINDOWS) {
+        if !ui.is_mouse_hovering_rect(corner, [corner[0] + room[0], corner[1] + room[1]]) || !ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS) {
             return;
         }
         let (wheel, aside) = (ui.io().mouse_wheel(), ui.io().mouse_wheel_h());
@@ -1164,7 +1157,7 @@ impl Timeline<'_> {
         let lit = on.map_or(0.0, |on| motion::hover_key(ui, on.id, on.hovered || on.held));
         wash(dl, a, b, theme::faded(motion::blend(colour, t::ON_SELECTED, 0.12 * lit), faint));
         if let (Some([rise, fall]), true) = (c.fades, b[0] - a[0] > 2.0 * CORNER) {
-            let ink = theme::ink([0.0, 0.0, 0.0, 0.35]);
+            let ink = theme::ink(t::STRIPE);
             for (from, long) in [(a[0], rise * across.per), (b[0], -fall * across.per)] {
                 if long != 0.0 {
                     dl.add_poly(&[[from, a[1]], [from + long, a[1]], [from, b[1]]], ink);

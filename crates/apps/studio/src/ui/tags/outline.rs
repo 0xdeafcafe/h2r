@@ -1,32 +1,22 @@
-//! The tag page's outline (docs/apps/studio/tag-editing.md, "The outline"):
+//! A tag's outline (docs/apps/studio/tag-editing.md, "The outline"):
 //! a tree of the tag's schema, not of its bytes. The sections (Weapon,
 //! Item, Object) with their field counts, then each block with its
 //! element count, then the element the form shows and its child blocks,
 //! built one level per open node. The type's own section comes first
-//! (**Own fields first**, per tab, on by default); storage order is one
-//! click away in the outline's menu. A click scrolls the form there.
-//!
-//! [`nodes`] is the model (pure over the document, what `tag.outline`
-//! answers); [`draw`] draws it in the outline pane. [`results`] is the
-//! seam the field search fills: until it does, the outline column holds
-//! the flat hit list while a search is on.
+//! (**Its own fields first**, per tab, on by default), or they stand in
+//! storage order. [`nodes`] is the model, pure over the document: what
+//! `tag.outline` answers and **Jump to** lists.
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
 use crate::app::tag_api;
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, NavAction};
-use crate::app::disc::DiscAction;
 use crate::fields::{self, row};
-use crate::theme;
 
-/// The outline's head.
-const OUTLINE: &str = "Outline";
 /// Fields an outline reads looking for unsaved changes in one build: past
 /// it a node is left unmarked rather than the frame slowed.
 const MARK_BUDGET: usize = 20_000;
@@ -137,17 +127,6 @@ pub fn section_order(fields: &[Field], own_first: bool) -> Vec<String> {
         out.sort_by_key(depth);
     }
     out
-}
-
-/// Whether the outline has somewhere to go: two places at least among the
-/// tag's sections and its named lists. A tag of one section and no list
-/// (a sound's Sound, 13 fields) has nothing to navigate, so the page
-/// draws no outline and gives the form its width.
-pub fn navigable(doc: &TagDoc, tag: TagId) -> bool {
-    let Some(layout) = doc.layout(tag) else { return false };
-    let sections = section_order(&layout.fields, false).len();
-    let lists = layout.fields.iter().filter(|f| f.named && matches!(f.kind, Kind::Block(_))).count();
-    sections + lists >= 2
 }
 
 /// The outline's rows for `tag`, from its root. Empty when the tag has no
@@ -308,185 +287,6 @@ fn changed(doc: &TagDoc, tag: TagId, at: u32, f: &Field, budget: &mut usize) -> 
     (0..n).any(|i| child.fields.iter().any(|g| changed(doc, tag, first + i * child.size, g, budget)))
 }
 
-/// The outline in its pane: its menu row (**Own fields first**, **Show
-/// unnamed fields**), the tree, and at its foot the count of changed rows
-/// with **Show**, which filters the form to them.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
-    menu_row(ui, app);
-    let doc = app.shown_tags();
-    let ask = Ask {
-        own_first: app.tag_views.live.own_first,
-        flipped: &app.tag_views.live.outline_open,
-        shown: &st.panel.settings.form,
-    };
-    let list = nodes(doc, id, &ask);
-    if list.is_empty() {
-        ui.text_disabled("ick has no field names for this tag.");
-        return;
-    }
-    // The node the selected field is in, marked as the form's place.
-    let here = st
-        .panel
-        .selected
-        .as_ref()
-        .filter(|s| s.tag == id)
-        .and_then(|s| holding(doc, id, &s.path, &list));
-    let mut clicked = None;
-    for (i, node) in list.iter().enumerate() {
-        let count = node.count.map(|n| n.to_string());
-        let row = theme::TreeRow {
-            depth: node.depth,
-            open: node.open,
-            selected: here == Some(i),
-            icon: None,
-            label: &node.label,
-            note: None,
-            trailing: count.as_deref(),
-        };
-        if theme::tree_row(ui, &format!("##outline-{i}-{}", node.key), row) {
-            clicked = Some(i);
-        }
-        if node.marked {
-            let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-            let x = max[0] - 4.0;
-            ui.get_window_draw_list()
-                .add_circle([x, (min[1] + max[1]) * 0.5], 3.0, theme::WARN)
-                .filled(true)
-                .build();
-            ui.set_item_tooltip("Unsaved changes inside");
-        }
-    }
-    // The Changes account's count, the write chip's number.
-    let unsaved = super::changes::unsaved(app, &mut st.changes, id);
-    if let Some(words) = row::unsaved_words(Some(unsaved)) {
-        theme::section_gap(ui);
-        ui.text_disabled(&words);
-        ui.same_line();
-        if crate::ui::controls::ghost(ui, "Show", "outline-show-changed") {
-            let mut settings = st.panel.settings.clone();
-            settings.changed = true;
-            st.panel.set_settings(settings);
-        }
-        ui.set_item_tooltip("Filter the form to the changed rows");
-    }
-    if let Some(i) = clicked {
-        follow(app, st, id, &list[i], actions);
-    }
-}
-
-/// The outline's head: **Outline** as a section head (the title in the
-/// Medium font, a hairline, `⋯` at the right on the same centre line,
-/// `sheet::section_head`'s look), the `⋯` opening the outline's menu: the
-/// order of its sections.
-fn menu_row(ui: &Ui, app: &mut App) {
-    let view = &mut app.tag_views.live;
-    let at = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0].max(1.0);
-    let h = theme::control_h();
-    let title_w = {
-        let _medium = theme::push_medium(ui);
-        ui.calc_text_size(OUTLINE)[0]
-    };
-    let (start, width) = super::grid::side_head(at, w, h);
-    let place = crate::ui::controls::sheet::HeadPlace::measured(start, width, h, title_w, 0.0, ui.text_line_height());
-    ui.set_cursor_screen_pos(place.title);
-    {
-        let _medium = theme::push_medium(ui);
-        ui.text(OUTLINE);
-    }
-    let [x0, _, y] = place.rule;
-    let x1 = place.dots[0] - crate::ui::controls::sheet::GAP;
-    if x1 > x0 {
-        ui.get_window_draw_list().add_line([x0, y], [x1, y], theme::RULE).build();
-    }
-    ui.set_cursor_screen_pos(place.dots);
-    if theme::inset_dots(ui, "##tag-outline-more", "The outline's order", h) {
-        crate::ui::controls::open_popup_below(ui, "##tag-outline-menu");
-    }
-    let gap = super::grid::GAP - ui.clone_style().item_spacing()[1];
-    ui.set_cursor_screen_pos([at[0], at[1] + super::grid::HEAD_H + gap]);
-    ui.dummy([1.0, 0.0]);
-    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##tag-outline-menu") {
-        for (label, own) in [("Own fields first##outline-own-first", true), ("Storage order", false)] {
-            if crate::theme::menu_item(ui, label, None, view.own_first == own, None) {
-                view.own_first = own;
-            }
-        }
-    }
-}
-
-/// The node of `list` the field at `path` is in: the deepest list or
-/// element holding it, else its section.
-pub fn holding(doc: &TagDoc, tag: TagId, path: &str, list: &[Node]) -> Option<usize> {
-    let inside = |p: &str| {
-        path.strip_prefix(p)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with('['))
-    };
-    let deepest = list
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| match (&n.kind, &n.target) {
-            (NodeKind::Block, Target::Field(p)) => inside(p),
-            (NodeKind::Element, Target::Element { list, index }) => inside(&format!("{list}[{index}]")),
-            _ => false,
-        })
-        .max_by_key(|(_, n)| n.depth)
-        .map(|(i, _)| i);
-    if deepest.is_some() {
-        return deepest;
-    }
-    let layout = doc.layout(tag)?;
-    let root = path.split(['.', '[']).next()?;
-    let f = layout.fields.iter().find(|f| tag_api::step_name(layout, f) == root)?;
-    let key = format!("s:{}", f.section);
-    list.iter().position(|n| n.key == key)
-}
-
-/// A click on `node`: open or fold it, and take the form there. A list's
-/// node opens or folds the form's list with it.
-fn follow(app: &mut App, st: &mut super::TagsUi, id: TagId, node: &Node, actions: &mut Vec<Action>) {
-    if node.open.is_some() {
-        let flipped = &mut app.tag_views.live.outline_open;
-        if !flipped.remove(&node.key) {
-            flipped.insert(node.key.clone());
-        }
-    }
-    let mut settings = st.panel.settings.clone();
-    let path = match &node.target {
-        Target::Field(path) => {
-            if node.kind == NodeKind::Block
-                && let Some(open) = node.open
-            {
-                settings.form.set_open(id, path, !open);
-            }
-            Some(path.clone())
-        }
-        Target::Element { list, index } => {
-            settings.form.set_open(id, list, true);
-            settings.form.set_element(id, list, *index);
-            Some(list.clone())
-        }
-        Target::ShowUnnamed => {
-            settings.unnamed = true;
-            None
-        }
-        Target::None => None,
-    };
-    st.panel.set_settings(settings);
-    let Some(path) = path else { return };
-    match app.browsing() {
-        Some(map) => actions.push(Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: Some(path) })),
-        None => actions.push(Action::Navigate(NavAction::Go { tag: id, path: Some(path), element: None })),
-    }
-}
-
-/// While a search or **Changed** is on, the outline column holds the field
-/// search's results beside the form (`super::search`). Whether it drew
-/// them.
-pub fn results(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) -> bool {
-    super::search::results(ui, app, st, id, actions)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,14 +348,6 @@ mod tests {
         assert_eq!(list[at + 1].kind, NodeKind::Element);
         assert_eq!(list[at + 1].target, Target::Element { list: "parts".into(), index: 0 });
         assert!(list.iter().all(|n| !n.marked), "an unchanged tag marks nothing");
-        // The selected field's place: the element holding it, the list
-        // when its element is not the one listed, else its section.
-        assert_eq!(holding(&app.tags, weap, "parts[0].item", &list), Some(at + 1));
-        assert_eq!(holding(&app.tags, weap, "parts[1].item", &list), Some(at));
-        assert_eq!(holding(&app.tags, weap, "parts", &list), Some(at));
-        let speed = holding(&app.tags, weap, "speed", &list).expect("a root field's section");
-        assert_eq!(list[speed].kind, NodeKind::Section);
-        assert_eq!(holding(&app.tags, weap, "partsx", &list).map(|i| list[i].kind), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

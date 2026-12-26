@@ -1,16 +1,39 @@
 //! The window's screens (docs/apps/studio/screens.md), one a file. Add a
 //! new one to [`all`] and take its page out of the old panels.
 
+#[cfg(not(feature = "native"))]
+mod browser_world;
+#[cfg(feature = "native")]
+mod library;
 mod shortcuts;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod tag;
+/// Not the browser's yet: it draws `browser_world` until this names nothing
+/// the browser lacks.
+#[cfg(feature = "native")]
 pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
 
+#[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default())]
+    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(tag::Tag::default())]
+}
+
+/// The browser's, which has a level screen of its own.
+#[cfg(not(feature = "native"))]
+pub(super) fn all() -> Vec<Box<dyn Screen>> {
+    vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
 }
 
 /// The panes several screens have, in the order of their tabs.
+#[cfg(feature = "native")]
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default())]
+    vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
+}
+
+/// The Library reads files and packages the browser has none of.
+#[cfg(not(feature = "native"))]
+pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
+    Vec::new()
 }

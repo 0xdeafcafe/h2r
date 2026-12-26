@@ -44,7 +44,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS | m::MENU_READ
             | m::GAME_LIST | m::PLAY_STATE | m::GAME_STATUS | m::GAME_WAIT_FRAME | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
-            | m::VIEW_STATS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
+            | m::VIEW_STATS | m::VIEW_COMPARE_RENDERERS_STATUS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
             | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ

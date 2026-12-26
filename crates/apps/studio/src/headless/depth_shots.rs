@@ -75,17 +75,12 @@ impl Shots {
     }
 
     fn tag(&mut self, h: &mut Headless, t: &Temp) {
-        // Include a block so there is an outline where the page fits it.
         let (mut app, ..) = crate::app::tag_tests::app(&t.0);
         app.frame.aside_folded = false;
         if let Err(e) = tag_fixes_shots::tag_data(h, &mut app) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        let mut targets = vec!["win:##tag-form", "win:##bench-status"];
-        if app.tag_views.live.drawn.outline.is_some() {
-            targets.extend(["win:##tag-outline", "##tag-aside-fold"]);
-        }
-        self.save(h, &mut app, "tag-data", &targets);
+        self.save(h, &mut app, "tag-data", &["win:##tag-form", "win:###status-tag", "win:###pane-tag-library"]);
     }
 
     fn world(&mut self, h: &mut Headless, t: &Temp) {
@@ -97,7 +92,7 @@ impl Shots {
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.dispatch(Action::Select(Some((scenario_edit::BlockKind::NetgameFlags, 0))));
         app.dispatch(Action::FocusSelected);
-        self.save(h, &mut app, "world", &["win:viewport", "win:##outliner-properties", "props-copy"]);
+        self.save(h, &mut app, "world", &["win:screen-world", "win:pane-world-properties", "props-copy"]);
         if !h.studio.level_shows_game() || h.studio.viewport.shown().is_none() {
             self.problems.push(format!("{:?}: missing World picture", h.size));
         }

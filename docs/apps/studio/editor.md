@@ -128,35 +128,25 @@ no menu bar of its own: the menus are the system's
   **Open** opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
-- **Level workspace** opens the **Scene** outliner and a shared
+- **Level workspace** opens the **Level** pane and a shared
   **World** surface (Game or Draft). **Level tools** opens Cinematics,
   Playtests and Simulations, Pending changes or Render passes. **Playtests and Simulations** checks spawns,
-  objectives and routes after each edit ([playtest.md](playtest.md#level-readiness)). The Scene contains
+  objectives and routes after each edit ([playtest.md](playtest.md#level-readiness)). The Level pane has the
   placements specific to the level. The Tags home groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the toolbar with the one search, its filters and Compare, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
+- **Tag sheet** shows the tag's fields, editable at once, under one bar: the way down to the selected field, which levels an edit applies to, the search, and the switch to its bytes. The Library stands at its left, its preview, Changes, Links and History at its right ([tag-editing.md](tag-editing.md#the-tag-sheet)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
-- **Scene** (`ui/outliner.rs`, `ui/outliner/tree.rs`): the placement
-  blocks as a tree of drawer rows ([frame.md](frame.md#the-outliner)), a
-  filter (every word must match the block, the tag name or `#<index>`;
-  blocks with no match hide, the rest open, with "x of y" counts and the
-  matched words marked), Duplicate and Delete in Find placements. Click selects one entry, Cmd/Ctrl+click
-  adds or removes one, Shift+click takes the shown run from the selected
-  entry. Right-click an entry for Duplicate, Delete, Add and "Place a
-  copy with the mouse"; right-click a block for Add and "Place new with
-  the mouse" (the next click in the viewport puts it where the cursor
-  meets the level). A button is disabled, with the reason as its
-  tooltip, when the editor refuses (scenario-editor.md §6). Double-click
-  an entry in Find placements to frame the camera on it; in the Outliner
-  one click selects and frames. The arrow keys walk the tree. The filter
-  stays pinned at the top; the tree scrolls in one pane.
+- **Level pane** (`ui/screens/world/level.rs`): what the level holds, as a
+  searchable tree ([frame.md](frame.md#the-level-pane)). A row is off, with
+  the reason as its tooltip, when the editor refuses the edit
+  (scenario-editor.md §6).
 - **Panels on short windows.** A panel scrolls as a whole: its lists
   and trees draw into the one body, and two lists in a panel are two
   folding headers. Only a panel with rows pinned above its list (the
-  filter and command row of the Scene and Playlists lists, the
+  filter and command row of the Playlists list, the
   Halo 1 outliner's banner) puts the list in a child, and
   `theme::panel_body` gives it the height left under them, never less
   than four lines. A list inside a dialog or popup, the command palette's
@@ -183,7 +173,7 @@ no menu bar of its own: the menus are the system's
   selection to its size. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
   selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): G moves, R rotates (facing-only
-  placements turn about z), S scales (objects with a scale field); Alt+X or **World axes**/**Local axes** in the toolbar switches the axes. X, Y or Z after one of them works along that axis from the keys, Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
+  placements turn about z), S scales (objects with a scale field); Alt+X or the axes button on the bar over the picture switches the axes. X, Y or Z after one of them works along that axis from the keys, Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
   hover. Grid and angle snapping each have a toggle and an adjacent
   step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
   Other selected placements ride along with the

@@ -11,7 +11,7 @@ use super::drag::{self, Cargo, Carried};
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
-use super::tokens::{self as t, size, space};
+use super::tokens::{self as t, RAILS, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
@@ -247,8 +247,6 @@ const RAIL_W: f32 = 3.0;
 /// The room before a row's name, and the bar in it that marks a change.
 pub(crate) const LEAD: f32 = 8.0;
 const BAR_W: f32 = 3.0;
-/// The rails' colours, in turn: two that touch never match.
-const RAILS: [[f32; 4]; 4] = [[0.247, 0.498, 0.71, 1.0], [0.361, 0.604, 0.314, 1.0], [0.725, 0.541, 0.227, 1.0], [0.541, 0.435, 0.753, 1.0]];
 
 /// The colour of the `n`th of a form's outermost sections, where it has
 /// several side by side: Object, then Unit, then Vehicle.
@@ -370,19 +368,32 @@ pub(crate) fn crumbs(ui: &Ui, id: &str, tag: &str, width: f32) {
     let chain = FORMS.with(|f| f.borrow().inside.iter().find(|(of, _)| of == id).map(|(_, c)| c.clone()).unwrap_or_default());
     let words: Vec<(&str, [f32; 4])> =
         std::iter::once((tag, t::TEXT)).chain(chain.iter().map(|s| (s.words.as_str(), s.ink))).collect();
-    if let Some((n, _)) = crumb_row(ui, id, &words, width) {
-        let to = n.checked_sub(1).and_then(|n| chain.get(n)).map_or(0.0, |s| s.at);
+    if let Some(hit) = crumb_row(ui, id, &words, None, width) {
+        let to = hit.step.checked_sub(1).and_then(|n| chain.get(n)).map_or(0.0, |s| s.at);
         FORMS.with(|f| f.borrow_mut().go = Some((id.to_owned(), to)));
     }
 }
 
-/// Words that lead one into the next, the last being here. The one
-/// pressed, and where it is, for a list that opens under it.
-pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f32) -> Option<(usize, Rect)> {
+/// What was done to a step of a [`crumb_row`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CrumbHit {
+    pub step: usize,
+    /// Where the step is, for a list that opens under it.
+    pub at: Rect,
+    /// Its menu was asked for, not the step itself.
+    pub menu: bool,
+}
+
+/// Words that lead one into the next, the last being here, and what was
+/// done to one. `menu` says what a right click on a step does, for its
+/// tooltip; the menu key and Shift+F10 do it too. With `None` a step has
+/// no menu.
+pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], menu: Option<&str>, width: f32) -> Option<CrumbHit> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     let mut at = x;
     let mut hit = None;
+    let note = menu.map(|does| format!("Right click, the menu key or Shift+F10: {does}")).unwrap_or_default();
     let widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::ICON).ceil()).collect();
     let gone = left_out(&widths, width);
     for (n, (word, ink)) in words.iter().enumerate() {
@@ -398,7 +409,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
                 text(ui, &dl, at + space::ICON, y, size::BUTTON, MORE_W, t::DIM, "\u{2026}");
                 on.ring(ui, &dl, false);
                 if on.clicked {
-                    hit = Some((n, Rect { min: on.min, max: on.max }));
+                    hit = Some(CrumbHit { step: n, at: Rect { min: on.min, max: on.max }, menu: false });
                 }
                 at += MORE_W - NEXT_W;
                 icon::draw_at(ui, Icon::Closed, [at - 1.0, mid(y, size::BUTTON, 14.0)], 14.0, 0.7);
@@ -410,12 +421,13 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
         let here = n + 1 == words.len();
         ui.set_cursor_screen_pos([at, y]);
         let does = if here { "You are here" } else { "Goes to this level" };
-        let on = tight(ui, || touch(ui, &label(word, &format!("{id}-crumb-{n}")), [w, size::BUTTON], &Tip::new(word, does)));
+        let on = tight(ui, || touch(ui, &label(word, &format!("{id}-crumb-{n}")), [w, size::BUTTON], &Tip::new(word, does).note(&note)));
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
         text(ui, &dl, at + space::ICON, y, size::BUTTON, w, if here { t::TEXT } else { *ink }, word);
         on.ring(ui, &dl, false);
-        if on.clicked {
-            hit = Some((n, Rect { min: on.min, max: on.max }));
+        let asked = menu.is_some() && on.asks_menu(ui);
+        if on.clicked || asked {
+            hit = Some(CrumbHit { step: n, at: Rect { min: on.min, max: on.max }, menu: asked });
         }
         at += w;
         if !here {

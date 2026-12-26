@@ -8,6 +8,7 @@ use building_kit::{Face, MaterialKind};
 use structure_pack::{Backdrop, Kind, Level, Matter, Proposal, Volume, Words, matter};
 
 use super::building_sheet::{FINE, Paint, Pane, Rgb, Sheet, View};
+use super::structures_cmd::side_by_side;
 
 const WIDTH: usize = 1920;
 const COLUMNS: usize = 2;
@@ -22,11 +23,9 @@ const HEADER: usize = 56;
 /// A structure's own picture file, one under the other.
 const LARGE: [[usize; 2]; 2] = [[1600, 900], [1600, 700]];
 /// Metres to a world unit.
-const METRES: f32 = 3.048;
+pub(super) const METRES: f32 = 3.048;
 /// How high the eyes of someone standing are.
 const EYES: f32 = 0.62;
-/// How far round a structure its ground is drawn.
-const ROUND: f32 = 4.0;
 
 const PAPER: Rgb = [30, 32, 36];
 const SKY: Rgb = [112, 124, 138];
@@ -35,6 +34,7 @@ const FAINT: Rgb = [160, 164, 170];
 const BACK: Rgb = [92, 82, 88];
 const OPEN: Rgb = [255, 70, 60];
 const PATCH: Rgb = [110, 170, 255];
+const JOINT: Rgb = [255, 190, 40];
 const GROUND_LINE: Rgb = [60, 220, 110];
 /// Told apart by the most common kinds of colour blindness (Okabe and Ito).
 const MARKS: [Rgb; 7] = [
@@ -109,6 +109,8 @@ fn outlines(volume: &Volume, level: &Level) -> Vec<Vec<[f32; 2]>> {
                     .to_vec(),
             ]
         }
+        // Too many small ones to be a help.
+        Volume::Flats { .. } => Vec::new(),
         Volume::Rooms { rooms } => rooms
             .iter()
             .filter_map(|r| level.clusters.get(*r as usize))
@@ -235,6 +237,9 @@ impl Drawn<'_> {
             let back = (!room).then_some(PATCH);
             pane.face(&view, shown(&f.face), &paint(PATCH, back, true));
         }
+        for [a, b] in p.settled.joints.iter().flat_map(|j| &j.edges) {
+            pane.line(&view, *a, *b, JOINT);
+        }
         for [a, b] in &p.settled.foot.line {
             pane.line(&view, *a, *b, GROUND_LINE);
         }
@@ -245,8 +250,7 @@ impl Drawn<'_> {
         pane
     }
 
-    /// A structure as someone who stands in front of it sees it, with the
-    /// ground just round it.
+    /// A structure on its own as someone who stands in front of it sees it.
     fn front(&self, p: &Proposal, size: [usize; 2]) -> Pane {
         let mut pane = Pane::new(size, SKY);
         let (s, c) = p.recipe.front.to_radians().sin_cos();
@@ -265,24 +269,6 @@ impl Drawn<'_> {
                 shown(&f.face),
                 &paint(self.own(f.face.material), None, false),
             );
-        }
-        let [low, high] = p.taken.bounds;
-        let within = [
-            [low[0] - ROUND, low[1] - ROUND, f32::NEG_INFINITY],
-            [high[0] + ROUND, high[1] + ROUND, p.recipe.ground + 1.0],
-        ];
-        for f in &self.level.structure.faces {
-            let near = (0..3).all(|k| {
-                let along = || f.corners.iter().map(|c| c.position[k]);
-                along().any(|x| x >= within[0][k]) && along().any(|x| x <= within[1][k])
-            });
-            if near && self.matter(f.material) == Matter::Ground {
-                let ground = Paint {
-                    within,
-                    ..paint(self.own(f.material), None, false)
-                };
-                pane.face(&view, shown(f), &ground);
-            }
         }
         pane
     }
@@ -305,6 +291,7 @@ impl Drawn<'_> {
         let mut x = 8;
         for (colour, what) in [
             (OPEN, "a hole still open"),
+            (JOINT, "a joint"),
             (PATCH, "a hole closed with the level's own piece"),
             (GROUND_LINE, "where ground met it"),
             (BACK, "a face's back"),
@@ -338,16 +325,28 @@ impl Drawn<'_> {
             sheet.fill([across, HEADER + down], [wide, 20], MARKS[i % MARKS.len()]);
             sheet.text([across + 4, HEADER + down + 2], wide, 2, PAPER, text);
         }
-        for (i, p) in proposals.iter().enumerate() {
+        let pictures = side_by_side(proposals.len(), |i| {
+            let p = proposals[i];
+            (self.front(p, FRONT), self.marked(p, MARKED))
+        });
+        for (i, (p, (front, marked))) in proposals.iter().zip(&pictures).enumerate() {
             let at = [
                 i % COLUMNS * CELL,
                 HEADER + height + 8 + i / COLUMNS * (HIGH + LABEL),
             ];
-            sheet.paste(at, &self.front(p, FRONT));
-            sheet.paste([at[0] + FRONT[0], at[1]], &self.marked(p, MARKED));
+            sheet.paste(at, front);
+            sheet.paste([at[0] + FRONT[0], at[1]], marked);
             sheet.fill(at, [10, 10], MARKS[i % MARKS.len()]);
             label(&mut sheet, [at[0] + 6, at[1] + HIGH + 4], CELL - 12, p);
         }
+        sheet
+    }
+
+    /// What the library shows: what someone standing before it sees.
+    pub(super) fn portrait(&self, p: &Proposal) -> Sheet {
+        let [front, _] = LARGE;
+        let mut sheet = Sheet::new(front[0], front[1]);
+        sheet.paste([0, 0], &self.front(p, front));
         sheet
     }
 
@@ -392,6 +391,7 @@ pub(super) fn about(p: &Proposal) -> [String; 3] {
         Some(Backdrop::Far(far)) => {
             format!(", {:.0} m from where players go", far * METRES)
         }
+        Some(Backdrop::Hangs) => ", out of reach and held by next to nothing".into(),
     };
     let note = match p.recipe.note.as_str() {
         "" => String::new(),
@@ -406,12 +406,13 @@ pub(super) fn about(p: &Proposal) -> [String; 3] {
             p.recipe.style.key()
         ),
         format!(
-            "{}, {}, {}, {} left open, {} closed",
+            "{}, {}, {}, {} left open, {} closed, {}",
             size(p),
             counted(p.taken.faces.len(), "triangle"),
             counted(p.taken.placements.len(), "object"),
             counted(closed.left.len(), "hole"),
             closed.closed.len(),
+            counted(p.settled.joints.len(), "joint"),
         ),
         format!("{}.{twins}{note}", p.recipe.name),
     ]

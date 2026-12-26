@@ -197,10 +197,7 @@ impl Studio {
             if !shown {
                 match app.library_scope() {
                     LibraryScope::Scenario => self.map_tags_tool(ui, app, changed, foot),
-                    scope => {
-                        let only = scope == LibraryScope::Changed;
-                        super::super::library::draw(ui, app, &mut self.library, only, changed, foot, actions);
-                    }
+                    scope => super::super::library::draw(ui, app, &mut self.library, scope, changed, foot, actions),
                 }
             }
             if bible {

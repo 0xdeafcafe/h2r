@@ -11,7 +11,6 @@
 //!   point when it gets close, rather than stopping at it).
 //! - **Frame** ([`frame_sphere`]) and **focus** ([`focus_point`]) give a
 //!   camera to go to; the controller glides there over [`GLIDE`] seconds.
-use crate::play::presence::CameraMode;
 use scenario_edit::geometry::{Camera, Vec3, add, cross, dot, normalize, scale, sub};
 
 /// Fly speed when the editor starts, in world units a second.
@@ -92,6 +91,40 @@ pub fn lens_vertical_for(drawn_y: f32, aspect: f32) -> f32 {
 pub fn apply_lens(camera: &mut Camera, fov: f32) {
     if camera.exact.is_none() && camera.ortho.is_none() {
         camera.fov_y = vertical_of(fov);
+    }
+}
+
+/// What steers the camera: the mouse and keys, or a view of the running
+/// game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CameraMode {
+    #[default]
+    Free,
+    Follow,
+    Eyes,
+    /// A game view's camera from the stream's `camera` layer, exactly.
+    Game,
+}
+
+impl CameraMode {
+    pub(crate) const ALL: [Self; 4] = [Self::Free, Self::Follow, Self::Eyes, Self::Game];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Follow => "follow",
+            Self::Eyes => "eyes",
+            Self::Game => "game",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Free => "Free",
+            Self::Follow => "Follow player",
+            Self::Eyes => "Player's eyes",
+            Self::Game => "Game camera",
+        }
     }
 }
 

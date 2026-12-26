@@ -229,6 +229,30 @@ fn stairs_lead_up_unless_they_end_short_or_are_blocked() {
 }
 
 #[test]
+fn a_wall_across_a_room_cuts_it_up() {
+    let library = full_set();
+    let mut plan = filled(hall(), &library);
+    // The far wall again, 2.5 units from the doorway.
+    let far = |p: &&crate::Placed| p.closes == "Ground floor, Hall, wall 3";
+    let mut across: Vec<crate::Placed> = plan.pieces.iter().filter(far).cloned().collect();
+    for p in &mut across {
+        p.at.offset[1] -= 5.0;
+    }
+    let names: Vec<String> = across.iter().map(|p| p.module.to_string()).collect();
+    plan.pieces.extend(across);
+    let says = found(&plan, &library);
+    assert_eq!(troubles(&says), [Trouble::Blocked], "{says:?}");
+    let by = says[0]
+        .says
+        .strip_suffix(" stands between the doorway to outside and the rest of Hall.");
+    assert!(
+        by.is_some_and(|by| names.iter().any(|n| n == by)),
+        "{}",
+        says[0].says
+    );
+}
+
+#[test]
 fn a_piece_of_another_style_and_too_many_faces_are_found() {
     let library = full_set();
     let mut plan = filled(hall(), &library);
