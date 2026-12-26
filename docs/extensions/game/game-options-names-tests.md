@@ -189,6 +189,8 @@ Our added choices:
 - `extra::every_added_choice_is_one_the_game_keeps`,
   `added_choices_go_in_value_order_and_never_twice`,
   `the_schema_shows_ours_beside_the_discs`;
+- `variant_options::the_weapon_slots_join_the_two_weapon_lists`,
+  `variant_weapons::a_missing_locator_says_why_and_reads_nothing`;
 - `variant_options::our_choices_join_the_retail_lists_in_value_order`,
   `a_list_the_page_cannot_hold_stays_retail`,
   `every_added_choice_has_a_label_id_of_ours`;
@@ -288,8 +290,8 @@ Only a game run shows these.
 - Team size 2 with three players on red: the lobby moves the third to
   blue on every console, their own team choice still works, and nobody's
   row flickers between two teams.
-- Weapons 15, 16 and 20: picking each in Studio, saving and playing spawns
-  with it.
+- Weapons 15, 16 and 20: picking each in Studio or in the game's editor,
+  saving and playing spawns with it, and the editor's rows show their names.
 - Our weapons: each path of `ext_weapons::TABLE` exists as a `weap` tag on
   the multiplayer maps that should have it (a map without one says so in the
   log and spawns the record's weapon); a Live host's guests see the unit

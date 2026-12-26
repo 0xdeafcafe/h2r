@@ -1113,7 +1113,8 @@ pub fn install_with_live(
                     // Our choices first: the community variants below are
                     // checked against the lists as the editor will show them.
                     use crate::variant_options as vo;
-                    match vo::extend(&mut *mem, goof, tags, vo::BASE, vo::SIZE) {
+                    let slots = vo::weapon_slots();
+                    match vo::extend(&mut *mem, goof, tags, vo::BASE, vo::SIZE, &slots) {
                         Some(d) if d.lists > 0 || d.no_room > 0 => logging::info!(
                             target: "variant_options", "{} choices added to {} option lists{}",
                             d.choices,

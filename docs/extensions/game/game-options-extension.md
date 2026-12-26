@@ -394,9 +394,11 @@ and nothing to change.
   Team count: `variants::record::{TEAM_COUNT, TEAM_COUNTS}`. Damage, shield
   and health: `variant_ext::{Vitality, shield_factor, body_factor,
   scale_amount, is_player_unit}`, `engine::points::{SHIELD_DAMAGE,
-  BODY_DAMAGE}`. Weapon slots 15, 16 and 20 in Studio:
-  `variants::schema::{weapon_slots, weapon_label, add_weapon_slots,
-  UNOFFERED_WEAPONS}`, called from `Schema::from_map`.
+  BODY_DAMAGE}`. Weapon slots 15, 16 and 20:
+  `variants::schema::{named_weapon_slots, weapon_slots, weapon_label,
+  add_weapon_slots, UNOFFERED_WEAPONS}`, called from `Schema::from_map`
+  for Studio and from `variant_weapons` for the game's editor
+  (`variant_options::{set_weapon_slots, weapon_slots, slot_label_id}`).
 
 ### Not built
 
@@ -406,9 +408,8 @@ and nothing to change.
   through the slot (`0x15b28e`, `0x2404ad`, `0x2bc967`) ask trait 1, active
   camo; the reader of traits 2 and 3 is not found, so the scales hook the
   damage steps instead (`0xd9110`, `0xd8cb0`).
-- **Our weapons in the game's own editor** and **slots 15, 16 and 20 in
-  its rows**: the editor's lists take our labels from fixed strings
-  (`boot::variant_options`), and these need names from the disc. The
+- **Our weapons in the game's own editor rows**: the record's byte cannot
+  hold them, so they are rows of "More Options" instead. The
   paths in `variants::ext_weapons::TABLE` are retail's naming and have not
   been checked against each map's tags (see "Not verified").
 - **Lobby texts** for older guests and for System Link (log lines only).

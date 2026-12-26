@@ -1,6 +1,6 @@
 # Game options the game doesn't allow
 
-Status: Partly built. Sections 1 to 3 are built: the record's limits, our added choices, the extension block with its Live transport, the "More Options" page, movement speed, team size and the weapons outside the globals list. Slots 15, 16 and 20 in the game's own editor rows, and the lobby texts are not built; section 4 (names with any character) is a design.
+Status: Partly built. Sections 1 to 3 are built: the record's limits, our added choices, the extension block with its Live transport, the "More Options" page, movement speed, team size, slots 15, 16 and 20 in the game's own editor rows and the weapons outside the globals list. The lobby texts are not built; section 4 (names with any character) is a design.
 Code: `crates/formats/variants` (`ext`, `extra`, `record`, `schema`), `crates/extensions/game-core/src/variant_options.rs`, `variant_ext.rs`, `variant_page.rs`, `variant_teams.rs`, `variant_weapons.rs`, `community_variants.rs`. Tests: listed under "Tests".
 Switch: `features.variant-more-options-row`, `features.variant-more-options`, `variant-vitality`, `variant-speed`, `variant-teams`, `variant-weapons`, `variant-ext-live` (feature ids), listed in [switches.md](../../runtime/switches.md).
 
@@ -153,9 +153,11 @@ picking a weapon up) is not traced ("Not verified").
   (`variants::schema::{weapon_slots, weapon_label, add_weapon_slots}`):
   the main menu map's `mulg` tag, universal element 0, list `+0x68`; the
   label is the tag path's last part (a path ending
-  `\beam_rifle\beam_rifle` reads "Beam Rifle"). The game's own editor doesn't offer
-  them yet: its lists take our labels from fixed strings
-  (`boot::variant_options`), and these need the disc's names.
+  `\beam_rifle\beam_rifle` reads "Beam Rifle"). The game's own editor lists them too, under the
+  same names: `variant_weapons` reads them once from the main menu map's
+  file when the built-in variants first load, and `variant_options` adds
+  them to the starting and secondary weapon rows where their values sort.
+  Without that file the rows stay without them and the log says why.
 - **Needs the extension:** a weapon that isn't in that list (one of the
   other weapon tags the map has). The byte can't hold it past 0x14. An
   extension field names it, and a hook at `0x19eda0` returns that tag for
@@ -282,7 +284,7 @@ The table lists each option, whether the record can store it, and how it is offe
 | Fast respawn | storable (1 s, 2 s) | offered by us (no hooks, retail's 1 s floor stays); respawn 0 with cycling refused |
 | Gravity | needs the extension | scale `[0x51e9c4]` at game start, as Low Gravity |
 | Bounce Practice magnum, Bumper Cars | offered; Bumper Cars needs our "None" | built-ins |
-| Any weapon, from the globals list | storable (15, 16, 20) | name them from the disc; Studio offers them, the game's editor does not yet |
+| Any weapon, from the globals list | storable (15, 16, 20) | named from the disc; Studio and the game's editor offer them |
 | Any weapon, outside that list | needs the extension (built) | the block names a weapon of ours (`variants::ext_weapons`) and a hook on `0x19eda0` answers its tag; the record keeps a fallback |
 | Score above 250 | storable to 0x7fff | offer more steps |
 | Time above 1 h | storable to 0x7fff s (9 h 6 min) | offer more steps |
