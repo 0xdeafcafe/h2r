@@ -295,7 +295,7 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             });
         }
         row("With an icon", &mut |state| {
-            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::Palette)).off(state.off()).show(ui);
+            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::OpenSource)).off(state.off()).show(ui);
         });
         row("Tool", &mut |state| {
             Tool::new("tool", Icon::Move, "Move", "Moves what is selected").on(state.on()).off(state.off()).show(ui);
