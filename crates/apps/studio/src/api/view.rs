@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::viewport::StageAction;
 
 /// A wgpu device for offscreen renders, made on the first.
 pub struct Gpu {
@@ -703,21 +704,21 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         "live"
     } else {
         match Some(crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, cycle)) {
-            Some(Action::Select(Some((block, index)))) => {
+            Some(StageAction::Select(Some((block, index)))) => {
                 out["block"] = json!(super::params::block_name(block));
                 out["index"] = json!(index);
                 "placement"
             }
-            Some(Action::SelectVolume(Some(index))) => {
+            Some(StageAction::SelectVolume(Some(index))) => {
                 out["index"] = json!(index);
                 "volume"
             }
-            Some(Action::SelectNav(Some(pick))) => {
+            Some(StageAction::SelectNav(Some(pick))) => {
                 out["nav"] = json!(pick.kind());
                 out["index"] = json!(pick.index());
                 "nav"
             }
-            Some(Action::SelectSurface(Some(index))) => {
+            Some(StageAction::SelectSurface(Some(index))) => {
                 out["index"] = json!(index);
                 "surface"
             }
@@ -748,7 +749,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
                 crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
-                    app.dispatch(a);
+                    app.stage_dispatch(a);
                 }
             }
         }

@@ -40,7 +40,7 @@ pub(crate) trait Stage {
     /// Runs at once: a drag shows in the frame that made it.
     fn dispatch(&mut self, action: StageAction);
     /// The same, answering why it did nothing.
-    fn perform(&mut self, action: StageAction) -> Result<(), String>;
+    fn perform(&mut self, action: StageAction) -> Result<(), Refused>;
     fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String>;
     /// A placement's drag ended: the native build tells the running game.
     fn world_drag_ended(&mut self) {}
@@ -136,7 +136,7 @@ Free functions that take the whole `App` change their parameter the same way:
 | Function | Takes |
 |---|---|
 | `app::sky_pick::{has_clouds, lights}`, `app::clouds::{sync, cover, set_cover}`, `app::environment::{ensure, tag_sun, speeds, scripted_by, set_hour, set_kind, set_sun, reset_sun, set_playing, set_speed}` | methods of `Sky`, with its state (`EnvState`): they read the scripts, the tags, the packages and the running game's dials |
-| `app::clouds::open_editor` | becomes a `StageAction` |
+| `app::clouds::open_editor` | `Sky`: no `Action` opens it |
 | `app::game_setup::firefight::places` | `&Desk` |
 | `app::camera_keys::CameraKeys` (`drag`, `dragging`, `end`) | `&mut dyn Stage` |
 | `app::lighting::{find, edit}` | `Stage::light`, `Stage::move_light` |
@@ -147,8 +147,8 @@ Free functions that take the whole `App` change their parameter the same way:
 
 | Call of `App` | Used in | Becomes | In the browser |
 |---|---|---|---|
-| `dispatch` | the six files above | `Stage::dispatch` | applied to the shell's `Session` and tools |
-| `perform(action, false)` | `bsp_whole` (a drag's step, a paint's step) | `Stage::perform`: both uses read only the refusal | as above |
+| `stage_dispatch` | the six files above | `Stage::dispatch` | applied to the shell's `Session` and tools |
+| `stage_perform` | `bsp_whole` (a drag's step, a paint's step) | `Stage::perform`: both uses read only the refusal | as above |
 | `drop_check` | `ViewportView::draw` | `Stage::drop_check` | refuses a payload it has no document for |
 | `world_drag_ended` | `ViewportView::draw`'s gizmo | `Stage::world_drag_ended` | nothing |
 | `camera_track_end_gesture` | `camera_track` | `Stage::camera_track_end_gesture`: it writes a package | nothing: no track is open |
@@ -170,7 +170,7 @@ pub(crate) trait MapFiles {
 
 ### `StageAction`
 
-`Action` names every document Studio has, so it stays native. `StageAction` holds what the viewport makes, and `Action` gains `From<StageAction>`. The viewport's `actions: &mut Vec<Action>` becomes `&mut Vec<StageAction>`.
+`Action` names every document Studio has, so it stays native. `StageAction` (`viewport/action.rs`) holds what the viewport makes, and `Action` has `From<StageAction>`. The viewport's queues are `Vec<StageAction>`; native callers add them to the window's through `action::queued`. `App::stage_dispatch` and `App::stage_perform` run one at once, and become `Stage`'s.
 
 | Group | Variants |
 |---|---|
@@ -179,7 +179,6 @@ pub(crate) trait MapFiles {
 | adding | `AddVolume`, `PlaceAt`, `PlaceLabelAt`, `PlaceMapTextAt`, `Drop` |
 | geometry | `Model` (`Apply`, `Seal`, `Close`), `Bsp` (`Pick`, `Surgery`, `Whole`, `WholeTools`), `Area` (`Edit`, `Mode`, `Select`), `LeaveGeometry` |
 | tools | `Encounter` (`AddPosition`, `AddStart`, `Arm`, `Select`, `Gesture`, `EndGesture`), `Cinematic` (`Gesture`, `EndGesture`, `Scrub`, `ScrubEnd`, `AuthorPick`, `AuthorDrag`, `AuthorEnd`) |
-| pages | `OpenClouds` (today `clouds::open_editor`) |
 
 `Drop` carries `interact::Payload` and `interact::Target`, which move with it.
 
@@ -196,7 +195,7 @@ pub(crate) trait MapFiles {
 | `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`, `gizmo_drawn_by_game` | Studio draws it |
 | `world_pick.{seen_at, hover_at, point, pointer, click}` | `viewport.rs`, `world_pick` | the same five | nothing under the pointer |
 | `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `Desk` | nothing picked |
-| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`; what `apply` dispatches comes back as `StageAction`s | the level's own picks only |
+| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`. `placement_action` answers an `Action`, which `viewport.rs` turns into a `StageAction`; what `apply_loose` dispatches comes back the same way | the level's own picks only |
 | `shown`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene(&self) -> Option<LiveScene<'_>>` | an empty `Scene` |
 | `engine.lighting_shown()`, `engine.sun` | `app::environment::level_inputs` (the level's `Inputs`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
 
@@ -251,7 +250,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 |---|---|---|
 | 1 (built) | `viewport/level.rs` takes its `Inputs` and names no `App`; `app::environment::level_inputs` makes them; the host clock | `api/tests/env_tests.rs` |
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
-| 3 | `StageAction` with `From`, and the viewport's action lists on it | the viewport's pick tests unchanged |
+| 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`) | their tests, with `app.desk()` |
 | 5 | one tool a commit: its calls to `impl Desk`, its file to `&mut Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |

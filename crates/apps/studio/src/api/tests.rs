@@ -5011,11 +5011,11 @@ fn viewport_pick_pushes_one_history_entry() {
     let pick = crate::viewport::pick_action(
         &app.session, &ray, false, &app.layers, &Default::default(), None,
     ).unwrap();
-    assert_eq!(pick, Action::Select(Some((BlockKind::Weapons, 0))));
-    app.dispatch(pick.clone());
+    assert_eq!(pick, crate::viewport::StageAction::Select(Some((BlockKind::Weapons, 0))));
+    app.stage_dispatch(pick.clone());
     let after = call(&mut api, &mut app, m::NAV_STATUS, json!({}));
     assert_eq!(after["selected"], json!({"block":"weapons", "index":0}));
-    app.dispatch(pick);
+    app.stage_dispatch(pick);
     let mut back = call(&mut api, &mut app, m::NAV_BACK, json!({}));
     assert_eq!(back["can_forward"], true);
     back["can_forward"] = json!(false);

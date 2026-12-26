@@ -30,7 +30,9 @@ pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport:
         return;
     };
     if let Some(key) = tools::viewport_row(ui, mesh, app.geometry_kind(target)) {
-        viewport.mesh_command(app, target, key, actions);
+        let mut asked = Vec::new();
+        viewport.mesh_command(app, target, key, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
     }
 }
 

@@ -310,7 +310,7 @@ fn the_add_menu_places_at_the_hit_selects_and_undoes() {
     let viewport = crate::viewport::ViewportView::new();
     let hit = crate::viewport::placing::Hit { point: [4.0, 5.0, 6.0], normal: [0.0, 0.0, 1.0] };
     for action in viewport.place_at_hit(&mut app, BlockKind::Weapons, None, hit) {
-        app.dispatch(action);
+        app.stage_dispatch(action);
     }
     assert_eq!(weapons(&app), n + 1);
     assert_eq!(app.session.selected(), Some((BlockKind::Weapons, n)));
@@ -318,7 +318,7 @@ fn the_add_menu_places_at_the_hit_selects_and_undoes() {
     assert!((at[0] - 4.0).abs() < 1e-4 && (at[1] - 5.0).abs() < 1e-4, "{at:?}");
     // A copy of an entry (an object type already in the level) is placed the same way.
     for action in viewport.place_at_hit(&mut app, BlockKind::Weapons, Some(0), hit) {
-        app.dispatch(action);
+        app.stage_dispatch(action);
     }
     assert_eq!(weapons(&app), n + 2);
     assert_eq!(app.session.selected(), Some((BlockKind::Weapons, n + 1)));

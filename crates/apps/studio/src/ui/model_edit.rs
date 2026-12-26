@@ -426,7 +426,7 @@ fn input(
             st.hint = None;
             // The left click that confirmed is no selection click.
             st.down = None;
-            actions.extend(modeling::step(target, vec![op]));
+            actions.extend(modeling::step(target, vec![op]).map(Action::Model));
         } else if cancel {
             st.modal = None;
         }
@@ -484,7 +484,7 @@ fn input(
             mesh_tool::click_ops(mesh, &st.camera.ray(at[0], at[1], aspect), shift)
         };
         if !ops.is_empty() {
-            actions.extend(modeling::step(target, ops));
+            actions.extend(modeling::step(target, ops).map(Action::Model));
         }
     }
 
@@ -515,7 +515,7 @@ fn input(
                 } else if ops.last().is_some_and(|op| mesh_tool::adjusting(op).is_some()) {
                     st.adjust = Some(Adjust { start: mouse, base: None, waited: 0 });
                 }
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(Action::Model));
             }
             Ok(Dispatch::Gizmo(grab)) => {
                 let kind = match grab {

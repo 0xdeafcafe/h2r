@@ -18,10 +18,11 @@ use scenario_edit::geometry::Camera;
 
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
 use super::mesh_tool::imgui_key;
+use super::StageAction;
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
-use crate::app::{Action, App};
+use crate::app::App;
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -79,8 +80,8 @@ pub struct WholeInput {
     rect: Option<([f32; 2], [f32; 2], Camera)>,
 }
 
-fn whole(a: WholeAction) -> Action {
-    Action::Bsp(BspAction::Whole(a))
+fn whole(a: WholeAction) -> StageAction {
+    StageAction::Bsp(BspAction::Whole(a))
 }
 
 /// The view a modal drag is driven in at `pivot`'s depth.
@@ -118,7 +119,7 @@ impl WholeInput {
 
     /// The keymap with the whole BSP open. Answers whether the whole BSP
     /// has the keys (so the level's own stand down).
-    pub fn keys(&mut self, ui: &Ui, app: &App, hovered: bool, actions: &mut Vec<Action>) -> bool {
+    pub fn keys(&mut self, ui: &Ui, app: &App, hovered: bool, actions: &mut Vec<StageAction>) -> bool {
         if app.bsp.whole.is_none() {
             return false;
         }
@@ -152,7 +153,7 @@ impl WholeInput {
                 false
             };
             if changed {
-                actions.push(Action::Bsp(BspAction::WholeTools(t)));
+                actions.push(StageAction::Bsp(BspAction::WholeTools(t)));
                 return true;
             }
         }
@@ -254,14 +255,13 @@ impl WholeInput {
             let now = (drag.modal.affine().rows, if drag.rigid { 0.0 } else { t.drag_radius() });
             if drag.sent != Some(now) {
                 drag.sent = Some(now);
-                let sent = app.perform(
+                let sent = app.stage_perform(
                     whole(WholeAction::Drag(WholeShape::Transform {
                         matrix: now.0,
                         pivot: Some(drag.modal.pivot),
                         radius: now.1,
                         falloff: t.falloff,
                     })),
-                    false,
                 );
                 self.hint = sent.err().map(|r| r.to_string());
             }
@@ -274,7 +274,7 @@ impl WholeInput {
             if confirm || cancel {
                 self.drag = None;
                 self.ate_right = cancel;
-                app.dispatch(whole(WholeAction::DragEnd { cancel }));
+                app.stage_dispatch(whole(WholeAction::DragEnd { cancel }));
             }
             self.draw(ui, app, &camera, origin, size, aspect, None, Some((pivot, label)));
             return (true, true);
@@ -299,7 +299,7 @@ impl WholeInput {
                         // A fresh paint selection replaces the selection
                         // unless Shift adds to it or Ctrl takes from it.
                         if !shift && !cmd {
-                            app.dispatch(whole(WholeAction::Select(WholeSelect::None)));
+                            app.stage_dispatch(whole(WholeAction::Select(WholeSelect::None)));
                         }
                         Gesture::PaintSelect
                     }
@@ -317,15 +317,15 @@ impl WholeInput {
             Some(Gesture::PaintSelect) if down => {
                 if let Some(h) = hit {
                     let how = if cmd { SelectHow::Remove } else { SelectHow::Add };
-                    app.dispatch(whole(WholeAction::SelectDrag(WholeSelect::Sphere { centre: h.point, radius: tools.select_radius, how })));
+                    app.stage_dispatch(whole(WholeAction::SelectDrag(WholeSelect::Sphere { centre: h.point, radius: tools.select_radius, how })));
                 }
             }
             Some(Gesture::Paint) if down && hit.is_some() => {
                 // A face with nothing to paint ends the stroke and says why.
-                if let Err(why) = app.perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir }), false) {
+                if let Err(why) = app.stage_perform(whole(WholeAction::Paint { origin: ray.origin, dir: ray.dir })) {
                     self.hint = Some(why.to_string());
                     self.gesture = None;
-                    app.dispatch(whole(WholeAction::PaintEnd));
+                    app.stage_dispatch(whole(WholeAction::PaintEnd));
                 } else {
                     self.hint = None;
                 }
@@ -345,17 +345,17 @@ impl WholeInput {
                 Gesture::Down(from) => {
                     let dragged = (uv[0] - from[0]).abs() > CLICK_SLACK || (uv[1] - from[1]).abs() > CLICK_SLACK;
                     if dragged {
-                        app.dispatch(whole(WholeAction::Select(screen(vec![from, uv]))));
+                        app.stage_dispatch(whole(WholeAction::Select(screen(vec![from, uv]))));
                     } else {
-                        app.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }));
+                        app.stage_dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }));
                     }
                 }
-                Gesture::Lasso(points) if points.len() >= 3 => app.dispatch(whole(WholeAction::Select(screen(points)))),
+                Gesture::Lasso(points) if points.len() >= 3 => app.stage_dispatch(whole(WholeAction::Select(screen(points)))),
                 Gesture::Lasso(_) => {
-                    app.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }))
+                    app.stage_dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }))
                 }
-                Gesture::PaintSelect => app.dispatch(whole(WholeAction::DragEnd { cancel: false })),
-                Gesture::Paint => app.dispatch(whole(WholeAction::PaintEnd)),
+                Gesture::PaintSelect => app.stage_dispatch(whole(WholeAction::DragEnd { cancel: false })),
+                Gesture::Paint => app.stage_dispatch(whole(WholeAction::PaintEnd)),
             }
         }
         let cursor = hit.filter(|_| hovered && !alt).map(|h| (h.point, h.normal));
