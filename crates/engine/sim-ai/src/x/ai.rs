@@ -934,11 +934,7 @@ pub async fn ai_reference_frame_handle_deleted_object(cx: &mut AiCx<'_>, object:
     crate::path::refs::ai_reference_frame_handle_deleted_object(cx, object);
 }
 
-/// `20f8b0` (`ebx` a vocalisation, stack 0 the address of a dialogue globals entry): takes the vocalisation out of
-/// the entry's list (`+0x7d0`, the links at `+0x50`) and counts it off (`+0x7d4`); whether it was in the list (`al`).
-pub async fn queue_remove_record(cx: &mut AiCx<'_>, entry_at: u32, vocalisation: u32) -> bool {
-    call(cx, 0x20f8b0, &[(Reg::Ebx, vocalisation)], &[entry_at]).await.eax as u8 != 0
-}
+pub use crate::dialogue_queue::remove_from_state as queue_remove_record;
 
 /// `20fe20` (stack 0 the address of a dialogue globals entry): drops the vocalisations of the entry's list whose
 /// byte `+0x48` is set, letting go of what they hold.

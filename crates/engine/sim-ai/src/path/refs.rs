@@ -35,6 +35,7 @@
 //! stores'.
 
 use guest_layout::Off;
+use sim_world::Handle;
 
 use super::gm::{r8, r16, r32, w16};
 use crate::cx::AiCx;
@@ -198,14 +199,15 @@ pub async fn ai_dialogue_queue_handle_object_deleted(cx: &mut AiCx<'_>, object: 
         return;
     }
     for entry in 0..DialogueGlobals::ENTRIES {
-        let list = entry_at(cx, entry);
         let mut at = cx.ai.dialogue.head(entry);
         while at != NONE {
             let (speaker, listener, next) = {
                 let v = vocalisation(cx.ai, at);
                 (v.speaker(), v.listener(), v.next())
             };
-            if (speaker == object || listener == object) && x::ai::queue_remove_record(cx, list, at).await {
+            if (speaker == object || listener == object)
+                && x::ai::queue_remove_record(cx.ai, entry, Handle::from_raw(at))
+            {
                 let speaker = vocalisation(cx.ai, at).speaker();
                 if speaker != NONE {
                     let block = i32::from(cx.obj(speaker).field(BODY_VOCALISATION_AT));

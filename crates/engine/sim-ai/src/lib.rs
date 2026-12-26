@@ -10,6 +10,7 @@
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`.
 #![deny(clippy::disallowed_methods)]
 
+pub mod dialogue_queue;
 pub mod perception_knowledge;
 pub mod immediate_pathfinding;
 pub mod individual_control_reset;

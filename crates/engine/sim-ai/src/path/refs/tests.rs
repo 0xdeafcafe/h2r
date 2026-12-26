@@ -26,8 +26,6 @@ const DIALOGUE_AT: u32 = 0x0300_0000;
 struct Mock {
     mem: BTreeMap<u32, u8>,
     calls: Vec<(u32, Args)>,
-    /// What `20f8b0` answers.
-    taken: bool,
     /// What `1efb40` answers.
     framed: bool,
     /// What `2960e0` lists.
@@ -38,7 +36,6 @@ impl Host for Mock {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
         self.calls.push((addr, args.clone()));
         let ret = match addr {
-            0x20f8b0 => Ret::al(self.taken),
             0x1efb40 => Ret::al(self.framed),
             0x2960e0 => {
                 let block = args.mem[0].as_mut().expect("a block");
@@ -701,12 +698,13 @@ fn a_speaker_is_taken_off_its_list_forgotten_by_its_block_and_deleted() {
     let v = w.vocalisation(o.raw(), NONE, NONE);
     w.body_u32(o, 0x300 + 0x1c, v.raw());
     w.ai.dialogue.set_head(0, v.raw());
-    w.mock.taken = true;
+    w.ai.dialogue.set_count(0, 1);
     with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.ai.vocalisations.get(v).is_none(), "the vocalisation is deleted");
     assert_eq!(w.body_word(o, 0x300 + 0x1c), NONE);
-    let (addr, args) = &w.mock.calls[0];
-    assert_eq!((*addr, args.ebx(), args.stack(0)), (0x20f8b0, v.raw(), DIALOGUE_AT));
+    assert_eq!(w.ai.dialogue.head(0), NONE);
+    assert_eq!(w.ai.dialogue.count(0), 0);
+    assert!(w.mock.calls.is_empty());
 }
 
 #[test]
@@ -716,25 +714,29 @@ fn a_listener_of_the_second_list_is_dropped_and_the_walk_goes_on_from_the_link_r
     let tail = w.vocalisation(NONE, NONE, NONE);
     let second = w.vocalisation(NONE, o.raw(), tail.raw());
     let first = w.vocalisation(NONE, o.raw(), second.raw());
-    w.ai.dialogue.set_head(1, first.raw());
-    w.mock.taken = true;
+    let head = w.vocalisation(NONE, NONE, first.raw());
+    w.ai.dialogue.set_head(1, head.raw());
+    w.ai.dialogue.set_count(1, 4);
     with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.ai.vocalisations.get(first).is_none());
     assert!(w.ai.vocalisations.get(second).is_none(), "the walk went on to the next link");
     assert!(w.ai.vocalisations.get(tail).is_some(), "a vocalisation of other objects stays");
-    let (addr, args) = &w.mock.calls[0];
-    assert_eq!((*addr, args.ebx(), args.stack(0)), (0x20f8b0, first.raw(), DIALOGUE_AT + 0x7dc));
+    assert_eq!(w.ai.dialogue.head(1), head.raw());
+    assert_eq!(w.ai.vocalisations.get(head).expect("live").next(), tail.raw());
+    assert_eq!(w.ai.dialogue.count(1), 2);
+    assert!(w.mock.calls.is_empty());
 }
 
 #[test]
-fn a_vocalisation_the_callee_does_not_take_stays() {
+fn a_vocalisation_with_a_different_salt_stays_in_the_queue() {
     let mut w = World::new();
-    let o = w.object(0);
-    let v = w.vocalisation(o.raw(), NONE, NONE);
+    let v = w.vocalisation(NONE, NONE, NONE);
     w.ai.dialogue.set_head(0, v.raw());
-    w.mock.taken = false;
-    with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
-    assert!(w.ai.vocalisations.get(v).is_some());
+    w.ai.dialogue.set_count(0, 1);
+    let wanted = Handle::new(v.salt() ^ 1, v.index());
+    assert!(!crate::x::ai::queue_remove_record(&mut w.ai, 0, wanted));
+    assert_eq!(w.ai.dialogue.head(0), v.raw());
+    assert_eq!(w.ai.dialogue.count(0), 1);
 }
 
 #[test]
@@ -743,7 +745,6 @@ fn an_object_of_another_kind_is_not_looked_for() {
     let o = w.object(2);
     let v = w.vocalisation(o.raw(), NONE, NONE);
     w.ai.dialogue.set_head(0, v.raw());
-    w.mock.taken = true;
     with_cx!(w, cx, ai_dialogue_queue_handle_object_deleted(&mut cx, o.raw()).await);
     assert!(w.mock.calls.is_empty());
     assert!(w.ai.vocalisations.get(v).is_some());

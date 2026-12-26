@@ -288,7 +288,6 @@ pub const TABLE: &[Callee] = &[
     // units and fills the actor's weighting cache; the players it reads are the guest's copy, which the row leaves
     // current. The speaker searches (`20d8c0`, `20e460`, `20e720`, `20ea60`, `20ec80`, `20eeb0`) are Rust.
     callee(0x0020e190, "dialogue_player_weighting"),
-    callee(0x0020f8b0, "queue_remove_record"),
     callee(0x0020fb30, "ai_dialogue_queue_update"),
     callee(0x0020fe20, "multi_deletion_remove_marked"),
     callee(0x0020ff50, "ai_dialogue_queue_handle_unit_death"),
