@@ -87,6 +87,11 @@ impl Sheet {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn at(&self, x: usize, y: usize) -> Rgb {
+        self.pixels[y * self.width + x]
+    }
+
     /// Copies a pane in, averaging its samples.
     pub(super) fn paste(&mut self, at: [usize; 2], pane: &Pane) {
         let [width, height] = pane.size.map(|side| side / FINE);

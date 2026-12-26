@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::cells::{Block, CELL, Cells};
 use crate::fit::{Ask, Grade, Target, fit};
-use crate::form::{Flat, Flight, Form, Forms, faces, turned, xy};
+use crate::form::{Flat, Flight, Form, Forms, faces, right, turned, xy};
 use crate::geom::{EMPTY, QUARTERS, Transform, Vec2, Vec3, add, grow, length, normalize, sub};
 use crate::need::{Need, Stood, What, needs};
 use crate::pieces::Library;
@@ -80,6 +80,8 @@ pub struct Gap {
     pub at: Vec3,
     /// Across and up, or along x and y.
     pub size: Vec2,
+    /// The corners of the rectangle round it, in order.
+    pub outline: [Vec3; 4],
     /// In square units.
     pub area: f32,
     pub why: String,
@@ -409,11 +411,15 @@ impl<'l> Maker<'_, 'l> {
         WORN * worn + BROKEN * forms.broken[module].min(1.0) * (1.0 - 2.0 * w.collapsed)
     }
 
-    fn gap(&mut self, closes: String, at: Vec3, size: Vec2, why: String) {
+    /// A gap as large as its outline.
+    fn gap(&mut self, closes: String, outline: [Vec3; 4], why: String) {
+        let [a, b, c, d] = outline;
+        let size = [length(sub(b, a)), length(sub(d, a))];
         self.gaps.push(Gap {
             closes,
-            at,
+            at: [0, 1, 2].map(|k| 0.5 * (a[k] + c[k])),
             size,
+            outline,
             area: size[0] * size[1],
             why,
         });
@@ -484,9 +490,10 @@ impl<'l> Maker<'_, 'l> {
                 "No doorway of {} is {:.1} wide and {:.1} high and fits this wall. The largest is {:.1} by {:.1}.",
                 library.style.name, d.width, d.height, widest[0], widest[1]
             );
+            let half = 0.5 * d.width;
+            let outline = rectangle(need, [sill - half, 0.0], [sill + half, d.height]);
             self.open_ways(here, here, d.width, d.height);
-            let middle = add(here, [0.0, 0.0, 0.5 * d.height]);
-            self.gap(closes, middle, [d.width, d.height], why);
+            self.gap(closes, outline, why);
             return;
         };
         let module = self.kit.forms.doors[i].module;
@@ -585,7 +592,18 @@ impl<'l> Maker<'_, 'l> {
             } else {
                 format!("{style} has no stairs.")
             };
-            self.gap(closes, [s.at[0], s.at[1], foot], [1.0, rise], why);
+            let side = right(toward).map(|x| 0.5 * x);
+            let corner = |by: f32, up: f32| {
+                let [x, y] = [0, 1].map(|k| s.at[k] + by * side[k]);
+                [x, y, foot + up]
+            };
+            let outline = [
+                corner(-1.0, 0.0),
+                corner(1.0, 0.0),
+                corner(1.0, rise),
+                corner(-1.0, rise),
+            ];
+            self.gap(closes, outline, why);
             return;
         };
 
@@ -1117,6 +1135,7 @@ impl<'l> Maker<'_, 'l> {
                     closes: need.name.clone(),
                     at: need.point([sum[0] / count, sum[1] / count, 0.0]),
                     size,
+                    outline: rectangle(&need, low, high),
                     area: count * CELL * CELL,
                     why,
                 });
@@ -1136,6 +1155,11 @@ impl<'l> Maker<'_, 'l> {
             seams: self.seams,
         }
     }
+}
+
+/// A rectangle on a sheet, by two corners in units along and up.
+fn rectangle(need: &Need, low: Vec2, high: Vec2) -> [Vec3; 4] {
+    [low, [high[0], low[1]], high, [low[0], high[1]]].map(|[u, v]| need.point([u, v, 0.0]))
 }
 
 /// The block round some cells.

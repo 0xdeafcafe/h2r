@@ -122,6 +122,11 @@ fn a_doorway_no_piece_has_is_a_gap_that_says_so() {
         .find(|g| g.closes.starts_with("Doorway"))
         .unwrap();
     assert_eq!(gap.size, [3.0, 2.0]);
+    assert_eq!(
+        (gap.outline[0], gap.outline[2]),
+        ([3.5, 0.0, 0.0], [6.5, 0.0, 2.0])
+    );
+    assert_eq!(gap.at, [5.0, 0.0, 1.0]);
     assert!(
         gap.why.contains("The largest is 1.5 by 2.0."),
         "{}",

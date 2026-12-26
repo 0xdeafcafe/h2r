@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
 Status: Partly built. Pieces, modules, fitting, the disc report, the plan and filling it are built; the checks and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::report::tests`, and each module's own.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into surfaces (pieces), and the surfaces are put
@@ -249,6 +249,13 @@ stretched, cut or made up to close it.
 The seed decides between modules that do about as well. The same plan, seed
 and library give the same building, and `vary` gives others, each with the
 seed that makes it.
+
+`h2 building make PLAN --out DIR` fills a plan from the disc. It writes the
+plan with its pieces, a list of the gaps and seams, and a picture: the
+building from outside, then each storey from above without its ceiling, the
+gaps outlined in red. `--vary N` makes N others. To keep a piece, set
+`locked: true` on it in the written plan and make that one again, into
+another folder.
 
 ### The disc report
 

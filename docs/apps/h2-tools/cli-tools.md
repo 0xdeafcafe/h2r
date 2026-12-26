@@ -59,6 +59,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `collision`, `superbounce scan`, `playspace`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `playspace_cmd.rs`, `hud_cmd.rs` |
 | `playspace terrain` | `playspace_terrain.rs` (over `pathfind::terrain` and the Director's `retail_disc` sampler; [retail-ground.md](../studio-director/retail-ground.md)) |
 | `building report` | `building_cmd.rs`, `building_read.rs`, `building_sheet.rs` (over `building-kit`; [building-tool.md](../studio/building-tool.md), "The disc report") |
+| `building make` | `building_make.rs` (a `building.yaml` filled from the disc; [building-tool.md](../studio/building-tool.md), "Filling") |
 | `structures find\|show` | `structures_cmd.rs`, `structures_sheet.rs` (over `structure-pack`; [structure-pack.md](../studio/structure-pack.md), "Finding structures") |
 | `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
