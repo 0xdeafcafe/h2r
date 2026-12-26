@@ -69,6 +69,7 @@ The recipes are JSON, written when the map that holds their pieces is written. T
 | Map | File |
 |---|---|
 | A map package's | `sources/<map>/paths.json` in the package |
+| A disc map's, saved to a package | `levels/<map>.paths.json` in the package, beside its [level document](../scenario-edit/level-document.md) |
 | A map saved or exported to a file | `<name>.paths.json` beside it |
 
 On opening, each recipe finds its pieces again by tag and position (within 0.001 world units). A recipe with no piece where it put them is named in a notice and dropped at the next save. A file that does not read is named too, and is never overwritten. The placements load either way.
@@ -145,7 +146,6 @@ In Studio:
 - Points sit on the ground where they are clicked. The pieces between them follow the curve, not the ground.
 - The preview draws the first 1000 boxes (`PREVIEW_BOXES`); the budget counts them all.
 - A drawing that is not placed has no undo of its own and is not in the unsaved list.
-- Saving to an edit target stores no placements, and so no paths: Save names them as not saved. **Export map** writes both.
 
 ## Evidence
 

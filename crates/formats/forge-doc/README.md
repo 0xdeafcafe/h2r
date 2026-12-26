@@ -79,7 +79,8 @@ replay parity on its invented cache.
   **print**, the first eight bytes (sixteen hex digits) of the SHA-256
   of the canonical JSON `{"block": <name>, "fields": [...]}` of the
   entry's typed fields as `Value`s in the layout's order, a tag
-  reference or palette index as its tag key. `print(block, fields)`
+  reference or palette index as its tag key; a netgame flag's `flags`
+  are left out. `print(block, fields)`
   computes it, and an adapter calls `check_print` before its first
   write to a base entry: a differing print is `Refusal::Print {block,
   index}` and nothing is written. A link or label endpoint may carry a

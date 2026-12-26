@@ -14,9 +14,10 @@ shown while no map is open) opens it, unless the open map has unsaved edits
 (the guard asks). **File > Export map...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
-(tag edits and level geometry; placements and a tag change no edit line
-says, such as a curve's data bytes, are not, so Save names them as not
-saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
+(tag edits, level geometry, and the placements as a level document,
+[level-document.md](../../tools/scenario-edit/level-document.md); encounters
+and a tag change no edit line says, such as a curve's data bytes, are not,
+so Save names them as not saved, keeps the map unsaved and opens Export map, `App::save_to_edit_target`) and **Open package...** lists the local packages (each opens as its package
 document, as search opens it) and, with a scenario open, the map packages
 made for it in `<data>/maps` (scenario-editor.md §5,
 [maps.md](../../formats/content/maps.md) §8).
@@ -58,6 +59,13 @@ its words and titles `app/props.rs`.
 
 Rows keep their place: a field's row never moves when its value
 changes, and field issues are listed under the row they belong to.
+A netgame flag's **Plays with** row picks the flag or bomb settings that
+use it (one each, single, neutral). It follows the type and team until you
+choose it. A flag spawn, bomb spawn or goal with none is left out of every
+game: opening a map that holds one says so, Problems lists each (source
+Checks), and **Fix all flags** there puts them in play in one undo step
+(`app/flag_rules.rs`, `scenario.fix_flags`).
+
 The agent API covers the same commands: `tool.drop` (Snap to ground),
 `tool.face` (Face camera), `scenario.group` (Select all, Next free) and
 `scenario.get`'s `shipped` (the map's values the reset square restores).

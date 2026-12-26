@@ -82,6 +82,8 @@ mod data_tests;
 #[cfg(test)]
 mod ground_tests;
 #[cfg(test)]
+mod tag_trees_tests;
+#[cfg(test)]
 mod tests;
 
 pub use edit::{Command, History, SetField};

@@ -16,7 +16,13 @@ pub mod data;
 pub mod devices;
 #[cfg(test)]
 mod devices_tests;
+pub mod flag_rules;
+#[cfg(test)]
+mod flag_rules_tests;
 pub mod ground;
+pub mod level;
+#[cfg(test)]
+mod level_tests;
 pub mod names;
 #[cfg(test)]
 mod names_tests;
@@ -513,6 +519,9 @@ pub struct Scenario {
     bsp_patches: Vec<BspPatch>,
     /// Other tags' grown blocks. See [`Self::set_tag_grown`].
     tag_grown: Vec<TagGrown>,
+    /// Other tags' grown blocks that hold blocks. See
+    /// [`Self::set_tag_trees`].
+    tag_trees: Vec<TreeGrown>,
     /// New string IDs. See [`Self::set_tag_strings`].
     tag_strings: Vec<String>,
     /// The recordings block's writes. See [`Self::set_recording_changes`].
@@ -548,6 +557,10 @@ pub struct Scenario {
     /// The ground label of each netgame flag that has one, by placement
     /// ([`ground`]).
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
+    /// The number a level document gives each added placement, by the
+    /// revision its [`PlacementId`] holds, and the next one ([`level`]).
+    level_ids: std::collections::BTreeMap<u64, u32>,
+    level_next: u32,
     /// The campaign encounter blocks ([`crate::encounters`]).
     encounters: crate::encounters::EncounterState,
     /// The spawn zones ([`crate::spawn_zones`]), read only.
@@ -779,6 +792,7 @@ impl Scenario {
             tag_patches: Vec::new(),
             bsp_patches: Vec::new(),
             tag_grown: Vec::new(),
+            tag_trees: Vec::new(),
             tag_strings: Vec::new(),
             recording_patches: Vec::new(),
             recording_grown: Vec::new(),
@@ -793,6 +807,8 @@ impl Scenario {
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
+            level_ids: std::collections::BTreeMap::new(),
+            level_next: 1,
             encounters,
             spawn_zones,
         })
@@ -1096,19 +1112,16 @@ impl Scenario {
 
     /// Whether any element differs from the source.
     pub fn is_modified(&self) -> bool {
-        self.blocks.iter().any(|b| b.entries != b.original || b.palette_modified())
-            || self.names.entries != self.names.original
-            || self.volume_blocks.iter().any(VolumeBlock::is_modified)
-            || self.data_modified()
-            || self.encounters.is_modified()
+        self.level_modified() || self.data_modified() || self.encounters.is_modified()
     }
 
-    /// The kinds of edit the map holds that an edit target cannot store, by
-    /// name. A local package holds the tag editor's changes as edit lines
-    /// and the Modeling tool's geometry as a map patch; the rest (this
-    /// tool's placements, the areas, and the recordings, scripts,
-    /// cinematics, bitmaps and sounds written into the map) saves only with
-    /// the whole map: Export map, or a map package.
+    /// The kinds of edit the map holds that no edit line says, by name. A
+    /// local package holds the tag editor's changes as edit lines and the
+    /// Modeling tool's geometry as a map patch. It holds "placements" as a
+    /// level document ([`level`]). The rest (the encounters, the resized
+    /// data, the areas, and the recordings, scripts, cinematics, bitmaps
+    /// and sounds written into the map) saves only with the whole map:
+    /// Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
             !(g.patches.is_empty()
@@ -1119,8 +1132,14 @@ impl Scenario {
                 && g.moved.is_empty())
         };
         let mut out = Vec::new();
-        if self.is_modified() {
+        if self.level_modified() {
             out.push("placements");
+        }
+        if self.encounters.is_modified() {
+            out.push("encounters");
+        }
+        if self.data_modified() {
+            out.push("resized data");
         }
         if self.area_record().unwrap_or_default() != self.areas_loaded {
             out.push("areas");
@@ -1153,6 +1172,7 @@ impl Scenario {
             patches: self.tag_patches.clone(),
             bsp_patches: self.bsp_patches.clone(),
             tag_grown: self.tag_grown.clone(),
+            tree_grown: self.tag_trees.clone(),
             strings: self.tag_strings.clone(),
             raw_patches: self.geometry.raw_patches.clone(),
             raw_appends: self.geometry.raw_appends.clone(),
@@ -1497,31 +1517,68 @@ impl Scenario {
     /// patch from [`Self::set_tag_patches`] covers it (the pair is written
     /// at save, once the copy has its address).
     pub fn set_tag_grown(&mut self, grown: Vec<TagGrown>) -> Result<()> {
-        let (lo, hi) = (self.address, self.address.saturating_add(self.size));
         for g in &grown {
-            let end = g.root.saturating_add(8);
-            if g.root < hi && lo < end {
-                return Err(Error::Refused(
-                    "the scenario tag's bytes belong to the Scenario tool",
-                ));
-            }
-            if self
-                .tag_patches
-                .iter()
-                .any(|(a, b)| *a < end && g.root < a.saturating_add(b.len() as u32))
-            {
-                return Err(Error::Refused("a grown block's pair is also patched"));
-            }
-            if g.bytes.is_empty() || g.count == 0 {
-                return Err(Error::Refused("a grown block has no elements"));
-            }
+            self.check_tag_grown(g.root, g.count, &g.bytes)?;
         }
         self.tag_grown = grown;
+        Ok(())
+    }
+    /// Whether another tag's block may be written whole: what
+    /// [`Self::set_tag_grown`] and [`Self::set_tag_trees`] both refuse.
+    fn check_tag_grown(&self, root: u32, count: u32, bytes: &[u8]) -> Result<()> {
+        let (lo, hi) = (self.address, self.address.saturating_add(self.size));
+        let end = root.saturating_add(8);
+        if root < hi && lo < end {
+            return Err(Error::Refused(
+                "the scenario tag's bytes belong to the Scenario tool",
+            ));
+        }
+        if self
+            .tag_patches
+            .iter()
+            .any(|(a, b)| *a < end && root < a.saturating_add(b.len() as u32))
+        {
+            return Err(Error::Refused("a grown block's pair is also patched"));
+        }
+        if bytes.is_empty() || count == 0 {
+            return Err(Error::Refused("a grown block has no elements"));
+        }
         Ok(())
     }
     /// The other tags' grown blocks.
     pub fn tag_grown(&self) -> &[TagGrown] {
         &self.tag_grown
+    }
+
+    /// Replace the other tags' grown blocks that hold blocks of their own
+    /// (all of them, not a delta). Refused for what [`Self::set_tag_grown`]
+    /// refuses, for a pair that [`Self::tag_grown`] already writes, and for
+    /// a `rebase` offset whose word is not within `bytes`. A block that
+    /// moves between the two sets leaves or joins `tag_grown` first.
+    pub fn set_tag_trees(&mut self, trees: Vec<TreeGrown>) -> Result<()> {
+        for t in &trees {
+            self.check_tag_grown(t.root, t.count, &t.bytes)?;
+            let end = t.root.saturating_add(8);
+            if self
+                .tag_grown
+                .iter()
+                .any(|g| g.root < end && t.root < g.root.saturating_add(8))
+            {
+                return Err(Error::Refused("a grown block's pair is written twice"));
+            }
+            let past = |at: u32| at.checked_add(4).is_none_or(|end| end as usize > t.bytes.len());
+            if t.rebase.iter().any(|&at| past(at)) {
+                return Err(Error::Refused(
+                    "a grown block's nested pointer is past its bytes",
+                ));
+            }
+        }
+        self.tag_trees = trees;
+        Ok(())
+    }
+    /// The other tags' grown blocks that hold blocks.
+    pub fn tag_trees(&self) -> &[TreeGrown] {
+        &self.tag_trees
     }
 
     /// Replace the string IDs to add (all of them, in order: the first
@@ -1986,8 +2043,10 @@ impl Scenario {
     /// (when it has one) and whose name index is -1. A fresh object
     /// placement has the header every one on the disc has: an ID of its
     /// own, its object type, the editor as its source and no folder. A
-    /// fresh device is in no device group. The position, when given, is
-    /// written to the position field.
+    /// fresh device is in no device group. A fresh netgame flag is in play
+    /// ([`flag_rules`]), a fresh item spawner and starting equipment are in
+    /// every game type, and their references are null. The position, when
+    /// given, is written to the position field.
     pub fn new_entry(
         &self,
         kind: BlockKind,
@@ -2029,6 +2088,10 @@ impl Scenario {
                         e[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
                     }
                 }
+                if kind == BlockKind::NetgameFlags {
+                    flag_rules::give(&mut e);
+                }
+                layout::game_types::give(kind, &mut e);
                 for f in block.def.fields.iter().filter(|f| devices::is_group_field(f)) {
                     let o = f.offset as usize;
                     e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());

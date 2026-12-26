@@ -579,6 +579,7 @@ pub mod method {
     pub const SCENARIO_DUPLICATE: &str = "scenario.duplicate";
     pub const SCENARIO_SELECT: &str = "scenario.select";
     pub const SCENARIO_GROUP: &str = "scenario.group";
+    pub const SCENARIO_FIX_FLAGS: &str = "scenario.fix_flags";
     pub const VOLUME_LIST: &str = "volume.list";
     pub const VOLUME_SELECT: &str = "volume.select";
     pub const VOLUME_SET: &str = "volume.set";

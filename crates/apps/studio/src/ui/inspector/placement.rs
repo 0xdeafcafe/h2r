@@ -509,6 +509,23 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
             }
             menu |= props::right_clicked(ui);
         }
+        (_, Value::Int(x)) if ctx.kind == BlockKind::NetgameFlags && f.name == "flags" => {
+            let choices: Vec<Choice> = words::FLAG_RULES
+                .map(|v| Choice {
+                    value: v,
+                    text: words::flag_rules_label(v),
+                    note: v.to_string(),
+                    group: String::new(),
+                    mark: Mark::None,
+                })
+                .collect();
+            let shown_text = if mixed { "Mixed".to_owned() } else { words::flag_rules_label(x) };
+            if let Some(v) = props::menu(ui, "flag-rules", &shown_text, Mark::None, "", (!mixed).then_some(x), &choices, &mut state.search, 0.0) {
+                out.edits.push((f.name, FieldEdit::Set(Value::Int(v))));
+                out.done = true;
+            }
+            menu |= props::right_clicked(ui);
+        }
         (_, Value::Int(x)) if f.name == "team" => {
             let mut values: Vec<i64> = words::team_choices(ctx.kind);
             if !values.contains(&x) {
