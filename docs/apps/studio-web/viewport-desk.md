@@ -15,7 +15,7 @@ One trait with a method for each call would have some 80 methods, nearly all wit
 ```mermaid
 flowchart LR
   app["App (native)"] -->|"impl Stage"| stage["trait Stage"]
-  shell["web::shell (browser)"] -->|"impl Stage"| stage
+  shell["App (browser)"] -->|"impl Stage"| stage
   stage -->|"desk()"| desk["Desk: the level, the tools' state, the log"]
   stage -->|"dispatch, drop_check"| own["each build's own"]
   stage -->|"live(): None in the browser"| live["the running game"]
@@ -25,9 +25,9 @@ flowchart LR
 
 | Type | What | Built by |
 |---|---|---|
-| `Desk<'a>` (built, `viewport/desk.rs`) | a `Copy` struct of shared borrows, one for each field below that is only read, under the field's own name | `App::desk(&self)` (`app/desk.rs`), and the browser shell from its own fields |
-| `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`), and the browser shell |
-| `Stage` (built, `viewport/stage.rs`) | what each build does its own way | `App` (`app/stage.rs`), `web::shell` |
+| `Desk<'a>` (built, `viewport/desk.rs`) | a `Copy` struct of shared borrows, one for each field below that is only read, under the field's own name | `App::desk(&self)` (`app/desk.rs`, `app/browser.rs`) |
+| `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`, `app/browser.rs`) |
+| `Stage` (built, `viewport/stage.rs`) | what each build does its own way | the native `App` (`app/stage.rs`) and the browser's (`app/browser.rs`) |
 | `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder; in the browser, one that answers that there is nothing |
 | `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`; the browser has none |
 | `Live` (built, `viewport/stage.rs`) | the running game's picture and picks | `App`, over `play::pair::Bridge`; the browser has none |
@@ -70,6 +70,50 @@ A function takes the least it needs:
 | `&mut dyn Stage` | `ViewportView::draw`, the six files that dispatch (`viewport.rs`, `area.rs`, `bsp_whole.rs`, `cinematics.rs`, `encounters.rs`, `sculpt.rs`), `lighting.rs`, `camera_track.rs`, `camera_keys.rs`, `modal.rs`, `tools.rs` and `world_pick.rs` |
 | `&mut dyn Sky` | `daylight.rs`'s handle and bar |
 | `&dyn MapFiles` | `Placements::sync` (the hill's look), `blockout_textured::Sources` |
+
+### The tools
+
+A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, water, paths, encounters, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+
+| File | Built | What it answers |
+|---|---|---|
+| `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
+| `viewport/no_tools.rs` | `web` | no tool is in hand |
+
+`Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser moves its line from the one file to the other and loses its `cfg`s.
+
+### The shell
+
+The browser build has an `app` and a `ui` of the same names, so the viewport, the kit, the shell and a screen say `crate::app::App` and `crate::ui::Studio` in both builds.
+
+| Module | Native | Browser |
+|---|---|---|
+| `app` | `app.rs` | `app/browser.rs`: the native `editing`, `log`, `mesh_tool`, `shortcuts`, `world_tool` and `shell/page`, and an `App` of one `Session`, its layers, its log and the page in front. It is the `Stage` |
+| `app::Action` | every command | the level's: picking, moving, adding, undo |
+| `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `controls::{overlay, popup_anchor}`, `frame::rect` and `interact::keys`, and a `Studio` of the viewport, the picture and the shell |
+| the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells |
+| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `web/shell.rs`: the menu bar, then a level's screens (`web/level.rs`) or the docked tag panels |
+
+A screen builds in the browser when it names only what these two files have. The compiler lists the rest. It uses `cx.studio.viewport`, not a `ViewportView` of its own, so the camera and the tool in hand outlive a change of page.
+
+`ui/screens/mod.rs` `all()` has the screens of each build:
+
+| Screen | Browser |
+|---|---|
+| Keyboard shortcuts | the native one |
+| World | `browser_world`, which stands in: the picture, the viewport, five tools of the strip (Select, Move, Rotate, Scale, Volume) with their keys, undo, redo, go to, duplicate, delete. `App::world_tool_off` refuses the rest. The native World screen takes its place once it builds here |
+| Tag | none: a tag opens in the docked Tag data panel |
+
+What each waits for:
+
+| Part | Waits for |
+|---|---|
+| the shell's rows | the title, the menus, the toolbar, the document tabs and the drawers (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `web/shell.rs`'s |
+| keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
+| the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
+| World | the screen itself (`ui/screens/world`, which has the `Hand` trait and no tool yet); each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |
+| Tag | `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
+| saving a level | the copy is written from the tag document's patches; the `Session`'s changes have no way to the worker |
 
 ### In a screen
 
@@ -220,13 +264,24 @@ pub(crate) trait MapFiles {
 | `play::select::{viewport_pick, apply}` | `viewport.rs` | `pick(ray)`, `pick_action(hit, extend)`: the action selects the placement a live object stands for, or the object itself (`SelectLive`) | the level's own picks only |
 | `shown`, `select::{matching, selected_object}`, `placement_matches`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene() -> Option<LiveScene<'_>>`, `None` when the game runs another map | an empty `Scene` |
 
-Plain data the viewport takes from `play` moves out with no trait, in step 7: `select::Hit`, `presence::CameraMode`, `presence::gizmo::{Frame, GizmoMark, build}`, `presence::placements::Placed`, `display::same_records`, `sun::time_to_hours`. `crate::camera` names only `CameraMode`, so it follows.
+Plain data the game and the viewport share needs no trait and sits with the viewport: `viewport/{gizmo_mark,placed,live_records}.rs`, and `CameraMode` in `camera.rs`. `play/` keeps when each is sent.
 
 ## The picture
 
+`viewport/edit_picture.rs` (`EditPicture`) is the browser's. It keeps a `scenario_edit::render::Viewport` and a `LevelPicture` for the open level, draws them once a frame into one texture and answers its id; `BrowserWorld` puts it on screen as the item the viewport reads. It uploads again when the session's `markers_rev` or `placement_rev`, or the layers, change.
+
+| Part | Drawn |
+|---|---|
+| the level's shape, collision, navigation, volumes | yes, by `scenario_edit::render::Viewport`; the shape in grey |
+| the level's art | only when the session reads it (`Session::build_scenes`), through `level-picture` |
+| placements | as the viewport's marks; no models |
+| the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |
+
+The page's level has no art because `h2_web::scenario::open` turns `build_scenes` off and `record` keeps only the blocks that read touched. With it on, `record` also touches `native_world()` and `native_models()`, which are lazy, so the page finds their blocks; `Session::native_art` then reads them in one step on the page's thread, and `max_level_bytes` needs a new measurement.
+
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 
-The browser has no running game, so its picture comes from the snapshot's path, kept between frames:
+The browser's picture follows the snapshot's path, kept between frames:
 
 | Need | Today | In the browser |
 |---|---|---|
@@ -270,11 +325,11 @@ Callers that hold only `&App` pass the piece a function reads.
 
 | Need | Where | Change |
 |---|---|---|
-| the gizmo | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
+| the gizmo (built) | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
 | `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
-| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`); `app/environment.rs` takes std's |
+| the clock (built) | `viewport.rs`, `daylight`, `app/environment.rs`, `app/sky_pick.rs` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`) |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
-| the features | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-frame`, `native-render`, `game-render` and `geometry-edit` for both; `viewport` and the moved modules under `any(native, web)` |
+| the features (built) | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-picture`, `gfx`, `editor-core` and `geometry-edit` for both; `viewport`, `camera`, `perf` and `theme` under `any(native, web)`, `app` and `ui` from the browser's files. A test of the web build alone leaves them out: their tests draw through the native headless frame |
 
 ## Order
 
@@ -288,7 +343,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
 | 5 (built) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting`. What dispatches, or edits a tag, is step 6's | each tool's tests |
 | 6 (built) | `Stage`, `Live`, `Sky` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements them (`app/stage.rs`) | the viewport's tests, which pass an `App` as the stage; a native Studio, paired and not, and with the renderer's process on show beside a paired game |
-| 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
+| 7 (written, not yet run) | the modules build under `web`; the browser's `App` implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`; `EditPicture` draws the picture | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
 
 Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 touches `viewport/level.rs`, `app/environment.rs` and `api/view.rs` only.
@@ -296,13 +351,13 @@ Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 
 ## Open points
 
 - `tags` in the browser: `WebDoc` is not `TagDoc`. The palette and the revision can come from the `Session`'s own map; the decals need `fx` over a shared tag trait, or stay off.
-- Whether a tool that is off in the browser is a field with its default value or an `Option`. A default value keeps the viewport's code unchanged and is the smaller step.
 - The size of the browser module with these crates in it.
 
 ## Not verified
 
-- The lists come from reading the source with test modules left out; no browser build has been made against the `Desk` or the `Stage`, so a helper may use a field not listed. The calls through `App`'s own methods are followed; those through free functions are followed one level.
-- `dear-imguizmo` has not been linked against Studio's provider build.
+- The lists come from reading the source with test modules left out, so a helper may use a field not listed. The calls through `App`'s own methods are followed; those through free functions are followed one level.
+- `dear-imguizmo` has not been linked against Studio's provider build. The provider's exports have its functions (dear-imgui-rs 0.23.0, `xtask`, `build-cimgui-provider`).
+- A level has not been drawn in the page.
 
 ## Related
 

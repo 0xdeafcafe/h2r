@@ -147,7 +147,7 @@ impl Sky for App {
     }
 
     fn lights(&mut self) -> Option<Lights> {
-        sky_pick::lights(self, std::time::Instant::now())
+        sky_pick::lights(self, Instant::now())
     }
 
     fn scripted_by(&mut self) -> Option<String> {

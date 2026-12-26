@@ -1,8 +1,9 @@
 //! Demand-driven observations of the linked game's sun maps.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_proto_render::{RenderSunCoverage, SunShadowCoverage};
 use serde_json::{Value, json};
+use timeline::host_clock::Instant;
 
 #[derive(Debug, Default)]
 pub struct Shadows {

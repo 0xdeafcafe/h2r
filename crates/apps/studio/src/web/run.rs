@@ -22,6 +22,7 @@ use winit::window::{Window, WindowId};
 
 use super::page;
 use super::shell::WebStudio;
+use crate::viewport::Gpu;
 
 /// The page's canvas (`web/halo2/editor/index.html`).
 const CANVAS_ID: &str = "studio-canvas";
@@ -129,8 +130,10 @@ impl Win {
             }
         };
         self.platform.prepare_frame(&mut self.ctx, &self.window).map_err(|e| err("prepare frame", e))?;
+        crate::perf::begin_frame();
         let ui = self.ctx.frame();
-        self.studio.frame(ui);
+        let mut gpu = Gpu { device: &self.gpu.device, queue: &self.gpu.queue, renderer: &mut self.renderer, ctx: Some(&self.gpu) };
+        self.studio.frame(ui, &mut gpu);
         self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))?;
 
         let view = frame.texture.create_view(&Default::default());
@@ -163,6 +166,7 @@ impl Win {
         }
         self.gpu.queue.submit([enc.finish()]);
         self.gpu.queue.present(frame);
+        crate::perf::end_frame();
         if reconfigure {
             self.surface.configure(&self.gpu.device, &self.config);
         }

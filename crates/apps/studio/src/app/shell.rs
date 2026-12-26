@@ -42,8 +42,10 @@ use super::kinds::{self, Editor};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
+pub(crate) mod page;
 mod tool_pages;
 mod view;
+pub use page::Doc;
 pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page};
 
@@ -88,41 +90,6 @@ impl Stack {
             Stack::Tags => unreachable!("the tag document's steps are taken by App::doc_step"),
         }
     }
-}
-
-/// What a tab holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Doc {
-    /// The open map: its placements, in the Scenario tool.
-    Map,
-    /// The playlist file open in the Playlists tool.
-    Playlists,
-    /// The screen shown in the UI Screens tool.
-    Ui,
-    /// The map open in the HUD tool.
-    Hud,
-    /// The game type script in the script editor (`app::rules_edit`).
-    Rules,
-    /// The voice open in the voice document (`app::voices`): the id is
-    /// `Voices::doc`, the pane `Voices::pane`.
-    Voice,
-    /// The Forge map variant open as a document (`app::forge_variants`).
-    Forge,
-    /// The skull sets (`app::game_setup::skulls`): a tab of its own, open
-    /// with no set in it until one is picked (docs/apps/studio/game-setup.md).
-    Skulls,
-    /// The campaigns (`app::game_setup::campaign`), a tab of its own.
-    Campaigns,
-    /// Game content (`app::game_setup::game_content`): the game types, one
-    /// `.rules` file each, a tab of its own while `game_setup.hub` holds
-    /// it.
-    GameContent,
-    /// The focused package manifest and its items.
-    Package,
-    /// A tag of the open map, in the editor its group gets.
-    Tag(TagId),
-    /// A package item shown from its authored source before it is in a map.
-    SourceAsset(usize),
 }
 
 /// What the window draws under the bar: the editor of the front document.

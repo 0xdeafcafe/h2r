@@ -1,7 +1,7 @@
 # Water and sky for a new map
 
-Status: Partly built. The water core is built; the sky, fog and weather documents are design. No part of it is on Studio's screen or in a level.
-Code: `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`). Tests: `crates/tools/water-edit/src/tests/`.
+Status: Partly built. Both cores are built. No part of them is on Studio's screen or in a level.
+Code: `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`), `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`). Tests: `src/tests/` in each.
 Switch: none.
 
 An author puts water and a sky on ground they have made. Each is one document
@@ -12,8 +12,7 @@ document can say and the game cannot draw is told, never left out in silence.
 | Document | Crate | Holds |
 |---|---|---|
 | `Waters` | `water-edit` | how the ground's water level looks, and every other body of water |
-| `Sky` (design) | `sky-edit` | a picture or layers, over the time of day |
-| `Air` (design) | `sky-edit` | fog areas, rain, snow and wind |
+| `Sky` | `sky-edit` | the day, the sun, a picture or a gradient, layers before it, fog areas, rain, snow, lightning and wind |
 
 Both crates open no file, start no thread and build for wasm.
 [Placed water](water.md) and the [sky library](sky-library.md) are how a
@@ -122,69 +121,134 @@ level is one. A lake is few, for the bank hides what runs on under it, and
 none lies over other low ground or another rectangle. A map holds 64. A river
 is refused: the game places level water only.
 
-## Sky (design)
+## Sky
 
 ```
-                 ┌─ Picture: one panorama, imported or painted
- Sky ─ one of ───┤
-                 └─ Layers: gradient, sun, moon, ring, planets, stars, clouds, distant ground
-       │
-       ├─ at(hour): every number is Keyed over the day (`key-curves`)
-       └─► light: sun way and colour, sky and ground colour ─► the map's lights
-           fog colour at the horizon                       ─► fog areas that follow the sky
+ Sky ─► at(hour, seconds, picture) ─► Now ─┬─► colour(way)     what one sees
+  ▲                                        ├─► light()         sun, moon, above, below, horizon
+  └─ Op ◄─► the op that undoes             └─► panorama(rows)  all of it as one picture
+  │
+  ├─► air(hour, eye) ─► Air ─┬─► between(eye, place)  fog on one thing
+  │                          └─► ramp(eye)            all of it as one fog for a view
+  ├─► falls, strikes, flash, wind.at    rain, snow, lightning, wind
+  ├─► dials(hour)            every number and colour, by name
+  └─► today(), shows()       what a running game takes and draws
 ```
 
-| Part | Is |
+Ways are unit vectors, +x north, +y west, +z up. Azimuth goes from north
+towards west. Colours are in linear light.
+
+| Part of `Sky` | Holds |
 |---|---|
-| Picture | twice as wide as high. Column `u` is azimuth `180 - 360u` degrees and row `v` elevation `90 - 180v`, as `content-kit`'s stage reads one (`crates/tools/content-kit/src/stage/sky.rs`) |
-| Seam | the first and last columns are blended over a chosen angle, and the rows next to a pole are averaged round it, more the nearer they are |
-| Painting | a brush has a size in degrees on the sky, so a stroke is as wide at a pole as at the horizon and runs over the seam |
-| Its light | the brightest patch is the sun, which the author can move; the rest averages to sky and ground colour |
-| Layers | each with its own strength and a key track per number. A body's picture is art of the game or of the map, named as `sky_light::preset::Art` names it |
-| Distant ground | a ring of hills from a seed or a picture's strip, at a distance, coloured into the horizon |
+| `day` | `Clock`: still at an hour, or a day of so many minutes. `Path`: an arc given by its noon and the hour it rises, or a sun that stands |
+| `sun` | strength, colour, size, glow, and how far the air reddens it when it is low |
+| `backdrop` | `Gradient` (top, middle, horizon, below) or `Picture` (a named panorama, turned, tinted) |
+| `horizon` | whether ground hides what is under it; off for a map in space |
+| `turn` | degrees the picture and the layers are turned; the sun, and a moon across from it, go by the day |
+| `layers` | up to 32, the furthest first |
+| `light` | changes to the light the sky gives |
+| `fog`, `weather`, `wind` | the air |
 
-A sky of layers is written as a `sky_light::preset::SkyPreset` for what that
-holds. The sun, the time of day and the sky a map wears stay with Studio's
-`app::environment` (`tag_sun`, `preview_now`): it asks this document what the
-hour looks like, and the lighting tool goes on asking it.
+| `Kind` of layer | Is |
+|---|---|
+| `Stars` | seeded; they come out as the sun goes down |
+| `Moon`, `Planet` | a body at a place, or across from the sun. The sun lights the side to it. A moon lights the night |
+| `Ring` | a Halo one stands on: narrow overhead, wide at its feet (**Test** `a_ring_is_narrow_overhead_and_wide_at_its_foot`) |
+| `Clouds` | cover, height, drift, size, raggedness. The cover is the share of the sky that is cloud |
+| `Far` | hills round the horizon, taken into the air |
+| `Model` | a sky model or far scenery: placed, turned, sized, and held to the eye or to the map |
 
-## Fog, rain, snow and wind (design)
+### Numbers over the day
+
+A `Number` or a `Colour` is one value or a curve keyed by the hour
+(`key-curves`). After the last key it goes on to the next day's first
+(**Test** `a_keyed_number_goes_over_midnight_without_a_jump`). `Sky::dials`
+lists each by name (`sun.strength`, `clouds.cover`, `mist.starts`) with its
+range, unit and keys, and `Op::Number` and `Op::Colour` set one.
+
+`Day::hour_at(way)` gives the hour a sun dragged along its path stands for,
+and `Day::heights` the line of a day bar.
+
+### Light
+
+| Light | Comes from |
+|---|---|
+| sun | its colour, reddened by the air at its height, less what clouds take |
+| moon | the first moon that is up: `light.moon`, its phase and the dark of the sky |
+| above | the mean of the sky one sees, by how squarely it falls on level ground |
+| below | what the ground gives back; the lower sky when there is no horizon |
+| horizon | the sky's mean just over the horizon, for fog |
+
+`light.above` and `light.below` replace the sky's own, and `light.strength`
+scales them. `Light::casts` is the lamp with the shadow.
+
+The sun, the time of day and the sky a map wears have one home in Studio,
+`app::environment` (`tag_sun`, `preview_now`). It holds the document and
+answers for it; no other tool keeps a sun.
+
+### Pictures
+
+A `Panorama` is twice as wide as high. Column `u` is azimuth `180 - 360u`
+degrees and row `v` elevation `90 - 180v`, as
+`crates/tools/content-kit/src/stage/sky.rs` reads one.
+
+| Call | Does | Test |
+|---|---|---|
+| `mend_seam(degrees)` | takes the difference of the two sides off evenly; nothing is blurred | `a_mended_seam_meets_and_the_rest_stays` |
+| `mend_poles(degrees)` | evens each row near a pole, down to one colour at it | `a_mended_pole_is_one_colour` |
+| `paint(stroke)` | a brush sized in degrees, as wide at a pole as at the horizon, over the seam | `a_brush_is_as_wide_at_a_pole_and_over_the_seam` |
+| `sun()` | the brightest patch, when one stands out | `the_sun_of_a_picture_is_found_and_a_dull_sky_has_none` |
+| `Now::panorama(rows, with_sun)` | draws a sky of layers to a picture, to paint on | `layers_drawn_to_a_picture_look_the_same` |
+
+Each edit gives the `Patch` it replaced, and `put` swaps it back. The
+document names a picture; its pixels are kept beside it by the caller.
+
+## Fog, rain, snow and wind
 
 | Part | Holds |
 |---|---|
-| Fog area | everywhere, a box or an outline with a floor and a ceiling; colour of its own or the sky's; from, to and most for distance; base and fall-off for height; how far its edge is soft |
-| Rain, snow | how much, drop or flake size, fall speed, how much the wind takes it, the areas that are dry (under a roof) |
-| Wind | its way, speed and gusts; one for the map. Waves, clouds, rain and snow take it unless they have their own |
+| `Fog` | everywhere, or a rectangle or outline with a floor and a ceiling; soft at its edge; its own colour or the sky's; where it starts, where it is full, how much it hides there; how low it lies |
+| `Fall` (rain, snow) | amount, speed, size, share of the wind |
+| `weather.dry` | up to 256 places neither falls: under a roof, in a cave |
+| `Lightning` | strikes a minute, how bright, how far off, thunder. The same moment always has the same strikes |
+| `Wind` | its way, speed and gusts. Clouds go its way at their own `drift` |
 
-Where fog areas overlap, the one named first in the list leads by its share
-and the rest fill what is left.
+An eye in a fog area sees that fog all round. Where areas overlap, the first
+in the list leads by its share and the rest fill what is left (**Test**
+`the_first_fog_leads_and_the_rest_fill_what_is_left`).
 
 ## What the game draws
 
+`water_edit::game::ROWS` and `sky_edit::game::ROWS` hold what a running game
+draws of each part, how, and what is missing. `Waters::shows` and
+`Sky::shows` give the rows a document needs, so Studio marks a part where the
+author sets it. `Sky::today` gives what the game can be set to, in the names
+`sky_light::environment::EnvDoc`, `sky_clouds::FIELDS` and
+`sky_light::night::DIALS` have (**Test** `every_name_is_one_the_game_has`).
+
+What the renderer and the simulation need for the rest:
+
 | Part | Today | Needs |
 |---|---|---|
-| The level, a lake, a flat shape | yes, as level rectangles in a look of the level's own (`water.add`) | the document's own mesh in the water pack: `level_packs::water_pack::Surface` holds any triangles |
-| A river | no | the same; `water[0]` takes `waves`, `water[1]` takes `depth` |
-| Colour, clarity, waves | the look's, not the document's | a `water_pack::Look` made from a `Look`: `WATER_DIFFUSE`, `WATER_MURKINESS`, `REFRACTION_EXTINCT_DISTANCE`, `WAVE_HEIGHT` |
-| Foam at the shore | only where a look paints it from a map | foam from a vertex value, or a shape map made for the surface |
-| Flow | one scroll for a look | a scroll for each vertex along `flow` |
-| Floating and swimming | no: placed water adds no volume ([water.md](water.md)) | the simulation's own water bodies (`sim-core::water`) from `floats`, height and depth |
+| Shores, rivers, outlines | level rectangles (`water.add`) | the document's own mesh in the water pack: `level_packs::water_pack::Surface` holds any triangles; `water[0]` takes `waves`, `water[1]` takes `depth` |
+| Colour, clarity, waves | a look of the level's own | a `water_pack::Look` made from a `Look`: `WATER_DIFFUSE`, `WATER_MURKINESS`, `REFRACTION_EXTINCT_DISTANCE`, `WAVE_HEIGHT` |
+| Foam, flow | what the look paints, one scroll | foam and a scroll from vertex values |
+| Floating, swimming, being under | placed water adds no volume ([water.md](water.md)) | the simulation's own water bodies (`sim-core::water`), and the view's fog, colour and sound from `Under` |
 | Water in split views | no pass for it in multiview | a pass per view |
-| A panorama as the sky | in Studio's content stage only | a sky stage in the game that draws one |
-| Gradient, sun, ring, planet, moon | on a level whose sky has them, as a 3D sky ([3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)) | the same bodies on a map with no retail sky |
-| Stars and a moon's disc apart from the level's art | no | a star layer and a disc |
-| Clouds | yes, with their shadow under Dynamic light | cover that also dims the sun |
-| Distant ground | no | a far mesh drawn after the sky and before the level |
-| Fog by distance and one plane | yes, one for a view (`frame_scene::view_fog::ViewFog`) | areas: the view's fog blended from those the eye is in |
-| Rain and snow | the level's weather plates only (`native-render/src/weather_scene.rs`) | the same plates from this document |
-| Wind | the fog layers' and the clouds' own | one value that all of them read |
-
-Studio shows this list from the crate, so a part the game cannot draw is
-marked where the author sets it.
+| A panorama, or a gradient on a map with no retail sky | Studio's content stage draws a panorama | a sky pass that draws either |
+| Ring, planet, moon | on a level whose sky has them, as a 3D sky ([3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)) | the same bodies on any map |
+| Stars, distant ground, a sky model of the map's own | the level's art | a pass of stars, a far mesh and a model, before the level |
+| Fog | one for a view, by distance and one plane (`frame_scene::view_fog::ViewFog`) | the view's fog set from `Air::ramp` at the eye |
+| Rain and snow | the level's plates (`native-render/src/weather_scene.rs`) | the same plates from `Sky::falls`, and `Weather::falls_at` for dry places |
+| Lightning | nothing | `Sky::flash` on the sun's light, `Strike::heard` for thunder |
+| Wind | the fog layers' and the clouds' own | one value that waves, fog, rain and snow read |
+| Keys over the day | the game walks its own day | the game reading each number at its hour |
 
 ## Not verified
 
-- No water from this crate has been drawn in Studio or in a game. The tests measure it.
+- No water and no sky from these crates has been drawn in Studio or in a game. The tests measure them.
+- The way `wind.x` and `wind.y` carry the game's clouds, against this document's wind (**S**: set a west wind in a game and watch).
+- The strength of the sky's light against the game's own, for one sky.
 - How the presets look. Their numbers are chosen.
 - How deep a Warthog, a Ghost or a player gets through (**S**: drive one into deepening water in a game).
 - How much time a river's query takes on a long one: it looks at every station.

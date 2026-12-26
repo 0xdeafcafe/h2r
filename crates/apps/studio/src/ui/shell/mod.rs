@@ -24,13 +24,23 @@
 //! +----------------------------------------------------------+
 //! ```
 
+#[cfg(feature = "native")]
 mod account;
+#[cfg(feature = "native")]
 pub(super) mod chrome;
+#[cfg(not(feature = "native"))]
+#[path = "browser_chrome.rs"]
+pub(super) mod chrome;
+#[cfg(feature = "native")]
 mod doc_tabs;
+#[cfg(feature = "native")]
 pub(super) mod foot;
 mod places;
+#[cfg(feature = "native")]
 pub(super) mod tab_menu;
+#[cfg(feature = "native")]
 mod tab_words;
+#[cfg(feature = "native")]
 mod toolbar;
 
 use std::collections::BTreeMap;

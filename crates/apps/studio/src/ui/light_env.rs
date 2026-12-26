@@ -11,7 +11,7 @@ mod clusters;
 mod exposure;
 mod night;
 
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use dear_imgui_rs::Ui;
 use native_render::sun_cycle;
