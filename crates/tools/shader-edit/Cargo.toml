@@ -1,0 +1,27 @@
+[package]
+name = "shader-edit"
+description = "The shader documents of h2studio: a retail shader tag as a graph of named slots, curves and passes that writes back the same bytes (docs/tools/shader-edit/shader-documents.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/shader-edit/shader-documents.md", "formats/tags/shader-instances.md"]
+status = "in progress"
+
+[dependencies]
+# Loose tags, their definitions and the curve (`effects::function`).
+tags.workspace = true
+map.workspace = true
+# The snapshot undo stack every tool uses.
+editor-core = { path = "../editor-core" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tag-defs-data.workspace = true
+
+[lints]
+workspace = true

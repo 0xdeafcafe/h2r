@@ -10044,6 +10044,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "shader-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "map",
+ "serde",
+ "serde_json",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "shaders"
 version = "0.1.0"
 dependencies = [

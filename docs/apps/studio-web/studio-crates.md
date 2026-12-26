@@ -8,7 +8,7 @@ Studio's native build links 216 crates of this workspace. This page says which o
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 141 | in the graph of a CI step that must pass |
+| required | 142 | in the graph of a CI step that must pass |
 | advisory | 29 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
 | none | 38 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
@@ -17,7 +17,7 @@ Studio's native build links 216 crates of this workspace. This page says which o
 
 ```mermaid
 flowchart TD
-  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, content-kit"]
+  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, shader-edit, content-kit"]
   formats["map, tags, content, variants, level-packs, live-proto"]
   tools --> formats
   tools --> clock["timeline::host_clock"]
@@ -192,7 +192,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `collision-build`, `editor-core`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `scenario-edit`, `sound-edit`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `collision-build`, `editor-core`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `scenario-edit`, `shader-edit`, `sound-edit`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|

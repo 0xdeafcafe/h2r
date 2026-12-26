@@ -274,7 +274,7 @@ jobs:
           -p hostfs -p zstd-any -p map -p content -p variants
           -p level-packs -p live-proto
           -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
-          -p hopper-edit -p hud-edit -p content-kit
+          -p hopper-edit -p hud-edit -p content-kit -p shader-edit
           -p editor-core -p scenario-edit -p workspace
       # The web runtime's page contract (docs/apps/web-runtime/web-runtime.md): std
       # only. Its own step, as --no-default-features applies to every
