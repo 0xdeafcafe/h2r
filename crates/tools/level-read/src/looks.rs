@@ -17,6 +17,24 @@ use structure_import::level::shader_picture;
 /// Red, green and blue.
 pub type Rgb = [u8; 3];
 
+/// Where a level's pictures and faces are: its own file and the shared ones.
+pub fn files(source: &MapSource, level: &str) -> Result<ResourceFiles> {
+    let mut files = ResourceFiles::new();
+    let own = [(ResourceFile::Local, level)];
+    for (file, name) in own.into_iter().chain(SHARED_CACHES) {
+        // A folder of maps may have no shared ones.
+        let Ok((path, region)) = source.location(name) else {
+            continue;
+        };
+        let (base, length) = match region {
+            Some(region) => region,
+            None => (0, std::fs::metadata(&path)?.len()),
+        };
+        files.set(file, Region { path, base, length })?;
+    }
+    Ok(files)
+}
+
 /// A level open for its materials' textures.
 pub struct Looks {
     map: Map<BufReader<File>>,
@@ -29,22 +47,9 @@ pub struct Looks {
 
 impl Looks {
     pub fn open(source: &MapSource, level: &str) -> Result<Looks> {
-        let mut files = ResourceFiles::new();
-        let own = [(ResourceFile::Local, level)];
-        for (file, name) in own.into_iter().chain(SHARED_CACHES) {
-            // A folder of maps may have no shared ones.
-            let Ok((path, region)) = source.location(name) else {
-                continue;
-            };
-            let (base, length) = match region {
-                Some(region) => region,
-                None => (0, std::fs::metadata(&path)?.len()),
-            };
-            files.set(file, Region { path, base, length })?;
-        }
         Ok(Looks {
             map: source.open_map(level)?,
-            files,
+            files: files(source, level)?,
             read: BTreeMap::new(),
             pictures: HashMap::new(),
         })

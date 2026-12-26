@@ -232,7 +232,7 @@ impl App {
     }
 
     /// Turns the palettes to the disc at hand, when that is another.
-    fn palettes_turn(&mut self) {
+    pub(super) fn palettes_turn(&mut self) {
         let sources = self.halo2_sources();
         if cfg!(test) || (self.palettes.file.is_some() && self.palettes.sources == sources) {
             return;
