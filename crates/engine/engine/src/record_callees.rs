@@ -43,6 +43,32 @@ fn bit(i: u32) -> u32 {
     1u32.wrapping_shl(i)
 }
 
+/// A pending roster change or a mismatch with the active session needs
+/// an idle update. A pending change still leaves the session reads live.
+pub fn need_to_generate_updates(m: &dyn GuestMemory, watcher: u32) -> Result<bool, MemFault> {
+    const SYNCHRONOUS_CLIENT: u32 = 3;
+    const SESSION_AT: u32 = 0xc;
+    const SESSION_STATE: u32 = 0x741c;
+    const SESSION_MODE: u32 = 0x4980;
+    const SESSION_CHANGE: u32 = 0x7618;
+
+    let world = m.u32(watcher.wrapping_add(NETWORK_AT))?;
+    if world == 0 || m.u32(world.wrapping_add(MODE))? == SYNCHRONOUS_CLIENT {
+        return Ok(false);
+    }
+    let waiting = m.u8(watcher.wrapping_add(WAITING))? != 0;
+    let session = m.u32(watcher.wrapping_add(SESSION_AT))?;
+    if session == 0
+        || !(3..=8).contains(&m.i32(session.wrapping_add(SESSION_STATE))?)
+        || m.u32(session.wrapping_add(SESSION_MODE))? != 4
+    {
+        return Ok(waiting);
+    }
+    let changing = m.u32(watcher.wrapping_add(CHANGING))?;
+    let current = m.u32(session.wrapping_add(SESSION_CHANGE))?;
+    Ok(waiting || changing != current)
+}
+
 /// `0x68350` (`eax` = `flag + 4`, one stack argument `flag`): when the
 /// session block `[0x4cf780]` has a player-set change waiting (`+0x84`),
 /// the change is the roster mask (`+0x1c`) and the roster (`+0x18`

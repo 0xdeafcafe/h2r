@@ -65,7 +65,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0006c7e0, 0, ECX, ECX | EBX), // live-join-link
     (0x0006cb60, 0, EBX | EDI, EAX | EDX | EBX | ESI | EDI), // display
     (0x0006d210, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // live-join-link
-    (0x000835c0, EDX, EDX, EDX), // sim-tick
     (0x00084f30, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-tick
     (0x000850c0, EAX, EAX, EAX), // sim-tick
     (0x000860b0, ECX | EBX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-tick

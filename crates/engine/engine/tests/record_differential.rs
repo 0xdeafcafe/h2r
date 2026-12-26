@@ -4,6 +4,7 @@
 //! image's RAM for the lifted function and into a fake guest for the port,
 //! and the bytes either touched are compared afterwards.
 //!
+//! - `need_to_generate_updates_matches_lifted`: `0x835c0`.
 //! - `gather_change_matches_lifted`: `0x68350` with `0x84270` and `0x84c90`.
 //! - `pre_save_net_matches_lifted`: `0x68090`.
 //! - `pre_save_leaves_matches_lifted`: `0x16eff0` with `0x11bed0` and `0x14a280`.
@@ -93,6 +94,17 @@ impl Both {
 /// The lifted function at `entry` (and `also`, its callees) run to its
 /// return with `eax` and the stack arguments; the `eax` it returns.
 fn lifted_run(mem: &mut FlatMemory, entry: u32, also: &[u32], eax: u32, args: &[u32]) -> u32 {
+    lifted_run_with_edx(mem, entry, also, eax, 0, args)
+}
+
+fn lifted_run_with_edx(
+    mem: &mut FlatMemory,
+    entry: u32,
+    also: &[u32],
+    eax: u32,
+    edx: u32,
+    args: &[u32],
+) -> u32 {
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     code.prime(entry);
@@ -104,6 +116,7 @@ fn lifted_run(mem: &mut FlatMemory, entry: u32, also: &[u32], eax: u32, args: &[
     let mut cpu = Cpu { eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
     cpu.gpr[4] = STACK;
     cpu.gpr[0] = eax;
+    cpu.gpr[2] = edx;
     cpu.x87.control = 0x027f;
     for _ in 0..2_000_000 {
         if cpu.eip == EXIT {
@@ -115,6 +128,64 @@ fn lifted_run(mem: &mut FlatMemory, entry: u32, also: &[u32], eax: u32, args: &[
         }
     }
     panic!("{entry:#x} did not return");
+}
+
+#[test]
+fn need_to_generate_updates_matches_lifted() {
+    const MEMBER: u32 = 0x0076_0000;
+    let Some(ram) = image_ram() else { return };
+    // Include a waiting change even when the world gate should suppress it.
+    for (world, mode, session, state, session_mode, current) in [
+        (0, 2, MEMBER, 3, 4, 8),
+        (NET_BLOCK, 3, MEMBER, 3, 4, 8),
+        (NET_BLOCK, 2, 0, 3, 4, 8),
+        (NET_BLOCK, 2, MEMBER, u32::MAX, 4, 8),
+        (NET_BLOCK, 2, MEMBER, 2, 4, 8),
+        (NET_BLOCK, 2, MEMBER, 3, 4, 8),
+        (NET_BLOCK, 5, MEMBER, 8, 4, 8),
+        (NET_BLOCK, 2, MEMBER, 9, 4, 8),
+        (NET_BLOCK, 2, MEMBER, 5, 3, 8),
+        (NET_BLOCK, 2, MEMBER, 5, 4, 7),
+        (NET_BLOCK, 2, MEMBER, 5, 4, 0x107),
+    ] {
+        for waiting in [0, 0x80] {
+            let mut b = Both::new(ram.clone());
+            b.word(SESSION_BLOCK + 4, world);
+            b.word(NET_BLOCK + 8, mode);
+            b.put(SESSION_BLOCK + 0x84, &[waiting]);
+            b.word(SESSION_BLOCK + 0xc, session);
+            b.word(SESSION_BLOCK + 0x18, 7);
+            b.word(MEMBER + 0x741c, state);
+            b.word(MEMBER + 0x4980, session_mode);
+            b.word(MEMBER + 0x7618, current);
+            let original = lifted_run_with_edx(
+                &mut b.mem, 0x0008_35c0, &[], 0x1234_56ff, SESSION_BLOCK, &[],
+            );
+            let due = port::need_to_generate_updates(&b.guest, SESSION_BLOCK).unwrap();
+            assert_eq!(
+                u32::from(due), original & 0xff,
+                "world {world:#x} mode {mode} session {session:#x} state {state} \
+                 session mode {session_mode} current {current} waiting {waiting}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pending_change_still_reads_the_member_value() {
+    let mut guest = FakeGuest::new();
+    // Put the state and the final comparison on different FakeGuest pages.
+    let member = 0x0076_0b00;
+    guest.put_u32(SESSION_BLOCK + 4, NET_BLOCK)
+        .put_u32(NET_BLOCK + 8, 2)
+        .put_u8(SESSION_BLOCK + 0x84, 1)
+        .put_u32(SESSION_BLOCK + 0xc, member)
+        .put_u32(member + 0x741c, 5)
+        .put_u32(member + 0x4980, 4)
+        .put_u32(SESSION_BLOCK + 0x18, 7);
+    assert!(port::need_to_generate_updates(&guest, SESSION_BLOCK).is_err());
+    guest.put_u32(member + 0x7618, 7);
+    assert!(port::need_to_generate_updates(&guest, SESSION_BLOCK).unwrap());
 }
 
 // ---- 0x68350: the gather's player-set change ----

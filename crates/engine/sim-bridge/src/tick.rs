@@ -164,9 +164,8 @@ async fn body(
 }
 
 /// The frame's update-record run outside the tick (`0x681e0`, after sound).
-/// Retail's body takes a `0x4048` frame, and when the network is up, the run
-/// block is live, the hold flag is clear and the session is due an update
-/// (`0x835c0`, EDX = the session) it runs the build, the apply and the close
+/// When the network is up, the run block is live, the hold flag is clear
+/// and the watcher needs an update, run the build, the apply and the close
 /// of the record, and nothing else: the envelope's two rows of the tick, with
 /// no phases, no control word and no clock between them.
 async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::EntryResult {
@@ -174,19 +173,17 @@ async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::En
     use engine::envelope::{RUN_BLOCK, RUN_ENABLED, RUN_HELD, SESSION};
     // The run block's byte at `+0x1120`.
     const BLOCK_LIVE: u32 = 0x1120;
-    let session = cx.read(|m| -> Result<Option<u32>, guest_layout::memory::MemFault> {
+    let due = cx.read(|m| {
         if m.u8(RUN_ENABLED)? == 0 {
-            return Ok(None);
+            return Ok(false);
         }
         let block = m.u32(RUN_BLOCK)?;
         if block == 0 || m.u8(block.wrapping_add(BLOCK_LIVE))? == 0 || m.u8(RUN_HELD)? != 0 {
-            return Ok(None);
+            return Ok(false);
         }
-        Ok(Some(m.u32(SESSION)?))
+        engine::record_callees::need_to_generate_updates(m, m.u32(SESSION)?)
     })?;
-    let Some(session) = session else { return Ok(guest_layout::entry::Ret::new(0, 0)) };
-    let due = cx.call(guest_layout::entry::GuestCall::new(RECORD_DUE).edx(session).reserve(sim_tick::GUEST_RESERVE)).await?;
-    if due.eax & 0xff == 0 {
+    if !due {
         return Ok(guest_layout::entry::Ret::new(0, 0));
     }
     let rows = sim_tick::Rows { rate_hz: sim_tick::TICK_RATE_HZ, after: &|_| None, seam: &WorldSeam, world: Some(&ProcessWorld) };
@@ -200,9 +197,6 @@ async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::En
     }
     Ok(guest_layout::entry::Ret::new(0, 0))
 }
-
-/// Whether the session is due an update (EDX = the session, AL = yes).
-const RECORD_DUE: u32 = 0x0008_35c0;
 
 /// The tick-end node matrices ([`engine::tick_poses`]) inside the objects
 /// store's seam, as a `Port` row's: the table's dirty slots go to the arena
@@ -505,8 +499,6 @@ fn declare_guest(b: &mut Builder) {
     // entry is the edit point, implemented in `TickDriver::build`.
     b.replaces_guest_at(sim_tick::RECORD_BUILD, "tick_record_build");
     b.replaces_guest_at(sim_tick::RECORD_AFTER, "tick_record_close");
-    // The session's due test, called by the frame's record run.
-    b.calls_guest_at(RECORD_DUE, "record_update_due");
     // The frame's services are Rust too: their guest entries leave the lift.
     for &(entry, name) in engine::frame_services::PHASES {
         b.replaces_guest_at(entry, name);
