@@ -90,7 +90,7 @@ pub(super) fn click(stage: &mut dyn Stage, pointer: &Pointer, skip: usize, actio
     if !objects {
         return;
     }
-    let Some(answer) = live.answer_at(pointer.uv).cloned() else {
+    let Some(seen) = live.taken_at(pointer.uv) else {
         if live.hovering() {
             live.click_at(pointer.uv);
         } else {
@@ -98,7 +98,6 @@ pub(super) fn click(stage: &mut dyn Stage, pointer: &Pointer, skip: usize, actio
         }
         return;
     };
-    let seen: Vec<PickRecord> = answer.hit.iter().chain(answer.under.iter().filter(|r| !r.hidden)).cloned().collect();
     let Some(record) = seen.get(skip % seen.len().max(1)).cloned() else {
         live.drop_pick();
         return;

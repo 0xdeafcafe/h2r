@@ -3,10 +3,9 @@
 //! (`native_menu`), the bar's popovers and `shell.menu` reach them through
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
-use super::{Studio, frame, hud, interact, palette, playlists, textures};
+use super::{Studio, frame, hud, interact, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
-use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::{GameStart, Request};
 
@@ -49,27 +48,21 @@ impl Studio {
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
-            // The layout is the panels' of the page in front: Home and the
-            // full-width editors have none.
-            LockLayout | SidePanel | DockSide | ResetLayout
-                if app.home_front() || frame::full_width_editor(app) =>
-            {
-                Some("The page in front has no panels to lay out")
+            // The side panel is the old World's (`app::dock`).
+            SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
+                Some("The page in front has no side panel")
             }
             LockLayout => None,
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
-            NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
+            NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
 
     pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
         match item {
-            Move => app.world_tool() == WorldTool::Move,
-            Rotate => app.world_tool() == WorldTool::Rotate,
-            Scale => app.world_tool() == WorldTool::Scale,
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
@@ -82,8 +75,8 @@ impl Studio {
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
-            Chat => self.console.chat_open(),
-            LockLayout => !app.home_front() && app.frame.panel.locked,
+            Chat => self.chat_shown(app),
+            LockLayout => app.frame.panel.locked,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
         }
@@ -116,16 +109,7 @@ impl Studio {
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
             LightLens => super::bsp_edit::open_light_lens(app),
-            CommandBar => self.palette.open(palette::Mode::All),
-            QuickOpen => self.palette.open(palette::Mode::Open),
-            Move | Rotate | Scale => {
-                let tool = match item {
-                    Move => WorldTool::Move,
-                    Rotate => WorldTool::Rotate,
-                    _ => WorldTool::Scale,
-                };
-                let _ = app.take_world_tool(tool);
-            }
+            CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
@@ -155,7 +139,7 @@ impl Studio {
                 app.leave_home();
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
-            Chat => self.toggle_chat(),
+            Chat => self.toggle_chat(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.
@@ -187,9 +171,14 @@ impl Studio {
         }
         let mut enabled = std::mem::take(&mut app.window_menus.enabled);
         let mut disabled = std::mem::take(&mut app.window_menus.disabled);
+        let mut checked = std::mem::take(&mut app.window_menus.checked);
         enabled.clear();
         disabled.clear();
+        checked.clear();
         for &item in WindowItem::ALL {
+            if self.item_checked(item, app) {
+                checked.push(item);
+            }
             if let Some(why) = self.item_off(item, app) {
                 disabled.push((item, why));
             } else {
@@ -198,6 +187,7 @@ impl Studio {
         }
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
+        app.window_menus.checked = checked;
     }
 }
 

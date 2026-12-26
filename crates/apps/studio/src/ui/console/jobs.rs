@@ -1,4 +1,4 @@
-//! The Jobs drawer's history: each job one drawer row
+//! The Output pane's history: each job one drawer row
 //! (`controls::drawer::Row`) with its state's glyph, its name, its state
 //! and time at the right, and a sweep along its foot while it runs.
 use dear_imgui_rs::Ui;

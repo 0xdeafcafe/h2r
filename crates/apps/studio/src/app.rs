@@ -47,6 +47,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 pub(crate) mod palettes;
+pub(crate) mod structure_shelf;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -98,6 +99,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
 pub mod bsp_whole;
@@ -133,6 +135,8 @@ pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
+pub mod plants;
+pub mod rocks;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_damage;
@@ -154,6 +158,7 @@ pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod events;
 pub mod game_setup;
 pub mod encounters_live;
 pub mod recording_check;
@@ -255,6 +260,7 @@ pub mod dock;
 pub mod frame;
 pub mod level_tab;
 pub mod map_tags;
+pub mod panes;
 pub mod places;
 pub mod props;
 pub mod world;
@@ -269,6 +275,7 @@ pub use library::{Compare, block_of, kind_of, markers as library_markers, tris a
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
 pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -440,6 +447,12 @@ pub enum Action {
     /// The Path tool in hand or away, on the open level (`path.tool {on}`;
     /// docs/tools/path-array/studio-path-tool.md).
     PathTool(bool),
+    /// Brings the level in front and takes a tool of the World in hand
+    /// (`app::world_tool`): the Level menu's rows.
+    TakeTool(world_tool::WorldTool),
+    /// Builds the game from its source and carries on where it was
+    /// (`app::rebuild`), or stops the build under way.
+    RebuildGame,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -857,11 +870,16 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the level's events: pick, add, change, order or try one
+    /// (docs/apps/studio/events.md).
+    Event(EventAction),
     /// A game setup edit: a skull set, a campaign, the Firefight or Siege
     /// tool (docs/apps/studio/game-setup.md).
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Effect screen (`app::effect_edit`).
+    Effect(effect_edit::EffectAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -999,7 +1017,7 @@ pub struct App {
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
     /// Where the Chat stands and how the last message to it went, as the
-    /// command bar shows them (`app::chat_session::ChatLink`, `ChatSend`).
+    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
     pub(crate) chat_link: chat_session::ChatLink,
     pub(crate) chat_sent: Option<chat_session::ChatSend>,
     /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
@@ -1109,10 +1127,11 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// Strokes of other maps' things, until the level holds them.
+    /// What the open level has from other maps.
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1165,6 +1184,9 @@ pub struct App {
     pub(crate) tag_run: Option<tag_record::Run>,
     /// Items of an effect, copied (`app/effect_edit.rs`).
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// Where the items of the last edit of an effect are, for its screen to
+    /// pick them.
+    pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// Pictures and models the art screens are waiting for.
@@ -1172,6 +1194,7 @@ pub struct App {
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
     pub game_setup: game_setup::GameSetup,
@@ -1274,6 +1297,9 @@ pub struct App {
     /// The adaptive Director and the ordinary listener's request queue.
     pub incursion: crate::director::live::Handle,
     pub incursion_door: Option<crate::api::server::IncursionDoor>,
+    /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
+    /// picture comes says nothing of the game then.
+    pub no_window: bool,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1467,6 +1493,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            structure_shelf: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1491,10 +1518,12 @@ impl App {
             string_drafts: string_drafts::StringDrafts::default(),
             tag_run: None,
             effect_clip: None,
+            effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
             // (`Engine::lighting` is `None` until one is chosen); an
@@ -1525,6 +1554,7 @@ impl App {
             expedition: Default::default(),
             incursion: Default::default(),
             incursion_door: None,
+            no_window: false,
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),
@@ -1572,7 +1602,6 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
-        self.place_bring = place_bring::PlaceBring::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
@@ -2098,6 +2127,18 @@ impl App {
                 Ok(()) => {}
                 Err(why) => self.error(why),
             },
+            Action::TakeTool(tool) => {
+                let shown = if self.front_page() == shell::Page::World { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| self.take_world_tool(tool)) {
+                    self.error(why);
+                }
+            }
+            Action::RebuildGame => {
+                let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
+                if let Err(why) = done {
+                    self.error(format!("Rebuild: {why}"));
+                }
+            }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
@@ -2423,8 +2464,10 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);
@@ -3095,7 +3138,8 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`). The other edits ([`App::edits_beyond_lines`])
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
+    /// other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3140,8 +3184,26 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        // What the level places of other maps goes in before the level,
+        // which names it.
+        let brought = if self.level_goes_to_package() {
+            self.save_brought(id).unwrap_or_else(|e| {
+                missed.push(format!("other maps' things ({e})"));
+                None
+            })
+        } else {
+            None
+        };
         let level = if self.level_goes_to_package() {
             self.save_level(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
+        let plants = if self.level_goes_to_package() {
+            self.save_plants(id).unwrap_or_else(|e| {
                 missed.push(e);
                 None
             })
@@ -3153,7 +3215,9 @@ impl App {
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
+        said.extend(brought);
         said.extend(level);
+        said.extend(plants);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

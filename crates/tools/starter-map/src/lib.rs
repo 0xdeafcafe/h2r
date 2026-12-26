@@ -14,6 +14,8 @@
 //!    has its brushes as that structure BSP in place of the bay's floor
 //!    (`content_kit::stage::brushed`); the bay still gives the lights and
 //!    the sky, and the document is saved as `sources/<map>/blockout.yaml`.
+//!    A map with a sky document of its own ([`sky`]) has it on the dome, and
+//!    its light in place of the bay's.
 //!    A campaign map first empties the base's AI, script and object-name
 //!    blocks the template lists, and gets one squad, one zone of firing
 //!    positions and an order ([`ai`]).
@@ -49,11 +51,12 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod sky;
 pub mod template;
 
 pub use build::{
     BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
-    load_mesh, open, package_map, place_structures, restructure, shader_of, write, write_again,
+    load_mesh, open, own_eye, package_map, place_structures, place_structures_if, restructure, shader_of, write, write_again,
 };
 pub use coverage::Census;
 pub use placed::load_placed;
@@ -83,6 +86,9 @@ pub enum Error {
     /// base.
     #[error("new map base: {0}")]
     Base(String),
+    /// The map's sky document, or what it was to be drawn from.
+    #[error("new map sky: {0}")]
+    Sky(String),
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),
@@ -95,6 +101,9 @@ pub enum Error {
     /// The built scenario does not cover a mode the template claims.
     #[error("new map modes: {0}")]
     Coverage(String),
+    /// Whoever asked for the build no longer wants it.
+    #[error("the map changed while it was being built")]
+    Stopped,
     /// Writing the package failed.
     #[error("new map package: {0}")]
     Package(String),

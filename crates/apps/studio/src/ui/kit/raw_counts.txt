@@ -5,10 +5,9 @@
 29 fields/fx.rs
 2 fields/fx/hover.rs
 28 fields/fx/look.rs
-17 fields/model_view.rs
 2 fields/paste.rs
 2 fields/picker.rs
-9 fields/shader.rs
+2 fields/shader.rs
 1 fields/table.rs
 8 fields/view_as_ui.rs
 8 ui.rs
@@ -19,7 +18,6 @@
 4 ui/anim/pose.rs
 1 ui/asset_maker.rs
 2 ui/bsp_edit.rs
-45 ui/bytes_view.rs
 22 ui/camera_track.rs
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs
@@ -35,16 +33,15 @@
 9 ui/console/log.rs
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
-2 ui/encounters.rs
 2 ui/engine_objects.rs
 2 ui/extract_page.rs
 13 ui/films.rs
 18 ui/font_edit.rs
 2 ui/forge_palette.rs
 1 ui/forge_variant.rs
-7 ui/frame.rs
+5 ui/frame.rs
 2 ui/frame/brush_lens.rs
-3 ui/frame/docking.rs
+2 ui/frame/docking.rs
 1 ui/frame/plan_lens.rs
 2 ui/frame/sidebar.rs
 17 ui/frame/tag_header.rs
@@ -84,7 +81,6 @@
 4 ui/outliner/tree.rs
 3 ui/package.rs
 3 ui/package_bar.rs
-16 ui/palette.rs
 1 ui/path_tool.rs
 1 ui/pending_edits.rs
 23 ui/pixels.rs
@@ -115,8 +111,6 @@
 1 ui/source_view.rs
 2 ui/states.rs
 10 ui/tag_preview.rs
-4 ui/tags.rs
-3 ui/tags/changes.rs
 18 ui/text.rs
 73 ui/textures.rs
 1 ui/toolbar.rs

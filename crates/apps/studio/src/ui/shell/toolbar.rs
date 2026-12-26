@@ -22,7 +22,7 @@ use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
@@ -57,7 +57,6 @@ struct Notice {
 
 #[derive(Clone, Copy)]
 enum Act {
-    Rebuild(&'static str),
     Restart(Restart),
     Reload,
 }
@@ -137,7 +136,7 @@ impl Studio {
     }
 
     /// Play and the other ways to start, what it is played as, then Pause,
-    /// Stop and Restart.
+    /// Stop, Restart and the build of the game's own source.
     fn game(&mut self, ui: &Ui, app: &mut App, setup: f32, actions: &mut Vec<Action>) {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
@@ -161,8 +160,17 @@ impl Studio {
         self.command(ui, app, "stop", Icon::Stop, actions);
         bar::next(ui);
         let off = (!view.can_stop).then_some("No game is running");
-        if Tool::new("bar-restart", Icon::Refresh, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
+        if Tool::new("bar-restart", Icon::Repeat, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
             self.restart_game();
+        }
+        // None where the running game is no build of a source here.
+        for offer in rebuild::offers(app) {
+            let builds = offer.id == "rebuild-game";
+            let (icon, key) = if builds { (Icon::Refresh, bound(catalogue::get(offer.id))) } else { (Icon::Split, Bound::None) };
+            bar::next(ui);
+            if Tool::new(offer.id, icon, offer.words, &offer.does).key(key).on(builds && app.rebuild.busy()).off(offer.off).show(ui) {
+                rebuild::press(app, &mut self.rebuild, offer.id);
+            }
         }
     }
 
@@ -281,7 +289,6 @@ impl Studio {
             });
         }
         match pressed {
-            Some(Act::Rebuild(id)) => rebuild::press(app, &mut self.rebuild, id),
             Some(Act::Restart(Restart::Studio)) => actions.push(Action::RestartStudio),
             Some(Act::Restart(Restart::Game)) => self.restart_game(),
             Some(Act::Reload) => {
@@ -303,7 +310,6 @@ impl Studio {
                 act: Act::Reload,
             });
         }
-        out.extend(rebuild::offers(app).into_iter().map(|o| Notice { id: o.id.into(), words: o.words.into(), does: o.does, off: o.off, act: Act::Rebuild(o.id) }));
         out.extend(app.update.bar_items().into_iter().map(|item| Notice {
             id: format!("update-{:?}", item.kind),
             words: item.label.into(),

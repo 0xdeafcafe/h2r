@@ -91,6 +91,7 @@ fn pane_title(ui: &Ui, app: &mut App, width: f32) {
         pinned: true,
         closes: false,
         moves: false,
+        fills: false,
         key: Bound::Own("Cmd+L"),
     };
     match title.show(ui, width) {

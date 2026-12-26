@@ -1117,3 +1117,84 @@ fn the_file_size_limit_a_set_names_replaces_the_cache_types() {
     // The cache type's limit is the default.
     assert_eq!(tiny().set.file_size_limit, None);
 }
+
+/// Three elements of 8 bytes, the first naming a raw resource and the
+/// second an array of its own.
+fn bsp_array(set: &mut TagSet) -> Block {
+    let raw = set.add_raw(vec![0x3d; 0x40], 0x200);
+    let mut array = Block::zeroed(24).aligned(0x10);
+    array.raw(0, RawRef::Local(raw)).block(8, 1, Block::new(vec![7; 4]));
+    array.put_u32(16, 9);
+    array
+}
+
+#[test]
+fn a_pinned_bsp_takes_an_array_kept_in_the_ordinary_metadata() {
+    let (source, before) = tiny().set.build().unwrap();
+    // The BSP's own array at 8: its root follows the region's header.
+    let pair = before.bsps[0].0 + 16 + 8;
+    let lay = |set: &mut TagSet, count| {
+        let array = bsp_array(set);
+        set.bsp_arrays.push(BspArray { pair, count, array });
+    };
+    let mut set = TagSet::from_map(&mut read(source.clone())).unwrap();
+    lay(&mut set, 3);
+    let (built, layout) = set.build().unwrap();
+    let mut map = read(built.clone());
+    map.validate_checksum().unwrap();
+
+    let at = |address: u32| (layout.index_offset + layout.index_size + address - layout.metadata_base) as usize;
+    assert_eq!(word(&built, pair as usize), 3);
+    let array = word(&built, pair as usize + 4);
+    assert_eq!(array % 0x10, 0);
+    assert!(array >= before.metadata_base + before.metadata_size, "after everything the map had");
+    let raw = word(&built, at(array)) as usize;
+    assert_eq!(&built[raw..raw + 0x40], [0x3d; 0x40]);
+    assert_eq!(word(&built, at(array) + 8), 1);
+    assert_eq!(&built[at(word(&built, at(array) + 12))..][..4], [7; 4]);
+    assert_eq!(word(&built, at(array) + 16), 9);
+    // Nothing else of the BSP is touched.
+    let (from, size) = (before.bsps[0].0 as usize, before.bsps[0].1 as usize);
+    let mut same = built[from..from + size].to_vec();
+    let own = pair as usize - from;
+    same[own..own + 8].copy_from_slice(&source[pair as usize..pair as usize + 8]);
+    assert!(same == source[from..from + size]);
+
+    // Streamed, the pair is a run over the source, and the file is the same.
+    let mut streamed = TagSet::from_map_streamed(&mut read(source.clone())).unwrap();
+    lay(&mut streamed, 3);
+    let (parts, _) = streamed.build_streamed(&mut Cursor::new(source.as_slice())).unwrap();
+    assert!(lay_streamed(&source, &parts) == built);
+
+    // No elements: an empty pair, and nothing placed.
+    let mut set = TagSet::from_map(&mut read(source.clone())).unwrap();
+    set.bsp_arrays.push(BspArray { pair, count: 0, array: Block::zeroed(0) });
+    let (emptied, layout) = set.build().unwrap();
+    assert_eq!(emptied[pair as usize..pair as usize + 8], [0; 8]);
+    assert_eq!(layout.metadata_size, before.metadata_size);
+}
+
+#[test]
+fn a_bsp_array_outside_a_pinned_maps_bsps_is_refused() {
+    let one = |pair| BspArray { pair, count: 1, array: Block::zeroed(4) };
+    let mut fresh = tiny().set;
+    fresh.bsp_arrays.push(one(0x1000));
+    assert!(fresh.build().is_err(), "a set with nothing pinned builds its BSPs whole");
+    let source = tiny().set.build().unwrap().0;
+    let end = read(source.clone()).header().index_offset;
+    for pairs in [vec![0x40], vec![end - 4], vec![0x1000, 0x1004]] {
+        let mut set = TagSet::from_map(&mut read(source.clone())).unwrap();
+        set.bsp_arrays.extend(pairs.iter().map(|p| one(*p)));
+        assert!(set.build().is_err(), "{pairs:x?}");
+    }
+}
+
+#[test]
+fn a_reference_is_read_from_its_fixup_or_its_bytes() {
+    let id = TagId(0xe174_0001);
+    let mut block = Block::zeroed(0x20);
+    block.tag_ref(0, id).tag_ref(8, TagId::NULL);
+    block.put_u32(0x14, id.0);
+    let named: Vec<_> = [0, 8, 0x10, 0x18, 0x20].map(|at| block.tag_at(at)).into();
+    assert_eq!(named, [Some(id), None, Some(id), None, None]);
+}

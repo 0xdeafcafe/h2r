@@ -30,7 +30,8 @@ pub type Steps = Vec<(Target, Vec<MeshOp>)>;
 /// vertex.
 pub const WELD: f32 = 1e-3;
 
-type Key = [i64; 3];
+/// A place to [`WELD`]: positions with one key are one welded corner.
+pub type Key = [i64; 3];
 
 fn key(p: Vec3) -> Key {
     p.map(|c| (c / WELD).round() as i64)
@@ -156,6 +157,12 @@ impl<'a> Whole<'a> {
         let mut seen = BTreeSet::new();
         let pts: Vec<Vec3> = self.selected_points().into_iter().filter(|p| seen.insert(key(*p))).collect();
         (!pts.is_empty()).then(|| math::centroid(&pts))
+    }
+
+    /// How far the selection reaches from its centre; 0 with none.
+    pub fn reach(&self) -> f32 {
+        let Some(c) = self.centre() else { return 0.0 };
+        self.selected_points().into_iter().map(|p| math::length(math::sub(p, c))).fold(0.0, f32::max)
     }
 
     /// The mean normal of the selected faces; +z with none.
@@ -600,6 +607,10 @@ pub fn in_shape(p: [f32; 2], shape: &[[f32; 2]]) -> bool {
         }
     }
 }
+
+#[path = "whole_build.rs"]
+mod build;
+pub use build::{Cut, Pull};
 
 #[cfg(test)]
 #[path = "whole_tests.rs"]

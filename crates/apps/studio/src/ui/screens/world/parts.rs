@@ -4,14 +4,18 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::BlockKind;
 
+use crate::app::shell::Doc;
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, tag_api};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
+use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
@@ -107,6 +111,34 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
     };
     let (name, what) = called(app, kind, index);
     Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+}
+
+/// Bring `at` to the middle of the picture, with `across` units of the level
+/// round it in sight.
+pub(super) fn go_to(app: &mut App, at: [f32; 3], across: f32) {
+    let camera = app.session.camera_mut();
+    camera.exact = None;
+    (camera.target, camera.distance) = (at, (across * 1.2).max(5.0));
+}
+
+/// Open the tag `name` of the open level in a tab, or say why not.
+pub(super) fn open_tag(cx: &mut Cx<'_, '_>, name: &str, class: Option<[u8; 4]>) {
+    match cx.app.tag_named(name, class) {
+        Some(tag) => cx.actions.push(Action::OpenDoc(Doc::Tag(tag))),
+        None => cx.app.info(format!("{name} is not a tag of this level: a shared map holds it")),
+    }
+}
+
+/// Words in a pane as long as they are, with an icon before them.
+pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let left = x + space::EDGE + size::ICON + space::WORD;
+    icon::draw(ui, icon, [x + space::EDGE, y + space::ICON]);
+    ui.set_cursor_screen_pos([left, y + space::ICON]);
+    paragraph(ui, words, ink, (x + w - space::EDGE - left).max(1.0));
+    let foot = ui.item_rect_max()[1].max(y + size::ROW);
+    end_at(ui, [x, foot + space::ICON]);
 }
 
 /// How many things are selected.

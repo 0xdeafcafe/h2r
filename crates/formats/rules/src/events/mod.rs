@@ -155,6 +155,9 @@ pub enum Trigger {
     /// Another event set the objective of this text.
     ObjectiveSet { text: String },
     RoundStart,
+    /// Another event started this one ([`Action::Start`]), and nothing else
+    /// does.
+    Started,
 }
 
 /// What must hold for an event to happen.
@@ -200,7 +203,7 @@ pub enum Audience {
 }
 
 /// One squad to place: `count` of a kit class at an object, an area or a
-/// squad place.
+/// squad place, in a slot of the kit ([`Kind::Squad`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placing {
@@ -249,6 +252,16 @@ pub enum Action {
     Checkpoint,
     /// Takes `percent` of a full body from an object's health.
     Damage { object: String, percent: u8 },
+    /// A squad of the level's own ([`Kind::LevelSquad`]) comes out as the
+    /// level has it: its characters, its count, at its own starts. It goes
+    /// by `order`, one of the level's, from the first.
+    SpawnSquad {
+        squad: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order: Option<String>,
+    },
+    /// Gives a squad an order of the level's, by its name in the scenario.
+    Order { squad: String, order: String },
     /// Removes an object, or every member of a squad.
     Remove { what: String },
     /// Plays a cinematic of the map to everyone, by its script's name. The
@@ -259,6 +272,17 @@ pub enum Action {
     TimeOfDay { hour: Decimal, pace: Decimal },
     /// The game type's hour again, or the map's own light.
     ResetTimeOfDay,
+    /// Starts another event, one of [`Trigger::Started`], this long from
+    /// now: at once, on the next tick, for 0. Started again before then, it
+    /// waits from the later time.
+    Start {
+        event: String,
+        #[serde(default, skip_serializing_if = "Ticks::is_zero")]
+        after: Ticks,
+    },
+    /// The actions under it come this long after those over it. The trigger
+    /// is not heard again until the last of them.
+    Wait { time: Ticks },
     /// Statements in the rules language, a line each.
     Script { lines: String },
 }
@@ -308,8 +332,11 @@ pub enum Kind {
     /// a squad is placed. A squad is placed at an object, a machine or an
     /// area too.
     SquadPlace,
-    /// A squad, by its slot, 0 to 15.
+    /// A squad of the map's Firefight kit, by its slot, 0 to 15.
     Squad(u8),
+    /// A squad the level's maker placed, which the script finds by the name
+    /// itself.
+    LevelSquad,
 }
 
 impl Kind {
@@ -320,7 +347,12 @@ impl Kind {
             Kind::Area => "an area",
             Kind::SquadPlace => "a squad place",
             Kind::Squad(_) => "a squad",
+            Kind::LevelSquad => "a squad of the level's own",
         }
+    }
+
+    pub fn is_squad(self) -> bool {
+        matches!(self, Kind::Squad(_) | Kind::LevelSquad)
     }
 
     /// The word the source keeps for it.
@@ -331,11 +363,12 @@ impl Kind {
             Kind::Area => "area",
             Kind::SquadPlace => "place",
             Kind::Squad(_) => "squad",
+            Kind::LevelSquad => "own_squad",
         }
     }
 
     fn of_word(word: &str) -> Option<Kind> {
-        [Kind::Object, Kind::Machine, Kind::Area, Kind::SquadPlace, Kind::Squad(0)]
+        [Kind::Object, Kind::Machine, Kind::Area, Kind::SquadPlace, Kind::Squad(0), Kind::LevelSquad]
             .into_iter()
             .find(|k| k.word() == word)
     }
@@ -364,6 +397,12 @@ pub trait Resolver {
     fn why_not(&self, _name: &str) -> Option<String> {
         None
     }
+
+    /// Whether the level has an order of this name for a squad, for whoever
+    /// knows.
+    fn has_order(&self, _name: &str) -> bool {
+        true
+    }
 }
 
 impl Resolver for BTreeMap<String, Thing> {
@@ -377,12 +416,14 @@ impl Resolver for BTreeMap<String, Thing> {
 }
 
 /// The level's names, and behind them those a script already has
-/// ([`Script::things`]). An editor writes with it, so an event that names a
-/// thing the level has lost keeps it and the others can still be edited;
-/// [`check`] with the level alone then says what is gone.
+/// ([`Script::things`], [`Script::list`]). An editor writes with it, so an
+/// event that names a thing or an order the level has lost keeps it and the
+/// others can still be edited; [`check`] with the level alone then says what
+/// is gone.
 pub struct Known<'a> {
     pub level: &'a dyn Resolver,
     pub script: &'a BTreeMap<String, Thing>,
+    pub list: &'a EventList,
 }
 
 impl Resolver for Known<'_> {
@@ -396,6 +437,15 @@ impl Resolver for Known<'_> {
 
     fn why_not(&self, name: &str) -> Option<String> {
         self.level.why_not(name)
+    }
+
+    fn has_order(&self, name: &str) -> bool {
+        let named = |a: &Action| match a {
+            Action::SpawnSquad { order, .. } => order.as_deref() == Some(name),
+            Action::Order { order, .. } => order == name,
+            _ => false,
+        };
+        self.level.has_order(name) || self.list.events.iter().flat_map(|e| &e.actions).any(named)
     }
 }
 
@@ -469,6 +519,10 @@ pub enum Problem {
     UnknownEvent(String),
     #[error("an event cannot wait on itself: say it happens once")]
     Itself,
+    #[error("\"{0}\" does not wait for another event to start it. Say it happens when another event starts it")]
+    NotStarted(String),
+    #[error("the level has no order \"{0}\"")]
+    NoOrder(String),
     #[error("no event sets the objective \"{0}\"")]
     NeverSet(String),
     /// The compiler's own message, at a line of the source.

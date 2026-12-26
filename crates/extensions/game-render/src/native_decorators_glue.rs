@@ -172,7 +172,8 @@ fn read_records<R: Read + Seek>(
 ) -> Result<Vec<tags::Result<Option<DecoratorRecord>>>, String> {
     let address = map.tag(bsp).map_err(|e| e.to_string())?
         .location.ok_or("BSP tag has no address")?.address;
-    let bytes = map.read_tag_bytes(bsp).map_err(|e| e.to_string())?;
+    // A level given plants has its cache past the BSP's own bytes.
+    let bytes = tags::decorators::read_bsp(map, bsp).map_err(|e| e.to_string())?;
     let view = tags::geometry::TagView::new(&bytes, address);
     load_decorator_records(&view, &mut Raw(files)).map_err(|e| e.to_string())
 }

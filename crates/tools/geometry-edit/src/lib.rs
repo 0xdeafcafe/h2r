@@ -67,6 +67,8 @@ pub use session::rig::{Bone, BoneUse, RigEdit, RigRead};
 pub use skin::MAX_BONES;
 /// Level geometry with its collision in step (docs/apps/studio/bsp-editing.md).
 pub use session::bsp_step::{CollisionState, INSTANCE_REFUSAL, changes_surface, lightmap_stale};
+/// Whether the game would take a structure as edited.
+pub use session::health::{Fill, Health, MAX_OPENINGS, MAX_ROOMS};
 /// BSP surgery: snip a piece of the level to an instance or within the
 /// structure, the structure kept sealed (docs/apps/studio/bsp-surgery.md).
 pub use session::surgery::{Placement, SNIPPED_SAVE_REFUSAL, Snip, SnipKind, SnipSource, Snipped, move_matrix};

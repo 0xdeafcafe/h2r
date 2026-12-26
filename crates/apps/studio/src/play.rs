@@ -92,6 +92,7 @@ mod water;
 mod rendered_bsp;
 mod physics_lab;
 mod rebuild;
+pub mod try_it;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -358,6 +359,9 @@ pub struct Play {
     /// When the World cuts from Studio's frame to this game's picture
     /// (`world_cut`): fed every polled status, started over per game.
     pub world_cut: world_cut::Cut,
+    /// Whether the renderer's picture stays after that cut
+    /// (`level_view::handover`).
+    handover: level_view::handover::Handover,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
     /// What of the level's ground the game was sent (`play::terrain`).
@@ -527,6 +531,8 @@ pub struct Play {
     queue: Vec<Request>,
     /// The object standing for the tag being edited, in the own game.
     subject: subject::State,
+    /// The tag tried in the game (`play::try_it`).
+    trying: try_it::State,
     /// The grip inspector's state (`play::grip`).
     pub grip: grip::State,
     /// The VR section's state (`play::vr`).
@@ -563,6 +569,7 @@ impl Play {
             status: None,
             status_activation: None,
             world_cut: world_cut::Cut::default(),
+            handover: Default::default(),
             next_live_status: Instant::now(),
             terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
@@ -647,6 +654,7 @@ impl Play {
             feedback: feedback::Feedback::default(),
             queue: Vec::new(),
             subject: Default::default(),
+            trying: Default::default(),
             grip: Default::default(),
             vr: Default::default(),
             bench: Default::default(),
@@ -1202,13 +1210,16 @@ impl Play {
                     // reach it only as the write target package's items.
                     app.sky_takes_for_store(&document)?;
                 }
-            } else if let Some(document) = app.session.map_name().map(look::bare)
-                && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
-            {
+            } else if let Some(document) = app.session.map_name().map(look::bare) {
                 // The copy is exact (the package rewrite leaves it alone), so
                 // the tags a 3D sky pick copied into the map's package (its
-                // donor sky and far models) are applied to it here.
-                app.info(said);
+                // donor sky and far models), and what the level has from
+                // other maps, are applied to it here.
+                let copy = launch::launch_copy(&map_dir, &level);
+                if let Some(said) = app.sky_takes_into(&copy, &document)? {
+                    app.info(said);
+                }
+                app.brought_to_play(&copy, &document);
             }
             (data, map_dir, level, from_store)
         };
@@ -2250,6 +2261,7 @@ impl Play {
         }
         // Every write's deliveries (docs/apps/studio/live-editors.md).
         self.fan_out(app);
+        self.try_update(app, now);
         let loaded = self.baseline.as_ref()
             .filter(|_| self.edits.world == Some(app.session.world_rev()))
             .map(|(_, base)| base);
@@ -2421,6 +2433,7 @@ impl Play {
                 }
                 Request::Grip(op) => self.grip_request(app, op),
                 Request::Possession(id) => self.possession_request(app, id),
+                Request::Try(op) => self.try_request(app, op),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
@@ -2958,6 +2971,7 @@ impl Play {
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
+            (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
             (Purpose::Terrain(asked), result) => self.terrain_answer(app, asked, result),
@@ -2977,6 +2991,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
+            (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),

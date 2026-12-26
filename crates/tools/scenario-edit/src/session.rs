@@ -25,10 +25,12 @@ mod ground;
 mod level;
 mod multi;
 mod names;
+mod plants;
 mod nav;
 mod props;
 mod read;
 mod slide;
+pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
@@ -53,6 +55,8 @@ struct Doc {
     history: History,
     /// Changes at the last save (or the source's, empty), for `is_dirty`.
     saved: Changes,
+    /// The plants at the last save to a package: no map file has them.
+    saved_plants: content::plants_doc::Plants,
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
@@ -320,6 +324,10 @@ pub struct Session {
     /// The selected pathfinding sector, bot polygon, bot link or spot.
     /// Cleared as the surface is.
     nav: Option<crate::nav_view::NavPick>,
+    /// The ready-made structures that stand in the level ([`stood`]).
+    stood: Vec<stood::Stood>,
+    /// The number of the one selected. Cleared as the volume is.
+    stood_selected: Option<u32>,
     camera: Camera,
     markers: Vec<Marker>,
     /// Bumped whenever the markers or the selection change, so a viewport
@@ -332,6 +340,8 @@ pub struct Session {
     /// The merge key of the gizmo gesture in progress, if any.
     gesture: Option<u64>,
     next_key: u64,
+    /// Why nothing is edited for now ([`Self::hold`]).
+    held: Option<&'static str>,
     /// What numbers the undo steps ([`Self::share_steps`]).
     steps: Arc<AtomicU64>,
     /// Whether adding may grow a block past its source size (appending it
@@ -378,6 +388,8 @@ impl Session {
             volume: None,
             surface: None,
             nav: None,
+            stood: Vec::new(),
+            stood_selected: None,
             camera: Camera::default(),
             markers: Vec::new(),
             markers_rev: 0,
@@ -386,6 +398,7 @@ impl Session {
             drag: None,
             gesture: None,
             next_key: 1,
+            held: None,
             steps: Arc::default(),
             allow_growth: true,
             data_root: content::store::default_data_root(),
@@ -665,6 +678,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.camera = Camera::frame(&frame_bounds(&reference.world, &reference.markers));
@@ -703,6 +718,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.world_rev += 1;
@@ -1006,6 +1023,7 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood_selected = None;
         if selection != self.selected
             && let Some(doc) = self.doc.as_mut()
         {
@@ -1120,7 +1138,7 @@ impl Session {
     pub fn is_dirty(&self) -> bool {
         self.doc
             .as_ref()
-            .is_some_and(|d| d.scenario.changes() != d.saved)
+            .is_some_and(|d| *d.scenario.plants() != d.saved_plants || d.scenario.changes() != d.saved)
     }
 
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
@@ -1137,6 +1155,7 @@ impl Session {
     pub fn mark_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
+            doc.saved_plants = doc.scenario.plants().clone();
             doc.history.seal();
         }
     }
@@ -1154,6 +1173,9 @@ impl Session {
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
     pub fn apply(&mut self, mut command: Command) -> Result<()> {
+        if let Some(why) = self.held {
+            return Err(Error::Refused(why));
+        }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         command.ops = doc.scenario.with_flag_rules(command.ops);
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
@@ -1168,6 +1190,13 @@ impl Session {
         }
         self.refresh_markers();
         Ok(())
+    }
+
+    /// Refuse every edit, undo and redo with `why`, until this is given
+    /// `None`: the map is being built again from its saved copy, and an edit
+    /// made meanwhile would be in neither.
+    pub fn hold(&mut self, why: Option<&'static str>) {
+        self.held = why;
     }
 
     /// The map's tag memory and what the edits so far append to it: the
@@ -1234,7 +1263,7 @@ impl Session {
         self.step(false)
     }
     fn step(&mut self, undo: bool) -> bool {
-        let Some(doc) = self.doc.as_mut() else {
+        let Some(doc) = self.doc.as_mut().filter(|_| self.held.is_none()) else {
             return false;
         };
         self.drag = None;
@@ -1347,7 +1376,7 @@ impl Session {
 
     /// Resolve a character tag on this map and append it once. Existing
     /// indices stay stable, including when the same edit is replayed.
-    pub fn add_encounter_character(&mut self, tag: &str) -> Result<usize> {
+    pub fn add_encounter_character(&mut self, tag: &str, merge: Option<u64>) -> Result<usize> {
         let scenario = self.scenario().ok_or(Error::Save("no map is open"))?;
         let mut matches = scenario.tags.iter().filter(|(_, t)| {
             t.group.0 == *b"char" && t.name.as_deref() == Some(tag)
@@ -1359,7 +1388,7 @@ impl Session {
             return Err(Error::Value("tag", "ambiguous character path on the open map"));
         }
         let reference = crate::TagRef { group: info.group, id };
-        self.edit_encounters("Add character to palette", None, |e, _| {
+        self.edit_encounters("Add character to palette", merge, |e, _| {
             if let Some(i) = e.characters.iter().position(|&r| r == reference) {
                 return Ok(i);
             }
@@ -1738,6 +1767,12 @@ impl Session {
     /// has one, its rotation as yaw/pitch/roll (a facing-only block gives
     /// `[yaw, 0, 0]`).
     pub fn selected_transform(&self) -> Option<Transform> {
+        if let Some(s) = self.selected_stood() {
+            return Some(Transform {
+                position: s.position,
+                rotation: Some(RotationField::Facing(s.yaw)),
+            });
+        }
         let (kind, index) = self.selected?;
         let s = self.scenario()?;
         let def = crate::layout::block(kind);
@@ -1773,6 +1808,10 @@ impl Session {
     /// that changed are written.
     pub fn gesture_set(&mut self, position: Vec3, ypr: Vec3) -> Result<()> {
         self.begin_gesture();
+        if self.stood_selected.is_some() {
+            self.move_stood(position, ypr[0]);
+            return Ok(());
+        }
         let key = self.gesture.expect("just begun");
         let (kind, index) = self.selected.ok_or(Error::Save("nothing is selected"))?;
         let before = self

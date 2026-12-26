@@ -4,7 +4,7 @@ Status: Partly built. The browser, viewer and API are built and tested on invent
 Code: `crates/apps/studio/src/app/films.rs` (`Films`, `scan`, `read_film`, `read_shot`, `ClipRow`, `resolve_clips`, `add_clip`, `Player`, `ClipPlay`, `FilmOp`, `opens`), `crates/apps/studio/src/app/films/png_meta.rs`, `crates/apps/studio/src/ui/films.rs` (`draw`), `crates/apps/studio/src/play/film.rs`, `crates/apps/studio/src/api/films.rs`. Tests: `crates/apps/studio/src/app/films/tests.rs`, `crates/apps/studio/src/api/films.rs` (`tests`), `crates/apps/studio/src/headless/frame_shots.rs` (`films_and_screenshots_render_the_browser_player_and_viewer`).
 Switch: none.
 
-**Animate → Captures** (also in the command bar) lists the
+**Animate → Captures** (also in the command pane) lists the
 owner's recorded games and screenshots from every data root, plays a film
 in Studio's one game session, and shows a screenshot large. It also lists
 Theater's saved clips of each film, plays a clip's range, and makes, renames

@@ -30,34 +30,36 @@ impl Default for Connected {
     }
 }
 
-/// Whether going from face `f` to its neighbour `g` over their shared
-/// edge folds into a valley: `g` rises in front of `f`.
-fn concave(mesh: &Mesh, f: FaceId, g: FaceId) -> bool {
-    let (n, c) = (mesh.face_normal(f), mesh.face_center(f));
-    math::dot(n, math::sub(mesh.face_center(g), c)) > 1e-5
+impl Connected {
+    /// Whether the walk goes from the face `from` to its neighbour `to`
+    /// over an edge they share, each given with the mesh it is in: two
+    /// clusters meet along a seam.
+    pub fn joins(&self, from: (&Mesh, FaceId), to: (&Mesh, FaceId)) -> bool {
+        let ((m, f), (k, g)) = (from, to);
+        if self.material && m.face_material(f) != k.face_material(g) {
+            return false;
+        }
+        let Some(angle) = self.angle else { return true };
+        let (a, b) = (m.face_normal(f), k.face_normal(g));
+        if a == [0.0; 3] || b == [0.0; 3] || math::dot(a, b) >= angle.clamp(0.0, 180.0).to_radians().cos() {
+            return true;
+        }
+        // Concave: `g` rises in front of `f`, a fold into a valley.
+        let concave = math::dot(a, math::sub(k.face_center(g), m.face_center(f))) > 1e-5;
+        self.concave_only && !concave
+    }
 }
 
 /// The seeds and every face reached from them over shared edges, not
 /// crossing a crease or a material change `within` stops at. Sorted by
 /// id; dead seeds are dropped.
 pub fn connected_faces(mesh: &Mesh, seeds: &[FaceId], within: Connected) -> Vec<FaceId> {
-    let cos = within.angle.map(|a| a.clamp(0.0, 180.0).to_radians().cos());
-    let crosses = |f: FaceId, g: FaceId| -> bool {
-        if within.material && mesh.face_material(f) != mesh.face_material(g) {
-            return false;
-        }
-        let Some(cos) = cos else { return true };
-        let (a, b) = (mesh.face_normal(f), mesh.face_normal(g));
-        if a == [0.0; 3] || b == [0.0; 3] || math::dot(a, b) >= cos {
-            return true;
-        }
-        within.concave_only && !concave(mesh, f, g)
-    };
+
     let mut out: BTreeSet<FaceId> = seeds.iter().copied().filter(|&f| mesh.is_face(f)).collect();
     let mut queue: VecDeque<FaceId> = out.iter().copied().collect();
     while let Some(f) = queue.pop_front() {
         for g in mesh.face_neighbors(f) {
-            if !out.contains(&g) && crosses(f, g) {
+            if !out.contains(&g) && within.joins((mesh, f), (mesh, g)) {
                 out.insert(g);
                 queue.push_back(g);
             }

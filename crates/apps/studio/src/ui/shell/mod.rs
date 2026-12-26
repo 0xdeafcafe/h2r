@@ -2,25 +2,27 @@
 //! says what it has through [`Screen`]: its document, the panes round it,
 //! its tools and its line of the status bar. The frame places them, draws
 //! their titles and tabs, and moves the keyboard between them, so a screen
-//! never draws a window, a title or a splitter.
+//! never draws a window, a title or a splitter. A page with no screen yet
+//! draws itself as the document (`Studio::old_page`).
 //!
 //! ```text
 //! +-----------------------------------------------------------+
 //! | title                                     Search or run    |  chrome
 //! | FILE EDIT VIEW ...                                         |
 //! | Back New Open Save  Play ...                     Saves to  |  toolbar
-//! | open documents                                             |  doc_tabs
-//! +--------+---+----------------------------------+----------+
-//! | Left   | s | tools                            | Right    |
-//! |        | t +----------------------------------+          |
-//! |        | r | document                         +----------+
-//! |        | i |                                  | Below    |
+//! +--------+--------------------------------------+----------+
+//! | Left   | open documents                       | Right    |  doc_tabs
+//! |        +---+----------------------------------+          |
+//! |        | s | tools                            |          |  docks
+//! |        | t +----------------------------------+----------+
+//! |        | r | document                         | Below    |
+//! |        | i |                                  |          |
 //! |        | p |                                  |          |
 //! |        +---+----------------------------------+          |
 //! |        | Foot                                 |          |
 //! +--------+--------------------------------------+----------+
-//! | panes put away                                           |  foot
-//! | hint                                       status cells  |
+//! | panes put away, when there are any                       |
+//! | hint                                       status cells  |  foot
 //! +----------------------------------------------------------+
 //! ```
 
@@ -32,9 +34,14 @@ pub(super) mod chrome;
 #[path = "browser_chrome.rs"]
 pub(super) mod chrome;
 #[cfg(feature = "native")]
-mod doc_tabs;
+pub(super) mod doc_tabs;
+// The browser has none of the window's own panes, so what draws one is
+// never reached there.
+#[cfg_attr(not(feature = "native"), allow(unreachable_code, unreachable_patterns, unused_variables))]
+mod docks;
+mod focus;
 #[cfg(feature = "native")]
-pub(super) mod foot;
+mod foot;
 mod places;
 #[cfg(feature = "native")]
 pub(super) mod tab_menu;
@@ -42,22 +49,26 @@ pub(super) mod tab_menu;
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
+#[cfg(feature = "native")]
+mod window_panes;
 
-use std::collections::BTreeMap;
+use dear_imgui_rs::{Ui, WindowFlags};
 
-use dear_imgui_rs::{FocusedFlags, StyleVar, Ui, WindowFlags};
-
+#[cfg(not(feature = "native"))]
+use self::chrome::window_panes;
 use super::Studio;
-use super::frame::{Rect, pinned};
+use super::frame::Rect;
 use super::kit::icon::Icon;
-use super::kit::pane::{self, Title};
 use super::kit::tips::Bound;
 use super::kit::tokens::size;
-use super::kit::{bar, tabs, touch};
-use crate::theme;
 use crate::app::shell::Page;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
+
+/// Where a pane first sits.
+pub(crate) use crate::app::panes::Place;
+pub(super) use docks::Go;
+use focus::Part;
 
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.
@@ -87,17 +98,6 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Where a pane first sits. Panes of one place share it, as tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Place {
-    Left,
-    /// The right, over [`Place::Below`].
-    Right,
-    Below,
-    /// Under the document.
-    Foot,
-}
-
 /// A pane of a screen: what the frame needs to place it and name it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Pane {
@@ -108,18 +108,24 @@ pub(crate) struct Pane {
     pub place: Place,
     /// How wide it starts (how tall, for `Below` and `Foot`).
     pub size: f32,
-    /// The keys that go to it.
+    /// The keys that go to it while it is not docked in front: there it has
+    /// Option and its place's number.
     pub key: Bound,
 }
 
 impl Pane {
     pub(crate) const fn new(id: &'static str, words: &'static str, icon: Icon, place: Place) -> Self {
-        let size = match place {
-            Place::Left | Place::Right => 284.0,
+        Self { id, words, icon, place, size: Self::usual(place), key: Bound::None }
+    }
+
+    /// How big a place starts.
+    const fn usual(place: Place) -> f32 {
+        match place {
+            Place::Left => size::LEFT.0,
+            Place::Right => size::RIGHT.0,
             Place::Below => 360.0,
             Place::Foot => 200.0,
-        };
-        Self { id, words, icon, place, size, key: Bound::None }
+        }
     }
 
     pub(crate) const fn size(mut self, size: f32) -> Self {
@@ -250,12 +256,36 @@ pub(crate) trait Screen {
 }
 
 /// The frame's own state.
-#[derive(Default)]
 pub(crate) struct Shell {
     screens: Vec<Box<dyn Screen>>,
     shared: Vec<Box<dyn SharedPane>>,
-    /// The pane in front at each place of each screen.
-    front: BTreeMap<(&'static str, Place), &'static str>,
+    /// The parts of the page the last frame drew, those over others last.
+    parts: Vec<(Part, Rect)>,
+    /// The part with the keyboard.
+    has: Part,
+    /// The part it is on its way to, and for how many frames more it is
+    /// looked for.
+    want: Option<(Part, u8)>,
+    /// The places docked, in the order Option and a number go to them.
+    docked: Vec<Place>,
+    /// The pane that fills the window.
+    filled: Option<&'static str>,
+    /// The pane slid out from the window's edge.
+    out: Option<&'static str>,
+    /// The page last drawn, by its arrangement's key.
+    page: Option<(&'static str, Page)>,
+    /// The pane picked in the Window menu, for the next frame.
+    picked: Option<&'static str>,
+    /// What was done to a document's tab, until the frame is drawn.
+    #[cfg(feature = "native")]
+    tab: Option<doc_tabs::Asked>,
+}
+
+impl Default for Shell {
+    /// The frame while its own is lent out: it has no screens.
+    fn default() -> Self {
+        Self::with(Vec::new(), Vec::new())
+    }
 }
 
 /// A window of the frame: no inset of its own, and it never scrolls. What
@@ -264,7 +294,24 @@ const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROL
 
 impl Shell {
     pub(crate) fn new() -> Self {
-        Self { screens: super::screens::all(), shared: super::screens::shared(), front: BTreeMap::new() }
+        Self::with(super::screens::all(), super::screens::shared())
+    }
+
+    fn with(screens: Vec<Box<dyn Screen>>, shared: Vec<Box<dyn SharedPane>>) -> Self {
+        Self {
+            screens,
+            shared,
+            parts: Vec::new(),
+            has: Part::Document,
+            want: None,
+            docked: Vec::new(),
+            filled: None,
+            out: None,
+            page: None,
+            picked: None,
+            #[cfg(feature = "native")]
+            tab: None,
+        }
     }
 
     fn screen_of(&self, app: &App, page: Page) -> Option<usize> {
@@ -275,103 +322,13 @@ impl Shell {
     pub(super) fn has(&self, app: &App, page: Page) -> bool {
         self.screen_of(app, page).is_some()
     }
-
-    fn draw(&mut self, n: usize, r: Rect, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let Self { screens, shared, front } = self;
-        let screen = screens[n].as_mut();
-        let id = screen.id();
-        if let Some(cell) = cx.studio.chrome.pressed.take() {
-            screen.pressed(cell, cx);
-        }
-        let beside = shared.iter().filter(|p| p.beside(cx.app, cx.page)).map(|p| p.pane());
-        let panes: Vec<Pane> = beside.chain(screen.panes(cx.app)).collect();
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-
-        let placed = places::place(r, |place| panes.iter().find(|p| p.place == place).map(|p| p.size));
-        for (place, area) in &placed.panes {
-            let here: Vec<&Pane> = panes.iter().filter(|p| p.place == *place).collect();
-            let on = |id: &str| here.iter().position(|p| p.id == id);
-            let picked = front.get(&(id, *place)).and_then(|f| on(f));
-            let on = picked.or_else(|| screen.starts_on(*place).and_then(on)).unwrap_or(0);
-            let shown = here[on];
-            part(cx, &format!("{}###pane-{id}-{}", shown.words, shown.id), *area, |cx| {
-                let [w, h] = cx.room;
-                pane::ground(cx.ui, [w, h], false);
-                let title = Title { id: shown.id, words: shown.words, focused: cx.focused, pinned: true, closes: false, moves: false, key: shown.key };
-                title.show(cx.ui, w);
-                let tabs_h = if here.len() > 1 { size::FOOT_TAB } else { 0.0 };
-                cx.room = [w, (h - size::PANE_TITLE - tabs_h).max(1.0)];
-                touch::scroll(cx.ui, &format!("##pane-{}", shown.id), cx.room, || match shared.iter_mut().find(|p| p.pane().id == shown.id) {
-                    Some(pane) => pane.draw(cx),
-                    None => screen.pane(shown.id, cx),
-                });
-                if here.len() > 1 {
-                    let tab = |p: &&Pane| {
-                        let note = match shared.iter().find(|s| s.pane().id == p.id) {
-                            Some(pane) => pane.note(cx.app),
-                            None => screen.note(cx.app, p.id),
-                        };
-                        note.map_or_else(|| p.words.to_owned(), |note| format!("{} {note}", p.words))
-                    };
-                    let words: Vec<String> = here.iter().map(tab).collect();
-                    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                    if let Some(to) = tabs::foot_tabs(cx.ui, &format!("{id}-{place:?}"), &words, on, w) {
-                        front.insert((id, *place), here[to].id);
-                    }
-                }
-            });
-        }
-        let mut document = placed.document;
-        let bars = screen.bars(cx.app);
-        if bars.strip {
-            let (strip, rest) = document.cut_left(size::STRIP);
-            document = rest;
-            part(cx, &format!("###strip-{id}"), strip, |cx| {
-                bar::strip(cx.ui, cx.room[1], || screen.strip(cx));
-            });
-        }
-        if bars.tools {
-            let (tools, rest) = document.cut_top(size::TOOLBAR);
-            document = rest;
-            part(cx, &format!("###tools-{id}"), tools, |cx| {
-                bar::ground(cx.ui, cx.room[0], cx.room[1]);
-                screen.tools(cx);
-            });
-        }
-        part(cx, &format!("###screen-{id}"), document, |cx| {
-            pane::ground(cx.ui, cx.room, true);
-            screen.document(cx);
-        });
-
-        // The foot draws it, once every page has said its line.
-        cx.studio.chrome.said = screen.status(cx.app);
-        for asked in std::mem::take(cx.asked) {
-            if let Some(p) = panes.iter().find(|p| p.id == asked) {
-                front.insert((id, p.place), p.id);
-            }
-        }
-    }
-}
-
-/// A window of the frame over `r`, `cx` made to say its room and whether
-/// the keyboard is in it.
-fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, body: impl FnOnce(&mut Cx<'_, '_>)) {
-    let ui = cx.ui;
-    pinned(ui.window(name), r, FLAGS).build(|| {
-        // What opens from the part has its own inset.
-        let _popups = theme::popup_padding(ui);
-        cx.room = r.size;
-        cx.focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
-        body(cx);
-    });
 }
 
 impl Studio {
-    /// Draw `page` over `r` if a [`Screen`] has it. Whether one had.
-    pub(super) fn screen(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) -> bool {
-        let Some(n) = self.shell.screen_of(app, page) else { return false };
+    /// Draw `page` over `r`, from the toolbar to the window's end: its
+    /// document, the panes round it and the foot.
+    pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
+        let n = self.shell.screen_of(app, page);
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.
         let mut shell = std::mem::take(&mut self.shell);
@@ -379,6 +336,5 @@ impl Studio {
         let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size, focused: false, asked: &mut asked };
         shell.draw(n, r, &mut cx);
         self.shell = shell;
-        true
     }
 }

@@ -15,7 +15,7 @@ and saved in `content/sky`.
 
 Open a level, then pick **Environment** in the Scenario home's tool row
 ([studio-redesign.md](studio-redesign.md#two-homes)), or **View >
-Environment** (Shift+Cmd+L, also in the command bar). The sky is the
+Environment** (Shift+Cmd+L, also in the command pane). The sky is the
 page's subject; every value is dragged, none is typed into a box
 ([design-standards.md](design-standards.md), "Visual tools"):
 
@@ -147,7 +147,7 @@ tooltip and an **Off:** line says it (`ui::light::water_about`).
 
 The bodies are named **Ring**, **Planet** and **Moon**; the level's sky part each was read from (`coag_ring`) is in the heading's tooltip.
 
-**Content > Sky** (also the command bar; `Action::OpenSky`) brings the open level's Environment tool forward on its Sky section (`env.tab {tab:"sky"}` does the same). The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+**Content > Sky** (also the command pane; `Action::OpenSky`) brings the open level's Environment tool forward on its Sky section (`env.tab {tab:"sky"}` does the same). The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|
@@ -373,7 +373,7 @@ Retail maps use the shipped lightmaps for their game. `env.tab` omits
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button); a failure is one line and opens its log in Jobs; it is off while any bake runs, and the reason names the map that bakes. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it for the open map's own bake. While another map bakes, the line reads `<open> is not baking · <other> is baking: Baking BSP 0 ...` and **Cancel `<other>`'s bake** stops that map's job (a queue's: **Cancel queue**); nothing of the other map's result shows. A bake cannot be queued behind a running one, so **Bake** `<open>` is offered once it ends |
+| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button); a failure is one line and opens its log in Output; it is off while any bake runs, and the reason names the map that bakes. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it for the open map's own bake. While another map bakes, the line reads `<open> is not baking · <other> is baking: Baking BSP 0 ...` and **Cancel `<other>`'s bake** stops that map's job (a queue's: **Cancel queue**); nothing of the other map's result shows. A bake cannot be queued behind a running one, so **Bake** `<open>` is offered once it ends |
 | Last result | The open map's newest bake, always with the map's name: `Baked <map> in N s · <where>`, `<map> failed: <why>` or `Cancelled <map> after N s`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps. `<where>` is `written` (the bundle is on disk, no game has it), `written, waiting for the game to reload` (the paired game is asked and has not answered), `live in the game` (it swapped the bundle in) or `written, not live: <why>` (the game plays another map). The game's reload refusal shows under the newest bake's result only |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) page; **Bake** is off while its queue runs |
 | Lightmaps | the shading views and each BSP's lightmap ([Lightmaps](#lightmaps)) |
@@ -389,7 +389,7 @@ success ──> light_bake_settle ──> reload outbox ──> play: lighting.r
 ```
 
 Studio runs [`bake-lightmaps`](studio-console.md) as a background job. The
-Jobs drawer shows its output and log. Problems lists its diagnostics. The job writes
+Output pane shows its output and log. Problems lists its diagnostics. The job writes
 `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` in the paired game's data folder.
 
 Every completed bake sends [`lighting.reload`](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)
@@ -425,7 +425,7 @@ percent while it runs, `baked`, `up to date` when every BSP was kept,
 queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
 those expected, or the verb's own `progress` line when it prints one.
 **Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
-**Close** leaves the queue running: the Jobs drawer shows each
+**Close** leaves the queue running: the Output pane shows each
 `bake-lightmaps` job. **New bake** returns to the form once the queue ended.
 
 One queue and one bake run at a time. Each map that bakes sends the

@@ -7,7 +7,7 @@
 //! tools").
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{MouseButton, Ui};
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, Operation};
 use scenario_edit::{BlockKind, geometry};
 
@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
-    cinematics, daylight, decals, encounters, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
+    cinematics, daylight, decals, encounters, event_tool, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
     picture_marks, place_tools, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -55,6 +55,10 @@ pub(crate) struct ToolView {
     /// stage, where the script lights the scene and the picture sits on the
     /// transport (docs/apps/studio/cinematics.md, "The document").
     pub(crate) no_daylight: bool,
+    /// The Event tool's press ([`event_tool`]).
+    pub(crate) event: event_tool::EventInput,
+    /// The Squad tool's press ([`encounters`]).
+    pub(crate) squad: encounters::SquadInput,
 }
 
 impl ToolView {
@@ -68,6 +72,16 @@ impl ToolView {
         self.whole.ate_wheel() || camera_track::ate_wheel()
     }
 
+    /// A tool drags something, which Escape puts back.
+    pub(crate) fn under_way(&self) -> bool {
+        self.event.drawing() || self.squad.dragging() || self.whole.under_way()
+    }
+
+    /// The tool in hand works on the trigger volumes: none is left out.
+    pub(super) fn on_volumes(&self) -> bool {
+        self.event.on
+    }
+
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
         cinematics::world(desk, marks);
@@ -76,6 +90,7 @@ impl ToolView {
         readiness::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
+        self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
@@ -244,15 +259,13 @@ impl ViewportView {
         blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        // The Water tool's outlines and handles, and its look dialog.
+        // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        water_tool::panel(ui, &mut stage.desk_mut(), origin, size);
-        water_tool::looks_popup(ui, &mut stage.desk_mut());
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
-        // The Path tool's curves and points, its panel and its piece picker.
+        // The Path tool's curves and points, and its piece picker.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        stage.path_panel(ui, origin, size);
+        stage.path_pieces(ui);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
@@ -299,7 +312,7 @@ impl ViewportView {
     pub(super) fn hover_marks(&self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, uv: [f32; 2], live: bool) {
         let (origin, size) = (over.origin, over.size);
         if let Some(pick) = self.tools.sky_hover.filter(|_| live)
-            && stage.live().and_then(|live| live.seen_at(uv)).is_none()
+            && !stage.live().is_some_and(|live| live.covered_at(uv))
         {
             let paint = crate::theme::paint();
             paint
@@ -313,7 +326,7 @@ impl ViewportView {
 
     /// The tool in hand takes the pointer. `free` is a pointer on the
     /// picture and off every handle.
-    pub(super) fn tool_takes(&self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
+    pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click
         // (viewport/path_tool.rs).
         if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
@@ -337,9 +350,16 @@ impl ViewportView {
         if blockout::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
             return true;
         }
-        // The Encounters tab's picks and place tools
-        // (viewport/encounters.rs).
-        if encounters::input(stage, pointer, press, free, size) {
+        // (viewport/event_tool.rs)
+        let double = ui.is_mouse_double_clicked(MouseButton::Left);
+        if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // The Squad tool (viewport/encounters.rs).
+        let on = !self.tool_armed() && stage.desk().encounters_open();
+        if !on {
+            self.tools.squad.put_away();
+        } else if encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // Scatter's area drag and its brush, the launcher's target and its
@@ -406,7 +426,7 @@ impl ViewportView {
         if let Some(r) = self.lighting_gizmo(ui, stage, origin, size, view, proj) {
             return Some(r);
         }
-        // The Encounters tab's selected spawn or firing position.
+        // The Squad tool's selected spawn or firing position.
         self.encounter_gizmo(ui, stage, origin, size, view, proj)
     }
 
@@ -498,7 +518,8 @@ impl ViewportView {
         // drag is a live one (`WholeAction::Drag`): each frame sends the
         // whole change since it began, the surround following by the
         // proportional falloff, and the release keeps it.
-        if stage.desk().bsp.whole.is_some() && at.surface == GizmoSurface::Viewport {
+        // An operation being tried has the pointer, so there is none then.
+        if stage.desk().bsp.whole.is_some() && stage.desk().whole_trying().is_none() && at.surface == GizmoSurface::Viewport {
             let (mut over, mut using) = (false, false);
             let centre = match self.tools.whole.gizmo {
                 Some((_, now)) => Some([now[12], now[13], now[14]]),
@@ -569,9 +590,9 @@ impl ViewportView {
         let key = cinematics::PointKey { index, before, op: self.op };
         Some(self.camera_key_gizmo(ui, stage, &key, self.op, origin, size, view, proj))
     }
-    /// The gizmo on the spawn or firing position selected in the
-    /// Encounters tab (docs/apps/studio/encounters.md): it moves either and
-    /// turns a spawn, a whole drag as one undo step.
+    /// The gizmo on the spawn or firing position selected with the Squad
+    /// tool (docs/apps/studio/encounters.md): it moves either and turns a
+    /// spawn, a whole drag as one undo step.
     fn encounter_gizmo(
         &mut self,
         ui: &Ui,
@@ -583,10 +604,7 @@ impl ViewportView {
     ) -> Option<(bool, bool)> {
         use crate::app::EncounterAction;
         use scenario_edit::encounters::{self as enc, Target, Val};
-        if !stage.desk().encounters_open() || stage.desk().encounters.hide {
-            return None;
-        }
-        let target = stage.desk().encounter_selected()?;
+        let target = stage.desk().encounter_in_hand()?;
         let raw = stage.desk().session.encounters()?.now.raw(target)?;
         let (position, yaw, turns) = match target {
             Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
@@ -634,8 +652,10 @@ impl ViewportView {
                 vec![("position".to_owned(), Val::Vec3(at))]
             };
             stage.dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
+            self.tools.squad.handles = true;
         }
-        if !r.1 && stage.desk().encounters.in_gesture() {
+        // Its own drag only: the pane and the pointer drag too.
+        if !r.1 && std::mem::take(&mut self.tools.squad.handles) {
             stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
         }
         Some(r)

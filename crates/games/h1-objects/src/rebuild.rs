@@ -1073,7 +1073,7 @@ pub(crate) fn vehicle_with_counterpart(
     set(
         &mut r,
         "vehicle_flags",
-        Val::Int(i64::from(v.flags & 0xffff)),
+        Val::Flags(v.flags & 0xffff),
     )?;
     predicted_resources(b"vehi", &mut r, "unit.obje", predicted)?;
     object_change_colors(b"vehi", &mut r, "unit.obje", &obj.change_colours)?;

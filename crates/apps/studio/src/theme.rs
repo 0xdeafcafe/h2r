@@ -188,8 +188,14 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 /// Inter, the icons and the arrows.
 fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 4] {
     let inter = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
-    [source(face, size), inter, icons(size), arrows(size)]
+    let face = source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&CUT_IN_SELAWIK));
+    [face, inter, icons(size), arrows(size)]
 }
+
+/// The characters Selawik puts together from several marks under the box of
+/// one of them: drawn from it, only that one shows, and an ellipsis is a full
+/// stop. Inter has them.
+const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
@@ -2004,8 +2010,8 @@ pub fn bounded_list(
 pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
 
 /// A floating window's 1 pt edge, inside it: it may lie over any surface.
-fn float_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2]) {
-    dl.add_rect([x + 0.5, y + 0.5], [r - 0.5, b - 0.5], RULE_STRONG).build();
+fn float_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], ink: [f32; 4]) {
+    dl.add_rect([x + 0.5, y + 0.5], [r - 0.5, b - 0.5], ink).build();
 }
 
 /// A panel drawn directly into a page, such as a pinned preview.
@@ -5284,9 +5290,26 @@ pub fn active_field_ring() {
     }
 }
 
+thread_local! {
+    /// The window whose edge is in the accent this frame (0: none).
+    static ACCENT_EDGE: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The window being drawn takes the accent for its edge: it has the
+/// keyboard, and the rest of the page is under it.
+pub(crate) fn accent_edge() {
+    // SAFETY: reads the current window's id on the UI thread's context.
+    let id = unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindowRead();
+        if window.is_null() { 0 } else { (*window).ID }
+    };
+    ACCENT_EDGE.set(id);
+}
+
 /// Finish each popup, dialog and tooltip with its own edge.
 /// Draw after the last window ends so each edge stays above its contents.
 pub fn float_edges() {
+    let accent = ACCENT_EDGE.replace(0);
     use dear_imgui_rs::sys;
     let floating = sys::ImGuiWindowFlags_Tooltip | sys::ImGuiWindowFlags_Popup;
     // SAFETY: reads the UI thread's context after every window of the
@@ -5314,7 +5337,7 @@ pub fn float_edges() {
             let (a, b) = ([p.x, p.y], [p.x + s.x, p.y + s.y]);
             let dl = Paint((*w).DrawList);
             sys::ImDrawList_PushClipRectFullScreen(dl.0);
-            float_edge(&dl, a, b);
+            float_edge(&dl, a, b, if accent != 0 && (*w).ID == accent { ACCENT } else { RULE_STRONG });
             sys::ImDrawList_PopClipRect(dl.0);
         }
     }
@@ -5866,7 +5889,6 @@ mod tests {
         assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
         assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
         assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
-        assert_eq!(crate::ui::tags::grid::RAIL_W, RAIL_W, "the tag page's folded aside");
     }
 
     /// Tag data wells are flat: the fill lightens under the pointer and on

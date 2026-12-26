@@ -4,7 +4,7 @@ Status: Built (headless and API; the page's painting in a windowed Studio is not
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command bar] --> K[pick a kind]
+  E[File > New picture..., command pane] --> K[pick a kind]
   K --> P[say what it shows]
   P --> Z[size, art brief, package]
   Z -->|Make picture| G[image job at the size, Codex by default]

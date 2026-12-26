@@ -147,6 +147,10 @@ impl Server {
                 self.shared.image(&read(params)?)?;
                 plain(json!({}))
             }
+            method::DRESS => {
+                self.shared.dress(&read(params)?)?;
+                plain(json!({}))
+            }
             agent_proto_render::method::RENDER_VIEW
             | agent_proto_render::method::RENDER_VIEW_LIVE => {
                 let params: ViewParams = read(params)?;

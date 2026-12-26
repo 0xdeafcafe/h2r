@@ -1,81 +1,109 @@
-# The Encounters editor
+# The Squad tool
 
-Status: Built.
-Code: `crates/apps/studio/src/app/encounters.rs` (`App::encounter_apply`), `app/encounters_live.rs` (`Live`), `ui/encounters.rs` (`draw`), `viewport/encounters.rs` (`overlay`, `input`), `viewport.rs` (`ViewportView::encounter_gizmo`), `api/encounters.rs`; the checks are `scenario_edit::encounters::audit` and `scenario_edit::nav_view` (`reach.rs`). Tests: `crates/apps/studio/src/api/tests/encounters_tests.rs`, and the unit tests in those files.
+Status: Built. No edited level has been played ([Not verified](#not-verified)).
+Code: `crates/apps/studio/src/app/encounters.rs` (`App::encounter_apply`), `app/encounters_live.rs` (`Live`), `ui/screens/world/squads/` (`Squads`, `Form`, `List`, `Sheet`), `viewport/encounters.rs` (`overlay`, `input`), `viewport/level_tools.rs` (`ViewportView::encounter_gizmo`), `api/encounters.rs`; the checks are `scenario_edit::encounters::audit` and `scenario_edit::nav_view` (`reach.rs`). Tests: `ui/screens/world/squads/tests.rs`, `api/tests/encounters_tests.rs`, and the unit tests in those files.
 Switch: none.
 
-The **Encounters** level tab (short label **AI**) edits a campaign
-level's squads, spawns, zones, areas, firing positions and orders,
-checks them against the level's AI pathfinding, and shows the paired
-game's actors live. The document is the scenario session's
+The World screen's **Squad** tool edits a campaign level's squads, their
+members, zones, areas, firing points and orders, checks them against the
+level's AI pathfinding, and shows the paired game's actors live. The
+document is the scenario session's
 ([encounters.md](../../tools/scenario-edit/encounters.md)): every
 command is one step of the map's undo, and a drag is one step. What
 Sapien offers for the same work, from c20, and what is still missing:
 [notes/2026-12-07-c20-h2-ai.md](notes/2026-12-07-c20-h2-ai.md).
 
+A member is a starting location of the squad's block, and a firing point
+a firing position of its zone's. The socket and the checks use those names.
+
 ## How it works
 
-```
- [people] [crosshair]  + Squad  + Zone  [x] Show  [zap]
- [search: squads, characters, weapons, areas]
- > Problems 3                                (closed until asked)
- Live AI 5                                  (while [zap] is on)
-   [people] grunts  fight                      combat 4
- Squads 12
-   assault                                     3
-     [people] grunts   2  [people] grunt [swords] plasma_pistol
-        spawn 0           [people] grunt [swords] plasma_pistol
- Zones 4
-   [map] zone_a                2 areas  3 positions
-     [focus] front                             2
-        [crosshair] position 0        10.0 5.0 0.0
- Orders 6
- ──────────────────────────────────────────────────
- [people] grunts
- Squad #0 · 2 spawns
- [Ask Agent]
- [!] squad grunts has no initial order
- Name, Character, Weapon, Secondary, Normal, Legendary
- Team, Group, Zone, Order
- [Add spawn] [Remove] [Frame]
- > More: flags, delay, vehicle, grenades, upgrade, script
+### The tool
+
+```text
+ [new squad][member][point] | [move][turn][drop] | snap | [in the game]
+ +---------------------------------------+  +-- Squad -----------------+
+ | the picture                           |  | Name                     |
+ |                                       |  | Who     character, team  |
+ |                                       |  | Does    zone, order      |
+ |                                       |  | Members 3   + rows       |
+ +-- Squads -----------------------------+  | Member 2    its values   |
+ | + delete go bind | views     [search] |  | More                     |
+ | Name  Who  Weapon  Team  Members ...  |  | In a match  gold, red    |
+ | Type here to add a squad              |  | [Ask Agent]              |
+ +---------------------------------------+  +--------------------------+
 ```
 
-| Part | What it does |
+| Part | Does |
 |---|---|
-| Place spawn (people) | Armed with a squad or one of its spawns selected: a click on the level adds a spawn there, facing away from the camera. Esc disarms |
-| Place firing position (crosshair) | Armed with an area or one of its positions selected: a click adds a position to that area |
-| + Squad, + Zone | A squad with no spawns; a zone with one empty area. Names are `squad_<n>` and `zone_<n>` |
-| Live AI (zap) | Reads the paired game's actors twice a second ([Live AI](#live-ai)). Off with no paired game |
-| Problems | The [checks](#checks)' findings, errors first, in one closed row with their count (the tooltip counts each severity). Open, six rows show and the rest scroll, so the squads stay in view. A click selects and frames the element. **Bind all to pathfinding** shows when a finding is bindable |
-| Outliner | Groups (at their parents' depth) > squads > spawns; zones > areas > positions; orders. The groups and zone holding the selection are open. Each squad and spawn shows its character and weapon with their glyphs (a spawn's own, else its squad's). Search keeps the rows with every word. A click selects, a second opens or closes; a double-click frames |
-| Inspector | The selection's main fields up front, the rest under **More**. Over them, the selection's findings (a squad's include its spawns', a zone's its areas' and positions'), at most three. A squad or spawn has **Ask Agent** ([studio-chat.md](studio-chat.md#ask-agent)) and the chip of its newest [Agent request](studio-chat.md#agent-requests): the Chat's `encounters.edit` calls on that squad only, gated against another map or package. Palette fields are value menus with glyphs; an area field lists the zone's areas with their colours. An edited field of a squad, group, zone, area or order shows the accent square that puts the map's value back |
-| Commands | Squad: Add spawn, Remove (squads added in the session). Spawn: Snap to ground, Remove. Zone: Add area, Bind. Area: Add firing position, Fill (count, spacing, on: Auto, Sectors, Ground). Position: Snap to ground, Remove. Order: each primary and secondary area with its remove, and **Primary area…** and **Secondary area…** pick another from every zone's areas. Every kind but a group: Frame |
+| **New squad**, **Member**, **Firing point** | what a press on the picture puts there, below. One that has nothing to go into is grey and says what to pick. Pressed again, a press only picks |
+| **Move**, **Turn** | the handles on the picked member or firing point. Only a member turns |
+| **Drop to the ground** | lowers it onto the ground under it. End does the same |
+| **In the game** | reads the running game's AI ([Live AI](#live-ai)). Grey with no paired game |
+| The Squad pane | what is picked. A member keeps its squad over it and a firing point its area, and has its own rows in a band under theirs. Pressed again, its row gives the squad or the area back |
+| The square at the right of a value | filled when the value is not the map's own. A press puts it back. Members and firing points have none: their place in the map moves as others come and go |
+| **Fill the area** | adds firing points round an area, by count, room and ground ([below](#on-the-picture)) |
+| **Primary areas**, **Secondary areas** | an order's areas. Add picks from every zone's areas, and Delete takes one off |
+| **In a match** | the [checks](#checks)' findings about what is picked, four at most, and that a multiplayer level's squads come out only in Firefight |
+| **Ask Agent** | under a squad or a member ([studio-chat.md](studio-chat.md#ask-agent)), with the chip of its newest [Agent request](studio-chat.md#agent-requests). It edits that squad only |
+| **Squads**, a view | Squads, Areas by zone, Orders, Groups, Problems, or In the game. A row picks, a double click goes there, a right click has its menu. A problem goes to its place at once |
+| **Squads**, a heading | sorts. A third press gives back the map's order |
+| **Squads**, the last line | a name and Return add a squad with nobody in it |
+| The status line | what the next press does, how many squads there are, and how many problems. The problems open their view |
 
-### In the viewport
+A number that is dragged is one step until it is let go, and a line of text
+is taken when it is left. Each row is made by `sheet.rs` from the element's
+field list (`scenario_edit::encounters::fields`), so a field added there has
+its row. Fields that are seldom needed are under **More**.
 
-Drawn while the tab is open and **Show** is on (`viewport/encounters.rs`):
+Escape drops a drag, then what is picked, then the tool. Delete takes out
+what is picked, and F goes to it.
+
+### On the picture
+
+With the Squad tool in hand (`viewport/encounters.rs`):
 
 | Element | Drawn as |
 |---|---|
-| Spawn | The character glyph (people, `#D55E00`) with a line the way it faces; the selected squad's line in white |
-| Firing position | A disc in its area's colour (the marker palette, in turn per area) |
-| Area | The hull of its positions, bright when selected |
-| Selected squad's order | Lines from its spawns' centre to each primary area (accent) and secondary area (dim) |
+| Member | The character glyph (people, `#D55E00`) with a line the way it faces; the selected squad's line in white |
+| Firing point | A disc in its area's colour (the marker palette, in turn per area) |
+| Area | The hull of its points, bright when selected |
+| Selected squad's order | Lines from its members' centre to each primary area (accent) and secondary area (dim) |
 | Finding with a place | A ring: error red, warning amber, while the findings describe the map as it is |
 | Live actor | A vermilion disc where it stands (outlined white in the selected squad), its behaviour beside it, an amber line to what it is looking at |
 
-A click picks the nearest spawn or position within 9 px. The gizmo moves
-the selected spawn or position and turns a spawn about Z; the drag is one
-undo step. **Fill** throws points over a disc round the area's
-positions, keeping `spacing` from every position in the zone, and adds
-them as one step. Each Fill throws again with the next seed.
-
-| Fill on | Points |
+| Press | Does |
 |---|---|
-| Auto (default) | Sectors when the level's pathfinding has floor round the area, else Ground |
-| Sectors | A grid of `spacing / 2` on the floor sectors in the disc (`LevelPathfinding::floor_points`), picked in a seeded order keeping `spacing` (`pick_spaced`). Refused with none |
-| Ground | Scatter's points on the level (`viewport/scatter.rs`) |
+| On a member or a firing point, within 9 px | picks it, members first |
+| A drag of one, from 4 points on | moves it over the level, as one undo step. Off the level it stays where it was last. Escape puts it back |
+| On the ground, with **New squad** | a squad with one member there, facing away from the camera, as one undo step. The next press adds to it |
+| On the ground, with **Member** | one more in the picked squad |
+| On the ground, with **Firing point** | one more point in the picked area |
+| The second press of a double click | adds nothing |
+| A `char` tag dropped on it | a squad of that character where it is dropped, facing you, and the Squad tool in hand |
+
+What is picked says what the next press adds: a squad or a member, one
+member; an area or a point, one point. The tool starts at **New squad**
+with nothing picked.
+
+A new squad is like the selected one: its character, weapons, team, group
+and order. With none selected, or for a dropped character, it is of the
+map's first character, or of the one dropped. Its zone is the one with the
+firing point nearest to it.
+
+A squad says how many of its members come out on normal and on legendary.
+One that uses them all goes on to as members are added and taken out. One
+that holds some back keeps its number.
+
+**Fill** throws points over a disc round the area's points, keeping
+**Apart** from every point in the zone, and adds them as one step. Each
+Fill throws again with the next seed.
+
+| Fill, on | Points |
+|---|---|
+| Walkable ground, or any (`auto`, at first) | walkable ground when the level's pathfinding has floor round the area, else any |
+| Walkable ground (`sectors`) | A grid of `spacing / 2` on the floor sectors in the disc (`LevelPathfinding::floor_points`), picked in a seeded order keeping `spacing` (`pick_spaced`). Refused with none |
+| Any ground (`ground`) | Scatter's points on the level (`viewport/scatter.rs`) |
 
 ### Sectors
 
@@ -86,8 +114,8 @@ step as the edit:
 | Edit | Sector |
 |---|---|
 | Place, add, Fill | the sector under the point (`Session::locate_firing_position`), else none (all ones) |
-| Move (gizmo, field, Snap to ground) | the sector under the new place, else none |
-| Bind (zone, or every zone from Check) | every position's, as one step; positions on no sector keep theirs and are counted |
+| Move (drag, handles, field, Drop to the ground) | the sector under the new place, else none |
+| Bind (a zone in its pane, every zone from **Squads**) | every position's, as one step; positions on no sector keep theirs and are counted |
 
 A point stands on a sector when it lies over the sector's polygon within
 0.75 units of its plane (`ON_SECTOR`), a floor before a wall, the zone's
@@ -135,16 +163,26 @@ error kept. Nothing is written to the game.
 |---|---|---|
 | `encounters.list` | `search?` | groups, squads with spawns, zones with areas and positions, orders, the character and weapon palettes, `selected`, `placing`, `unsaved`, `error?` |
 | `encounters.select` | `target` or null | the target and its fields (`name`, `label`, `value`, `folded`, `read_only`, `help`) |
-| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone, area or character), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`), `order` (`order`, `set?` primary or secondary, then `add` {`zone`, `area`, `kind?` 0 default, 1 search, 2 goal} or `remove`: an index) | `target`, `character?`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
+| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone, area or character; [below](#adding)), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`), `order` (`order`, `set?` primary or secondary, then `add` {`zone`, `area`, `kind?` 0 default, 1 search, 2 goal} or `remove`: an index) | `target`, `character?`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
 | `encounters.check` | `severity?` (error, warning, info: that level and worse), `code?` | `findings` (`code`, `severity`, `target`, `message`, `at`, `bindable`), `counts`, `pathfinding` (`sectors`, `islands`) |
 | `encounters.live` | `on?` | `on`, `age_ms`, `at`, `globals`, `error`, `actors` (`datum`, `unit`, `squad`, `squad_name`, `team`, `behavior`, `combat_status`, `position`, `focus`, `focus_position`, `sector`), `squads` (`squad`, `name`, `alive`) |
 
-To add a character, send `{"op":"add","kind":"character","tag":"objects\\test\\kit"}`
+### Adding
+
+A squad sent with a `position` comes with its first member there, as one
+undo step, and the answer's `target` is that member. It takes `name?`,
+`facing?` and `tag?`, the path of a `char` tag in the open map; without a
+`tag` it is like the selected squad, as a press on the picture makes it.
+`placing` in `encounters.list` says what such a press adds: `squad`,
+`start`, `position` or null.
+
+To add a character alone, send `{"op":"add","kind":"character","tag":"objects\\test\\kit"}`
 to `encounters.edit` with the full path of a `char` tag in the open map.
 The reply gives the `character` palette index to use on a squad or start.
 An existing entry returns its index without adding an undo step. Missing,
 ambiguous and non-character paths are refused as invalid parameters.
 
+### Targets and refusals
 
 A target is `{kind, index}`, with `squad` for a start and `zone` for an
 area or position. Angles are radians. Wrong params are `INVALID_PARAMS`.

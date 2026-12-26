@@ -15,6 +15,7 @@
 //!   a level.
 //! - [`plan`]: `building.yaml`, the rooms, doorways and stairs a person
 //!   draws.
+//! - [`picture`]: geometry drawn plainly, for a sheet or a card.
 //! - [`report`]: a library in numbers, to judge a cut by.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
@@ -30,6 +31,7 @@ pub mod fit;
 pub mod geom;
 mod group;
 pub mod modules;
+pub mod picture;
 pub mod pieces;
 pub mod plan;
 mod profile;

@@ -1,7 +1,8 @@
 //! The pieces Place can put down, as the Library pane lists them
 //! (docs/apps/studio/level-palettes.md): the level's palettes off the
 //! owner's disc, the favourites and the last placed, and the new entries
-//! that need no tag. A press takes one in hand; a drag carries it.
+//! that need no tag. A press takes one in hand; a drag carries it. The
+//! structures of the player's own pack are among them ([`super::structures`]).
 
 use std::collections::BTreeSet;
 
@@ -73,6 +74,7 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     let mut state = std::mem::take(&mut cx.studio.pieces);
     let mut did = Vec::new();
     plain(cx, &mut state, find, &mut did);
+    super::structures::draw(cx, &mut state, find);
     if cx.app.palettes.known().is_none() {
         waiting(cx, &mut state);
     } else {
@@ -123,7 +125,7 @@ fn waiting(cx: &mut Cx<'_, '_>, state: &mut Pieces) {
 }
 
 /// A group's row. Whether its rows follow.
-fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, words: &str, icon: Icon, count: usize, finding: bool) -> bool {
+pub(super) fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, words: &str, icon: Icon, count: usize, finding: bool) -> bool {
     if count == 0 && finding {
         return false;
     }

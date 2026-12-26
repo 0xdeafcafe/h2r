@@ -36,6 +36,8 @@ level-picture = { path = "../../tools/level-picture" }
 map.workspace = true
 native-render = { path = "../../engine/native-render" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
+# Where the game's screen fog goes, from its ported setup (src/fog.rs).
+scene-extract = { path = "../../engine/scene-extract" }
 serde.workspace = true
 serde_json.workspace = true
 

@@ -255,6 +255,11 @@ fn starter() -> Option<&'static Starter> {
         .as_ref()
 }
 
+/// The world units one repeat of `material`'s own picture spans.
+pub(crate) fn repeat_of(material: &str) -> f32 {
+    starter().map_or(blockout_build::materials::REPEAT, |s| s.repeat(material)) as f32
+}
+
 const FIELD_PANEL: &str = "starter/human_wall";
 const SANDSTONE: &str = r"scenarios\bitmaps\detail_maps\nature\rock\sandstone";
 pub(crate) const CLIFF: &str = r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs";
@@ -602,6 +607,12 @@ pub fn detail_composite(base: &Image, detail: &Image, scale: f32) -> Image {
             }
         }
     }
+    with_sizes(w, h, rgba)
+}
+
+/// RGBA8 rows as an image with its whole mip chain, each level box-filtered
+/// from the one above.
+pub(crate) fn with_sizes(w: u32, h: u32, rgba: Vec<u8>) -> Image {
     let mut mips = Vec::new();
     let (mut lw, mut lh) = (w, h);
     let mut last = rgba.clone();
@@ -648,7 +659,12 @@ pub(crate) fn request(names: &[String], running: Option<&str>) {
         };
         let done = slot.clone();
         let spawned = std::thread::Builder::new().name("instance-material".into()).spawn(move || {
-            let image = read_base_map(&path, &maps);
+            let image = match blockout_build::ground::source(&done.1) {
+                Some(source) => crate::ground_tile::read(source)
+                    .inspect_err(|e| logging::warn!(target: "instance_draw", "{}: {e}", done.1))
+                    .ok(),
+                None => read_base_map(&path, &maps),
+            };
             let missing = image.is_none();
             let result = Slot::resolved(&done.0, &done.1, image);
             let accepted = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).complete(done, result);

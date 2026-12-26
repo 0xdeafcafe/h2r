@@ -1,0 +1,744 @@
+//! A material as nodes on a sheet (docs/apps/studio/design/material.md,
+//! "Joining" and "Nodes"): the graph drawn on the kit's canvas, what is
+//! done to it as edits of the document, and its menus.
+
+use std::sync::Arc;
+
+use dear_imgui_rs::{Key, TextureId, Ui};
+use shader_edit::canvas;
+use shader_edit::graph::{self as sg, Clip, Document, Graph, Kind, Loose, NodeId, Op, Placed, Program, Type, Unwired, Value};
+
+use super::words::{self, Fix, Wrong};
+use crate::app::material::MaterialAction;
+use crate::app::{Action, App};
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::search;
+use crate::ui::kit::graph::{Canvas, Dot, End, Group, Hit, Node, Now, On, View, Wire};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{mid, scroll, still, text};
+use crate::ui::kit::{bar, drag};
+use crate::theme;
+use crate::ui::shell::Cx;
+
+const MENU: &str = "##material-menu";
+const ADD: &str = "##material-add";
+/// The list of nodes to add.
+const ADD_W: f32 = 260.0;
+const ADD_ROWS: f32 = 14.0;
+/// How far a copy lies from what it is of.
+const BESIDE: f32 = 24.0;
+/// A point of drag on a number.
+const STEP: f32 = 0.01;
+/// What stands beside a node that is wrong.
+const CALL_W: f32 = 240.0;
+
+/// The program that worked last, what it was given and since when it has
+/// not been the graph's.
+#[derive(Default)]
+pub(super) struct Built {
+    of: Option<(Arc<Graph>, Option<sg::End>, bool)>,
+    pub program: Option<Arc<Program>>,
+    pub values: Vec<[f32; 4]>,
+    pub old: Option<f64>,
+}
+
+impl Built {
+    /// Makes the program again when the graph is another one. One with an
+    /// error in it leaves the last that worked. `now` is the window's time.
+    pub(super) fn build(&mut self, graph: &Arc<Graph>, alone: Option<&sg::End>, sound: bool, now: f64) {
+        let same = |(g, a, s): &(Arc<Graph>, Option<sg::End>, bool)| (Arc::ptr_eq(g, graph) || g == graph) && a.as_ref() == alone && *s == sound;
+        if self.of.as_ref().is_some_and(same) {
+            return;
+        }
+        self.of = Some((graph.clone(), alone.cloned(), sound));
+        let made = match alone {
+            Some(end) => graph.showing(end).and_then(|g| Ok((g.compile()?, g.values()))),
+            None => graph.compile().map(|p| (p, graph.values())),
+        };
+        match made {
+            // The same program again keeps its pipeline and its picture.
+            Ok((program, values)) if sound || self.program.is_none() => {
+                if self.program.as_deref() != Some(&program) {
+                    self.program = Some(Arc::new(program));
+                }
+                self.values = values;
+                self.old = (!sound).then_some(now);
+            }
+            _ => self.old = self.old.or(Some(now)),
+        }
+    }
+}
+
+/// What the list of nodes adds one for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Adding {
+    at: [f32; 2],
+    /// The dot of a wire that was let go over nothing.
+    end: Option<End>,
+}
+
+/// What a node's rows say, which its description on the canvas borrows.
+struct Said {
+    does: String,
+    /// What each dot is for, and what is there now.
+    takes: Vec<(String, String)>,
+    gives: Vec<String>,
+    wrong: Option<String>,
+}
+
+/// One graph on the screen.
+pub(super) struct Sheet {
+    pub graph: Arc<Graph>,
+    tags: u64,
+    pub wrong: Vec<Wrong>,
+    pub view: View,
+    pub built: Built,
+    /// The one output the preview shows, with **Show only this**.
+    pub alone: Option<sg::End>,
+    /// Somebody chose to start from nothing, so the starts are not offered.
+    pub begun: bool,
+    /// The drag under way, one undo step.
+    run: u64,
+    /// A field is being typed in or dragged, and `run` stands until it is let go.
+    typing: bool,
+    /// Nodes numbered from here are picked once they are in the graph.
+    coming: Option<u32>,
+    /// The group with this node is named once it is in the graph.
+    naming: Option<NodeId>,
+    menu: Option<(On, [f32; 2])>,
+    adding: Option<Adding>,
+    typed: String,
+    /// The bar asked for the list of nodes. It opens in the document's own
+    /// window, where it is drawn.
+    pub wants_add: bool,
+}
+
+impl Sheet {
+    pub(super) fn new() -> Self {
+        Self {
+            graph: Arc::new(Graph::new("")),
+            tags: 0,
+            wrong: Vec::new(),
+            view: View::default(),
+            built: Built::default(),
+            alone: None,
+            begun: false,
+            run: 0,
+            typing: false,
+            coming: None,
+            naming: None,
+            menu: None,
+            adding: None,
+            typed: String::new(),
+            wants_add: false,
+        }
+    }
+
+    /// Takes the graph as it is now, and what is wrong with it.
+    pub(super) fn follow(&mut self, app: &App, id: u64, now: f64) {
+        let Ok(open) = app.shader_graphs.get(id) else { return };
+        let doc = app.shown_tags();
+        let rev = doc.rev();
+        if *open.doc.graph() != *self.graph || self.tags != rev || self.built.of.is_none() {
+            self.graph = Arc::new(open.doc.graph().clone());
+            self.tags = rev;
+            self.wrong = words::wrong(&self.graph, doc);
+        }
+        let ids = || self.graph.nodes.iter().map(|n| n.id.0);
+        if let Some(from) = self.coming.filter(|from| ids().any(|n| n >= *from)) {
+            self.coming = None;
+            let new: Vec<u32> = ids().filter(|n| *n >= from).collect();
+            self.view.pick(new);
+        }
+        if let Some(node) = self.naming
+            && let Some(i) = self.graph.groups.iter().position(|g| g.nodes.contains(&node))
+        {
+            self.naming = None;
+            let name = self.graph.groups[i].name.clone();
+            self.view.name_group(i, &name);
+        }
+        self.alone = self.alone.take().filter(|end| self.graph.node(end.node).is_some_and(|n| n.kind.output(&end.port).is_some()));
+        let sound = self.wrong.iter().all(|w| !w.error);
+        self.built.build(&self.graph, self.alone.as_ref(), sound, now);
+    }
+
+    pub(super) fn picked(&self) -> Vec<NodeId> {
+        self.view.picked.iter().map(|n| NodeId(*n)).collect()
+    }
+
+    /// The nodes picked that can be taken out: the surface stays.
+    pub(super) fn loose(&self) -> Vec<NodeId> {
+        let surface = self.graph.surface().map(|s| s.id);
+        self.picked().into_iter().filter(|n| Some(*n) != surface).collect()
+    }
+
+    pub(super) fn errors(&self) -> usize {
+        self.wrong.iter().filter(|w| w.error).count()
+    }
+
+    /// Pick `node` alone and bring it into sight.
+    pub(super) fn go(&mut self, node: NodeId) {
+        self.view.pick([node.0]);
+        self.view.fit(true);
+    }
+
+    /// Edits that make nodes, which are picked once they are in.
+    pub(super) fn make(&mut self, id: u64, ops: Vec<Op>) -> Action {
+        self.coming = Some(self.graph.next_id().0);
+        edit(id, ops)
+    }
+
+    /// An edit of a drag: one undo step until `done`.
+    pub(super) fn dragged(&mut self, id: u64, ops: Vec<Op>, done: bool) -> Action {
+        let run = Some(self.run);
+        self.run += u64::from(done);
+        Action::Material(MaterialAction::Graph { graph: id, ops, run })
+    }
+
+    /// An edit of a field that is typed in or dragged: one undo step until it
+    /// is left ([`Sheet::settle`]).
+    pub(super) fn typed(&mut self, id: u64, ops: Vec<Op>) -> Action {
+        self.typing = true;
+        self.dragged(id, ops, false)
+    }
+
+    /// Ends the step of a field nobody is in any more.
+    pub(super) fn settle(&mut self, ui: &Ui) {
+        if self.typing && !ui.is_any_item_active() {
+            self.typing = false;
+            self.run += 1;
+        }
+    }
+
+    /// The sheet over the whole of `size`. `clip` is what was copied last,
+    /// from any material; `picture` answers a node's small picture.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, size: [f32; 2], clip: &mut Option<Clip>, picture: &dyn Fn(NodeId) -> Option<TextureId>) {
+        let ui = cx.ui;
+        let corner = ui.cursor_screen_pos();
+        let hits = self.canvas(ui, size, picture);
+        let pointer = ui.io().mouse_pos();
+        let end = [corner[0] + size[0], corner[1] + size[1]];
+        let dropped = drag::land(ui, corner, end, |c| match &c.what {
+            drag::Cargo::Tag { class, .. } if class == "bitm" => {
+                let kind = Kind::Texture { picture: String::new(), repeat: true };
+                Some(words::full(&self.graph, &kind).map_or(Ok("Add it as a picture".to_owned()), |why| Err(why.to_owned())))
+            }
+            _ => None,
+        });
+        if let Some(drag::Carried { what: drag::Cargo::Tag { path, .. }, .. }) = dropped {
+            let at = self.view.sheet([pointer[0] - corner[0], pointer[1] - corner[1]]);
+            let kind = Kind::Texture { picture: path, repeat: true };
+            let action = self.make(id, vec![Op::Add { kind, at }]);
+            cx.actions.push(action);
+        }
+        for hit in hits {
+            self.answer(cx, id, hit, clip);
+        }
+        self.facts(ui, corner, size);
+        self.banner(ui, corner);
+        self.call(cx, id, corner);
+        ui.set_cursor_screen_pos(corner);
+        // Asked for from the bar, a node goes in the middle of what is seen.
+        if std::mem::take(&mut self.wants_add) {
+            let at = self.view.sheet(size.map(|s| s * 0.5));
+            self.ask(ui, at, None);
+        }
+        self.menus(cx, id, clip);
+    }
+
+    fn canvas(&mut self, ui: &Ui, size: [f32; 2], picture: &dyn Fn(NodeId) -> Option<TextureId>) -> Vec<Hit> {
+        let graph = self.graph.clone();
+        let said: Vec<Said> = graph
+            .nodes
+            .iter()
+            .map(|n| Said {
+                does: n.kind.about().to_owned(),
+                takes: n
+                    .kind
+                    .inputs()
+                    .iter()
+                    .map(|p| {
+                        let now = match (graph.source(n.id, p.id), p.unwired) {
+                            (Some(end), _) => words::from(&graph, end),
+                            (None, Unwired::ModelUv) => "Where the model puts it".to_owned(),
+                            (None, Unwired::ModelNormal) => "The model's own".to_owned(),
+                            (None, Unwired::Value(_)) => n.value(p.id).map(words::value).unwrap_or_default(),
+                        };
+                        (format!("Takes {}. {now}", p.ty.label()), now)
+                    })
+                    .collect(),
+                gives: n.kind.outputs().iter().map(|o| format!("Gives {}", o.ty.label())).collect(),
+                wrong: self.wrong.iter().find(|w| w.node == Some(n.id) && (w.error || w.fix == Some(Fix::Picture))).map(|w| w.short.clone()),
+            })
+            .collect();
+        let nodes: Vec<Node<'_>> = graph
+            .nodes
+            .iter()
+            .zip(&said)
+            .map(|(n, said)| {
+                let takes = n.kind.inputs().iter().zip(&said.takes).map(|(p, (does, now))| Dot {
+                    name: p.label,
+                    does,
+                    colour: words::ink(p.ty),
+                    joined: graph.source(n.id, p.id).is_some(),
+                    now: match n.value(p.id).filter(|_| graph.source(n.id, p.id).is_none()) {
+                        Some(Value::Number(value)) => Now::Number { value, step: STEP },
+                        Some(Value::Colour(c)) => Now::Colour(c),
+                        Some(Value::Uv(_)) => Now::Words(now),
+                        None => Now::Nothing,
+                    },
+                });
+                let gives = n.kind.outputs().iter().zip(&said.gives).map(|(o, does)| Dot {
+                    name: o.label,
+                    does,
+                    colour: words::ink(o.ty),
+                    joined: graph.wires.iter().any(|w| w.from.node == n.id && w.from.port == o.id),
+                    now: Now::Nothing,
+                });
+                Node {
+                    id: n.id.0,
+                    at: n.at,
+                    icon: words::icon(&n.kind),
+                    name: n.title(),
+                    does: &said.does,
+                    picture: n.kind.picture().map(|_| picture(n.id)),
+                    takes: takes.collect(),
+                    gives: gives.collect(),
+                    wrong: said.wrong.as_deref(),
+                    off: n.off,
+                }
+            })
+            .collect();
+        let wires: Vec<Wire<'_>> = graph
+            .wires
+            .iter()
+            .filter_map(|w| Some(Wire { from: row_of(&graph, &w.from, true)?, to: row_of(&graph, &w.to, false)?, bends: &w.bends }))
+            .collect();
+        let framed: Vec<Vec<u32>> = graph.groups.iter().map(|g| g.nodes.iter().map(|n| n.0).collect()).collect();
+        let groups: Vec<Group<'_>> = graph.groups.iter().zip(&framed).map(|(g, nodes)| Group { name: &g.name, nodes }).collect();
+        let joins = |from: End, to: End| match (end_of(&graph, from), end_of(&graph, to)) {
+            (Some(from), Some(to)) => graph.cannot_join(&from, &to).map_or(Ok(()), Err),
+            _ => Err("That dot is gone".to_owned()),
+        };
+        Canvas { id: "material", nodes: &nodes, wires: &wires, groups: &groups, joins: &joins, off: None }.show(ui, size, &mut self.view)
+    }
+
+    /// Does what the canvas was asked.
+    fn answer(&mut self, cx: &mut Cx<'_, '_>, id: u64, hit: Hit, clip: &mut Option<Clip>) {
+        let graph = self.graph.clone();
+        let ui = cx.ui;
+        match hit {
+            Hit::Picked => {}
+            Hit::Moved { places, done } => {
+                let places = places.into_iter().map(|(n, at)| Placed { node: NodeId(n), at }).collect();
+                let action = self.dragged(id, vec![Op::Arrange { places }], done);
+                cx.actions.push(action);
+            }
+            Hit::Join { from, to, was } => {
+                let (Some(from), Some(to)) = (end_of(&graph, from), end_of(&graph, to)) else { return };
+                let was = was.and_then(|w| end_of(&graph, w)).filter(|w| *w != to).map(|to| Op::Disconnect { to });
+                cx.actions.push(edit(id, was.into_iter().chain([Op::Connect { from, to }]).collect()));
+            }
+            Hit::Cut(to) => {
+                if let Some(to) = end_of(&graph, to) {
+                    cx.actions.push(edit(id, vec![Op::Disconnect { to }]));
+                }
+            }
+            Hit::Loose { end, at } => self.ask(ui, at, Some(end)),
+            Hit::Add(at) => self.ask(ui, at, None),
+            Hit::Into { node, to } => {
+                if let Some(ops) = end_of(&graph, to).and_then(|to| graph.put_into(NodeId(node), &to)) {
+                    cx.actions.push(edit(id, ops));
+                }
+            }
+            Hit::Bend { to, bends, done } => {
+                if let Some(to) = end_of(&graph, to) {
+                    let action = self.dragged(id, vec![Op::Bend { to, bends }], done);
+                    cx.actions.push(action);
+                }
+            }
+            Hit::Number { end, value, done } => {
+                if let Some(end) = end_of(&graph, end) {
+                    let op = Op::Value { node: end.node, input: end.port, value: Value::Number(value) };
+                    let action = self.dragged(id, vec![op], done);
+                    cx.actions.push(action);
+                }
+            }
+            Hit::Value(end) => {
+                self.view.pick([end.node]);
+                cx.show_pane("properties");
+            }
+            Hit::Name { node, name } => cx.actions.push(edit(id, vec![Op::Name { node: NodeId(node), name }])),
+            Hit::GroupName(i, name) => {
+                // An empty name would take the group apart.
+                if let Some(g) = graph.groups.get(i).filter(|_| !name.trim().is_empty()) {
+                    cx.actions.push(edit(id, vec![Op::Group { nodes: g.nodes.clone(), name }]));
+                }
+            }
+            Hit::Picture(node) => {
+                let path = graph.node(NodeId(node)).and_then(|n| n.kind.picture()).filter(|p| !p.is_empty());
+                match path {
+                    Some(path) => super::open_tag(cx.app, words::BITM, path, cx.actions),
+                    None => {
+                        self.view.pick([node]);
+                        cx.show_pane("properties");
+                    }
+                }
+            }
+            Hit::Menu { on, at } => {
+                self.menu = Some((on, at));
+                menu::open_here(ui, MENU);
+            }
+            Hit::Delete => self.delete(id, cx.actions),
+            Hit::Duplicate => self.duplicate(cx.app, id, cx.actions),
+            Hit::Copy => *clip = self.copy(cx.app, id).or(clip.take()),
+            Hit::Paste(at) => self.paste(id, clip.as_ref(), at, cx.actions),
+        }
+    }
+
+    fn ask(&mut self, ui: &Ui, at: [f32; 2], end: Option<End>) {
+        self.adding = Some(Adding { at, end });
+        self.typed.clear();
+        menu::open_here(ui, ADD);
+    }
+
+    pub(super) fn delete(&self, id: u64, actions: &mut Vec<Action>) {
+        let nodes = self.loose();
+        if !nodes.is_empty() {
+            actions.push(edit(id, vec![Op::Remove { nodes }]));
+        }
+    }
+
+    fn copy(&self, app: &App, id: u64) -> Option<Clip> {
+        let nodes = self.loose();
+        (!nodes.is_empty()).then(|| app.shader_graphs.get(id).ok().map(|open| open.doc.copy(&nodes)))?
+    }
+
+    pub(super) fn duplicate(&mut self, app: &App, id: u64, actions: &mut Vec<Action>) {
+        if let Some(clip) = self.copy(app, id) {
+            let action = self.make(id, vec![Op::Paste { clip, by: [BESIDE; 2] }]);
+            actions.push(action);
+        }
+    }
+
+    fn paste(&mut self, id: u64, clip: Option<&Clip>, at: [f32; 2], actions: &mut Vec<Action>) {
+        let Some(clip) = clip.filter(|c| !c.nodes.is_empty()) else { return };
+        let least = |i: usize| clip.nodes.iter().map(|n| n.at[i]).fold(f32::MAX, f32::min);
+        let by = [0, 1].map(|i| ((at[i] - least(i)) / 8.0).round() * 8.0);
+        let action = self.make(id, vec![Op::Paste { clip: clip.clone(), by }]);
+        actions.push(action);
+    }
+
+    pub(super) fn group(&mut self, id: u64, actions: &mut Vec<Action>) {
+        let nodes = self.picked();
+        if let Some(first) = nodes.first() {
+            self.naming = Some(*first);
+            actions.push(edit(id, vec![Op::Group { nodes, name: "Group".to_owned() }]));
+        }
+    }
+
+    /// How much there is of what, on glass at the sheet's foot.
+    fn facts(&self, ui: &Ui, corner: [f32; 2], room: [f32; 2]) {
+        let n = self.graph.nodes.len();
+        let parts = [
+            (format!("{n} {}", if n == 1 { "node" } else { "nodes" }), t::TEXT),
+            (format!("{} of {} pictures", words::pictures_of(&self.graph), sg::MAX_TEXTURES), t::DIM),
+            (format!("{:.0}%", self.view.zoom() * 100.0), t::DIM),
+        ];
+        let parts: Vec<(&str, [f32; 4])> = parts.iter().map(|(w, ink)| (w.as_str(), *ink)).collect();
+        super::on_glass(ui, "material-facts", [corner[0] + space::EDGE, corner[1] + room[1] - space::EDGE - size::TOOL], None, &parts);
+    }
+
+    /// That the preview is not of the graph as it is.
+    fn banner(&self, ui: &Ui, corner: [f32; 2]) {
+        if self.errors() > 0 && self.built.program.is_some() {
+            let words = [("The preview shows the last one that worked", t::TEXT)];
+            super::on_glass(ui, "material-old", corner.map(|v| v + space::EDGE), Some(Level::Error), &words);
+        } else if self.alone.is_some() {
+            let words = [("The preview shows one node alone", t::TEXT), ("Right click for the whole", t::DIM)];
+            super::on_glass(ui, "material-alone", corner.map(|v| v + space::EDGE), Some(Level::Info), &words);
+        }
+    }
+
+    /// Beside the one node that is picked, what puts it right.
+    fn call(&mut self, cx: &mut Cx<'_, '_>, id: u64, corner: [f32; 2]) {
+        let ui = cx.ui;
+        let Some(node) = self.picked().first().copied().filter(|_| self.view.picked.len() == 1) else { return };
+        let Some(wrong) = self.wrong.iter().find(|w| w.node == Some(node) && w.error && w.fix.is_some()).cloned() else { return };
+        let Some(n) = self.graph.node(node) else { return };
+        let rows = n.kind.inputs().len().max(n.kind.outputs().len());
+        let foot = n.at[1] + canvas::node(n.at, rows, n.kind.picture().is_some()).size[1] + canvas::ROW;
+        let at = self.view.point([n.at[0], foot]);
+        ui.set_cursor_screen_pos([0, 1].map(|i| (corner[i] + at[i]).round() + space::ICON));
+        let path = n.kind.picture().unwrap_or_default().to_owned();
+        let high = 2.0 * size::ROW + size::BUTTON + 3.0 * space::EDGE;
+        let mut done = false;
+        still(ui, "##material-call", [CALL_W, high], || {
+            bar::glass(ui, [CALL_W, high]);
+            let [x, y] = ui.cursor_screen_pos();
+            let (x, y) = (x + space::EDGE, y + space::EDGE);
+            let room = CALL_W - 2.0 * space::EDGE;
+            let dl = theme::paint();
+            icon::draw(ui, Icon::Error, [x, mid(y, size::ROW, size::ICON)]);
+            let after = size::ICON + space::ICON;
+            text(ui, &dl, x + after, y, size::ROW, room - after, t::TEXT, &wrong.short);
+            text(ui, &dl, x, y + size::ROW, size::ROW, room, t::DIM, &path);
+            ui.set_cursor_screen_pos([x, y + 2.0 * size::ROW + space::EDGE]);
+            if let Some(Fix::Edit(words, _)) = &wrong.fix {
+                done = Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary).show(ui);
+                ui.same_line_with_spacing(0.0, space::WORD);
+            }
+            if Button::new("material-call-pick", "Pick\u{2026}", "Shows every picture of the level").show(ui) {
+                cx.show_pane("properties");
+            }
+        });
+        if done && let Some(Fix::Edit(_, ops)) = wrong.fix {
+            cx.actions.push(edit(id, ops));
+        }
+    }
+
+    fn menus(&mut self, cx: &mut Cx<'_, '_>, id: u64, clip: &mut Option<Clip>) {
+        let ui = cx.ui;
+        if let Some(_menu) = menu::here(ui, MENU)
+            && let Some((on, at)) = self.menu
+        {
+            match on {
+                On::Node(node) => self.node_menu(cx, id, NodeId(node), clip),
+                On::Wire(to) => {
+                    if MenuRow::new("wire-cut", "Take the line away").icon(Icon::Delete).key(Bound::Own("Delete")).show(ui)
+                        && let Some(to) = end_of(&self.graph, to)
+                    {
+                        cx.actions.push(edit(id, vec![Op::Disconnect { to }]));
+                    }
+                }
+                On::Sheet => self.sheet_menu(cx, id, at, clip),
+            }
+        }
+        if let Some(_list) = menu::here(ui, ADD)
+            && let Some(adding) = self.adding
+            && let Some(ops) = self.add_list(ui, adding)
+        {
+            let action = self.make(id, ops);
+            cx.actions.push(action);
+        }
+    }
+
+    fn sheet_menu(&mut self, cx: &mut Cx<'_, '_>, id: u64, at: [f32; 2], clip: &Option<Clip>) {
+        let ui = cx.ui;
+        let mut picked = None;
+        menu::sub(ui, "material-add-here", "Add a node", "A node here", None, || picked = kinds(ui, "add", &self.graph));
+        if let Some(kind) = picked {
+            let action = self.make(id, vec![Op::Add { kind, at }]);
+            cx.actions.push(action);
+        }
+        let none = clip.is_none().then_some("Nothing was copied");
+        if MenuRow::new("sheet-paste", "Paste").icon(Icon::Paste).key(Bound::Own("Cmd+V")).off(none).show(ui) {
+            self.paste(id, clip.as_ref(), at, cx.actions);
+        }
+        menu::rule(ui);
+        if MenuRow::new("sheet-fit", "Fit the whole graph").icon(Icon::Fit).show(ui) {
+            self.view.fit(false);
+        }
+        if MenuRow::new("sheet-sort", "Sort into columns").icon(Icon::Sort).show(ui) {
+            cx.actions.push(edit(id, vec![self.graph.tidy(&[])]));
+        }
+        if self.alone.is_some() && MenuRow::new("sheet-whole", "Show the whole material").icon(Icon::Show).show(ui) {
+            self.alone = None;
+        }
+    }
+
+    fn node_menu(&mut self, cx: &mut Cx<'_, '_>, id: u64, node: NodeId, clip: &mut Option<Clip>) {
+        let ui = cx.ui;
+        let graph = self.graph.clone();
+        let Some(n) = graph.node(node) else { return };
+        let nodes = self.loose();
+        let surface = nodes.is_empty().then_some("A material has one surface, always");
+        if MenuRow::new("node-duplicate", "Duplicate").icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(surface).show(ui) {
+            self.duplicate(cx.app, id, cx.actions);
+        }
+        if MenuRow::new("node-copy", "Copy").icon(Icon::Copy).key(Bound::Own("Cmd+C")).off(surface).show(ui) {
+            *clip = self.copy(cx.app, id).or(clip.take());
+        }
+        if MenuRow::new("node-name", "Rename").icon(Icon::Label).show(ui) {
+            self.view.name(node.0, n.title());
+        }
+        menu::rule(ui);
+        let out = n.kind.outputs().iter().find(|o| o.ty != Type::Uv);
+        let shown = self.alone.as_ref().is_some_and(|end| end.node == node);
+        let none = out.is_none().then_some("It gives nothing that can be seen on its own");
+        if MenuRow::new("node-alone", "Show only this").does("Puts this node's result on the model").icon(Icon::Show).check(shown).off(none).show(ui) {
+            self.alone = out.filter(|_| !shown).map(|o| sg::End::new(node, o.id));
+        }
+        let off = !n.off;
+        let does = "What it is given goes past it unchanged";
+        if MenuRow::new("node-off", "Turned off").does(does).check(n.off).off(surface).show(ui) {
+            cx.actions.push(edit(id, vec![Op::Off { nodes: nodes.clone(), off }]));
+        }
+        let mut other = None;
+        menu::sub(ui, "node-replace", "Replace with", "Another kind in its place, with the lines that fit it", surface, || other = kinds(ui, "replace", &graph));
+        if let Some(kind) = other {
+            cx.actions.push(edit(id, vec![Op::Replace { node, kind }]));
+        }
+        menu::rule(ui);
+        if MenuRow::new("node-group", "Group").does("Frames what is picked together, under a name").icon(Icon::Group).show(ui) {
+            self.group(id, cx.actions);
+        }
+        let framed = graph.groups.iter().any(|g| g.nodes.contains(&node));
+        if framed && MenuRow::new("node-ungroup", "Take it out of its group").show(ui) {
+            cx.actions.push(edit(id, vec![Op::Group { nodes: self.picked(), name: String::new() }]));
+        }
+        menu::rule(ui);
+        if MenuRow::new("node-out", "Delete and join up").does("Takes it out and joins what fed it to what it gave").off(surface).show(ui) {
+            cx.actions.push(edit(id, vec![Op::TakeOut { nodes }]));
+        }
+        if MenuRow::new("node-delete", "Delete").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(surface).show(ui) {
+            self.delete(id, cx.actions);
+        }
+    }
+
+    /// The list of nodes: those the loose wire can go to, by what they are
+    /// for, or by the words typed. The edits that add the one picked.
+    fn add_list(&mut self, ui: &Ui, adding: Adding) -> Option<Vec<Op>> {
+        let opening = ui.is_window_appearing();
+        if opening {
+            ui.set_keyboard_focus_here();
+        }
+        search(ui, "material-find", Tip::new("Find a node", "Shows only the nodes with these words"), "Find a node", &mut self.typed, ADD_W);
+        let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        let end = adding.end.and_then(|e| Some((e.gives, end_of(&self.graph, e)?)));
+        let loose = end.as_ref().and_then(|(gives, end)| {
+            let kind = &self.graph.node(end.node)?.kind;
+            Some(if *gives { Loose::Gives(kind.output(&end.port)?.ty) } else { Loose::Takes(kind.input(&end.port)?.ty) })
+        });
+        let found = sg::find(&self.typed, loose);
+        let mut picked = None;
+        let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
+        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::MENU_ROW], || {
+            if found.is_empty() {
+                menu::group(ui, "No node by that name");
+            } else if self.typed.trim().is_empty() {
+                for (g, title) in words::GROUPS.iter().enumerate() {
+                    let mut here = found.iter().filter(|f| words::group(&f.kind) == g).peekable();
+                    if here.peek().is_none() {
+                        continue;
+                    }
+                    menu::group(ui, title);
+                    for f in here {
+                        if row(f) {
+                            picked = Some(f.clone());
+                        }
+                    }
+                }
+            } else {
+                for (n, f) in found.iter().enumerate() {
+                    if row(f) || (enter && n == 0 && words::full(&self.graph, &f.kind).is_none()) {
+                        picked = Some(f.clone());
+                    }
+                }
+            }
+        });
+        let found = picked?;
+        ui.close_current_popup();
+        let node = self.graph.next_id();
+        let mut ops = vec![Op::Add { kind: found.kind, at: adding.at }];
+        if let (Some((gives, end)), Some(port)) = (end, found.port) {
+            let new = sg::End::new(node, port);
+            let (from, to) = if gives { (end, new) } else { (new, end) };
+            ops.push(Op::Connect { from, to });
+        }
+        Some(ops)
+    }
+}
+
+/// Every kind, in a menu for each group. The one picked.
+fn kinds(ui: &Ui, id: &str, graph: &Graph) -> Option<Kind> {
+    let mut picked = None;
+    let all = Kind::all();
+    for (g, title) in words::GROUPS.iter().enumerate() {
+        menu::sub(ui, &format!("{id}-{g}"), title, "", None, || {
+            for kind in all.iter().filter(|k| words::group(k) == g) {
+                let own = format!("{id}-{}", kind.label());
+                let row = MenuRow::new(&own, kind.label()).does(kind.about()).icon(words::icon(kind));
+                if row.off(words::full(graph, kind)).show(ui) {
+                    picked = Some(kind.clone());
+                }
+            }
+        });
+    }
+    picked
+}
+
+/// Edits to graph `id`, one undo step.
+pub(super) fn edit(id: u64, ops: Vec<Op>) -> Action {
+    Action::Material(MaterialAction::Graph { graph: id, ops, run: None })
+}
+
+/// The document's end at a dot of the canvas.
+fn end_of(graph: &Graph, e: End) -> Option<sg::End> {
+    let n = graph.node(NodeId(e.node))?;
+    let port = if e.gives { n.kind.outputs().get(e.row)?.id } else { n.kind.inputs().get(e.row)?.id };
+    Some(sg::End::new(n.id, port))
+}
+
+/// The canvas's dot for an end of the document.
+fn row_of(graph: &Graph, end: &sg::End, gives: bool) -> Option<End> {
+    let kind = &graph.node(end.node)?.kind;
+    let row = if gives { kind.outputs().iter().position(|o| o.id == end.port) } else { kind.inputs().iter().position(|p| p.id == end.port) };
+    Some(End { node: end.node.0, row: row?, gives })
+}
+
+/// Whether nothing was done to a graph yet, so the starts are offered.
+pub(super) fn is_new(doc: &Document, saved: bool, begun: bool) -> bool {
+    !begun && !saved && !doc.can_undo() && !doc.can_redo() && words::is_blank(doc.graph())
+}
+
+/// The same, of graph `id` with what its sheet was told.
+pub(super) fn is_new_of(app: &App, id: u64, sheet: &Sheet) -> bool {
+    app.shader_graphs.get(id).is_ok_and(|open| is_new(&open.doc, open.path.is_some(), sheet.begun))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dot_and_the_documents_end_are_the_same() {
+        let graph = sg::Template::Metal.graph();
+        for w in &graph.wires {
+            for (end, gives) in [(&w.from, true), (&w.to, false)] {
+                assert_eq!(end_of(&graph, row_of(&graph, end, gives).unwrap()).as_ref(), Some(end));
+            }
+        }
+        assert_eq!(end_of(&graph, End { node: 0, row: 99, gives: false }), None);
+    }
+
+    #[test]
+    fn a_graph_that_breaks_keeps_the_last_program_that_worked() {
+        let mut built = Built::default();
+        let whole = Arc::new(sg::Template::Glass.graph());
+        built.build(&whole, None, true, 1.0);
+        let worked = built.program.clone().unwrap();
+        assert_eq!(built.old, None);
+        let mut broken = Graph::clone(&whole);
+        broken.nodes.retain(|n| n.kind != Kind::Surface);
+        built.build(&Arc::new(broken), None, false, 5.0);
+        assert_eq!((built.program.as_ref(), built.old), (Some(&worked), Some(5.0)));
+        built.build(&whole, None, true, 9.0);
+        assert!(Arc::ptr_eq(built.program.as_ref().unwrap(), &worked), "the same program is the same");
+        assert_eq!(built.old, None);
+    }
+
+    #[test]
+    fn a_new_graph_offers_its_starts_until_something_is_done() {
+        let mut doc = Document::open(Graph::new("New")).unwrap();
+        assert!(is_new(&doc, false, false) && !is_new(&doc, true, false) && !is_new(&doc, false, true));
+        doc.apply(&Op::Start { template: Some(sg::Template::Water) }).unwrap();
+        assert!(!is_new(&doc, false, false));
+        doc.undo();
+        assert!(!is_new(&doc, false, false), "a step can be done again");
+    }
+}

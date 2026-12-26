@@ -1,5 +1,6 @@
-//! Things shown by their picture: a card of a picker's grid, and a wide
-//! row with a picture at its left, as the Start Page lists levels.
+//! Things shown by their picture: a card of a picker's grid, a small one
+//! for a pane, and a wide row with a picture at its left, as the Start
+//! Page lists levels.
 
 use dear_imgui_rs::{TextureId, Ui};
 
@@ -27,6 +28,9 @@ pub(crate) struct Card<'a> {
 /// A card's picture and the words under it.
 pub(crate) const CARD: [f32; 2] = [132.0, 120.0];
 const CARD_PICTURE_H: f32 = 78.0;
+/// A pane's card, three across, and its picture.
+pub(crate) const SMALL: [f32; 2] = [88.0, 90.0];
+pub(crate) const SMALL_PICTURE: [f32; 2] = [SMALL[0], 52.0];
 /// A picture row, and the picture in it.
 pub(crate) const PICTURE_ROW: f32 = 60.0;
 const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
@@ -60,6 +64,32 @@ impl Card<'_> {
         let room = CARD[0] - 2.0 * space::EDGE;
         text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
         text(ui, &dl, x, y + size::ROW - 1.0, size::ROW, room, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        drop(off);
+        on
+    }
+
+    /// A card of a pane, `width` wide: its name and its note under it.
+    /// With no picture and no icon to stand for one, `nothing` says so in
+    /// its place.
+    pub(crate) fn small(&self, ui: &Ui, width: f32, nothing: &str) -> Touch {
+        let off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, SMALL[1]], &self.tip.key(Bound::Own("Return")));
+        let dl = theme::paint();
+        let face = if self.selected { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::BUTTON_PRESS) };
+        fill(&dl, on.min, on.max, face);
+        let foot = [on.max[0], on.min[1] + SMALL_PICTURE[1]];
+        if nothing.is_empty() {
+            self.picture(ui, on.min, foot);
+        } else {
+            fill(&dl, on.min, foot, t::WELL);
+            let x = on.min[0] + ((width - ui.calc_text_size(nothing)[0]) * 0.5).floor().max(0.0);
+            text(ui, &dl, x, on.min[1], SMALL_PICTURE[1], width, t::DIM, nothing);
+        }
+        line(&dl, on.min, foot, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        let (x, room) = (on.min[0] + space::ICON, width - 2.0 * space::ICON);
+        text(ui, &dl, x, foot[1], size::ROW, room, t::TEXT, self.tip.name);
+        text(ui, &dl, x, foot[1] + size::ROW - 3.0, size::ROW, room, t::DIM, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on

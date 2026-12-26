@@ -5,6 +5,7 @@
 use building_kit::Library;
 
 use crate::along::{Along, along};
+use crate::cap::cap;
 use crate::close::{Closed, close};
 use crate::collide::{Collided, collide};
 use crate::foot::{Foot, foot};
@@ -44,16 +45,16 @@ pub fn settle(
     let foot = foot(level, recipe, &taken, &edges, words);
     let mut closed = close(level, &taken, &edges, &foot, library);
     let joints = joints(level, recipe, &edges, &mut closed);
-    let collided = collide(level, recipe, &taken, &closed, words);
-    let along = along(level, recipe, &taken, words);
-    let settled = Settled {
+    let mut settled = Settled {
         edges,
         foot,
         closed,
         joints,
-        collided,
-        along,
+        along: along(level, recipe, &taken, words),
+        ..Settled::default()
     };
+    cap(level, recipe, &taken, words, &mut settled);
+    settled.collided = collide(level, recipe, &taken, &settled.closed, words);
     (taken, settled)
 }
 

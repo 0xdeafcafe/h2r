@@ -54,8 +54,8 @@ not do yet (`runtime::host_refusal`): an event other than `init`,
 `arrive`, `damage`, `pickup`, `drop`, `press` and `squad_dead`; a read other than the scores,
 kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `is_objective`, `carrier_of`, the label reads (`label_number`,
-`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and
-`time_of_day`; an action other than `place_squad`, `drop_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
+`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive`, `level_squad` and
+`time_of_day`; an action other than `place_squad`, `drop_squad`, `spawn_squad`, `order_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
 `sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `play_cinematic`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to`, `stop`, `set_open`, `set_locked` and `set_position`; a variant field other than `team_play`, `score_limit`,
 `time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
@@ -148,14 +148,25 @@ with no label of the script's enters nothing. A placement whose object is
 gone, or that made none on this difficulty, reads as an object that is
 gone.
 
-**Squads.** `rules/world/squads.rs` places a script's squads from the
-map's Firefight kit through Firefight's own routines
-(`firefight::guest`); its director does not run in a script's match, so all
-16 slots are the script's.
+**Squads.** `rules/world/squads.rs` brings out two kinds of squad through
+Firefight's own routines (`firefight::guest`), whose director does not run
+in a script's match:
+
+| | The kit's | The level's own |
+|---|---|---|
+| Named by | `squad(n)`, a slot 0 to 15 | `level_squad("hall_elites")`, its name in the scenario |
+| As a value | 0 to 15 | 16 to 31, numbered as the match's scripts first name them, and the same over a reload |
+| Needs | the map's Firefight kit | the squad, with a starting location |
+| Comes out by | `place_squad`, `drop_squad`: a class, a count and a place | `spawn_squad`: its characters, its Normal count and its starts, as the level has them |
+| Its team | the kit's, or one no player is on | the level's, or one no player is on |
+| `hunt` | the kit's order, and it knows of every player | it knows of every player |
+| `order_squad`, `squad_alive`, `erase_squad`, `on squad_dead` | yes | yes |
 
 | Moment | What the host does |
 |---|---|
-| start, reload | a script that uses squads needs a kit, and each class it names by its text: a map without blocks the start, and refuses the reload, by name |
+| start, reload | a script that uses the kit's squads needs a kit, and each class it names by its text; each squad and order of the level it names must be there: a map without blocks the start, and refuses the reload, by name |
+| `spawn_squad(s)` | at the next boundary, the level's squad is placed by the engine's own `ai_place` routine. A character that could not drive an actor is refused first |
+| `order_squad(s, order)` | the squad gets the scenario's order of that name (`AI_SET_ORDERS`), alive or before it comes out |
 | `place_squad(s, class, n, label)` | at the next boundary, `n` actors stand on the ground around the label's thing (slot `s` takes the thing `s` modulo their count), facing its way, in the kit zone nearest it, on a team no player is on. The first one switches the match's AI on |
 | `squad_alive(s)`, `on squad_dead(s)` | the slot's living actors, read at the tick's end; dead is told once, before `on tick`, and not for a squad the script removed |
 | a new round | the last round's squads are removed before the new round's are placed |
@@ -163,9 +174,16 @@ map's Firefight kit through Firefight's own routines
 | the script stops | the next boundary removes them |
 | more than 32 alive | the placement is refused in `rules.state`'s errors: the actor channel sends a client 32 (`actor_net::wire::MAX_ACTORS`) |
 
+A map with any squad initialises its AI in a multiplayer game, which retail
+leaves off (`firefight::runtime::initialises_ai`); it stays idle until the
+first squad comes out.
+
 Clients run no script. Each has every actor from the actor channel, and
 one that joins in the middle has the whole set in its first key
 (`crate::actor_net::host`).
+
+Not run in a game: a level's own squad brought out in a match, one that
+rides a vehicle, and one with a script of its own to run as it is placed.
 
 **Drop ships.** `drop_squad` brings a squad in the ship the map's Firefight
 kit parks (`ff_ship_phantom`, `ff_ship_pelican`), with Firefight's own ship
@@ -569,7 +587,8 @@ decides, purely (`reload::decide`):
    same carrier, teams, API version and capabilities; the same options
    in the same order with the same kind, range and default; the same
    enums and members; the same variables in each scope with the same
-   names, types and order; the same labels and palettes. Handlers,
+   names, types and order; the same palettes; and every label of the old
+   one. New labels may join, when the map has them. Handlers,
    initial values, option labels and descriptions may change. Otherwise
    it gives each difference as a sentence ("the script has 1 player
    variables, not 0").
@@ -581,7 +600,7 @@ decides, purely (`reload::decide`):
 
 In place, `Runtime::swap` syncs the `RULES` record, then
 `Vm::swap_program` verifies the blob, checks it again, carries the
-state over (`rules::reload::carry`: text and tag values remapped to the
+state over (`rules::reload::carry`: text, tag and label values remapped to the
 new blob's tables, by value) and clears a stopped VM; the record is
 written again, and a Live host puts the new hash on its session
 (`Hle::set_session_rules`). The active record's script prefix still

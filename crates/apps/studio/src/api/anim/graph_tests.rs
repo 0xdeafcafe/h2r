@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::read_tests::read_map;
+use super::read_tests::{read_map, read_map_graph};
 use crate::App;
 use crate::api::{Api, Reply};
 use crate::app::{Action, tag_tests};
@@ -260,7 +260,7 @@ fn a_set_is_copied_with_its_transitions() {
         {"do": "copy_set", "set": SET, "to": "crouch:any:br"},
     ]);
     call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(steps));
-    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let tag = read_map_graph(&app);
     let set = |app: &App, name: &str| {
         let g = app.anim_graph(tag).unwrap();
         let mut set = g.set(&name.parse().unwrap()).unwrap_or_else(|| panic!("no {name}")).1.clone();
@@ -289,7 +289,7 @@ fn the_animation_view_reads_the_edited_graph() {
         call(api, app, m::ANIM_READ, json!({"tag": GRAPH, "animation": IDLE}))["events"]["frame"].clone()
     };
     assert_eq!(events(&mut api, &mut app), 0);
-    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let tag = read_map_graph(&app);
     let first = app.anim_graph_key(tag);
     let step = json!([{"do": "add_event", "clip": IDLE, "frame": 3, "event": "left_foot"}]);
     call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(step));
@@ -312,7 +312,7 @@ fn a_graph_edit_keeps_the_clip_on_screen() {
     app.dispatch(Action::SetAllowGrowth(true));
     let new = json!({"tag": GRAPH, "name": "draft", "frames": 12});
     let doc = call(&mut api, &mut app, m::ANIM_NEW, new)["doc"].as_u64().unwrap();
-    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let tag = read_map_graph(&app);
     let (key, info) = (app.anim_graph_key(tag), app.anim_info(tag).unwrap());
     let step = json!([{"do": "add_event", "clip": IDLE, "frame": 3, "event": "left_foot"}]);
     call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(step));

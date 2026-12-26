@@ -27,41 +27,13 @@ pub type Focus = Option<(String, TagId, String)>;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scroll {
     pub form: f32,
-    pub aside: f32,
 }
 
-/// What the drawer shows on a narrow page (under 1100 points), where the
-/// aside does not fit beside the form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrawerPart {
-    Preview,
-    Links,
-}
-
-impl DrawerPart {
-    pub const ALL: [DrawerPart; 2] = [DrawerPart::Preview, DrawerPart::Links];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            DrawerPart::Preview => "preview",
-            DrawerPart::Links => "links",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            DrawerPart::Preview => "Preview",
-            DrawerPart::Links => "Links",
-        }
-    }
-}
-
-/// The widths the user dragged the search's results and the aside to;
-/// `None` is their usual one.
+/// The width the user dragged the search's results to; `None` is the usual
+/// one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaneWidths {
     pub found: Option<f32>,
-    pub aside: Option<f32>,
 }
 
 /// Where the last frame drew the page's panes, screen points
@@ -72,10 +44,6 @@ pub struct PaneRects {
     /// The search's results, at the form's left.
     pub found: Option<[f32; 4]>,
     pub form: Option<[f32; 4]>,
-    pub aside: Option<[f32; 4]>,
-    /// The folded aside's rail.
-    pub rail: Option<[f32; 4]>,
-    pub drawer: Option<[f32; 4]>,
 }
 
 /// One tab's view of a tag.
@@ -94,13 +62,12 @@ pub struct TagView {
     /// The scroll is to be put back on the next draw (a view brought back
     /// to the front).
     pub restore: bool,
-    /// The outline lists the type's own section first (Weapon before Item
-    /// before Object); off lists them in storage order.
+    /// The form and the outline list the type's own section first (Weapon
+    /// before Item before Object); off, each after what it is built on, as
+    /// the file stores them.
     pub own_first: bool,
     /// The outline's open nodes, by node key (`outline::Node::key`).
     pub outline_open: BTreeSet<String>,
-    /// The drawer's part on a narrow page; `None` is closed.
-    pub drawer: Option<DrawerPart>,
     pub widths: PaneWidths,
     /// The width class last drawn: `narrow`, `medium` or `wide`.
     pub class: &'static str,
@@ -178,9 +145,8 @@ impl Default for TagView {
             focus: None,
             scroll: Scroll::default(),
             restore: false,
-            own_first: true,
+            own_first: false,
             outline_open: BTreeSet::new(),
-            drawer: None,
             widths: PaneWidths::default(),
             class: "",
             top_row: None,
@@ -213,18 +179,14 @@ impl TagView {
             })),
             "path_bar": self.path_bar,
             "top_row": self.top_row,
-            "scroll": {"form": self.scroll.form, "aside": self.scroll.aside},
+            "scroll": {"form": self.scroll.form},
             "class": self.class,
             "own_first": self.own_first,
-            "drawer": self.drawer.map(DrawerPart::id),
-            "widths": {"found": self.widths.found, "aside": self.widths.aside},
+            "widths": {"found": self.widths.found},
             "panes": {
                 "path_bar": rect(self.drawn.path_bar),
                 "found": rect(self.drawn.found),
                 "form": rect(self.drawn.form),
-                "aside": rect(self.drawn.aside),
-                "rail": rect(self.drawn.rail),
-                "drawer": rect(self.drawn.drawer),
             },
         })
     }
@@ -364,8 +326,8 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_view_lists_its_own_fields_first() {
-        assert!(TagView::new("tag:weap:a").own_first);
+    fn a_fresh_view_lists_what_a_tag_is_built_on_first() {
+        assert!(!TagView::new("tag:weap:a").own_first);
         let location = TagView::new("tag:weap:a").location("data");
         assert_eq!(location["tab"], "data");
         assert!(location["selected"].is_null());

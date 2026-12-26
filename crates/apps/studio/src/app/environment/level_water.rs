@@ -1,0 +1,254 @@
+//! The water a level has of its own (docs/apps/studio/water-and-sky.md, "In
+//! the editor"): one `water_edit::Waters`, laid on the level's ground. All
+//! below the ground's water level is under water, and lakes, rivers and pools
+//! stand where they are put. The rectangles of the Water tool (`app::water`)
+//! are another document, beside this one.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use ground_edit::Ground;
+use ground_edit::sheet::LATTICE;
+use level_packs::water_authored::Doc;
+use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
+use level_picture::dress::Pool;
+use serde::Serialize;
+use water_edit::{LEVEL, Op, Pools, Shape, Waters};
+
+use super::level_docs;
+use super::level_sky;
+use crate::app::App;
+use crate::app::environment_undo::Step;
+
+/// The document, in `sources/<map>/` of its package.
+pub const FILE: &str = "water.json";
+/// Triangles all of a level's water has together, and while it is dragged.
+const TRIANGLES: usize = 16_384;
+const TRIANGLES_DRAGGED: usize = 4_096;
+/// The fewest a body gets, however many there are.
+const FEWEST: usize = 128;
+
+/// The package file the game reads the water of `map` in.
+pub(super) fn item_file(map: &str) -> String {
+    format!("water/{map}-document.water.yaml")
+}
+
+pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
+    let at = sources.join(FILE);
+    let bytes = match std::fs::read(&at) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", at.display())),
+    };
+    let waters: Waters = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))?;
+    waters.check().map_err(|e| format!("{}: {e}", at.display()))?;
+    Ok(Some(waters))
+}
+
+/// All of a level's water as the game and Studio's picture draw it, in its own
+/// colours.
+#[derive(Debug, Default)]
+pub(super) struct Drawn(Vec<Sheet>);
+
+/// Lays `waters` on `ground` and makes its surfaces. With no height sheet
+/// under the level, only rectangles and outlines are laid ([`lay`]).
+pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> Result<Drawn, String> {
+    let laid = lay(waters, ground)?;
+    let whole = if fine { TRIANGLES } else { TRIANGLES_DRAGGED };
+    let each = (whole / laid.pools.all.len().max(1)).clamp(FEWEST, MAX_TRIANGLES / 2);
+    let mut out = Vec::new();
+    for body in &laid.pools.all {
+        let Some(look) = waters.look(&body.look) else { continue };
+        let mesh = body.mesh(&laid.ground, &look, each).map_err(|e| e.to_string())?;
+        if mesh.triangles.is_empty() {
+            continue;
+        }
+        let round = |v: f32| (v * 1_000.0).round() / 1_000.0;
+        let corners = mesh
+            .vertices
+            .iter()
+            .map(|v| [v.at[0], v.at[1], v.at[2], v.depth, v.waves, v.foam, v.uv[0], v.uv[1]].map(round));
+        out.push(Sheet {
+            id: body.id.clone(),
+            look: SheetLook {
+                material: look.material.clone(),
+                colour: look.colour,
+                clarity: look.clarity,
+                waves: [look.waves.height, look.waves.length, look.waves.speed],
+                ripples: look.ripples,
+                crests: look.foam.crests,
+                shine: look.shine,
+            },
+            drift: drift(waters, &body.id),
+            corners: corners.collect(),
+            triangles: mesh.triangles,
+        });
+    }
+    Ok(Drawn(out))
+}
+
+/// How the pattern of body `id` goes along its texture: a river's v runs
+/// against it, other water's u and v are x and y.
+fn drift(waters: &Waters, id: &str) -> [f32; 2] {
+    match waters.body(id) {
+        None => waters.level.flow,
+        Some(body) => match body.shape {
+            Shape::River { speed, .. } => [0.0, -speed],
+            _ => body.flow,
+        },
+    }
+}
+
+impl Drawn {
+    /// For Studio's picture, in the light level ground gets.
+    pub fn pools(&self, light: Option<[f32; 3]>) -> Vec<Pool> {
+        self.0
+            .iter()
+            .map(|s| Pool {
+                colour: lit(s.look.colour, light),
+                clarity: s.look.clarity,
+                ripples: s.look.ripples,
+                shine: s.look.shine,
+                corners: s.corners.iter().map(|&[x, y, z, depth, _, foam, ..]| [x, y, z, depth, foam]).collect(),
+                triangles: s.triangles.clone(),
+            })
+            .collect()
+    }
+
+    /// For the game, with the sky it mirrors when the level has one of its
+    /// own.
+    pub fn doc(&self, sky: Option<&level_sky::Drawn>) -> Doc {
+        let light = sky.map(|s| s.on_level);
+        let sheet = |s: &Sheet| {
+            let look = SheetLook { colour: lit(s.look.colour, light), ..s.look.clone() };
+            Sheet { look, ..s.clone() }
+        };
+        Doc { sheets: self.0.iter().map(sheet).collect(), sky: sky.map(|s| s.mirror.clone()), ..Doc::default() }
+    }
+}
+
+/// Deep water's colour under a light; as it is with no sky to take it from.
+fn lit(colour: [f32; 3], light: Option<[f32; 3]>) -> [f32; 3] {
+    let light = light.unwrap_or([1.0; 3]);
+    std::array::from_fn(|i| (colour[i] * light[i]).clamp(0.0, 1.0))
+}
+
+/// Water on the ground it was laid on.
+pub struct OnGround {
+    pub ground: Arc<Ground>,
+    pub pools: Pools,
+    /// The bodies left out: lakes and rivers of a level with no height sheet.
+    pub left_out: Vec<String>,
+}
+
+/// Lays `waters`. A level with no height sheet has no ground a lake could
+/// fill or a river run down: what is left is laid over none, as deep as it
+/// says it is.
+pub(super) fn lay(waters: &Waters, ground: Option<Arc<Ground>>) -> Result<OnGround, String> {
+    let said = |e: water_edit::Error| e.to_string();
+    if let Some(ground) = ground {
+        let pools = waters.lay(&ground).map_err(said)?;
+        return Ok(OnGround { ground, pools, left_out: Vec::new() });
+    }
+    // The last block of the lattice, where no level is.
+    let nowhere = Ground::flat([LATTICE; 2], [1, 1], 0.0).map_err(|e| e.to_string())?;
+    let needs = |shape: &Shape| matches!(shape, Shape::Lake { .. } | Shape::River { .. });
+    let (left, kept): (Vec<_>, Vec<_>) = waters.bodies.iter().cloned().partition(|b| needs(&b.shape));
+    let pools = Waters { bodies: kept, ..waters.clone() }.lay(&nowhere).map_err(said)?;
+    Ok(OnGround { ground: Arc::new(nowhere), pools, left_out: left.into_iter().map(|b| b.id).collect() })
+}
+
+/// The water before a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Before {
+    waters: Option<Box<Waters>>,
+    /// Which control the step is of: two in a row are one step. None for a
+    /// step that stands alone.
+    control: Option<String>,
+}
+
+impl Before {
+    fn now(app: &App, control: Option<String>) -> Before {
+        Before { waters: app.pairing.environment.own.water.doc.clone().map(Box::new), control }
+    }
+
+    pub(crate) fn joins(&self, other: &Before) -> bool {
+        self.control.is_some() && self.control == other.control
+    }
+
+    /// Puts it back, and answers the step the other way.
+    pub(crate) fn put_back(self, app: &mut App) -> Before {
+        let inverse = Before::now(app, None);
+        put(app, self.waters.map(|w| *w));
+        inverse
+    }
+}
+
+fn put(app: &mut App, waters: Option<Waters>) {
+    let own = &mut app.pairing.environment.own;
+    own.water.put(waters);
+    own.water_moved();
+}
+
+/// The control an op is of. An op that adds or takes away is a step of its
+/// own.
+fn control(waters: &Waters, op: &Op) -> Option<String> {
+    match op {
+        Op::Level { .. } => Some(LEVEL.to_owned()),
+        Op::Put { body, .. } => waters.body(&body.id).map(|b| b.id.clone()),
+        Op::PutLook { look, .. } => {
+            waters.looks.iter().find(|l| l.name == look.name).map(|l| format!("look {}", l.name))
+        }
+        Op::Remove { .. } | Op::RemoveLook { .. } => None,
+    }
+}
+
+/// What the panes and the socket call.
+impl App {
+    /// The water the open level has of its own; `None` while nothing of it was
+    /// changed. The height of the water level is the ground's
+    /// (`ground_edit::Ground::water`), changed where the ground is.
+    pub fn level_water(&self) -> Option<&Waters> {
+        self.pairing.environment.own.water.doc.as_ref()
+    }
+
+    /// Does `op`. A drag of one body is one step of Undo.
+    pub fn level_water_edit(&mut self, op: &Op) -> Result<(), String> {
+        self.level_water_edit_all(std::slice::from_ref(op))
+    }
+
+    /// Does all of `ops` or none, as one step of Undo.
+    pub fn level_water_edit_all(&mut self, ops: &[Op]) -> Result<(), String> {
+        level_docs::follow(self)?;
+        let was = self.pairing.environment.own.water.open()?.cloned().unwrap_or_default();
+        let mut next = was.clone();
+        for op in ops {
+            next.apply(op).map_err(|e| e.to_string())?;
+        }
+        if next == was {
+            return Ok(());
+        }
+        let control = if let [op] = ops { control(&was, op) } else { None };
+        let step = Step::LevelWater(Before::now(self, control));
+        self.pairing.environment.history.note(step, timeline::host_clock::Instant::now());
+        put(self, Some(next));
+        Ok(())
+    }
+
+    /// The level's water laid on its ground now: where each body stands, how
+    /// large and deep it is, and what its author should know.
+    pub fn level_water_laid(&mut self) -> Result<OnGround, String> {
+        level_docs::follow(self)?;
+        let waters = self.level_water().cloned().unwrap_or_default();
+        lay(&waters, level_docs::ground(self))
+    }
+
+    /// Why the water's file cannot be read.
+    pub fn level_water_problem(&self) -> Option<&str> {
+        self.pairing.environment.own.water.unread.as_deref()
+    }
+}
+
+#[cfg(test)]
+#[path = "level_water_tests.rs"]
+mod tests;

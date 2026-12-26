@@ -31,14 +31,15 @@ item dispatches `Action::RestartStudio`; a click on the game item asks the
 launched game to stop and start again on the open document (the same
 requests as Stop and Play).
 
-**Rebuild game**, left of the items, builds the game's `h2` first and
+**Rebuild the game**, with the toolbar's run commands and in **Game** (⌘B),
+builds the game's `h2` first and
 restarts it only once the build has worked: [engine-loop.md](engine-loop.md).
 
 ## Restarting Studio
 
 On normal launch, Studio restores the last closed workspace from its data
 directory. The snapshot holds the open source and scenario, active editor,
-navigation chain, panel layout, drawer, and whether Home or the Tag
+navigation chain, the panes round each screen, and whether Home or the Tag
 Repository was in front. An explicit document on the command line opens
 directly.
 

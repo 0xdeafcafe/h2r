@@ -41,7 +41,10 @@ impl Mesh {
     /// faces keep their ids), and a quad joins each edge of `B` to its
     /// copy. Interior verts of `S` stay `S`'s. Copies and interior verts
     /// then move by `offset`. Counts: V +|Vb|, E +|B| + |Vb|, F +|B|.
-    pub(crate) fn extrude_faces(&mut self, offset: Vec3) -> Result<(), MeshError> {
+    ///
+    /// No quad is made on an edge of `seam` (`ExtrudeAcross`): the region
+    /// goes on past it in another mesh, whose copies land on these.
+    pub(crate) fn extrude_faces(&mut self, offset: Vec3, seam: &[EdgeId]) -> Result<(), MeshError> {
         let s: BTreeSet<FaceId> = self.selected_faces().into_iter().collect();
         if s.is_empty() {
             return Err(MeshError::NothingSelected);
@@ -66,7 +69,7 @@ impl Mesh {
         // selected face ran a -> b, the side keeps that direction on the
         // old edge and runs b' -> a' against the rewired face.
         let mut sides = Vec::new();
-        for &e in &border {
+        for &e in border.iter().filter(|e| !seam.contains(e)) {
             let l = self
                 .edge_loops(e)
                 .into_iter()
@@ -103,6 +106,11 @@ impl Mesh {
         // Interior edges that ran to a border vert now run to its copy.
         for &e in &s_edges {
             self.kill_edge_if_wire(e);
+        }
+        if !seam.is_empty() {
+            for &v in &on_border {
+                self.kill_vert_if_loose(v);
+            }
         }
         if offset != [0.0; 3] {
             let moved: BTreeSet<VertId> = copies.values().copied().chain(interior).collect();

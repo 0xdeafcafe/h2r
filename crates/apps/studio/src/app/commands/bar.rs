@@ -1,14 +1,15 @@
-//! The command bar catalogue. The socket and the window ask for the same
-//! candidates and run the selected target through the same API.
+//! The command pane's rows. The socket and the window ask for the same
+//! ones and run the picked one through the same API.
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
 use super::{
-    Action, App, Palette, QuickTags, Selection, assets, levels, other_assets,
+    Action, App, Palette, QuickTags, Selection, assets, catalogue, levels, other_assets,
 };
 use crate::app::disc_search::Query;
+use crate::app::shortcuts;
 
 #[derive(Clone)]
 pub(crate) enum BarTarget {
@@ -28,6 +29,8 @@ pub(crate) struct BarEntry {
     pub target: BarTarget,
     /// A `field` row's columns.
     pub field: Option<FieldHit>,
+    /// Which way a `setting` row's switch stands.
+    pub on: Option<bool>,
 }
 
 /// A field of the open tag the bar's query names
@@ -65,6 +68,7 @@ impl BarEntry {
             shortcut: String::new(),
             target,
             field: None,
+            on: None,
         }
     }
 }
@@ -76,45 +80,57 @@ fn method(name: &'static str, params: Value) -> BarTarget {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
     All,
-    Open,
+    /// `>`: what a menu runs, the panes to go to and the API's methods.
     Commands,
     Tags,
     Objects,
-    Shell,
+    /// `:`: the open tag's fields.
+    Fields,
     /// `=`: the open tag's fields, by value only.
     Values,
+    /// `/`: what is on or off.
+    Settings,
+    /// `?`: the shortcut table.
+    Help,
+}
+
+/// The character that makes the text a search of one kind, and which.
+const PREFIXES: [(char, Mode); 7] = [
+    ('>', Mode::Commands),
+    ('#', Mode::Tags),
+    ('@', Mode::Objects),
+    (':', Mode::Fields),
+    ('=', Mode::Values),
+    ('/', Mode::Settings),
+    ('?', Mode::Help),
+];
+
+/// Whether `text` starts with a character that makes it a search of one
+/// kind.
+pub(crate) fn prefixed(text: &str) -> bool {
+    text.trim_start().starts_with(PREFIXES.map(|(c, _)| c))
 }
 
 impl Mode {
-    fn parse(text: &str, open: bool) -> (Self, &str) {
+    fn parse(text: &str) -> (Self, &str) {
         let text = text.trim_start();
-        let default = if open { Self::Open } else { Self::All };
-        for (prefix, mode) in [
-            ('>', Self::Commands),
-            ('#', Self::Tags),
-            ('@', Self::Objects),
-            (':', Self::Shell),
-            ('=', Self::Values),
-        ] {
+        for (prefix, mode) in PREFIXES {
             if let Some(rest) = text.strip_prefix(prefix) {
                 return (mode, rest.trim());
             }
         }
-        (default, text.trim_end())
+        (Self::All, text.trim_end())
     }
 
     fn includes(self, kind: &str) -> bool {
         match self {
             Self::All => true,
-            Self::Open => matches!(
-                kind,
-                "level" | "project" | "tag" | "object" | "recent" | "package" | "item" | "voice"
-            ),
-            Self::Commands => matches!(kind, "command" | "method" | "tab"),
+            Self::Commands => matches!(kind, "command" | "method" | "panel" | "setting"),
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
-            Self::Shell => matches!(kind, "tab" | "panel"),
-            Self::Values => kind == "field",
+            Self::Fields | Self::Values => kind == "field",
+            Self::Settings => kind == "setting",
+            Self::Help => kind == "help",
         }
     }
 }
@@ -187,8 +203,6 @@ fn objects(app: &App) -> Vec<BarEntry> {
     rows
 }
 
-/// The panels of the dock, each by name. Home and the menus'
-/// commands are the catalogue's rows ([`super::menu_bar::entries`]).
 /// `Switch BSP… bsp_03`: one row per structure BSP of a level of several,
 /// switching the BSP the paired game renders (`AreaAction::Render`,
 /// docs/apps/studio/bsp-editing.md, "The rendered BSP"). The list is the
@@ -212,7 +226,9 @@ fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     }
 }
 
-fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
+/// The panes, each by name. The menus' commands are the catalogue's rows
+/// ([`super::menu_bar::entries`]).
+fn add_panels(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     for panel in super::panels::PANELS {
         // Playlists are a Live admin's: no row for anyone else.
         if panel.playlists() && !app.live_account.is_admin() {
@@ -243,27 +259,37 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     }
 }
 
-/// The score of a menu command Go to lists by its exact name: above every
-/// fuzzy match.
-const EXACT: i32 = 10_000;
-
-/// The menus' commands (not the API's methods) whose name is `text`.
-fn exact_commands(rows: Vec<BarEntry>, text: &str) -> Vec<BarEntry> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Vec::new();
+/// The keys: every row of the shortcut table, each opening the page that
+/// lists them. `all` is every kind together, where a key whose command
+/// has its own row is left to that row.
+fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
+    let mut seen = HashSet::new();
+    for row in shortcuts::all() {
+        let said = matches!(row.run, shortcuts::Run::Shell(k) if catalogue::keyed(k).is_some_and(|d| d.listed()));
+        if all && said {
+            continue;
+        }
+        let chord = row.chord.label();
+        let id = format!("help:{}:{chord}:{}", row.context.id(), row.label);
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let page = BarTarget::Action(Action::OpenPage("shortcuts".into()));
+        let mut entry = BarEntry::new(id, "help", row.label, row.context.title(), page);
+        entry.shortcut = chord;
+        add(entry, 0);
     }
-    rows.into_iter().filter(|e| e.kind == "command" && e.label.eq_ignore_ascii_case(text)).collect()
 }
 
 fn priority(kind: &str) -> u8 {
     match kind {
         "recent" => 0,
-        "tab" => 1,
-        "project" => 2,
-        "level" => 3,
-        "panel" => 4,
-        "command" => 5,
+        "project" => 1,
+        "level" => 2,
+        "panel" => 3,
+        "command" => 4,
+        "setting" => 5,
+        "help" => 7,
         _ => 6,
     }
 }
@@ -279,8 +305,8 @@ fn rank(rows: &mut [(i32, BarEntry)]) {
     });
 }
 
-/// The tag whose fields the bar searches: the one the Tags tool shows,
-/// when it or a tag document is in front.
+/// The tag whose fields the pane searches when it is told of no other:
+/// the one the Tags tool shows, when it or a tag document is in front.
 pub(crate) fn open_tag(app: &App) -> Option<map::TagId> {
     let front = matches!(app.front_doc(), Some(crate::app::Doc::Tag(_)));
     if !front && app.tool != crate::ToolKind::Tags {
@@ -290,18 +316,12 @@ pub(crate) fn open_tag(app: &App) -> Option<map::TagId> {
     doc.selected.filter(|&id| doc.tag(id).is_some())
 }
 
-/// The open tag's fields `text` names, best first ([`crate::fields::find::rank`]),
-/// at most `limit`; `values` matches the value text only. Each row runs
-/// `tag.view {tag, field}` (a browsed map's tag opens through the Disc
-/// browser), which shows the field and focuses it.
-pub(crate) fn field_rows(app: &App, text: &str, values: bool, limit: usize) -> Vec<BarEntry> {
+/// `tag`'s fields `text` names, best first ([`crate::fields::find::rank`]),
+/// at most `limit`; every one with no text, and `values` matches the value
+/// text only. Each row runs `tag.view {tag, field}` (a browsed map's tag
+/// opens through the Disc browser), which shows the field and focuses it.
+fn field_rows(app: &App, tag: map::TagId, text: &str, values: bool, limit: usize) -> Vec<BarEntry> {
     use crate::fields::{self, find};
-    let Some(tag) = open_tag(app) else {
-        return Vec::new();
-    };
-    if text.trim().is_empty() {
-        return Vec::new();
-    }
     let doc = app.shown_tags();
     let query = if values { format!("={text}") } else { text.to_owned() };
     let link = fields::Link::of(app);
@@ -382,42 +402,40 @@ fn starts_words(terms: &[String], hay: &str) -> bool {
     })
 }
 
-/// The bar's rows for `text`: with a tag open, its fields first
+/// The pane's rows for `text`: with a tag open, its fields first
 /// ([`field_rows`], at most `limit`), then the other kinds ranked
-/// together, at most `limit`.
+/// together, at most `limit`. `within` is the tag being searched inside:
+/// its fields are then all there is, every one of them with no text.
 pub(crate) fn command_rows(
     app: &App,
     text: &str,
-    open: bool,
+    within: Option<map::TagId>,
     commands: impl FnOnce() -> Vec<BarEntry>,
     recents: &[String],
     limit: usize,
     sources: &mut CommandSources,
 ) -> Vec<BarEntry> {
-    let (mode, text) = Mode::parse(text, open);
+    let (mode, text) = Mode::parse(text);
     if limit == 0 {
         return Vec::new();
     }
-    let fields = if mode.includes("field") {
-        field_rows(app, text, mode == Mode::Values, limit)
-    } else {
-        Vec::new()
+    if let Some(tag) = within {
+        return field_rows(app, tag, text, mode == Mode::Values, limit);
+    }
+    // With every kind listed and nothing typed, a tag's hundred fields
+    // would be all there is to see.
+    let fields = match open_tag(app) {
+        Some(tag) if mode.includes("field") && (mode != Mode::All || !text.is_empty()) => {
+            field_rows(app, tag, text, mode == Mode::Values, limit)
+        }
+        _ => Vec::new(),
     };
-    if mode == Mode::Values {
+    if matches!(mode, Mode::Fields | Mode::Values) {
         return fields;
     }
-    // Go to leaves commands out, but a menu command named exactly comes
-    // first: "Save" finds File > Save above files that merely contain the
-    // word.
-    let (commands, exact) = if mode.includes("command") {
-        (commands(), Vec::new())
-    } else if mode == Mode::Open {
-        (Vec::new(), exact_commands(commands(), text))
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let commands = if mode.includes("command") || mode.includes("setting") { commands() } else { Vec::new() };
     let query = Query::parse(text, false);
-    let mut ranked: Vec<(i32, BarEntry)> = exact.into_iter().map(|entry| (EXACT, entry)).collect();
+    let mut ranked: Vec<(i32, BarEntry)> = Vec::new();
     let score = |entry: &BarEntry, base: i32| -> Option<i32> {
         if !mode.includes(entry.kind) {
             return None;
@@ -454,8 +472,11 @@ pub(crate) fn command_rows(
     for entry in commands {
         add(entry, 0);
     }
-    if mode.includes("tab") || mode.includes("command") {
-        add_shell(app, &mut add);
+    if mode.includes("help") {
+        add_help(mode == Mode::All, &mut add);
+    }
+    if mode.includes("panel") {
+        add_panels(app, &mut add);
     }
     if mode.includes("command") {
         add_rendered_bsps(app, &mut add);
@@ -564,31 +585,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn explicit_prefixes_override_quick_open_and_consume_one_character() {
+    fn a_prefix_searches_one_kind_and_is_one_character() {
         for (prefix, mode, kind) in [
             ('>', Mode::Commands, "command"),
+            ('>', Mode::Commands, "panel"),
             ('#', Mode::Tags, "tag"),
             ('@', Mode::Objects, "object"),
-            (':', Mode::Shell, "panel"),
+            (':', Mode::Fields, "field"),
             ('=', Mode::Values, "field"),
+            ('/', Mode::Settings, "setting"),
+            ('?', Mode::Help, "help"),
         ] {
             let text = format!("  {prefix}  find me ");
-            for open in [false, true] {
-                assert_eq!(Mode::parse(&text, open), (mode, "find me"));
-                assert!(mode.includes(kind));
-                assert!(!mode.includes("level"));
-            }
+            assert_eq!(Mode::parse(&text), (mode, "find me"));
+            assert!(prefixed(&text), "{prefix}");
+            assert!(mode.includes(kind));
+            assert!(!mode.includes("level"));
         }
-        assert_eq!(Mode::parse(" ##tag", false), (Mode::Tags, "#tag"));
-        assert_eq!(
-            Mode::parse("  battle rifle ", true),
-            (Mode::Open, "battle rifle")
-        );
-        assert!(Mode::Open.includes("project"));
-        assert!(!Mode::Open.includes("command"));
-        assert!(Mode::All.includes("command"));
-        assert!(Mode::All.includes("field"));
-        assert!(!Mode::Open.includes("field"));
+        assert_eq!(Mode::parse(" ##tag"), (Mode::Tags, "#tag"));
+        assert_eq!(Mode::parse("  battle rifle "), (Mode::All, "battle rifle"));
+        assert!(!prefixed("battle rifle"));
+        for kind in ["level", "command", "field", "setting", "help"] {
+            assert!(Mode::All.includes(kind), "{kind}");
+        }
+    }
+
+    /// The switches are a kind of their own, each saying which way it
+    /// stands; the keys are another, and a key whose command is listed is
+    /// not listed again beside it.
+    #[test]
+    fn settings_and_keys_are_kinds_of_their_own() {
+        let app = App::new();
+        let rows = || super::super::menu_bar::entries(&app);
+        let list = |q: &str| command_rows(&app, q, None, rows, &[], 1000, &mut CommandSources::default());
+        let settings = list("/");
+        assert!(settings.iter().all(|r| r.kind == "setting"));
+        let growth = settings.iter().find(|r| r.id == "menu:allow-growth").unwrap();
+        assert_eq!(growth.on, Some(false));
+        assert!(growth.detail.starts_with("Off \u{b7} "), "{}", growth.detail);
+        let keys = list("?");
+        assert!(keys.iter().all(|r| r.kind == "help" && !r.shortcut.is_empty()));
+        assert!(keys.iter().any(|r| r.label == "Save the document in front" && r.shortcut == "Cmd+S"));
+        let all = list("save");
+        assert!(all.iter().any(|r| r.id == "menu:save"));
+        assert!(all.iter().all(|r| r.label != "Save the document in front"), "Save has its own row");
     }
 
     #[test]
@@ -605,7 +645,7 @@ mod tests {
         let rows = command_rows(
             &app,
             "> smplactn",
-            true,
+            None,
             || extras,
             &["c".into(), "b".into()],
             1,
@@ -615,11 +655,9 @@ mod tests {
         assert_eq!(rows[0].id, "b");
     }
 
-    /// Blind-5 ux #30: Go to lists a menu command typed by its exact name
-    /// first, and only that one; the API's methods are a section of their
-    /// own in Commands mode.
+    /// A command typed by its exact name comes first.
     #[test]
-    fn go_to_lists_an_exact_command_name_first() {
+    fn an_exact_command_name_comes_first() {
         let app = App::new();
         let rows = || {
             vec![
@@ -628,18 +666,17 @@ mod tests {
                 BarEntry::new("method:doc.save".into(), "method", "save", "", BarTarget::Disabled),
             ]
         };
-        let list = |q: &str, open| {
-            command_rows(&app, q, open, rows, &[], 20, &mut CommandSources::default())
+        let list = |q: &str| {
+            command_rows(&app, q, None, rows, &[], 20, &mut CommandSources::default())
                 .into_iter()
                 .filter(|r| matches!(r.kind, "command" | "method"))
                 .map(|r| r.id)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(list("save", true), ["menu:save"], "the exact menu name, no method");
-        assert_eq!(list(" SAVE ", true), ["menu:save"]);
-        assert!(list("sav", true).is_empty(), "Go to lists no partial command");
-        assert_eq!(list(">save", true), ["menu:save", "method:doc.save", "menu:save-as"]);
-        let first = command_rows(&app, "save", true, rows, &[], 20, &mut CommandSources::default());
+        assert_eq!(list(">save"), ["menu:save", "method:doc.save", "menu:save-as"]);
+        assert_eq!(list(" SAVE ")[0], "menu:save");
+        assert_eq!(list("sav").len(), 3, "part of a name finds it too");
+        let first = command_rows(&app, "save", None, rows, &[], 20, &mut CommandSources::default());
         assert_eq!(first[0].id, "menu:save", "above every file and tag");
     }
 
@@ -650,7 +687,7 @@ mod tests {
         let app = tag_tests::placement_app(&dir.0);
         let mut sources = CommandSources::default();
         let list = |q: &str, recent: &[String], limit, sources: &mut CommandSources| {
-            command_rows(&app, q, false, Vec::new, recent, limit, sources)
+            command_rows(&app, q, None, Vec::new, recent, limit, sources)
         };
         let all = list("#", &[], 100, &mut sources);
         assert!(all.len() >= 2);
@@ -720,7 +757,7 @@ mod phrase_tests {
             ]
         };
         let list = |q: &str| {
-            command_rows(&app, q, false, rows, &[], 20, &mut CommandSources::default())
+            command_rows(&app, q, None, rows, &[], 20, &mut CommandSources::default())
                 .into_iter()
                 .filter(|r| matches!(r.kind, "command" | "method"))
                 .map(|r| r.id)

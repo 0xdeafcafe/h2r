@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 use tags::repo::TagKey;
 
-use super::{View, path};
+use super::{View, bytes::Bytes, path};
 use crate::app::frame::{self, Link, Scope};
 use crate::app::graph::Address;
 use crate::app::level_values::Reach;
@@ -35,7 +35,7 @@ use crate::ui::interact;
 /// are left before the words by the level choice go.
 const FIND_W: f32 = 180.0;
 const REACH_W: f32 = 180.0;
-const REACH_WORDS: &str = "Edits apply to";
+pub(in crate::ui::screens) const REACH_WORDS: &str = "Edits apply to";
 const CRUMBS_LEAST: f32 = 260.0;
 /// Under this the views are one list, and the rest keep their icons: how
 /// wide each is then.
@@ -46,21 +46,29 @@ const NARROW_REACH_W: f32 = 44.0;
 const VIEW_LIST: &str = "##tag-view-list";
 const MORE_LIST: &str = "##tag-head-more-list";
 
-/// The views the switch offers: the kind's own editor where it has one the
-/// screen does not draw, then the form and the bytes, each with the lens
-/// of the link that shows it.
+/// The views the switch offers, the one the tag opens on first: its words,
+/// what it shows and the lens of the link that shows it. What the game
+/// holds is one of them only while it is shown.
 fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
-    let kind = frame::kind_tab_of(&link.address).map(|k| (k.label, "Shows the tag in the editor for its kind", "primary"));
-    kind.into_iter()
-        .chain([
-            ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.lens()),
-            ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.lens()),
-        ])
-        .collect()
+    let mut out = vec![
+        ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.id()),
+        ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.id()),
+    ];
+    if let Some(k) = frame::kind_tab_of(&link.address) {
+        let at = usize::from(k.lens != "primary");
+        out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
+        for (n, (lens, words)) in k.views.iter().skip(1).enumerate() {
+            out.insert(at + 1 + n, (*words, "Shows how it is held in a headset", *lens));
+        }
+    }
+    if link.lens == View::Live.id() {
+        out.push(("Game", "What the running game holds of the tag", View::Live.id()));
+    }
+    out
 }
 
 /// Draw the bar for tag `id` of `link`, at the cursor a tool sits at.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View, bytes: &mut Bytes) {
     let ui = cx.ui;
     let [x0, y0] = ui.cursor_screen_pos();
     let width = cx.room[0] - 2.0 * space::ICON;
@@ -73,7 +81,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     whole(cx, link, id);
     let views = views(link);
     let words: Vec<(&str, &str)> = views.iter().map(|(w, does, _)| (*w, *does)).collect();
-    let on = views.iter().position(|(.., lens)| *lens == view.lens()).unwrap_or(0);
+    let on = views.iter().position(|(.., lens)| *lens == link.lens);
+    let on = on.or_else(|| views.iter().position(|(.., lens)| *lens == view.id())).unwrap_or(0);
     let narrow = width < NARROW;
     let picked = if narrow {
         right -= space::ICON + NARROW_VIEWS_W;
@@ -91,14 +100,20 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     }
     let Some(id) = id else { return };
     let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
-    if view == View::Form {
+    if matches!(view, View::Form | View::Bytes) {
         right -= space::ICON + size::TOOL;
         ui.set_cursor_screen_pos([right, y0]);
-        view_menu(ui, app, st, id);
+        match view {
+            View::Bytes => bytes.find_menu(ui, app),
+            _ => view_menu(ui, app, st, id),
+        }
         let find_w = if narrow { NARROW_FIND_W } else { FIND_W.min(width * 0.2) };
         right -= space::ICON + find_w;
         ui.set_cursor_screen_pos([right, level(size::SEARCH)]);
-        find(ui, st, find_w);
+        match view {
+            View::Bytes => bytes.find_box(ui, app.shown_tags(), id, find_w),
+            _ => find(ui, st, find_w),
+        }
     }
     let reach_w = if narrow { NARROW_REACH_W } else { REACH_W.min(width * 0.2) };
     right -= space::WORD + reach_w;
@@ -123,7 +138,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
 }
 
 /// The menu of what can be done with the tag as a whole.
-fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>) {
+pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>) {
     let ui = cx.ui;
     if Tool::new("tag-head-more", Icon::More, "The whole tag", "Copy it, bring it in, take it out as a file, keep it as it is").show(ui) {
         menu::open_below(ui, MORE_LIST, false);
@@ -159,7 +174,7 @@ fn find(ui: &Ui, st: &mut TagsUi, width: f32) {
 }
 
 /// **Edits apply to**: this level alone, or every level that has the tag.
-fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
+pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
     let Some((key, access)) = app.shown_tags().tag(id).map(|t| (TagKey::new(t.group, &t.name), t.access.clone())) else { return };
     let address = Address::tag(&key);
     let browsed = app.browsing().map(str::to_owned);
@@ -246,7 +261,7 @@ fn view_menu(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId) {
     }
     menu::rule(ui);
     let own_first = &mut app.tag_views.live.own_first;
-    if MenuRow::new("tag-own-first", "Its own fields first").does("The sections of the tag's own class over those it shares, or as the file stores them").check(*own_first).show(ui) {
+    if MenuRow::new("tag-own-first", "Its own fields first").does("Vehicle over Unit and Object, which it is built on").check(*own_first).show(ui) {
         *own_first = !*own_first;
     }
     let none = (!st.panel.expandable(id)).then_some("This tag has no lists");

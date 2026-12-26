@@ -2,7 +2,7 @@
 //! (docs/apps/studio/activity.md): a level opening, the disc read, the
 //! tag library's build, the running Jobs (bakes, installs, package
 //! builds), a Campaign Evolved import, a device build, a window capture
-//! and the AI jobs. The footer's activity element, the Jobs drawer's
+//! and the AI jobs. The footer's activity element, the Output pane's
 //! **Running** section and `job.list`'s `activity` all read
 //! [`App::activity`], so the three never disagree.
 use serde_json::{Value, json};

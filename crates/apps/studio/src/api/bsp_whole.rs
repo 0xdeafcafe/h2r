@@ -7,6 +7,8 @@
 //! move, a raise with falloff, smoothing and rounding off, a brush dab.
 //! A live drag (`bsp.whole.drag`, `bsp.whole.drag_end`) is what the
 //! viewport's G, R, S and gizmo send; `bsp.whole.key` is its keymap;
+//! `bsp.whole.build` is the Geometry tool's operations and
+//! `bsp.whole.check` whether the game takes the result (`bsp_build.rs`);
 //! `bsp.whole.materials` and `op: set_material` retexture; `bsp.whole.paint`
 //! paints a face's base map. Undo and save are `bsp.mesh.undo` and
 //! `bsp.mesh.save`: the same map history and the same write (a painted
@@ -20,7 +22,7 @@ use geometry_edit::whole::Dab;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::{MethodDef, P, Provider, Reply, err};
+use super::{MethodDef, P, Provider, Reply, bsp_build, err};
 use crate::App;
 use crate::app::bsp_edit::{BspAction, mode_name};
 use crate::app::bsp_whole::{WholeAction, WholeSelect, WholeShape, WholeStatus};
@@ -41,7 +43,7 @@ const fn def(
 }
 
 /// What every call answers: the whole BSP's state.
-const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","save_refusal":"string|null"}"#;
+const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","trying":"{op,error:string|null}|null","save_refusal":"string|null"}"#;
 
 const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|smooth|round_off|dab|transform","matrix?":"[[4],[4],[4]] (transform)","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
 
@@ -69,8 +71,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_PICK,
-        "A click in the World across every cluster: the element of `mode` (default the clusters' own, else face) under the ray from `origin` along `dir`, on whichever cluster the ray meets first. `extend` toggles it in the selection; a ray that meets nothing clears the selection. One undo step",
-        r#"{"origin":"[x,y,z]","dir":"[x,y,z]","mode?":"vert|edge|face","extend?":"boolean"}"#,
+        "A click in the World across every cluster: the element of `mode` (default the clusters' own, else face) under the ray from `origin` along `dir`, on whichever cluster the ray meets first. `mode` `piece` takes every face joined to the one it meets, over seams, as far as bsp.mesh.select_connected's settings go. `extend` toggles it in the selection; a ray that meets nothing clears the selection. One undo step",
+        r#"{"origin":"[x,y,z]","dir":"[x,y,z]","mode?":"vert|edge|face|piece","extend?":"boolean"}"#,
         STATE,
         r#"{"origin":[1,1,2],"dir":[0,0,-1],"mode":"face"}"#,
     ),
@@ -111,7 +113,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_KEY,
-        "A command of the Blender keymap on the whole selection, with the tool panel's parameters, one undo step: `vert`, `edge`, `face`, `extrude` (along the whole selection's mean normal), `inset`, `bevel`, `loop_cut` (through the edge under the ray `origin`/`dir`, else the lowest selected edge), `subdivide`, `delete`, `dissolve`, `merge` (at the whole selection's centre, so the copies along a seam meet), `weld`, `fill`, `duplicate`, `triangulate`, `tris_to_quads`, `flip`, `recalc_normals`, `all`, `deselect`, `invert`, `linked`, `more`, `less`. G, R and S are drags (bsp.whole.drag)",
+        "A command of the Blender keymap on the whole selection, with the Geometry tool's numbers (bsp.whole.build), one undo step: `vert`, `edge`, `face`, `extrude` (along the whole selection's mean normal), `inset`, `bevel`, `loop_cut` (through the edge under the ray `origin`/`dir`, else the lowest selected edge), `subdivide`, `delete`, `dissolve`, `merge` (at the whole selection's centre, so the copies along a seam meet), `weld`, `fill` (a bridge when two open loops of one area are selected), `duplicate`, `triangulate`, `tris_to_quads`, `flip`, `recalc_normals`, `all`, `deselect`, `invert`, `linked`, `more`, `less`. G, R and S are drags (bsp.whole.drag)",
         r#"{"key":"string","origin?":"[x,y,z]","dir?":"[x,y,z]"}"#,
         STATE,
         r#"{"key":"inset"}"#,
@@ -129,6 +131,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"origin?":"[x,y,z]","dir?":"[x,y,z]","end?":"boolean","size?":"number","color?":"[r,g,b,a?]|#rrggbb","opacity?":"number","hardness?":"number"}"#,
         r#"{"painted":"{bitmap,name,uv:[u,v],material}|null","stroke":"boolean"}"#,
         r#"{"origin":[1,1,5],"dir":[0,0,-1],"size":2,"color":[255,0,0]}"#,
+    ),
+    def(
+        m::BSP_WHOLE_BUILD,
+        "One of the Geometry tool's operations on the selection of every cluster, as one undo step with the level collision rebuilt once: `pull` faces out or in (`taper` narrows the far end, `alone` pulls each along its own normal) or open edges out, `inset`, `bevel`, `cut` a loop round the ring through the edge under the ray (else the lowest selected edge), `divide` the selected edges, `slice` by a plane, `bridge` two open loops of one area, `fill`, `mirror`, `copy_half` (the half in front of the plane replaces the other), `weld`, `delete`. Numbers left out are the tool's own, and the ones given become the tool's. A pull makes no wall along a seam between two areas, and corners put on one side of a seam are put on the other. With `try` it is one frame of a live try: the last is taken back and this one made from the level as it was, until bsp.whole.drag_end keeps it or, with `cancel`, puts it back. REFUSED with the reason changes nothing",
+        bsp_build::PARAMS,
+        STATE,
+        r#"{"op":"inset","thickness":0.5}"#,
+    ),
+    def(
+        m::BSP_WHOLE_CHECK,
+        "Whether the game takes the level as edited: the edges the edits opened or gave three faces (the file's own are not counted), how full the level is of what the game holds (collision faces, rooms, openings between rooms, drawn corners in the fullest room), and each area whose save would be refused, with the reason",
+        "{}",
+        bsp_build::CHECK,
+        "{}",
     ),
 ];
 
@@ -180,6 +196,7 @@ pub fn state_json(s: Option<&WholeStatus>, refusal: Option<String>) -> Value {
         "lightmap_stale": s.lightmap_stale,
         "needs_rebake": s.lightmap_stale > 0,
         "can_undo": s.can_undo,
+        "trying": s.trying.as_ref().map(|(op, error)| json!({"op": op.id(), "error": error})),
         "save_refusal": refusal,
     })
 }
@@ -198,6 +215,16 @@ fn parse_mode(v: Option<&str>) -> Result<Option<SelectMode>, RpcError> {
         Some("face") => Some(SelectMode::Face),
         Some(other) => return Err(err(code::INVALID_PARAMS, format!("mode: {other:?} is not vert, edge or face"))),
     })
+}
+
+/// The `origin` and `dir` params: a ray, or none.
+fn ray(p: &P) -> Result<Option<([f32; 3], [f32; 3])>, RpcError> {
+    match (p.opt_vec3("origin")?, p.opt_vec3("dir")?) {
+        (Some(_), Some([0.0, 0.0, 0.0])) => Err(err(code::INVALID_PARAMS, "dir: give a direction, not zero")),
+        (Some(o), Some(d)) => Ok(Some((o, d))),
+        (None, None) => Ok(None),
+        _ => Err(err(code::INVALID_PARAMS, "give origin and dir together")),
+    }
 }
 
 fn falloff(p: &P) -> Result<Falloff, RpcError> {
@@ -232,8 +259,13 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if dir == [0.0; 3] {
                 return Err(err(code::INVALID_PARAMS, "dir: give a direction, not zero"));
             }
-            let mode = parse_mode(p.opt_str("mode")?)?;
-            run(app, WholeAction::Pick { origin, dir, extend: p.bool("extend")?, mode })?;
+            let extend = p.bool("extend")?;
+            let name = p.opt_str("mode")?;
+            run(app, if name == Some("piece") {
+                WholeAction::PickPiece { origin, dir, extend }
+            } else {
+                WholeAction::Pick { origin, dir, extend, mode: parse_mode(name)? }
+            })?;
             Ok(state(app))
         }
         m::BSP_WHOLE_SELECT => {
@@ -274,13 +306,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::BSP_WHOLE_KEY => {
             let name = p.str("key")?;
             let key = key_named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("key: {name:?} is not a command of the keymap (see bsp.whole.key's summary)")))?;
-            let ray = match (p.opt_vec3("origin")?, p.opt_vec3("dir")?) {
-                (Some(o), Some(d)) => Some((o, d)),
-                (None, None) => None,
-                _ => return Err(err(code::INVALID_PARAMS, "give origin and dir together")),
-            };
-            run(app, WholeAction::Key { key, ray })?;
+            run(app, WholeAction::Key { key, ray: ray(p)? })?;
             Ok(state(app))
+        }
+        m::BSP_WHOLE_BUILD => {
+            let (op, tools) = bsp_build::tools(&app.bsp.build, p)?;
+            let ray = ray(p)?;
+            run(app, if p.bool("try")? { WholeAction::Try { op, tools, ray } } else { WholeAction::Build { op, tools, ray } })?;
+            Ok(state(app))
+        }
+        m::BSP_WHOLE_CHECK => {
+            let health = app.whole_health().ok_or_else(|| err(code::REFUSED, crate::app::bsp_whole::NOT_OPEN))?;
+            Ok(bsp_build::health(&health))
         }
         m::BSP_WHOLE_MATERIALS => {
             let w = app.bsp.whole.clone().ok_or_else(|| err(code::REFUSED, crate::app::bsp_whole::NOT_OPEN))?;
@@ -472,7 +509,7 @@ fn ops(app: &App, p: &P) -> Result<(Vec<MeshOp>, Option<u64>), RpcError> {
             let offset = match (p.opt_vec3("offset")?, p.opt_f32("distance")?) {
                 (Some(o), None) => o,
                 (None, Some(d)) => normal.map(|c| c * d),
-                (None, None) => normal.map(|c| c * app.modeling.tool.params.extrude),
+                (None, None) => normal.map(|c| c * app.bsp.build.pull),
                 (Some(_), Some(_)) => return Err(err(code::INVALID_PARAMS, "give distance or offset, not both")),
             };
             if mode == SelectMode::Face { MeshOp::ExtrudeFaces { offset } } else { MeshOp::ExtrudeEdges { offset } }

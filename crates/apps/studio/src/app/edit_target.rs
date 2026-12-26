@@ -1015,18 +1015,22 @@ impl App {
                     let Ok(addr) = tag_api::addr(doc, tag, &l.path) else {
                         continue;
                     };
+                    let reach = Some(match p.maps {
+                        Maps::Names(_) => Reach::Level,
+                        Maps::Scope(_) => Reach::Everywhere,
+                    });
                     // A field the draft changes again is its unsaved record.
-                    if out.iter().any(|r| r.addr.tag == tag && r.addr.path == addr.path) {
+                    // A saved value for the level and one for everywhere are
+                    // two: both stand.
+                    let both = |r: &Record| r.reach != reach && state == State::Saved;
+                    if out.iter().any(|r| r.addr.tag == tag && r.addr.path == addr.path && !both(r)) {
                         continue;
                     }
                     let read = |b: Option<Vec<u8>>| b.map_or(serde_json::Value::Null, |b| serde_json::json!(::workspace::hex_text(&b)));
                     let disc = read(doc.read_disc(tag, addr.at, addr.len));
                     let now = read(doc.read(tag, addr.at, addr.len));
                     out.push(Record {
-                        reach: Some(match p.maps {
-                            Maps::Names(_) => Reach::Level,
-                            Maps::Scope(_) => Reach::Everywhere,
-                        }),
+                        reach,
                         owners: doc.owners(tag, addr.at, addr.len).tags,
                         addr,
                         disc,

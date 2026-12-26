@@ -4,6 +4,7 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod events;
 mod ground;
 mod hand;
 pub(super) mod land;
@@ -14,7 +15,11 @@ mod paint;
 pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
+mod properties;
+mod squads;
+mod structures;
 pub(super) mod view;
+mod water;
 
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
@@ -30,13 +35,21 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback, keys};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-use crate::ui::{Studio, inspector, interact};
+use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 use hand::Hand;
+use properties::Properties;
 
 pub(super) use level::Level;
 
 const PROPERTIES: &str = "properties";
+
+/// The tools that are written, in the strip's order.
+pub(super) fn tools() -> Vec<WorldTool> {
+    let mut tools: Vec<_> = hand::all().iter().map(|h| h.tool()).collect();
+    tools.sort();
+    tools
+}
 
 /// Whether the World is this screen's: an open level of Halo 2, or none,
 /// with the level or a thing of it in front. A map of another game and the
@@ -57,13 +70,14 @@ pub(super) struct World {
     bring: Option<&'static str>,
     /// The old tool, or the block-out part, that was in front last frame.
     old: bool,
+    properties: Properties,
 }
 
 impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, properties: Properties::default() }
     }
 }
 
@@ -73,16 +87,19 @@ fn playing(app: &App) -> Option<&'static str> {
 }
 
 /// What a thing carried over the picture is, for `App::drop_check`: a tag
-/// of the Library, or a row of the Level pane.
+/// or a structure of the Library, or a row of the Level pane.
 enum Load {
     Tag(Payload),
     Copy(scenario_edit::BlockKind, usize),
+    /// A structure of the player's own pack, by its key.
+    Structure(String),
 }
 
 fn load(cargo: &Cargo) -> Option<Load> {
     match cargo {
         Cargo::Tag { path, class } => Some(Load::Tag(Payload::Tag(format!("tag:{class}:{path}")))),
         Cargo::Thing(thing) => level::entry_of(thing).map(|(kind, i)| Load::Copy(kind, i)),
+        Cargo::Structure(key) => Some(Load::Structure(key.clone())),
         _ => None,
     }
 }
@@ -129,8 +146,8 @@ impl World {
             armed.put_back(cx);
             let now = self.at(tool);
             self.hands[now].taken(cx);
-            // The Sky's and the Light's lists go with their tool. One of the
-            // old panel's tools stays in front.
+            // The Sky's, the Light's and the Squad's tabs go with their tool.
+            // One of the old panel's tools stays in front.
             let (left, tab) = (nature::tab_of(was), nature::tab_of(tool));
             if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
                 cx.app.choose_level_tab(tab);
@@ -155,12 +172,13 @@ impl World {
     }
 
     /// The panel's tab says a tool of the old panel is in front, or the
-    /// Sky's and the Light's lists: bring the pane that has it.
+    /// Sky's, the Light's or the Squad's: bring the pane that has it.
     fn follow_tab(&mut self, cx: &mut Cx<'_, '_>) {
         Studio::world_lens(cx.app);
         let tool = match cx.app.level_tab() {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
+            Some(LevelTab::Encounters) => Some(WorldTool::Squad),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
@@ -191,35 +209,23 @@ impl World {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),
                 },
+                Load::Structure(_) => match app.replace_structure_off() {
+                    Some(why) => Err(why.to_owned()),
+                    None => Ok("Stands it here and builds the map again".to_owned()),
+                },
             })
         });
         let (Some(carried), Some(at)) = (dropped, at) else { return };
         cx.actions.extend(match load(&carried.what) {
             Some(Load::Tag(payload)) => Some(Action::Drop { payload, target: Target::Viewport { at } }),
             Some(Load::Copy(kind, i)) => Some(Action::PlaceAt(kind, Some(i), at)),
-            None => None,
-        });
-    }
-
-    fn properties(cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
-        interact::panel(ui, interact::Panel::TagData);
-        if !inspector::has_scene_pick(cx.app) {
-            let (words, hint) = if cx.app.session.is_open() {
-                ("Nothing is selected", "Click a thing in the picture or in the Level pane")
-            } else {
-                ("No level is open", "Open one to work on it")
-            };
-            feedback::empty(ui, "properties-none", Icon::Select, words, hint, None, room);
-            return;
-        }
-        parts::old(ui, "##world-properties", room, || {
-            if let Some(c) = cx.app.compare() {
-                crate::ui::compare_banner(ui, c);
+            Some(Load::Structure(key)) => {
+                if let Err(why) = cx.app.stand_structure(&key, at) {
+                    cx.app.info(why);
+                }
+                None
             }
-            let studio = &mut *cx.studio;
-            inspector::draw(ui, &studio.fonts, cx.app, &mut studio.inspector);
-            crate::ui::modeling::section(ui, cx.app, &mut studio.modeling, cx.gpu, &mut studio.map_list, cx.actions);
+            None => None,
         });
     }
 }
@@ -271,8 +277,8 @@ impl Screen for World {
         cx.studio.play.prepare_world(cx.app);
         self.follow_tab(cx);
         self.settle(cx);
-        // Tab takes the Building tool here, once there is one.
-        if cx.focused && WorldTool::Building.key().is_some() {
+        // Tab takes the Geometry tool here, and puts it away.
+        if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
         cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
@@ -309,7 +315,7 @@ impl Screen for World {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            PROPERTIES => Self::properties(cx),
+            PROPERTIES => self.properties.draw(cx),
             old::ID => old::draw(cx),
             _ => {
                 let n = self.at(cx.app.world_tool());
@@ -369,6 +375,10 @@ impl Screen for World {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let mut cells = hand.cells;
+        if app.world.structure {
+            let does = "A press on the ground or a wall picks that part of it. Press to stop";
+            cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });
+        }
         let at = app.session.selected_transform().map(|t| t.position);
         if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
             let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
@@ -383,6 +393,12 @@ impl Screen for World {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "world-at" {
             cx.actions.push(Action::FocusSelected);
+            return;
+        }
+        if id == "world-structure" {
+            if let Err(why) = cx.app.work_on_structure(false) {
+                cx.app.info(why);
+            }
             return;
         }
         let n = self.at(cx.app.world_tool());

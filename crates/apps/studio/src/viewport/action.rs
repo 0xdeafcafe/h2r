@@ -12,7 +12,7 @@ use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 use crate::app::{Action, App, Refused};
 #[cfg(feature = "native")]
 use crate::app::{
-    CinematicAction, EncounterAction,
+    CinematicAction, EncounterAction, EventAction,
     bsp_areas::AreaAction,
     bsp_edit::BspAction,
     interact::{Payload, Target},
@@ -66,6 +66,8 @@ pub enum StageAction {
     #[cfg(feature = "native")]
     Encounter(EncounterAction),
     #[cfg(feature = "native")]
+    Event(EventAction),
+    #[cfg(feature = "native")]
     Cinematic(CinematicAction),
 }
 
@@ -106,6 +108,8 @@ impl From<StageAction> for Action {
             S::LeaveGeometry => Self::LeaveGeometry,
             #[cfg(feature = "native")]
             S::Encounter(action) => Self::Encounter(action),
+            #[cfg(feature = "native")]
+            S::Event(action) => Self::Event(action),
             #[cfg(feature = "native")]
             S::Cinematic(action) => Self::Cinematic(action),
         }
@@ -168,6 +172,7 @@ mod tests {
             StageAction::Area(AreaAction::Mode(AreaMode::Geometry)),
             StageAction::LeaveGeometry,
             StageAction::Encounter(EncounterAction::EndGesture),
+            StageAction::Event(EventAction::Here),
             StageAction::Cinematic(CinematicAction::EndGesture),
         ] {
             let said = format!("{action:?}");

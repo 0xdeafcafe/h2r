@@ -480,16 +480,16 @@ pub fn unit(f: &Field) -> Option<&'static str> {
     }
 }
 
-/// The unit as it stands in the field, in words but for a sign everyone
-/// reads. The field's tip and the API have its whole name.
-pub(super) fn suffix(f: &Field) -> Option<&'static str> {
-    match f.unit {
-        Some(Unit::WorldUnitsPerSecond) => Some("world units a second"),
-        Some(Unit::DegreesPerSecond) => Some("° a second"),
-        Some(Unit::Degrees) => Some("°"),
-        Some(Unit::Percent) => Some("%"),
-        None if matches!(f.kind, Kind::Float { hint: Hint::Angle, .. }) => Some("°"),
-        _ => unit(f),
+/// A unit as it stands in the field, in words but for a sign everyone
+/// reads. The field's tip and the API have its whole name; a fraction is
+/// shown as it is stored, and a count says so by its label.
+pub(super) fn suffix(u: Unit) -> Option<&'static str> {
+    match u {
+        Unit::Count | Unit::Index => None,
+        Unit::WorldUnits => Some("units"),
+        Unit::Percent => Some("%"),
+        Unit::Fraction => Some(unit_words(u)),
+        _ => Some(crate::app::field_units::word(u)),
     }
 }
 

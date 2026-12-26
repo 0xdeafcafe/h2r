@@ -194,3 +194,20 @@ workspace_test(
         ":mesh-edit",
     ],
 )
+
+workspace_test(
+    name = "slice",
+    crate = "slice",
+    crate_root = "crates/tools/mesh-edit/tests/slice.rs",
+    description = "The modeling kernel of h2studio: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md)",
+    features = [],
+    manifest = "crates/tools/mesh-edit",
+    package = "mesh-edit",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        ":mesh-edit",
+    ],
+)

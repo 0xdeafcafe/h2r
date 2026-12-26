@@ -29,7 +29,7 @@ const MAX_OPENED: usize = 48;
 type Opened = std::collections::BTreeSet<String>;
 
 /// The tabs of a tag's page, as its link's lens.
-const LENSES: [&str; 5] = ["primary", "data", "bytes", "live", "changes"];
+const LENSES: [&str; 6] = ["primary", "data", "model", "bytes", "live", "changes"];
 
 /// The documents of the strip besides the map and its tags.
 const DOCS: [Doc; 10] = [

@@ -375,3 +375,36 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({"mode": "evolved"}));
     assert_eq!(v["mode"], "dynamic", "the removed Evolved name reads as Dynamic: {v}");
 }
+
+#[test]
+fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({}));
+    assert_eq!((v["tool"].as_str(), v["piece"].clone(), v["structure"].as_bool()), (Some("select"), Value::Null, Some(false)));
+    let tools = v["tools"].as_array().unwrap();
+    let off = |id: &str| tools.iter().find(|t| t["id"] == id).unwrap_or_else(|| panic!("{id}"))["off"].clone();
+    assert!(off("move").is_null());
+    for id in ["place", "path", "volume", "ground", "paint", "water", "sky", "light"] {
+        assert_eq!(off(id), json!("Open a level first"), "{id}");
+        assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"tool": id}))), code::REFUSED, "{id}");
+    }
+    for (name, id) in [("turn", "rotate"), ("size", "scale"), ("move", "move"), ("select", "select")] {
+        assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": name}))["tool"], id);
+    }
+    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"})] {
+        assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+
+    let t = Temp::new("world-tool");
+    let mut app = super::app(&t);
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"piece": "kind:scenery"}));
+    assert_eq!((v["tool"].as_str(), v["piece"].as_str()), (Some("place"), Some("kind:scenery")), "a piece takes Place");
+    assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "water"}))["tool"], "water");
+    assert!(app.water.on);
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"structure": true}));
+    assert_eq!((v["tool"].as_str(), v["structure"].as_bool()), (Some("select"), Some(true)), "no tool of its own over it");
+    assert!(!app.water.on);
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "sky"}));
+    assert_eq!((v["tool"].as_str(), v["structure"].as_bool()), (Some("sky"), Some(false)));
+}

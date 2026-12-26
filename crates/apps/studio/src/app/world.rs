@@ -140,8 +140,11 @@ impl super::App {
     }
 
     /// The frames a second the World's picture comes at, while a game
-    /// draws it.
+    /// draws it in a window.
     pub fn picture_fps(&self) -> Option<f64> {
+        if self.no_window {
+            return None;
+        }
         let picture = self.pairing.picture.as_ref().filter(|p| !p.dead())?;
         Some(picture.stats(std::time::Instant::now()).fps).filter(|fps| *fps > 0.0)
     }

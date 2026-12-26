@@ -1,4 +1,4 @@
-//! The Path tool's panel over the World's picture and its piece picker
+//! What the World's Path pane holds, and the tool's piece picker
 //! (docs/tools/path-array/studio-path-tool.md): the level's placed paths,
 //! the pieces the one in hand repeats, how they are spaced and turned, the
 //! picked point, and Place. The state and the writes are `app::path_tool`,
@@ -15,55 +15,23 @@ use crate::app::App;
 use crate::app::path_tool::{auto_handles, is_smooth, split};
 use crate::theme::{self, ValueBar, icon};
 
-/// The panel's width, pixels.
-pub(crate) const PANEL_WIDTH: f32 = 304.0;
-/// How far the panel stays above the picture's foot (the day bar).
-const PANEL_FOOT: f32 = 56.0;
 /// The most placed paths listed before the list scrolls.
 const LISTED: usize = 5;
 const PICKER: &str = "path-pieces";
 
-/// The panel, down the picture's right edge while the tool is in hand.
-pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
-    use dear_imgui_rs::{StyleColor, StyleVar, WindowFlags};
-    if !app.path_tool.on || size[0] < PANEL_WIDTH + 200.0 || size[1] < 200.0 {
-        app.path_tool.panel = None;
-        return;
+/// What the World's Path pane holds while the tool is in hand.
+pub(crate) fn body(ui: &Ui, app: &mut App) {
+    let _density = theme::density(ui, theme::Density::Compact);
+    paths(ui, app);
+    pieces(ui, app);
+    spacing(ui, app);
+    turn(ui, app);
+    point(ui, app);
+    place(ui, app);
+    // A bar let go, or a number typed and left.
+    if !ui.is_any_item_active() {
+        app.desk_mut().path_settle();
     }
-    let a = [origin[0] + size[0] - PANEL_WIDTH - 10.0, origin[1] + 10.0];
-    // As tall as what it holds, up to the room above the day bar.
-    let h = (size[1] - 10.0 - PANEL_FOOT).max(120.0);
-    if app.path_tool.panel.is_none() {
-        app.path_tool.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
-    }
-    let flags = WindowFlags::NO_TITLE_BAR
-        | WindowFlags::NO_MOVE
-        | WindowFlags::NO_RESIZE
-        | WindowFlags::ALWAYS_AUTO_RESIZE
-        | WindowFlags::NO_COLLAPSE
-        | WindowFlags::NO_DOCKING
-        | WindowFlags::NO_SAVED_SETTINGS
-        | WindowFlags::NO_FOCUS_ON_APPEARING;
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::CANVAS, 0.94));
-    let _rounding = ui.push_style_var(StyleVar::WindowRounding(8.0));
-    let host = controls::Host { pos: origin, size };
-    controls::anchored_window(ui, "##path-panel", host, controls::Anchor::TopRight, [10.0, 10.0], flags)
-        .size_constraints([PANEL_WIDTH, 0.0], [PANEL_WIDTH, h])
-        .build(|| {
-            let (at, drawn) = (ui.window_pos(), ui.window_size());
-            app.path_tool.panel = Some((at, [at[0] + drawn[0], at[1] + drawn[1]]));
-            let _density = theme::density(ui, theme::Density::Compact);
-            paths(ui, app);
-            pieces(ui, app);
-            spacing(ui, app);
-            turn(ui, app);
-            point(ui, app);
-            place(ui, app);
-            // A bar let go, or a number typed and left.
-            if !ui.is_any_item_active() {
-                app.desk_mut().path_settle();
-            }
-        });
 }
 
 /// A bar over one of the recipe's numbers.

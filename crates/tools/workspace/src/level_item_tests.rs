@@ -135,6 +135,26 @@ fn a_saved_level_is_in_the_built_scenario() {
 }
 
 #[test]
+fn a_palette_that_keeps_its_datums_is_read_by_name() {
+    let mut on = set();
+    let was = level(&on);
+    let id = on.find(cc(b"scnr"), SCENARIO).unwrap();
+    let rock = on.find(cc(b"scen"), ROCK).unwrap();
+    let TagPayload::Built(tree) = &mut on.tag_mut(id).unwrap().payload else {
+        panic!("built");
+    };
+    let at = shape("scenery").1.palette.unwrap().0;
+    let list = tree.fixups.iter_mut().find(|f| f.offset == at).unwrap();
+    let FixupKind::Block { child, .. } = &mut list.kind else {
+        panic!("an array");
+    };
+    // As a decomposed map's own scenario has it.
+    child.fixups.clear();
+    child.put_u32(4, rock.0);
+    assert_eq!(level(&on), was);
+}
+
+#[test]
 fn removing_every_row_empties_the_block() {
     let mut on = set();
     let (scenery, s) = shape("scenery");

@@ -1,4 +1,4 @@
-//! Dock destinations shared by shell.panel and the command bar.
+//! Dock destinations shared by shell.panel and the command pane.
 use crate::app::{Action, App, Doc, Surface, level_tab::LevelTab, shell::Scope};
 
 pub(crate) struct Panel {
@@ -171,8 +171,8 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("patches", "Game sync", Shared),
-    Panel::new("jobs", "Jobs", Shared),
+    Panel::new("patches", "Changes", Shared),
+    Panel::new("jobs", "Output", Shared),
     Panel::new("imports", "Imports", Shared),
     Panel::new("console", "Console", Shared),
     Panel::new("problems", "Problems", Shared),

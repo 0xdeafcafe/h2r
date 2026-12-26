@@ -8,6 +8,9 @@
 //! section takes `damage / (maximum_vitality * vitality_percentage)` off what
 //! the section has left, and a response runs when what is left has come down
 //! to its `damage_threshold` (1 untouched, 0 nothing left).
+//!
+//! [`plan`] is the same damage by part and state, as the Model screen's
+//! table has it; [`edit`] changes it; [`hit`] says what a hit would do.
 use std::collections::BTreeMap;
 
 use map::TagId;
@@ -15,6 +18,16 @@ use serde_json::{Value, json};
 
 use super::tag_api;
 use super::tag_doc::TagDoc;
+use super::App;
+use hit::{Blow, Hurt};
+use plan::{Plan, State, Step};
+
+pub mod edit;
+pub mod hit;
+pub mod plan;
+
+/// The most blows the picture keeps.
+const BLOWS: usize = 4096;
 
 fn rows(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
@@ -286,6 +299,184 @@ pub fn read(doc: &TagDoc, hlmt: TagId, variant: Option<usize>) -> Result<Value, 
         "words": lines,
         "notes": notes,
     }))
+}
+
+/// The damage one hit with `with` does, before what it lands on takes any
+/// off: a damage effect's most, what a projectile does when it lands and
+/// when it goes off, a weapon's first barrel, or its blow when it has none.
+pub fn damage_of(doc: &TagDoc, with: TagId) -> Option<f32> {
+    follow(doc, with, 2).filter(|d| *d > 0.0)
+}
+
+fn follow(doc: &TagDoc, from: TagId, deep: u8) -> Option<f32> {
+    let group = doc.tag(from)?.group;
+    let tag = tag_api::read_tag(doc, from).ok()?;
+    let f = &tag["fields"];
+    let of = |v: &Value| {
+        let next = tag_api::find_tag(doc, v.as_str()?)?;
+        if deep == 0 { None } else { follow(doc, next, deep - 1) }
+    };
+    match &group.0 {
+        b"jpt!" => {
+            let most = match &f["damage_upper_bound"] {
+                Value::Array(a) => a.iter().map(number).fold(0.0, f64::max),
+                v => number(v),
+            };
+            Some(most.max(number(&f["damage_lower_bound"])) as f32)
+        }
+        b"proj" => {
+            let all = [of(&f["impact_damage"]), of(&f["detonation_damage"])];
+            all.iter().any(Option::is_some).then(|| all.into_iter().flatten().sum())
+        }
+        b"weap" => rows(&f["barrels"])
+            .first()
+            .and_then(|b| of(&b["projectile"]).or_else(|| of(&b["damage_effect"])))
+            .or_else(|| of(&f["player_melee_damage"])),
+        _ => None,
+    }
+}
+
+/// What `step` does, in a line: `lf_wheel is major damage, plays …`.
+pub fn step_words(step: &Step) -> String {
+    let mut out = Vec::new();
+    if let Some(part) = &step.part {
+        out.push(format!("{part} is {}", step.state.words()));
+    }
+    for (what, v) in [
+        ("plays", &step.plays),
+        ("hurts what is near with", &step.hurts),
+        ("throws out", &step.throws_out),
+        ("breaks off what is at", &step.breaks_off),
+    ] {
+        if let Some(v) = v {
+            out.push(format!("{what} {v}"));
+        }
+    }
+    if let Some(b) = &step.breaks {
+        let group = step.breaks_group.as_ref().map(|g| format!(" {g}")).unwrap_or_default();
+        out.push(format!("{}{group}", words(b)));
+    }
+    if step.has("kills_object") {
+        out.push("kills it".to_owned());
+    }
+    if out.is_empty() {
+        out.push("nothing shows".to_owned());
+    }
+    if step.waits > 0.0 {
+        out.push(format!("{} s later", round(f64::from(step.waits))));
+    }
+    out.join(", ")
+}
+
+/// The table as `model.damage.read` gives it: a row for the whole and one
+/// for each part, and what is marked with the edits that put it right.
+pub fn table(plan: &Plan) -> Value {
+    let step = |part: Option<&str>, t: &Step| {
+        json!({
+            "section": plan.sections.get(t.section).map(|s| &s.name),
+            "path": t.path(),
+            "left": round(f64::from(t.left)),
+            "when": plan.when(part, t),
+            "does": step_words(t),
+        })
+    };
+    let row = |part: Option<&str>| {
+        let section = plan.section(part);
+        let p = part.and_then(|n| plan.part(n));
+        let mut states = serde_json::Map::new();
+        for s in State::ALL {
+            let steps = plan.steps(part, s);
+            let version = p.and_then(|p| p.version(None, s));
+            let shows = match s {
+                State::New => p.and_then(|p| p.choice(None)).map(|c| json!(c.shows)),
+                _ => version.map(|v| json!(v.shows)),
+            };
+            if steps.is_empty() && shows.is_none() {
+                continue;
+            }
+            let steps: Vec<Value> = steps.into_iter().map(|t| step(part, t)).collect();
+            let keeps = version.and_then(|v| v.keeps_playing.as_ref());
+            states.insert(s.label().to_lowercase(), json!({"shows": shows, "keeps_playing": keeps, "steps": steps}));
+        }
+        json!({
+            "part": part,
+            "section": section.map(|s| &s.name),
+            "share": section.map(|s| round(f64::from(s.share) * 100.0) / 100.0),
+            "points": section.map(|s| round(f64::from(plan.points(s)))),
+            "versions": p.map(|p| &p.versions),
+            "states": states,
+        })
+    };
+    let mut parts = vec![row(None)];
+    parts.extend(plan.parts.iter().map(|p| row(Some(&p.name))));
+    let warnings: Vec<Value> = plan
+        .warnings()
+        .iter()
+        .map(|w| {
+            json!({
+                "part": w.part,
+                "states": w.states,
+                "words": w.words,
+                "fix": w.offer.as_ref().map(|(name, edits)| json!({"name": name, "edits": edits})),
+            })
+        })
+        .collect();
+    json!({ "parts": parts, "warnings": warnings })
+}
+
+/// How hurt the model in the picture is, for `model.damage.hit`.
+pub fn hurt_json(plan: &Plan, hurt: &Hurt) -> Value {
+    let parts: Vec<Value> = plan
+        .parts
+        .iter()
+        .map(|p| {
+            let state = hurt.state(&p.name);
+            let left = plan.section(Some(&p.name)).map(|s| (hurt.left(plan, s.index), plan.points(s)));
+            let new = || p.choice(None).and_then(|c| c.shows.clone());
+            let version = p.version(None, state).filter(|_| state != State::New);
+            json!({
+                "part": p.name,
+                "state": state,
+                "shows": version.map_or_else(new, |v| v.shows.clone()),
+                "left": left.map(|(l, _)| round(f64::from(l))),
+                "points": left.map(|(l, all)| round(f64::from(l * all))),
+            })
+        })
+        .collect();
+    let step = |c: &hit::Came| plan.sections.get(c.section)?.steps.get(c.step).map(step_words);
+    json!({
+        "whole": {
+            "left": round(f64::from(hurt.whole)),
+            "points": round(f64::from(hurt.whole * plan.health)),
+            "dead": hurt.dead,
+            "destroyed": hurt.destroyed,
+        },
+        "parts": parts,
+        "came": hurt.came.iter().filter_map(step).collect::<Vec<_>>(),
+    })
+}
+
+impl App {
+    /// Does `blow` to the model in the picture `times` over, and shows it.
+    pub fn model_blow(&mut self, tag: TagId, blow: Blow, times: usize) -> Result<(), String> {
+        self.model_damage_plan(tag)?;
+        let state = self.model_view.state_for(tag);
+        // Setting all of it is a fresh start.
+        if matches!(blow, Blow::Left(_)) {
+            state.blows.clear();
+        }
+        if state.blows.len() + times > BLOWS {
+            return Err(format!("{} hits are on it already: mend it first", state.blows.len()));
+        }
+        state.blows.extend(std::iter::repeat_n(blow, times));
+        state.show_damage = true;
+        Ok(())
+    }
+
+    /// The model in the picture is as new.
+    pub fn model_mend(&mut self, tag: TagId) {
+        self.model_view.state_for(tag).blows.clear();
+    }
 }
 
 #[cfg(test)]

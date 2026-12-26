@@ -27,7 +27,7 @@ impl Rect {
     }
 
     /// `w` points on the left, the rest after a gap on the right.
-    pub(super) fn split_x(self, w: f32) -> (Rect, Rect) {
+    pub(crate) fn split_x(self, w: f32) -> (Rect, Rect) {
         let w = w.clamp(1.0, (self.size[0] - PANE_GAP - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
@@ -65,6 +65,17 @@ impl Rect {
 
 thread_local! {
     static NEXT: Cell<Option<Rect>> = const { Cell::new(None) };
+    static OVER: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Draw `body` with every [`pane`] of it over the rest of the page, for one
+/// that slid out from the window's edge: `Some(true)` as it comes, when it
+/// also takes the keyboard. `None` leaves them in the page.
+pub(crate) fn raised<R>(over: Option<bool>, body: impl FnOnce() -> R) -> R {
+    let was = OVER.replace(over);
+    let answer = body();
+    OVER.set(was);
+    answer
 }
 
 /// The rectangle the next [`pane`] is pinned to: set by the frame before it
@@ -79,7 +90,10 @@ pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
     // (a selectable that fills the line, then another beside it) would
     // otherwise pull it left under its neighbour.
     let w = if extra.contains(WindowFlags::HORIZONTAL_SCROLLBAR) { w } else { w.scroll([0.0, -1.0]) };
-    let w = w.flags(PANE | extra);
+    let w = match OVER.get() {
+        Some(fresh) => w.flags((PANE | extra) - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS).focused(fresh),
+        None => w.flags(PANE | extra),
+    };
     match NEXT.with(|n| n.take()) {
         Some(r) => w.position(r.pos, Condition::Always).size(r.size, Condition::Always),
         None => w,

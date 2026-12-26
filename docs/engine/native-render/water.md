@@ -179,6 +179,25 @@ Foam is ridged value noise on a lattice that wraps. The skies are gradients with
 
 Limits: the vertex values are constant over a surface, so there is no bank fade at a shore and no painted shape. Halo 3's waves are drawn only: the simulation still gets no wave body for placed water, so things float on the flat plane. A preset is made again at each load: Halo 3's maps take a few milliseconds and about 1.9 MiB with mips.
 
+### Sheets
+
+A `water` item may also hold bodies with a mesh of their own (`level_packs::water_sheets::Sheet`): the seas, lakes and rivers Studio lays on a map's ground ([water-and-sky.md](../../apps/studio/water-and-sky.md)). `game_render::native_water_authored::sheets::lay` puts each into the pack after the rectangles, as a surface under a look of its own.
+
+| Of a sheet | In the pack |
+|---|---|
+| corner: depth | water value 1; the water fades in over the first 0.12 units (bank alpha 1) |
+| corner: share of the waves, share of the foam | water values 6 and 7, read through a ramp as the look's shape map (red and green along u, blue along v) |
+| waves: height, length, speed | the `halo3` preset's arrays: a tile of two lengths, the period its speed gives, the amplitude its height |
+| ripples | the detail slope's steepness and one slope layer |
+| colour, clarity | the flat water colour, and a murkiness that leaves a twentieth of the bed's light at `clarity` |
+| foam on crests | where on a wave the height foam starts |
+| shine | the Fresnel coefficient |
+| drift | added to every scroll of the look |
+| `material` | the level's own look of that name in place of all of these, lying flat |
+| the document's `sky` (`Mirror`) | the environment cube, its alpha over the sunspot cut round the sun |
+
+A sheet is lit by no page, so its colour is what the document gives. It gives the simulation no waves: nothing floats on it and an eye under it sees no fog.
+
 ### Tessellation
 
 Retail's `water_tessellation` pass gives each edge a factor by distance; `water::edges` is that on the CPU.

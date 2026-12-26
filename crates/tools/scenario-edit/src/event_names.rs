@@ -6,17 +6,20 @@
 //! labels are read by the census the host reads them by
 //! ([`forge_doc::labelled`], [`VolumeRow`]): an object or a trigger volume by
 //! the name the scenario gives it, a netgame flag by its type's own label. A
-//! name the host cannot reach is not offered, and [`Resolver::why_not`] says
-//! why.
+//! squad is one of the Firefight kit's slots, or one of the level's own by
+//! its name, as its orders are. A name the host cannot reach is not offered,
+//! and [`Resolver::why_not`] says why.
 
 use std::collections::BTreeMap;
 
 use forge_doc::{CENSUS_FLAG_LIMIT, FlagRow, MapRows, VolumeFault, VolumeRow, labelled};
 use map::scenario_layout::flag_rules::FLAGS;
+use rules::caps::ai_name_fault;
 use rules::events::{Kind, Resolver, Thing};
 use rules::labels::{Class, of_name};
 use tags::bytes::{i16_at, u16_at};
 
+use crate::encounters::name32;
 use crate::volumes::VolumeKind;
 use crate::{BlockKind, NameKind, Scenario, layout};
 
@@ -24,13 +27,20 @@ use crate::{BlockKind, NameKind, Scenario, layout};
 /// `ff_slot_15`, which the map's Firefight kit holds.
 const SLOT_PREFIX: &str = "ff_slot_";
 const SLOTS: u8 = 16;
+/// What every squad of the kit begins with, those it keeps its characters
+/// in among them.
+const KIT_PREFIX: &str = "ff_";
 
 const SPELLING: &str = "a name no script can spell, which has only letters, digits, _, - and .";
 const MOVES: &str = "a trigger volume that moves with an object, and an area of an event stands still";
 const SWITCH: &str = "a trigger volume that switches the level's parts, and no area";
 const NO_SIZE: &str = "a trigger volume with no size, which nobody can be in";
 const TAKEN: &str = "a trigger volume with the name of another thing, which a script finds first: give it its own";
-const SQUAD: &str = "a squad of the map's own, and events have only the Firefight kit's, ff_slot_00 to ff_slot_15";
+const KEPT: &str = "a squad the Firefight kit keeps for itself: use ff_slot_00 to ff_slot_15";
+const NO_START: &str = "a squad with no starting location, so it cannot come out: give it one";
+const SQUAD_SPELLING: &str = "a squad with a name no script can spell, which is 1 to 31 plain characters";
+const SQUAD_TWICE: &str = "a squad with the name of one before it, which a script finds first: give it its own";
+const SQUADS: &str = "a group of squads, and an event has one squad at a time: name the squad";
 const GROUP: &str = "a device group: name the door or the lift itself";
 
 /// The names of one scenario, as it is when they are read. Read them again
@@ -39,6 +49,7 @@ const GROUP: &str = "a device group: name the door or the lift itself";
 pub struct LevelNames {
     things: BTreeMap<String, Thing>,
     refused: BTreeMap<String, &'static str>,
+    orders: Vec<String>,
 }
 
 impl LevelNames {
@@ -94,6 +105,8 @@ impl LevelNames {
                 placed.insert((t.block, t.index as usize), thing);
             }
         }
+        let encounters = &s.encounters().now;
+        let mut squads = Vec::new();
         for n in names {
             let why = match n.kind {
                 NameKind::Object => match n.of {
@@ -106,14 +119,27 @@ impl LevelNames {
                     },
                     None => continue,
                 },
-                NameKind::Squad => match slot(&n.name) {
-                    Some(slot) => {
-                        let squad = Thing { kind: Kind::Squad(slot), label: String::new() };
-                        things.entry(n.name).or_insert(squad);
-                        continue;
+                NameKind::Squad => {
+                    // The host takes the first of a name, whatever its case.
+                    let first = !squads.contains(&n.name.to_ascii_lowercase());
+                    squads.push(n.name.to_ascii_lowercase());
+                    let starts = encounters.squads.get(n.index).is_some_and(|q| !q.starts.is_empty());
+                    let kind = match slot(&n.name) {
+                        Some(slot) => Ok(Kind::Squad(slot)),
+                        None if n.name.starts_with(KIT_PREFIX) => Err(KEPT),
+                        None if !spelled(&n.name) => Err(SQUAD_SPELLING),
+                        None if !first => Err(SQUAD_TWICE),
+                        None if !starts => Err(NO_START),
+                        None => Ok(Kind::LevelSquad),
+                    };
+                    match kind {
+                        Ok(kind) => {
+                            things.entry(n.name).or_insert(Thing { kind, label: String::new() });
+                            continue;
+                        }
+                        Err(why) => why,
                     }
-                    None => SQUAD,
-                },
+                }
                 NameKind::Volume => match &areas[&n.index] {
                     Ok(label) => {
                         let kind = if of_area[label.as_str()] > 1 { Kind::SquadPlace } else { Kind::Area };
@@ -122,7 +148,7 @@ impl LevelNames {
                     }
                     Err(why) => *why,
                 },
-                NameKind::SquadGroup => SQUAD,
+                NameKind::SquadGroup => SQUADS,
                 NameKind::DeviceGroup => GROUP,
             };
             refused.entry(n.name).or_insert(why);
@@ -131,7 +157,16 @@ impl LevelNames {
         for thing in flagged {
             things.entry(thing.label.clone()).or_insert(thing);
         }
-        Self { things, refused }
+        let mut orders: Vec<String> =
+            encounters.orders.iter().map(|o| name32(&o.raw, 0)).filter(|n| spelled(n)).collect();
+        orders.sort_unstable_by_key(|n| n.to_ascii_lowercase());
+        orders.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        Self { things, refused, orders }
+    }
+
+    /// The level's orders a squad can be given, each name once.
+    pub fn orders(&self) -> &[String] {
+        &self.orders
     }
 }
 
@@ -146,6 +181,10 @@ impl Resolver for LevelNames {
 
     fn why_not(&self, name: &str) -> Option<String> {
         self.refused.get(name).map(|why| (*why).to_string())
+    }
+
+    fn has_order(&self, name: &str) -> bool {
+        self.orders.iter().any(|o| o.eq_ignore_ascii_case(name))
     }
 }
 
@@ -167,6 +206,11 @@ fn area(entry: &[u8], name: &str, index: u32, of_label: &BTreeMap<&str, usize>) 
 fn travels(s: &Scenario, machine: usize) -> bool {
     let group = s.get(BlockKind::Machines, machine, layout::POSITION_GROUP_FIELD);
     group.ok().and_then(|v| v.as_int()).is_some_and(|g| g >= 0)
+}
+
+/// Whether a script can write the name of a squad or an order.
+fn spelled(name: &str) -> bool {
+    name.is_ascii() && ai_name_fault(name).is_none()
 }
 
 fn slot(squad: &str) -> Option<u8> {
@@ -266,11 +310,41 @@ mod tests {
         bytes[at..at + 10].copy_from_slice(b"ff_slot_03");
         let names = LevelNames::of(&read(bytes));
         assert_eq!(names.find("ff_slot_03"), thing(Kind::Squad(3), ""));
-        assert_eq!(names.find("elites"), None);
-        assert_eq!(names.why_not("elites").as_deref(), Some(SQUAD));
         for other in ["ff_slot_3", "ff_slot_16", "ff_slot_003", "ff_slot_+3", "ff_drop_03"] {
             assert_eq!(slot(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_squad_of_the_levels_own_comes_by_its_name_with_an_order() {
+        let names = LevelNames::of(&read(fixture_with_encounters()));
+        assert_eq!(names.find("grunts"), thing(Kind::LevelSquad, ""));
+        assert_eq!(names.find("elites"), thing(Kind::LevelSquad, ""));
+        assert_eq!(names.orders(), ["advance"]);
+        assert_eq!(names.why_not("assault").as_deref(), Some(SQUADS));
+        let out = |order: &str| at_start(Action::SpawnSquad { squad: "elites".into(), order: Some(order.into()) });
+        // The host reads a name whatever its case.
+        for order in ["advance", "Advance"] {
+            if let Err(found) = build(BASE, &out(order), &names) {
+                panic!("{}", found[0]);
+            }
+        }
+        let found = check(BASE, &out("retreat"), &names);
+        assert_eq!(found[0].problem, Problem::NoOrder("retreat".into()));
+    }
+
+    #[test]
+    fn a_squad_that_cannot_come_out_says_why() {
+        let why = |squad: usize, at: usize, bytes: &[u8]| {
+            let mut b = fixture_with_encounters();
+            b[sfile(encounters_at::SQUADS + squad * 0x74) + at..][..bytes.len()].copy_from_slice(bytes);
+            LevelNames::of(&read(b))
+        };
+        assert_eq!(why(1, 0x48, &0u32.to_le_bytes()).why_not("elites").as_deref(), Some(NO_START));
+        assert_eq!(why(1, 0, b"ff_class_elite").why_not("ff_class_elite").as_deref(), Some(KEPT));
+        let twice = why(1, 0, b"Grunts");
+        assert_eq!(twice.find("grunts"), thing(Kind::LevelSquad, ""));
+        assert_eq!(twice.why_not("Grunts").as_deref(), Some(SQUAD_TWICE));
     }
 
     #[test]

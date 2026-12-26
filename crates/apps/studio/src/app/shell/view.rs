@@ -381,9 +381,9 @@ impl App {
         }
     }
 
-    /// The level's Scripts and Cinematics are on the strip: a Halo 2 level
-    /// is open in the map's tab.
-    fn level_tools(&self) -> bool {
+    /// The level has Scripts and Cinematics: a Halo 2 level is open in the
+    /// map's tab.
+    pub(crate) fn level_tools(&self) -> bool {
         self.tabs.has(Doc::Map) && self.session.is_open() && self.loaded_halo1().is_none()
     }
 
@@ -440,15 +440,21 @@ impl App {
         if wide || self.on_repository() { Body::Bench } else { Body::Dock }
     }
 
-    /// Home is pinned first, then World and its tools while a level is
-    /// open, then the remaining link pages and document tabs.
+    /// Home is pinned first, then World while a level is open with the
+    /// pages of it that were opened, then the remaining link pages and
+    /// document tabs.
     pub fn strip_pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::Link(LinkPage::Home)];
         if self.tabs.has(Doc::Map) {
             pages.push(Page::World);
         }
         if self.level_tools() {
-            pages.extend([Page::Scripts, Page::Cinematics]);
+            let key = self.level_tab_key();
+            let open = self.tabs.level.iter().filter(|(level, _)| Some(level) == key.as_ref()).map(|(_, page)| *page);
+            pages.extend(open);
+            if let Some(front) = self.level_page().filter(|page| !pages.contains(page) && self.front_page() == *page) {
+                pages.push(front);
+            }
         }
         pages.extend(self.tabs.links.iter().filter(|(link, _)| *link != LinkPage::Home).map(|(link, _)| Page::Link(*link)));
         if let front @ Page::Link(_) = self.front_page()
@@ -468,7 +474,17 @@ impl App {
     /// page in the strip, and the page keeps the link it is on, so it comes
     /// back as it was left. Run after each action and before each frame
     /// reads its page.
+    ///
+    /// The level's Scripts or Cinematics in front joins the strip too, and
+    /// stays until it is closed.
     pub fn sync_pages(&mut self) {
+        let front = self.front_page();
+        if matches!(front, Page::Scripts | Page::Cinematics)
+            && let Some(key) = self.level_tab_key()
+            && !self.tabs.level.iter().any(|(level, page)| *level == key && *page == front)
+        {
+            self.tabs.level.push((key, front));
+        }
         let Some(link) = self.frame.chain.current() else {
             return;
         };
@@ -730,8 +746,8 @@ impl App {
     }
 
     /// Close the page in front as the strip's **Close page** does: a
-    /// document's tab (its editor asking about unsaved edits first) or a
-    /// link page. Home, World and the level's Scripts and Cinematics stay.
+    /// document's tab (its editor asking about unsaved edits first), a link
+    /// page or the level's Scripts and Cinematics. Home and World stay.
     pub fn close_front_page(&mut self) -> Result<(), String> {
         match self.front_page() {
             Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close scenario closes it".into()),
@@ -751,8 +767,24 @@ impl App {
                 Ok(())
             }
             page @ (Page::Scripts | Page::Cinematics) => {
-                Err(format!("{} stays open", self.page_title(page)))
+                self.close_level_page(page);
+                Ok(())
             }
+        }
+    }
+
+    /// Take the open level's Scripts or Cinematics off the strip. In front,
+    /// it gives way to the level.
+    pub fn close_level_page(&mut self, page: Page) {
+        let Some(key) = self.level_tab_key() else { return };
+        self.tabs.level.retain(|(level, open)| *level != key || *open != page);
+        let tab = match page {
+            Page::Scripts => LevelTab::Scripts,
+            Page::Cinematics => LevelTab::Cinematics,
+            _ => return,
+        };
+        if self.level_tab() == Some(tab) {
+            self.frame.level_tabs.insert(key, LevelTab::Outliner);
         }
     }
 

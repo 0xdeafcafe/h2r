@@ -30,6 +30,7 @@ mod aim;
 pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
+mod bsp_build;
 mod bsp_whole;
 mod interact;
 mod layout;
@@ -117,6 +118,8 @@ mod sky;
 mod path;
 mod palettes;
 mod place;
+mod level_sky;
+mod level_water;
 mod terrain;
 mod water;
 mod inspect;
@@ -124,6 +127,7 @@ mod world_pick;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
+mod try_it;
 pub(crate) mod models;
 mod names;
 mod nav;
@@ -157,6 +161,7 @@ pub(crate) mod cinematic_marks;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
+pub(crate) mod events;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
 pub mod scope;
@@ -791,16 +796,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LAYOUT_GET,
-        "The window's four fixed regions for the workspace in front (map or repository): the library region (the tag library sidebar, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches or review, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
+        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the tag library sidebar, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
         "{}",
-        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
+        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` shows or folds the sidebar, `library_width` sets its width in points (null resets to 280), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its five panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
-        r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|review|null","drawer_height?":"number|null","world_mode?":"string","world_beside?":"boolean|null"}"#,
-        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
+        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` shows or folds the sidebar, `library_width` sets its width in points (null resets to 280), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` docks one of the window's own panes at the foot (null puts them away), `drawer_height` pins the height there (null for the usual one), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). For the page in front, `panes` gives a pane a place (left, right, below, foot), \"open\" or \"closed\", `pane_sizes` a place its size in points (null for the usual one), and `put_away` puts a place away to the window's edge, or docks it again. Any other key is INVALID_PARAMS naming these, as is a pane the page does not have; REFUSED for a move or a size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|review|null","drawer_height?":"number|null","panes?":"{id: left|right|below|foot|open|closed}","pane_sizes?":"{place: number|null}","put_away?":"{place: boolean}","world_mode?":"string","world_beside?":"boolean|null"}"#,
+        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
@@ -891,7 +896,7 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_CAPTURE,
         "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
         r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
-        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
@@ -1141,21 +1146,21 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::COMMAND_LIST,
-        "Search ick's command bar. Use open mode for destinations. A prefix selects its own mode.",
-        r#"{"query":"string","mode?":"all|open","limit?":"integer"}"#,
-        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields}]"}"#,
-        r#"{"query":":level"}"#,
+        "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
+        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
+        r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id in its query and mode. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","mode?":"all|open","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The panel id is listed by the command bar. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
         r#"{"panel":"string"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
@@ -1169,14 +1174,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command pane and this list read the same one). `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
         r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command bar and press Enter: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text with a > # @ : = prefix) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
         r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,
@@ -1191,7 +1196,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_DIALOG,
         "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open|agent} for command-bar"}"#,
+        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),

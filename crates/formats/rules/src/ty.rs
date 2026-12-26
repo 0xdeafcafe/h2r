@@ -11,6 +11,11 @@ pub const MAX_PLAYERS: usize = Limits::RETAIL.players;
 pub const MAX_TEAMS: usize = Limits::RETAIL.teams;
 /// Kit squad slots (`firefight::director::SQUAD_SLOTS`).
 pub const MAX_SQUADS: usize = 16;
+/// The level's own squads one script names at most (`level_squad`). Each is
+/// a squad value from [`MAX_SQUADS`] on, as the game numbers it.
+pub const MAX_LEVEL_SQUADS: usize = 16;
+/// Every squad value: the kit's slots, then the level's own.
+pub const SQUADS: usize = MAX_SQUADS + MAX_LEVEL_SQUADS;
 /// Members a label allows at most (`LabelDef::max`), and so the most a
 /// labelled set visits. A label whose `max` is this states no limit.
 pub const MAX_LABELLED: usize = 256;
@@ -117,7 +122,7 @@ impl Ty {
             Ty::Player => value == NONE || below(MAX_PLAYERS),
             Ty::Team => value == NONE || below(MAX_TEAMS),
             Ty::Object => true,
-            Ty::Squad => below(MAX_SQUADS),
+            Ty::Squad => below(SQUADS),
             Ty::Timer => value >= 0,
             Ty::Class => value == NONE || below(sizes.strings),
             Ty::Tag => value == NONE || below(sizes.tags),
@@ -289,6 +294,8 @@ mod tests {
         };
         assert!(Ty::Player.valid(NONE, &sizes));
         assert!(!Ty::Player.valid(16, &sizes));
+        assert!(Ty::Squad.valid(31, &sizes), "the last of the level's own");
+        assert!(!Ty::Squad.valid(32, &sizes));
         assert!(Ty::Tag.valid(0, &sizes));
         assert!(!Ty::Tag.valid(1, &sizes));
         assert!(!Ty::Label.valid(NONE, &sizes));

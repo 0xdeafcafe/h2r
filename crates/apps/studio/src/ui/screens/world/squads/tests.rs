@@ -1,0 +1,98 @@
+//! The Squad tool in the World, over the invented level's encounters.
+use dear_imgui_rs::Key;
+use scenario_edit::fixture;
+
+use super::*;
+use crate::app::shell_tests::Temp;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+use crate::ui::screens::world::tests::window;
+
+fn level(t: &Temp, bytes: Vec<u8>) -> App {
+    let map = t.0.join("arena.map");
+    std::fs::write(&map, bytes).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app
+}
+
+fn click(h: &mut Headless, app: &mut App, target: &str) {
+    h.step(app, &Step::Click(target.into(), Button::Left)).unwrap_or_else(|e| panic!("{target}: {e}"));
+    h.step(app, &Step::Wait(3)).unwrap();
+}
+
+#[test]
+fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("squad-hand-pick");
+    let mut app = level(&t, fixture::fixture_with_encounters_at_end());
+    let mut h = window(&mut app, WorldTool::Squad);
+    assert!(app.desk().encounters_open(), "the picture shows the squads");
+    assert_eq!(app.encounters.placing, Some(Placing::Squad));
+    click(&mut h, &mut app, "pane-world-squads>###squads-0");
+    assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
+    assert_eq!(app.encounters.placing, Some(Placing::Start), "the next press adds to it");
+    assert!(h.scene.find("pane-world-squad>###squad-character").is_ok());
+    assert!(h.scene.find("pane-world-squad>###start-character").is_err());
+    click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
+    assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
+    assert!(h.scene.find("pane-world-squad>###start-character").is_ok());
+    // Pressed again it gives the squad back.
+    click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
+    assert_eq!(app.encounters.selected, Some(Target::Squad(0)));
+    // Escape: what is picked, then the tool.
+    app.dispatch(Action::StepOut);
+    assert_eq!((app.encounters.selected, app.world_tool()), (None, WorldTool::Squad));
+    app.dispatch(Action::StepOut);
+    assert_eq!(app.world_tool(), WorldTool::Select);
+}
+
+#[test]
+fn a_name_typed_under_the_list_is_a_squad_and_the_next_press_goes_into_it() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("squad-hand-new");
+    let mut app = level(&t, fixture::fixture_with_encounters_at_end());
+    let mut h = window(&mut app, WorldTool::Squad);
+    click(&mut h, &mut app, "pane-world-squads>##squad-new");
+    h.step(&mut app, &Step::Type("hall".into())).unwrap();
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    assert_eq!(app.session.encounters().unwrap().now.squads[2].name(), "hall");
+    assert_eq!((app.encounters.selected, app.encounters.placing), (Some(Target::Squad(2)), Some(Placing::Start)));
+    // The map's own stay, and one made here goes.
+    click(&mut h, &mut app, "pane-world-squads>##squads-delete");
+    assert_eq!(app.session.encounters().unwrap().now.squads.len(), 2);
+}
+
+#[test]
+fn a_level_with_no_squads_says_how_to_put_one_there() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("squad-hand-none");
+    let mut app = level(&t, fixture::fixture_with_named_volumes());
+    let h = window(&mut app, WorldTool::Squad);
+    assert!(h.scene.find("pane-world-squad>###squad-first").is_ok());
+    assert!(h.scene.find("pane-world-squads>##squad-new").is_ok());
+}
+
+#[test]
+fn the_status_says_what_a_press_does_and_the_facts_what_is_picked() {
+    let t = Temp::new("squad-hand-status");
+    let mut app = level(&t, fixture::fixture_with_encounters_at_end());
+    app.choose_level_tab(crate::app::level_tab::LevelTab::Encounters);
+    let hand = Squads::default();
+    app.encounter_apply(EncounterAction::Arm(Some(Placing::Squad))).unwrap();
+    assert!(hand.status(&app).hint.contains("a new squad"));
+    app.encounter_apply(EncounterAction::Select(Some(Target::Squad(0)))).unwrap();
+    assert!(hand.status(&app).hint.contains("add one to grunts"));
+    assert_eq!(hand.facts(&app), Some(("grunts".into(), "2 members, zone_a".into())));
+    app.encounter_apply(EncounterAction::Select(Some(Target::Area(0, 0)))).unwrap();
+    assert!(hand.status(&app).hint.contains("firing point to front"));
+    assert_eq!(hand.facts(&app), Some(("front".into(), "2 firing points, zone_a".into())));
+    assert!(hand.status(&app).cells.iter().any(|c| c.words == "2 squads"));
+    // Off, the bar says why.
+    assert_eq!(put_off(&app, Placing::Start), Some("Pick a squad first"));
+    assert_eq!(put_off(&app, Placing::Position), None);
+}

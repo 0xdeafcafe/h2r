@@ -14,7 +14,7 @@ use crate::collide::{Collision, Solid};
 use crate::find::Proposal;
 use crate::joint::Joint;
 use crate::level::{EMPTY, Level, grow};
-use crate::recipe::Recipe;
+use crate::recipe::{Kind, Recipe};
 
 /// The pack's package.
 pub const PACKAGE: &str = "disc-structures";
@@ -143,6 +143,25 @@ pub struct Row {
     pub pictures: Vec<String>,
 }
 
+impl Row {
+    /// Whether each word of `find` is in its name, its level, its style, its
+    /// kind or its tags.
+    pub fn fits(&self, find: &str) -> bool {
+        let r = &self.summary.recipe;
+        let own = [
+            r.name.as_str(),
+            self.summary.from.as_str(),
+            r.style.key(),
+            r.kind.key(),
+        ];
+        let tags = r.tags.iter().map(String::as_str);
+        let words: Vec<String> = own.into_iter().chain(tags).map(str::to_lowercase).collect();
+        find.to_lowercase()
+            .split_whitespace()
+            .all(|f| words.iter().any(|w| w.contains(f)))
+    }
+}
+
 /// What is in the pack, in the recipe file's order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Index {
@@ -175,6 +194,16 @@ impl Index {
                 None => self.structures.push(row),
             }
         }
+    }
+
+    /// Those that fit `find`, by kind, as the library shows them.
+    pub fn groups(&self, find: &str) -> Vec<(Kind, Vec<&Row>)> {
+        let of = |kind: Kind| {
+            let is = |r: &&Row| r.summary.recipe.kind == kind && r.fits(find);
+            (kind, self.structures.iter().filter(is).collect::<Vec<_>>())
+        };
+        let groups = Kind::ALL.into_iter().map(of);
+        groups.filter(|(_, rows)| !rows.is_empty()).collect()
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -700,6 +729,44 @@ mod tests {
         assert_eq!(rows, [("a".into(), 4), ("b".into(), 2), ("c".into(), 3)]);
         assert_eq!(index.get("a").unwrap().pictures, ["textures/stone.png"]);
         assert_eq!(Index::decode(&index.encode()), Ok(index));
+    }
+
+    #[test]
+    fn the_library_groups_by_kind_and_finds_by_every_word() {
+        let (_, p) = packed(0.0);
+        let row = |key: &str, name: &str, kind: Kind, tag: &str| {
+            let mut row = p.row();
+            let r = &mut row.summary.recipe;
+            (r.key, r.name, r.kind) = (key.into(), name.into(), kind);
+            r.tags = vec![tag.into()];
+            row
+        };
+        let mut index = Index::default();
+        index.renew(vec![
+            row("whole", "Whole Invented", Kind::Level, "large"),
+            row("gate", "Sea gate", Kind::Wall, "ruin"),
+            row("keep", "Old keep", Kind::Base, "flag"),
+            row("wall", "Long wall", Kind::Wall, "large"),
+        ]);
+        let found = |find: &str| {
+            let groups = index.groups(find).into_iter();
+            let keys = |rows: Vec<&Row>| -> Vec<String> {
+                let keys = rows.iter().map(|r| r.summary.recipe.key.clone());
+                keys.collect()
+            };
+            groups.map(|(k, rows)| (k, keys(rows))).collect::<Vec<_>>()
+        };
+        let all = found("");
+        let kinds: Vec<Kind> = all.iter().map(|(k, _)| *k).collect();
+        assert_eq!(kinds, [Kind::Base, Kind::Wall, Kind::Level]);
+        assert_eq!(all[1].1, ["gate", "wall"]);
+        assert_eq!(found("large").len(), 2);
+        assert_eq!(
+            found("LARGE wall"),
+            [(Kind::Wall, vec!["wall".to_string()])]
+        );
+        assert_eq!(found("ruin invented").len(), 1);
+        assert!(found("ruin flag").is_empty());
     }
 
     #[test]

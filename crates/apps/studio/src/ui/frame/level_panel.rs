@@ -106,7 +106,7 @@ impl Studio {
             LevelTab::Environment => super::super::light::draw(ui, app, &mut self.light, gpu, &mut self.tags.clouds),
             LevelTab::Lighting => super::super::lighting::draw(ui, app),
             LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
-            LevelTab::Encounters => self.level_encounters(ui, app, actions),
+            LevelTab::Encounters => self.level_encounters(ui, app),
             LevelTab::Firefight => super::super::game_setup::firefight_panel(ui, app, &mut self.game_setup, actions),
             LevelTab::Siege => super::super::game_setup::siege_panel(ui, app, actions),
             LevelTab::Playtest => super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions),

@@ -16,12 +16,14 @@ use crate::viewport::{GizmoSurface, Pointer, Press, ViewportView};
 const FLOOR: &str = "cluster:e1000004:0";
 const SHADER: &str = r"levels\test\shaders\floor";
 
+/// The structure is what is worked on: a press may take the floor.
 fn plain(t: &Temp) -> (Api, App) {
     let mut app = app(t);
     let mut api = Api::new();
     let map = t.path("textured.map");
     std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
     call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.world.structure = true;
     (api, app)
 }
 
@@ -118,6 +120,30 @@ fn a_click_with_no_answer_yet_is_asked_and_selected_when_the_game_answers() {
     app.drop_world_pick();
     assert!(app.world_picked().is_none());
     assert_eq!(app.areas.selected, None);
+}
+
+#[test]
+fn a_press_on_the_ground_takes_nothing_of_it_unless_the_structure_is_worked_on() {
+    let t = Temp::new("world-pick-ground");
+    let (_api, mut app) = plain(&t);
+    app.world.structure = false;
+    let answer = |v| serde_json::from_value::<agent_proto_render::WorldPick>(v).unwrap();
+    // The lamp in front of the floor is taken, not the floor.
+    app.land_world_click(answer(canned()));
+    assert_eq!(app.world_picked().map(|p| p.record.kind.as_str()), Some("light"));
+    let mut bare = canned();
+    bare["under"] = json!([]);
+    app.land_world_click(answer(bare.clone()));
+    assert!(app.world_picked().is_none() && app.selection().is_none() && app.areas.selected.is_none());
+    // The pointer says the same: nothing is lit under it, and a press lets go.
+    let linked = Default::default();
+    let pointer = over_floor(&app);
+    app.pairing.world_pick.point(Some([0.5, 0.5]));
+    app.pairing.world_pick.hover = Some(([0.5, 0.5], answer(bare)));
+    assert!(app.pairing.world_pick.seen_at([0.5, 0.5], false).is_none());
+    let mut actions = Vec::new();
+    ViewportView::new().tool_input(&mut app, GizmoSurface::Viewport, &pointer, Press::click(false), &linked, &mut actions);
+    assert_eq!(actions, [crate::viewport::StageAction::Select(None)]);
 }
 
 #[test]

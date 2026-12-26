@@ -27,6 +27,7 @@ use crate::viewport::stage::Stage;
 mod editing;
 pub mod log;
 pub mod mesh_tool;
+pub mod panes;
 pub mod shortcuts;
 pub mod world_tool;
 
@@ -34,6 +35,39 @@ pub mod world_tool;
 pub mod shell {
     pub(crate) mod page;
     pub use page::{Doc, LinkPage, Page};
+}
+
+/// What the window's frame keeps, as far as the browser has it: the native
+/// build's names (`app::frame::Frame`), for `ui::shell`.
+pub mod frame {
+    use super::panes::Panes;
+
+    #[derive(Default)]
+    pub struct Frame {
+        pub panes: Panes,
+        pub widths: Widths,
+        pub panel: Panel,
+        pub library: Library,
+    }
+
+    #[derive(Default)]
+    pub struct Widths {
+        /// How tall the panes at the foot were dragged.
+        pub drawer: Option<f32>,
+    }
+
+    /// Nothing locks the layout here.
+    #[derive(Default)]
+    pub struct Panel {
+        pub locked: bool,
+    }
+
+    /// There is no tag library beside a level here.
+    #[derive(Default)]
+    pub struct Library {
+        pub focus: bool,
+        pub inside: bool,
+    }
 }
 
 /// What a picture for the GPU is made of.
@@ -106,6 +140,8 @@ pub struct App {
     pub tool_options: ToolOptions,
     /// The tool in hand over the level.
     pub world: world_tool::WorldState,
+    /// Where the panes round the level are.
+    pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
@@ -121,6 +157,7 @@ impl App {
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
+            frame: Default::default(),
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,

@@ -15,6 +15,8 @@
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`level_doc`]: a level's changed placements, what a `level` item holds
 //!   (docs/tools/scenario-edit/level-document.md).
+//! - [`plants_doc`]: the plants laid in a level, what a `plants` item holds
+//!   (docs/tools/scenario-edit/plants-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`disc_mark`]: the mark on what is built from the player's own disc,
@@ -40,6 +42,7 @@ pub mod names;
 pub mod package;
 pub mod patch;
 pub mod patch_lvl;
+pub mod plants_doc;
 pub mod playlist;
 pub mod skull_set;
 mod resolve;

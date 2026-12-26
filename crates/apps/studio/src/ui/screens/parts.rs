@@ -1,0 +1,140 @@
+//! What more than one screen of a tag draws with: words on glass over a
+//! picture, a property's row in a pane or a form, and the undo step of a
+//! value that is typed or dragged.
+
+use dear_imgui_rs::Ui;
+use map::{FourCC, TagId};
+
+use crate::app::{Action, App, NavAction, tag_api};
+use crate::fields::picker;
+use crate::theme;
+use crate::ui::kit::bar;
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::search;
+use crate::ui::kit::form::{Property, RowHit, band};
+use crate::ui::kit::icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, mid, scroll, still, text};
+
+/// Objects, and the collections that stand for their first.
+const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
+const LIST_W: f32 = 280.0;
+/// Rows of the list of objects seen at once, and how many it finds.
+const LIST_ROWS: usize = 12;
+const FOUND: usize = 60;
+/// The room at each end of words on glass.
+const GLASS_IN: f32 = space::EDGE;
+
+/// The edits of a field that is typed in or dragged are one undo step until
+/// it is let go. Every one of them has the same number.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Run {
+    number: u64,
+    typing: bool,
+}
+
+impl Run {
+    /// The number for an edit of a field.
+    pub(super) fn typed(&mut self) -> Option<u64> {
+        self.typing = true;
+        Some(self.number)
+    }
+
+    /// The number for an edit of a drag, whose last one is `done`.
+    pub(super) fn dragged(&mut self, done: bool) -> Option<u64> {
+        let now = self.number;
+        self.number += u64::from(done);
+        Some(now)
+    }
+
+    /// Ends the step of a field nobody is in any more. Once a frame.
+    pub(super) fn settle(&mut self, ui: &Ui) {
+        if self.typing && !ui.is_any_item_active() {
+            self.typing = false;
+            self.number += 1;
+        }
+    }
+}
+
+/// The last part of a tag's path.
+pub(super) fn leaf(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// Opens the tag of `group` at `path` in a tab, or says it is not here.
+pub(super) fn open_tag(app: &mut App, group: FourCC, path: &str, actions: &mut Vec<Action>) {
+    match tag_api::find_tag(app.shown_tags(), &format!("{group}:{path}")) {
+        Some(tag) => actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None })),
+        None => app.error(format!("{path} is not in this level")),
+    }
+}
+
+/// Words over the sheet, on glass with their corner at `at`.
+pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, parts: &[(&str, [f32; 4])]) {
+    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
+    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
+    let wide = parts.iter().map(|(w, _)| ui.calc_text_size(w)[0].ceil()).sum::<f32>() + gaps + lead + 2.0 * GLASS_IN;
+    ui.set_cursor_screen_pos(at);
+    still(ui, &format!("##{id}"), [wide, size::TOOL], || {
+        bar::glass(ui, [wide, size::TOOL]);
+        let [mut x, y] = ui.cursor_screen_pos();
+        x += GLASS_IN;
+        if let Some(level) = level {
+            icon::draw(ui, level.icon(), [x, mid(y, size::TOOL, size::ICON)]);
+            x += lead;
+        }
+        let dl = theme::paint();
+        for (words, ink) in parts {
+            x += text(ui, &dl, x, y, size::TOOL, wide, *ink, words).ceil() + 2.0 * space::WORD;
+        }
+    });
+}
+
+/// The level's objects under a search, in a list that is open: the one
+/// picked. `now` is the one that is on.
+pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>) -> Option<TagId> {
+    let mut to = None;
+    search(ui, "objects-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", typed, LIST_W);
+    let found = picker::tags(app.shown_tags(), &OBJECTS, None, typed);
+    let rows = found.len().clamp(1, LIST_ROWS);
+    scroll(ui, "##objects", [LIST_W, rows as f32 * size::MENU_ROW], || {
+        if found.is_empty() {
+            menu::group(ui, "No object by that name");
+        }
+        for t in found.iter().take(FOUND) {
+            let icon = crate::ui::tags::class::icon(t.group);
+            if MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).icon(icon).check(now == Some(t.id)).show(ui) {
+                to = Some(t.id);
+            }
+        }
+    });
+    if to.is_some() {
+        ui.close_current_popup();
+    }
+    to
+}
+
+/// A row in a pane, or in the form where there is room for one.
+pub(super) fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)) -> RowHit {
+    if wide { p.form(ui, |w, _| field(w)) } else { p.show(ui, |w, _| field(w)) }
+}
+
+/// A band, and whether what is under it shows.
+pub(super) fn opens(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
+    band(ui, id, words, note, open);
+    *open
+}
+
+/// A line of dim words across the pane.
+pub(super) fn words_in(ui: &Ui, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    ui.set_cursor_screen_pos([x + space::EDGE, y]);
+    {
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
+        ui.text_disabled(words);
+    }
+    end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
+}

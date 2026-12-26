@@ -89,6 +89,8 @@ arrow shows only that one.
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
+| Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
+| Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 
 ## The tools' panes
 
@@ -97,12 +99,19 @@ arrow shows only that one.
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. **Every field** at the foot opens its whole entry as a tag
-form.
+value goes to all. A trigger volume has its box and what uses it.
+
+A piece of the level itself is picked only while the **Structure** is what is
+worked on (its row in the Level pane): what it is, its material as a tag field,
+how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
+the level's own water is picked at any time. With nothing selected the pane is
+about the level.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below. The pane
+The Library turns to **Pieces**: palettes at the top, pictures below, and the
+[structures of the player's own pack](../structure-pack.md#in-studios-library),
+which are dragged onto the level. The pane
 says how a piece lands (what it rests on, how far it leans, how deep it
 sinks), how each one differs (turn, size, which piece), what is like it, and
 how much room the level has. **One**, **Along a path** and **Scatter** are in
@@ -166,6 +175,8 @@ An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
 to order them. **Play** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
+Each tool's parts and presses: [squads](../encounters.md#the-tool),
+[events](../events.md#the-tool).
 
 ## Limits
 
@@ -206,7 +217,7 @@ Xbox, or the level is over it.
 | Geometry | `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.mesh.sealed` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
-| Events | `EventList`, `read`, `write` and `check` in `crates/formats/rules/src/events` |
+| Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified
@@ -214,5 +225,5 @@ Xbox, or the level is over it.
 - Not built: the box drag on nothing, the pictures' ghost of a carried piece,
   Group and Mirror, a row of a group's own, One, Along a path and Scatter in
   Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
-- Building and events have no Studio calls. The crates named above do
-  the work; the app's side is to be made with the screens.
+- Building has no Studio calls. The crates named above do the
+  work; the app's side is to be made with the screens.

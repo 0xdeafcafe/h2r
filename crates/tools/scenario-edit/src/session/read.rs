@@ -255,6 +255,7 @@ pub fn read_map_offering(
         scenario,
         history: History::default(),
         saved: Changes::default(),
+        saved_plants: Default::default(),
         world,
         world_failed,
         water,
@@ -336,6 +337,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.world_rev += 1;

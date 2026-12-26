@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{SceneLayer, SharedScene, Sun};
+use level_picture::dress::Dressing;
 use level_picture::{Level, LevelLook, LevelPicture};
 use native_render::HostedFrame;
 use scenario_edit::layers::{LayerId, Layers};
@@ -49,11 +50,24 @@ pub(crate) struct Inputs {
     /// The Lighting look: the game's picture or one of its renderer's
     /// debug views ([`WorldLook::debug_mode`]).
     pub look: WorldLook,
+    /// What the open map's own documents put over it
+    /// (`app::environment::level_sky`).
+    pub dressing: Worn,
+}
+
+/// A dressing told from another by which one it is, not by its picture.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Worn(pub Option<Arc<Dressing>>);
+
+impl PartialEq for Worn {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_ref().map(Arc::as_ptr) == other.0.as_ref().map(Arc::as_ptr)
+    }
 }
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game }
+        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default() }
     }
 }
 
@@ -256,15 +270,15 @@ fn objects_load(
     let defaults = session.object_defaults;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
-        let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
-        let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+        let open = || source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string());
+        let tags = tags::object::Context::read(&mut open()?).map_err(|e| e.to_string())?;
         let mut definitions = std::collections::HashMap::new();
         for object in objects {
             definitions.entry(object).or_insert_with(|| scenario_edit::object_collision::resolve(&tags, object).ok().map(|(d, _)| d));
         }
         let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
-        let files = scenario_edit::scene::resource_files(&source);
-        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
+        let again = || -> Result<_, String> { Ok((open()?, scenario_edit::scene::resource_files(&source))) };
+        let objects = HostObjects::load_ahead(&again, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         Ok(ObjectsLayer {
             objects,
             definitions,
@@ -518,9 +532,11 @@ impl LevelView {
             }
         }
 
-        // The sky model, by the game's sky stage, behind the level.
+        // The sky model, by the game's sky stage, behind the level: not where
+        // the map's own document has a sky, which stands in for it.
         let mut sky = None;
-        if look.sky {
+        let own_sky = lit_objects && inputs.dressing.0.as_ref().is_some_and(|d| d.sky.is_some());
+        if look.sky && !own_sky {
             let key = session.source().map(sky_key).unwrap_or_default();
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
                 let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
@@ -545,6 +561,7 @@ impl LevelView {
             collision,
             fog: vp.atmosphere().view_fog,
             camera: level_picture::camera(camera, size),
+            dressing: inputs.dressing.0.clone(),
             scene,
         };
         let level_picture::Drawn { frame: hosted, names, game_world, gaps: mut all } = self.picture.draw(ctx, level, &look, size);

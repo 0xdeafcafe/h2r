@@ -192,6 +192,8 @@ pub type FontObserver = Box<dyn Fn(&str, &[u8]) + Send>;
 pub struct PackageRewrite {
     packages: Arc<[Loaded]>,
     cache: Option<PathBuf>,
+    /// The tag tree of the data root, where a `take` item's tag is read.
+    tree: Option<PathBuf>,
     /// Whether an item names a map by its class (every map may be for it).
     by_class: bool,
     /// The map names items name, lower case.
@@ -242,6 +244,7 @@ impl PackageRewrite {
         Self {
             packages,
             cache: None,
+            tree: None,
             by_class,
             names,
             built,
@@ -306,9 +309,11 @@ impl PackageRewrite {
         self
     }
 
-    /// Keep the built maps under `<data_root>/packages/cache`.
+    /// Keep the built maps under `<data_root>/packages/cache`, and take
+    /// other maps' tags from the data root's tag tree.
     pub fn with_cache(mut self, data_root: &Path) -> Self {
         self.cache = Some(data_root.join(PACKAGES_DIR).join(CACHE_DIR));
+        self.tree = Some(content::store::tags_root(data_root));
         self
     }
 
@@ -588,7 +593,7 @@ impl PackageRewrite {
                     &applied,
                     &target,
                     Some(&self.strict),
-                    Some(&mut crate::assets::OfMap::of_map(original)),
+                    Some(&mut crate::assets::OfMap::of_map(original).with_tree(self.tree.as_deref())),
                 ) {
                     Ok(map) => {
                         let refused = map.report.refused.clone();
@@ -628,7 +633,9 @@ impl PackageRewrite {
                     file: Some(file),
                 }));
             }
-            match build_map_streamed(original, &applied, &target, None, None) {
+            let mut takes = self.tree.clone().map(crate::assets::Takes);
+            let takes = takes.as_mut().map(|t| t as &mut dyn crate::Assets);
+            match build_map_streamed(original, &applied, &target, None, takes) {
                 Ok(map) => built = Some(map),
                 Err(e) => {
                     record.error = Some(e.clone());

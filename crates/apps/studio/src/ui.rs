@@ -9,6 +9,8 @@ mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
 mod screens;
+#[cfg(feature = "native")]
+pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
 #[allow(dead_code)]
 mod shell;
@@ -79,7 +81,6 @@ pub(crate) mod outliner;
 mod sidebar_tags;
 mod tag_explorer;
 mod palette;
-mod palette_pane;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
@@ -87,7 +88,6 @@ mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
-mod patches;
 mod pending_edits;
 mod perf_overlay;
 mod pixels;
@@ -99,7 +99,6 @@ mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
-mod encounters;
 pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
@@ -129,7 +128,6 @@ pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-pub mod bytes_view;
 mod ui_screens;
 mod hud;
 mod image_gen;
@@ -299,7 +297,6 @@ pub struct Studio {
     sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The level's Environment tool: its save under review (`ui::light`).
     light: light::LightUi,
-    level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -502,7 +499,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
             light: light::LightUi::default(),
-            level_assets: Default::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
@@ -703,7 +699,8 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
+        let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
+        if !docked && !["console", "chat", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
         }
         // A popup can have closed on Escape before the frame starts.
@@ -814,7 +811,7 @@ impl Studio {
         self.busy = self.moving(app, own);
     }
 
-    /// A `shell.panel` destination (or a command bar's): the drawer tab, the
+    /// A `shell.panel` destination (or a command pane's): the drawer tab, the
     /// bench or the floating window that holds it.
     fn command_panel(&mut self, app: &mut App) {
         use crate::app::frame::Drawer;
@@ -966,6 +963,11 @@ impl Studio {
                 if app.placement_edit_refusal(false).is_some() {
                     return None;
                 }
+                if command == C::Delete
+                    && let Some(target) = app.desk().encounter_in_hand()
+                {
+                    return Some(Action::Encounter(crate::app::EncounterAction::Remove(target)));
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
@@ -1026,6 +1028,27 @@ impl Studio {
             }
             _ => None,
         });
+        // The keys that move between the page's panes, from a terminal and
+        // a text field too.
+        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        if !popup && !self.palette.is_open(ui) {
+            let go = interact::pressed(ui).into_iter().find_map(|chord| shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of));
+            if let Some(go) = go {
+                self.shell.go(go);
+                return;
+            }
+            // Escape gives the keyboard back to the document, unless the
+            // pointer is over the level: there it is the tool's.
+            if ui.is_key_pressed_with_repeat(Key::Escape, false)
+                && !self.popup_was_open
+                && !ui.io().want_text_input()
+                && !self.console.keyboard_active()
+                && context != Context::Viewport
+                && self.shell.step_out()
+            {
+                return;
+            }
+        }
         // Edit mode has Cmd+R (loop cut): the console's command form
         // stands down while a mesh is open.
         let console = if context == Context::MeshEdit {
@@ -1038,7 +1061,6 @@ impl Studio {
         }
         let io = ui.io();
         let typing = io.want_text_input();
-        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
         // showed (`frame::step`), as the tag head's two buttons. Not under
@@ -1062,8 +1084,8 @@ impl Studio {
             {
                 continue;
             }
-            // A text field has the keys but Cmd+P.
-            if typing && !matches!(command, C::Palette | C::CommandBar) {
+            // A text field has the keys but the command pane's.
+            if typing && command != C::CommandBar {
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
@@ -1075,8 +1097,7 @@ impl Studio {
             // (Esc closes the dialog, not the selection).
             let everywhere = matches!(
                 command,
-                C::Palette
-                    | C::CommandBar
+                C::CommandBar
                     | C::CheatSheet
                     | C::OpenSource
                     | C::Save
@@ -1094,16 +1115,12 @@ impl Studio {
                 continue;
             }
             match command {
-                C::Palette | C::CommandBar => {
+                C::CommandBar => {
                     if app.pending().is_none()
                         && app.edits.picker.is_none()
                         && !ui.is_popup_open(OPEN_PACKAGE)
                     {
-                        self.palette.open(if command == C::Palette {
-                            palette::Mode::Open
-                        } else {
-                            palette::Mode::All
-                        });
+                        self.palette.open();
                         return;
                     }
                 }
@@ -1158,7 +1175,7 @@ impl Studio {
                 // The strip from the keyboard runs the catalogue's Go >
                 // Tabs commands (Next tab, Previous tab, Close page), so
                 // the key and the menu row are one command.
-                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed => {
+                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed | C::Row(_) => {
                     let go = crate::app::commands::catalogue::keyed(command);
                     match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
                         Some(why) => app.info(why),
@@ -1218,6 +1235,9 @@ impl Studio {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
                         }
+                    } else if self.viewport.tools.under_way() {
+                        // The picture puts back what is being dragged.
+                        continue;
                     } else if self.viewport.tool_armed() {
                         self.viewport.disarm();
                         let _ = app.take_world_tool(WorldTool::Select);
@@ -1228,10 +1248,11 @@ impl Studio {
                 // Tool and camera keys, when the camera is not flying
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
-                // The whole BSP has letters of its own (viewport/bsp_whole.rs).
-                C::Take(_) if app.bsp.whole.is_some() || app.front_page() != crate::app::shell::Page::World => {}
+                C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
                 C::Take(tool) => app.press_world_tool(tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
+                // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
+                C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
                     let kind = match app.world_tool() {
                         WorldTool::Move => Some(ModalKind::Grab),
@@ -1268,6 +1289,8 @@ impl Studio {
                         }
                     }
                 }
+                // Run above, before a terminal's and a text field's keys.
+                C::Pane(_) | C::Document | C::NextPart | C::PreviousPart => {}
                 C::Tool(id) => {
                     if map {
                         let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);
@@ -2179,16 +2202,22 @@ impl Studio {
     }
 
     /// Open the Chat in the Console drawer, as View > Chat does when it is
-    /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
+    /// closed (`shell.capture`'s `chat`, the command pane's Chat panel).
     pub fn open_chat(&mut self) {
         self.console.open_chat();
         self.show_drawer = Some(crate::app::frame::Drawer::Console);
     }
 
-    /// View > Chat: open the Chat in the Console drawer, or close its view
-    /// (the Rush session keeps running).
-    fn toggle_chat(&mut self) {
-        if self.console.chat_open() {
+    /// The Chat is in view, docked or slid out.
+    fn chat_shown(&self, app: &App) -> bool {
+        let docked = app.frame.drawer == Some(crate::app::frame::Drawer::Console);
+        self.console.chat_open() && (docked || self.shell.slid_out("chat"))
+    }
+
+    /// View > Chat: open the Chat at the foot, or close its view (the Rush
+    /// session keeps running).
+    fn toggle_chat(&mut self, app: &App) {
+        if self.chat_shown(app) {
             self.console.close_chat();
         } else {
             self.console.open_chat();
@@ -2685,15 +2714,12 @@ impl Studio {
 
 
 /// What the End key and the toolbar's To ground button do: the open
-/// Encounters tab's selected spawn or firing position rests on the
+/// Squad tool's selected member or firing position rests on the
 /// ground (the gizmo it draws is the one on screen), else the selected
 /// placements do.
 pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     use scenario_edit::encounters::Target;
-    if app.desk().encounters_open()
-        && !app.encounters.hide
-        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_selected()
-    {
+    if let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_in_hand() {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }
     Action::SnapToGround { align: None }

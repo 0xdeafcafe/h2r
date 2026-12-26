@@ -272,7 +272,7 @@ fn the_timeline_follows_a_trim() {
     use crate::app::anim::Transport;
     let t = Temp::new("timeline");
     let (mut app, mut api) = open(&t, super::read_tests::read_map());
-    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let tag = super::read_tests::read_map_graph(&app);
     let source = app.anim_info(tag).unwrap().animations[0].clone();
     let doc = app.anim_open(tag, 0).unwrap();
     let mut head = Transport { frame: 1000.0, playing: true, ..Transport::default() };

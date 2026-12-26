@@ -38,12 +38,10 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
 }
 
 impl Studio {
-    /// The Encounters editor (docs/apps/studio/encounters.md).
-    pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if reference_tags(ui, app, "Characters", &[b"actv"]) {
-            return;
-        }
-        super::encounters::draw(ui, app, actions);
+    /// The characters of a map of another game. A level of Halo 2 has the
+    /// Squad tool of the World (`ui::screens::world::squads`).
+    pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App) {
+        reference_tags(ui, app, "Characters", &[b"actv"]);
     }
 
     /// The Cinematics page of another game's map: the level, and a raw

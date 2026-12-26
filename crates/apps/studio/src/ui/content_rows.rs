@@ -18,7 +18,7 @@ pub enum Row {
     Maps,
     /// File > Sources > Games: the Games page.
     Games,
-    /// The command bar's Clear tag filters: every tag of every kind, with no filter.
+    /// The command pane's Clear tag filters: every tag of every kind, with no filter.
     All,
     /// Scenario tags: the open scenario's tags.
     MapTags,

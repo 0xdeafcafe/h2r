@@ -570,3 +570,191 @@ fn damage_reads_as_what_breaks_when() {
     assert_eq!(d["health"], Value::Null);
     assert_eq!(d["sections"], json!([]));
 }
+
+/// What the table gives for `part` in `state`.
+fn cell<'a>(damage: &'a Value, part: &str, state: &str) -> &'a Value {
+    let row = damage["parts"].as_array().unwrap().iter().find(|p| p["part"] == part);
+    &row.unwrap_or_else(|| panic!("no row {part}: {damage}"))["states"][state]
+}
+
+fn grows(app: &mut crate::App) {
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
+}
+
+#[test]
+fn a_model_without_damage_gets_it_from_one_step() {
+    let t = Temp::new("damage-first");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    let step = json!({"do": "step", "part": "one", "state": "major", "shows": "torso", "left": 0.3});
+    let d = call(&mut api, &mut app, m::MODEL_DAMAGE_SET, json!({"tag": BIPED, "edits": [step]}));
+    let major = cell(&d, "one", "major");
+    assert_eq!(major["shows"], "torso");
+    assert_eq!(major["steps"][0]["when"], "30%");
+    assert_eq!(d["parts"][1]["share"], 0.2);
+    let read = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    assert_eq!(read["health"]["maximum"], 100.0);
+    let raw = &read["sections"][0]["responses"][0];
+    assert_eq!(raw["state"], "major_damage");
+    let hlmt = tag_api::lookup(&app.tags, &json!("hlmt")).unwrap();
+    let fields = tag_api::read_tag(&app.tags, hlmt).unwrap()["fields"].take();
+    let info = &fields["new_damage_info"][0];
+    assert_eq!(info["damage_sections"][0]["instant_responses"][0]["runtime_region_index"], 0, "the game goes by the number");
+    assert_eq!(info["indirect_damage_section_index"], -1);
+    let state = &fields["variants"][0]["regions"][0]["permutations"][0]["states"][0];
+    assert_eq!(state["runtime_model_permutation_index"], 1);
+    // All of it is one undo step.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "tags"}));
+    let read = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    assert_eq!(read["health"], Value::Null);
+}
+
+#[test]
+fn steps_go_in_the_order_the_game_takes_them() {
+    let t = Temp::new("damage-order");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    grows(&mut app);
+    let edits = json!([
+        {"do": "step", "part": "one", "state": "minor", "left": 0.8, "shows": "torso", "waits": 1.5},
+        {"do": "part", "part": "one", "points": 50},
+    ]);
+    let d = call(&mut api, &mut app, m::MODEL_DAMAGE_SET, json!({"tag": BIPED, "edits": edits}));
+    assert_eq!(d["done"].as_array().unwrap().len(), 2);
+    let read = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    let steps = read["sections"][0]["responses"].as_array().unwrap();
+    let states: Vec<&str> = steps.iter().map(|r| r["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["minor_damage", "medium_damage", "destroyed"], "it was added last");
+    assert_eq!(read["sections"][0]["share"], 0.25);
+    // Medium sooner than minor is marked, and put right by what it offers.
+    let set = |api: &mut Api, app: &mut crate::App, edits: Value| {
+        call(api, app, m::MODEL_DAMAGE_SET, json!({"tag": BIPED, "edits": edits}))
+    };
+    let d = set(&mut api, &mut app, json!([{"do": "step", "part": "one", "state": "medium", "left": 0.9}]));
+    let fix = &d["warnings"][0]["fix"];
+    assert_eq!(fix["name"], "Swap them");
+    let d = set(&mut api, &mut app, fix["edits"].clone());
+    assert_eq!(cell(&d, "one", "minor")["steps"][0]["when"], "90%");
+    assert_eq!(cell(&d, "one", "medium")["steps"][0]["when"], "80%");
+    let d = set(&mut api, &mut app, json!([{"do": "remove", "part": "one", "state": "minor"}]));
+    assert_eq!(cell(&d, "one", "minor")["steps"], json!([]));
+}
+
+#[test]
+fn a_damage_edit_that_cannot_be_leaves_nothing_behind() {
+    let t = Temp::new("damage-refused");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    grows(&mut app);
+    let good = json!({"do": "step", "part": "one", "state": "medium", "left": 0.4});
+    for (bad, says) in [
+        (json!({"do": "step", "part": "two", "state": "minor"}), "no part"),
+        (json!({"do": "step", "part": "one", "state": "minor", "shows": "legs"}), "no version"),
+        (json!({"do": "step", "part": "one", "state": "minor", "left": 4}), "0 to 1"),
+        (json!({"do": "step", "part": "one", "state": "new", "left": 0.5}), "starts out new"),
+        (json!({"do": "part", "part": "one", "hit_by": ["cheese"]}), "no material"),
+        (json!({"do": "remove", "part": "one", "state": "major"}), "no step"),
+    ] {
+        let params = json!({"tag": BIPED, "edits": [good, bad]});
+        let e = api.call(&mut app, m::MODEL_DAMAGE_SET, params).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{bad}");
+        assert!(e.message.starts_with("edit 2: ") && e.message.contains(says), "{}", e.message);
+    }
+    let hlmt = tag_api::lookup(&app.tags, &json!("hlmt")).unwrap();
+    assert!(!app.tags.is_changed(hlmt));
+    let unknown = json!({"tag": BIPED, "edits": [{"do": "step", "prat": "one"}]});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_DAMAGE_SET, unknown)), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_hit_shows_in_the_picture_and_is_kept_as_a_look() {
+    let t = Temp::new("damage-hit");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    grows(&mut app);
+    let hit = |api: &mut Api, app: &mut crate::App, mut what: Value| {
+        what["tag"] = json!(BIPED);
+        call(api, app, m::MODEL_DAMAGE_HIT, what)
+    };
+    let now = hit(&mut api, &mut app, json!({}));
+    assert_eq!(now["whole"]["points"], 200.0);
+    assert_eq!(now["parts"][0]["state"], "new");
+    // The hull holds 100: half of it brings medium, which the look has no
+    // version for; the rest brings destroyed.
+    let now = hit(&mut api, &mut app, json!({"part": "one", "damage": 51}));
+    assert_eq!(now["parts"][0]["state"], "medium");
+    assert_eq!(now["came"], json!(["one is medium damage"]));
+    assert_eq!(setup(&mut api, &mut app)["regions"][0]["picked"], "base");
+    let now = hit(&mut api, &mut app, json!({"section": "hull", "damage": 51}));
+    assert_eq!(now["parts"][0]["state"], "destroyed");
+    assert_eq!(now["whole"]["dead"], true);
+    assert_eq!(setup(&mut api, &mut app)["regions"][0]["picked"], "torso");
+    let kept = change(&mut api, &mut app, json!({"keep": "wreck"}));
+    assert_eq!(kept["setup"]["variant"], 1);
+    assert_eq!(choices(&kept["setup"], 1), [pair("base", 0.0), pair("torso", 1.0)]);
+    assert_eq!(choices(&kept["setup"], 0), [pair("base", 0.75), pair("torso", 0.25)], "the first is as it was");
+    let now = hit(&mut api, &mut app, json!({}));
+    assert_eq!(now["whole"]["left"], 1.0, "the wreck is a look of its own, as new");
+    hit(&mut api, &mut app, json!({"left": 0.4}));
+    let now = hit(&mut api, &mut app, json!({"mend": "one"}));
+    assert_eq!(now["parts"][0]["state"], "new");
+    let hlmt = json!({"tag": BIPED, "damage": 5, "left": 1});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_DAMAGE_HIT, hlmt)), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_look_wears_one_version_or_none() {
+    let t = Temp::new("wear");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    let wear = |permutation: Value| json!({"wear": {"index": 0, "region": "one", "permutation": permutation}});
+    let worn = change(&mut api, &mut app, wear(json!("torso")));
+    assert_eq!(choices(&worn["setup"], 0), [pair("torso", 1.0)]);
+    let off = change(&mut api, &mut app, wear(Value::Null));
+    assert_eq!(off["setup"]["regions"][0]["visible"], false);
+    let e = api.call(&mut app, m::MODEL_SETUP_SET, {
+        let mut p = wear(json!("legs"));
+        p["tag"] = json!(BIPED);
+        p
+    });
+    assert_eq!(code_of(e), code::REFUSED);
+}
+
+#[test]
+fn several_looks_are_dressed_as_one_step() {
+    let t = Temp::new("dress");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    change(&mut api, &mut app, json!({"copy": {"index": 0, "name": "troop"}}));
+    let row = |index: u32, permutation: Value| json!({"index": index, "region": "one", "permutation": permutation});
+    let dressed = change(&mut api, &mut app, json!({"dress": [row(0, json!("torso")), row(1, Value::Null)]}));
+    assert_eq!(choices(&dressed["setup"], 0), [pair("torso", 1.0)]);
+    let worn = &dressed["setup"]["variants"][1]["regions"][0]["permutations"][0];
+    assert_eq!(worn["hidden"], true);
+    let same = change(&mut api, &mut app, json!({"dress": [row(0, json!("torso"))]}));
+    assert_eq!(same["said"], "they show that already");
+    assert_eq!(call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}))["done"], true);
+    let back = setup(&mut api, &mut app);
+    assert_eq!((choices(&back, 0), choices(&back, 1)), (vec![pair("base", 1.0)], vec![pair("base", 1.0)]), "one undo for both");
+    let bad = json!({"tag": BIPED, "dress": [{"index": 0, "region": "one"}]});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_SETUP_SET, bad)), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_look_is_the_usual_one_until_another_is_and_carries_things() {
+    let t = Temp::new("usual");
+    let (mut app, mut api) = open(&t);
+    grows(&mut app);
+    change(&mut api, &mut app, json!({"copy": {"index": 0, "name": "troop"}}));
+    let usual = change(&mut api, &mut app, json!({"usual": 1}));
+    assert_eq!(usual["setup"]["default_variant"], 1);
+    let renamed = change(&mut api, &mut app, json!({"rename": {"index": 1, "name": "guard"}}));
+    assert_eq!(renamed["setup"]["default_variant"], 1, "the object goes on naming it");
+    let fitted = change(&mut api, &mut app, json!({"fit": {"index": 0, "marker": "turret", "object": BIPED}}));
+    assert_eq!(fitted["setup"]["variants"][0]["objects"], json!([{"marker": "turret", "object": BIPED}]));
+    assert_eq!(fitted["setup"]["variants"][1]["objects"], json!([]));
+    let off = change(&mut api, &mut app, json!({"fit": {"index": 0, "marker": "turret", "object": null}}));
+    assert_eq!(off["setup"]["variants"][0]["objects"], json!([]));
+    let left = change(&mut api, &mut app, json!({"delete": 1}));
+    assert_eq!(left["setup"]["default_variant"], 0, "the first one left takes over");
+    let alone = json!({"tag": left["setup"]["hlmt"], "usual": 0});
+    assert_eq!(code_of(api.call(&mut app, m::MODEL_SETUP_SET, alone)), code::REFUSED);
+}

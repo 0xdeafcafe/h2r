@@ -3,15 +3,15 @@
 Status: Built. Code: `crates/apps/studio/src/ui/console.rs`, `crates/apps/studio/src/app/jobs.rs`, `crates/apps/cli/build.rs`.
 Switch: `decline` (default Studio Cargo feature).
 
-| In the drawer | Action |
+| In the pane | Action |
 |---|---|
 | Terminal | Type a shell command or press Tab to complete an `h2` argument. Commands run in the interactive shell and their output stays in Terminal. The working directory and scrollback survive a switch to another view or scope. |
 | Terminal history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
 | Agent | Open the [Studio agent conversation](studio-chat.md). Switching views keeps the conversation available. |
 | Director | The [Director](director.md) run: state, the Rush account row, pace line, zones, last decisions and meter (no dollars, no tokens), Start Watch, Policy and Director (on when Rush has a signed-in Claude or Codex, with a picker when both are), Stop and the rating buttons. It reads the run's own state, not the game. |
-| Jobs | Choose **Run job…** to start a monitored Studio task, even with no history. Work running inside Studio (a level opening, the disc read, the tag library build) is listed under **Running in ick** above the jobs, with its progress ([activity.md](activity.md)). The newest job opens by default. Output rows abbreviate absolute paths to file names. Hover or copy to read the complete line. The form keeps separate inputs for each task. Narrow panels use a job selector above the log. Failed tasks show the reason above the output in both layouts. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have their own drawer. |
-| Cmd/Ctrl+R | Open **Jobs** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
-| Problems | Opening a job diagnostic shows **Jobs** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
+| Output | Choose **Run job…** to start a monitored Studio task, even with no history. Work running inside Studio (a level opening, the disc read, the tag library build) is listed under **Running in ick** above the jobs, with its progress ([activity.md](activity.md)). The newest job opens by default. Output rows abbreviate absolute paths to file names. Hover or copy to read the complete line. The form keeps separate inputs for each task. Narrow panels use a job selector above the log. Failed tasks show the reason above the output in both layouts. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have a pane of their own, **Changes**. |
+| Cmd/Ctrl+R | Open **Output** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
+| Problems | Opening a job diagnostic shows **Output** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
 
 ## How it works
 
@@ -43,7 +43,7 @@ The CLI generates its completion forms from its command declarations and the too
 
 | Studio agent method | Request | Result |
 |---|---|---|
-| `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. `activity` lists everything running now, as the status bar and the Jobs drawer show it ([activity.md](activity.md#interfaces)). |
+| `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. `activity` lists everything running now, as the status bar and the Output pane show it ([activity.md](activity.md#interfaces)). |
 | `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string; a switch field (`bake-lightmaps`'s `all`) is `"true"` or `"false"`. `bake-lightmaps` is the Environment tool's bake ([light-lens.md](light-lens.md#bake)); it needs `map`, and a map that is not custom is refused before any job or log ([light-bake-background.md](light-bake-background.md#which-maps-bake)). `install-content` (`source`: a `content.sources` id) runs `h2 ark`'s installer in Studio on a worker thread (`app/jobs/install.rs`), as Home's Install does ([home.md](home.md)); it cannot be stopped. |
 | `job.log` | `{"id":1,"after":0}` | `lines` in sequence order with `seq`, `at` (Unix milliseconds), `stream` and `text`. Pass `next` as the next request's exclusive `after`. |
 | `job.stop` | `{"id":1}` | The job ID. Read its state with `job.list`. |
@@ -54,10 +54,10 @@ The CLI generates its completion forms from its command declarations and the too
 | Where | Actions |
 |---|---|
 | Lines | A click picks a log line, Shift-click or a drag picks a run; a click on the one line picked, or Escape, lets it go. Cmd+C copies the picked lines (all when none), as the head's one Copy does (**Copy 3 lines** while lines are picked, else **Copy output**), with a "Copied" toast. Each 18 pt row has a monospace time column and text coloured by severity; rows touch, so a picked run is one band. The app log in the Console drawer works the same, its Copy reading **Copy all** with none picked. |
-| The jobs list | Jobs appear newest first, as drawer rows ([Drawer panels](design-standards.md#drawer-panels)): the state's glyph in its tone, the name, and the state and elapsed time at the right, with a sweep along the foot while the job runs. |
+| The jobs list | Jobs appear newest first, as rows ([Drawer panels](design-standards.md#drawer-panels)): the state's glyph in its tone, the name, and the state and elapsed time at the right, with a sweep along the foot while the job runs. |
 | The job's head | The job's name, state and time, then **Log file** offers **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
-| The Jobs drawer's list, right-click | The same two. A click opens the job's log. |
-| The Problems panel, a job's row | **Open log** (the Jobs drawer, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
+| The Output pane's list, right-click | The same two. A click opens the job's log. |
+| The Problems panel, a job's row | **Open log** (the Output pane, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |
 
 A child job's first log lines say which `h2` runs it (`using the h2 at <path>`)
 and name each dangling `h2` link `launch::locate_h2_from` skipped. Before an
@@ -81,7 +81,7 @@ links.
 
 | Check | Source |
 |---|---|
-| **Test**. The shortcut opens Jobs with no prior jobs. Selecting a diagnostic leaves the Agent session intact. | `run_job_opens_the_jobs_drawer_even_with_no_previous_jobs`, `job_diagnostics_switch_views_without_closing_the_agent` |
+| **Test**. The shortcut opens Output with no prior jobs. Selecting a diagnostic leaves the Agent session intact. | `run_job_opens_the_jobs_drawer_even_with_no_previous_jobs`, `job_diagnostics_switch_views_without_closing_the_agent` |
 | **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
 | **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |

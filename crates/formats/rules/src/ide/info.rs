@@ -411,6 +411,19 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              land on foot. A squad sent for while the ship is out waits for it. \
              A map with no such ship refuses the script."
         }
+        caps::id::LEVEL_SQUAD => {
+            "A squad of the level's own, by the name the level gives it: `level_squad(\"hall_elites\")`. \
+             What takes a squad takes it, `on squad_dead` tells of it, and `spawn_squad` brings it out. \
+             A map with no such squad refuses the script. A script names 16 at most."
+        }
+        caps::id::SPAWN_SQUAD => {
+            "Brings a squad of the level's own out as the level has it: its characters, its normal count and \
+             its starting locations. A squad of the kit is placed with `place_squad`."
+        }
+        caps::id::ORDER_SQUAD => {
+            "Gives a squad an order of the level, by its name: the areas it holds and how it fights. \
+             It holds until the next order or `hunt`. A map with no such order refuses the script."
+        }
         caps::id::DAMAGE => {
             "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
              A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \

@@ -287,7 +287,7 @@ The naming rules live in `app/tag_api/names.rs`.
 | Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
 | Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
 | Return to a tag | **Tag > Add favourite** on the tag sheet saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
-| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
+| Jump from another tool | Cmd+K or Cmd+P (Ctrl on other platforms) opens the command pane. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. Tab on a tag searches its fields. |
 | Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
 | Follow a reference | The tag sheet's **Links** lists **Uses** and **Used by**, each row with the field it goes through. Open a target or its referring tag. A typed incoming link also focuses the source field. |
 | Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |
@@ -428,7 +428,7 @@ Over and in place of a tag's form:
 |---|---|---|---|
 | Read only | a blue band over the form | the whole reason, never cut (`ui/tags.rs` `access_band`) | **Editable tags beside it** when the layout is the reason |
 | No layout for the group | the form | **Studio has no field names for this tag** · Bytes shows it raw. A structure BSP keeps its own dump | **Open Bytes** |
-| Lost tag | a Tag data or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command bar on its name |
+| Lost tag | a Tag data or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command pane on its name |
 
 #### Previews
 
@@ -436,10 +436,7 @@ A preview in a well (the stacked sheet, the aside) says under the picture
 what it draws and what it does not (`tag_preview::coverage`): a bitmap its
 first image at the top mip, a model its default variant, no shader
 animation. A preview that cannot draw shows **No preview** and the reason
-as a sentence inside the well, never an empty box (`tag_preview::no_preview`);
-a shader's failed render is a Failed band with the reason where the picture
-goes, and its textures, colours and vectors stay under it
-(`fields/shader.rs` `preview`). A count of what draws the tag names its
+as a sentence inside the well, never an empty box (`tag_preview::no_preview`). A count of what draws the tag names its
 scope (`tag_preview::drawn_by`: **Drawn by 3 objects in ascension**), so
 it is not read as a count of placements or references. While the draft
 holds a list grown since the last save, which the edited map cannot place
@@ -448,27 +445,20 @@ yet, a Stale band **Behind the draft** stands over the picture
 
 ### The windows and the panel
 
-`ui/tags.rs` draws the selected tag's fields, Export and Import, and the
-Bench's Bytes lens (`tags::hex`), which follows the selected row. `ui/disc.rs`
+`ui/screens/tag/` draws the selected tag's fields and, in their place, its
+bytes, which follow the selected row. `ui/disc.rs`
 reads the map's reference graph for the sheet's **Links** (**Uses** and
 **Used by**, each with its field). There is
 no panel of tags by type: browsing by type is the Library's Type filter
 ([frame.md](frame.md), "Content").
 A click on a row's label (or any of its widgets)
-selects it (`fields::PanelState::selected`). The window has three folding
-headers. **Field details** gives the label, description, type and unit,
-the value in the file with **Reset to file value** when it differs, when
-a change takes effect and why the field is read-only; under **Developer
-details** it gives the path for `tag.set`, the offset, address, bytes and
-evidence text. The bytes themselves are a structured hex editor: the
-field tree, the grid tinted by field and the inspector of typed values,
-sharing the selected row with Tag data ([bytes-lens.md](bytes-lens.md));
-**Field details** and **Data and resources** (the tag's data and
-resources, with a bitmap preview) fold below the inspector. `tag.bytes`
-and `tag.reset` are the window's bytes and its reset
-(`byte_map::bytes_json`, `tag_api::reset`).
+selects it (`fields::PanelState::selected`), and its tooltip says what the
+field is. **Bytes** shows the same field in the bytes the game reads, with
+what they read as and the tag's data and resources beside them
+([bytes-lens.md](bytes-lens.md)). `tag.bytes` and `tag.reset` give an agent
+the bytes and put a field back (`byte_map::bytes_json`, `tag_api::reset`).
 
-The file value, **Reset to file value** and the changed mark compare a
+What a changed field was and its changed mark compare a
 field with its own element's value in the file. `TagDoc` keeps where
 each element of a list changed by an insert, a removal, a copy or a grow
 lay in the file (`TagDoc::element_origin`), and each step's undo and

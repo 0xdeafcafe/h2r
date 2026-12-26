@@ -32,6 +32,9 @@ fn run() -> Result<(), String> {
         }
         _ => return Err(USAGE.into()),
     };
+    // Before any thread starts: the level is waited for, and no game runs in
+    // this process to give way to.
+    background::load_process();
     let shared = Arc::new(Shared::default());
     #[cfg(unix)]
     parent::watch(Arc::clone(&shared));
@@ -41,6 +44,8 @@ fn run() -> Result<(), String> {
     server
         .listen(&socket)
         .map_err(|e| format!("listening at {}: {e}", socket.display()))?;
+    // The camera moves while the level is read on the other cores.
+    background::raise_current();
     level_view::draw::run(&ctx, &shared, &pictures);
     let _ = std::fs::remove_file(&socket);
     Ok(())

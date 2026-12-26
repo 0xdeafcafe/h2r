@@ -169,7 +169,7 @@ is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
 
 To make a new picture asset, choose **File > New picture...** (or **New picture**
-in the command bar). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
+in the command pane). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
 choose a size, press **Make picture**, look at the preview, press **Try again**
 with other words or **Keep** to put it in a
 package ([New picture](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)
@@ -187,9 +187,9 @@ for the corresponding agent methods.
 The **Review** panel lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
-the **Review** tab of the drawer under the page in every scope, beside
+the **Review** pane at the foot of every page, beside
 **Console** and **Problems**, so it never covers the World or a column.
-An item an agent or the Chat opens shows it, and Go to anything opens it
+An item an agent or the Chat opens shows it, and the command pane opens it
 as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
@@ -229,7 +229,7 @@ methods, so it can do anything you can from the menus, except your
 verdicts: Accept, Key, Settle, resolving a review, approving or
 exporting. Those it puts in **Review** and tells you what to open.
 
-1. Open **View > Chat** (or **Chat** in Go to anything). It opens in the
+1. Open **View > Chat** (or **Chat** in the command pane). It opens in the
    Console at the bottom.
 2. The first time, the Chat shows **Sign in to Claude or Codex in Rush**.
    Press **Sign in to Claude** or **Sign in to Codex** and finish the
@@ -538,13 +538,13 @@ names the other tag and waits for **Edit both** or **Cancel**.
 
 ### Bytes
 
-**Bytes** follows the field you selected, not the mouse. Beside the bytes,
-**Field details** says what the field is, its unit, its value in the map
-file with **Reset to file value**, and when the game sees a change.
-**Developer details** inside it has the path for scripts, the offset, the
-address and the evidence. **Data and resources** lists the raw data inside
-the tag and each resource (pixels, model geometry, sound) with the file
-that holds it and its size.
+**Bytes** follows the field you selected, not the mouse. Type over a byte to
+change it; Tab goes to the next field. The **Bytes** pane beside it says what
+the bytes are and what they read as: type a number there and it is written.
+**Compare with** shows the same bytes on the disc, in a kept point or in
+another tag, and **Put this back** takes them. **Data and resources** lists
+the raw data inside the tag and each resource (pixels, model geometry, sound)
+with the file that holds it and its size.
 
 ### Export and import a tag
 
@@ -579,7 +579,7 @@ the map like any other edit. What to know:
 
 ### Announcer lines
 
-Open the **command bar** (Cmd/Ctrl+K), search for a character or
+Open the **command pane** (Cmd/Ctrl+K), search for a character or
 `announcer` and open the voice document. It has two panes, **Setup** and
 **Lines**. The announcer's **Lines** pane makes announcer lines from text.
 Type the line, give a clip id (such as `superbounce`) if it is for one,
@@ -603,7 +603,7 @@ for bundled art.
 
 ### Lines in a game character's voice
 
-Find the character in the **command bar** and open the voice. A voice with no dataset opens
+Find the character in the **command pane** and open the voice. A voice with no dataset opens
 on **Setup**, one that can say lines on **Lines**. **Lines** goes top to
 bottom: **Lines** (type or paste many lines, one per line, or import a
 text file; each row has an output name and the game sound it replaces),

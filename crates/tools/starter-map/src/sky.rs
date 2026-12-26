@@ -1,0 +1,238 @@
+//! A map's own sky in its build (docs/apps/studio/water-and-sky.md): the
+//! package's sky document drawn to the dome's picture, and its light as the
+//! lightmap's and the sky tag's.
+//!
+//! | In the package, `sources/<map>/` | Is |
+//! |---|---|
+//! | [`FILE`] | the document (`sky_edit::Sky`), as JSON |
+//! | [`PICTURES`]`/<name>.png` | the pictures it names: its backdrop, and the art on its bodies and its ring |
+//! | [`WORN_FILE`] | what the map was last built with ([`Worn`]); the build writes it |
+//!
+//! The document is in linear light. The game multiplies a texture's bytes by
+//! the lightmap's, so [`dress`] turns the light into the levels at which a
+//! face in the sun and one in the shade look as the document has them.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
+use content_kit::stage::texture::Image;
+use serde::{Deserialize, Serialize};
+use sky_edit::{Art, Panorama, Pictures, Sky};
+
+use crate::{Error, Result};
+
+/// The document.
+pub const FILE: &str = "sky.json";
+/// The folder of the pictures it names.
+pub const PICTURES: &str = "sky";
+/// What the map was last built with.
+pub const WORN_FILE: &str = "sky-worn.json";
+/// Rows of the dome's picture: the largest a bitmap of the kit has is twice
+/// as wide.
+pub const ROWS: usize = 1024;
+/// The lowest a sky tag's light stands, in degrees: the lightmap takes none
+/// from under the ground.
+const LOWEST: f32 = 1.0;
+/// The weakest light a layout takes, for a sky with no lamp.
+const WEAKEST: f32 = 1e-3;
+
+/// The light a sky gives a map, as a layout has it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lamp {
+    /// Degrees counter-clockwise from +x.
+    pub azimuth: f32,
+    /// Degrees over the horizon, [`LOWEST`] or more.
+    pub up: f32,
+    /// The largest part 1.
+    pub colour: [f32; 3],
+    /// What a face square to it gets over one in the shade.
+    pub power: f32,
+    /// What a face looking up gets in the shade.
+    pub fill: [f32; 3],
+}
+
+/// What a map was built with, beside it in the package.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Worn {
+    /// SHA-256 over the picture, the light and the fog.
+    pub key: String,
+    pub hour: f32,
+    pub lamp: Lamp,
+}
+
+/// A sky ready for a build: `Template::worn`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dressed {
+    pub dome: Dome,
+    pub worn: Worn,
+    /// What of the document the build could not do, for the report.
+    pub notes: Vec<String>,
+}
+
+/// The pictures a document names, decoded.
+#[derive(Clone, Debug, Default)]
+pub struct Loaded {
+    pub backdrop: Option<Panorama>,
+    pub art: BTreeMap<String, Art>,
+    /// What is named and is not there, or cannot be read, and why.
+    pub missing: Vec<String>,
+}
+
+impl Loaded {
+    pub fn pictures(&self) -> Pictures<'_> {
+        Pictures { backdrop: self.backdrop.as_ref(), art: Some(&self.art) }
+    }
+}
+
+/// A linear level as the game's bytes have it, 1 at 1.
+pub fn shown(v: f32) -> f32 {
+    v.max(0.0).powf(1.0 / 2.2)
+}
+
+/// The document in `sources` (`sources/<map>` of a package), checked; `None`
+/// when the map has none.
+pub fn read(sources: &Path) -> Result<Option<Sky>> {
+    let at = sources.join(FILE);
+    let fail = |e: &dyn std::fmt::Display| Error::Sky(format!("{}: {e}", at.display()));
+    let bytes = match hostfs::read(&at) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(fail(&e)),
+    };
+    let sky: Sky = serde_json::from_slice(&bytes).map_err(|e| fail(&e))?;
+    sky.check().map_err(|e| fail(&e))?;
+    Ok(Some(sky))
+}
+
+/// What the map was last built with; `None` when it wore no sky of its own.
+pub fn read_worn(sources: &Path) -> Option<Worn> {
+    serde_json::from_slice(&hostfs::read(sources.join(WORN_FILE)).ok()?).ok()
+}
+
+/// The file of picture `name` in `sources`. A name that would leave the
+/// folder is refused.
+pub fn picture_file(sources: &Path, name: &str) -> Result<std::path::PathBuf> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ');
+    if name.is_empty() || name.len() > 64 || !name.chars().all(plain) {
+        return Err(Error::Sky(format!(
+            "picture {name:?}: 1 to 64 letters, digits, spaces, '-' and '_', with no ending"
+        )));
+    }
+    Ok(sources.join(PICTURES).join(format!("{name}.png")))
+}
+
+/// Reads and decodes the pictures `sky` names from `sources`.
+pub fn load(sources: &Path, sky: &Sky) -> Loaded {
+    let mut out = Loaded::default();
+    let decode = |name: &str| -> std::result::Result<content_kit::texture::Rgba, String> {
+        let at = picture_file(sources, name).map_err(|e| e.to_string())?;
+        let bytes = hostfs::read(&at).map_err(|e| format!("{name}: {}: {e}", at.display()))?;
+        content_kit::texture::decode(&bytes).map_err(|e| format!("{name}: {}: {e:#}", at.display()))
+    };
+    let wants = sky.wants();
+    if let Some(name) = wants.backdrop {
+        let read = decode(name).and_then(|p| {
+            Panorama::from_rgba8(p.width as usize, p.height as usize, &p.pixels).map_err(|e| format!("{name}: {e}"))
+        });
+        match read {
+            Ok(p) => out.backdrop = Some(p),
+            Err(why) => out.missing.push(why),
+        }
+    }
+    for name in wants.art {
+        let read = decode(name).and_then(|p| {
+            Art::from_rgba8(p.width as usize, p.height as usize, &p.pixels).map_err(|e| format!("{name}: {e}"))
+        });
+        match read {
+            Ok(a) => {
+                out.art.insert(name.to_owned(), a);
+            }
+            Err(why) => out.missing.push(why),
+        }
+    }
+    out
+}
+
+/// The light of `sky` at `hour`, as a layout has it, and what of it no
+/// layout takes.
+pub fn lamp(sky: &Sky, hour: f32, pictures: Pictures<'_>) -> Result<(Lamp, Vec<String>)> {
+    let now = sky.drawn(hour, 0.0, pictures).map_err(|e| Error::Sky(e.to_string()))?;
+    let light = now.light();
+    let mut notes = Vec::new();
+    let fill = light.above.map(shown);
+    let Some(lamp) = light.casts() else {
+        notes.push("no sun and no moon are up: the map has the sky's own light and no shadows".into());
+        return Ok((Lamp { azimuth: 0.0, up: 45.0, colour: [1.0; 3], power: WEAKEST, fill }, notes));
+    };
+    let [azimuth, up] = sky_edit::angles(lamp.way);
+    if up < LOWEST {
+        notes.push(format!(
+            "the light stands {up:.1} degrees up; the lightmap takes none from under {LOWEST}, so it is baked from there"
+        ));
+    }
+    let over: [f32; 3] = std::array::from_fn(|i| shown(lamp.colour[i] + light.above[i]) - shown(light.above[i]));
+    let power = over.iter().copied().fold(0.0, f32::max);
+    let colour = if power > WEAKEST { over.map(|v| (v / power).max(0.0)) } else { [1.0; 3] };
+    Ok((Lamp { azimuth, up: up.clamp(LOWEST, 90.0), colour, power: power.max(WEAKEST), fill }, notes))
+}
+
+/// `sky` for a build, with the pictures it names. `eye` is where the fog is
+/// taken: a player's eye where they start. The dome's picture has so many
+/// rows, a power of two ([`ROWS`] for a map).
+pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dressed> {
+    let fail = |e: sky_edit::Error| Error::Sky(e.to_string());
+    let hour = sky.day.hour(0.0);
+    let (lamp, mut notes) = lamp(sky, hour, loaded.pictures())?;
+    notes.extend(loaded.missing.iter().map(|why| format!("a picture is missing, and what names it is plain: {why}")));
+    let now = sky.drawn(hour, 0.0, loaded.pictures()).map_err(fail)?;
+    let picture = now.panorama(rows, true).map_err(fail)?;
+    let picture = Image { width: picture.width() as u32, height: picture.height() as u32, pixels: picture.to_rgba8() };
+    let fog = sky.air(hour, eye).ramp(eye, &now).map(|r| DomeFog {
+        colour: r.colour.map(|v| shown(v).min(1.0)),
+        thickest: r.thickest.clamp(0.0, 1.0),
+        starts: r.starts.max(0.0),
+        full: r.full.max(r.starts + 1.0),
+    });
+    let haze = now.light().horizon.map(|v| shown(v).min(1.0));
+    let mut text = Vec::with_capacity(picture.pixels.len() + 256);
+    text.extend_from_slice(&picture.pixels);
+    text.extend_from_slice(format!("{haze:?} {fog:?} {lamp:?}").as_bytes());
+    let key = tags::repo::hex(&tags::repo::sha256(&text));
+    Ok(Dressed { dome: Dome { picture: Arc::new(picture), haze, fog }, worn: Worn { key, hour, lamp }, notes })
+}
+
+/// The document in `sources` ready for a build; `None` when there is none.
+pub fn from_package(sources: &Path, eye: [f32; 3]) -> Result<Option<Dressed>> {
+    let Some(sky) = read(sources)? else { return Ok(None) };
+    dress(&sky, &load(sources, &sky), eye, ROWS).map(Some)
+}
+
+/// Writes down in `sources` what the map was built with, or that it wore no
+/// sky of its own.
+pub(crate) fn keep(sources: &Path, worn: Option<&Worn>) -> std::io::Result<()> {
+    let at = sources.join(WORN_FILE);
+    match worn {
+        Some(worn) => {
+            let text = serde_json::to_vec_pretty(worn).map_err(std::io::Error::other)?;
+            content::store::write_atomic(&at, &text)
+        }
+        None => crate::build::remove_if_there(&at),
+    }
+}
+
+impl Dressed {
+    /// The sky's light in place of the template's; its greys stay.
+    pub(crate) fn light(&self, lights: &mut Lights) {
+        let Lamp { azimuth, up, colour, power, fill } = self.worn.lamp;
+        lights.sun = Sun { azimuth, elevation: up, color: colour, power };
+        lights.fill = fill;
+    }
+}
+
+#[cfg(test)]
+#[path = "sky_tests.rs"]
+mod tests;

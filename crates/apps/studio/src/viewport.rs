@@ -44,6 +44,8 @@ pub(crate) mod brush;
 #[cfg(feature = "native")]
 pub(crate) mod bsp_area;
 #[cfg(feature = "native")]
+mod bsp_build;
+#[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
 #[cfg(feature = "native")]
 pub(crate) mod camera_keys;
@@ -57,6 +59,8 @@ pub(crate) mod daylight;
 mod decals;
 #[cfg(feature = "native")]
 pub(crate) mod encounters;
+#[cfg(feature = "native")]
+pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
@@ -611,7 +615,8 @@ impl ViewportView {
     /// The marks being worked on (`picture_marks::Focus`): the Outliner's
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
-        let mut focus = picture_marks::Focus { volumes: self.drawing_volume, hover: self.hover, ..Default::default() };
+        let volumes = self.drawing_volume || self.tools.on_volumes();
+        let mut focus = picture_marks::Focus { volumes, hover: self.hover, ..Default::default() };
         // A tree that is not drawn any more says nothing.
         for (row, _) in self.listed.iter().flatten().filter(|(_, at)| frame.saturating_sub(*at) <= 2) {
             match row {

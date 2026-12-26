@@ -409,6 +409,13 @@ impl Headless {
         self.button(dear_imgui_rs::MouseButton::Left, down);
     }
 
+    /// Hold a key, or let it go, for the frames after: a modifier over a
+    /// [`Step::Key`].
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, key: dear_imgui_rs::Key, down: bool) {
+        self.ctx.io_mut().add_key_event(key, down);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
@@ -1158,10 +1165,10 @@ mod tests {
         h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
-    /// An item opened for review shows the Review tab of the drawer, under
-    /// the World: it never floats over the page's columns.
+    /// An item opened for review docks the Review pane under the World: it
+    /// never floats over the page's columns.
     #[test]
-    fn a_review_opens_in_the_drawer_under_the_world() {
+    fn a_review_docks_under_the_world() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("review-drawer");
         let path = source.0.join("invented.map");
@@ -1191,8 +1198,8 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        let tabs = ["page-home", "document-Map", "document-scripts", "document-cinematics"]
-            .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        let tabs = ["page-home", "document-Map"].map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
         assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
@@ -1501,7 +1508,6 @@ mod tests {
             "##placement-hierarchy",
             // The scenario sidebar and the independently scrolling tag panes.
             "##tag-found",
-            "##tag-drawer",
             "##pane-library",
             "##pane-level",
             "##pane-properties",
@@ -1510,19 +1516,28 @@ mod tests {
             "##pane-light",
             "##level-rows",
             "##world-properties",
+            "##world-properties-level",
+            "##world-properties-piece",
+            "##world-properties-placed",
+            "##world-properties-volume",
+            "##water-pane",
+            "##old-path",
             "##old-tools",
             "##old-environment",
             "##old-lighting",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
-            "##pane-links",
+            "##pane-used-by",
+            "##pane-uses",
             "##pane-history",
-            "##tag-side-preview",
+            "##tag-preview-materials",
+            "##tag-preview-effect",
             "##tag-side-curve",
-            "##tag-side-changes",
-            "##tag-side-links",
-            "##tag-side-history",
+            "##tag-changes-rows",
+            "##tag-used-by-rows",
+            "##tag-uses-rows",
+            "##tag-history-rows",
             "##tag-path-picker",
             // The Scenario tags list, one scroll, and the editor under it.
             "##map-tags-tool",
@@ -1532,7 +1547,12 @@ mod tests {
             "##library-results-here",
             "##map-tags-form",
             "##tag-form",
-            "##tag-aside",
+            "##tag-kind",
+            "##tag-vr",
+            "##tag-bytes-tree",
+            "##tag-bytes-rows",
+            "##tag-bytes-side",
+            "##tag-live",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -1541,9 +1561,12 @@ mod tests {
             "##map-grid",
             "##variant-list",
             "##playlist-list",
-            "##palette-results",
+            // The command pane's list, and the picked one's side of it.
+            "##command-pane-list",
+            "##command-pane-well",
+            "##command-pane-facts",
+            "##command-pane-fields",
             "##empty-card",
-            "##bsp-bytes",
             "##browser-rows",
             // The Playtest lens's readiness report (`ui/playtest.rs`).
             "##playtest-readiness",
@@ -1912,7 +1935,7 @@ mod tests {
     }
 
     #[test]
-    fn run_job_opens_the_jobs_drawer_even_with_no_previous_jobs() {
+    fn run_job_docks_the_output_pane_even_with_no_previous_jobs() {
         use crate::app::frame::Drawer;
         use dear_imgui_rs::Key;
 
@@ -1967,10 +1990,8 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         let (panel, _) = h.scene.find("win:###palette").unwrap();
-        let (field, _) = h.scene.find("##palette-query").unwrap();
-        let (close, _) = h.scene.find("##palette-close").unwrap();
-        assert!(field[0] > panel[0] && field[1] > panel[1]);
-        assert!(close[0] > field[2] && close[2] < panel[2]);
+        let (field, _) = h.scene.find("##command-pane-search").unwrap();
+        assert!(field[0] > panel[0] && field[1] >= panel[1] && field[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1979,7 +2000,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_open_accepts_a_command_prefix_and_tabs_into_arguments() {
+    fn cmd_p_opens_the_same_pane_and_a_method_asks_for_its_arguments() {
         use dear_imgui_rs::Key;
 
         let Some((_turn, mut h)) = headless() else { return };
@@ -1992,22 +2013,29 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type(">shell.front".into())).unwrap();
-        // Enter on a command with arguments opens their form (Tab moves
-        // between the sections).
-        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        // Return on a method with arguments opens their form.
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         let (form, _) = h.scene.find("win:###palette").unwrap();
-        let (run, _) = h.scene.find("###palette-run").unwrap();
-        let (back, _) = h.scene.find("###palette-back").unwrap();
+        let (run, _) = h.scene.find("###command-pane-run").unwrap();
+        let (back, _) = h.scene.find("###command-pane-back").unwrap();
         assert!(run[2] < back[0] && back[3] < form[3]);
-        h.step(&mut app, &Step::Click("###palette-back".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("##open-query").is_ok());
-        assert!(h.scene.find("###palette-run").is_err());
-        // Returning keeps the query and selection. Enter reopens the same form.
+        h.step(&mut app, &Step::Click("###command-pane-back".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        assert!(h.scene.find("###command-pane-run").is_err());
+        // Escape steps back too, with the words and the pick kept: Return
+        // opens the same form again.
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.scene.find("###palette-run").unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -2946,8 +2974,8 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-frame")),
-            "the inspector shows the volume"
+                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-go")),
+            "Properties shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.
         let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] * 0.5);
@@ -2965,13 +2993,13 @@ mod tests {
         app.dispatch(Action::OpenSource(dir.map("example")));
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("pane-world-properties>##position-0").is_err());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_err());
         let row = "pane-world-level>###place:scenery:0";
         h.step(&mut app, &Step::Click(row.into(), Button::Double)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
         assert_eq!(app.session.camera().target, app.session.selection_sphere().unwrap().0);
-        assert!(h.scene.find("pane-world-properties>##position-0").is_ok());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_ok());
         assert!(h.scene.find("win:screen-world").is_ok());
     }
 
@@ -3411,7 +3439,6 @@ mod tests {
         use crate::api::checks::Severity;
         use crate::app::problems::{Problem, Problems, SOURCES};
         use crate::script::{Button, Step};
-        // Tall enough for the drawer under the bar's three rows to show a row.
         let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("problems-panel");
         let data = t.0.join("data");
@@ -3447,6 +3474,8 @@ mod tests {
             &SOURCES,
         );
         app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+        // Tall enough to show a row.
+        app.frame.widths.drawer = Some(360.0);
         h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);

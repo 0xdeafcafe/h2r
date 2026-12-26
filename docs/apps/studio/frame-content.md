@@ -1,6 +1,6 @@
 # Studio content and workspace controls
 
-Status: Built. The bar's ribbons, drawer, chain, commands and package stack share the open workspace.
+Status: Built. The bar's ribbons, panes at the foot, chain, commands and package stack share the open workspace.
 Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
@@ -18,7 +18,7 @@ A violet selection fill distinguishes the active tool from hover. [Studio design
 The frame follows the [four surfaces](design-standards.md#colour) in
 `theme.rs`. The menu bar, global bar, document strip and footer use
 `CHROME`. The page uses `CANVAS`, with `PANE` for the columns, inspector
-and drawer and `RAISED` for controls.
+and the panes at the foot and `RAISED` for controls.
 
 | Detail | Treatment |
 |---|---|
@@ -34,7 +34,7 @@ and drawer and `RAISED` for controls.
 |---|---|
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
-| Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`) and the footer 36 (`DRAWER_ROW`). Bar ends have 12 pt of padding |
+| Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
 | Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 8 pt padding |
@@ -91,7 +91,7 @@ Every surface takes its radius from one role constant in `theme.rs`, in points:
 | Role | Constant | Radius | Examples |
 |---|---|---:|---|
 | Control | `CONTROL_R`, `FRAME_R`, `FORM_R`, `CHECK_R`, `CHILD_R`, `GRAB_R` | 3 | Buttons, tabs, checks, native and Tag data wells, child wells, slider grabs |
-| Full-width row | `ROW_R` | 3 | Tree, list and drawer rows |
+| Full-width row | `ROW_R` | 3 | Tree, list and pane rows |
 | Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, dialogs, toasts, panes |
 | Tooltip | `TOOLTIP_R` | 4 | Native and painted tooltips |
 | Pill | `BADGE_R`, `SCROLLBAR_R`, `pill_r` | Half height | Chips, badges, meters, progress bars, scrollbars |
@@ -102,12 +102,14 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ## Content
 
-### Drawer
+### The panes at the foot
 
-The edge tabs at the window's foot (`ui/shell/foot.rs`) open the drawer's
-panels, each with its count after its name. A press on the open one puts it
-away. **Chat** opens the Console on its Chat view. Running work, errors and
-messages are the [status bar](frame.md#the-status-bar)'s.
+Six panes are the window's own (`ui/shell/window_panes.rs`): they dock under
+the document of every page, one in front and the rest its tabs, each with its
+count after its name. Put away, their names are words at the window's edge,
+and a press slides one out over the page ([Docking](frame.md#docking)).
+**Chat** is the Console on its Chat view. Running work, errors and messages
+are the [status bar](frame.md#the-status-bar)'s.
 
 Every panel has the same head, rows and empty state
 ([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
@@ -117,8 +119,8 @@ show the same count.
 |---|---|---|
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
-| Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Game sync | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
+| Output | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
+| Changes | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
@@ -288,13 +290,11 @@ Here on the tag library. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Tag data tab (the head with its path and
-**Tag actions** (export, import), the fields and a **Resources** list), the Bytes lens (the
-selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the sheet, **Tag actions**
+**Tag actions** (export, import), the fields and a **Resources** list), its bytes
+([bytes-lens.md](bytes-lens.md)), with the data and raw resources and their sizes, and, in the sheet, **Tag actions**
 (size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
-`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
-lens is the window `bench-bytes`).
+`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`).
 
 ## Types and destinations
 
@@ -402,45 +402,45 @@ the full chain.
 | Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move. On Tag data an outlined row takes Space first ([Keys](tag-editing.md#keys)); with no row outlined Space peeks |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
-## Command bar
+## Command pane
 
-Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
-`command.list`, see [studio-redesign.md](studio-redesign.md)): a
-modal panel centred a little above the middle of the window, no title bar,
-at most 980 by 540 points. The search field and close button share a row.
-Commands with arguments open a shorter form when the fields fit. **Run**
-submits the command. **Back** returns to the same query and selection.
-It is also Studio's one place to type to the agent: what it does not run
-goes to the Agent panel's conversation
+Cmd/Ctrl+K, Cmd/Ctrl+P and the title's find box open one search over
+everything (`ui/palette.rs`, the kit's
+[command pane](component-kit.md#command-pane) on the rows of
+`command.list`). It is also Studio's one place to type to the agent: what
+it does not run goes to the Agent panel's conversation
 ([studio-chat.md](studio-chat.md#one-bar)).
 
 ```
-+----------------------------------------------------------+
-| (search) big field                                    [x]|
-| All  > Commands  # Tags  @ Objects ...      map › tab    |
-+------------------------------+---------------------------+
-| TAGS                      3  | [Open] [New tab] [Reveal] |
-| [g] name  …\folder  [Shader] | [glyph] name              |
-| COMMANDS                  2  | Shader · shad             |
-| [g] name  detail      [Cmd+S]| full\path\of\the\tag      |
-|                              | Map, Size, Used by        |
-|                              | [ picture / waveform ]    |
-+------------------------------+---------------------------+
-| Enter open  Cmd+Enter new tab  ...  Tab section  Esc     |
-+----------------------------------------------------------+
++---------------------------------------------------------------+
+| (search) warthog                                   34 matches |
+| Everything  Tags #  In this level @  Fields :  Commands >  .. |
++---------------------------------------+-----------------------+
+| Tags                               12 |                       |
+| [i] warthog.vehicle   objects\..   ⏎  |       picture         |
+| [i] warthog.model     objects\..      |                       |
+|     9 more                            | warthog.vehicle       |
+| In this level                       2 | objects\vehicles\..   |
+| [i] Warthog, Blue base   (1, 2, 3)    | Vehicle · vehi · 4 KB |
+| Commands                            1 | Used by 14 tags       |
+| [i] Drive the Warthog           ⌘D    | ⏎   Open              |
+|                                       | ⌘⏎  Open beside       |
+|                                       | ⇥   Search inside it  |
++---------------------------------------+-----------------------+
+| ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
++---------------------------------------------------------------+
 ```
 
 | Part | Is |
 |---|---|
-| Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
-| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`; `palette::row_glyph`, the same in the preview and on the document's tab, a Recent row's its document's), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name from `kinds::group_label`, keeping the table's initialisms such as **AI dialogue globals** and **Structure BSP**, else the lower-case code; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
-| Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
-| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. With more than one word, a row other than a field or a tag lists only when each word starts a word of its label, detail or shortcut (`app::commands::bar::starts_words`). When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`), unless the Ask row is there; no section count claims more than it lists |
-| Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
-| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with `Open the tag to preview it` (opening it shows one of its maps) |
-| Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
-| Ask row | **Ask the agent** with the query dim after it and an `Agent` chip (`Needs you`, off, while the agent waits on a question in Rush view), under its own **Agent** header, in All mode with a query (Go to has none). It comes first, so Enter sends, when the first row does not name the query or the bar was opened from the Agent panel; else it follows the results (`palette::ask_at` over `api::command::route`, [studio-chat.md](studio-chat.md#one-bar)). Its preview says where the text goes (the session's short id, or a new session) and what stands in the way (no sign-in, no Rush, the Agent panel's failure); its one action, **Send to agent** (`palette-ask`), sits at the preview's foot, under the heading and the text. With the Ask row first, the API's methods wait behind one **Show N API methods** row |
-| Sending | After the Ask row sends (`App::send_to_agent`), the bar, sized to fit (`palette::sending_height`), shows the message (the first 280 bytes), how its send stands (`palette::send_line`: starting the session, sending, waiting for a sign-in, or not sent with Rush's words) and that the reply opens in the Agent panel, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
+| Rows | `palette/rows.rs` turns each row of `command.list` into the kit's result: a tag by its file name (`battle_rifle.weapon`), its folder after it, with its level first when that is not the one shown; a field by its lists and its label, its value after it; a command with its place and its keys. One that is off says where it is and why |
+| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
+| Out | Escape goes back from a form, then from inside a tag, then closes; Backspace with nothing typed also leaves a tag, and what was typed before is put back; ⌘K or ⌘P again, or a click outside, closes (`palette::verdict`) |
+| Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
+| Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
+| Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |
+| Agent | **Ask the agent**, with what is typed. It comes first, so Return sends, when the first row does not name the text or the pane was opened from the Agent panel; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says where the text goes and what stands in the way. Off while the agent waits on a question in Rush view |
+| Sending | After it sends (`App::send_to_agent`) the pane shows the message (its first 280 bytes) and how the send stands, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
 
 ## The test, read-only
 
@@ -485,13 +485,9 @@ The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
 every map that has the tag; one made from a level, to that level, marked with a leading dot.
 
-The Patches list (`ui/patches.rs`) lists the write
-target's patches with an on box, the op, the effect, the count over the
-maps, a maps picker that shows the counts of each scope before one is
-chosen, and Revert. It is the Patches drawer, the `changes` tab of a
-package or place, and, folded, the foot of a tag's **Changes** lens: a
-tag's `changes` tab is its Changes account, where a patch is a column of
-a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in
+A package's patches are rows of [the Changes page](changes-page.md). A tag's
+Changes pane has each patch as the change it makes, and turns it on and off
+([tag-fields.md](tag-fields.md#changes)). The patch model is in
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches).
 
 ## The package stack

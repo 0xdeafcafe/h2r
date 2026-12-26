@@ -1044,7 +1044,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::Link(LinkPage::Home), Page::World, Page::Scripts, Page::Cinematics, Page::Doc(kit)]
+        [Page::Link(LinkPage::Home), Page::World, Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1055,6 +1055,17 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert!(app.choose_level_tab(LevelTab::Scripts));
     assert_eq!(app.front_page(), Page::Scripts);
     assert_eq!(app.page_body(Page::Scripts), Body::Scripts);
+    // Opened, the level's scripts stand beside it until they are closed.
+    app.sync_pages();
+    assert_eq!(app.strip_pages()[1..3], [Page::World, Page::Scripts]);
+    app.open_page("world").unwrap();
+    assert!(app.strip_pages().contains(&Page::Scripts), "it stays open behind the level");
+    app.close_level_page(Page::Scripts);
+    assert!(!app.strip_pages().contains(&Page::Scripts));
+    app.open_page("cinematics").unwrap();
+    app.close_front_page().unwrap();
+    assert_eq!(app.front_page(), Page::World, "closed in front, it gives way to the level");
+    assert!(!app.strip_pages().contains(&Page::Cinematics));
 
     app.dispatch(Action::ShowHome);
     assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));

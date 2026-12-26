@@ -3,7 +3,7 @@
 
 use crate::attrs::blend_skins;
 use crate::error::MeshError;
-use crate::ids::{EdgeId, VertId};
+use crate::ids::{EdgeId, FaceId, VertId};
 use crate::math;
 use crate::mesh::{Mesh, Poly, face_flags};
 
@@ -91,25 +91,38 @@ impl Mesh {
             if (ia + 1) % n == ib || (ib + 1) % n == ia {
                 continue;
             }
-            let arc = |from: usize, to: usize| {
-                let mut part = Poly { verts: Vec::new(), corners: Vec::new(), src: None, ..poly.clone() };
-                let mut i = from;
-                loop {
-                    part.verts.push(poly.verts[i]);
-                    part.corners.push(poly.corners[i]);
-                    if i == to {
-                        break;
-                    }
-                    i = (i + 1) % n;
-                }
-                part
-            };
-            let (first, second) = (arc(ia, ib), arc(ib, ia));
-            self.rebuild_face(f, &first)?;
-            self.add_face(&second)?;
+            self.split_face(f, a, b)?;
             return self.find_edge(a, b).ok_or(MeshError::NoSharedFace);
         }
         Err(MeshError::NoSharedFace)
+    }
+
+    /// Splits `f` across from its corner `a` to its corner `b`: the part
+    /// from `a` round to `b` keeps the face's id, the other is returned.
+    pub(crate) fn split_face(&mut self, f: FaceId, a: VertId, b: VertId) -> Result<FaceId, MeshError> {
+        let poly = self.face_poly(f);
+        let n = poly.len();
+        let at = |v: VertId| poly.verts.iter().position(|&x| x == v).ok_or(MeshError::NoSharedFace);
+        let (ia, ib) = (at(a)?, at(b)?);
+        if ia == ib || (ia + 1) % n == ib || (ib + 1) % n == ia {
+            return Err(MeshError::NoSharedFace);
+        }
+        let arc = |from: usize, to: usize| {
+            let mut part = Poly { verts: Vec::new(), corners: Vec::new(), src: None, ..poly.clone() };
+            let mut i = from;
+            loop {
+                part.verts.push(poly.verts[i]);
+                part.corners.push(poly.corners[i]);
+                if i == to {
+                    break;
+                }
+                i = (i + 1) % n;
+            }
+            part
+        };
+        let (first, second) = (arc(ia, ib), arc(ib, ia));
+        self.rebuild_face(f, &first)?;
+        self.add_face(&second)
     }
 
     /// `LoopCut`: the ring through `edge` (`edge_ring`); each ring edge

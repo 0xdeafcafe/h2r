@@ -12,11 +12,11 @@ fn an_added_character_and_its_squad_survive_save() {
     let mut ed = open(fixture::fixture_with_spare_character(), "character");
     let path = r"objects\test\kit";
     ed.set_allow_growth(false);
-    assert!(ed.add_encounter_character(path).unwrap_err().to_string().contains(GROWTH_OFF));
+    assert!(ed.add_encounter_character(path, None).unwrap_err().to_string().contains(GROWTH_OFF));
     ed.set_allow_growth(true);
     let original = now(&ed).characters.clone();
-    assert_eq!(ed.add_encounter_character(path).unwrap(), 2);
-    assert_eq!(ed.add_encounter_character(path).unwrap(), 2);
+    assert_eq!(ed.add_encounter_character(path, None).unwrap(), 2);
+    assert_eq!(ed.add_encounter_character(path, None).unwrap(), 2);
     assert!(ed.undo());
     assert_eq!(now(&ed).characters, original);
     assert!(ed.redo());

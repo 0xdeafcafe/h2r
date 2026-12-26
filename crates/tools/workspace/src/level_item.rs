@@ -224,14 +224,11 @@ fn level_of(set: &TagSet, root: &Block) -> Result<Level, String> {
             .collect::<Result<Vec<_>, _>>()?;
         let mut palette = Vec::new();
         if let Some((at, stride)) = shape.palette {
-            for (_, fixups) in elements(root, at, stride)? {
-                palette.push(match fixups.iter().find(|f| f.offset == 0) {
-                    Some(Fixup {
-                        kind: FixupKind::TagRef(id),
-                        ..
-                    }) if *id != TagId::NULL => Some(tag_text(set, *id)?),
-                    _ => None,
-                });
+            if let Some((count, list)) = array(root, at)? {
+                for i in 0..count as u32 {
+                    let id = list.tag_at(i * stride).filter(|id| set.tag(*id).is_some());
+                    palette.push(id.map(|id| tag_text(set, id)).transpose()?);
+                }
             }
         }
         out.blocks.push(Rows::shipped(rows, palette));

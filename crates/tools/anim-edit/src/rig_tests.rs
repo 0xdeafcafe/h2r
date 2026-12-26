@@ -353,6 +353,10 @@ fn joints_past_their_limits_come_back_and_a_source_keeps_them() {
     for (f, d) in [(0, 0.0), (20, 80.0)] {
         doc.set_key(2, Kind::Rotation, f, turn(2, d), None).unwrap();
     }
+    let at = |doc: &AnimDoc, f: f32| {
+        degrees_apart(IDENTITY, doc.value_at(2, Kind::Rotation, f).unwrap())
+    };
+    let was = at(&doc, 5.0);
     let edits: Vec<ClipEdit> = serde_yaml_ng::from_str(
         "[{do: limit, bone: tail1, limit: {kind: cone, swing: 40, twist: [-5, 5]}}, {do: keep_limits}]",
     )
@@ -362,11 +366,8 @@ fn joints_past_their_limits_come_back_and_a_source_keeps_them() {
         done.words,
         ["Limit tail1", "Bring 1 joints inside their limits"]
     );
-    let at = |doc: &AnimDoc, f: f32| {
-        degrees_apart(IDENTITY, doc.value_at(2, Kind::Rotation, f).unwrap())
-    };
     assert!(
-        (at(&doc, 5.0) - 20.0).abs() < 0.1,
+        (at(&doc, 5.0) - was).abs() < 0.1,
         "inside, it plays as it did"
     );
     assert!((at(&doc, 20.0) - 40.0).abs() < 0.1);

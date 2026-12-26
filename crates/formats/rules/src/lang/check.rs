@@ -3717,6 +3717,17 @@ impl<'s> Cx<'s> {
                 None => ok = false,
             }
         }
+        if ok && let Some(a) = crate::caps::ai_name_arg(entry.id).and_then(|k| args.get(k)) {
+            // Found on the map at the start.
+            let why = match &a.kind {
+                ExprKind::Str(text) => crate::caps::ai_name_fault(text),
+                _ => Some(format!("{name} names it as a string written in the call, so a host can find it at the start")),
+            };
+            if let Some(why) = why {
+                self.err("squad.name", a.pos, why);
+                ok = false;
+            }
+        }
         if ok && crate::fields::is_read(entry.id) {
             // Resolved at load, so both are written in the call.
             for a in args {

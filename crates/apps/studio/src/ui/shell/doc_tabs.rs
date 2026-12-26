@@ -7,7 +7,7 @@
 use dear_imgui_rs::Ui;
 
 use super::chrome::row;
-use super::{tab_menu, tab_words as words};
+use super::{Shell, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -97,8 +97,19 @@ fn visible(widths: &[f32], front: Option<usize>, room: f32) -> Vec<usize> {
 /// How tall the strip is: a gap, the tabs and the line under them.
 pub(super) const HEIGHT: f32 = space::ICON + size::TAB + size::TAB_LINE;
 
-/// Draw the strip over `r`, [`HEIGHT`] tall.
-pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
+/// What was done to a page's tab.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Asked {
+    page: Page,
+    preview: bool,
+    hit: TabHit,
+}
+
+/// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
+/// keyboard or without. What was done to a tab: [`answer`] does it, once
+/// the page the tab may change is drawn.
+pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+    let mut done = None;
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
         touch::fill(&theme::paint(), r.pos, [x + w, top + h], t::WINDOW);
@@ -107,7 +118,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         let page = app.front_page();
         let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
         let room = w - 2.0 * space::ICON - size::TOOL;
-        let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front).width(ui)).collect();
+        let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
         if widths.iter().sum::<f32>() > room {
             widths.iter_mut().for_each(|w| *w = w.min(TIGHT));
         }
@@ -119,7 +130,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         for i in visible(&widths, front, room) {
             let e = &entries[i];
             ui.set_cursor_screen_pos([left, y]);
-            let hit = doc_tab(e, Some(i) == front).show(ui, widths[i]);
+            let hit = doc_tab(e, Some(i) == front, focused).show(ui, widths[i]);
             asked = hit.map(|hit| (i, hit)).or(asked);
             let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
             if let Some(Doc::Tag(id)) = document(e.page)
@@ -153,16 +164,15 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
             }
         });
         ui.set_cursor_screen_pos([x, y + size::TAB]);
-        tabs::doc_line(ui, w, true);
-        if let Some((i, hit)) = asked {
-            answer(app, &entries[i], hit, actions);
-        }
+        tabs::doc_line(ui, w, focused);
+        done = asked.map(|(i, hit)| Asked { page: entries[i].page, preview: entries[i].preview, hit });
     });
+    done
 }
 
-fn doc_tab(e: &Entry, on: bool) -> DocTab<'_> {
+fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
     let pinned = matches!(e.page, Page::Doc(_)).then_some(!e.preview);
-    DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused: true, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), tip: &e.tip }
+    DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), tip: &e.tip }
 }
 
 /// A tab's right-click menu. Whether **Close** was picked.
@@ -171,14 +181,16 @@ fn menu_rows(ui: &Ui, app: &App, e: &Entry, actions: &mut Vec<Action>) -> bool {
     match document(e.page) {
         Some(doc) => tab_menu::draw(ui, app, doc, closes, e.preview, actions),
         None => {
-            let why = (!closes).then_some("It stays while the level or Home does");
+            let why = (!closes).then_some("It stays open");
             MenuRow::new("close", "Close").does("Closes the tab").icon(Icon::Close).off(why).show(ui)
         }
     }
 }
 
-fn answer(app: &mut App, e: &Entry, hit: TabHit, actions: &mut Vec<Action>) {
-    match (hit, e.page) {
+/// Do what was done to a tab while the frame drew.
+pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<Action>) {
+    let Some(asked) = shell.tab.take() else { return };
+    match (asked.hit, asked.page) {
         (TabHit::Show, Page::Doc(doc)) => actions.push(Action::FocusDoc(doc)),
         // The rest open by key, through the one resolver (`App::open_page`)
         // `shell.open` and the keys use.
@@ -193,9 +205,10 @@ fn answer(app: &mut App, e: &Entry, hit: TabHit, actions: &mut Vec<Action>) {
             // Its editor asks about unsaved edits first.
             Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
             Some(StripClose::Link(link)) => app.close_link_page(link),
+            Some(StripClose::Level(page)) => app.close_level_page(page),
             None => {}
         },
-        (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, e.preview)),
+        (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
         (TabHit::Pin | TabHit::Menu, _) => {}
     }
 }
@@ -205,6 +218,8 @@ fn answer(app: &mut App, e: &Entry, hit: TabHit, actions: &mut Vec<Action>) {
 enum StripClose {
     Doc(Doc),
     Link(LinkPage),
+    /// The level's scripts or its cinematics.
+    Level(Page),
 }
 
 /// The close the strip offers on `page`, if any. Home and the level stay:
@@ -214,7 +229,8 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
-        Page::Tag | Page::Scripts | Page::Cinematics => None,
+        Page::Scripts | Page::Cinematics => Some(StripClose::Level(page)),
+        Page::Tag => None,
     }
 }
 
@@ -297,8 +313,9 @@ mod tests {
     fn the_strip_never_closes_the_level() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Tag, Page::Scripts, Page::Cinematics] {
-            assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
+        assert_eq!(close_from_strip(Page::Tag), None);
+        for own in [Page::Scripts, Page::Cinematics] {
+            assert_eq!(close_from_strip(own), Some(StripClose::Level(own)));
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));
         for link in LinkPage::ALL {

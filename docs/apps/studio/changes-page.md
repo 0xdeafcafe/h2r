@@ -99,7 +99,7 @@ order, by asset, over the API.
   left where it was and named in the Log; the rest move.
 - Unsorted cannot be exported or released: Export is off there with
   "Move these into a package first".
-- The Game sync drawer holds what the running game has and waits for; the
+- The Changes pane holds what the running game has and waits for; the
   unsaved edits and the packages' rows are this page's.
 
 ## Related

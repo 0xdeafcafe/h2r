@@ -9,7 +9,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::terrain::coat::{LAYERS, THINGS};
+use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
 use crate::app::terrain::sheet::Recipe;
 use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
 use crate::app::world_tool::WorldTool;
@@ -22,7 +22,7 @@ const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,wat
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
-    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, the level's own materials the ground can be painted in, by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
+    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
     STATE_PARAMS,
     STATE_RESULT,
     r#"{"offers":true}"#,
@@ -54,8 +54,8 @@ const DO: MethodDef = def(
 
 const LOOK: MethodDef = def(
     m::TERRAIN_LOOK,
-    "Lay layers over the ground for a kind of land, from the level's own materials. The rules that go with it put rock where it is steep, sand by the water and so on. What was painted by hand stays. `missing` is what the look would use as well and the level lacks. One step of Undo. REFUSED when the level lacks a material the look needs",
-    r#"{"look":"grass_and_rock|sand|snow|forerunner_floor"}"#,
+    "Lay layers over the ground for a kind of land, of the ground and cliffs the disc's levels have there. The rules that go with it put rock where it is steep, sand by the water and so on. What was painted by hand stays. `missing` is what the look would use as well and no level has. One step of Undo",
+    r#"{"look":"grass_and_rock|island|sand|desert|snow|forerunner_floor"}"#,
     r#"{"missing":"[string]","layers":"[{material,shown,share,rules}]"}"#,
     r#"{"look":"grass_and_rock"}"#,
 );
@@ -194,7 +194,11 @@ fn state_call(app: &mut App, p: &P) -> Reply {
     let offers = p.has("offers") && p.bool("offers")?;
     let mut out = state(app);
     if offers {
-        let of = |name: &String| json!({"material": name, "kind": Kind::of(name).map(Kind::words)});
+        let of = |name: &String| {
+            let listed = ground_edit::materials::source(name);
+            let kind = listed.map(|s| s.kind).or_else(|| Kind::of(name));
+            json!({"material": name, "title": material_words(name), "kind": kind.map(Kind::words), "from": listed.map(|s| s.map)})
+        };
         out["offers"] = app.coat_offers().iter().map(of).collect();
     }
     Ok(out)
@@ -268,7 +272,7 @@ fn change(app: &mut App, p: &P) -> Reply {
 fn look(app: &mut App, p: &P) -> Reply {
     let name = p.str("look")?;
     let look: Look = serde_json::from_value(json!(name))
-        .map_err(|_| invalid(format!("look: grass_and_rock, sand, snow or forerunner_floor, not {name:?}")))?;
+        .map_err(|_| invalid(format!("look: grass_and_rock, island, sand, desert, snow or forerunner_floor, not {name:?}")))?;
     let missing = app.coat_look(look).map_err(refused)?;
     Ok(json!({"missing": missing, "layers": layers(app)}))
 }

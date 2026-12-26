@@ -332,6 +332,20 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
                 ));
             }
+            // The level's scripts or cinematics leave the strip.
+            if let Some((page, map)) = tab_param(p)?.or(p.opt_str("page")?).and_then(crate::app::shell::level_page) {
+                if map.is_some_and(|map| app.loaded_map() != Some(map)) {
+                    return Err(err(code::REFUSED, "that level is not open"));
+                }
+                app.close_level_page(page);
+                let view = app.frame_view();
+                return Ok(json!({
+                    "closed": !app.strip_pages().contains(&page),
+                    "page": view["front"].clone(),
+                    "frame": view,
+                    "log": [],
+                }));
+            }
             // A link page leaves the strip, as its Close page does; the
             // page under it shows again.
             if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {

@@ -1,8 +1,8 @@
 //! The states that draw the glyphs the fonts have in place of the ones
 //! they lack (`ui_text_uses_only_glyphs_the_fonts_have`), one PNG each in
 //! `<temp>/studio-frame-shots/glyph-*.png`: the save receipt's ok, warning
-//! and fail lines (check, alert triangle, close), a checkpoint on the
-//! Changes tab (bookmark), the inspector asking about shared bytes (copy),
+//! and fail lines (check, alert triangle, close), a kept point in
+//! the History pane (its pin), the inspector asking about shared bytes (copy),
 //! a sorted element table (the arrows), and on disc cutscenes an unfolded
 //! event row at least at its time (`>`) under the timeline's legend for
 //! open-ended items (`~`), and a possessed actor (`• live`). Each
@@ -81,7 +81,7 @@ fn the_save_receipt_shows_its_ok_warning_and_fail_lines() {
 }
 
 #[test]
-fn a_checkpoint_shows_on_the_changes_tab() {
+fn a_kept_point_shows_in_the_history_pane() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else { return };
     let dir = temp("checkpoint");
@@ -89,9 +89,12 @@ fn a_checkpoint_shows_on_the_changes_tab() {
     h.frames(&mut app, 4).unwrap();
     let weapon = crate::app::tag_tests::weap_id();
     app.checkpoint_add(weapon, "before the recoil pass").unwrap();
-    open_weapon(&mut h, &mut app, "changes");
+    app.frame.aside_folded = false;
+    open_weapon(&mut h, &mut app, "data");
+    h.step(&mut app, &Step::Click("###tag-below-3".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, "checkpoint");
-    assert!(drew(&h, "changes-checkpoint-restore"), "the checkpoint's row and its Restore");
+    assert!(drew(&h, "tag-point-before the recoil pass"), "the point's row");
+    assert!(drew(&h, "tag-history-back"), "the button that puts it back");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

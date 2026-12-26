@@ -61,6 +61,9 @@
 //! - **Encounters** (a campaign level's squads and zones):
 //!   `encounters.list`, `select` and `edit`, through `Action::Encounter`'s
 //!   commands ([`super::encounters`]).
+//! - **Events** (what happens in a match, in the open game type script):
+//!   `events.list`, `select`, `edit` and `try`, through `Action::Event`'s
+//!   commands ([`super::events`]).
 //! - **Cinematics** (the open map's cutscenes): `cinematic.list`, `read`,
 //!   `play`, `stop`, `scrub`, `point.set` and `undo` through
 //!   `Action::Cinematic`'s commands ([`super::cinematics`]).
@@ -176,6 +179,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::palettes::PalettesApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
+    // The level's own sky and water (app::environment::level_sky, level_water).
+    api.register(Box::new(super::level_sky::LevelSkyApi));
+    api.register(Box::new(super::level_water::LevelWaterApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
     // view.aim: where the owner looks, the Chat's context every turn.
@@ -225,6 +231,9 @@ pub fn register(api: &mut Api) {
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));
+    // The Event tool: the level's events, in the open game type script
+    // (docs/apps/studio/events.md).
+    api.register(Box::new(super::events::Events));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
     // Films & Screenshots: the owner's films and screenshots, and the film
@@ -242,6 +251,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::level_values::LevelValues));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
+    // preview.try: a tag tried in the game (play/try_it.rs).
+    api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).

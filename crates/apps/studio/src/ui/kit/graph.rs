@@ -231,8 +231,13 @@ impl View {
     }
 
     /// The place on the sheet of a point `p` from the canvas's corner.
-    fn sheet(&self, p: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn sheet(&self, p: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| self.at[i] + p[i] / self.zoom())
+    }
+
+    /// How far from the canvas's corner the place `p` of the sheet is.
+    pub(crate) fn point(&self, p: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| (p[i] - self.at[i]) * self.zoom())
     }
 
     /// Zoom by `steps`, what is `p` from the corner staying where it is.

@@ -60,6 +60,11 @@ impl Feedback {
         self.next_ticket
     }
 
+    /// A move of the player is out and not answered.
+    pub(super) fn moving(&self) -> bool {
+        self.sent_move.is_some()
+    }
+
     pub(super) fn clear_moves(&mut self) {
         self.sent_move = None;
         self.refused_move = None;

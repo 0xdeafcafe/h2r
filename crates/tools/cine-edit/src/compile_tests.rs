@@ -418,7 +418,7 @@ fn what_the_game_cannot_play_is_said() {
     assert_eq!(lost, want.into());
     let text = out.limits_text();
     assert!(
-        text.starts_with("Light: not played: ") || text.contains("\nLight: not played: "),
+        text.starts_with("Lights: not played: ") || text.contains("\nLights: not played: "),
         "{text}"
     );
     let mut seen: Vec<&Limit> = Vec::new();

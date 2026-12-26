@@ -166,7 +166,7 @@ fn the_forge_variants_kind_lists_a_package_item_and_it_opens_as_a_document() {
             &r.action,
             Action::OpenAsset { asset: a, .. } if *a == asset
         )),
-        "Go to anything lists the item"
+        "the command pane lists the item"
     );
     assert!(kind["kinds"].as_array().unwrap().iter().any(|k| k == "Forge items"));
     // The document: the two added weapons, the second where its last

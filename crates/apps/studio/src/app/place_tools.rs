@@ -25,6 +25,7 @@ use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
 use super::brush_tool::BrushTool;
+use super::rocks::Rocks;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
 use crate::viewport::brush::{self, Brush, Keep, Pool, Water};
@@ -35,18 +36,22 @@ use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
 /// What a scatter places: a block and its palette entry, or a copy of an
 /// entry (`like`, which a block with no palette needs: netgame and
 /// starting equipment, starting locations). With `tag`, a tag no palette
-/// lists yet: the scatter adds its entry, at `palette`.
+/// lists yet: the scatter adds its entry, at `palette`. The `tag` of a
+/// decorator set lays plants, which go in no block (`super::plants`), nor
+/// does a `rock` (`super::rocks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
     pub block: BlockKind,
     pub palette: Option<usize>,
     pub like: Option<usize>,
     pub tag: Option<TagId>,
+    /// One of the rocks on the brush or laid.
+    pub rock: Option<usize>,
 }
 
 impl Default for Item {
     fn default() -> Self {
-        Self { block: BlockKind::Scenery, palette: Some(0), like: None, tag: None }
+        Self { block: BlockKind::Scenery, palette: Some(0), like: None, tag: None, rock: None }
     }
 }
 
@@ -180,8 +185,10 @@ pub enum Handle {
 pub struct PlaceTools {
     pub scatter: ScatterTool,
     pub launcher: LauncherTool,
-    /// The tags (`<group>:<path>`) of what was laid, until
-    /// [`App::brush_laid`] keeps them as the last placed.
+    /// The rocks laid that wait to be built into the level.
+    pub rocks: Rocks,
+    /// The tags (`<group>:<path>`) of what was laid, a rock by its id in the
+    /// palettes, until [`App::brush_laid`] keeps them as the last placed.
     pub(super) laid: Vec<String>,
 }
 
@@ -266,9 +273,11 @@ pub struct LauncherWritten {
 }
 
 impl Desk<'_> {
-    /// The other placements' positions, which a scatter keeps clear of.
+    /// The other placements' positions, which a scatter keeps clear of, and
+    /// those of the rocks that wait.
     pub(crate) fn placement_points(&self) -> Vec<Vec3> {
-        self.session.markers().iter().map(|m| m.position).collect()
+        let placed = self.session.markers().iter().map(|m| m.position);
+        placed.chain(self.place_tools.rocks.marks().map(|(at, _)| at)).collect()
     }
 
     /// The points a scatter makes over `region` on the open level.
@@ -300,6 +309,9 @@ impl Desk<'_> {
     /// Why `item` cannot be scattered, if it cannot.
     pub(crate) fn scatter_item_refusal(&self, item: &Item) -> Option<String> {
         let s = self.session.scenario()?;
+        if self.plant_set(item).is_some() || self.place_tools.rock_of(item).is_some() {
+            return None;
+        }
         let block = s.block(item.block);
         if let Some(i) = item.like
             && i >= block.len()
@@ -330,13 +342,21 @@ impl Desk<'_> {
     /// The tag `item` places (`<group>:<path>`), where a palette says it.
     pub(crate) fn item_tag(&self, item: &Item) -> Option<String> {
         let listed = || self.session.scenario()?.block(item.block).palette.get(item.palette?).map(|r| r.id);
-        let tag = self.tags.tag(item.tag.or_else(listed)?)?;
-        Some(key_text(&TagKey::new(tag.group, &tag.name)))
+        let id = item.tag.or_else(listed)?;
+        if let Some(tag) = self.tags.tag(id) {
+            return Some(key_text(&TagKey::new(tag.group, &tag.name)));
+        }
+        // One of another map, which the open one does not hold.
+        let tag = self.session.scenario()?.tags.get(&id)?;
+        Some(key_text(&TagKey::new(tag.group, tag.name.as_deref()?)))
     }
 
     /// How far across the floor `item` reaches from where it is placed, at
     /// its own size: half the wider side of its model's box, 0 with none.
     pub(crate) fn brush_radius(&self, item: &Item) -> f32 {
+        if let Some(rock) = self.place_tools.rock_of(item) {
+            return self.place_tools.rocks.radius(rock);
+        }
         let object = item.tag.or_else(|| {
             let block = self.session.scenario()?.block(item.block);
             match item.like {
@@ -380,7 +400,9 @@ impl DeskMut<'_> {
     /// Add one entry at each point as one undo step, each turned and (for a
     /// block with a scale) scaled as its point says, and select them. `which`
     /// says for each point which of `items` stands there
-    /// ([`Scatter::pieces`]). Returns each point's new entry.
+    /// ([`Scatter::pieces`]). Returns each point's new entry, less the
+    /// plants and the rocks, which have none. The rocks wait to be built in
+    /// (`super::rocks`) and are a step of their own, after the rest.
     pub(crate) fn brush_commit(
         &mut self,
         items: &[Item],
@@ -398,6 +420,19 @@ impl DeskMut<'_> {
             .filter(|laid: &Vec<_>| laid.len() == points.len())
             .ok_or("each point needs one of the items")?;
         let s = self.session.scenario().ok_or("no scenario is open")?;
+        let (rocks, laid): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(_, item, _)| self.place_tools.rock_of(item).is_some());
+        let rocks: Vec<(usize, Point)> = rocks.into_iter().filter_map(|(_, item, p)| Some((item.rock?, *p))).collect();
+        if let Some(why) = self.place_tools.rocks.full(rocks.len()) {
+            return Err(why);
+        }
+        if laid.is_empty() {
+            self.rocks_lay(&rocks);
+            return Ok(Vec::new());
+        }
+        let sets: Vec<Option<String>> = items.iter().map(|item| self.read().plant_set(item)).collect();
+        let (plants, laid): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(i, ..)| sets[*i].is_some());
+        let plants: Vec<(String, Point)> =
+            plants.into_iter().filter_map(|(i, _, p)| Some((sets[i].clone()?, *p))).collect();
         let mut used: BTreeMap<usize, Item> = BTreeMap::new();
         let mut more: BTreeMap<BlockKind, usize> = BTreeMap::new();
         for (i, item, _) in &laid {
@@ -484,23 +519,35 @@ impl DeskMut<'_> {
             }
             placed.push((item.block, at));
         }
+        if !plants.is_empty() {
+            ops.push(Op::Plants(self.plants_with(&plants)?));
+        }
         let n = placed.len();
         let what = match (placed.first(), more.len()) {
             (Some((block, _)), 1) => block.name(),
             _ => "placements",
         };
+        let both = match (n, plants.len()) {
+            (n, 0) => format!("{n} {what}"),
+            (0, p) => format!("{p} plants"),
+            (n, p) => format!("{n} {what} and {p} plants"),
+        };
         self.session
-            .apply(Command { label: format!("scatter {n} {what}"), ops, merge: None })
+            .apply(Command { label: format!("scatter {both}"), ops, merge: None })
             .map_err(|e| e.to_string())?;
         self.session.select_many(placed.clone());
         self.info(match placed.as_slice() {
-            [(_, first), .., (_, last)] if more.len() == 1 => format!("scattered {n} {what} ({first} to {last})"),
-            _ => format!("scattered {n} {what}"),
+            [(_, first), .., (_, last)] if more.len() == 1 && plants.is_empty() => {
+                format!("scattered {both} ({first} to {last})")
+            }
+            _ => format!("scattered {both}"),
         });
         // A copy of an entry goes by no tag: it is not one of the palettes'.
-        let tags: Vec<String> =
+        let mut tags: Vec<String> =
             used.values().filter(|item| item.like.is_none()).filter_map(|item| self.read().item_tag(item)).collect();
+        tags.extend(sets.into_iter().enumerate().filter(|(i, _)| which.contains(i)).filter_map(|(_, set)| set));
         self.place_tools.laid.extend(tags);
+        self.rocks_lay(&rocks);
         Ok(placed)
     }
 

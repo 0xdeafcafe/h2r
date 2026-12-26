@@ -2,7 +2,7 @@
 
 use map::FourCC;
 use shader_edit::instance::{
-    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind,
+    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind, SlotValue,
     Template, Wire, choices,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
@@ -495,6 +495,42 @@ fn one_edit_changes_one_field_and_undo_puts_the_tag_back() {
     assert_eq!(doc.write().unwrap(), tag);
     assert!(doc.redo());
     assert_eq!(doc.changes(), changes);
+}
+
+#[test]
+fn a_slot_says_what_its_edits_put_in_it() {
+    let mut doc = open(shad(&[]));
+    let (bitmap, colour, vector) = (
+        Slot::new(SlotKind::Bitmap, 0),
+        Slot::new(SlotKind::Colour, 0),
+        Slot::new(SlotKind::Vector, 0),
+    );
+    for edit in [
+        Edit::Softness {
+            slot: 0,
+            levels: -1.5,
+        },
+        Edit::Colour {
+            slot: 0,
+            argb: 0x80ff_4020,
+        },
+        Edit::Vector {
+            slot: 0,
+            value: [4.0, 3.0, 2.0, 1.0],
+        },
+    ] {
+        doc.apply(&edit).unwrap();
+    }
+    assert!(matches!(
+        doc.value(bitmap),
+        Some(SlotValue::Bitmap { path: Some(_), softness, .. }) if softness == -1.5
+    ));
+    assert_eq!(doc.value(colour), Some(SlotValue::Colour(0x80ff_4020)));
+    assert_eq!(
+        doc.value(vector),
+        Some(SlotValue::Vector([4.0, 3.0, 2.0, 1.0]))
+    );
+    assert_eq!(doc.value(Slot::new(SlotKind::Vector, 99)), None);
 }
 
 #[test]

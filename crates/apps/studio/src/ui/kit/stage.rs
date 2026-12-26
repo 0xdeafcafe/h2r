@@ -23,6 +23,14 @@ const STEP: f32 = 1.12;
 /// The strip a build under way sweeps along the foot.
 const WORK_H: f32 = 3.0;
 
+/// Something drawn over the picture. Places are 0 to 1 from the top left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Over {
+    Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
+    /// A picture on a flat face, by its corners from the top left round.
+    Face { picture: TextureId, corners: [[f32; 2]; 4], ink: [f32; 4] },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stage<'a> {
     pub id: &'a str,
@@ -55,8 +63,31 @@ impl StageHit {
     }
 }
 
+fn paint_over(ui: &Ui, on: &Touch, over: &[Over]) {
+    if over.is_empty() {
+        return;
+    }
+    let dl = theme::paint();
+    let _in = dl.clip(on.min, on.max);
+    let at = |p: [f32; 2]| [0, 1].map(|i| on.min[i] + p[i] * (on.max[i] - on.min[i]));
+    for part in over {
+        match part {
+            Over::Line { from, to, ink } => dl.add_line(at(*from), at(*to), theme::ink(*ink)).build(),
+            Over::Face { picture, corners, ink } => {
+                let [a, b, c, d] = corners.map(at);
+                ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
+            }
+        }
+    }
+}
+
 impl Stage<'_> {
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2]) -> StageHit {
+        self.show_with(ui, size, &[])
+    }
+
+    /// The same, with `over` drawn over the picture.
+    pub(crate) fn show_with(&self, ui: &Ui, size: [f32; 2], over: &[Over]) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::WELL);
@@ -64,6 +95,7 @@ impl Stage<'_> {
             Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
             None => self.nothing(ui, &on),
         }
+        paint_over(ui, &on, over);
         if self.picture.is_some() && !self.words.is_empty() {
             let a = [on.min[0], on.max[1] - size::ROW];
             fill(&dl, a, on.max, t::GLASS);

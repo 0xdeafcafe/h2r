@@ -748,6 +748,28 @@ impl Bsp {
         decode_bsp_blocks(&Payload::new(bytes, base), at, 0)
     }
 
+    /// The leaf `p` is in, by the sums the engine takes in their order.
+    /// `None` where there is no leaf, or in a tree that loops.
+    pub fn leaf_at(&self, p: [f32; 3]) -> Option<u32> {
+        let mut next = Child::Node(0);
+        for _ in 0..=self.nodes.len() {
+            match next {
+                Child::None => return None,
+                Child::Leaf(i) => return Some(i),
+                Child::Node(i) => {
+                    let n = self.nodes.get(i as usize)?;
+                    let [x, y, z, d] = self.planes.get(usize::from(n.plane))?.0;
+                    next = if (z * p[2] + y * p[1]) + x * p[0] >= d {
+                        n.front
+                    } else {
+                        n.back
+                    };
+                }
+            }
+        }
+        None
+    }
+
     /// Vertex indices around a surface, following the engine's edge walk.
     /// Bounded by the edge count, so a malformed ring cannot loop.
     pub fn surface_ring(&self, surface: usize) -> Vec<usize> {

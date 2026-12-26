@@ -394,6 +394,9 @@ pub mod id {
     pub const SET_POSITION: u16 = 164;
     pub const DROP_SQUAD: u16 = 165;
     pub const PLAY_CINEMATIC: u16 = 166;
+    pub const LEVEL_SQUAD: u16 = 167;
+    pub const SPAWN_SQUAD: u16 = 168;
+    pub const ORDER_SQUAD: u16 = 169;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -840,7 +843,37 @@ pub const ENTRIES: &[Entry] = &[
     // every machine at once. A show cue, as `title` is; the match plays on
     // under it (`game::rules::world::cinematics`).
     act(id::PLAY_CINEMATIC, "play_cinematic", &[Text], Some("hud.message"), Now, Named),
+    // `level_squad(name)`: a squad of the level's own, by its name in the
+    // scenario, as a value past the kit's slots (`ty::MAX_LEVEL_SQUADS`).
+    // The host numbers those a script names and refuses at the start one the
+    // map lacks (`game::rules::world::squads`).
+    read(id::LEVEL_SQUAD, "level_squad", &[Text], Squad, Named),
+    // `spawn_squad(s)`: such a squad as the level places it: who it is, how
+    // many and where.
+    act(id::SPAWN_SQUAD, "spawn_squad", &[Squad], Some("ai.squads"), Queued, Named),
+    // `order_squad(s, order)`: an order of the level, by its name, for any
+    // squad. The next one, or a `hunt`, takes its place.
+    act(id::ORDER_SQUAD, "order_squad", &[Squad, Text], Some("ai.squads"), Queued, Named),
 ];
+
+/// The most bytes the name of a squad or an order of the level has.
+pub const AI_NAME: usize = 31;
+
+/// The argument of `entry` that names a squad or an order of the level.
+/// It is written in the call, so a host can find it before the match.
+pub fn ai_name_arg(entry: u16) -> Option<usize> {
+    match entry {
+        id::LEVEL_SQUAD => Some(0),
+        id::ORDER_SQUAD => Some(1),
+        _ => None,
+    }
+}
+
+/// Why `name` cannot be a squad's or an order's, if it cannot.
+pub fn ai_name_fault(name: &str) -> Option<String> {
+    let fits = !name.is_empty() && name.len() <= AI_NAME && !name.chars().any(char::is_control);
+    (!fits).then(|| format!("the name of a squad or an order is 1 to {AI_NAME} characters"))
+}
 
 /// The fastest a `push` is and leaves an object, in world units a second.
 pub const PUSH_SPEED: i32 = 50;
@@ -1422,6 +1455,22 @@ mod tests {
         const HALF: i32 = fixed::ONE / 2;
         assert_eq!((hurt(fixed::ONE, HALF), hurt(HALF, fixed::ONE)), (HALF, 0));
         assert_eq!((hurt(HALF, -HALF), hurt(HALF, 0), hurt(-1, HALF)), (HALF, HALF, 0), "it does not heal");
+    }
+
+    #[test]
+    fn a_squad_of_the_level_is_named_and_acting_on_it_is_gated() {
+        let named = entry_named("level_squad").unwrap();
+        assert_eq!((named.id, named.kind, named.args), (id::LEVEL_SQUAD, Kind::Read, &[Text][..]));
+        assert_eq!((named.result, named.cap), (Some(Squad), None));
+        for (name, args) in [("spawn_squad", &[Squad][..]), ("order_squad", &[Squad, Text])] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.args, e.cap, e.order), (args, Some("ai.squads"), Order::Queued), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+        }
+        assert!(ai_name_fault("Hold the hall").is_none());
+        for bad in ["", "a\nb", "a name that is longer than the 31 the scenario holds"] {
+            assert!(ai_name_fault(bad).is_some(), "{bad:?}");
+        }
     }
 
     #[test]

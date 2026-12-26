@@ -26,6 +26,7 @@ pub mod names;
 mod names_tests;
 pub mod object_ids;
 pub mod palette;
+pub mod plants;
 pub mod play_tags;
 #[cfg(test)]
 mod palette_tests;
@@ -584,6 +585,8 @@ pub struct Scenario {
     level_next: u32,
     /// The campaign encounter blocks ([`crate::encounters`]).
     encounters: crate::encounters::EncounterState,
+    /// The plants laid on the level ([`plants`]).
+    plants: ::content::plants_doc::Plants,
     /// The spawn zones ([`crate::spawn_zones`]), read only.
     spawn_zones: crate::spawn_zones::SpawnZones,
 }
@@ -835,6 +838,7 @@ impl Scenario {
             labels: std::collections::BTreeMap::new(),
             level_ids: std::collections::BTreeMap::new(),
             level_next: 1,
+            plants: Default::default(),
             encounters,
             spawn_zones,
         })
@@ -1144,10 +1148,11 @@ impl Scenario {
     /// The kinds of edit the map holds that no edit line says, by name. A
     /// local package holds the tag editor's changes as edit lines and the
     /// Modeling tool's geometry as a map patch. It holds "placements" as a
-    /// level document ([`level`]). The rest (the encounters, the resized
-    /// data, the areas, and the recordings, scripts, cinematics, bitmaps
-    /// and sounds written into the map) saves only with the whole map:
-    /// Export map, or a map package.
+    /// level document ([`level`]) and "plants" as a plants document
+    /// ([`plants`]), which the whole map does not write. The rest (the
+    /// encounters, the resized data, the areas, and the recordings,
+    /// scripts, cinematics, bitmaps and sounds written into the map) saves
+    /// only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
             !(g.patches.is_empty()
@@ -1160,6 +1165,9 @@ impl Scenario {
         let mut out = Vec::new();
         if self.level_modified() {
             out.push("placements");
+        }
+        if !self.plants.is_empty() {
+            out.push("plants");
         }
         if self.encounters.is_modified() {
             out.push("encounters");

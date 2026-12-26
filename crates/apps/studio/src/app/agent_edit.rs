@@ -257,6 +257,7 @@ fn inspection(method: &str) -> bool {
         | m::EFFECT_TIMELINE | m::EFFECT_ITEM | m::EFFECT_FIT | m::EFFECT_KINDS | m::EFFECT_COPY | m::SHADER_VIEW
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
+        | m::EVENTS_LIST | m::EVENTS_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
 }
 
@@ -280,11 +281,12 @@ fn is_edit(method: &str) -> bool {
 }
 
 /// The edits of a tag as a document: an animation graph's, a model's
-/// markers, an effect's and a shader's.
+/// markers and damage, an effect's and a shader's.
 fn is_document_edit(method: &str) -> bool {
     matches!(
         method,
-        m::ANIM_GRAPH_EDIT | m::RIG_MARKERS | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START | m::SHADER_EDIT
+        m::ANIM_GRAPH_EDIT | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
+            | m::SHADER_EDIT
     )
 }
 

@@ -1,6 +1,6 @@
 # Shader documents
 
-Status: Partly built. The documents, the compiler and Studio's calls over them are built. Studio has no page over them, and no renderer draws a compiled graph; Studio's Shader tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md), "Shaders").
+Status: Partly built. The documents, the compiler, Studio's calls and its Material screen over them ([material.md](../../apps/studio/design/material.md)) are built. The game draws no compiled graph; Studio's preview does.
 Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `canvas.rs`, `graph/canvas.rs` (`Shape`, `Hit`), `graph/find.rs` (`find`); `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`); `crates/apps/studio/src/app/shader_edit.rs`, `api/shader_graph.rs` (`shader.view`, `shader.edit`, `shader.graph.*`).
 Tests: `crates/tools/shader-edit/tests/instance.rs`, `tests/graph.rs`; `api/shader_graph/tests.rs` in Studio.
 Switch: none.
@@ -201,4 +201,4 @@ plain serde types.
   graph, its bindings, and what the game needs to draw one.
 - [shader-instances.md](../../formats/tags/shader-instances.md): the tags.
 - [effects.md](../../formats/tags/effects.md), "Function data": the curves.
-- [rich-editors.md](../../apps/studio/rich-editors.md): Studio's Shader tab.
+- [material.md](../../apps/studio/design/material.md): Studio's Material screen.

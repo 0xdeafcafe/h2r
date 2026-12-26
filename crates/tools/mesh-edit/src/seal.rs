@@ -7,7 +7,7 @@
 //! so the checker takes them together: an edge two clusters share by
 //! position is whole.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::math::Vec3;
 use crate::mesh::Mesh;
@@ -42,7 +42,7 @@ impl Seal {
     /// non-manifold edges than `before` plus `allowed` (a copied piece's
     /// own), its non-manifold edges `before` did not have.
     pub fn added_since(&self, before: &Seal, allowed: usize) -> Seal {
-        let keys = |edges: &[[Vec3; 2]]| -> Vec<EdgeKey> { edges.iter().map(|e| edge_key(e[0], e[1])).collect() };
+        let keys = |edges: &[[Vec3; 2]]| -> BTreeSet<EdgeKey> { edges.iter().map(|e| edge_key(e[0], e[1])).collect() };
         let (open_before, nm_before) = (keys(&before.open), keys(&before.non_manifold));
         let open = self.open.iter().filter(|e| !open_before.contains(&edge_key(e[0], e[1]))).copied().collect();
         let non_manifold = if self.non_manifold.len() > before.non_manifold.len() + allowed {

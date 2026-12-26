@@ -1,4 +1,4 @@
-//! The **whole tag** menu (docs/apps/studio/tag-editing.md, "Tag actions"):
+//! The **whole tag** menu (docs/apps/studio/tag-editing.md, "The tag sheet"):
 //! plain rows in groups (Open, Copy, Make, Files, Draft) over the tag's
 //! facts. A row that needs options ends in `…` and opens a centred dialog
 //! ([`Studio::tag_action_dialogs`]). Where edits reach is **Edits apply
@@ -35,6 +35,11 @@ const CHECKPOINT: &str = "Keep the tag as it is###tag-checkpoint-dialog";
 /// Ask what goes with tag `id` into a file, then where the file goes.
 pub(in crate::ui) fn ask_export(id: TagId) {
     DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Export(id)));
+}
+
+/// Ask for the name tag `id` is kept under as it is now.
+pub(in crate::ui) fn ask_keep(id: TagId) {
+    DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(id, String::new())));
 }
 
 impl Studio {
@@ -140,7 +145,7 @@ impl Studio {
             menu::group(ui, "Draft");
             let clean = (unsaved == 0).then_some("There are no changes to keep");
             if MenuRow::new("tag-act-checkpoint", "Keep it as it is\u{2026}").does("Names the tag as it is now, to come back to").icon(Icon::Pin).off(clean).show(ui) {
-                DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(t.id, String::new())));
+                ask_keep(t.id);
             }
             let kept: Vec<String> = app.checkpoints().iter().filter(|c| c.tag == t.id).map(|c| c.name.clone()).collect();
             if kept.is_empty() {

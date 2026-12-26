@@ -1,11 +1,11 @@
 # The Model tab: model setup, animation player and porting
 
 Status: Partly built. The player samples with the tags sampler, not the engine's; root motion has no movement data to play; frame shots wait on a build.
-Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `fields/model_view.rs` (the window), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
+Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `ui/screens/model/` (the screen, [model.md](design/model.md)), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
 Switch: none.
 
-An `hlmt`, `mode`, `bipd`, `vehi` or `weap` tag has a **Model** tab beside
-**Tag data** in the Tags tool. It draws the tag's model with one
+An `hlmt` or `mode` tag opens on the Model screen, and a `bipd`, `vehi` or
+`weap` tag has it in its view menu. It draws the tag's model with one
 permutation a region, edits the `hlmt`'s variants, plays the model's
 animations on it, and ports clips onto it from another graph. The window
 and the agent API (`model.setup.*`, `anim.play`, `anim.sample`,
@@ -13,24 +13,15 @@ and the agent API (`model.setup.*`, `anim.play`, `anim.sample`,
 write goes through the Tags tool's document as an ordinary edit with
 undo, or through a package as an animation item.
 
-```
- Show  Tag data | Model editor
- Camera ▾  View ▾                         3,912 vertices · 6,024 triangles
-┌──────────────────────────────────────────────────────────────────────┐
-│                       the posed model (well)                         │
-│              drag: orbit · wheel: zoom · bones · markers             │
-└──────────────────────────────────────────────────────────────────────┘
- Model Setup
- Variant [0. default (9) ▾]  Save  Delete  Reset  More ▾
- [x] head        (base) (helmet_odst) (helmet_cqb)
- [x] left arm    (base) (shoulder_pad)
- [ ] backpack    (base)
- Animation Player
- [combat:pistol:idle  (1,240) ▾]
- ▶ ■ ⏮ ⏭  [x] Loop  [x] Root motion  [1.00x ▾]  ━━━━━●──── frame 12 / 59 · 0.40 s
- Overlay [None ▾]
- Port animations  [Show]
-```
+| Pane | File | Shows |
+|---|---|---|
+| Model | `tree.rs` | parts, what the look carries, points, materials, bones, and the tags it bumps, falls and plays by |
+| Looks | `looks.rs` | the variants by part |
+| Damage | `damage.rs` | each part's steps, on the model as it is worn down |
+| Shape | `ui/modeling.rs` | the render model's sections, of the open level |
+| Clips | `clips.rs` | the player |
+| Bring clips | `port.rs` | porting |
+| Properties | `side.rs` | what is picked |
 
 ## How it works
 
@@ -91,10 +82,15 @@ the variant. Save leaves hidden regions unchanged.
 |---|---|
 | Save | the regions picked over the variant, and no other. The pick gets probability 1 and the region's other choices 0, their damage states kept. A region with one choice has it replaced; a pick the variant does not list among several is added; a variant region and its `region_map` entry are added where the variant lacks them |
 | Copy | the whole variant under a new name: every choice, chance, damage state and child object (`tag_structure`'s deep copy). Refused, with nothing changed, where the copy has no room |
+| Keep (`model.setup.set {keep}`) | a copy of the variant shown under a new name, with what the picture shows written into it: the picks, and the versions its damage brought |
+| Wear (`model.setup.set {wear}`) | one permutation, or none, as what a variant always draws for a region; its other choices stay at no chance |
+| Dress (`model.setup.set {dress}`) | Wear for several regions and variants at once; what shows it already is left alone |
+| Fit (`model.setup.set {fit}`) | an entry of the variant's `objects`: a tag on a point of the model, or none there. Another variant that fits the same tag gives its `child_marker` |
+| Usual (`model.setup.set {usual}`) | the object's `default_variant`. A `hlmt` alone has none and is refused |
 | Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
 | New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
-| Delete | removes the variant element |
-| Rename | the variant's `name` string ID |
+| Delete | removes the variant element. The object that starts as it starts as the first one left |
+| Rename | the variant's `name` string ID, and the object's `default_variant` when it names it |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
 `App::tag_step`. A browsed map is refused. A choice is written with its
@@ -122,13 +118,64 @@ so `0.25` on a section of 200 is 150 damage
 (`sim_objects::damage::section::amount`). The notes name a state a section
 puts a region in that the variant has no look for.
 
+#### The table
+
+`parts` is the same damage by part and state (`app/model_damage/plan.rs`).
+The tag keeps it another way round: sections get hit, their responses put a
+part in a state, and the look says which version the part shows there.
+
+| Table | Tag |
+|---|---|
+| The whole | the section nothing hits that has `takes_full_damage_when_object_dies` or `..._destroyed` |
+| A part's health | the section most of its steps are in, the whole's aside; with none, the one of its name |
+| A step | a response whose `region` is the part; its own section's first |
+| What the whole does by itself | its section's responses with no region, under Destroyed |
+| A version | the look's `states` entry of that state with no property flag (a flagged one is a fast wheel's blur) |
+
+`warnings` are what it marks, each with the edits that put it right: a worse
+step that comes sooner, a step with no version, a part with no health, and
+versions named for a state that no step shows.
+
+`model.damage.set` (`app/model_damage/edit.rs`) edits it in the same words as
+one undo step. A step makes what it needs:
+
+| Made | As |
+|---|---|
+| `new_damage_info` | health 100 |
+| the part's section | a fifth of the health, the pause and the time to mend of the others, hit by the materials that carry the part's name |
+| the whole's section | `main`, all of the health, `takes_full_damage_when_object_dies` |
+| the response | in its place by what is left; `runtime_region_index` beside the name, which is what the game reads |
+| the look's version | the one named for the state (`major`, `lamp_major`), unless one is given |
+
+It refuses more than 16 steps in a section, the bits the game keeps, and a
+step that waits past the eighth, the three bits it keeps the waiting one in.
+
+#### Hitting it
+
+`model.damage.hit` hits the model in the picture (`app/model_damage/hit.rs`).
+The tag does not change.
+
+- What is kept is the blows. They are played again on the damage as it is, so
+  a step moved to another place shows at once on a part that is hurt.
+- The arithmetic is `sim_objects::damage::section`'s. What a hit has over its
+  next step is lost, so one hit brings one step, and any at the same place. A
+  part only gets worse. `needs`, `skip` and the flags about special deaths
+  count.
+- `with` a weapon is its first barrel's projectile, its landing and its going
+  off added; what a material or the distance takes off is not counted.
+- `left` wears every part down evenly. `mend` makes a part new and gives the
+  whole back what its hits took.
+- `model.setup.set {keep}` keeps what the picture shows as a look.
+
 ### Playing
 
 `player::Chain::read` walks the graph's `parent` and `inheritance`
 references breadth first (at most 8 graphs). The list is the graph's
 animations, then each inherited graph's not already listed (nearest
-wins), then the graph's session documents (`anim_docs`). The dropdown
-groups them by mode and class (`Entry::groups`) and searches by name.
+wins), then the graph's session documents (`anim_docs`). The Clips pane
+groups them by mode and class (`Entry::groups`) and searches by name. A
+press shows a clip and a double click plays it; an overlay's **Lay it over**
+plays it on top of the one in the picture.
 
 `App::model_view_pose`, each frame the head moves:
 
@@ -138,7 +185,7 @@ groups them by mode and class (`Entry::groups`) and searches by name.
 2. lays a base clip over the model's defaults, or adds an overlay clip
    to the rest pose at weight 1 (the engine's scaled-add rule);
 3. adds the chosen overlay at its weight;
-4. with **Root motion** off, holds each root node at its rest
+4. with **Travel** off, holds each root node at its rest
    translation;
 5. composes the nodes up the render model's tree (`posed_nodes`).
 
@@ -160,22 +207,22 @@ back, left (+y), right, top.
 
 ### Porting
 
-The Model tab keeps separate form drafts for each tag in the open map.
-Changing the target animation graph clears its port mapping.
+The **Bring clips** pane keeps what is being brought for each tag of the open
+map and the graph it plays from.
 
-**Port animations** picks a source graph and its clips, and
+It picks a source graph and its clips, and
 `App::anim_port` runs each:
 
 1. `anim_open` the source clip (the Animation window's document, with
    its session edits);
 2. `anim_retarget` it onto the model's graph: nodes pair by name, the
-   mapping table's rows win; rest-pose rotation deltas and bone length
+   pairs changed by hand win; rest-pose rotation deltas and bone length
    ratios are applied (`anim_edit::retarget`);
-3. with **Port to package**, `anim_save` into the edit target: a name
+3. with **Bring and keep**, `anim_save` into the edit target: a name
    the target has replaces that clip, a new name is placed by its
    `mode:class:type:action` (`placement_of`).
 
-**Preview** answers the node table alone. **Port** makes documents and
+**See the match** answers the bones alone. **Bring them** makes documents and
 plays the first on the model. One picked clip can take a new name (the
 label rename).
 
@@ -183,7 +230,8 @@ label rename).
 
 | Caller | Calls |
 |---|---|
-| `ui/tags.rs` `tag_fields` | `fields::model_view::draw`, with the app mutable (the `TAG_VIEWS` row is a placeholder) |
+| `ui/screens/model/` | `App::model_setup`, `model_setup_edit`, `model_damage_edit`, `model_view_pose`, `model_view_animations`, `model_clip_frames`, `anim_port` (the `TAG_VIEWS` row is a placeholder) |
+| `ui/screens/tag/preview.rs` | `fields::model_view::look` and `turn`: the picture of the Preview pane |
 | `api/anim/player.rs` | `App::model_setup`, `model_setup_edit`, `model_view_animations`, `model_view_pose`, `model_graph`, `anim_port`; `model_view::picture` for the PNG |
 | `app/anim/player.rs` | `anim_info`, `anim_open`, `anim_retarget`, `anim_save`, `anim_doc_replaces` |
 
@@ -201,14 +249,14 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
   needs Edit > Allow growing full blocks, and so do the new element's own
   regions. With it off, New says its picks are not written.
 - **Inherited targets.** The package builder writes no clip into a graph
-  that inherits, so Port to package refuses one; Port makes documents.
+  that inherits, so Bring and keep refuses one; Bring them makes documents.
 - **Two animations at once** is the overlay at a weight; two base clips
   do not blend.
 
 ## Not verified
 
 - Masterchief (`objects\characters\masterchief\masterchief`) on a disc
-  map: the permutation chips, a clip mid-play, and a port preview.
+  map: its looks, a clip mid-play, and a match of bones.
   These need a build and a window.
 - Textured under a playing clip at the window's frame rate on a large
   model.

@@ -1,0 +1,662 @@
+//! One thing's parts, its looks and what damage does to it
+//! (docs/apps/studio/design/model.md): a vehicle, a weapon, a character, or
+//! a model by itself. The picture ([`picture`]) with a table under it, of
+//! the looks ([`looks`]) or of the damage ([`damage`]), what is picked at
+//! its right ([`side`]) and what it is made of at its left ([`tree`]).
+//!
+//! What it shows is the app's (`app::model_view`), which `model.setup.*`
+//! and `model.damage.*` work on too. Every edit is one step of Undo.
+
+mod clips;
+mod damage;
+mod looks;
+mod parts;
+mod picture;
+mod port;
+mod side;
+mod tree;
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use dear_imgui_rs::{Key, StyleVar, Ui};
+use map::TagId;
+
+use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
+use super::tag;
+use crate::app::frame;
+use crate::app::model_damage::edit::Edit;
+use crate::app::model_damage::hit::{Blow, Hurt};
+use crate::app::model_damage::plan::{Plan, State};
+use crate::app::model_damage::damage_of;
+use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
+use crate::app::shell::Page;
+use crate::app::App;
+use crate::theme;
+use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{bar, keys, tabs};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::modeling;
+
+/// The lens of the page, and the tab of a tag it is.
+const ID: &str = crate::fields::model_view::ID;
+/// How tall the tables start.
+const TABLE_H: f32 = 304.0;
+const LOOK_W: f32 = 136.0;
+const FITS_W: f32 = 120.0;
+const WITH_W: f32 = 150.0;
+const LEFT_W: f32 = 64.0;
+const SHOW_W: f32 = 72.0;
+
+/// What the screen is set up for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Bench {
+    #[default]
+    Looks,
+    Damage,
+    Shape,
+}
+
+const BENCHES: [(&str, &str); 3] = [
+    ("Looks", "Which version of each part it wears, and what it carries. 1"),
+    ("Damage", "How much each part holds, and what happens as it wears down. 2"),
+    ("Shape", "The points and faces of its parts. 3"),
+];
+
+impl Bench {
+    const ALL: [Self; 3] = [Self::Looks, Self::Damage, Self::Shape];
+
+    /// The pane it works in.
+    fn pane(self) -> &'static str {
+        ["looks", "damage", "shape"][self as usize]
+    }
+}
+
+/// The model as it is this frame.
+struct Facts {
+    tag: TagId,
+    setup: Setup,
+    plan: Option<Arc<Plan>>,
+    hurt: Option<Arc<Hurt>>,
+    /// Why its looks and its damage can't be changed.
+    off: Option<String>,
+}
+
+impl Facts {
+    fn read(app: &mut App, tag: TagId) -> Result<Self, String> {
+        let setup = app.model_setup(tag)?;
+        if setup.target.hlmt.is_none() {
+            return Ok(Self { tag, off: Some("A render model by itself has no looks".into()), setup, plan: None, hurt: None });
+        }
+        // One whose damage does not read still has its looks.
+        let (plan, hurt) = app.model_hurt(tag).ok().unzip();
+        let off = app.writable_hlmt(&setup).err();
+        Ok(Self { tag, setup, plan, hurt, off })
+    }
+
+    fn off(&self) -> Option<&str> {
+        self.off.as_deref()
+    }
+
+    /// The look the picture wears.
+    fn look(&self) -> Option<&crate::app::model_view::Variant> {
+        self.setup.variants.get(self.setup.variant?)
+    }
+}
+
+/// What is picked, and what the panes have in hand together.
+#[derive(Default)]
+struct Desk {
+    part: Option<String>,
+    /// The point picked in the tree, or among what a look carries.
+    point: Option<String>,
+    /// The state of the part whose step is picked.
+    state: State,
+    /// The tables go to what was picked somewhere else.
+    go: bool,
+    /// How much is left of each part stands over the picture.
+    tags: bool,
+    /// The look the others are compared with, by name; the usual one until
+    /// another is picked.
+    compare: Option<String>,
+    /// A version the pointer is over, for the picture to try on.
+    trying: Option<(String, Option<String>)>,
+    /// What it is hit with, and what one hit takes.
+    with: Option<(String, f32)>,
+    /// A look that was just made, whose name is to be typed.
+    fresh: Option<String>,
+    /// Why the last edit was not done, until another is.
+    refused: Option<String>,
+    draft: Draft,
+    picking: Picking,
+}
+
+impl Desk {
+    fn pick(&mut self, part: Option<String>) {
+        if self.part != part {
+            self.go = true;
+        }
+        (self.part, self.point) = (part, None);
+    }
+
+    fn said(&mut self, app: &mut App, why: &str) {
+        app.info(why);
+        self.refused = Some(why.to_owned());
+    }
+
+    /// Changes a look.
+    fn edit(&mut self, app: &mut App, f: &Facts, edit: SetupEdit) {
+        self.fresh = None;
+        match app.model_setup_edit(f.tag, edit) {
+            Ok(_) => self.refused = None,
+            Err(why) => self.said(app, &why),
+        }
+    }
+
+    /// Changes the damage: in every look when a step is `new`, else what the
+    /// look shows changes in that look alone.
+    fn damage(&mut self, app: &mut App, f: &Facts, new: bool, edits: &[Edit]) {
+        match app.model_damage_edit(f.tag, None, new, edits) {
+            Ok(_) => self.refused = None,
+            Err(why) => self.said(app, &why),
+        }
+    }
+
+    /// A look like the picture, which waits for its name.
+    fn keep(&mut self, app: &mut App, f: &Facts) {
+        let name = f.setup.new_look_name();
+        let edit = match f.setup.variants.is_empty() {
+            true => SetupEdit::New { name: name.clone() },
+            false => SetupEdit::Keep { name: name.clone() },
+        };
+        self.edit(app, f, edit);
+        if self.refused.is_none() {
+            app.model_view.state.show_damage = false;
+            self.fresh = Some(name);
+        }
+    }
+}
+
+type Read = Rc<Result<Facts, String>>;
+
+#[derive(Default)]
+pub(in crate::ui) struct Model {
+    desk: Desk,
+    /// The mesh tools are in hand; between the other two the app says.
+    shape: bool,
+    was: Bench,
+    facts: Option<(usize, Read)>,
+    tag: Option<TagId>,
+    view: picture::View,
+    looks: looks::Table,
+    damage: damage::Table,
+    side: side::Side,
+    tree: tree::Tree,
+    clips: clips::Clips,
+    port: port::Ports,
+    /// Its changes, its links and its history, as every tag has them.
+    beside: tag::side::Panes,
+    weapons: Option<(u64, Rc<Vec<String>>)>,
+}
+
+/// Whether the tag in front is a model or a thing with one, seen as one.
+fn front(app: &App, page: Page) -> bool {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) || app.textures_in_front() {
+        return false;
+    }
+    let model = |k: frame::KindTab, lens: &str| k.rich == Some(ID) && (lens == k.lens || lens == ID);
+    tag::front(app).is_some_and(|(link, key)| frame::kind_tab(key.group).is_some_and(|k| model(k, &link.lens)))
+}
+
+/// Its keys are free: nothing is typed, no list is open and no part of the
+/// window has the ring.
+fn free(ui: &Ui) -> bool {
+    let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+    !popup && !ui.io().want_text_input() && !keys::steering()
+}
+
+impl Model {
+    fn bench(&self, app: &App) -> Bench {
+        match (self.shape, app.model_view.state.show_damage) {
+            (true, _) => Bench::Shape,
+            (_, true) => Bench::Damage,
+            _ => Bench::Looks,
+        }
+    }
+
+    fn go_to(&mut self, app: &mut App, bench: Bench) {
+        self.shape = bench == Bench::Shape;
+        if !self.shape {
+            app.model_view.state.show_damage = bench == Bench::Damage;
+        }
+    }
+
+    /// What is in front, read once a frame before any part draws.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<Read> {
+        let frame = cx.ui.frame_count();
+        if let Some((at, facts)) = &self.facts
+            && *at == frame
+        {
+            return Some(facts.clone());
+        }
+        let entry = tag::entry(cx.app).filter(|_| front(cx.app, cx.page)).cloned()?;
+        cx.studio.tags.begin(cx.app, &entry);
+        // The tab `tag.view` tells of follows the page.
+        if cx.app.tag_fields.tab != ID {
+            cx.app.tag_fields.tab = ID.to_owned();
+        }
+        self.beside.sync(cx, &entry);
+        let state = cx.app.model_view.state_for(entry.id);
+        if self.tag != Some(entry.id) {
+            self.tag = Some(entry.id);
+            self.shape = false;
+            self.desk = Desk { tags: true, with: self.desk.with.take(), ..Desk::default() };
+        }
+        // What was under the pointer in the last frame is on it in this one.
+        let trying = self.desk.trying.take();
+        if state.trying != trying {
+            state.trying = trying;
+            crate::perf::keep_drawing("a version tried on");
+        }
+        self.clips.advance(cx, entry.id);
+        let facts = Rc::new(Facts::read(cx.app, entry.id));
+        if let Ok(f) = facts.as_ref() {
+            self.damage.look_over(f);
+        }
+        self.facts = Some((frame, facts.clone()));
+        let bench = self.bench(cx.app);
+        if self.was != bench {
+            self.was = bench;
+            self.desk.go = true;
+            cx.show_pane(bench.pane());
+        }
+        Some(facts)
+    }
+
+    fn last(&self) -> Option<&Facts> {
+        self.facts.as_ref().and_then(|(_, f)| f.as_ref().as_ref().ok())
+    }
+
+    /// The keys of its own, in the part that has the keyboard.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let ui = cx.ui;
+        if !cx.focused || !free(ui) || self.looks.has_keys() || self.damage.has_keys() {
+            return;
+        }
+        let io = ui.io();
+        let (command, alt) = (io.key_ctrl() || io.key_super(), io.key_alt());
+        if command {
+            if ui.is_key_pressed(Key::D) && f.off.is_none() {
+                self.desk.keep(cx.app, f);
+            }
+            return;
+        }
+        if alt {
+            if ui.is_key_pressed(Key::H) {
+                self.desk.edit(cx.app, f, SetupEdit::Reset);
+            }
+            return;
+        }
+        for (key, bench) in [Key::Key1, Key::Key2, Key::Key3].into_iter().zip(Bench::ALL) {
+            if ui.is_key_pressed(key) {
+                self.go_to(cx.app, bench);
+            }
+        }
+        for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {
+            if ui.is_key_pressed(key) && !f.setup.variants.is_empty() {
+                let to = f.setup.variant.unwrap_or(0) as isize + by;
+                let to = to.rem_euclid(f.setup.variants.len() as isize) as usize;
+                self.desk.edit(cx.app, f, SetupEdit::Select(Some(to)));
+            }
+        }
+        if ui.is_key_pressed(Key::Z) {
+            cx.actions.push(cx.app.other_light());
+        }
+        if ui.is_key_pressed(Key::F) {
+            let part = self.desk.part.clone();
+            self.view.frame(cx, f, part.as_deref());
+        }
+        if let Some(part) = self.desk.part.clone().filter(|_| ui.is_key_pressed(Key::H)) {
+            let shown = f.setup.regions.iter().any(|r| r.name == part && r.picked.is_some());
+            self.desk.edit(cx.app, f, SetupEdit::Show { region: part, visible: !shown });
+        }
+    }
+
+    /// The weapons of the level, by name.
+    fn weapons(&mut self, app: &App) -> Rc<Vec<String>> {
+        let rev = app.shown_tags().rev();
+        match &self.weapons {
+            Some((at, list)) if *at == rev => list.clone(),
+            _ => {
+                let list = Rc::new(candidates(app.shown_tags(), &WEAPONS));
+                self.weapons = Some((rev, list.clone()));
+                list
+            }
+        }
+    }
+
+    fn look_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
+        let ui = cx.ui;
+        let names: Vec<&str> = f.setup.variants.iter().map(|v| if v.name.is_empty() { "(no name)" } else { v.name.as_str() }).collect();
+        let on = f.setup.variant.unwrap_or(names.len());
+        let none = names.is_empty().then_some("It has no look yet: make one from what it shows");
+        bar::word(ui, "Look");
+        let tip = Tip::new("Look", "What the picture wears").key(Bound::Own("[ ]"));
+        if let Some(n) = Combo::new("model-look", tip, names.get(on).copied().unwrap_or("None"), LOOK_W).bar().off(none).choose(ui, &names, on) {
+            self.desk.edit(cx.app, f, SetupEdit::Select(Some(n)));
+        }
+        if bench == Bench::Damage {
+            return self.damage_tools(cx, f);
+        }
+        bar::next(ui);
+        let new = Button::new("model-new-look", "New from this", "Makes a look of what the picture shows, and waits for its name")
+            .icon(Icon::Add)
+            .key(Bound::Own("Cmd+D"))
+            .off(f.off());
+        if bar::centred(ui, size::BUTTON, || new.show(ui)) {
+            self.desk.keep(cx.app, f);
+        }
+        let point = f.setup.fitting_points().first().map(|p| (*p).to_owned());
+        if let (Some(point), Some(look)) = (point, f.look()) {
+            bar::gap(ui);
+            bar::word(ui, &point);
+            let now = look.fitted(&point).and_then(|o| o.object.as_deref());
+            let mut worn: Vec<&str> = f.setup.variants.iter().filter_map(|v| v.fitted(&point)?.object.as_deref()).collect();
+            worn.sort_unstable();
+            worn.dedup();
+            let mut names = vec!["None"];
+            names.extend(worn.iter().map(|w| short(w)));
+            let on = now.and_then(|n| worn.iter().position(|w| *w == n)).map_or(0, |n| n + 1);
+            let tip = Tip::new(&point, "What the look carries there: any that another look has. The table takes others");
+            if let Some(n) = Combo::new("model-fits", tip, names[on], FITS_W).bar().off(f.off()).choose(ui, &names, on) {
+                let object = n.checked_sub(1).map(|n| worn[n].to_owned());
+                self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.clone(), object });
+            }
+        }
+    }
+
+    fn damage_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let ui = cx.ui;
+        let (Some(plan), Some(hurt)) = (&f.plan, &f.hurt) else { return };
+        let off = (!plan.known).then_some("Nothing hurts it yet: give it health first");
+        bar::gap(ui);
+        bar::word(ui, "Hit with");
+        let weapons = self.weapons(cx.app);
+        let mut names = vec!["A tenth of it"];
+        names.extend(weapons.iter().map(|w| short(w)));
+        let on = self.desk.with.as_ref().and_then(|(t, _)| weapons.iter().position(|w| w == t)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Hit with", "What a click on a part does to it: a tenth of its health, or one hit of a weapon");
+        let shown = picture::with_words(&self.desk);
+        if let Some(n) = Combo::new("model-hit-with", tip, &shown, WITH_W).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
+            self.desk.with = None;
+            if let Some(weapon) = n.checked_sub(1).map(|n| weapons[n].clone()) {
+                let doc = cx.app.shown_tags();
+                match find(doc, &weapon).and_then(|t| damage_of(doc, t.id)) {
+                    Some(damage) => self.desk.with = Some((weapon, damage)),
+                    None => self.desk.said(cx.app, &format!("{} says no damage of its own: a hit takes a tenth", short(&weapon))),
+                }
+            }
+        }
+        bar::gap(ui);
+        bar::word(ui, "Left");
+        let mut left = hurt.whole * 100.0;
+        let tip = Tip::new("Left", "How much of its health is left. Drag it to see the whole thing wear down");
+        let number = Number::new("model-left", tip, LEFT_W).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off);
+        if bar::centred(ui, size::FIELD, || number.show(ui, &mut left))
+            && let Err(why) = cx.app.model_blow(f.tag, Blow::Left((left / 100.0).clamp(0.0, 1.0)), 1)
+        {
+            self.desk.said(cx.app, &why);
+        }
+        bar::next(ui);
+        let new = cx.app.model_view.state.blows.is_empty().then_some("It is as new");
+        if Tool::new("model-mend", Icon::Refresh, "Mend it", "Puts the thing in the picture back as new").off(off.or(new)).show(ui) {
+            cx.app.model_mend(f.tag);
+        }
+    }
+
+    /// The right end: what the picture shows, its light, and the whole tag.
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let ui = cx.ui;
+        let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
+        Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
+        bar::gap(ui);
+        if Tool::new("model-light", Icon::Light, "Light", "The game's light, or its plain colours").switch(cx.app.lit()).key(Bound::Own("Z")).show(ui) {
+            cx.actions.push(cx.app.other_light());
+        }
+        bar::next(ui);
+        if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
+            tag::bar::whole(cx, &link, Some(f.tag));
+        }
+    }
+
+    fn show_rows(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let ui = cx.ui;
+        let state = &mut cx.app.model_view.state;
+        if MenuRow::new("model-show-tags", "Health").does("How much is left of each part, over it, in Damage").check(self.desk.tags).show(ui) {
+            self.desk.tags = !self.desk.tags;
+        }
+        if MenuRow::new("model-show-points", "Points").does("The named points things are fitted to and effects come from").check(state.markers).show(ui) {
+            state.markers = !state.markers;
+        }
+        if MenuRow::new("model-show-bones", "Bones").does("The bones it moves by").check(state.bones).show(ui) {
+            state.bones = !state.bones;
+        }
+        menu::rule(ui);
+        for (shading, words, does) in [
+            (Shading::Textured, "Its pictures", "As the game draws it"),
+            (Shading::Shaded, "Plain grey", "Its shape alone, lit from where you look"),
+            (Shading::Wireframe, "Lines", "The edges of its faces"),
+        ] {
+            if MenuRow::new(shading.id(), words).does(does).radio(state.shading == shading).show(ui) {
+                state.shading = shading;
+            }
+        }
+        menu::rule(ui);
+        for preset in Preset::ALL {
+            if MenuRow::new(preset.id(), preset.label()).does("Looks at it from there").show(ui) {
+                state.orbit = preset.into();
+            }
+        }
+        if MenuRow::new("model-show-fit", "Fit it").does("Moves back until all of what is picked is in the picture").icon(Icon::Fit).key(Bound::Own("F")).show(ui) {
+            let part = self.desk.part.clone();
+            self.view.frame(cx, f, part.as_deref());
+        }
+    }
+
+    /// The mesh tools of the render model.
+    fn shape(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        let ui = cx.ui;
+        let room = cx.room;
+        let mode = f.setup.target.mode;
+        cx.app.sync_tags();
+        let open = cx.app.browsing().is_none() && cx.app.session.is_open();
+        if !open {
+            let hint = "Its shape is changed in a level that is open to edit";
+            crate::ui::kit::feedback::empty(ui, "model-shape-shut", Icon::Mesh, "Open a level that has it", hint, None, room);
+            return;
+        }
+        let _dense = theme::density(ui, theme::Density::Compact);
+        theme::inset_pane(ui, "##model-shape", room, || {
+            let studio = &mut *cx.studio;
+            modeling::model_sections(ui, cx.app, &mut studio.modeling, mode, cx.gpu, &mut studio.map_list, cx.actions);
+        });
+    }
+}
+
+impl Screen for Model {
+    fn id(&self) -> &'static str {
+        "model"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        front(app, page)
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(TABLE_H);
+        let mut panes = vec![Pane::new("model", "Model", Icon::Volume, Place::Left)];
+        // A render model alone has neither looks nor damage.
+        let whole = tag::front(app).is_some_and(|(_, key)| key.group.0 != *b"mode");
+        if whole {
+            panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect)]);
+        }
+        panes.extend([foot("shape", "Shape", Icon::Mesh), foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
+        panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
+        if let Some((_, key)) = tag::front(app) {
+            // The model is the document: it needs no preview.
+            panes.extend(tag::side::panes(key.group, false).into_iter().filter(|p| p.id != "preview"));
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some("model"),
+            Place::Right => Some("properties"),
+            _ => None,
+        }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        let f = self.last().filter(|f| Some(f.tag) == tag::entry(app).map(|t| t.id))?;
+        let n = match id {
+            "looks" => f.setup.variants.len(),
+            "damage" => self.damage.warnings().len(),
+            _ => return self.beside.note(id),
+        };
+        (n > 0).then(|| n.to_string())
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        let Some(facts) = self.ready(cx) else { return };
+        if matches!(id, "changes" | "used-by" | "uses" | "history") {
+            if let Some(t) = tag::entry(cx.app).cloned() {
+                self.beside.draw(id, cx, &t);
+            }
+            return;
+        }
+        let Ok(f) = facts.as_ref() else { return };
+        self.keys(cx, f);
+        let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        match id {
+            "model" => self.tree.draw(cx, f, &mut self.desk, &mut self.view),
+            "looks" => self.looks.draw(cx, f, &mut self.desk),
+            "damage" => self.damage.draw(cx, f, &mut self.desk),
+            "shape" => self.shape(cx, f),
+            "clips" => self.clips.draw(cx, f),
+            "port" => self.port.draw(cx, f),
+            _ => {
+                let bench = self.bench(cx.app);
+                if let Some(bench) = self.side.draw(cx, f, &mut self.desk, &mut self.view, bench) {
+                    self.go_to(cx.app, bench);
+                }
+            }
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(facts) = self.ready(cx) else { return };
+        let Ok(f) = facts.as_ref() else { return };
+        let ui = cx.ui;
+        let room = cx.room[0];
+        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
+        bar::ends(ui, room, right, |end| match end {
+            bar::End::Left => {
+                let bench = self.bench(cx.app);
+                if f.setup.target.hlmt.is_none() {
+                    return bar::word(ui, "A render model by itself");
+                }
+                if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
+                    self.go_to(cx.app, Bench::ALL[n]);
+                }
+                bar::gap(ui);
+                self.look_tools(cx, f, bench);
+            }
+            bar::End::Right => self.view_tools(cx, f),
+        });
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        // The keys of a tag's form are for its own fields, not for these.
+        interact::panel(cx.ui, interact::Panel::Page);
+        let Some(facts) = self.ready(cx) else { return tag::missing(cx) };
+        match facts.as_ref() {
+            Ok(f) => {
+                self.keys(cx, f);
+                let bench = self.bench(cx.app);
+                self.view.draw(cx, f, &mut self.desk, bench);
+            }
+            Err(why) => picture::unread(cx, why),
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(id) = tag::entry(app).map(|t| t.id) else { return Status::default() };
+        let mut cells = Vec::new();
+        let Some(f) = self.last().filter(|f| f.tag == id) else { return Status { hint: String::new(), cells: tag::cells(app, id) } };
+        let bench = self.bench(app);
+        match (&f.plan, &f.hurt, f.look()) {
+            (Some(plan), Some(hurt), _) if bench == Bench::Damage && plan.health > 0.0 => {
+                let words = format!("{} of {} left", tidy(plan.health * hurt.whole), tidy(plan.health));
+                cells.push(Cell { id: "left", words, does: "What the thing in the picture has left of its health", acts: false });
+            }
+            (_, _, look) => {
+                let parts = frame::plural(f.setup.regions.len(), "part", "parts");
+                let words = look.map_or_else(|| parts.clone(), |v| format!("{}, {parts}", v.name));
+                cells.push(Cell { id: "look", words, does: "The look the picture wears", acts: false });
+            }
+        }
+        cells.extend(tag::cells(app, id));
+        let part = self.desk.part.as_deref();
+        let hint = match bench {
+            _ if self.desk.refused.is_some() => self.desk.refused.clone().unwrap_or_default(),
+            _ if self.looks.naming() => "Type a name for the new look. Everything it shows can be changed one part at a time.".to_owned(),
+            Bench::Damage => self.damage.hint(part),
+            Bench::Looks => "Click a cell to pick what the look wears there. Drag over several to change them together.".to_owned(),
+            Bench::Shape => String::new(),
+        };
+        Status { hint, cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "live" => tag::show(cx.app, "live"),
+            "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_bench_has_its_words_and_its_pane() {
+        assert_eq!(Bench::ALL.map(Bench::pane), ["looks", "damage", "shape"]);
+        for (n, bench) in Bench::ALL.into_iter().enumerate() {
+            assert_eq!(BENCHES[n].0.to_lowercase(), bench.pane());
+            assert_eq!(bench as usize, n);
+        }
+    }
+
+    #[test]
+    fn a_part_picked_somewhere_else_brings_the_tables_to_it() {
+        let mut desk = Desk { point: Some("turret".into()), ..Desk::default() };
+        desk.pick(Some("hull".into()));
+        assert!(desk.go && desk.point.is_none());
+        desk.go = false;
+        desk.pick(Some("hull".into()));
+        assert!(!desk.go, "it is there already");
+    }
+}

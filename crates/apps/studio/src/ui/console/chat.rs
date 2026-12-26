@@ -203,7 +203,7 @@ impl Chat {
 
     pub fn focused(&self) -> bool {
         match &self.phase {
-            // The native view has no text box: its typing is the command bar's.
+            // The native view has no text box: its typing is the command pane's.
             Phase::Running(_, _) if !self.native.hosted => false,
             Phase::Running(t, _) | Phase::SigningIn(t, _) => t.focused(),
             _ => false,
@@ -359,7 +359,7 @@ impl Chat {
         self.pump(app);
     }
 
-    /// Where the pane stands, for the command bar.
+    /// Where the pane stands, for the command pane.
     fn link(&self) -> chat_session::ChatLink {
         use chat_session::ChatLink;
         match &self.phase {

@@ -53,7 +53,7 @@ Mockups use invented names, counts and values.
 | Viewport | how to draw the scenario | **View**'s **Shading** | segmented |
 | Bench header | the link's facts, then its lenses | lenses only | segmented |
 | Bench body | stage, rail, strip, checks, cost, links | rows of the kinds below | toggle, segmented, action, picker |
-| Drawer | **Problems** lists the findings | none | |
+| Foot | **Problems** lists the findings | none | |
 
 The `G` type ([Types and destinations](frame.md#types-and-destinations))
 takes these addresses. `game:object/<handle>` exists; `game:face` and `game:pixel` are built (`app/inspect.rs`, read by `app/places.rs`), the rest

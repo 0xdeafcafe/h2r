@@ -8,6 +8,7 @@
 //! - [`day`]: the clock, and where the sun stands at an hour.
 //! - [`now`]: [`Now`], the sky at one moment, and its colour any way one
 //!   looks.
+//! - [`art`]: the pictures a sky names, for its bodies and its ring.
 //! - [`panorama`]: a sky as one picture: read, mended at its seam and poles,
 //!   painted on, or drawn from layers.
 //! - [`light`]: the light a sky gives the map, so the two match.
@@ -23,6 +24,7 @@
 //! The crate opens no file, starts no thread and knows no window.
 
 pub mod air;
+pub mod art;
 pub mod day;
 pub mod dial;
 pub mod doc;
@@ -33,6 +35,7 @@ pub mod panorama;
 pub mod presets;
 
 pub use air::{Air, Area, Fall, Falls, Fog, Lightning, Low, Ramp, Shape, Strike, Tint, Volume, Weather, Wind};
+pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
 pub use doc::{

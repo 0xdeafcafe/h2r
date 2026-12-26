@@ -1,0 +1,459 @@
+//! The model itself, over the whole of the document: turned, brought
+//! nearer, and pressed on. It is drawn again only when something it shows
+//! is not what it was. [`View::version`] is one version of a part by
+//! itself, for its card.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
+use map::TagId;
+use scenario_edit::geometry::Camera;
+
+use super::parts::{short, thousands, tidy};
+use super::{Bench, Desk, Facts};
+use crate::app::map_pack::Picture;
+use crate::app::model_damage::hit::Blow;
+use crate::app::model_view::pick::{self, PartShape};
+use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
+use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::drag::{self, Cargo};
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::marks::{Health, Over};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::stage::Stage;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::touch::end_at;
+use crate::ui::map_list::MapListUi;
+use crate::ui::shell::Cx;
+use crate::viewport::Gpu;
+
+/// Where the pictures drawn on the CPU are kept.
+const KEPT: &str = "model-screen";
+/// The cells an outline is found on, across the picture's longer side.
+const CELLS: f32 = 160.0;
+/// A hit takes this much of the health until a weapon is picked.
+const TENTH: f32 = 0.1;
+/// What a hit takes from a thing that has no health.
+const LEAST: f32 = 10.0;
+
+/// A picture on the device, or one for it.
+enum Texture {
+    Gpu { id: ExternalTextureId, _texture: wgpu::Texture },
+    Cpu(Arc<Picture>),
+}
+
+impl Texture {
+    fn new(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool) -> Self {
+        if shading == Shading::Textured {
+            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
+            let view = texture.create_view(&Default::default());
+            if let Ok(id) = gpu.renderer.register_external_texture(&view) {
+                return Self::Gpu { id, _texture: texture };
+            }
+        }
+        let canvas = model_view::shaded(posed, camera, size, shading == Shading::Wireframe);
+        Self::Cpu(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba }))
+    }
+
+    fn id(&self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) -> Option<TextureId> {
+        match self {
+            Self::Gpu { id, .. } => Some(id.texture_id()),
+            Self::Cpu(picture) => pictures.picture(gpu, key, picture),
+        }
+    }
+
+    fn free(self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, key: &str) {
+        match self {
+            Self::Gpu { id, .. } => {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            Self::Cpu(_) => pictures.forget(gpu, key),
+        }
+    }
+}
+
+type Lines = Vec<Vec<[f32; 2]>>;
+
+/// The picture as it was last drawn, with where everything in it is.
+struct Drawn {
+    texture: Texture,
+    posed: Posed,
+    camera: Camera,
+    aspect: f32,
+    /// Found when something asks where a part is.
+    shapes: Option<Vec<PartShape>>,
+    /// The lines round the parts asked for.
+    lines: BTreeMap<String, Lines>,
+}
+
+impl Drawn {
+    fn shapes(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) -> &[PartShape] {
+        let posed = &self.posed;
+        self.shapes.get_or_insert_with(|| cx.app.model_part_shapes(tag, posed))
+    }
+
+    /// The part at `at`, 0 to 1 from the top left.
+    fn part_at(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, at: [f32; 2]) -> Option<String> {
+        let (camera, aspect) = (self.camera, self.aspect);
+        pick::at(self.shapes(cx, tag), &camera, aspect, at).map(|s| s.region.clone())
+    }
+
+    /// The lines round `region`.
+    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, region: &str) -> &Lines {
+        if !self.lines.contains_key(region) {
+            let (camera, aspect) = (self.camera, self.aspect);
+            let across = if aspect >= 1.0 { [CELLS, CELLS / aspect] } else { [CELLS * aspect, CELLS] };
+            let cells = across.map(|c| (c as usize).max(8));
+            let shape = self.shapes(cx, tag).iter().find(|s| s.region == region);
+            let lines = shape.map(|s| s.outline(&camera, aspect, cells)).unwrap_or_default();
+            self.lines.insert(region.to_owned(), lines);
+        }
+        &self.lines[region]
+    }
+}
+
+/// What a card's picture is of, and what it was drawn from.
+struct Small {
+    texture: Option<Texture>,
+    of: u64,
+}
+
+#[derive(Default)]
+pub(super) struct View {
+    key: String,
+    drawn: Option<Result<Drawn, String>>,
+    /// The part the pointer is over.
+    over: Option<String>,
+    small: BTreeMap<(String, String), Small>,
+    /// The model the small pictures are of, and the frame the last was made.
+    small_of: Option<TagId>,
+    made: usize,
+}
+
+fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
+    let scale = ui.io().display_framebuffer_scale();
+    [0, 1].map(|i| (points[i] * scale[i]).round().max(1.0) as u32)
+}
+
+/// Everything the picture is made of.
+fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> String {
+    format!(
+        "{:?}|{}|{}|{}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{size:?}",
+        f.tag,
+        cx.app.shown_tags().rev(),
+        cx.app.model_view_revision(),
+        cx.app.lit(),
+        f.setup.picks(),
+        state.animation,
+        state.overlay,
+        state.transport.frame.to_bits(),
+        state.shading,
+        state.orbit,
+        state.root_motion,
+    )
+}
+
+impl View {
+    /// The points of the model by name.
+    pub(super) fn points(&self) -> impl Iterator<Item = &str> {
+        let markers = match &self.drawn {
+            Some(Ok(d)) => d.posed.markers.as_slice(),
+            _ => &[],
+        };
+        markers.iter().map(|(name, _)| name.as_str())
+    }
+
+    /// The bones, each with the one it hangs from.
+    pub(super) fn bones(&self) -> Vec<(String, i16)> {
+        match &self.drawn {
+            Some(Ok(d)) => {
+                let name = |(n, name): (usize, &Option<String>)| name.clone().unwrap_or_else(|| format!("bone {n}"));
+                d.posed.piece.node_names.iter().enumerate().map(name).zip(d.posed.parents.iter().copied()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Goes to `part`, or to all of it.
+    pub(super) fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, part: Option<&str>) {
+        let on = match (&mut self.drawn, part) {
+            (Some(Ok(d)), Some(part)) => d.shapes(cx, f.tag).iter().find(|s| s.region == part).and_then(PartShape::bounds),
+            _ => None,
+        };
+        let orbit = &mut cx.app.model_view.state.orbit;
+        (orbit.on, orbit.zoom) = (on, 1.0);
+    }
+
+    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2]) {
+        let state = cx.app.model_view.state.clone();
+        let key = made_of(cx, f, &state, size);
+        if self.key == key && self.drawn.is_some() {
+            return;
+        }
+        self.key = key;
+        if let Some(Ok(was)) = self.drawn.take() {
+            was.texture.free(cx.gpu, &mut cx.studio.map_list, KEPT);
+        }
+        let lit = cx.app.lit();
+        self.drawn = Some(cx.app.model_view_pose(f.tag).map(|posed| {
+            let camera = model_view::camera_for(&posed, &state.orbit, size);
+            Drawn {
+                texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit),
+                camera,
+                aspect: size[0] as f32 / size[1].max(1) as f32,
+                posed,
+                shapes: None,
+                lines: BTreeMap::new(),
+            }
+        }));
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, bench: Bench) {
+        let ui = cx.ui;
+        let room = cx.room;
+        let corner = ui.cursor_screen_pos();
+        self.redraw(cx, f, texels(ui, room));
+        let Some(drawn) = &self.drawn else { return };
+        let (picture, why) = match drawn {
+            Ok(d) => (d.texture.id(cx.gpu, &mut cx.studio.map_list, KEPT), d.posed.notes.join(". ")),
+            Err(why) => (None, why.clone()),
+        };
+        let does = match bench {
+            Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
+            _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
+        };
+        let tip = Tip::new("The model", does);
+        let hit = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false }.show(ui, room);
+        if hit.moved() {
+            let orbit = &mut cx.app.model_view.state.orbit;
+            orbit.yaw -= hit.turn[0];
+            orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
+            orbit.zoom = (orbit.zoom / hit.nearer).clamp(0.05, 20.0);
+        }
+        self.dropped(cx, f, desk, corner);
+        let Some(Ok(drawn)) = &mut self.drawn else { return end_at(ui, [corner[0], corner[1] + room[1]]) };
+
+        // A turn or a walk through the keys leaves what the pointer is over.
+        let mouse = ui.io().mouse_pos();
+        let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
+        self.over = (hit.touch.hovered && !hit.touch.held).then(|| drawn.part_at(cx, f.tag, uv)).flatten();
+        if let Some(at) = hit.at {
+            let part = drawn.part_at(cx, f.tag, at);
+            pressed(cx, f, desk, bench, part);
+        }
+        if hit.touch.asks_menu(ui) {
+            // The menu is about the part it was opened on.
+            if let Some(part) = &self.over {
+                desk.pick(Some(part.clone()));
+            }
+        }
+        let asked = parts_menu(cx, f, desk, &hit.touch);
+
+        let over = Over::new(corner, room);
+        let state = &cx.app.model_view.state;
+        let (bones, points) = (state.bones, state.markers || desk.point.is_some());
+        if let Some(part) = self.over.clone().filter(|p| desk.part.as_ref() != Some(p)) {
+            over.outline(drawn.round(cx, f.tag, &part), true);
+        }
+        if let Some(part) = desk.part.clone() {
+            over.outline(drawn.round(cx, f.tag, &part), false);
+        }
+        if bones {
+            let (camera, aspect) = (&drawn.camera, drawn.aspect);
+            over.bones(&model_view::bones(&drawn.posed, camera, aspect), &model_view::joints(&drawn.posed, camera, aspect));
+        }
+        if points {
+            let mut all = model_view::marker_points(&drawn.posed, &drawn.camera, drawn.aspect);
+            if !cx.app.model_view.state.markers {
+                all.retain(|(name, _)| desk.point.as_deref() == Some(name));
+            }
+            over.points(ui, &all, desk.point.as_deref());
+        }
+        if bench == Bench::Damage {
+            if desk.tags {
+                health(cx, f, desk, drawn, &over);
+            }
+            over.hint(ui, "Click a part to hit it. Shift and click mends it.");
+        }
+        // The line at its foot is the picture's own note when it has one.
+        if why.is_empty() {
+            if let Some((name, words)) = self.over.as_ref().or(desk.part.as_ref()).and_then(|p| said_of(f, p)) {
+                over.facts(ui, &name, &words);
+            }
+            let model = &drawn.posed.piece;
+            over.count(ui, &format!("{} points   {} faces", thousands(model.model.model.vertices.len()), thousands(model.triangles())));
+        }
+        end_at(ui, [corner[0], corner[1] + room[1]]);
+        match asked {
+            Some(Asked::Fit) => self.frame(cx, f, desk.part.clone().as_deref()),
+            Some(Asked::Hide(part)) => desk.edit(cx.app, f, SetupEdit::Show { region: part, visible: false }),
+            Some(Asked::All) => desk.edit(cx.app, f, SetupEdit::Reset),
+            None => {}
+        }
+    }
+
+    /// A version's card let go of over the picture: the look wears it.
+    fn dropped(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, corner: [f32; 2]) {
+        let end = [corner[0] + cx.room[0], corner[1] + cx.room[1]];
+        let landed = drag::land(cx.ui, corner, end, |c| match &c.what {
+            Cargo::Value { field, .. } if field.starts_with(CARD) => Some(Ok(format!("Puts {} on it", c.name))),
+            _ => None,
+        });
+        let Some(Cargo::Value { field, text }) = landed.map(|c| c.what) else { return };
+        let (Some(region), Some(index)) = (field.strip_prefix(CARD), f.setup.variant) else { return };
+        let permutation = (!text.is_empty()).then_some(text);
+        desk.edit(cx.app, f, SetupEdit::Dress(vec![Garment { index, region: region.to_owned(), permutation }]));
+    }
+
+    /// The picture of `region`'s version called `name`, once it is made:
+    /// one a frame, all of a part from the same place.
+    pub(super) fn version(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, region: &str, name: &str) -> Option<TextureId> {
+        if self.small_of != Some(f.tag) {
+            self.small_of = Some(f.tag);
+            self.forget_small(cx);
+        }
+        let lit = cx.app.lit();
+        let of = cx.app.shown_tags().rev().wrapping_mul(31) ^ cx.app.model_view_revision().rotate_left(7) ^ u64::from(lit);
+        let key = (region.to_owned(), name.to_owned());
+        let kept = format!("model-version:{region}:{name}");
+        let frame = cx.ui.frame_count();
+        if self.small.get(&key).is_none_or(|s| s.of != of) {
+            if self.made == frame {
+                crate::perf::keep_drawing("the versions of a part");
+            } else {
+                self.made = frame;
+                if let Some(was) = self.small.remove(&key).and_then(|s| s.texture) {
+                    was.free(cx.gpu, &mut cx.studio.map_list, &kept);
+                }
+                let first = f.setup.versions(region).first().and_then(|v| cx.app.model_part_pose(f.tag, region, v).ok()).map(|p| p.bounds);
+                let size = texels(cx.ui, SMALL_PICTURE.map(|v| v * 1.25));
+                let texture = cx.app.model_part_pose(f.tag, region, name).ok().map(|posed| {
+                    let orbit = Orbit { on: first, ..Orbit::default() };
+                    let camera = model_view::camera_for(&posed, &orbit, size);
+                    Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit)
+                });
+                self.small.insert(key.clone(), Small { texture, of });
+            }
+        }
+        self.small.get(&key)?.texture.as_ref()?.id(cx.gpu, &mut cx.studio.map_list, &kept)
+    }
+
+    fn forget_small(&mut self, cx: &mut Cx<'_, '_>) {
+        for ((region, name), small) in std::mem::take(&mut self.small) {
+            if let Some(texture) = small.texture {
+                texture.free(cx.gpu, &mut cx.studio.map_list, &format!("model-version:{region}:{name}"));
+            }
+        }
+    }
+}
+
+/// The card of a version of the part after it, as it is carried.
+pub(super) const CARD: &str = "model-version:";
+
+enum Asked {
+    Fit,
+    Hide(String),
+    All,
+}
+
+/// The right-click menu of the picture.
+fn parts_menu(cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, on: &crate::ui::kit::touch::Touch) -> Option<Asked> {
+    let ui = cx.ui;
+    let _list = menu::context(ui, "model-picture-menu", on)?;
+    let mut asked = None;
+    let none = desk.part.is_none().then_some("Pick a part first");
+    if MenuRow::new("model-part-fit", "Fit it").does("Moves the picture until the part fills it").icon(Icon::Fit).key(Bound::Own("F")).off(none).show(ui) {
+        asked = Some(Asked::Fit);
+    }
+    if MenuRow::new("model-part-hide", "Hide it").does("Leaves the part out of the picture. The look keeps it").key(Bound::Own("H")).off(none).show(ui) {
+        asked = desk.part.clone().map(Asked::Hide);
+    }
+    let shown = f.setup.regions.iter().all(|r| !r.overridden).then_some("Nothing is hidden");
+    if MenuRow::new("model-part-all", "Show them all").does("Puts back every part that was hidden").key(Bound::Own("Alt+H")).off(shown).show(ui) {
+        asked = Some(Asked::All);
+    }
+    asked
+}
+
+/// A press on `part` of the picture.
+fn pressed(cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, bench: Bench, part: Option<String>) {
+    let (Bench::Damage, Some(plan), Some(name)) = (bench, &f.plan, &part) else {
+        return desk.pick(part);
+    };
+    if !plan.known {
+        desk.pick(part);
+        return desk.said(cx.app, "Nothing hurts it yet: give it health first");
+    }
+    let blow = if cx.ui.io().key_shift() {
+        Blow::Mend { part: name.clone() }
+    } else {
+        let section = plan.part(name).and_then(|p| p.section).or(plan.elsewhere);
+        Blow::Hit { section, damage: desk.hits(plan) }
+    };
+    match cx.app.model_blow(f.tag, blow, 1).and_then(|()| cx.app.model_hurt(f.tag)) {
+        Ok((_, hurt)) => {
+            desk.state = hurt.state(name);
+            desk.go = true;
+        }
+        Err(why) => desk.said(cx.app, &why),
+    }
+    desk.pick(part);
+}
+
+impl Desk {
+    /// What one hit takes off.
+    pub(super) fn hits(&self, plan: &crate::app::model_damage::plan::Plan) -> f32 {
+        self.with.as_ref().map_or_else(|| if plan.health > 0.0 { plan.health * TENTH } else { LEAST }, |(_, d)| *d)
+    }
+}
+
+/// How much is left of each part, over the part.
+fn health(cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, drawn: &mut Drawn, over: &Over) {
+    let (Some(plan), Some(hurt)) = (&f.plan, &f.hurt) else { return };
+    let (camera, aspect) = (drawn.camera, drawn.aspect);
+    let shapes = drawn.shapes(cx, f.tag);
+    let tags: Vec<(&str, f32, String, [f32; 2])> = plan
+        .parts
+        .iter()
+        .filter_map(|p| {
+            let section = plan.section(Some(&p.name))?;
+            let (a, b) = shapes.iter().find(|s| s.region == p.name)?.place(&camera, aspect)?;
+            let left = hurt.left(plan, section.index);
+            Some((p.name.as_str(), left, tidy(left * plan.points(section)), [0, 1].map(|i| (a[i] + b[i]) * 0.5)))
+        })
+        .collect();
+    let tags: Vec<Health<'_>> = tags
+        .iter()
+        .map(|(name, left, points, at)| Health { name, left: *left, points, at: *at, picked: desk.part.as_deref() == Some(name) })
+        .collect();
+    over.health(cx.ui, &tags);
+}
+
+/// `lf_wheel`, `base  31.3 of 250 health`.
+fn said_of(f: &Facts, part: &str) -> Option<(String, String)> {
+    let row = f.setup.regions.iter().find(|r| r.name == part)?;
+    let mut words = row.picked.clone().unwrap_or_else(|| "left off".to_owned());
+    if let Some(plan) = f.plan.as_ref().filter(|p| p.health > 0.0)
+        && let Some(section) = plan.section(Some(part))
+    {
+        let left = f.hurt.as_ref().map_or(1.0, |h| h.left(plan, section.index));
+        words = format!("{words}   {} of {} health", tidy(plan.points(section) * left), tidy(plan.health));
+    }
+    Some((part.to_owned(), words))
+}
+
+/// What is said where there is no model to draw.
+pub(super) fn unread(cx: &mut Cx<'_, '_>, why: &str) {
+    let act = Some(("Open its fields", "Shows every field of the tag by its name"));
+    if feedback::empty(cx.ui, "model-unread", Icon::Warning, "The model could not be read", why, act, cx.room) {
+        super::super::tag::show(cx.app, "data");
+    }
+}
+
+/// The name of what one hit is done with.
+pub(super) fn with_words(desk: &Desk) -> String {
+    desk.with.as_ref().map_or_else(|| "A tenth of it".to_owned(), |(t, d)| format!("{}, {}", short(t), tidy(*d)))
+}

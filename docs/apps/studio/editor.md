@@ -106,7 +106,7 @@ no menu bar of its own: the menus are the system's
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
   **Export map...**, open a package, the front editor's file
-  commands, quit), Edit (**Command bar...**, **Quick open...**, undo, redo, duplicate,
+  commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, playlist, UI screen,
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
@@ -116,13 +116,12 @@ no menu bar of its own: the menus are the system's
   command, then Back, New, Open, Save, Undo, Play and the package saves go to.
   The running game is the status bar's last cell.
   [The window](frame.md#the-window)
-- **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
+- **Command pane** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
   Text that none of them names goes to the agent's conversation in the
   Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
-  Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
-  "Command bar".
+  Cmd/Ctrl+P opens it too. Keys: [component-kit.md](component-kit.md#command-pane).
 - **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
   switches between the open level, tags and other documents. The toolbar's
   **Open** opens the level picker.
@@ -218,13 +217,13 @@ no menu bar of its own: the menus are the system's
   for an untitled playlist file), Discard or Cancel.
   Quit, Restart, another map, Close scenario and Open ask one list of
   every edit they would drop: dirty tools, string drafts, the
-  environment, a typed water height, variants, scripts and other drafts,
+  environment, variants, scripts and other drafts,
   with Review per row, then Cancel, Discard and Save all (Enter)
   ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
-to export a map or save a playlist to a chosen path, Cmd/Ctrl+P to open Go to
-anything, Cmd/Ctrl+Z to undo and Shift+Cmd/Ctrl+Z or
+to export a map or save a playlist to a chosen path, Cmd/Ctrl+K for the
+command pane, Cmd/Ctrl+Z to undo and Shift+Cmd/Ctrl+Z or
 Cmd/Ctrl+Y redo (in the front document), F5 Play, Shift+F5 stop the
 game the editor started, and Cmd/Ctrl+Q quit. In the scenario tool,
 Cmd/Ctrl+D duplicate and Delete or Backspace delete (the whole
@@ -261,7 +260,7 @@ the links, editor choices and read problems over the socket.
 | Pattern | Window and API behaviour | Code under `crates/apps/studio/src/` |
 |---|---|---|
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
-| **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
+| **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; the command pane runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
 | **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save goes to Unsorted (`scratch`, `App::save_package`) and nothing asks; the agent API answers `package: "scratch"`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits, and the map's placement edits with its tag edits: in the Scenario and Tags tools both undo in the order made. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs`, `app/map_undo.rs` |
 

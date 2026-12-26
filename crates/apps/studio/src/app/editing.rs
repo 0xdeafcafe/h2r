@@ -183,6 +183,10 @@ impl App {
     /// Bring the camera round to what is selected, framed to its size (the
     /// viewport glides there).
     pub(super) fn frame_selection(&mut self) {
+        #[cfg(feature = "native")]
+        if let Some(target) = self.desk().encounter_in_hand() {
+            return self.run_encounter(super::EncounterAction::Frame(target));
+        }
         match self.session.selection_sphere() {
             Some((center, radius)) => {
                 let to = crate::camera::frame_sphere(self.session.camera(), center, radius);

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, WAIT, WHO, Words, otherwise};
+use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, START, THEN, WAIT, WHO, Words, otherwise};
 use super::write::{Base, Line, action, braces, render};
 use super::{
     Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, Part, Placing, Problem, Repeat,
@@ -243,7 +243,7 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
             Trigger::SquadDown { squad } | Trigger::SquadBelow { squad, .. } => thing(squad),
             Trigger::Pressed { switch, .. } => thing(switch),
             Trigger::Destroyed { object } => thing(object),
-            Trigger::Timer { .. } | Trigger::ObjectiveSet { .. } | Trigger::RoundStart => {}
+            Trigger::Timer { .. } | Trigger::ObjectiveSet { .. } | Trigger::RoundStart | Trigger::Started => {}
         }
         for c in &e.conditions {
             match c {
@@ -275,11 +275,15 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
                     thing(&squad.squad);
                     thing(&squad.at);
                 }
+                Action::SpawnSquad { squad, .. } | Action::Order { squad, .. } => thing(squad),
                 _ => {}
             }
         }
     }
     for e in &list.events {
+        if e.when == Trigger::Started {
+            out.extend(names.event(&e.name).map(|w| format!("{w}{START}")));
+        }
         if let Trigger::ObjectiveSet { text } = &e.when {
             out.extend(names.objective(text).map(|w| format!("{w}{SET}")));
         }
@@ -325,6 +329,11 @@ fn declaration(text: &str, names: &mut Names) -> Result<Option<String>, bool> {
             let known = w.strip_suffix(LOCKED).is_some_and(|word| names.locked.contains(word));
             return if known { Ok(None) } else { Err(false) };
         }
+        ["global", "var", w, ":", "timer"] if w.ends_with(START) => {
+            names.started.insert(w.to_string());
+            return Ok(Some(w.to_string()));
+        }
+        ["on", "round_start", "{", w, "=", "0s", "}"] if names.started.contains(w) => return Ok(None),
         _ => {}
     }
     let comment = scan(text).last().filter(|t| t.k == K::Comment).map(|t| &text[t.s..t.e]);
@@ -342,7 +351,7 @@ fn declaration(text: &str, names: &mut Names) -> Result<Option<String>, bool> {
     let kind = match (kind, &code[..]) {
         // The slot is a `u8` in the list; the writer holds it to 15.
         (Kind::Squad(_), ["const", w, "=", slot]) if *w == word => Kind::Squad(slot.parse().map_err(|_| true)?),
-        (Kind::Squad(_), _) => return Err(true),
+        (Kind::Squad(_), _) | (Kind::LevelSquad, [_, ..]) => return Err(true),
         // A label of the script's own.
         (kind, []) => kind,
         (kind, ["label", w, ":", .., text]) if *w == word => {
@@ -460,28 +469,24 @@ impl<'a> Reader<'a> {
         self.sets(&who);
         if let Some(after) = self.sets(&wait) {
             delay = ticks(after).ok_or(from)?;
-            while self.peek() == Some("}") {
-                self.at += 1;
-            }
-            let line = self.line();
-            match tokens(self.next()?)[..] {
-                ["on", "timer", "(", w, ")", "{"] if w == wait => {}
-                _ => return Err(line),
-            }
-            if let Some(line) = self.peek()
-                && let ["if", "let", "p", "=", w, "{"] = tokens(line)[..]
-                && w == who
-            {
-                self.at += 1;
-            }
+            self.goes_on(&wait)?;
         }
         let done = self.own(DONE);
         self.sets(&done);
         let mut actions = Vec::new();
+        let mut pauses = 0;
         while let Some(line) = self.peek()
             && !line.starts_with('}')
         {
-            actions.push(self.action()?);
+            let timer = format!("{}{}", self.own(THEN), pauses + 1);
+            let from = self.line();
+            if let Some(time) = self.sets(&timer) {
+                pauses += 1;
+                actions.push(Action::Wait { time: ticks(time).ok_or(from)? });
+                self.goes_on(&timer)?;
+            } else {
+                actions.push(self.action()?);
+            }
         }
         while self.peek() == Some("}") {
             self.at += 1;
@@ -490,6 +495,26 @@ impl<'a> Reader<'a> {
             return Err(self.line());
         }
         Ok(Event { name: name.into(), when, conditions: test.conditions, delay, repeat: again, actions })
+    }
+
+    /// The end of a handler that started `timer`, and the first lines of the
+    /// one that hears it.
+    fn goes_on(&mut self, timer: &str) -> Result<(), u32> {
+        while self.peek() == Some("}") {
+            self.at += 1;
+        }
+        let line = self.line();
+        match tokens(self.next()?)[..] {
+            ["on", "timer", "(", w, ")", "{"] if w == timer => {}
+            _ => return Err(line),
+        }
+        if let Some(line) = self.peek()
+            && let ["if", "let", "p", "=", w, "{"] = tokens(line)[..]
+            && w == self.own(WHO)
+        {
+            self.at += 1;
+        }
+        Ok(())
     }
 
     /// The handler's first line, and a poll's four after it. What the test
@@ -513,6 +538,7 @@ impl<'a> Reader<'a> {
                 self.sets(&own);
                 Trigger::Timer { after }
             }
+            ["on", "timer", "(", w, ")", "{"] if w == self.own(START) => Trigger::Started,
             ["on", "timer", "(", w, ")", "{"] => {
                 let text = self.names.objective_at(w.strip_suffix(SET)?)?;
                 Trigger::ObjectiveSet { text: text.into() }
@@ -520,8 +546,8 @@ impl<'a> Reader<'a> {
             ["on", "round_start", "{"] => Trigger::RoundStart,
             ["on", "tick", "{"] => {
                 let poll = match tokens(self.next().ok()?)[..] {
-                    ["if", "squad_alive", "(", "squad", "(", w, ")", ")", ">=", n, "{"] => {
-                        Trigger::SquadBelow { squad: self.thing(w)?, count: n.parse().ok()? }
+                    ["if", "squad_alive", "(", by, "(", w, ")", ")", ">=", n, "{"] => {
+                        Trigger::SquadBelow { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
                     }
                     ["if", "object_health", "(", w, ")", ">", _, "{"] => Trigger::Destroyed { object: self.thing(w)? },
                     _ => return None,
@@ -576,20 +602,20 @@ impl<'a> Reader<'a> {
                 out.who = Some(Who::Object(self.thing(w)?));
                 return Some(());
             }
-            ["s", "==", "squad", "(", w, ")"] if own && *when == (Trigger::SquadDown { squad: String::new() }) => {
-                out.squad = Some(self.thing(w)?);
+            ["s", "==", by, "(", w, ")"] if own && *when == (Trigger::SquadDown { squad: String::new() }) => {
+                out.squad = Some(squad_at(by, w, self.names)?);
                 return Some(());
             }
             ["not", w] if w == self.own(DONE) => {
                 out.once = true;
                 return Some(());
             }
-            [w, "==", "0s"] if w == self.own(WAIT) => return Some(()),
-            ["squad_alive", "(", "squad", "(", w, ")", ")", "<", n] => {
-                Condition::SquadBelow { squad: self.thing(w)?, count: n.parse().ok()? }
+            [w, "==", "0s"] if w == self.own(WAIT) || w.starts_with(&self.own(THEN)) => return Some(()),
+            ["squad_alive", "(", by, "(", w, ")", ")", "<", n] => {
+                Condition::SquadBelow { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
             }
-            ["squad_alive", "(", "squad", "(", w, ")", ")", ">=", n] => {
-                Condition::SquadAtLeast { squad: self.thing(w)?, count: n.parse().ok()? }
+            ["squad_alive", "(", by, "(", w, ")", ")", ">=", n] => {
+                Condition::SquadAtLeast { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
             }
             ["count", "(", "players", "one", "where", "inside", "(", "one", ",", w, ")", ")", ">=", n] => {
                 Condition::PlayersIn { area: self.thing(w)?, at_least: n.parse().ok()? }
@@ -776,9 +802,17 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["for", "each", "teams", "t", "{", "objective", "(", "t", ",", text, ")", "}", ..] => {
             Some(Action::Objective { team: None, text: string(text)? })
         }
-        ["erase_squad", "(", "squad", "(", w, ")", ")"] | ["delete", "(", w, ")"] => {
-            Some(Action::Remove { what: thing(w)? })
+        ["spawn_squad", "(", by, "(", w, ")", ")"] => {
+            Some(Action::SpawnSquad { squad: squad_at(by, w, names)?, order: None })
         }
+        ["spawn_squad", "(", by, "(", w, ")", ")", ";", "order_squad", .., ",", order, ")"] => {
+            Some(Action::SpawnSquad { squad: squad_at(by, w, names)?, order: Some(string(order)?) })
+        }
+        ["order_squad", "(", by, "(", w, ")", ",", order, ")"] => {
+            Some(Action::Order { squad: squad_at(by, w, names)?, order: string(order)? })
+        }
+        ["erase_squad", "(", by, "(", w, ")", ")"] => Some(Action::Remove { what: squad_at(by, w, names)? }),
+        ["delete", "(", w, ")"] => Some(Action::Remove { what: thing(w)? }),
         ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
         ["play_cinematic", "(", name, ")"] => Some(Action::Cinematic { name: string(name)? }),
         ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
@@ -790,8 +824,25 @@ fn row(line: &str, names: &Names) -> Option<Action> {
             Some(Action::TimeOfDay { hour: number(&clock[..comma])?, pace: number(&clock[comma + 1..])? })
         }
         ["reset_time_of_day", "(", ")"] => Some(Action::ResetTimeOfDay),
+        [w, "=", time] => {
+            // The next tick is what a script has for at once.
+            let after = ticks(time)?;
+            let after = if after == Ticks(1) { Ticks(0) } else { after };
+            Some(Action::Start { event: names.event_at(w.strip_suffix(START)?)?.to_owned(), after })
+        }
         _ => None,
     }
+}
+
+/// The squad `by(what)` is: `squad` has a slot's word and `level_squad` a
+/// name.
+fn squad_at(by: &str, what: &str, names: &Names) -> Option<String> {
+    let squad = match by {
+        "squad" => names.thing_at(what).filter(|t| matches!(t.kind, Kind::Squad(_)))?,
+        "level_squad" => names.thing(&string(what)?).filter(|t| t.kind == Kind::LevelSquad)?,
+        _ => return None,
+    };
+    Some(squad.name.clone())
 }
 
 /// The nearest whole percent: a part between two stays a script, as the line

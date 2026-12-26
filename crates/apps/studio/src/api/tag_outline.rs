@@ -16,7 +16,7 @@ use crate::ui::tags::outline;
 
 pub(super) const OUTLINE: MethodDef = def(
     m::TAG_OUTLINE,
-    "One level of a tag's outline, as the form lays it out: without `at`, the sections (the type's own first while `own_first`, the tab's switch, else storage order) with their field counts; with `at` (a node's `key`), that node's children: a section's blocks, its folded `Empty lists` and `Unnamed` nodes, a block's shown element, an element's child blocks. Each node has its `key`, `kind` (section, block, element, unnamed, empty), `label`, `count` (fields on a section, elements on a block), `open`, `marked` (unsaved changes inside) and the `path` a click goes to. Reads only: the tab's open nodes are not changed",
+    "One level of a tag's outline, as the form lays it out: without `at`, the sections (in storage order, what the type is built on first, or the type's own first while `own_first`, the tab's switch) with their field counts; with `at` (a node's `key`), that node's children: a section's blocks, its folded `Empty lists` and `Unnamed` nodes, a block's shown element, an element's child blocks. Each node has its `key`, `kind` (section, block, element, unnamed, empty), `label`, `count` (fields on a section, elements on a block), `open`, `marked` (unsaved changes inside) and the `path` a click goes to. Reads only: the tab's open nodes are not changed",
     r#"{"tag?":"string|integer","at?":"string (a node key: s:item, b:parts, el:parts)","own_first?":"boolean"}"#,
     r#"{"tag":"string","own_first":"boolean","at":"string|null","nodes":"[{key,depth,kind,label,count,open,marked,path}]"}"#,
     r#"{"tag":"weap","at":"b:parts"}"#,

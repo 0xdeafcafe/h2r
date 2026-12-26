@@ -85,8 +85,9 @@ fn shell_keys() -> Vec<&'static str> {
 }
 
 /// The chords pressed this frame, of the keys the shell answers. Cmd is
-/// Cmd or Ctrl, as everywhere in Studio. The arrows and undo repeat while
-/// held; nothing else does (a held Cmd+V pastes once).
+/// Cmd or Ctrl, as everywhere in Studio, but for Tab: Cmd and Tab are the
+/// system's. The arrows and undo repeat while held; nothing else does (a
+/// held Cmd+V pastes once).
 pub(crate) fn pressed(ui: &Ui) -> Vec<Chord> {
     let io = ui.io();
     let (cmd, shift, alt) = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
@@ -96,7 +97,10 @@ pub(crate) fn pressed(ui: &Ui) -> Vec<Chord> {
             let repeat = matches!(*name, "Up" | "Down" | "Z" | "Y");
             key_of(name).is_some_and(|k| ui.is_key_pressed_with_repeat(k, repeat))
         })
-        .map(|key| Chord { key, cmd, ctrl: false, shift, alt })
+        .map(|key| {
+            let tab = key == "Tab";
+            Chord { key, cmd: cmd && !tab, ctrl: cmd && tab, shift, alt }
+        })
         .collect()
 }
 

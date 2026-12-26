@@ -19,12 +19,14 @@
 //! - [`pieces`]: a structure split into walls, floors and roofs.
 //! - [`pack`]: a structure on its own, as the pack holds it.
 //! - [`placed`]: which structures stand in a level, and where.
+//! - [`sketch`]: a structure as it is shown while it is put somewhere.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
 //! split where the volume ends.
 #![forbid(unsafe_code)]
 
 pub mod along;
+mod cap;
 pub mod close;
 pub mod collide;
 pub mod find;
@@ -42,6 +44,7 @@ pub mod recipe;
 pub mod rim;
 pub mod settle;
 mod shell;
+pub mod sketch;
 pub mod snap;
 pub mod take;
 pub mod volume;
@@ -56,12 +59,13 @@ pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number, stand_
 pub use foot::{Foot, Loose, Rim, foot};
 pub use joint::{Joint, JointKind};
 pub use level::{Cluster, Level, Light};
-pub use matter::{Matter, Words, matter};
+pub use matter::{Matter, Words, is_street, matter};
 pub use pack::{Index, Packed, Stand};
 pub use placed::{Placed, Placements};
-pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
+pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::Settled;
+pub use sketch::Sketch;
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};
 pub use volume::{Convex, Side};

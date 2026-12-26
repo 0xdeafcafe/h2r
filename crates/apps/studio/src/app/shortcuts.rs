@@ -210,11 +210,14 @@ const fn alt_cmd(key: &'static str) -> Chord {
 const fn ctrl(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: true, shift: false, alt: false }
 }
+const fn shift_ctrl(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: true, shift: true, alt: false }
+}
 
 /// What the shell runs for a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
-    Palette,
+    /// The command pane. Cmd+P opens the same one.
     CommandBar,
     CheatSheet,
     OpenSource,
@@ -247,6 +250,17 @@ pub enum Command {
     /// Z with any other tool turns the game's lighting off and on.
     Along(u8),
     LocalAxes,
+    /// The pane docked nth, 1 the first (`ui::shell`, `app::panes::Place`).
+    Pane(u8),
+    /// Back to the page's document from any pane.
+    Document,
+    /// The next part of the page, or the one before: the document, then
+    /// its panes.
+    NextPart,
+    PreviousPart,
+    /// A menu row with no key of its own kind, by its id
+    /// (`app::commands::catalogue`).
+    Row(&'static str),
     /// The Home tab.
     Home,
     NavBack,
@@ -269,7 +283,7 @@ pub enum Command {
     PreviewInGame,
     /// The open level's Environment tool (View > Environment).
     LightLens,
-    /// Fold the tag page's side panel to its rail, or show it again
+    /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
     ToggleAside,
     /// The tag page's tab by its place, 1 the first (its kind tab or Tag
@@ -325,8 +339,8 @@ use Context as X;
 /// Every shortcut but the mesh keymap's ([`all`] adds those).
 pub const TABLE: &[Shortcut] = &[
     // Everywhere.
-    shell(cmd("P"), X::Global, C::Palette, "Quick open"),
-    shell(cmd("K"), X::Global, C::CommandBar, "Command bar: go to anything, run any command"),
+    shell(cmd("K"), X::Global, C::CommandBar, "Command pane: go to anything, run any command"),
+    shell(cmd("P"), X::Global, C::CommandBar, "Command pane"),
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
@@ -342,6 +356,20 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
     shell(shift_cmd("]"), X::Global, C::NextPage, "The next page of the strip"),
     shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
+    shell(ctrl("Tab"), X::Global, C::NextPage, "The next page of the strip"),
+    shell(shift_ctrl("Tab"), X::Global, C::PreviousPage, "The page before"),
+    shell(alt("0"), X::Global, C::Document, "The document, from a pane"),
+    shell(alt("1"), X::Global, C::Pane(1), "The first pane docked: the left, the right, below it, the bottom"),
+    shell(alt("2"), X::Global, C::Pane(2), "The second pane docked"),
+    shell(alt("3"), X::Global, C::Pane(3), "The third pane docked"),
+    shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
+    shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
+    shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
+    shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
+    shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
+    shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
@@ -384,6 +412,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
+    shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
     shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),
@@ -435,7 +466,12 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
     shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
     // Edit mode: the keymap's own rows follow in `all`.
-    panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
+    over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
+    // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
+    over(panel(key("B"), X::MeshEdit, "Select with a box")),
+    over(panel(key("C"), X::MeshEdit, "Select by painting over it")),
+    over(panel(key("P"), X::MeshEdit, "Paint the texture under the pointer")),
     // A field panel.
     shell(cmd("C"), X::TagData, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
     shell(cmd("X"), X::TagData, C::Cut, "Cut the shown element of the selected list"),

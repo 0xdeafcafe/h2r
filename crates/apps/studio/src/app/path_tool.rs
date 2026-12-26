@@ -328,8 +328,6 @@ pub struct PathTool {
     /// The piece picker, for piece `i` (one past the last adds a piece).
     pub picker: Option<usize>,
     pub query: String,
-    /// The panel's rectangle: a click on it draws nothing.
-    pub panel: Option<([f32; 2], [f32; 2])>,
     /// A new path set aside while a placed one is picked.
     draft: Option<PathDoc>,
     /// The path the one in hand was before an undo took its pieces.
@@ -508,7 +506,7 @@ impl App {
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            beyond.retain(|kind| *kind != "placements");
+            beyond.retain(|kind| !matches!(*kind, "placements" | "plants"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

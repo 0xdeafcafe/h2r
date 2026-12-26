@@ -1,0 +1,431 @@
+//! The Squad pane: what is picked, with what is in it
+//! (docs/apps/studio/encounters.md, "The tool"). A squad has its members,
+//! an area its firing points and an order its areas; the one picked in
+//! there has its own rows under them.
+
+use dear_imgui_rs::{Key, Ui};
+use scenario_edit::encounters::{self as enc, AreaSet, Encounters, EncounterState, Field, Finding, Severity, Target};
+
+use super::names::{self, Names, concerns, member, severity_icon};
+use super::sheet::{Sheet, Typed};
+use crate::app::EncounterAction as Do;
+use crate::app::encounters::{Fill, FillSource, Placing, fresh_name, removal_off};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::screens::world::parts::lines;
+use crate::viewport::encounters::area_of;
+
+/// The bands that are folded, by their id. **More** starts folded.
+pub(super) struct Form {
+    folded: Vec<&'static str>,
+    typed: Typed,
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        Self { folded: vec!["squad-more"], typed: None }
+    }
+}
+
+/// What the pane is drawn from.
+pub(super) struct About<'a> {
+    pub ui: &'a Ui,
+    pub state: &'a EncounterState,
+    pub names: &'a Names,
+    pub findings: &'a [Finding],
+    pub placing: Option<Placing>,
+    pub fill: &'a mut Fill,
+    /// Why nothing can be added.
+    pub full: Option<&'a str>,
+    /// Said under the squad: the level is not one that brings squads out.
+    pub idle: bool,
+    pub focused: bool,
+    pub acts: &'a mut Vec<Do>,
+}
+
+/// One row of what is in the thing picked.
+struct Part {
+    target: Target,
+    words: String,
+    note: String,
+    does: &'static str,
+}
+
+impl Form {
+    /// Its rows. The caller has said why there are none.
+    pub(super) fn show(&mut self, about: &mut About<'_>, target: Target, room: [f32; 2]) {
+        let ui = about.ui;
+        scroll(ui, "##squad-form", room, || {
+            // What is picked in a thing keeps the thing over it.
+            let (whole, part) = match target {
+                Target::Start(s, _) => (Target::Squad(s), Some(target)),
+                Target::Position(z, _) => match area_of(about.state, Some(target)) {
+                    Some((_, a)) => (Target::Area(z, a), Some(target)),
+                    None => (target, None),
+                },
+                _ => (target, None),
+            };
+            self.fields(about, whole, |f| f.name == "name");
+            match whole {
+                Target::Squad(s) => self.squad(about, s, part),
+                Target::Area(z, a) => self.area(about, z, a, part),
+                Target::Zone(z) => self.zone(about, z),
+                Target::Order(o) => self.order(about, o),
+                Target::Group(g) => self.group(about, g),
+                Target::Start(..) | Target::Position(..) => self.fields(about, whole, main),
+            }
+            if enc::fields(target).iter().any(|f| f.folded) && self.band(ui, "squad-more", "More", "") {
+                self.fields(about, target, |f| f.folded);
+            }
+            self.problems(about, target);
+        });
+    }
+
+    fn fields(&mut self, about: &mut About<'_>, target: Target, which: impl Fn(&Field) -> bool) {
+        let mut sheet = Sheet { ui: about.ui, state: about.state, names: about.names, typed: &mut self.typed, acts: &mut *about.acts };
+        sheet.fields(target, which);
+    }
+
+    /// A band, and whether it is open.
+    fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str) -> bool {
+        self.band_with(ui, id, words, note, 0.0, || {})
+    }
+
+    fn band_with(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, tools_w: f32, tools: impl FnOnce()) -> bool {
+        let folded = self.folded.contains(&id);
+        let mut open = !folded;
+        form::band_with(ui, id, words, note, &mut open, tools_w, tools);
+        if open == folded {
+            if open {
+                self.folded.retain(|f| *f != id);
+            } else {
+                self.folded.push(id);
+            }
+        }
+        open
+    }
+
+    fn squad(&mut self, about: &mut About<'_>, s: usize, picked: Option<Target>) {
+        let ui = about.ui;
+        let whole = Target::Squad(s);
+        const WHAT: [&str; 3] = ["squad_group", "initial_zone", "initial_order"];
+        if self.band(ui, "squad-who", "Who", "") {
+            self.fields(about, whole, |f| main(f) && !WHAT.contains(&f.name));
+        }
+        if self.band(ui, "squad-does", "Does", "") {
+            self.fields(about, whole, |f| WHAT.contains(&f.name));
+        }
+        let Some(squad) = about.state.now.squads.get(s) else { return };
+        let parts: Vec<Part> = (0..squad.starts.len())
+            .map(|i| Part {
+                target: Target::Start(s, i),
+                words: member(about.state, about.names, s, i),
+                note: about.state.start_name(&squad.starts[i]).unwrap_or_default().to_owned(),
+                does: "One of the squad, and where it stands when it comes out",
+            })
+            .collect();
+        let add = ("squad-add-member", "Add a member", "Then press on the ground where it stands", Placing::Start);
+        if self.parts(about, "squad-members", "Members", &parts, whole, picked, add) && parts.is_empty() {
+            lines(ui, Icon::Info, t::LABEL, "Nobody is in it yet. Press on the ground to put someone there.");
+        }
+        if let Some(target @ Target::Start(_, i)) = picked
+            && self.band(ui, "squad-member", &format!("Member {}", i + 1), "")
+        {
+            self.fields(about, target, main);
+        }
+    }
+
+    fn area(&mut self, about: &mut About<'_>, z: usize, a: usize, picked: Option<Target>) {
+        let ui = about.ui;
+        let whole = Target::Area(z, a);
+        let Some(zone) = about.state.now.zones.get(z) else { return };
+        let points = zone.area_positions(a);
+        let parts: Vec<Part> = points
+            .iter()
+            .enumerate()
+            .map(|(n, p)| {
+                let [x, y, z_] = enc::position_at(&zone.positions[*p]);
+                Part {
+                    target: Target::Position(z, *p),
+                    words: format!("Point {}", n + 1),
+                    note: format!("{x:.1}, {y:.1}, {z_:.1}"),
+                    does: "Where someone of a squad sent here can stand to fight",
+                }
+            })
+            .collect();
+        let add = ("squad-add-point", "Add a firing point", "Then press on the ground where someone can stand", Placing::Position);
+        if self.parts(about, "squad-points", "Firing points", &parts, whole, picked, add) && parts.is_empty() {
+            lines(ui, Icon::Info, t::LABEL, "Nobody can stand here yet. Press on the ground for a point, or fill the area.");
+        }
+        if let Some(target) = picked
+            && self.band(ui, "squad-point", "Firing point", "")
+        {
+            self.fields(about, target, main);
+        }
+        if self.band(ui, "squad-fill", "Fill the area", "") {
+            fill(about, z, a);
+        }
+    }
+
+    fn zone(&mut self, about: &mut About<'_>, z: usize) {
+        let (ui, state) = (about.ui, about.state);
+        let Some(zone) = state.now.zones.get(z) else { return };
+        let mut add = false;
+        let full = about.full;
+        let open = self.band_with(ui, "squad-areas", "Areas", &zone.areas.len().to_string(), size::TOOL + space::ICON, || {
+            add = Tool::new("squad-add-area", Icon::Add, "Add an area", "Adds an area with no firing points to the zone").off(full).show(ui);
+        });
+        if add {
+            about.acts.push(new_area(&state.now, z));
+        }
+        if open {
+            let parts: Vec<Part> = (0..zone.areas.len())
+                .map(|a| Part {
+                    target: Target::Area(z, a),
+                    words: zone.area_name(a).unwrap_or_default(),
+                    note: names::count(zone.area_positions(a).len(), "point"),
+                    does: "An area of the zone, which orders send squads to",
+                })
+                .collect();
+            rows(about, &parts, None, None);
+        }
+        let does = "Gives each firing point of the zone the piece of walkable ground it stands on";
+        if wide(ui, &Button::new("squad-bind", "Bind to the walkable ground", does).icon(Icon::Link)) {
+            about.acts.push(Do::Bind { zone: Some(z) });
+        }
+    }
+
+    fn group(&mut self, about: &mut About<'_>, g: usize) {
+        let whole = Target::Group(g);
+        self.fields(about, whole, main);
+        let e = &about.state.now;
+        let parts: Vec<Part> = (0..e.squads.len())
+            .filter(|s| usize::try_from(e.squads[*s].group()).ok() == Some(g))
+            .map(|s| Part {
+                target: Target::Squad(s),
+                words: e.squads[s].name(),
+                note: names::count(e.squads[s].starts.len(), "member"),
+                does: "A squad of the group",
+            })
+            .collect();
+        if self.band(about.ui, "squad-in-group", "Squads", &parts.len().to_string()) {
+            rows(about, &parts, None, None);
+        }
+    }
+
+    fn order(&mut self, about: &mut About<'_>, o: usize) {
+        let ui = about.ui;
+        let sets = [
+            ("squad-primary", "Primary areas", AreaSet::Primary, "Sends the order's squads to one more area"),
+            ("squad-secondary", "Secondary areas", AreaSet::Secondary, "Adds one more area beside the primary ones"),
+        ];
+        let e = &about.state.now;
+        let Some(order) = e.orders.get(o) else { return };
+        for (id, words, set, does) in sets {
+            let refs = order.set(set);
+            let (add, list) = (format!("{id}-add"), format!("##{id}-list"));
+            let mut picked = None;
+            let open = self.band_with(ui, id, words, &refs.len().to_string(), size::TOOL + space::ICON, || {
+                let off = e.zones.iter().all(|z| z.areas.is_empty()).then_some("The level has no areas yet");
+                if Tool::new(&add, Icon::Add, "Add an area", does).off(off).show(ui) {
+                    menu::open_below(ui, &list, false);
+                }
+                if let Some(_list) = menu::popup(ui, &list) {
+                    picked = area_rows(ui, e, refs);
+                }
+            });
+            if let Some((zone, area)) = picked {
+                about.acts.push(Do::AddOrderArea { order: o, set, zone, area, kind: 0 });
+            }
+            if !open {
+                continue;
+            }
+            for (n, r) in refs.iter().enumerate() {
+                let at = usize::try_from(r.zone).ok().zip(usize::try_from(r.area).ok());
+                let area = names::area(about.state, r.zone, r.area).unwrap_or_else(|| "An area the level has none of".into());
+                let kind = names::KINDS.get(usize::from(r.kind)).copied().unwrap_or("");
+                let note = if kind.is_empty() { about.names.zone(r.zone) } else { format!("{}, {kind}", about.names.zone(r.zone)) };
+                let id = format!("{id}-{n}");
+                let row = Row::new(&id, &area).list().icon(Icon::Marquee).note(&note).does("Goes to the area");
+                let hit = row.trail_on_hover(Icon::Close, "Remove", "The order does not send squads here any more").show(ui);
+                if hit.trail || hit.at.key(ui, Key::Delete) || hit.at.key(ui, Key::Backspace) {
+                    about.acts.push(Do::RemoveOrderArea { order: o, set, index: n });
+                } else if let Some((zone, area)) = at.filter(|_| hit.clicked) {
+                    about.acts.push(Do::Select(Some(Target::Area(zone, area))));
+                }
+            }
+        }
+    }
+
+    /// A band of the things in the one picked, with a tool that arms what
+    /// the next press on the level adds. Whether it is open.
+    #[allow(clippy::too_many_arguments)]
+    fn parts(
+        &mut self,
+        about: &mut About<'_>,
+        id: &'static str,
+        words: &str,
+        parts: &[Part],
+        whole: Target,
+        picked: Option<Target>,
+        (add, name, does, placing): (&str, &str, &str, Placing),
+    ) -> bool {
+        let (ui, full, on) = (about.ui, about.full, about.placing == Some(placing));
+        let mut arm = false;
+        let open = self.band_with(ui, id, words, &parts.len().to_string(), size::TOOL + space::ICON, || {
+            arm = Tool::new(add, Icon::Add, name, does).on(on).off(full).show(ui);
+        });
+        if arm {
+            about.acts.push(Do::Arm((!on).then_some(placing)));
+        }
+        if open {
+            rows(about, parts, Some(whole), picked);
+        }
+        open
+    }
+
+    /// What is wrong with it, and what a match makes of it.
+    fn problems(&mut self, about: &mut About<'_>, target: Target) {
+        let ui = about.ui;
+        let mine: Vec<&Finding> = about.findings.iter().filter(|f| f.target.is_some_and(|of| concerns(about.state, target, of))).collect();
+        let squad = matches!(target, Target::Squad(_) | Target::Start(..));
+        if mine.is_empty() && !(about.idle && squad) {
+            return;
+        }
+        if !self.band(ui, "squad-match", "In a match", "") {
+            return;
+        }
+        for f in mine.iter().take(MOST) {
+            let ink = if f.severity == Severity::Error { t::ERROR } else { t::TEXT };
+            lines(ui, severity_icon(f.severity), ink, &f.message);
+        }
+        if mine.len() > MOST {
+            lines(ui, Icon::Info, t::LABEL, &format!("{} more under Problems", mine.len() - MOST));
+        }
+        if about.idle && squad {
+            lines(ui, Icon::Warning, t::TEXT, "Squads run in campaign and Firefight. Other game types leave them out.");
+        }
+    }
+}
+
+/// The findings the pane says in full.
+const MOST: usize = 4;
+
+/// The fields that matter most, but the name, which is over them all.
+fn main(f: &Field) -> bool {
+    !f.folded && f.name != "name"
+}
+
+/// Rows of things. One pressed is picked, and one picked, pressed again,
+/// gives `whole` back.
+fn rows(about: &mut About<'_>, parts: &[Part], whole: Option<Target>, picked: Option<Target>) {
+    let ui = about.ui;
+    for (n, part) in parts.iter().enumerate() {
+        let on = picked == Some(part.target);
+        let wrong = names::wrong(about.findings).any(|f| f.target.is_some_and(|of| concerns(about.state, part.target, of)));
+        let icon = if wrong { Icon::Warning } else { names::icon(part.target) };
+        let id = format!("squad-{}-{n}", part.target.kind());
+        let off = removal_off(about.state, part.target);
+        let mut row = Row::new(&id, &part.words).list().icon(icon).note(&part.note).does(part.does).selected(on, about.focused);
+        if off.is_none() {
+            row = row.trail_on_hover(Icon::Delete, "Delete", "Takes it out");
+        }
+        let hit = row.show(ui);
+        if hit.trail || (off.is_none() && (hit.at.key(ui, Key::Delete) || hit.at.key(ui, Key::Backspace))) {
+            about.acts.push(Do::Remove(part.target));
+        } else if hit.opened {
+            about.acts.extend([Do::Select(Some(part.target)), Do::Frame(part.target)]);
+        } else if hit.clicked {
+            about.acts.push(Do::Select(if on { whole } else { Some(part.target) }));
+        }
+        if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+            thing_menu(ui, part.target, off, about.acts);
+        }
+    }
+}
+
+/// The menu of a thing's row, here and in the pane under the picture.
+pub(super) fn thing_menu(ui: &Ui, target: Target, off: Option<&str>, acts: &mut Vec<Do>) {
+    if MenuRow::new("squad-go", "Go to it").does("Brings the camera to it").icon(Icon::Fit).key(Bound::Own("F")).show(ui) {
+        acts.extend([Do::Select(Some(target)), Do::Frame(target)]);
+    }
+    if matches!(target, Target::Start(..) | Target::Position(..))
+        && MenuRow::new("squad-ground", "Drop to the ground").does("Lowers it onto the ground under it").icon(Icon::Drop).show(ui)
+    {
+        acts.push(Do::Ground(target));
+    }
+    menu::rule(ui);
+    if MenuRow::new("squad-delete", "Delete").does("Takes it out").icon(Icon::Delete).key(Bound::Own("Delete")).danger().off(off).show(ui) {
+        acts.push(Do::Remove(target));
+    }
+}
+
+pub(super) fn new_area(e: &Encounters, zone: usize) -> Do {
+    let taken = e.zones.get(zone).into_iter().flat_map(|z| (0..z.areas.len()).filter_map(move |a| z.area_name(a)));
+    Do::AddArea { zone, name: fresh_name("area", taken) }
+}
+
+/// Every area of the level by its zone, but those of `had`.
+fn area_rows(ui: &Ui, e: &Encounters, had: &[enc::AreaRef]) -> Option<(usize, usize)> {
+    let mut picked = None;
+    for (z, zone) in e.zones.iter().enumerate().filter(|(_, zone)| !zone.areas.is_empty()) {
+        menu::group(ui, &zone.name());
+        for a in 0..zone.areas.len() {
+            let has = had.iter().any(|r| (i64::from(r.zone), i64::from(r.area)) == (z as i64, a as i64));
+            let (id, name) = (format!("squad-area-{z}-{a}"), zone.area_name(a).unwrap_or_default());
+            if MenuRow::new(&id, &name).icon(Icon::Marquee).off(has.then_some("The order has it already")).show(ui) {
+                picked = Some((z, a));
+            }
+        }
+    }
+    picked
+}
+
+const SOURCES: [(FillSource, &str); 3] =
+    [(FillSource::Auto, "Walkable ground, or any"), (FillSource::Sectors, "Walkable ground"), (FillSource::Ground, "Any ground")];
+
+/// Many firing points at once, and how.
+fn fill(about: &mut About<'_>, zone: usize, area: usize) {
+    let ui = about.ui;
+    let set = &mut *about.fill;
+    let tip = Tip::new("Points", "How many firing points to add");
+    Property { id: "squad-fill-count", tip, ..Property::default() }.show(ui, |w, _| {
+        let mut count = set.count as f32;
+        if Number::new("squad-fill-count", tip, w).step(0.1, 0).ends([1.0, 200.0]).show(ui, &mut count) {
+            set.count = count.round().clamp(1.0, 200.0) as usize;
+        }
+    });
+    let tip = Tip::new("Apart", "The least room between two points");
+    Property { id: "squad-fill-apart", tip, ..Property::default() }.show(ui, |w, _| {
+        if Number::new("squad-fill-apart", tip, w).step(0.05, 2).unit("units").show(ui, &mut set.spacing) {
+            set.spacing = set.spacing.clamp(0.25, 20.0);
+        }
+    });
+    let tip = Tip::new("On", "What the points stand on");
+    Property { id: "squad-fill-on", tip, ..Property::default() }.show(ui, |w, _| {
+        let on = SOURCES.iter().position(|(s, _)| *s == set.source).unwrap_or(0);
+        if let Some(n) = Combo::new("squad-fill-on", tip, SOURCES[on].1, w).choose(ui, &SOURCES.map(|(_, words)| words), on) {
+            set.source = SOURCES[n].0;
+        }
+    });
+    let does = "Adds the points round the area, as one step to undo";
+    if wide(ui, &Button::new("squad-fill-go", "Fill", does).icon(Icon::Target).off(about.full)) {
+        about.acts.push(Do::Fill { zone, area });
+    }
+}
+
+/// A button on a line of the pane.
+fn wide(ui: &Ui, button: &Button<'_>) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let hit = button.show(ui);
+    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    hit
+}

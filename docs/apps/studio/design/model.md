@@ -1,8 +1,13 @@
 # Model
 
-Status: Planned. One thing's parts, its looks, what damage does to it, its
-shape and what it bumps into. Drawn with the Warthog and with nothing in it.
-Code: `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
+Status: Partly built, in the desktop window. One thing's parts, its looks, what
+damage does to it, its shape and what it bumps into. Looks, Damage, the clips
+and bringing clips are built. Shape has the mesh tools of
+[the modelling panel](../../../tools/mesh-edit/modeling.md) for a model of the
+open level. Bumps, a look's own health, the list of what uses a look before it
+is deleted and the empty states are not built.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`.
 Switch: none.
 
 ```text
@@ -18,8 +23,8 @@ Switch: none.
 +--------------------------------------------------------------+  +----------------+
 ```
 
-A vehicle, weapon, character, crate or piece of scenery opens here. Its
-other values are in **Form**, from the document's menu. The left pane is
+A model opens here, and a vehicle, weapon or character has it in the
+document's menu, beside its **Form**. The left pane is
 **Model**: parts, what is fitted, points, materials, bones, what it bumps into
 and how it moves.
 
@@ -92,6 +97,14 @@ own health**, in the look's menu, copies the model for it.
 | The shares leave a part no health | Share it out evenly |
 | A part has versions no step or look shows | Show them |
 
+## Clips
+
+At the foot, beside the tables. **Clips** plays what its graph has on the
+model as it is dressed; one more can be laid over it. **Bring clips** makes
+clips of another character's or weapon's graph on this one: pick the graph,
+its clips, and see which bone moves which before they are made
+([model-tab.md](../model-tab.md#porting)).
+
 ## Shape
 
 The World's [mesh tools](world.md) on one part. The strip has move, turn,
@@ -134,11 +147,9 @@ the bone it follows. **Make from the shape** builds the skin.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
 `tag.block.add`.
 
-Damage has no call that writes. A step is written with `tag.set` on the path
-`model.damage.read` gives, and one that hits a part in the picture is needed.

@@ -202,11 +202,16 @@ pub(super) fn call(
         .collect();
     // The panels the last frame drew, each with its rectangle and width,
     // and every labelled widget's rectangle (`items: false` leaves them out).
-    let panels: Vec<Value> = app
-        .frame
-        .dock_seen
+    let panels: Vec<Value> = super::layout::drawn(app)
         .iter()
         .map(|(panel, r)| json!({"id": panel.id(), "rect": [r.x, r.y, r.w, r.h], "width": r.w}))
+        .collect();
+    let panes: Vec<Value> = app
+        .frame
+        .panes
+        .seen
+        .iter()
+        .filter_map(|p| Some(json!({"id": p.id, "place": p.place.id(), "rect": p.rect?})))
         .collect();
     let items: Vec<Value> = if p.has("items") && !p.bool("items")? {
         Vec::new()
@@ -226,6 +231,7 @@ pub(super) fn call(
         "body": app.frame.body_drawn,
         "windows": windows,
         "panels": panels,
+        "panes": panes,
         "items": items,
         "widgets": h.scene.items.len(),
         "findings": findings.iter().map(layout_check::Finding::json).collect::<Vec<_>>(),

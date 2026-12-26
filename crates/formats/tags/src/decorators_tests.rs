@@ -372,3 +372,71 @@ fn a_block_with_a_cell_named_twice_is_refused() {
     put_u16(&mut bytes, nodes + children[1] * 2, first);
     assert!(PlantGrid::read(&TagView::new(&bytes, BASE)).is_err());
 }
+
+/// A map's own raw blocks.
+struct Local<'a>(&'a [u8]);
+
+impl RawSource for Local<'_> {
+    fn read_raw(&mut self, pointer: RawPointer, size: u32) -> Result<Vec<u8>> {
+        assert_eq!(pointer.file, ResourceFile::Local);
+        let at = pointer.offset as usize;
+        Ok(self.0[at..at + size as usize].to_vec())
+    }
+}
+
+/// A map of one bare BSP, and its datum.
+fn bare_level() -> (Vec<u8>, TagId) {
+    use map::build::{BspField, TagPayload, TagSet};
+    use map::{CacheType, FourCC};
+    let mut set = TagSet::new(CacheType::Multiplayer, "bare", "invented\\bare");
+    let mut add = |class: &[u8; 4], name: &str, payload| {
+        set.add_group(FourCC(*class), None, None);
+        set.add_tag(FourCC(*class), name, payload).unwrap()
+    };
+    let globals = add(b"matg", "globals\\globals", TagPayload::Built(Block::zeroed(0x40)));
+    let scenario = add(b"scnr", "invented\\bare", TagPayload::Empty);
+    let bsp = add(b"sbsp", "invented\\bare", TagPayload::Built(Block::zeroed(0x300)));
+    let section = set.add_bsp(bsp, None);
+    let mut descriptor = Block::zeroed(0x44);
+    for (at, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
+        descriptor.fixup(at, FixupKind::Bsp { section, field });
+    }
+    descriptor.tag_id(0x14, bsp).tag_id(0x1c, TagId::NULL);
+    let mut root = Block::zeroed(0x3e0);
+    root.block(0x210, 1, descriptor);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(root);
+    (set.scenario, set.globals) = (scenario, globals);
+    (set.build().unwrap().0, bsp)
+}
+
+#[test]
+fn a_bsp_is_read_with_its_plants_where_a_build_put_them() {
+    use map::Map;
+    use map::build::{BspArray, TagSet};
+    use std::io::Cursor;
+    let (source, bsp) = bare_level();
+    let mut map = Map::from_reader(Cursor::new(source.clone())).unwrap();
+    let own = map.read_tag_bytes(bsp).unwrap();
+    assert_eq!(read_bsp(&mut map, bsp).unwrap(), own, "a level with no plants is read as it is");
+
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let plants = [plant(1.0, 2.0, 3.0, 2), plant(-20.0, 4.0, 0.5, 1)];
+    grid.add(0, &look(), &plants, &mut Files::default()).unwrap();
+    let mut set = TagSet::from_map(&mut map).unwrap();
+    let array = grid.block(OWNER, &mut |bytes| set.add_raw(bytes, RAW_ALIGN)).unwrap();
+    let root = map.tag(bsp).unwrap().location.unwrap().file_offset().unwrap() as u32;
+    set.bsp_arrays.push(BspArray { pair: root + CACHE_BLOCK as u32, count: 1, array });
+    let (built, layout) = set.build().unwrap();
+
+    let mut map = Map::from_reader(Cursor::new(built.clone())).unwrap();
+    let root = map.tag(bsp).unwrap().location.unwrap().address;
+    let bytes = read_bsp(&mut map, bsp).unwrap();
+    assert_eq!(&bytes[..CACHE_BLOCK], &own[..CACHE_BLOCK]);
+    assert!(root + own.len() as u32 <= layout.metadata_base);
+    let mut back = PlantGrid::read(&TagView::new(&bytes, root)).unwrap().expect("the plants");
+    let stood = back.positions(&mut Local(&built)).unwrap();
+    assert_eq!(stood.len(), 2);
+    for p in plants {
+        assert!(stood.iter().any(|(_, at)| near(*at, p.position)), "{:?}", p.position);
+    }
+}

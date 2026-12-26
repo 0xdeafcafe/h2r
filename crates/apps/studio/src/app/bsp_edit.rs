@@ -37,6 +37,10 @@ pub struct BspEdit {
     pub whole: Option<super::bsp_whole::WholeBsp>,
     /// Its tools' settings: proportional editing, the selection tool, paint.
     pub whole_tools: super::bsp_whole::WholeTools,
+    /// The Geometry tool's operations and their numbers (`app::bsp_build`).
+    pub build: super::bsp_build::BuildTools,
+    /// Whether the game takes the whole BSP, as last worked out.
+    pub(super) health: Option<super::bsp_build::HealthNow>,
     /// The material picker's search.
     pub whole_search: String,
     /// A failed rebuild belongs to one map, geometry revision and BSP.
@@ -50,6 +54,8 @@ impl Default for BspEdit {
             coplanar: Coplanar::default(),
             whole: None,
             whole_tools: Default::default(),
+            build: Default::default(),
+            health: None,
             whole_search: String::new(),
             rebuild_error: None,
         }
@@ -86,6 +92,9 @@ pub enum BspAction {
     /// The whole BSP's tool settings (proportional editing, the
     /// selection tool, paint), as they are to be.
     WholeTools(super::bsp_whole::WholeTools),
+    /// The Geometry tool's numbers, as they are to be: tried again at once
+    /// while an operation is being tried.
+    BuildTools(super::bsp_build::BuildTools),
     /// BSP surgery (`app::bsp_surgery`, docs/apps/studio/bsp-surgery.md).
     Surgery(super::bsp_surgery::SurgeryAction),
 }
@@ -151,6 +160,13 @@ impl App {
                 self.bsp.whole_tools = t;
                 Ok(())
             }
+            BspAction::BuildTools(tools) => match self.desk().whole_trying().map(|t| t.op) {
+                Some(op) => self.whole_try(op, tools, None),
+                None => {
+                    self.bsp.build = tools;
+                    Ok(())
+                }
+            },
             // With the whole BSP open a click reaches every cluster.
             BspAction::Pick { origin, dir, extend, mode } if self.bsp.whole.is_some() => {
                 self.run_whole(super::bsp_whole::WholeAction::Pick { origin, dir, extend, mode })

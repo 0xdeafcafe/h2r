@@ -1,6 +1,6 @@
-//! The frame's dock (docs/apps/studio/frame.md, "Docking"): the three fixed
-//! regions of `app::dock` in the area under the page strip, and the two
-//! dividers between them.
+//! The World's dock (docs/apps/studio/frame.md, "The World's dock"): the
+//! three fixed regions of `app::dock` in the page's room, and the dividers
+//! between them.
 //!
 //! ```text
 //! +--------------------------+-+--+--------------------+
@@ -9,20 +9,17 @@
 //! |                          ||| I | the side's body    |
 //! |                          ||| L |                    |
 //! +--------------------------+-+--+--------------------+
-//! | drawer: the panel the footer row chose             |
-//! +----------------------------------------------------+
 //! ```
 //!
 //! No region has a tab strip of its own: the page strip chooses what the
-//! main region shows, the rail chooses the World's tool, the side shows
-//! the Inspector when no tool is in front, and the footer row chooses the
-//! drawer's panel. The panels draw as they always did, into the rectangle
-//! their region gets (`dock_panel`).
+//! main region shows, the rail chooses the World's tool, and the side shows
+//! the Inspector when no tool is in front. The panels draw as they always
+//! did, into the rectangle their region gets (`dock_panel`).
 use dear_imgui_rs::MouseCursor;
 
 use super::*;
 use crate::app::frame::LibraryScope;
-use crate::app::dock::{Area, Axis, Cut, Divider, GAP, Leaf, Panel, Region, Side};
+use crate::app::dock::{Area, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
 
 /// What the dock keeps between frames: the World tool the last frame saw
@@ -50,7 +47,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
         Panel::Library => true,
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => true,
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => false,
         Panel::Bench => !level_panel::tools_front(app),
         _ => app.level_tab().is_some(),
     }
@@ -58,8 +55,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
 
 /// The panel each region wants in front: the main region's is the page
 /// (the Tags home or the World), the side's the World's tool when the
-/// tools are in front and else the Inspector, the drawer's the footer
-/// row's choice (none: no drawer).
+/// tools are in front and else the Inspector.
 pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
     match region {
         Region::Library => Some(Panel::Library),
@@ -68,7 +64,7 @@ pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
             Some(tab) if level_panel::tools_front(app) => Panel::of_tool(tab),
             _ => Panel::Bench,
         }),
-        Region::Drawer => active_drawer(app).map(Panel::of_drawer),
+        Region::Drawer => None,
     }
 }
 
@@ -119,7 +115,7 @@ fn rail_icon_span(i: usize) -> [f32; 2] {
 }
 
 /// The rail split for `n` icons: the list, and under it the overflow
-/// control when the list does not fit (the drawer squeezed the side).
+/// control when the list does not fit (the pane at the foot squeezed it).
 fn rail_split(rail: Rect, n: usize) -> (Rect, Option<Rect>) {
     if rail_list_h(n) <= rail.size[1] {
         return (rail, None);
@@ -165,15 +161,8 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let mut drawer_h = drawer_height(app, area.size[1]);
-            if !app.frame.dock.side_hidden && front(Region::Side) == Some(Panel::Outliner)
-                && crate::ui::inspector::has_scene_pick(app)
-            {
-                let left = area.size[1] - GAP - crate::ui::outliner::SELECTED_MIN;
-                drawer_h = drawer_h.min(left.max(DRAWER_MIN));
-            }
             let library_w = sidebar::width(app);
-            app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
+            app.frame.dock.place(area_of(area), &vis, &front, share, library_w)
         };
         let locked = app.frame.panel.locked;
         app.frame.dock_seen = placed.leaves.iter().map(|l| (l.active, l.rect)).collect();
@@ -340,11 +329,6 @@ impl Studio {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
             }
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => {
-                if let Some(d) = panel.drawer() {
-                    self.drawer_body(ui, app, gpu, d, r, actions);
-                }
-            }
             tool => {
                 if let Some(tab) = tool.tool() {
                     let _t = crate::perf::span("ui.bench");
@@ -355,7 +339,7 @@ impl Studio {
     }
 
     /// A divider between two regions: a drag sizes the side panel or the
-    /// drawer, a double click gives the size back to the window.
+    /// library, a double click gives the size back to the window.
     fn dock_divider(&mut self, ui: &Ui, app: &mut App, d: &Divider, locked: bool) {
         let r = rect_of(d.rect);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
@@ -374,17 +358,13 @@ impl Studio {
             ui.invisible_button("##divider", r.size);
             let hot = ui.is_item_hovered() || ui.is_item_active();
             if hot && !locked {
-                ui.set_mouse_cursor(Some(match d.axis {
-                    Axis::Across => MouseCursor::ResizeEW,
-                    Axis::Down => MouseCursor::ResizeNS,
-                }));
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }
             let p = d.parent;
             if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 match d.cut {
                     Cut::Library => app.frame.library.width = None,
                     Cut::Side => app.frame.dock.follow_window(),
-                    Cut::Drawer => app.frame.widths.drawer = None,
                 }
             } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
@@ -398,7 +378,6 @@ impl Studio {
                         };
                         dock.set_side_width(width);
                     }
-                    Cut::Drawer => app.frame.widths.drawer = Some((p.y + p.h - m[1]).max(1.0)),
                 }
             }
             if !locked {
@@ -406,17 +385,8 @@ impl Studio {
             }
             // Nothing at rest: the gap under it is the rule.
             if hot {
-                let dl = ui.get_window_draw_list();
-                match d.axis {
-                    Axis::Across => {
-                        let x = r.pos[0] + r.size[0] * 0.5;
-                        dl.add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM).thickness(2.0).build();
-                    }
-                    Axis::Down => {
-                        let y = r.pos[1] + r.size[1] * 0.5;
-                        dl.add_line([r.pos[0], y], [r.pos[0] + r.size[0], y], theme::DIM).thickness(2.0).build();
-                    }
-                }
+                let x = r.pos[0] + r.size[0] * 0.5;
+                ui.get_window_draw_list().add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM).thickness(2.0).build();
             }
         });
     }
@@ -435,7 +405,7 @@ mod tests {
             Region::Side => Some(Panel::Outliner),
             Region::Drawer => None,
         };
-        (dock.place(area, &|_| true, &front, 0.7, 300.0, 0.0), area)
+        (dock.place(area, &|_| true, &front, 0.7, 0.0), area)
     }
 
     #[test]
@@ -456,7 +426,7 @@ mod tests {
         assert_eq!(rail_rect(leaf.rect, area).pos[0], 0.0);
     }
 
-    /// Ten tools need 364 points. Squeezed to 160 by the drawer, the rail
+    /// Ten tools need 364 points. Squeezed to 160 by a pane at the foot, the rail
     /// keeps an overflow control under its list, scrolls Playtest (the
     /// ninth) into view, and the control counts the rest. A tall rail has
     /// no control and hides nothing.

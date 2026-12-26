@@ -3,9 +3,13 @@
 
 use dear_imgui_rs::Ui;
 
+use crate::ui::kit::curve::CurveField;
+use crate::ui::kit::field::Change;
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::marks::{Health, Joint, Over};
 use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
@@ -28,6 +32,12 @@ pub(super) struct Boards {
     turn: [f32; 2],
     near: f32,
     at: Option<[f32; 2]>,
+    /// The curve's value, what it was as the drag began, and whether it is
+    /// open.
+    size: f32,
+    size_was: Option<f32>,
+    size_open: bool,
+    bare: Span,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -52,6 +62,10 @@ impl Default for Boards {
             turn: [0.0; 2],
             near: 1.0,
             at: None,
+            size: 0.4,
+            size_was: None,
+            size_open: false,
+            bare: Span::bare(),
         }
     }
 }
@@ -114,10 +128,48 @@ impl Boards {
     fn stage(&mut self, ui: &Ui, size: [f32; 2]) {
         let words = format!("Turned {:.2}, {:.2}; {:.0}% as near", self.turn[0], self.turn[1], self.near * 100.0);
         let tip = Tip::new("Stage", "Drag to turn it, wheel to go nearer");
+        let from = ui.cursor_screen_pos();
         let StageHit { turn, nearer, at, .. } = Stage { id: "kit-stage", tip, picture: None, icon: Icon::Material, words: &words, busy: false }.show(ui, size);
         self.turn = [0, 1].map(|i| self.turn[i] + turn[i]);
         self.near *= nearer;
         self.at = at.or(self.at);
+        let over = Over::new(from, size);
+        over.outline(&[vec![[0.62, 0.3], [0.78, 0.36], [0.8, 0.62], [0.66, 0.7]]], false);
+        over.bones(&[([0.2, 0.3], [0.32, 0.5])], &[[0.2, 0.3], [0.32, 0.5]]);
+        let joint = |at, parent, moved| Joint { at: Some(at), parent, moved };
+        let arm = [joint([0.08, 0.3], None, false), joint([0.12, 0.52], Some(0), true), joint([0.09, 0.74], Some(1), false)];
+        over.skeleton(&arm, Some(1), None);
+        over.handle([0.12, 0.52], [0.18, 0.56], false);
+        over.held([0.09, 0.74]);
+        over.points(ui, &[("turret".to_owned(), [0.45, 0.24]), ("driver".to_owned(), [0.5, 0.75])], Some("turret"));
+        over.health(ui, &[
+            Health { name: "hull", left: 0.8, points: "100", at: [0.5, 0.45], picked: false },
+            Health { name: "wheel", left: 0.2, points: "6", at: [0.72, 0.5], picked: true },
+        ]);
+        over.hint(ui, "Click a part to hit it");
+        end_at(ui, [from[0], from[1] + size[1]]);
+    }
+
+    /// A curve's field, and the curve itself while it is open.
+    fn curve(&mut self, ui: &Ui, size: [f32; 2]) {
+        let line: Vec<[f32; 2]> = self.keys.iter().map(|k| [k.at / 0.8, k.value.unwrap_or(0.0)]).collect();
+        let shown = format!("{:.2}", self.size);
+        let tip = Tip::new("Size", "How big it is over its life");
+        let field = CurveField { id: "kit-curve", tip, lines: &[line.clone()], strip: &[], shown: &shown, width: size[0], open: self.size_open, scales: true, change: Change::None, off: None };
+        let hit = field.show(ui);
+        self.size_open ^= hit.opened;
+        if let Some(by) = hit.scaled {
+            self.size = *self.size_was.get_or_insert(self.size) * by;
+        }
+        if hit.done {
+            self.size_was = None;
+        }
+        if self.size_open {
+            let keys = self.keys.iter().map(|k| Key { at: k.at / 0.8, ..*k }).collect();
+            let tracks = [Track { id: 1, high: size[1], keys, lines: vec![line], name: "Size", ..Track::default() }];
+            let room = [size[0], size[1] + t::size::RULER];
+            Timeline { id: "kit-bare", length: 1.0, clock: Clock::Seconds, step: 0.0, tracks: &tracks, marks: &[], range: None, snap: true, takes: None, off: None }.show(ui, room, &mut self.bare);
+        }
     }
 
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {
@@ -173,8 +225,10 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
     b.time(ui, [900.0, 200.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, arrows and + and - with the keyboard on it");
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it");
     b.stage(ui, [316.0, 180.0]);
+    ui.same_line_with_spacing(0.0, t::space::EDGE);
+    ui.group(|| b.curve(ui, [200.0, 90.0]));
 }
 
 #[cfg(test)]
@@ -269,6 +323,22 @@ mod tests {
         assert_eq!(see(|b| b.at), Some(at), "a drag is no click");
         h.step(&mut app, &Step::Wheel(1.0)).unwrap();
         assert!(see(|b| b.near) > 1.05);
+    }
+
+    #[test]
+    fn a_curve_opens_and_its_number_scales_it() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        assert!(h.scene.find("##kit-bare-key-2").is_err());
+        h.step(&mut app, &Step::Click("###kit-curve".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(see(|b| b.size_open));
+        assert!(h.scene.find("##kit-bare-key-2").is_ok(), "its keys show with no names beside them");
+        assert_eq!(see(|b| b.size), 0.4, "a press scales nothing");
+        drag(&mut h, &mut app, "##kit-curve-all", "##kit-curve-all,10");
+        let size = see(|b| b.size);
+        assert!(size > 0.5, "{size}");
+        assert_eq!(see(|b| b.size_was), None, "the drag is over");
     }
 
     #[test]

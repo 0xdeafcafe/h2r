@@ -151,6 +151,29 @@ pub struct Enclosure {
     pub thickness: f32,
 }
 
+/// A map's own sky, in place of the stage's picture
+/// (`content_kit::stage::sky`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dome {
+    /// All round, as `content_kit::stage::sky::picture` is laid out: twice as
+    /// wide as high, both sides powers of two up to 2048.
+    pub picture: std::sync::Arc<crate::stage::texture::Image>,
+    /// The sky's colour over the horizon: the sky tag's fallback colour.
+    pub haze: [f32; 3],
+    pub fog: Option<DomeFog>,
+}
+
+/// The one fog a sky tag gives the outdoors (`sky +0x48`, `fog_a`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DomeFog {
+    pub colour: [f32; 3],
+    /// How much it hides at its thickest, 0 to 1.
+    pub thickest: f32,
+    /// World units from the eye where it starts and where it is thickest.
+    pub starts: f32,
+    pub full: f32,
+}
+
 /// The resolved stage.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Layout {
@@ -160,6 +183,9 @@ pub struct Layout {
     pub floor: Floor,
     pub lights: Lights,
     pub bays: Vec<Bay>,
+    /// The map's own sky; the stage's when there is none.
+    #[serde(skip)]
+    pub dome: Option<Dome>,
 }
 
 /// One bay, every point absolute.
@@ -626,6 +652,7 @@ impl Layout {
             floor,
             lights: src.lights,
             bays,
+            dome: None,
         };
         layout.check()?;
         Ok(layout)

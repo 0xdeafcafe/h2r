@@ -108,6 +108,50 @@ fn a_damage_handler_costs_the_cap_of_sixteen_a_tick() {
     assert!(report.fits());
 }
 
+/// A level's own squad is a value past the kit's slots: what takes a squad
+/// takes it, and its name is written in the call.
+#[test]
+fn a_squad_of_the_level_is_a_squad_like_the_kits() {
+    let src = r#"
+rules "Hall" 1
+type slayer
+requires ai.squads
+global var guard: squad = squad(0)
+global var alive: int = 0
+global var fell: int = 0
+on round_start {
+    guard = level_squad("hall_elites")
+    spawn_squad(level_squad("hall_grunts"))
+    order_squad(guard, "hold_hall")
+}
+on squad_dead(s) { if s == guard { fell = fell + 1 } }
+on tick { alive = squad_alive(guard) }
+"#;
+    let (ir, _) = build(src).unwrap();
+    assert_eq!(ir.level_squads(), ["hall_elites", "hall_grunts"]);
+    assert_eq!(ir.texts(&[id::ORDER_SQUAD], 1), ["hold_hall"]);
+    assert_eq!(unhostable(&ir), None);
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    let mut g = FakeGame::with_players(1);
+    g.squad_alive[16] = 2;
+    rules::scenario::step(&mut vm, &mut g, 0, true, &[]);
+    rules::scenario::step(&mut vm, &mut g, 1, false, &[Input::SquadDead(17)]);
+    assert_eq!((vm.global("guard"), vm.global("alive"), vm.global("fell")), (Some(16), Some(2), Some(0)));
+    rules::scenario::step(&mut vm, &mut g, 2, false, &[Input::SquadDead(16)]);
+    assert_eq!(vm.global("fell"), Some(1));
+    use rules::vm::Arg;
+    assert_eq!(g.calls_to("spawn_squad"), [&vec![Arg::Squad(17)]]);
+    assert_eq!(g.calls_to("order_squad"), [&vec![Arg::Squad(16), Arg::Text("hold_hall".into())]]);
+
+    for (from, to) in [
+        ("order_squad(guard, \"hold_hall\")", "order_squad(guard, \"\")".to_owned()),
+        ("level_squad(\"hall_grunts\")", format!("level_squad(\"{}\")", "x".repeat(32))),
+    ] {
+        let report = build(&src.replace(from, &to)).unwrap_err();
+        assert!(format!("{report:?}").contains("1 to 31 characters"), "{to}: {report:?}");
+    }
+}
+
 #[test]
 fn a_host_refuses_what_has_no_entry_behind_it() {
     // Health, shield and the tag reads have a host half.

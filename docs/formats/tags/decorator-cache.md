@@ -89,6 +89,14 @@ held in front, so the old groups' ranges hold.
 - Kinds 2, 3 and 5 are refused. No shipped level draws 3 or 5 this way.
 - A cell holds as many as its signed 16-bit ranges reach: about 5,400 quads.
 
+## In a built map
+
+A BSP's region of the file cannot grow, so a changed cache goes in the map's
+ordinary metadata, which is loaded with every BSP. Only the count and address
+at `+0x234` are written over (`map::build::TagSet::bsp_arrays`). A reader
+that has only the BSP's bytes must take the block from the metadata when its
+address is past them.
+
 ## Evidence
 
 The layout, the quads and the colours were measured over the shipped levels:

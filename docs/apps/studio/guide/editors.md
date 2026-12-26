@@ -29,7 +29,7 @@ Keep Simulation open to retain the sample history.
    look for `c03_intro_scene_01`. Select a shot in the left outline. The
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
-   `c03_1030_jon` in the command bar. Open the sound and line up the waveform,
+   `c03_1030_jon` in the command pane. Open the sound and line up the waveform,
    mouth curve and keys. Only takes with mouth ticks show the actor and face.
    Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
    to zoom and double-click the portrait to return to the front.
@@ -47,7 +47,7 @@ Keep Simulation open to retain the sample history.
 | Start or open a level | **File → New map** or **Level → Scenarios**. See the [map guide](editor-guide-maps.md) and [block-out tools](../blockout.md). |
 | Place objects or change starts | **World → Outliner**. Select a placement in the tree or the picture. [Scenario](../editor-scenario.md) |
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
-| Arrange squads and starting locations | **World → Encounters**. [Encounters](../encounters.md) |
+| Arrange squads and starting locations | The **Squad** tool in the World. [Squads](../encounters.md) |
 | Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
 | Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Level → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |

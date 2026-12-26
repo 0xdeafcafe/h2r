@@ -366,7 +366,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     h.frames(&mut app, 6).unwrap();
                     drawn += 1;
                     // The probe must have seen the frame: the frame's panes
-                    // (the bar, document strip, Here, Bench, drawer row) with a
+                    // (the bar, document strip, Here, Bench, edge row) with a
                     // content rectangle and widgets in them. A silent
                     // probe would pass every check.
                     let panes = h
@@ -630,7 +630,7 @@ fn the_item_checks_reject_a_broken_panel() {
 
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
 /// every labelled widget of the global bar, document strip, Bench header
-/// and drawer row is one of `ui::controls`' kinds, each control looks
+/// and edge row is one of `ui::controls`' kinds, each control looks
 /// like its kind (a ▾ only on a menu, a … only on a picker), no two
 /// controls on screen share a name, and no row shows a chip equal to its
 /// group's type. `ui::controls::tests` shows the check

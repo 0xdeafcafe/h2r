@@ -818,6 +818,34 @@ pub enum DecodeError {
 }
 
 impl Ir {
+    /// The texts written as argument `arg` of the calls of `entries`, each
+    /// once, in the order the code has them.
+    pub fn texts(&self, entries: &[u16], arg: usize) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for h in &self.handlers {
+            for (at, op) in h.code.iter().enumerate() {
+                let Op::Call { entry, args, .. } = op else { continue };
+                let Some(reg) = args.get(arg).filter(|_| entries.contains(entry)) else { continue };
+                let set = h.code[..at].iter().rev().find_map(|op| match op {
+                    Op::Const { dst, value, .. } if dst == reg => Some(Some(*value)),
+                    Op::Move { dst, .. } | Op::TableRead { dst, .. } | Op::Load { dst, .. } if dst == reg => Some(None),
+                    _ => None,
+                });
+                if let Some(text) = set.flatten().and_then(|v| self.strings.get(usize::try_from(v).ok()?))
+                    && !out.contains(&text.as_str())
+                {
+                    out.push(text);
+                }
+            }
+        }
+        out
+    }
+
+    /// The level's own squads the script names (`level_squad`).
+    pub fn level_squads(&self) -> Vec<&str> {
+        self.texts(&[crate::caps::id::LEVEL_SQUAD], 0)
+    }
+
     /// The canonical encoding.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer(Vec::new());

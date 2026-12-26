@@ -2,7 +2,7 @@
 //! headless over an invented tree and map, one PNG each, in
 //! `<temp>/studio-frame-shots/`. Each screen is also checked for its shape:
 //! the global bar and document strip, Here and the Bench either side of
-//! the divider at the share asked, and the drawer row at the foot.
+//! the divider at the share asked, and the status bar at the foot.
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -71,10 +71,7 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    {
-        let id = "drawer-row";
-        assert!(rect(h, id).is_some(), "{name}: {id}");
-    }
+    assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
     found.extend(crate::ui::controls::check_chips(&h.chips));
@@ -158,7 +155,8 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "pane-world-properties",
             LevelTab::Environment => "pane-world-sky",
             LevelTab::Lighting => "pane-world-light",
-            LevelTab::Geometry | LevelTab::Encounters | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
+            LevelTab::Encounters => "pane-world-squad",
+            LevelTab::Geometry | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
             LevelTab::Scripts => "scripts",
             LevelTab::Cinematics => "screen-cinematic",
         };
@@ -362,21 +360,20 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.frame.chain.cursor, Some(2));
 
     // The Tags home: every tag of every map in Here's place, the level
-    // still open behind it; no drawer lists tags.
+    // still open behind it; no pane at the foot lists tags.
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
     assert!(rect(&h, "tag-library").is_some());
-    assert!(rect(&h, "drawer-library").is_none() && rect(&h, "drawer-map-tags").is_none());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
-        .filter(|i| i.window == "##drawer-row")
+        .filter(|i| i.window == "##edge-row")
         .map(|i| crate::ui::controls::visible(&i.label).to_owned())
         .collect();
     assert!(
-        foot.iter().all(|label| ["Console", "Problems", "Jobs", "Game sync", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
-        "the edge tabs are the drawers and the chat: {foot:?}"
+        foot.len() == 6 && foot.iter().all(|label| ["Console", "Problems", "Output", "Changes", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
+        "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
 
@@ -417,7 +414,7 @@ fn the_frame_screens_render_with_one_shape() {
     // An Engine page draws its own page, not the bench (9cb94ebf53).
     assert!(rect(&h, "page-body-session").is_some());
 
-    // The Game sync drawer, at Here on the level: the edits waiting for the
+    // The Changes pane, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
     // while an image is picked.
     app.frame.chain.restore(None);
@@ -476,29 +473,29 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     // the ids are the panel's own, so any window will do.
     let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
     let kinds: [(BlockKind, &str, &[&str]); 5] = [
-        (NetgameFlags, "flag", &["position-0", "facing-dial", "flag-type", "###team", "identifier-int", "props-group", "props-next-free"]),
-        (StartingLocations, "spawn", &["position-0", "facing-dial", "###team"]),
-        (Weapons, "weapon", &["position-0", "rotation-0", "palette index-palette", "scale-scale"]),
-        (Scenery, "scenery", &["position-0", "rotation-0", "palette index-palette"]),
-        (NetgameEquipment, "item", &["position-0", "orientation-0", "item-tag"]),
+        (NetgameFlags, "flag", &["placed-position-0", "placed-facing", "placed-type", "placed-team", "placed-identifier", "placed-group", "placed-free"]),
+        (StartingLocations, "spawn", &["placed-position-0", "placed-facing", "placed-team"]),
+        (Weapons, "weapon", &["placed-position-0", "placed-rotation-0", "placed-palette-index", "placed-scale"]),
+        (Scenery, "scenery", &["placed-position-0", "placed-rotation-0", "placed-palette-index"]),
+        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-0", "placed-item"]),
     ];
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));
         shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
-        for id in ["props-frame", "props-copy", "props-previous"] {
+        for id in ["placed-go", "placed-delete", "placed-previous"] {
             assert!(has(&h, id), "{name}: the header draws {id}");
         }
-        for id in rows.iter().copied().chain(["props-ground", "props-face"]) {
+        for id in rows.iter().copied().chain(["placed-drop", "placed-face"]) {
             assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
         }
     }
 
-    // Two weapons: the fields they share, Mixed where they differ, and no
+    // Two weapons: the fields they share, "differ" where they do, and no
     // previous or next of one kind.
     app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
     shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
-    assert!(has(&h, "position-0") && has(&h, "props-copy"));
-    assert!(!has(&h, "props-previous"), "a multi-selection has no previous");
+    assert!(has(&h, "placed-position-0") && has(&h, "placed-go"));
+    assert!(!has(&h, "placed-previous"), "a multi-selection has no previous");
 
     // A moved flag: its reset mark puts the map's value back, one click.
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
@@ -507,7 +504,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     app.dispatch(Action::MovePlacement { block: NetgameFlags, index: 0, position: [9.0, 9.0, 9.0], ypr: None });
     shot(&mut h, &mut app, &dir, "11-properties-flag-moved");
     assert_ne!(position(&app), shipped);
-    h.step(&mut app, &Step::Click("##position-reset".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##placed-position-mark".into(), Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert_eq!(position(&app), shipped, "the reset mark puts the shipped position back");
     drop(turn);
@@ -755,21 +752,13 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
         Some("tag:weap:objects\\test\\blaster")
     );
     assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
-    // The fields and references share a form beside the tree.
-    let head = rect(&h, "bench-head").expect("the form's header");
-    assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
-    assert!(rect(&h, "bench-links").is_none());
-    // Links is an aside part (tag-editing.md): beside the form where the page
-    // has an aside, else behind its drawer button on the tab row. One
-    // Links section with its chips, and the path row's copy button.
-    if h.scene.find("tag-drawer-links").is_ok() {
-        h.step(&mut app, &Step::Click("tag-drawer-links".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-    }
-    h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
-    h.scene.find("In maps 1###tag-links-maps").expect("the link names its relationship to the map");
-    h.scene.find("##tag-path-copy").expect("the path row has a copy button");
-    assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
+    let page = rect(&h, "screen-tag").expect("the form");
+    assert!(tree[2] <= page[0] + 1.0, "the tree is left of the fields: {tree:?} {page:?}");
+    // The levels it is in stand over the tags in the Used by pane.
+    h.step(&mut app, &Step::Click("###tag-below-1".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(rect(&h, "pane-tag-used-by").is_some(), "its tab brings Used by in front");
+    h.scene.find("Levels###tag-links-in maps").expect("the levels it is in");
     drop(turn);
 }
 
@@ -1498,11 +1487,11 @@ fn the_vr_workspace_shots() {
     drop(turn);
 }
 
-/// The command bar's preview pane and its actions, by kind
-/// (frame.md, "Command bar"): a bitmap's picture, a weapon's facts, a
-/// voice, a command; each with its action row.
+/// The command pane's side, by kind (frame.md, "Command pane"): a
+/// bitmap's picture, a weapon's facts, a voice, a command; each with what
+/// the keys do to it. Then inside a tag.
 #[test]
-fn the_command_bar_previews_the_selected_row_with_its_actions() {
+fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
@@ -1534,14 +1523,15 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     // A bitmap: the picture, then the actions of a tag.
     open(&mut h, &mut app, "#pixels");
     shot(&mut h, &mut app, &dir, "palette-1-bitmap");
-    for id in ["palette-open", "palette-beside", "palette-reveal", "palette-copy"] {
-        h.scene.find(&format!("###{id}")).unwrap_or_else(|e| panic!("{id}: {e}"));
+    // Open, beside, in the Library, inside, copy.
+    for n in 0..5 {
+        h.scene.find(&format!("###command-pane-go-{n}")).unwrap_or_else(|e| panic!("{n}: {e}"));
     }
-    h.step(&mut app, &click("###palette-copy")).unwrap();
+    h.step(&mut app, &click("###command-pane-go-4")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert!(h.scene.find("win:###palette").is_ok(), "Copy path keeps the bar open");
-    // Reveal in Tags closes the bar and shows the tag in the Tags home.
-    h.step(&mut app, &click("###palette-reveal")).unwrap();
+    assert!(h.scene.find("win:###palette").is_ok(), "copying a path keeps the pane open");
+    // Shown in the Library, the pane closes.
+    h.step(&mut app, &click("###command-pane-go-2")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(h.scene.find("win:###palette").is_err());
     shot(&mut h, &mut app, &dir, "palette-2-revealed-in-tags");
@@ -1549,12 +1539,23 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     // A weapon tag: no picture, its facts and users.
     open(&mut h, &mut app, "#blaster");
     shot(&mut h, &mut app, &dir, "palette-3-weapon");
+    // Tab searches inside it, Backspace with nothing typed comes back out,
+    // and Escape closes.
+    h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+    h.frames(&mut app, 30).unwrap();
+    shot(&mut h, &mut app, &dir, "palette-3b-inside-the-weapon");
+    assert!(h.scene.find("###command-pane-kind-0").is_err(), "no kinds inside a tag");
+    h.step(&mut app, &Step::Key(Key::Backspace, 1)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    h.scene.find("###command-pane-kind-0").expect("everything again");
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find("win:###palette").is_err());
 
     // A voice with no dataset: its state, and Set up voice.
     open(&mut h, &mut app, "guilty");
     shot(&mut h, &mut app, &dir, "palette-4-voice");
-    h.scene.find("###palette-open").unwrap();
+    h.scene.find("###command-pane-go-0").unwrap();
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
 
     // A command: its description, and Run.
@@ -1719,7 +1720,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     h.studio.open_chat();
     settle(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
-    assert!(has(&h, "Ask in the command bar###agent-bar"), "the start view has the bar's button");
+    assert!(has(&h, "Ask in the command pane###agent-bar"), "the start view has the bar's button");
     assert!(!has(&h, "##agent-draft"), "no text box of its own");
 
     let sentence = "make the grunts on the bridge more aggressive";
@@ -1728,7 +1729,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
         // A command that matches: it runs on Enter, the Ask row under it.
         open(&mut h, &mut app, "scene outliner");
         shot(&mut h, &mut app, &dir, &format!("01-command-match-{tag}"));
-        assert!(has(&h, "##palette-ask-"), "the Ask row is offered");
+        assert!(has(&h, "Ask the agent###command-pane-"), "the agent's row is offered");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         // A sentence nothing matches: the Ask row first.
         open(&mut h, &mut app, sentence);

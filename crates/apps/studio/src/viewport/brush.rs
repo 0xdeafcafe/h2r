@@ -12,7 +12,7 @@ use scenario_edit::geometry::{self, Ray, Tri, Vec3};
 
 use super::placing::{self, Hit};
 use super::scatter::{
-    ATTEMPTS, Amount, DENSITY_FLOOR, DROP_ABOVE, MAX_JITTER, MAX_POINTS, Point, Region, Rng, Scatter, Spec, Yaw,
+    ATTEMPTS, Amount, DENSITY_FLOOR, DROP_ABOVE, MAX_JITTER, MAX_PLANTS, MAX_POINTS, Point, Region, Rng, Scatter, Spec, Yaw,
     floor_dist2, wanted,
 };
 
@@ -88,9 +88,16 @@ pub struct Brush {
     pub walls: bool,
     pub keep: Vec<Keep>,
     pub water: Water,
+    /// It lays nothing but plants, and so more of them.
+    pub plants: bool,
 }
 
 impl Brush {
+    /// The most points one stroke or one scatter of it makes.
+    pub fn most(&self) -> usize {
+        if self.plants { MAX_PLANTS } else { MAX_POINTS }
+    }
+
     /// Why it cannot be used, if it cannot.
     pub fn problem(&self) -> Option<String> {
         let range = |what: &str, r: Option<[f32; 2]>| match r {
@@ -134,7 +141,7 @@ impl Brush {
 /// other placements' positions) by [`Spec::avoid`]. The same seed lays the
 /// same points.
 pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &[Vec3]) -> Scatter {
-    let wanted = wanted(spec.amount, region);
+    let wanted = wanted(spec.amount, region, brush.most());
     let mut laid = Laid { scatter: Scatter { wanted, ..Scatter::default() }, radii: Vec::new() };
     if wanted == 0 {
         return laid.scatter;
@@ -163,11 +170,18 @@ pub struct Painting {
     rng: Rng,
     /// The part of a dart the ground covered so far has not had yet.
     owed: f32,
+    /// It has laid the most one stroke does.
+    full: bool,
 }
 
 impl Painting {
     pub fn new(seed: u64, radius: f32, height: f32) -> Self {
-        Self { radius, height, line: Vec::new(), laid: Laid::default(), rng: Rng(seed), owed: 0.0 }
+        Self { radius, height, line: Vec::new(), laid: Laid::default(), rng: Rng(seed), owed: 0.0, full: false }
+    }
+
+    /// Whether it has laid the most one stroke does.
+    pub fn full(&self) -> bool {
+        self.full
     }
 
     pub fn laid(&self) -> &Scatter {
@@ -209,7 +223,12 @@ impl Painting {
         };
         self.owed += density * floor / DENSITY_FLOOR;
         let ground = Ground::of(spec, brush, &step, world, others);
-        while self.owed >= 1.0 && self.laid.scatter.points.len() < MAX_POINTS {
+        self.full = false;
+        while self.owed >= 1.0 {
+            if self.laid.scatter.points.len() >= brush.most() {
+                self.full = true;
+                break;
+            }
             self.owed -= 1.0;
             // A first dart on painted ground is one the ground has had; one
             // that finds no room is thrown again.
@@ -528,6 +547,14 @@ mod tests {
         let world = floor(WIDE.0, WIDE.1, 0.0);
         let spec = Spec { scale_jitter: 0.3, ..spec(30) };
         assert_eq!(lay(&spec, &Brush::default(), &area, &world, &[]), scatter(&spec, &area, &world, &[]));
+    }
+
+    #[test]
+    fn plants_go_past_the_most_of_other_things() {
+        let world = floor(WIDE.0, WIDE.1, 0.0);
+        let area = Region::Box { min: [-40.0, -40.0, -1.0], max: [40.0, 40.0, 5.0] };
+        let most = |plants| lay(&spec(700), &Brush { plants, ..Brush::default() }, &area, &world, &[]).points.len();
+        assert_eq!((most(false), most(true)), (MAX_POINTS, 700));
     }
 
     #[test]

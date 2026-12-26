@@ -75,9 +75,9 @@ fn steer(on: bool) {
     }
 }
 
-/// Give the keyboard to the menu a page's own key is opening, so the
-/// arrows and Return are its rows'.
-pub(super) fn take() {
+/// Give the keyboard to what a page's own key is opening (a menu, a pane),
+/// so the arrows and Return are its rows'.
+pub(crate) fn take() {
     if !steering() {
         steer(true);
     }
@@ -91,6 +91,13 @@ pub(crate) fn hold_tab() {
 
 /// Take the keyboard's ring as the window begins, before its parts draw.
 pub(super) fn begin(ui: &Ui) {
+    // Control and Tab go to the next document (`app::shortcuts`), not
+    // through Dear ImGui's list of its windows.
+    // SAFETY: edits the current context on the UI thread.
+    unsafe {
+        let ctx = &mut *sys::igGetCurrentContext();
+        (ctx.ConfigNavWindowingKeyNext, ctx.ConfigNavWindowingKeyPrev) = (0, 0);
+    }
     let io = ui.io();
     let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);

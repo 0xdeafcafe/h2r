@@ -335,6 +335,12 @@ fn main() -> Result<()> {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    // The maps a killed Studio played from, each time: one is a few hundred
+    // megabytes. This one's go when `main` is left, after its game.
+    let _ = std::thread::Builder::new()
+        .name("tidy-temp".into())
+        .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    let _scratch = studio::play::launch::ScratchGuard;
     let data = args
         .data
         .clone()
@@ -371,6 +377,7 @@ fn main() -> Result<()> {
         .or_else(h1_view::view::default_source)
         .filter(|_| !args.no_disc);
     let window_session = !args.serve && args.screenshot.is_none();
+    app.no_window = !window_session;
     let normal_session = !args.no_disc && window_session;
     // What to show, named past the source: read before anything after it.
     let names_document = args.pick.is_some()
@@ -729,6 +736,7 @@ struct Startup {
 
 impl Startup {
     fn run(self, app: &mut App) {
+        app.frame.panes.fresh = true;
         for src in self.sources {
             app.dispatch(Action::OpenSource(src));
         }

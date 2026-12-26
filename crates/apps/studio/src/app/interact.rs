@@ -1580,7 +1580,8 @@ impl App {
     }
 
     /// A dragged tag the open map does not hold but another map does: its
-    /// key and the maps that hold it. A drop copies it into the open map
+    /// key and the maps that hold it. A drop on the viewport places it
+    /// (`app::place_bring`); one on a field copies it into the open map
     /// (`bring_preview_take`), as **Bring into** does.
     pub fn foreign_tag(&self, asset: &str) -> Option<(tags::repo::TagKey, Vec<String>)> {
         if !self.session.is_open() || asset_tag(&self.tags, asset).is_ok() {
@@ -1644,6 +1645,24 @@ impl App {
                 }
                 Ok(does.join("; "))
             }
+            // An object of another map is placed at once, and comes in with
+            // the level's package.
+            (Payload::Tag(asset), Target::Viewport { at }) if self.brings_placed(asset) => {
+                if !at.iter().all(|x| x.is_finite()) {
+                    return Err("the drop point is not a finite position".into());
+                }
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
+                let block = self.placing_block(key.group).ok_or("no level places this")?;
+                if let Some(why) = self.session.add_refusal(block) {
+                    return Err(why.to_owned());
+                }
+                Ok(format!(
+                    "place {} in {}, with what it needs from {}",
+                    tag_tree::leaf(&key.path),
+                    scenario_edit::layout::block(block).label,
+                    maps[0]
+                ))
+            }
             // A tag the open map does not hold is copied into it first.
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
                 if self.foreign_tag(asset).is_some() =>
@@ -1671,6 +1690,12 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
+                if &t.group.0 == b"char" {
+                    if let Some(why) = self.squad_growth_off() {
+                        return Err(why);
+                    }
+                    return Ok(self.with_sharing(format!("place a squad of {}", tag_tree::leaf(&t.name)), asset));
+                }
                 let (kind, by) = self.place_slot(t)?;
                 let refusal = match &by {
                     PlaceBy::Palette(slot) => self.session.palette_slot_refusal(slot),
@@ -1730,6 +1755,11 @@ impl App {
             self.sync_tags();
         }
         self.drop_check(payload, target)?;
+        if let (Payload::Tag(asset), Target::Viewport { at }) = (payload, target)
+            && self.brings_placed(asset)
+        {
+            return self.drop_brought(asset, *at);
+        }
         if let Payload::Tag(asset) = payload
             && matches!(target, Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
             && let Some((key, _)) = self.foreign_tag(asset)
@@ -1765,6 +1795,15 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
+                if &group.0 == b"char" {
+                    let character = Some(t.name.clone());
+                    // It faces the camera.
+                    let yaw = super::encounters::yaw_from(self.session.camera().eye(), *at) + std::f32::consts::PI;
+                    let place = super::EncounterAction::PlaceSquad { name: None, character, at: *at, yaw };
+                    self.encounter_apply(place).map_err(|r| r.message().to_owned())?;
+                    let _ = self.take_world_tool(super::world_tool::WorldTool::Squad);
+                    return Ok(format!("placed a squad of {name}"));
+                }
                 let (kind, by) = self.place_slot(t)?;
                 let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
@@ -1907,8 +1946,16 @@ impl App {
             }
             return;
         }
+        // The Geometry tool: what is being tried goes back, then the
+        // selection goes, then the tool.
+        if self.bsp.whole.is_some() && self.areas.mode == super::bsp_areas::AreaMode::Geometry {
+            return self.step_out_of_geometry();
+        }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
+        }
+        if self.desk().encounter_in_hand().is_some() {
+            return self.run_encounter(super::EncounterAction::Select(None));
         }
         if self.session.selected().is_some() || !self.session.selection().is_empty() {
             return self.run(Action::Select(None));
@@ -1933,8 +1980,25 @@ impl App {
             let _ = self.blockout_set_mode(false, None);
             return;
         }
+        if std::mem::take(&mut self.world.structure) {
+            return;
+        }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);
+    }
+
+    fn step_out_of_geometry(&mut self) {
+        use super::bsp_edit::BspAction;
+        use super::bsp_whole::{WholeAction, WholeSelect};
+        let desk = self.desk();
+        let whole = if desk.whole_trying().is_some() {
+            WholeAction::DragEnd { cancel: true }
+        } else if desk.whole_frame().1.is_some() {
+            WholeAction::Select(WholeSelect::None)
+        } else {
+            return self.leave_geometry();
+        };
+        self.run(Action::Bsp(BspAction::Whole(whole)));
     }
 
     /// The row of the Scene list `step` rows from the primary selection,

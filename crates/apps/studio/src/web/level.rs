@@ -10,6 +10,7 @@ use h2_web::scenario::Session;
 use super::shell::Tone;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
+use crate::theme;
 use crate::ui::Studio;
 use crate::ui::frame::Rect;
 
@@ -90,6 +91,20 @@ impl Screens {
     /// One frame of `level` over the window from `pos`, `size` big.
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, level: &mut Level, pos: [f32; 2], size: [f32; 2]) {
         self.studio.frame(ui, &mut level.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+    }
+
+    /// The rows of the Window menu: the panes round `level`, ticked while
+    /// they show, and all of them back where they start.
+    pub fn window_menu(&mut self, ui: &Ui, level: &mut Level) {
+        for (id, words, shown) in self.studio.panes(&level.app) {
+            if theme::MenuEntry::new(words).checked(shown).show(ui) {
+                self.studio.pick_pane(id);
+            }
+        }
+        ui.separator();
+        if theme::MenuEntry::new("Reset the panes").show(ui) {
+            level.app.frame.panes.reset();
+        }
     }
 
     /// No level is open: what its picture held goes.

@@ -346,7 +346,7 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the drawer, the World's
+(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
 tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
@@ -361,14 +361,14 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 for no such link or if the close would remove Home).
 
 `chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawer, or picks the World's tool
+shows, folds, sizes or scopes the tag library sidebar, docks a pane at the foot or puts it away, or picks the World's tool
 ([frame.md](../frame.md#the-tag-library-sidebar)).
 
 | Field | Values |
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the tag library is the sidebar |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer under the current page. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -431,25 +431,28 @@ absent (another level, an index past the list, no game) answers
 
 ### Layout
 
-The four fixed regions are the tag library sidebar, the main page,
-the side panel (the Inspector or a World tool) at the left or right,
-and the drawer below them ([frame.md](../frame.md#docking)). `layout.get`
-reads them for the workspace in front (`workspace`: `map` or `repository`);
-`layout.set` sets them, as View → Layout, View → Panels and the dividers
-do. Nothing floats, nothing moves from one region to another, and there
-are no presets.
-Both are `api/layout.rs`.
+Panes stand round the page in front at four places, `left`, `right`, `below`
+and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
+`layout.set` moves, sizes, closes and puts them away, as their titles, the
+gaps and the Window menu do. A page with no screen of its own also has fixed
+regions: the tag library sidebar, the main page and the side panel (the
+Inspector or a World tool) at the left or right. Nothing floats and there are
+no presets. Both methods are `api/layout.rs`.
 
 `layout.get {}` answers:
 
 | Field | Meaning |
 |---|---|
-| `workspace`, `locked` | The workspace in front and whether its layout is locked |
+| `workspace`, `locked` | The workspace in front (`map` or `repository`) and whether its layout is locked |
+| `screen` | The key the page in front keeps its panes under; `page` for the pages with no screen of their own |
+| `panes` | `[{id, label, place, moves, open, docked, shown, rect}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect` |
+| `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
+| `put_away` | The places put away to the window's edge |
 | `side` | `left` or `right`: the edge the side panel sits at |
 | `side_open` | Whether the side panel shows |
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
-| `drawer` | `console`, `problems`, `jobs`, `patches` or `review`; null while the drawer is closed |
-| `drawer_height` | The drawer's pinned height, points; null for the default share |
+| `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
+| `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
 | `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario`, `all`, `changed` or `favourites`, and whether the sidebar covers the page |
@@ -460,31 +463,36 @@ The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `rep
 `environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
-`layout.set {library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
+`layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
 
 | Key | Result |
 |---|---|
+| `panes: {id: to}` | Each pane of the page in front to a place (`"left"`, `"right"`, `"below"`, `"foot"`), or `"open"` or `"closed"`. `INVALID_PARAMS` for a pane the page has not, naming those it has; `REFUSED` to move one of the window's own |
+| `pane_sizes: {place: points}` | How wide a place is, how tall for `below` and `foot`; null gives its usual size back |
+| `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
 | `library_open` | `true` shows the sidebar, over the page below 1200 pt. `false` folds it to the strip |
 | `library_width` | Positive width in points, clamped to 220 through 420. `null` restores 280 |
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
-| `drawer: id` or `null` | Opens the drawer on that panel under the current page, or closes it |
-| `drawer_height: points` or `null` | Pins the drawer's height, or gives it back to the default share |
+| `drawer: id` or `null` | Docks that pane of the window's under the current page, or puts them away |
+| `drawer_height: points` or `null` | Pins the foot's height, or gives it back to the default share |
 | `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
 | `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
 
 Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
 `open` and `close` among them; so is a bad value. A request with a bad part
 changes nothing. A locked layout refuses `side`, `side_open: false`,
-`side_width`, `library_width` and `drawer_height` with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
-`chain.layout {drawer, level_tab, here}` sets the same drawer, tool and
+`side_width`, `library_width`, `drawer_height`, `pane_sizes` and a pane's move
+with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
+`chain.layout {drawer, level_tab, here}` sets the same pane, tool and
 share.
 
 ```sh
 h2 studio layout.set '{"side":"left","side_width":420}'
 h2 studio layout.set '{"drawer":"problems","world_mode":"environment"}'
+h2 studio layout.set '{"panes":{"library":"right"},"pane_sizes":{"right":340}}'
 h2 studio layout.set '{"side_open":false}'
 h2 studio layout.get '{}'
 ```
@@ -508,7 +516,8 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | Method | Does |
 |---|---|
 | `world.get {}` | `asked` and `source` (`game` or `draft`), `why` no new game frame comes (the game is elsewhere, exited or not running), `bring`, `here`, `halo1` (the open Halo 1 map read from its source and the way to its live view, [frame-world.md](../frame-world.md#a-halo-1-map-read-from-its-source)), the game's `map` and `on_here`. Asked for the game, `source` is `game` wherever the game is |
-| `world.pick {x?, y?, select?}` | the World's pick of anything the game drew ([world-pick.md](../world-pick.md)): `{x, y}` (fractions of the picture) asks the game's `world.pick` there at the next frame as the hover does, `select: true` as a click does (the seen record's area and tag selected, the tag in the Inspector); `{}` reads `pointer`, `pending`, `hover` (`at`, `hit`, `under`), `picked` (`record`, `label`, `area`, `tag`, `definition`, `under`) and `note`. REFUSED for a point with no game paired |
+| `world.tool {tool?, piece?, structure?}` | the World's tool in hand, taken as the strip takes it: `tool` is an id of `tools` (`turn`, `size`, `piece` and `spline` are `rotate`, `scale`, `place` and `path`); `piece` is what Place puts down (`tag:<class>:<path>` or `kind:<block>`) and takes Place; `structure` turns picking the ground, walls and built-in pieces on or off. `{}` reads. Answers `{tool, piece, structure, tools: [{id, key, off}]}`, `off` saying why a tool cannot be taken; REFUSED with that reason when it is asked for |
+| `world.pick {x?, y?, select?}` | the World's pick of anything the game drew ([world-pick.md](../world-pick.md)): `{x, y}` (fractions of the picture) asks the game's `world.pick` there at the next frame as the hover does, `select: true` as a click does (the first seen record is selected with its area and tag, objects first, the structure only while `world.tool {structure: true}`; it is shown in Properties); `{}` reads `pointer`, `pending`, `hover` (`at`, `hit`, `under`), `picked` (`record`, `label`, `area`, `tag`, `definition`, `under`) and `note`. REFUSED for a point with no game paired |
 | `world.source {source}` | for tests: set `game` or `draft` for the World, which otherwise follows Play |
 | `world.lighting {mode?}` | the lighting of Studio's own game: `retail` or `dynamic` (`evolved` reads as `dynamic`) (none reads `mode`, `paired` and the `modes`). Each choice sends `settings.set graphics.lighting` to the paired game, live. Kept for the session and applied to each game Studio starts; with no game it waits for the next start ([game view](../game-view.md), "Lighting") |
 | `world.sun {time?, yaw?, pitch?, scale?, sweep?, reset?}` | the live sun of Studio's own game, the Sun strip shown under the Lighting menu's Evolve: `time` a fraction of the day (0 to 1, 0.5 noon), sent as `render.sun`'s `time` in clock hours so the game moves the sun and the moon on the map's world ([day-night.md](../../../engine/native-render/lighting/day-night.md)); `yaw` and `pitch` in degrees (pitch -90 to 90; either stops the time), `scale` (0 to 2), `sweep` (seconds a day takes, `true` for the menu's speed, `false` to stop; the time of day advances each frame; a yaw or pitch stops it), `reset` (the tag's sun at scale 1, first). None reads `shown` (Dynamic is chosen), `paired`, `tag`, `time`, `hours`, `by_time`, `yaw`, `pitch`, `scale`, `sweeping`, `seconds`. Sent to the paired game as one `render.sun` a frame while the lighting is Dynamic; kept for the session and sent again to each game Studio starts ([game view](../game-view.md), "Sun") |
@@ -521,7 +530,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `sky_light.save {write?}` | **Save to scenario** for the sky light: the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force (`render.clouds`' `sky_light`), into the map's `sky-light` item of `content/sky`, by the rules of `clouds.save`; a new file is `<map>.light.yaml`. Without `write` it answers the plan; `write: true` writes it, refused when a file changed since. REFUSED with no game, before the game's item has every set in it, with no dial set or with no package ([light-lens.md](../light-lens.md)) |
 | `light.params {}` | the Environment tool's dials: every parameter the paired game's `render.param` lists and no others, in `groups` (`sun`, drawn as the Sun strip; `lightmaps`, `atmosphere`, `clouds`, `other`), each `{name, label, value, set, about, control}` with `control` `{kind: slider, min, max}`, `switch` or `choice` (`choices`). Also `sun` (as `world.sun`), `lighting`, and `clouds` `{map, source, path, save}` (`save` why Save to scenario cannot run, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false) |
 | `light.set {name, value}` | any parameter the paired game lists (`lightmap.scale`, `nobake.sky`, `clouds.coverage`), as a dial sets it: `render.param` at the next frame, `value` a number or null (its default; a cloud field's is the map's item's). A second set before the frame replaces the first. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list |
-| `lighting.bake {map?, maps?, bsp?, all?, tier?, quality?, memory?, skip_up_to_date?, ask?, confirm?}` | the Environment tool's **Bake**, of a custom map only ([light-bake-background.md](../light-bake-background.md#which-maps-bake)): `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the background job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired (`lighting.bake.result`'s `applied`). REFUSED while another bake or a queue runs ([light-lens.md](../light-lens.md#bake)), and for a map that is not custom (Halo 1, 2 and 3 maps and maps built from them keep their shipped lighting), `ask` included. With `maps` (a list of names, or `"all"`: every custom map under the data root) it starts the [Generate lightmaps](../light-lens.md#generate-lightmaps) queue instead, one job per map in order: `maps` and `map` together are INVALID_PARAMS, `bsp` takes a one-map list, `all` (default with `maps`) is every BSP, `memory` is `low`, `balanced` (default) or `high`, `skip_up_to_date` (default true) maps to `--resume`; it answers `{queued, maps, bsp, all, tier, queue}` with the queue as `lighting.bake.queue` reads it, REFUSED whole when any map is not custom, and with no custom map for `"all"` (`quality` is `tier` by another name: `draft`, `standard` or `final`.) The window's **Bake lightmaps** (View menu, Level → Lightmaps, command bar) is the same bake of every BSP of the open level, at the quality it picks. A bake that fails opens its log in Jobs. The tool's **Bake <map>** button asks first (a dialog: what bakes, **Bake**, **Not now**): `ask: true` is that click (the same params, nothing starts; answers `{asked, question, map, all, tier}`), then `confirm: true` starts the waiting bake (answers as a started bake does) and `confirm: false` drops it (`{dropped}`); `confirm` with none waiting is REFUSED. A call with neither bakes at once |
+| `lighting.bake {map?, maps?, bsp?, all?, tier?, quality?, memory?, skip_up_to_date?, ask?, confirm?}` | the Environment tool's **Bake**, of a custom map only ([light-bake-background.md](../light-bake-background.md#which-maps-bake)): `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the background job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired (`lighting.bake.result`'s `applied`). REFUSED while another bake or a queue runs ([light-lens.md](../light-lens.md#bake)), and for a map that is not custom (Halo 1, 2 and 3 maps and maps built from them keep their shipped lighting), `ask` included. With `maps` (a list of names, or `"all"`: every custom map under the data root) it starts the [Generate lightmaps](../light-lens.md#generate-lightmaps) queue instead, one job per map in order: `maps` and `map` together are INVALID_PARAMS, `bsp` takes a one-map list, `all` (default with `maps`) is every BSP, `memory` is `low`, `balanced` (default) or `high`, `skip_up_to_date` (default true) maps to `--resume`; it answers `{queued, maps, bsp, all, tier, queue}` with the queue as `lighting.bake.queue` reads it, REFUSED whole when any map is not custom, and with no custom map for `"all"` (`quality` is `tier` by another name: `draft`, `standard` or `final`.) The window's **Bake lightmaps** (View menu, Level → Lightmaps, command pane) is the same bake of every BSP of the open level, at the quality it picks. A bake that fails opens its log in Jobs. The tool's **Bake <map>** button asks first (a dialog: what bakes, **Bake**, **Not now**): `ask: true` is that click (the same params, nothing starts; answers `{asked, question, map, all, tier}`), then `confirm: true` starts the waiting bake (answers as a started bake does) and `confirm: false` drops it (`{dropped}`); `confirm` with none waiting is REFUSED. A call with neither bakes at once |
 | `lighting.bake.queue {wait_ms?}` | the queue's state: `state` (`idle`, `running`, `done`, `cancelled`), `active`, `tier`, `memory`, `skip_up_to_date`, `percent` (all maps, weighted by BSPs), `counts` (`queued`, `running`, `done`, `kept`, `failed`, `cancelled`), `estimate_seconds` (6 s a BSP left), `summary`, and `items`: each `{map, bsp, all, state, percent, job, bsps_done, bsps_kept, bsps_expected, seconds, error}`. A failed map does not stop the rest. `wait_ms` (at most 60000) holds the call until the queue ends, and the window does not draw meanwhile |
 | `lighting.bake.result {id?, wait_ms?}` | a bake read from its log: `state` (`running`, `success`, `failed`, `stopped`), `done`, `failed`, `error`, `seconds`, `outputs` (the `.h2lm` written) and `bsps`, each `{bsp, state, tier, seconds, bytes, memory, phases: [{name, seconds}], phases_line, transport_phases, bundle, error}` from its "baking at", "phases, memory" and "baked in" lines; `applied` is true once the paired game took the bundle (its swap answered), with `applied_at_ms` (unix ms; null before, and with no game paired the next game start reads it); `reload` is the paired game's (`idle`, `sending`, `done` with each BSP's `hash` and `bundle_hash`, `refused` with `why`). `lifecycle` keeps the bake's phases apart: `started_ms`, the first `panic {at_ms, text}` (also its `error`), `cleanup {at_ms, how}`, `output` and `reload {state: waiting, applied, skipped, not_applied}`; a reload only applies to its own map, so a game on another map is not asked and the bake reads `skipped` ([light-bake-background.md](../light-bake-background.md#a-bakes-phases)). `id` defaults to the last bake; `wait_ms` (at most 60000) holds the call until it ends, and the window does not draw meanwhile |
 | `lighting.status {id?, wait_ms?}` | where the last (or `id`'s) bake stands: `progress` (the line the window shows), `percent`, `done`, `failed`, `error`, then the same result as `lighting.bake.result` (`bsps`, `outputs`, `reload`, `applied`, `applied_at_ms`). When a bake succeeds the World and a paired game on the baked map take its lightmaps at once |
@@ -684,7 +693,7 @@ a patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
 `problems.list {source?, asset?}` reads the Problems panel's findings and
 counts, with the checks run and skipped. The footer counts errors and
-warnings. **Notes** shows informational rows in the drawer. Hover over
+warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
 returns all severities.
 

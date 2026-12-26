@@ -150,6 +150,12 @@ impl Graph {
         out
     }
 
+    /// The number the next node added takes, for an edit that adds one and
+    /// wires it in the same step.
+    pub fn next_id(&self) -> NodeId {
+        NodeId(self.next)
+    }
+
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.nodes
             .binary_search_by_key(&id, |n| n.id)

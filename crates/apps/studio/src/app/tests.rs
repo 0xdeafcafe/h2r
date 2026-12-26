@@ -1286,7 +1286,7 @@ fn go_to_anything_finds_every_voice_and_every_editor() {
     assert_eq!(app.voices.doc.as_deref(), Some("cortana"));
     assert_eq!(app.voices.pane, voices::Pane::Setup);
 
-    // Each editor has a command in Go to anything, Playlists for a Live
+    // Each editor has a command in the command pane, Playlists for a Live
     // admin only (`api::tests::playlists_tests`).
     app.live_account = crate::app::live_account::tests::admin();
     let editors = palette(&app, "open editor:");
@@ -1318,7 +1318,7 @@ fn a_sound_starts_one_line_row_that_targets_it() {
     assert_eq!(app.front_doc(), None);
 }
 
-// ---------- Go to anything over every asset ----------
+// ---------- the command pane over every asset ----------
 
 /// The invented tags tree the palette's tag rows come from: one map,
 /// `fixture`, holding the invented cache's own tags, so a tree row opens
@@ -1554,7 +1554,7 @@ fn items_app(t: &Temp) -> App {
 }
 
 /// An item row's double-click (`Action::OpenAsset`, the way in the
-/// browser and Go to anything push) opens the editor of what the item
+/// browser and the command pane push) opens the editor of what the item
 /// builds, and the tab carries the item's id
 /// (docs/apps/studio/studio-flow.md, "Everything is an asset").
 #[test]

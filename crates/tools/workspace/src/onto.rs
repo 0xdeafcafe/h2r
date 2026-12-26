@@ -104,14 +104,16 @@ pub fn build_map_settled<'a>(
 
 /// Resolve package conflicts against a freshly compiled scenario image.
 /// The sandbox's slot size can exceed the ordinary multiplayer limit.
+/// `tree` is where a `take` item's tag is read.
 pub(crate) fn build_sandbox_items(
     base: Base<'_>,
     packages: &[Loaded],
     target: &Target<'_>,
     strict: &BTreeSet<String>,
     limit: Option<u64>,
+    tree: &std::path::Path,
 ) -> Result<BuiltMap<Overlay>, String> {
-    let mut assets = crate::assets::OfMap::of_map(base);
+    let mut assets = crate::assets::OfMap::of_map(base).with_tree(Some(tree));
     let (mut set, report, snapshot) =
         settle(base, packages, target, Some(strict), Some(&mut assets), true)?;
     set.file_size_limit = limit;

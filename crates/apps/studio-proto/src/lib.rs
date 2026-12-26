@@ -270,6 +270,10 @@ pub mod method {
     pub const WORLD_GET: &str = "world.get";
     pub const WORLD_SOURCE: &str = "world.source";
     pub const WORLD_MOVE: &str = "world.move";
+    // The tool in hand over the level, what Place puts down and whether the
+    // structure is worked on (api/world.rs; docs/apps/studio/screens.md,
+    // "The World's tools").
+    pub const WORLD_TOOL: &str = "world.tool";
     // The lighting of Studio's own game (api/world.rs; docs/apps/studio/game-view.md, "Lighting").
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
@@ -816,6 +820,12 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    // A tag tried in the game (docs/apps/studio/design/tags.md, "Trying it
+    // in the game"; api/try_it.rs).
+    pub const PREVIEW_TRY: &str = "preview.try";
+    pub const PREVIEW_DO: &str = "preview.do";
+    pub const PREVIEW_STOP: &str = "preview.stop";
+    pub const PREVIEW_STATE: &str = "preview.state";
     pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
@@ -888,10 +898,11 @@ pub mod method {
     pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
-    // Strokes of another map's things (app/place_bring.rs).
-    pub const PLACE_WAITING: &str = "place.waiting";
-    pub const PLACE_SETTLE: &str = "place.settle";
-    pub const PLACE_UNBRING: &str = "place.unbring";
+    // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
+    pub const PLACE_PLANTS: &str = "place.plants";
+    pub const PLACE_UNPLANT: &str = "place.unplant";
+    // A level's own rocks (app/rocks.rs; editor-scenario.md, "Rocks").
+    pub const PLACE_ROCKS: &str = "place.rocks";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
@@ -906,6 +917,16 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // The level's own sky and water (api/level_sky.rs, api/level_water.rs;
+    // docs/apps/studio/water-and-sky.md).
+    pub const LEVEL_SKY_STATE: &str = "level_sky.state";
+    pub const LEVEL_SKY_START: &str = "level_sky.start";
+    pub const LEVEL_SKY_DO: &str = "level_sky.do";
+    pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
+    pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
+    pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    pub const LEVEL_WATER_STATE: &str = "level_water.state";
+    pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -1052,6 +1073,8 @@ pub mod method {
     pub const BSP_WHOLE_KEY: &str = "bsp.whole.key";
     pub const BSP_WHOLE_MATERIALS: &str = "bsp.whole.materials";
     pub const BSP_WHOLE_PAINT: &str = "bsp.whole.paint";
+    pub const BSP_WHOLE_BUILD: &str = "bsp.whole.build";
+    pub const BSP_WHOLE_CHECK: &str = "bsp.whole.check";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
@@ -1165,6 +1188,11 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Event tool (docs/apps/studio/events.md).
+    pub const EVENTS_LIST: &str = "events.list";
+    pub const EVENTS_SELECT: &str = "events.select";
+    pub const EVENTS_EDIT: &str = "events.edit";
+    pub const EVENTS_TRY: &str = "events.try";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
@@ -1314,6 +1342,8 @@ pub mod method {
     pub const MODEL_SETUP_READ: &str = "model.setup.read";
     pub const MODEL_SETUP_SET: &str = "model.setup.set";
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
+    pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
+    pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";

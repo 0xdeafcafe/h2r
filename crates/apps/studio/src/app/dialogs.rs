@@ -27,7 +27,7 @@ pub struct DialogInfo {
 
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
-    DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
+    DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: make a picture with Codex and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
@@ -67,9 +67,9 @@ impl Default for NewMapForm {
 /// socket and the window's popups.
 #[derive(Default)]
 pub struct Dialogs {
-    /// Initial text and whether to restrict the bar to destinations.
-    pub command_query: Option<(String, bool)>,
-    /// The bar was opened from the Agent panel (mode `agent`): its Ask
+    /// The command pane's first text.
+    pub command_query: Option<String>,
+    /// The pane was opened from the Agent panel (mode `agent`): its Ask
     /// row comes first, so Enter sends the text to the agent.
     pub command_agent: bool,
     pub new_map: Option<NewMapForm>,
@@ -151,9 +151,9 @@ impl App {
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
-    /// The Agent panel's row: the command bar, empty, its Ask row first.
+    /// The Agent panel's row: the command pane, empty, its Ask row first.
     pub fn open_bar_for_agent(&mut self) {
-        self.dialogs.command_query = Some((String::new(), false));
+        self.dialogs.command_query = Some(String::new());
         self.dialogs.command_agent = true;
         self.dialogs.queue("command-bar", true);
     }
@@ -175,21 +175,19 @@ impl App {
             }
             ("command-bar", _) => {
                 let mut query = String::new();
-                let mut destinations = false;
                 let mut agent = false;
                 if !fields.is_null() {
                     let object = fields.as_object().ok_or_else(|| DialogError::Invalid("command-bar fields must be an object".into()))?;
                     for (key, value) in object {
                         match (key.as_str(), value.as_str()) {
                             ("query", Some(q)) if !q.contains('\0') => query = q.to_owned(),
-                            ("mode", Some("open")) => destinations = true,
                             ("mode", Some("agent")) => agent = true,
                             ("mode", Some("all")) => {}
-                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all, open or agent".into())),
+                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all or agent".into())),
                         }
                     }
                 }
-                self.dialogs.command_query = open.then_some((query, destinations));
+                self.dialogs.command_query = open.then_some(query);
                 self.dialogs.command_agent = open && agent;
                 self.dialogs.queue(info.id, open);
             }

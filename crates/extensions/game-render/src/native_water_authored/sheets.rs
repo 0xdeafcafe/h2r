@@ -1,0 +1,317 @@
+//! Water with a mesh of its own (`level_packs::water_sheets`): each sheet a
+//! surface of the level's water pack, under a look made from its document's
+//! numbers.
+//!
+//! The look is the `halo3` preset ([`super::styles`]) with its numbers set
+//! ([`look_of`]): the same waves, slopes and foam lace, sized to the
+//! document. Its shape map is a ramp ([`ramp`]), so what a corner says of
+//! its waves and foam (water values 6 and 7) is what it gets, and its cube is
+//! the map's own sky when the document has one ([`cube`]).
+
+use std::collections::HashSet;
+
+use level_packs::texture_pack::{Curve, Format, Texture};
+use level_packs::water_authored::{self as authored, Appended};
+use level_packs::water_pack::{Layout, Look, MapRef, Pack, map, param as q};
+use level_packs::water_sheets::{Mirror, Sheet};
+
+use super::styles::{self, KEYS};
+
+/// Texels a side of the ramp.
+const RAMP: u32 = 32;
+/// From trough to crest of the preset at its own numbers, world units, and
+/// how far apart its crests read (half a tile).
+const PRESET_HEIGHT: f32 = 0.24;
+const PRESET_LENGTH: f32 = 8.0;
+/// Its vertex amplitude over its transform's scale.
+const PRESET_AMPLITUDE: f32 = std::f32::consts::SQRT_2 * 0.1;
+/// Ten times the most its crests rise, the measure foam starts by.
+const PRESET_TOP: f32 = 1.2;
+/// The depth over which water fades in at its shore, world units.
+const SHORE: f32 = 0.12;
+/// Of the light of the bed, what is left at a look's `clarity`.
+const HARDLY: f32 = 0.05;
+
+/// Lays the document's sheets into `pack`, with the textures their looks
+/// name. Nothing changes without one.
+pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) {
+    if doc.sheets.is_empty() {
+        return;
+    }
+    let mut used: HashSet<u64> = super::surfaces::map_keys(pack);
+    used.extend(extra.iter().map(|t| t.key));
+    let mut first = u64::MAX - KEYS + 1;
+    while (0..KEYS).any(|n| used.contains(&(first + n))) {
+        first -= KEYS;
+    }
+    let Some((mut base, mut textures, _)) = styles::make("halo3", first) else { return };
+    if let Some(sky) = &doc.sky {
+        match cube(sky) {
+            Ok(levels) => {
+                if let Some(t) = textures.iter_mut().find(|t| t.key == base.maps[map::ENVIRONMENT].key) {
+                    (t.width, t.height, t.levels) = (sky.side, sky.side * 6, levels);
+                }
+            }
+            Err(why) => done.skipped.push(format!("the sky the water reflects: {why}")),
+        }
+    }
+    let key = first + map::SHAPE as u64;
+    base.maps[map::SHAPE] = MapRef { key, layout: Layout::Flat, layers: 1, clamp: true };
+    textures.push(Texture {
+        key,
+        width: RAMP,
+        height: RAMP,
+        format: Format::Rgba8,
+        curve: Curve::Linear,
+        levels: vec![ramp()],
+    });
+    let mut own = false;
+    for sheet in &doc.sheets {
+        let named = sheet.look.material.as_ref().and_then(|m| pack.looks.iter().position(|l| l.name == *m));
+        let (at, amplitude) = match named {
+            // A material of the level's own has a shape map of its own, so
+            // the shares are not read from it: it lies flat, as it is.
+            Some(at) => (at, 0.0),
+            None => {
+                own = true;
+                let (look, amplitude) = look_of(&base, sheet);
+                pack.looks.push(look);
+                (pack.looks.len() - 1, amplitude)
+            }
+        };
+        let Ok(look) = u16::try_from(at) else {
+            done.skipped.push(format!("{}: the pack has too many looks", sheet.id));
+            continue;
+        };
+        let mut surface = sheet.surface(look, amplitude);
+        if named.is_none() {
+            // The ramp's texels are read at their middles.
+            let place = |v: f32| (v * (RAMP - 1) as f32 + 0.5) / RAMP as f32;
+            for v in &mut surface.vertices {
+                (v.water[6], v.water[7]) = (place(v.water[6]), place(v.water[7]));
+            }
+        } else {
+            for v in &mut surface.vertices {
+                (v.water[6], v.water[7]) = (0.5, 0.5);
+            }
+        }
+        pack.surfaces.push(surface);
+        done.added += 1;
+    }
+    if own {
+        extra.extend(textures);
+    }
+}
+
+/// How much of the waves along u (red the height, green the chop) and how
+/// much foam along v (blue).
+fn ramp() -> Vec<u8> {
+    let byte = |k: u32| (k * 255 / (RAMP - 1)) as u8;
+    (0..RAMP * RAMP).flat_map(|i| [byte(i % RAMP), byte(i % RAMP), byte(i / RAMP), 255]).collect()
+}
+
+/// The map's sky as the preset's cube is stored: every texel sky, the alpha
+/// over [`q::SUNSPOT_CUT`] where the sun's glint is.
+fn cube(sky: &Mirror) -> Result<Vec<Vec<u8>>, String> {
+    use h3_render::water::style::{SKY_ALPHA, cube_direction};
+    let bytes = sky.bytes()?;
+    let texels = (sky.side * sky.side) as usize;
+    let faces: Vec<Vec<u8>> = (0..6usize)
+        .map(|face| {
+            (0..texels)
+                .flat_map(|i| {
+                    let at = (face * texels + i) * 3;
+                    let d = cube_direction(face, i as u32 % sky.side, i as u32 / sky.side, sky.side);
+                    let long = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    let near = sky.sun.map_or(0.0, |s| (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / long);
+                    let t = ((near - 0.96) / 0.0395).clamp(0.0, 1.0);
+                    let alpha = SKY_ALPHA + (1.0 - SKY_ALPHA) * t * t * (3.0 - 2.0 * t);
+                    [bytes[at], bytes[at + 1], bytes[at + 2], (alpha * 255.0).round() as u8]
+                })
+                .collect()
+        })
+        .collect();
+    Ok(crate::native_water_h2::stacked(sky.side, &faces))
+}
+
+/// The preset with a sheet's numbers, and the amplitude its vertices take.
+fn look_of(base: &Look, sheet: &Sheet) -> (Look, f32) {
+    let numbers = &sheet.look;
+    let [height, length, speed] = numbers.waves;
+    let mut look = base.clone();
+    look.name = format!("sheet:{}", sheet.id);
+    look.options.global_shape = 1;
+    look.options.foam = if numbers.crests > 0.0 { 3 } else { 2 };
+    look.options.bank_alpha = 1;
+    // A tile has two crests or so across it.
+    let tile = 2.0 * length;
+    let scale = 1.0 / (tile * authored::UV_PER_UNIT);
+    // The waves' slope goes with the root of their height, so steepness is
+    // in the height and the size is made up for in the amplitude.
+    let steep = ((height / length) / (PRESET_HEIGHT / PRESET_LENGTH)).powi(2).clamp(0.04, 2.0);
+    let amplitude = if height > 0.0 { PRESET_AMPLITUDE * scale * height / PRESET_HEIGHT / steep } else { 0.0 };
+    let steep = if height > 0.0 { steep } else { 0.0 };
+    let p = &mut look.params;
+    let aux = [p[q::SLOPE_XFORM], p[q::SLOPE_XFORM + 1]].map(|v| v * scale / base.params[q::DISPLACEMENT_XFORM]);
+    p[q::DISPLACEMENT_XFORM..q::DISPLACEMENT_XFORM + 2].fill(scale);
+    p[q::SLOPE_XFORM..q::SLOPE_XFORM + 2].copy_from_slice(&aux);
+    p[q::WAVE_HEIGHT] *= steep;
+    p[q::WAVE_HEIGHT_AUX] *= steep;
+    // Flat water's ripples still move.
+    let period = |tile: f32| if speed > 0.0 { (tile / speed).clamp(0.5, 120.0) } else { 0.0 };
+    let (main, second) = if height > 0.0 { (period(tile), period(tile * 0.66)) } else { (12.0, 8.0) };
+    p[q::TIME_WARP_PERIOD] = main;
+    p[q::TIME_WARP_AUX_PERIOD] = second;
+    p[q::DETAIL_SLOPE_STEEPNESS] = 0.36 * numbers.ripples;
+    p[q::LAYER..q::LAYER + q::LAYER_FLOATS].copy_from_slice(&[
+        2.17,
+        3.13,
+        0.31,
+        0.14,
+        -0.024,
+        0.017,
+        0.4 * numbers.ripples,
+    ]);
+    // What it does to what is under it.
+    p[q::WATER_COLOR_PURE..q::WATER_COLOR_PURE + 3].copy_from_slice(&numbers.colour);
+    p[q::WATERCOLOR_COEFFICIENT] = 1.0;
+    p[q::WATER_DIFFUSE..q::WATER_DIFFUSE + 3].fill(0.0);
+    p[q::WATER_MURKINESS] = -HARDLY.ln() / numbers.clarity;
+    p[q::REFRACTION_DEPTH_DOMINANT_RATIO] = 0.81;
+    p[q::REFRACTION_EXTINCT_DISTANCE] = 1_800.0;
+    p[q::BANKALPHA_INFLUENCE_DEPTH] = SHORE;
+    p[q::FRESNEL_COEFFICIENT] = numbers.shine;
+    // The more of it, the lower on a wave it starts.
+    p[q::FOAM_HEIGHT] = (1.0 - 0.75 * numbers.crests) * PRESET_TOP * height / PRESET_HEIGHT;
+    // Its pattern goes with the water: what was upstream is sampled later.
+    let drift = sheet.drift.map(|v| -v * authored::UV_PER_UNIT);
+    for (at, by) in [
+        (q::DISPLACEMENT_SCROLL, [scale; 2]),
+        (q::SLOPE_SCROLL, aux),
+        (q::FOAM_SCROLL, [p[q::FOAM_XFORM], p[q::FOAM_XFORM + 1]]),
+        (q::FOAM_DETAIL_SCROLL, [p[q::FOAM_DETAIL_XFORM], p[q::FOAM_DETAIL_XFORM + 1]]),
+        (q::LAYER + 4, [2.17, 3.13]),
+    ] {
+        for a in 0..2 {
+            p[at + a] += drift[a] * by[a];
+        }
+    }
+    (look, amplitude)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use level_packs::water_sheets::SheetLook;
+
+    fn sheet(id: &str, material: Option<&str>) -> Sheet {
+        let corner = |x: f32, y: f32, waves: f32, foam: f32| [x, y, 2.0, 1.0, waves, foam, x * 0.5, y * 0.5];
+        Sheet {
+            id: id.into(),
+            look: SheetLook {
+                material: material.map(str::to_owned),
+                colour: [0.02, 0.08, 0.1],
+                clarity: 4.0,
+                waves: [0.24, 8.0, 2.0],
+                ripples: 0.5,
+                crests: 0.5,
+                shine: 0.04,
+            },
+            drift: [0.0; 2],
+            corners: vec![
+                corner(0.0, 0.0, 0.0, 1.0),
+                corner(8.0, 0.0, 1.0, 0.0),
+                corner(8.0, 8.0, 1.0, 0.0),
+                corner(0.0, 8.0, 0.5, 0.5),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        }
+    }
+
+    fn pack() -> Pack {
+        Pack { structure_checksum: 9, looks: vec![crate::native_water_h2::plain_look()], ..Pack::default() }
+    }
+
+    fn laid(doc: &authored::Doc) -> (Pack, Appended, Vec<Texture>) {
+        let (mut pack, mut done, mut extra) = (pack(), Appended::default(), Vec::new());
+        lay(&mut pack, doc, &mut done, &mut extra);
+        (pack, done, extra)
+    }
+
+    #[test]
+    fn a_document_without_sheets_changes_nothing() {
+        let (after, done, extra) = laid(&authored::Doc::default());
+        assert_eq!((after, done, extra), (pack(), Appended::default(), Vec::new()));
+    }
+
+    #[test]
+    fn a_sheet_has_a_look_of_its_own_with_every_map_it_names() {
+        let doc = authored::Doc { sheets: vec![sheet("sea", None), sheet("lake", None)], ..Default::default() };
+        let (after, done, extra) = laid(&doc);
+        assert_eq!((done.added, done.skipped.len()), (2, 0));
+        assert_eq!((after.looks.len(), after.surfaces.len()), (3, 2));
+        assert_eq!((after.surfaces[0].look, after.surfaces[1].look), (1, 2));
+        for look in &after.looks[1..] {
+            for m in look.maps.iter().filter(|m| m.layout != Layout::None) {
+                assert!(extra.iter().any(|t| t.key == m.key), "{}: no texture {}", look.name, m.key);
+            }
+            assert!(look.params.iter().all(|v| v.is_finite()));
+            assert!((-look.params[q::WATER_MURKINESS] * 4.0).exp() < 0.051, "clear to its clarity");
+        }
+        // It is one of the shapes a pack writes and reads back.
+        assert_eq!(Pack::parse(&after.to_bytes().expect("bytes")).expect("a pack"), after);
+        // A corner's shares are read at the ramp's texels.
+        let ramp = &extra.iter().find(|t| t.key == after.looks[1].maps[map::SHAPE].key).expect("a ramp").levels[0];
+        for (v, want) in after.surfaces[0].vertices.iter().zip([(0, 255), (255, 0), (255, 0)]) {
+            let at = |t: f32| (t * RAMP as f32 - 0.5).round() as usize;
+            let texel = (at(v.water[7]) * RAMP as usize + at(v.water[6])) * 4;
+            assert_eq!((ramp[texel], ramp[texel + 2]), want);
+        }
+    }
+
+    #[test]
+    fn the_presets_own_numbers_come_out_as_the_preset() {
+        let (base, _, wave) = styles::make("halo3", 0).expect("the preset");
+        let (look, amplitude) = look_of(&base, &sheet("a", None));
+        assert!((amplitude - wave[0]).abs() < 1e-6, "{amplitude} and {}", wave[0]);
+        for at in [q::DISPLACEMENT_XFORM, q::SLOPE_XFORM, q::WAVE_HEIGHT, q::WAVE_HEIGHT_AUX, q::TIME_WARP_PERIOD] {
+            assert!((look.params[at] - base.params[at]).abs() < 1e-5, "{at}: {}", look.params[at]);
+        }
+        // Waves twice as high on the same water rise twice as far.
+        let mut high = sheet("a", None);
+        high.look.waves[0] *= 2.0;
+        let rise = |(l, a): &(Look, f32)| a * l.params[q::WAVE_HEIGHT] / l.params[q::DISPLACEMENT_XFORM];
+        let (one, two) = (rise(&(look, amplitude)), rise(&look_of(&base, &high)));
+        assert!((two / one - 2.0).abs() < 1e-4, "{one} {two}");
+        // Flat water has none, and its ripples go on.
+        high.look.waves = [0.0, 4.0, 0.0];
+        let (flat, still) = look_of(&base, &high);
+        assert!(still == 0.0 && flat.params[q::WAVE_HEIGHT] == 0.0 && flat.params[q::TIME_WARP_PERIOD] > 0.0);
+    }
+
+    #[test]
+    fn a_river_takes_its_pattern_with_it() {
+        let (base, ..) = styles::make("halo3", 0).expect("the preset");
+        let mut river = sheet("beck", None);
+        river.drift = [0.0, -1.5];
+        let (still, moving) = (look_of(&base, &sheet("beck", None)).0, look_of(&base, &river).0);
+        for at in [q::DISPLACEMENT_SCROLL, q::SLOPE_SCROLL, q::FOAM_SCROLL, q::FOAM_DETAIL_SCROLL] {
+            assert_eq!(still.params[at], moving.params[at]);
+            assert!(moving.params[at + 1] > still.params[at + 1], "{at}");
+        }
+    }
+
+    #[test]
+    fn a_level_s_own_material_is_used_by_name_and_the_sky_is_the_map_s() {
+        let sky = Mirror::new(4, &[[1.0, 0.0, 0.0]; 96], Some([0.0, 0.0, 1.0])).expect("a mirror");
+        let sheets = vec![sheet("tarn", Some(authored::PLAIN)), sheet("sea", Some("not there"))];
+        let (after, done, extra) = laid(&authored::Doc { sheets, sky: Some(sky), ..Default::default() });
+        assert_eq!(done.added, 2);
+        assert_eq!((after.surfaces[0].look, after.surfaces[1].look), (0, 1));
+        assert!(after.surfaces[0].vertices.iter().all(|v| v.water[0] == 0.0));
+        let key = after.looks[1].maps[map::ENVIRONMENT].key;
+        let cube = extra.iter().find(|t| t.key == key).expect("the cube");
+        assert_eq!((cube.width, cube.height, cube.levels[0].len()), (4, 24, 4 * 24 * 4));
+        assert_eq!(cube.levels[0][..3], [255, 0, 0]);
+    }
+}

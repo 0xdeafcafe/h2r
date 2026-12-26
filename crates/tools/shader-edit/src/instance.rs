@@ -196,6 +196,22 @@ impl Edit {
     }
 }
 
+/// What a slot holds.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotValue {
+    /// A picture by its tag path, or the game's default for none; which of
+    /// its images; and how much softer its mips are.
+    Bitmap {
+        path: Option<String>,
+        image: i32,
+        softness: f32,
+    },
+    /// `0xaarrggbb`.
+    Colour(u32),
+    Vector([f32; 4]),
+}
+
 /// One of the shader's own settings.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Setting {
@@ -464,6 +480,31 @@ impl ShaderTag {
         self.compiled()
             .and_then(|c| block(c, field))
             .map_or(0, <[Record]>::len)
+    }
+
+    /// What a slot holds, as its [`Edit`]s give it.
+    pub fn value(&self, slot: Slot) -> Option<SlotValue> {
+        let list = block(self.compiled().ok()?, list_of(slot.kind)).ok()?;
+        let r = list.get(slot.index)?;
+        let float = |v: &Val| match v {
+            Val::Float(f) => Some(*f),
+            _ => None,
+        };
+        Some(match slot.kind {
+            SlotKind::Bitmap => SlotValue::Bitmap {
+                path: named(r.get("bitmap")),
+                image: i32::try_from(int(r, "image").ok()?).ok()?,
+                softness: float(r.get("lod_offset")?)?,
+            },
+            SlotKind::Colour => SlotValue::Colour(int(r, "color").ok()? as u32),
+            SlotKind::Vector => {
+                let Some(Val::List(l)) = r.get("vector") else {
+                    return None;
+                };
+                let lanes: Option<Vec<f32>> = l.iter().map(float).collect();
+                SlotValue::Vector(lanes?.try_into().ok()?)
+            }
+        })
     }
 
     /// What a person calls a slot: the picture's own name where the shader

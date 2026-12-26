@@ -4,7 +4,8 @@
 //! A `water` package item is one YAML document ([`Doc`]) of [`Placed`]
 //! surfaces: a rectangle on the ground (`rect`, world units: x0, y0, x1,
 //! y1), the height of its surface (`height`, world units) and its look
-//! (`look`: a look of the level's own water, by name, or [`PLAIN`]). The
+//! (`look`: a look of the level's own water, by name, or [`PLAIN`]). It
+//! may also hold water with a mesh of its own (`crate::water_sheets`). The
 //! item is scoped to maps by its `maps` like any package item
 //! (`content::package::Kind::Water`, client scope: nothing the simulation
 //! reads is in it).
@@ -22,6 +23,7 @@ use content::package::{Kind, MANIFEST_FILE, Manifest, bare_map};
 use serde::{Deserialize, Serialize};
 
 use crate::water_pack::{Look, Pack, Surface, Vertex};
+use crate::water_sheets::{MAX_SHEETS, Mirror, Sheet};
 
 /// A water item's file name ends with this.
 pub const SUFFIX: &str = ".water.yaml";
@@ -115,6 +117,12 @@ pub struct Doc {
     /// pick up a different surface's override by index.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, String>,
+    /// Water with a mesh of its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<Sheet>,
+    /// The sky the sheets reflect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<Mirror>,
 }
 
 impl Doc {
@@ -156,6 +164,18 @@ impl Doc {
             if self.surfaces[..i].iter().any(|o| o.id == s.id) {
                 return Err(format!("{}: two surfaces have this id", s.id));
             }
+        }
+        if self.sheets.len() > MAX_SHEETS {
+            return Err(format!("{} sheets: a document holds at most {MAX_SHEETS}", self.sheets.len()));
+        }
+        for (i, s) in self.sheets.iter().enumerate() {
+            s.check()?;
+            if self.sheets[..i].iter().any(|o| o.id == s.id) {
+                return Err(format!("{}: two sheets have this id", s.id));
+            }
+        }
+        if let Some(sky) = &self.sky {
+            sky.bytes()?;
         }
         Ok(())
     }
@@ -218,8 +238,8 @@ impl Doc {
 /// What reading the package stack for one map gave.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Resolved {
-    /// Every item's surfaces, in the stack's order; a later surface of
-    /// the same id replaces the earlier.
+    /// Every item's surfaces and sheets, in the stack's order; a later one
+    /// of the same id replaces the earlier, and the last sky counts.
     pub doc: Doc,
     /// `<package>:<source>` of each item read.
     pub from: Vec<String>,
@@ -262,6 +282,11 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
                         out.doc.surfaces.push(s);
                     }
                     out.doc.styles.extend(doc.styles);
+                    for s in doc.sheets {
+                        out.doc.sheets.retain(|o| o.id != s.id);
+                        out.doc.sheets.push(s);
+                    }
+                    out.doc.sky = doc.sky.or(out.doc.sky);
                     out.from.push(format!("{id}:{source}"));
                 }
                 Err(e) => out.problems.push(format!("{id}:{source}: {e}")),

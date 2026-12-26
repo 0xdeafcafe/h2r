@@ -490,6 +490,7 @@ mod tests {
         yaw: 0.0,
         pitch: 0.0,
         zoom: 1.0,
+        on: None,
     };
 
     /// The pixels the square covers.

@@ -127,6 +127,8 @@ pub struct Built {
     /// The mesh the structure was imported from ([`write`] saves it in the
     /// package).
     pub mesh: Option<Mesh>,
+    /// The map's own sky as it was built with it ([`write`] writes it down).
+    pub worn: Option<crate::sky::Worn>,
 }
 
 /// A structure imported from a mesh file, in place of the template's brushes.
@@ -206,7 +208,7 @@ fn keep_mesh(sources: &Path, mesh: &Mesh, source: &[u8], io: &dyn Fn(std::io::Er
     content::store::write_atomic(&sources.join(structure_import::doc::FILE), yaml.as_bytes()).map_err(io)
 }
 
-fn remove_if_there(at: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_if_there(at: &Path) -> std::io::Result<()> {
     match hostfs::remove_file(at) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -346,6 +348,9 @@ pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
         text.extend_from_slice(part.as_bytes());
     }
     text.extend_from_slice(&base.header);
+    if let Some(sky) = &template.worn {
+        text.extend_from_slice(sky.worn.key.as_bytes());
+    }
     tags::repo::hex(&tags::repo::sha256(&text))
 }
 
@@ -448,7 +453,7 @@ pub fn build_over_with(
             cleared.push((name.clone(), empty_block(tree, 0, *at)));
         }
     }
-    let sky = if template.base_environment {
+    let sky = if template.base_environment && template.worn.is_none() {
         let Body::Tree(tree) = &scnr.body else {
             return Err(Error::Base(format!("{} is an alias", base.scenario)));
         };
@@ -577,6 +582,7 @@ pub fn build_over_with(
         notes: {
             let mut notes = placed.notes;
             notes.extend(mesh_notes);
+            notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| format!("sky: {n}"))));
             notes
         },
         structure: structure.as_ref().map(|(_, r)| r.clone()),
@@ -594,6 +600,7 @@ pub fn build_over_with(
         report,
         structure: structure.map(|(d, _)| d),
         mesh: settled,
+        worn: template.worn.as_ref().map(|w| w.worn.clone()),
     })
 }
 
@@ -875,6 +882,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
             remove_if_there(&sources.join(file)).map_err(io)?;
         }
     }
+    crate::sky::keep(&sources, built.worn.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
     remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
     Ok(Written {
@@ -897,6 +905,9 @@ struct Change<'a> {
     mesh: Option<&'a Mesh>,
     /// The structures of the pack that stand in it from here on.
     placed: Option<&'a Placements>,
+    /// Asked once all is built and nothing is written: no leaves the package
+    /// as it was.
+    go: Option<&'a dyn Fn() -> bool>,
 }
 
 /// Stands exactly the structures of `placed` in package `name`, a map
@@ -912,6 +923,19 @@ pub fn place_structures(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+}
+
+/// [`place_structures`], which asks `go` once the map is built and before
+/// anything of the package is written. On no it is [`Error::Stopped`] and the
+/// package is as it was, for an editor whose user has changed the map since.
+pub fn place_structures_if(
+    data_root: &Path,
+    name: &str,
+    placed: &Placements,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    go: &dyn Fn() -> bool,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
 }
 
 /// [`write`] over the package `built` was built from, with the structures that
@@ -945,6 +969,8 @@ pub fn write_again(
 /// `sources/<name>/blockout.yaml` when the package keeps one. The new map
 /// is the package's first layer and its edit layer is empty (the edits are
 /// in the map); the package's name, list entry, packs and image stay.
+/// A sky document in the package ([`crate::sky`]) is worn in place of the
+/// template's sky and light.
 /// The mesh's source (`sources/<name>/structure.glb`, or
 /// `structure.gltf`) and `structure.yaml` are written, and
 /// `report.json` gets the import report as `imported`, `structure` null,
@@ -959,6 +985,27 @@ pub fn restructure(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
+}
+
+/// What package `name` in `dir` was made from, by its `report`: the template,
+/// with the brushes the package keeps.
+fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
+    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
+    let template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
+    let blockout_at = dir.join("sources").join(name).join(BLOCKOUT_FILE);
+    let Ok(text) = hostfs::read_to_string(&blockout_at) else { return Ok((kind, template)) };
+    let doc = blockout_build::Document::parse(&text)
+        .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
+    Ok((kind, template.with_structure(doc)))
+}
+
+/// Where a build of package `name` in `dir` takes its sky's fog
+/// ([`Template::eye`]); `None` when the package is no map [`write`] made, so
+/// no build puts it under a sky of its own.
+pub fn own_eye(dir: &Path, name: &str) -> Option<[f32; 3]> {
+    let report = serde_json::from_slice(&hostfs::read(dir.join("report.json")).ok()?).ok()?;
+    let (kind, template) = own_template(dir, name, &report).ok()?;
+    Some(template.eye(kind))
 }
 
 fn rebuild(
@@ -1001,14 +1048,10 @@ fn rebuild(
                 package.dir.display()
             ))
         })?;
-    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
-    let mut template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
-    let blockout_at = package.dir.join("sources").join(name).join(BLOCKOUT_FILE);
-    if let Ok(text) = hostfs::read_to_string(&blockout_at) {
-        let doc = blockout_build::Document::parse(&text)
-            .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
-        template = template.with_structure(doc);
-    }
+    let (kind, template) = own_template(&package.dir, name, &report)?;
+    let eye = template.eye(kind);
+    let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
+    let template = template.with_sky(worn);
 
     let had = load_placed(&package.dir, name)?;
     let mut standing = change.placed.unwrap_or(&had).clone();
@@ -1030,6 +1073,7 @@ fn rebuild(
     text.extend_from_slice(&content_kit::stage::version().to_le_bytes());
     text.extend_from_slice(&bytes);
     // The source the package keeps, made once: the key and the package share it.
+    text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
     let kept = match &own {
         Own::Mesh(mesh) => Some(mesh.source()?),
         Own::Brushes(_) => None,
@@ -1135,12 +1179,16 @@ fn rebuild(
     // A map just made anew has no such report, and nothing they brought.
     let before = if report["placed_structures"].is_null() { Placements::default() } else { had };
     placed::bring(&mut s, &before, &mut standing, &structures, &mut stands)?;
+    if change.go.is_some_and(|go| !go()) {
+        return Err(Error::Stopped);
+    }
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;
 
     let io = |e: std::io::Error| Error::Package(format!("{}: {e}", saved.dir.display()));
     let sources = saved.dir.join("sources").join(name);
+    crate::sky::keep(&sources, template.worn.as_ref().map(|w| &w.worn)).map_err(io)?;
     if let (Some(mesh), Some(kept)) = (change.mesh, &kept) {
         keep_mesh(&sources, mesh, kept, &io)?;
     }
@@ -1159,9 +1207,12 @@ fn rebuild(
         report["notes"] = serde_json::json!([]);
     }
     if let Some(notes) = report["notes"].as_array_mut()
-        && change.mesh.is_some()
     {
-        notes.push(RESTRUCTURED.into());
+        if change.mesh.is_some() {
+            notes.push(RESTRUCTURED.into());
+        }
+        notes.retain(|n| !n.as_str().is_some_and(|n| n.starts_with("sky: ")));
+        notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }
     let out = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
