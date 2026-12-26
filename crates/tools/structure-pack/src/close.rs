@@ -2,15 +2,14 @@
 //! "Holes").
 //!
 //! A hole is closed with pieces of the same level, whole and unchanged, as
-//! `building_kit::fit` places them. It counts as closed only when nothing is
+//! `building_kit::edge` places them. It counts as closed only when nothing is
 //! open round it any more. Any other hole is left as it is and listed, with
 //! what was there in the level and why nothing fits.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use building_kit::{
-    Ask, Face, Grade, Had, Library, Part, Piece, PieceId, Target, Transform, Want, fits,
-};
+use building_kit::edge::{Ask, Had, Target, Want, fits};
+use building_kit::{Face, Grade, Library, Part, Piece, PieceId, Transform};
 use mesh_edit::math::{Vec2, Vec3, add, dot, length, lerp, lerp2, normalize, scale, sub};
 
 use crate::foot::Foot;
@@ -110,7 +109,7 @@ pub struct Closed {
     pub open: f32,
 }
 
-/// A stretch still to close, with all [`building_kit::fit`] asks of one.
+/// A stretch still to close, with all [`building_kit::edge`] asks of one.
 #[derive(Clone, Debug)]
 struct Gap {
     ends: [Vec3; 2],

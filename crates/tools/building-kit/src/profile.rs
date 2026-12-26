@@ -155,6 +155,15 @@ impl Doorways {
     pub fn height(&self, doorway: usize) -> f32 {
         self.0[doorway].size.height
     }
+
+    /// The middle of a doorway's sill, the way through it, level, and its
+    /// size.
+    pub fn measure(&self, doorway: usize) -> (Vec3, Vec3, Door) {
+        let d = &self.0[doorway];
+        let [low, high] = d.bounds;
+        let middle = [0.5 * (low[0] + high[0]), 0.5 * (low[1] + high[1]), low[2]];
+        (middle, normalize([d.normal[0], d.normal[1], 0.0]), d.size)
+    }
 }
 
 impl Doorway {

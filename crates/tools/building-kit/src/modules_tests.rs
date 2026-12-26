@@ -178,6 +178,12 @@ fn a_doorway_is_one_module_with_its_reveal() {
     assert_eq!(door.faces.len(), 8);
     assert!(is_size(door, [1.5, 0.5, 3.0]) || is_size(door, [0.5, 1.5, 3.0]));
     assert!(door.solid.has_body());
+    let way = door.door.unwrap();
+    assert_eq!((way.size.width, way.size.height), (1.5, 2.0));
+    // Its sill lies where the portal's does.
+    let sill = door.placed.point(way.sill);
+    assert!(length(sub(sill, [3.75, -0.5, 0.0])) < 1e-3, "{sill:?}");
+    assert!(door.placed.vector(way.through)[1].abs() > 0.999);
     assert_eq!(known(door).len(), 2);
     assert_eq!(library.grouping.door_cuts, 2);
 }

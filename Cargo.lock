@@ -1074,6 +1074,7 @@ version = "0.1.0"
 dependencies = [
  "mesh-edit",
  "serde",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
 ]
 
@@ -4935,6 +4936,7 @@ dependencies = [
  "hud-kit",
  "level-geo",
  "level-palettes",
+ "level-read",
  "lsp-server",
  "lsp-types",
  "map",
@@ -6346,6 +6348,20 @@ dependencies = [
  "serde_json",
  "sky-clouds",
  "wgpu",
+]
+
+[[package]]
+name = "level-read"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "building-kit",
+ "editor-core",
+ "level-geo",
+ "map",
+ "pathfind",
+ "scenario-core",
+ "tags",
 ]
 
 [[package]]
