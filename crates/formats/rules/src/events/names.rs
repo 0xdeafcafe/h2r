@@ -75,6 +75,20 @@ impl Names {
     }
 }
 
+/// What a name is called when none of its letters make a word.
+pub(super) fn otherwise(kind: Kind) -> &'static str {
+    if matches!(kind, Kind::Squad(_)) { "squad" } else { "thing" }
+}
+
+/// The words of `lines` that may stand for a thing of the level: a door's
+/// lock is the door's, and a name the lines bind themselves is theirs.
+pub(super) fn used(lines: &str) -> BTreeSet<&str> {
+    let all = words(lines);
+    let bound = |i: usize| i > 0 && all[i - 1] == "let" || i > 1 && all[i - 2] == "each";
+    let own: BTreeSet<&str> = (0..all.len()).filter(|&i| bound(i)).map(|i| all[i]).collect();
+    all.into_iter().filter(|w| !own.contains(w)).map(|w| w.strip_suffix(LOCKED).unwrap_or(w)).collect()
+}
+
 /// Hands out words no other name of the script has.
 pub(super) struct Words {
     taken: BTreeSet<String>,
@@ -89,9 +103,17 @@ impl Words {
         Words { taken }
     }
 
+    /// [`Words::word`], which nothing else gets after it.
+    pub fn take(&mut self, text: &str, otherwise: &str) -> String {
+        let word = self.word(text, otherwise);
+        self.taken.extend(SUFFIXES.iter().map(|s| format!("{word}{s}")));
+        self.taken.insert(word.clone());
+        word
+    }
+
     /// A word for `text`: its letters and digits, and a number when that
     /// word is taken.
-    pub fn take(&mut self, text: &str, otherwise: &str) -> String {
+    pub fn word(&self, text: &str, otherwise: &str) -> String {
         let mut base = String::new();
         for c in text.chars() {
             if c.is_ascii_alphanumeric() {
@@ -115,8 +137,6 @@ impl Words {
             word = format!("{base}_{n}");
             n += 1;
         }
-        self.taken.extend(SUFFIXES.iter().map(|s| format!("{word}{s}")));
-        self.taken.insert(word.clone());
         word
     }
 

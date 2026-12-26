@@ -596,6 +596,36 @@ fn a_remark_on_an_actions_line_keeps_the_line_as_script() {
     assert!(lines.ends_with(", true) // mind your head"), "{lines}");
 }
 
+/// The door is named by nothing but the line with the remark, so the writer
+/// has to find it in the level again. A lock's flag and an objective's timer
+/// stay the same way.
+#[test]
+fn a_line_with_a_remark_is_written_back_as_it_was() {
+    let src = source(&gate_opens());
+    let edited = src.replace(", true)\n", ", true) // mind your head\n");
+    let back = read(&edited).unwrap_or_else(|f| panic!("{}\n{edited}", shown(&f)));
+    assert_eq!(source(&back.list), edited);
+    compiles(&back.list);
+
+    let set = Action::Objective { team: None, text: "Take the base".into() };
+    let when = Trigger::ObjectiveSet { text: "Take the base".into() };
+    let both = list(vec![
+        Event::new("Shut", Trigger::RoundStart, vec![door(Door::Lock), set]),
+        Event::new("Taken", when, vec![door(Door::Open)]),
+    ]);
+    let edited: String = source(&both)
+        .lines()
+        .map(|l| {
+            let action = l.contains("main_gate_locked = true") || l.contains("take_the_base_set = 1t");
+            if action { format!("{l} // by hand\n") } else { format!("{l}\n") }
+        })
+        .collect();
+    let back = read(&edited).unwrap_or_else(|f| panic!("{}\n{edited}", shown(&f)));
+    assert!(back.list.events[0].actions.iter().all(|a| matches!(a, Action::Script { .. })), "{:?}", back.list);
+    assert_eq!(source(&back.list), edited);
+    compiles(&back.list);
+}
+
 #[test]
 fn a_hand_edit_the_list_cannot_show_is_a_finding_and_never_a_guess() {
     let src = source(&gate_opens());
