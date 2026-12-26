@@ -6,20 +6,24 @@
 //! `place.scatter` and `place.launcher` call the same functions here.
 //!
 //! - **Scatter** adds every point as one undo step: one command of adds,
-//!   each entry's palette item, turn and scale set in the same command.
+//!   each entry's palette item, turn and scale set in the same command. A
+//!   brush (`viewport::brush`) lays several items the same way.
 //! - **Launcher** turns the selected launcher so its push points along the
 //!   solved launch (one scenario undo step) and writes the speed into the
 //!   phantom type its physics model's materials name
 //!   (`phmo` `phantom_types[i].direction_max_velocity`, one tag undo step).
 
+use std::collections::{BTreeMap, HashMap};
+
 use map::TagId;
 use scenario_edit::edit::{Command, Op, SetField};
-use scenario_edit::geometry::Vec3;
+use scenario_edit::geometry::{self, Marker, Vec3};
 use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
+use crate::viewport::brush::{self, Brush, Keep, Pool};
 use crate::viewport::launch::{self, Axis, Clearance, Launch};
 use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
 
@@ -321,39 +325,86 @@ impl App {
     /// turned and (for a block with a scale) scaled as its point says,
     /// and select them. Returns the new entries' indices.
     pub fn scatter_commit(&mut self, item: &Item, points: &[Point]) -> Result<Vec<usize>, String> {
+        let placed = self.brush_commit(&[*item], points, &vec![0; points.len()])?;
+        Ok(placed.into_iter().map(|(_, index)| index).collect())
+    }
+
+    /// [`Self::scatter_commit`] for several items at once, one undo step for
+    /// the lot: `which` says for each point which of `items` stands there
+    /// ([`Scatter::pieces`]). Returns each point's new entry.
+    pub fn brush_commit(
+        &mut self,
+        items: &[Item],
+        points: &[Point],
+        which: &[usize],
+    ) -> Result<Vec<(BlockKind, usize)>, String> {
         if points.is_empty() {
             return Err("no points to place: draw or pick an area with ground in it".into());
         }
-        if let Some(why) = self.scatter_item_refusal(item) {
-            return Err(why);
-        }
-        if let Some(why) = self.session.add_refusal(item.block) {
-            return Err(why.into());
-        }
+        let laid: Vec<(usize, Item, &Point)> = which
+            .iter()
+            .zip(points)
+            .map(|(i, p)| Some((*i, *items.get(*i)?, p)))
+            .collect::<Option<_>>()
+            .filter(|laid: &Vec<_>| laid.len() == points.len())
+            .ok_or("each point needs one of the items")?;
         let s = self.session.scenario().ok_or("no scenario is open")?;
-        let def = scenario_edit::layout::block(item.block);
-        let block = s.block(item.block);
-        let after = block.len() + points.len();
-        if let Some(why) = self.session.kind_growth_refusal(item.block, after) {
-            return Err(why.into());
+        let mut used: BTreeMap<usize, Item> = BTreeMap::new();
+        let mut more: BTreeMap<BlockKind, usize> = BTreeMap::new();
+        for (i, item, _) in &laid {
+            used.insert(*i, *item);
+            *more.entry(item.block).or_default() += 1;
         }
-        if let Some(max) = def.max_count.filter(|m| after > *m) {
-            return Err(format!("{} would hold {after} entries, past the engine's {max}", item.block.name()));
+        for item in used.values() {
+            if let Some(why) = self.scatter_item_refusal(item) {
+                return Err(why);
+            }
         }
-        let set = |index: usize, field: &'static str, value: Value| {
-            Op::Set(SetField { block: item.block, index, field, value })
-        };
-        let first = block.len();
+        for (block, n) in &more {
+            let after = s.block(*block).len() + n;
+            let growth = self.session.add_refusal(*block).or_else(|| self.session.kind_growth_refusal(*block, after));
+            if let Some(why) = growth {
+                return Err(why.into());
+            }
+            if let Some(max) = scenario_edit::layout::block(*block).max_count.filter(|m| after > *m) {
+                return Err(format!("{} would hold {after} entries, past the engine's {max}", block.name()));
+            }
+        }
+        // A tag no palette lists yet gets its entry in the same step. Each
+        // slot was read from the palette as it stands: a second new one of a
+        // block goes after the first.
+        let mut ops: Vec<Op> = Vec::new();
+        let mut added: BTreeMap<BlockKind, usize> = BTreeMap::new();
+        let mut slots: HashMap<TagId, Option<usize>> = HashMap::new();
+        for id in used.values().filter_map(|item| item.tag) {
+            if slots.contains_key(&id) {
+                continue;
+            }
+            let Some(slot) = s.palette_slot(id) else { continue };
+            if let Some(why) = self.session.palette_growth_refusal(&slot) {
+                return Err(why.into());
+            }
+            let mut index = usize::try_from(slot.index).ok();
+            if let Some(op) = slot.op() {
+                let before = added.entry(slot.kind).or_default();
+                index = index.map(|i| i + *before);
+                *before += 1;
+                ops.push(op);
+            }
+            slots.insert(id, index);
+        }
         // The object rows of one command would all get the same free ID.
         let mut ids = s.object_ids();
-        // A tag no palette lists yet gets its entry in the same step.
-        let slot = item.tag.and_then(|id| s.palette_slot(id));
-        if let Some(why) = slot.as_ref().and_then(|slot| self.session.palette_growth_refusal(slot)) {
-            return Err(why.into());
-        }
-        let palette = slot.map_or(item.palette, |slot| usize::try_from(slot.index).ok());
-        let mut ops: Vec<Op> = slot.and_then(|slot| slot.op()).into_iter().collect();
-        for (k, p) in points.iter().enumerate() {
+        let mut next: BTreeMap<BlockKind, usize> = more.keys().map(|b| (*b, s.block(*b).len())).collect();
+        let mut placed = Vec::with_capacity(laid.len());
+        for (_, item, p) in laid {
+            let def = scenario_edit::layout::block(item.block);
+            let palette = match item.tag.and_then(|id| slots.get(&id)) {
+                Some(slot) => *slot,
+                None => item.palette,
+            };
+            let at = next.get(&item.block).copied().unwrap_or_default();
+            next.insert(item.block, at + 1);
             let mut entry = s.new_entry(item.block, item.like, Some(p.at)).map_err(|e| e.to_string())?;
             // A copy is never named: two placements never share a name.
             if let Some(f) = def.field("name index") {
@@ -364,31 +415,94 @@ impl App {
                 ids.give(&mut entry).map_err(|e| e.to_string())?;
             }
             ops.push(Op::Add { block: item.block, entry });
-            let index = first + k;
+            let set = |field: &'static str, value: Value| {
+                Op::Set(SetField { block: item.block, index: at, field, value })
+            };
             if item.like.is_none()
                 && let (Some(palette), Some(f)) = (palette, def.role(Role::PaletteIndex))
             {
-                ops.push(set(index, f.name, Value::Int(palette as i64)));
+                ops.push(set(f.name, Value::Int(palette as i64)));
             }
             if let Some(f) = def.role(Role::Rotation) {
-                ops.push(set(index, f.name, Value::Vec3(p.ypr)));
+                ops.push(set(f.name, Value::Vec3(p.ypr)));
             } else if let Some(f) = def.role(Role::Facing) {
-                ops.push(set(index, f.name, Value::Float(p.ypr[0])));
+                ops.push(set(f.name, Value::Float(p.ypr[0])));
             }
             if p.scale != 1.0
                 && let Some(f) = def.role(Role::Scale)
             {
-                ops.push(set(index, f.name, Value::Float(p.scale)));
+                ops.push(set(f.name, Value::Float(p.scale)));
             }
+            placed.push((item.block, at));
         }
-        let n = points.len();
+        let n = placed.len();
+        let what = match (placed.first(), more.len()) {
+            (Some((block, _)), 1) => block.name(),
+            _ => "placements",
+        };
         self.session
-            .apply(Command { label: format!("scatter {n} {}", item.block.name()), ops, merge: None })
+            .apply(Command { label: format!("scatter {n} {what}"), ops, merge: None })
             .map_err(|e| e.to_string())?;
-        let placed: Vec<usize> = (first..first + n).collect();
-        self.session.select_many(placed.iter().map(|&i| (item.block, i)).collect());
-        self.info(format!("scattered {n} {} ({first} to {})", item.block.name(), first + n - 1));
+        self.session.select_many(placed.clone());
+        self.info(match placed.as_slice() {
+            [(_, first), .., (_, last)] if more.len() == 1 => format!("scattered {n} {what} ({first} to {last})"),
+            _ => format!("scattered {n} {what}"),
+        });
         Ok(placed)
+    }
+
+    /// What a brush keeps clear of on the open level: `clear` round every
+    /// spawn, flag and netgame weapon, and beside every path of the Path
+    /// tool.
+    pub fn brush_keeps(&mut self, clear: f32) -> Vec<Keep> {
+        self.paths_follow();
+        let kept = |kind: BlockKind| {
+            matches!(kind, BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::NetgameEquipment)
+        };
+        let markers = self.session.markers();
+        let spots = markers.iter().filter(|m| kept(m.block)).map(|m| vec![m.position]);
+        let paths = self.path_tool.placed().iter().map(|p| self.path_tool.line_of(p).to_vec());
+        spots.chain(paths).map(|line| Keep { line, radius: clear }).collect()
+    }
+
+    /// The water a brush keeps out of: what the Water tool placed on the
+    /// open level. The level's own has no surface to read here.
+    pub fn brush_water(&mut self) -> Result<Vec<Pool>, String> {
+        // Where no water can be placed, none is.
+        if self.water_off().is_some() {
+            return Ok(Vec::new());
+        }
+        self.water_follow()?;
+        Ok(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }).collect())
+    }
+
+    /// The points `brush` makes over `region` on the open level.
+    pub fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
+        brush::lay(spec, brush, region, self.session.world().0, &self.placement_points())
+    }
+
+    /// How far across the floor `item` reaches from where it is placed, at
+    /// its own size: half the wider side of its model's box, 0 with none.
+    pub fn brush_radius(&self, item: &Item) -> f32 {
+        let object = item.tag.or_else(|| {
+            let block = self.session.scenario()?.block(item.block);
+            match item.like {
+                Some(like) => self.session.markers().iter().find(|m| (m.block, m.index) == (item.block, like))?.object,
+                None => Some(block.palette.get(item.palette?)?.id),
+            }
+        });
+        let marker = |object| Marker {
+            block: item.block,
+            index: usize::MAX,
+            position: [0.0; 3],
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: Some(object),
+        };
+        object
+            .and_then(|object| self.session.placement_bounds(&marker(object)))
+            .filter(|b| !b.is_empty())
+            .map_or(0.0, |b| (b.max[0] - b.min[0]).max(b.max[1] - b.min[1]) / 2.0)
     }
 
     /// The launcher at `block` `index`: where it is, its physics model and
