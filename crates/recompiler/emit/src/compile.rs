@@ -797,9 +797,17 @@ pub fn toolchain_identity(cc: &Path) -> String {
     let probe = |cmd: &str, args: &[&str]| {
         let mut c = if cmd == "clang" { Command::new(cc) } else { Command::new(cmd) };
         let o = c.args(args).output().ok()?;
-        Some(format!("{}{}{}", o.status, String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+        Some(probe_text(&o))
     };
     toolchain_identity_with(&executable_fingerprint(cc), &|k| std::env::var(k).ok(), &probe)
+}
+
+/// What a probe adds to the identity. A failed one adds its status and
+/// output, not its error text: `xcrun` puts the time and a process id in
+/// it, so with an SDK it can't look up no object would ever be reused.
+fn probe_text(o: &std::process::Output) -> String {
+    let errors = if o.status.success() { String::from_utf8_lossy(&o.stderr) } else { "".into() };
+    format!("{}{}{errors}", o.status, String::from_utf8_lossy(&o.stdout))
 }
 
 /// [`toolchain_identity`] over a given compiler fingerprint, environment
@@ -1474,6 +1482,15 @@ mod tests {
         assert!(none.contains("ld") && !none.contains("clang"), "{none}");
         let none = linker(Arch::X86_64Linux, Some(empty.into_os_string())).unwrap_err().0;
         assert!(none.contains("ld.lld"), "{none}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_probe_is_the_same_text_every_time() {
+        let run = |script: &str| probe_text(&Command::new("sh").args(["-c", script]).output().unwrap());
+        assert_eq!(run("echo 12:00:01 pid 7 >&2; exit 1"), run("echo 12:00:02 pid 8 >&2; exit 1"));
+        assert_ne!(run("exit 1"), run("exit 0"));
+        assert_ne!(run("echo one >&2"), run("echo two >&2"), "a probe that worked keeps both streams");
     }
 
     fn identity(env: &[(&str, &str)], version: &str) -> String {
