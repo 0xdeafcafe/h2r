@@ -11,6 +11,17 @@
 //!  NetLimits::RETAIL (slot widths, rows)          rate --> budget
 //! ```
 
+pub mod storage_requests;
+pub mod simulation_lifecycle;
+pub mod session_parameters;
+pub mod session_lookup;
+pub mod replication_registration;
+pub mod player_status_order;
+pub mod local_user_identifier;
+pub mod engine_baselines;
+pub mod endpoint_reset;
+pub mod connection_loss;
+pub mod channel_state;
 pub mod apply;
 pub mod budget;
 pub mod candidate;

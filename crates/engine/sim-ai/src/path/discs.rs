@@ -50,21 +50,74 @@ fn names_equal(a: &[u8], b: &[u8]) -> bool {
     }
 }
 
+/// An append can fail partway through. Reserve the slot before updating
+/// either count, then publish the disc with its initial sector.
+pub trait DiscSink {
+    type Error;
+
+    fn reserve(&mut self, count_a: bool) -> Result<(), Self::Error>;
+    fn increment_a(&mut self) -> Result<(), Self::Error>;
+    fn increment_b(&mut self) -> Result<(), Self::Error>;
+    fn store(&mut self, flags: u16, sector: i16) -> Result<(), Self::Error>;
+}
+
+/// Append one obstacle. The fixed-size set checks equality with its capacity.
+/// A growable set supplies its length saturated at the requested limit.
+pub fn append_disc<S: DiscSink>(sink: &mut S, count: usize, limit: usize, flags: u16) -> Result<bool, S::Error> {
+    if count == limit {
+        return Ok(false);
+    }
+    let count_a = flags & 1 != 0;
+    sink.reserve(count_a)?;
+    if count_a {
+        sink.increment_a()?;
+    }
+    if flags & 8 != 0 {
+        sink.increment_b()?;
+    }
+    sink.store(flags, -1)?;
+    Ok(true)
+}
+
+struct PendingDisc<'a> {
+    set: &'a mut DiscSet,
+    centre: [f32; 2],
+    tag: u32,
+    radius: f32,
+}
+
+impl DiscSink for PendingDisc<'_> {
+    type Error = std::convert::Infallible;
+
+    fn reserve(&mut self, _: bool) -> Result<(), Self::Error> {
+        self.set.items.reserve(1);
+        Ok(())
+    }
+
+    fn increment_a(&mut self) -> Result<(), Self::Error> {
+        self.set.counted_a = self.set.counted_a.wrapping_add(1);
+        Ok(())
+    }
+
+    fn increment_b(&mut self) -> Result<(), Self::Error> {
+        self.set.counted_b = self.set.counted_b.wrapping_add(1);
+        Ok(())
+    }
+
+    fn store(&mut self, flags: u16, sector: i16) -> Result<(), Self::Error> {
+        let [x, y] = self.centre;
+        self.set.items.push(Disc { flags, sector, tag: self.tag, x, y, radius: self.radius });
+        Ok(())
+    }
+}
+
 /// `2c0d00` (`esi` the centre, `edx` the set, `bx` the flags, stack: the tag, the radius): appends a
 /// disc with sector -1 and counts its flag bits 0 and 3 in the header. A set that holds `limit` discs
 /// (retail's 64) takes none and the answer is false.
 pub fn add_disc(set: &mut DiscSet, limit: usize, centre: [f32; 2], flags: u16, tag: u32, radius: f32) -> bool {
-    if set.items.len() >= limit {
-        return false;
-    }
-    if flags & 1 != 0 {
-        set.counted_a = set.counted_a.wrapping_add(1);
-    }
-    if flags & 8 != 0 {
-        set.counted_b = set.counted_b.wrapping_add(1);
-    }
-    set.items.push(Disc { flags, sector: -1, tag, x: centre[0], y: centre[1], radius });
-    true
+    let count = set.items.len().min(limit);
+    let Ok(added) = append_disc(&mut PendingDisc { set, centre, tag, radius }, count, limit, flags);
+    added
 }
 
 /// What [`first_hit`] leaves (retail's output at `ecx`: a float, the disc number and its sector).

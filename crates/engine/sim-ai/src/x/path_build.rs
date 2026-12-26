@@ -93,14 +93,6 @@ fn matrix_of(m: &Option<Mem>) -> [u32; MATRIX] {
     std::array::from_fn(|i| m.words[i])
 }
 
-/// `272740` (`eax` a pointer to the segment's start, `edx` a pointer to its end, `esi` a pointer to a point, `ecx` a
-/// pointer to the vector out): the point of the segment nearest the point (the end when the segment is a point).
-pub async fn closest_point_to_attractor(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], near_at: u32) -> [f32; 3] {
-    let mut mem = [vec3(Slot::Reg(Reg::Eax), start), vec3(Slot::Reg(Reg::Edx), end), Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3]))];
-    call_mem(cx, 0x272740, &[(Reg::Esi, near_at)], &[], &mut mem).await;
-    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
-}
-
 /// `210be0` (`eax` a pointer to the three floats out, `ecx` a pointer to the point `a`, `ebx` a pointer to the point
 /// `b`; the points are guest memory of four words, the sector at `+0xc`): `b - a`, in `a`'s frame when it has one. The
 /// vector is written where `out_at` points.

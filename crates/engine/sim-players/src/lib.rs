@@ -15,6 +15,8 @@
 #![deny(clippy::disallowed_methods)]
 
 mod records;
+pub mod motion_sensor_tracking;
+pub mod hud_message_order;
 pub mod apply;
 pub mod input_random;
 pub mod jetpack;

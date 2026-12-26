@@ -12,6 +12,9 @@
 //! | `1e67f0` | [`state5`] | the block of states 4 and 5 |
 //! | `1e6850` | [`state6`] | the seat block |
 //!
+//! The animation and air builders carry scalar lanes into later calls.
+//! The ground and move-input builders write only their output records.
+//!
 //! The one guest callee is the animation's root motion `1cd6c0`, a
 //! [`Callout`]. Its two out pointers are retail's own stack slots below (and,
 //! for the float, above) `entry`, the `ESP` retail would enter the builder
@@ -20,6 +23,7 @@
 
 use guest_layout::Off;
 use guest_layout::entry::GuestCall;
+use guest_layout::memory::{GuestMemory, MemFault};
 use x87::abi::arith_op;
 
 use super::state1::UnitRow;
@@ -28,12 +32,12 @@ use crate::damage::guest::GuestMem;
 use crate::fields::Fields;
 use crate::projectile_hit::fpu::Fpu;
 use crate::scenery::AnimationBlock;
+use crate::sse::Sse;
 use crate::xmm::Xmm;
 
 /// The guest functions.
 pub mod callee {
     pub const PREPARE: u32 = 0x001e_5bb0;
-    pub const STATE1: u32 = 0x001e_6120;
     pub const STATE2: u32 = 0x001e_6360;
     pub const STATE3: u32 = 0x001e_67a0;
     pub const STATE5: u32 = 0x001e_67f0;
@@ -513,86 +517,125 @@ pub async fn prepare<H: Callout>(h: &mut H, entry: u32, x: &mut Xmm, r: PrepareR
     }
 }
 
-/// `1e6120 (eax: out, edx: state, xmm0, stack: special, seat, crouch,
-/// forward speed)`; only the low byte of the first three words is read.
-pub fn state1<H: GuestMem + ?Sized>(h: &mut H, x: &mut Xmm, out: u32, state_at: u32, scale: u32, args: [u32; 4]) {
-    let [special, seat, crouch, forward] = args;
+/// Inputs to the ground-state movement record.
+pub struct GroundInput {
+    pub special: bool,
+    pub seated: bool,
+    pub crouch: u8,
+    pub scale: f32,
+    pub forward_speed: f32,
+}
+
+/// Complete a ground-state update datum from the movement state and profile.
+pub fn state1<H: GuestMem + ?Sized>(h: &mut H, out: u32, state_at: u32, input: GroundInput) {
     copy(h, StateRecord::WORD_2C.at(state_at), GroundBlock::WORD_2C.at(out), 1);
-    x.r[4] = 0.0;
     copy(h, StateRecord::WORDS_34.at(state_at), GroundBlock::WORDS_34.at(out), 13);
     copy(h, StateRecord::VECTOR_74.at(state_at), GroundBlock::VECTOR_74.at(out), 3);
-    h.set_field(out, GroundBlock::CROUCH, crouch as u8);
+    h.set_field(out, GroundBlock::CROUCH, input.crouch);
     copy(h, MovementBlock::VELOCITY.at(out), GroundBlock::HEADING.at(out), 3);
     let flags = h.field(out, MovementBlock::FLAGS);
-    h.set_field(out, GroundBlock::SCALE, scale);
+    h.set_field(out, GroundBlock::SCALE, input.scale.to_bits());
     h.set_field(out, MovementBlock::BUILT, 1);
-    x.r[2] = if flags & 4 != 0 { x.r[4] } else { f32::from_bits(forward) };
     let profile = h.field(out, MovementBlock::PROFILE);
-    if (h.field(profile, Profile::FLAGS) >> 2) & 1 == 0 || special as u8 != 0 {
+    if h.field(profile, Profile::FLAGS) & 4 == 0 || input.special {
         if flags & 0xc == 0 {
-            let floor = h.read_u32(at::AIR_FLOOR);
-            h.set_field(out, MovementBlock::SPEED, f32::from_bits(floor));
+            let floor = h.f32_at(at::AIR_FLOOR);
+            h.set_field(out, MovementBlock::SPEED, floor);
         }
         return;
     }
     let speeds = h.read_u32(h.read_u32(at::GAME_GLOBALS).wrapping_add(0x134));
     let speed = |h: &H, f: Off<f32>| h.field(speeds, f);
-    let [vx, vy, vz] = vec3(h, MovementBlock::THROTTLE.at(out));
-    (x.r[3], x.r[5], x.r[0]) = (vx, vy, vz);
-    x.mul(0, x.r[0]);
-    x.r[1] = x.r[5];
-    x.mul(1, x.r[5]);
-    x.add(0, x.r[1]);
-    x.r[1] = x.r[3];
-    x.mul(1, x.r[3]);
-    x.add(0, x.r[1]);
-    x.r[1] = h.f32_at(at::ONE);
-    let length = x.r[0];
-    if x.cmp(length, x.r[1]).ja() {
+    let mut sse = Sse::new();
+    let [mut x, mut y, z] = vec3(h, MovementBlock::THROTTLE.at(out));
+    let zz = sse.mul(z, z);
+    let yy = sse.mul(y, y);
+    let xx = sse.mul(x, x);
+    let zy = sse.add(zz, yy);
+    let length = sse.add(zy, xx);
+    let one = h.f32_at(at::ONE);
+    if sse.above(length, one) {
         let mut f = Fpu::new();
         f.ld(length.to_bits());
         f.sqrt();
-        f.op_mem(arith_op::DIVR, h.read_u32(at::ONE));
-        f.ld(vx.to_bits());
+        f.op_mem(arith_op::DIVR, one.to_bits());
+        f.ld(x.to_bits());
         f.op_st(arith_op::MUL, 0, 1);
-        x.r[3] = f32::from_bits(f.store(true));
-        f.op_mem(arith_op::MUL, vy.to_bits());
-        x.r[5] = f32::from_bits(f.store(true));
+        x = f32::from_bits(f.store(true));
+        f.op_mem(arith_op::MUL, y.to_bits());
+        y = f32::from_bits(f.store(true));
     }
-    let forwards = x.cmp(x.r[3], x.r[4]).ja();
-    x.sub(1, x.r[2]);
-    let (run, side) = if forwards { (Speeds::BASE_X_AHEAD, Speeds::BLEND_X_AHEAD) } else { (Speeds::BASE_X_BEHIND, Speeds::BLEND_X_BEHIND) };
-    x.r[0] = speed(h, run);
-    x.r[6] = speed(h, side);
-    x.mul(0, x.r[1]);
-    x.mul(6, x.r[2]);
-    x.add(0, x.r[6]);
-    h.set_element(out, MovementBlock::WISH, 0, x.r[0]);
-    x.r[0] = speed(h, Speeds::BASE_Y);
-    x.r[6] = speed(h, Speeds::BLEND_Y);
-    x.mul(0, x.r[1]);
-    x.mul(6, x.r[2]);
-    x.add(0, x.r[6]);
-    h.set_element(out, MovementBlock::WISH, 1, x.r[0]);
-    h.set_element(out, MovementBlock::WISH, 2, x.r[4]);
-    x.r[0] = speed(h, Speeds::BASE_SPEED);
-    x.mul(0, x.r[1]);
-    x.r[1] = speed(h, Speeds::BLEND_SPEED);
-    x.mul(1, x.r[2]);
-    x.add(0, x.r[1]);
-    h.set_field(out, MovementBlock::SPEED, x.r[0]);
+    let forwards = sse.above(x, 0.0);
+    let blend = if flags & 4 == 0 { input.forward_speed } else { 0.0 };
+    let base_weight = sse.sub(one, blend);
+    let (base_x, blend_x) = if forwards {
+        (Speeds::BASE_X_AHEAD, Speeds::BLEND_X_AHEAD)
+    } else {
+        (Speeds::BASE_X_BEHIND, Speeds::BLEND_X_BEHIND)
+    };
+    let x_base = sse.mul(speed(h, base_x), base_weight);
+    let x_blend = sse.mul(speed(h, blend_x), blend);
+    let wish_x = sse.add(x_base, x_blend);
+    let y_base = sse.mul(speed(h, Speeds::BASE_Y), base_weight);
+    let y_blend = sse.mul(speed(h, Speeds::BLEND_Y), blend);
+    let wish_y = sse.add(y_base, y_blend);
+    h.set_element(out, MovementBlock::WISH, 0, wish_x);
+    h.set_element(out, MovementBlock::WISH, 1, wish_y);
+    h.set_element(out, MovementBlock::WISH, 2, 0.0);
+    let speed_base = sse.mul(speed(h, Speeds::BASE_SPEED), base_weight);
+    let speed_blend = sse.mul(speed(h, Speeds::BLEND_SPEED), blend);
+    h.set_field(out, MovementBlock::SPEED, sse.add(speed_base, speed_blend));
     copy(h, Speeds::SPEED_2.at(speeds), MovementBlock::SPEED_2.at(out), 1);
-    if seat as u8 != 0 {
-        x.r[0] = if x.cmp(x.r[3], x.r[4]).ja() { speed(h, Speeds::SEAT_AHEAD) } else { x.r[4] };
-        h.set_element(out, MovementBlock::WISH, 0, x.r[0]);
-        h.set_element(out, MovementBlock::WISH, 1, x.r[4]);
+    if input.seated {
+        h.set_element(out, MovementBlock::WISH, 0, if forwards { speed(h, Speeds::SEAT_AHEAD) } else { 0.0 });
+        h.set_element(out, MovementBlock::WISH, 1, 0.0);
     }
-    for (k, v) in [(0, x.r[3]), (1, x.r[5])] {
-        x.r[0] = h.element(out, MovementBlock::WISH, k);
-        x.mul(0, v);
-        h.set_element(out, MovementBlock::WISH, k, x.r[0]);
+    for (axis, component) in (0u32..).zip([x, y]) {
+        let wish = h.element(out, MovementBlock::WISH, axis);
+        h.set_element(out, MovementBlock::WISH, axis, sse.mul(wish, component));
     }
     copy(h, MovementBlock::FORWARD.at(out), GroundBlock::HEADING.at(out), 3);
+}
+
+/// Inputs to the move record shared by biped physics and creature post-update.
+pub struct MoveInput {
+    pub profile: u32,
+    pub component: u32,
+    pub early_mover: u32,
+    pub flags: [bool; 5],
+    pub position: u32,
+    pub direction: u32,
+    pub throttle: u32,
+}
+
+/// Initialize the move record. The state and vectors are read by address so
+/// callers can use their existing object fields and scratch vectors.
+pub fn initialize_move(
+    mem: &mut dyn GuestMemory,
+    out: u32,
+    state: u32,
+    input: MoveInput,
+) -> Result<(), MemFault> {
+    let at = |offset| out.wrapping_add(offset);
+    let first = mem.u32(state.wrapping_add(8))?;
+    mem.write(at(4), &first.to_le_bytes())?;
+    let second = mem.u32(state.wrapping_add(12))?;
+    mem.write(at(8), &second.to_le_bytes())?;
+    mem.write(at(0xc), &input.early_mover.to_le_bytes())?;
+    let kind = u32::from(mem.u8(state)?);
+    mem.write(out, &input.profile.to_le_bytes())?;
+    mem.write(at(0x40), &input.component.to_le_bytes())?;
+    mem.write(at(0x10), &kind.to_le_bytes())?;
+    mem.write(at(0x14), &[0])?;
+    let flags = input.flags.into_iter().enumerate().fold(0u32, |bits, (i, flag)| bits | (u32::from(flag) << i));
+    mem.write(at(0x18), &flags.to_le_bytes())?;
+    for (destination, source) in [(0x1c, input.position), (0x28, input.direction), (0x34, input.throttle)] {
+        for offset in [0u32, 4, 8] {
+            let word = mem.u32(source.wrapping_add(offset))?;
+            mem.write(at(destination + offset), &word.to_le_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 /// `1e6360 (edi: out, xmm0, stack: object, air blend)`; `ret 8`.
