@@ -14,6 +14,11 @@
 //! - [`brush`]: strokes and ramps. [`drag`]: a stroke while the mouse is
 //!   down, which ends as the same ground the whole stroke would give.
 //! - [`patch`]: a block as `world.patch.set` takes it.
+//! - [`triangles`]: the whole ground as few triangles as its shape allows,
+//!   the same for drawing and collision. [`join`]: where it meets a cave or a
+//!   building corner for corner.
+//! - [`query`]: what the brush says: the height, the slope, and who can walk
+//!   or drive up it.
 //!
 //! Heights are whole numbers and every sum is plain arithmetic (`+ - * /`,
 //! `sqrt`, `floor`, `round`), so the same op on the same ground gives the
@@ -24,18 +29,25 @@
 pub mod brush;
 pub mod drag;
 pub mod edit;
+pub mod join;
 pub mod op;
+mod outline;
 pub mod patch;
+pub mod query;
 pub mod sheet;
 mod swath;
+pub mod triangles;
 
 pub use brush::{Brush, Ramp, Side, Stroke};
 pub use drag::Drag;
 pub use edit::{Change, Edit, History, Work};
+pub use join::{Join, Strip};
 pub use mesh_edit::Falloff;
 pub use op::Op;
 pub use patch::Patch;
+pub use query::{Climb, Climber, Point, Relief};
 pub use sheet::{BlockId, Ground};
+pub use triangles::{BlockMesh, Budget, Built, MOST_TRIANGLES};
 
 /// Why an op or a ground was refused. Nothing has changed when one is
 /// returned.
@@ -50,6 +62,9 @@ pub enum Error {
     /// A block's heights would not fit the game's patch.
     #[error("block {block:?} would be {rise:.1} units from its lowest to its highest point, and the game holds {max:.1}")]
     TooTall { block: BlockId, rise: f32, max: f32 },
+    /// What must be exact is already more triangles than the budget.
+    #[error("the ground needs {needs} triangles and may have {budget}; the most are in blocks {costly:?}")]
+    OverBudget { needs: usize, budget: usize, costly: Vec<BlockId> },
     /// An edit made on another state of the ground.
     #[error("this edit was made on a different state of the ground")]
     Stale,

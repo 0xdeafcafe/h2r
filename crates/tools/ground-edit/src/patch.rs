@@ -58,7 +58,7 @@ impl Ground {
         let mut holes = [0u64; CELLS];
         for (r, row) in holes.iter_mut().enumerate() {
             for c in 0..CELLS {
-                *row |= u64::from(self.hole(i * CELLS + c, j * CELLS + r)) << c;
+                *row |= u64::from(self.bare(i * CELLS + c, j * CELLS + r)) << c;
             }
         }
         Some(Patch { at: [self.at()[0] + i as i32, self.at()[1] + j as i32], base, heights, holes })

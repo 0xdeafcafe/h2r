@@ -61,6 +61,10 @@ pub struct Measured {
     /// Per vehicle name.
     #[serde(default)]
     pub vehicles: BTreeMap<String, VehicleMeasure>,
+    /// Per vehicle name, degrees: the steepest slope it drove up from
+    /// standing.
+    #[serde(default)]
+    pub climb: BTreeMap<String, f32>,
 }
 
 /// A vehicle measured in a game, world units.
@@ -231,6 +235,26 @@ impl Gauges {
     pub fn jump_across(&self) -> Option<f32> {
         let g = self.measured.gravity.filter(|g| *g > 0.0)?;
         Some(self.run_speed * 2.0 * self.jump_velocity / g)
+    }
+
+    /// The player, then each vehicle, as the ground's brush judges them
+    /// (`ground_edit::Ground::climb`). A vehicle's width is its bounding
+    /// sphere's until it is measured, which is never too narrow; its slope is
+    /// left out until then, and the brush says so.
+    pub fn climbers(&self) -> Vec<ground_edit::Climber> {
+        let player = ground_edit::Climber {
+            name: "player".into(),
+            width: self.radius * 2.0,
+            slope: Some(self.slope_degrees),
+            step: self.measured.step,
+        };
+        let vehicles = self.vehicles.iter().map(|v| ground_edit::Climber {
+            name: v.name.clone(),
+            width: v.measure.width.unwrap_or(v.bound_radius * 2.0),
+            slope: self.measured.climb.get(&v.name).copied(),
+            step: None,
+        });
+        std::iter::once(player).chain(vehicles).collect()
     }
 
     /// Every gauge, in the order the bench lists them.

@@ -42,6 +42,7 @@ workspace_library(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:thiserror",
         "//crates/formats/forge-shapes:forge-shapes",
+        "//crates/tools/collision-build:collision-build",
         "//crates/tools/mesh-edit:mesh-edit",
     ],
 )
@@ -62,6 +63,7 @@ workspace_test(
         "//build/third-party/rust:thiserror",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/formats/forge-shapes:forge-shapes",
+        "//crates/tools/collision-build:collision-build",
         "//crates/tools/mesh-edit:mesh-edit",
     ],
 )

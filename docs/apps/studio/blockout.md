@@ -163,6 +163,7 @@ figure of the game is in the repository.
 | Jump across | run speed times the jump's air time (**S**, the same proof) | gaps, river widths |
 | Walkable slope | the biped's slope limit | ramps, terrain |
 | Vehicle width, height, turn | each vehicle's physics bounds; the turn circle is measured once in a game (**S**) | paths, doors, bridges, loops |
+| Vehicle climb | the steepest slope the vehicle drove up from standing, measured once in a game (**S**; `measured.climb`) | the ground brush's verdict (`Gauges::climbers`) |
 | Fall | the height damage starts at (**S**) | drops, perches |
 
 The World draws them three ways: figures standing at the cursor (a

@@ -8,6 +8,7 @@
 //! two blocks is one sample, read by both.
 
 use crate::edit::{Change, Edit, HeightEdit, Work};
+use crate::join::{self, Join};
 use crate::{Error, Result};
 
 /// A block's side, in world units.
@@ -74,6 +75,8 @@ pub(crate) struct Draft {
     pub heights: Vec<(u32, i32)>,
     pub holes: Vec<(u32, bool)>,
     pub locks: Vec<(u32, bool)>,
+    /// Every join after the op, when it changes them.
+    pub joins: Option<Vec<Join>>,
     /// Samples and cells the op looked at to decide.
     pub visited: usize,
 }
@@ -89,6 +92,9 @@ pub struct Ground {
     holes: Bits,
     /// A bit a sample: no op moves it.
     locked: Bits,
+    joins: Vec<Join>,
+    /// A bit a cell: a join takes its ground. Follows `joins`.
+    covered: Bits,
 }
 
 impl Ground {
@@ -118,6 +124,8 @@ impl Ground {
             heights: z.iter().map(|&v| units(f64::from(v))).collect(),
             holes: Bits::new((cols - 1) * (rows - 1)),
             locked: Bits::new(cols * rows),
+            joins: Vec::new(),
+            covered: Bits::new((cols - 1) * (rows - 1)),
         };
         for b in g.block_ids() {
             g.check_rise(b)?;
@@ -190,7 +198,18 @@ impl Ground {
         world(self.height(c, r))
     }
 
-    /// Whether cell `(c, r)` has no ground.
+    /// The joins to mesh pieces, in the order they were made.
+    pub fn joins(&self) -> &[Join] {
+        &self.joins
+    }
+
+    /// Whether cell `(c, r)` has no ground: a hole, or taken by a join.
+    pub fn bare(&self, c: usize, r: usize) -> bool {
+        let i = self.cell_index(c, r);
+        self.holes.get(i) || self.covered.get(i)
+    }
+
+    /// Whether cell `(c, r)` was made a hole.
     pub fn hole(&self, c: usize, r: usize) -> bool {
         self.holes.get(self.cell_index(c, r))
     }
@@ -291,6 +310,7 @@ impl Ground {
                 edit.locks.push((at, on));
             }
         }
+        edit.joins = draft.joins.filter(|after| *after != self.joins).map(|after| (self.joins.clone(), after));
         let blocks = self.write(&edit);
         if !edit.heights.is_empty() {
             if let Some(refused) = blocks.iter().find_map(|&b| self.check_rise(b).err()) {
@@ -308,7 +328,8 @@ impl Ground {
         let (samples, cells) = (self.heights.len(), self.cells()[0] * self.cells()[1]);
         let fits = edit.heights.iter().all(|h| (h.at as usize) < samples && self.heights[h.at as usize] == h.before)
             && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
-            && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on);
+            && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
+            && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins);
         if !fits {
             return Err(Error::Stale);
         }
@@ -336,7 +357,20 @@ impl Ground {
         for &(at, open) in &edit.holes {
             let i = at as usize;
             self.holes.set(i, open);
-            touched[(i / wide / CELLS) * bw + (i % wide) / CELLS] = true;
+            // Under a join there is no ground either way.
+            if !self.covered.get(i) {
+                touched[(i / wide / CELLS) * bw + (i % wide) / CELLS] = true;
+            }
+        }
+        if let Some((_, after)) = &edit.joins {
+            let next = join::covered(self, after);
+            for i in 0..wide * bh * CELLS {
+                if next.get(i) != self.covered.get(i) && !self.holes.get(i) {
+                    touched[(i / wide / CELLS) * bw + (i % wide) / CELLS] = true;
+                }
+            }
+            self.covered = next;
+            self.joins = after.clone();
         }
         for &(at, on) in &edit.locks {
             self.locked.set(at as usize, on);

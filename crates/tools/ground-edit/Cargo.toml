@@ -11,6 +11,8 @@ doc = ["apps/studio/ground.md"]
 status = "in progress"
 
 [dependencies]
+# The polygons the level's collision compiles from, and what it can hold.
+collision-build = { path = "../collision-build" }
 # The seeded noise: integer hashes and plain arithmetic, the same bits on
 # every machine.
 forge-shapes = { path = "../../formats/forge-shapes" }

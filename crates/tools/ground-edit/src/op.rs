@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::Result;
 use crate::brush::{Ramp, Stroke};
 use crate::edit::Change;
+use crate::join::{self, Join};
 use crate::sheet::{Draft, Ground};
 
 /// One change to a ground.
@@ -16,6 +17,10 @@ pub enum Op {
     Stroke(Stroke),
     /// A ramp or a road along a path with heights.
     Ramp(Ramp),
+    /// Joins the ground to a mesh piece's open rim.
+    Join(Join),
+    /// Takes a join off again.
+    Unjoin { id: String },
 }
 
 impl Op {
@@ -23,6 +28,8 @@ impl Op {
         match self {
             Op::Stroke(s) => s.draft(ground, 0),
             Op::Ramp(r) => r.draft(ground),
+            Op::Join(j) => j.draft(ground),
+            Op::Unjoin { id } => join::unjoin(ground, id),
         }
     }
 }

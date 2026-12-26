@@ -5,6 +5,9 @@ use forge_shapes::noise::fbm;
 use crate::sheet::CELLS;
 use crate::{BlockId, Change, Ground, Op};
 
+mod climbing;
+mod joins;
+mod meshes;
 mod strokes;
 mod undo;
 mod work;
