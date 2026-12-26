@@ -91,6 +91,23 @@ fn a_packages_light_patches_are_read_into_the_level_once() {
     assert!(!again.is_dirty());
 }
 
+/// A patch changed after the level read it says something the level does
+/// not: Save leaves that one in the package.
+#[test]
+fn a_patch_changed_since_it_was_read_stays() {
+    let (t, tag) = a_map_with_a_light_tag("patches-changed");
+    let mut app = with_patches(&t, "mine", &a_light(&tag));
+    let mut list = app.patches_read("mine").unwrap();
+    let place = list.iter_mut().find(|p| p.id == "p-0005").unwrap();
+    place.set[0] = SetLine::from_json("light_fixtures[0].position", &json!([1.0, 1.0, 1.0])).unwrap();
+    package_doc::put_patches(&t.data(), "mine", &list, &Lowered::default()).unwrap();
+    app.packages_changed();
+    app.dispatch(Action::Save);
+    let left: Vec<String> = app.patches_read("mine").unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(left, ["p-0005"], "{}", said(&app));
+    assert!(said(&app).contains("took 5 placement patches out of mine"), "{}", said(&app));
+}
+
 /// Patches of another tag, of another map or turned off are no part of it.
 /// A list with a patch that cannot be read keeps every patch, and the log
 /// says why; the other lists are read.

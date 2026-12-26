@@ -169,7 +169,7 @@ impl Visual {
     /// The well's fill and its 1 pt rule border.
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
         let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
+        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::WELL)
             .rounding(theme::CONTAINER_R)
             .filled(true)
             .build();
@@ -238,7 +238,7 @@ impl Visual {
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let line = ui.text_line_height();
                 let mid = ((a[1] + b[1]) * 0.5 - line).round();
                 let room = b[0] - a[0] - 16.0;
@@ -556,7 +556,7 @@ impl Sound {
             Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => {
                 let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
                 dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
             }
@@ -587,7 +587,7 @@ fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
 fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32; 2], [width, height]: [f32; 2], alpha: f32) {
     let mid = origin[1] + height * 0.5;
     let step = width / peaks.len().max(1) as f32;
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::INPUT, alpha))
+    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::WELL, alpha))
         .rounding(theme::CONTAINER_R)
         .filled(true)
         .build();

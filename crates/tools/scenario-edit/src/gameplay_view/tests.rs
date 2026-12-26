@@ -425,34 +425,26 @@ fn a_simple_hill_has_one_look_a_state() {
     assert!(hover.wires.iter().any(is_fringe) && hover.wires.len() > active.wires.len());
 }
 
-/// As in the game a hill draws Halo 2's own strip in every state, at the
-/// state's intensity, for the viewport to draw with the map's hill look;
+/// As in the game a hill draws Halo 2's own strip in every state, in the
+/// game's grey for a hill nobody holds, for the viewport to draw with the map's hill look;
 /// at rest it stands on lit ground inside an edge.
 #[test]
 fn a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge() {
-    use crate::marker_view::game_markers::boundary::intensity;
     let index = hill_index();
     let palette = Palette::default();
-    for (s, area) in [
-        (State::Rest, AreaState::Rest),
-        (State::Filtered, AreaState::Filtered),
-        (State::Hover, AreaState::Edit),
-        (State::Selected, AreaState::Edit),
-        (State::Active, AreaState::Active),
-    ] {
+    let [r, g, b_] = look::HILL_UNHELD;
+    for s in [State::Rest, State::Filtered, State::Hover, State::Selected, State::Active] {
         let b = pack(&index, &palette, None, |_| s);
         // Three corners: four columns, six faces.
         assert_eq!(b.hill.len(), 3 * 6, "{s:?}");
-        assert!(
-            b.hill.iter().all(|v| v.colour[..3] == palette.neutral[..] && v.colour[3] == intensity(area)),
-            "{s:?}"
-        );
+        assert!(b.hill.iter().all(|v| v.colour == [r, g, b_, 1.0]), "{s:?}");
     }
     let rest = pack(&index, &palette, None, |_| State::Rest);
     assert_eq!(rest.wires.len(), 3, "the edge");
     assert_eq!(rest.fills.len(), 3 * 4 * 3, "the glow inside and outside it");
     assert!(rest.wires.iter().all(|w| w.color[3] == look::BOUNDARY_EDGE[0] && w.width() == REST_WIDTH));
-    assert!(rest.fills.iter().all(|v| v.color == palette.neutral && v.alpha <= look::BOUNDARY_GLOW[0][1]));
+    assert!(rest.wires.iter().all(|w| w.color[..3] == palette.neutral));
+    assert!(rest.fills.iter().all(|v| v.color == look::HILL_UNHELD && v.alpha <= look::BOUNDARY_GLOW[0][1]));
     assert!(rest.glyphs.is_empty());
 }
 
@@ -468,7 +460,7 @@ fn a_focused_area_keeps_its_material_under_a_thin_outline() {
     let hover = pack(&index, &palette, None, |_| State::Hover);
     assert_eq!(hover.hill.len(), 3 * 6);
     assert_eq!(hover.fills.len(), 3 * 4 * 3, "the ground glow alone");
-    assert!(hover.fills.iter().all(|v| v.color == palette.neutral && v.position[2] < 1.0 + 0.1));
+    assert!(hover.fills.iter().all(|v| v.color == look::HILL_UNHELD && v.position[2] < 1.0 + 0.1));
     assert!(hover.glyphs.is_empty(), "no plate or corner while only pointed at");
     let outline = lit(&hover);
     assert_eq!(outline.len(), 6, "the foot and the strip's top");
@@ -516,8 +508,10 @@ fn a_view_with_no_strips_stands_a_glow_in_their_place() {
     }
 }
 
-/// Every area kind draws a strip as in the game, in its team's colour where
-/// a team owns it, and a flag that only sizes a goal none.
+/// Every area kind draws a strip as in the game: in the game's colour where
+/// it has one (a goal white, an unheld hill grey), else its team's where a
+/// team owns it. Its edge is always its own, and a flag that only sizes a
+/// goal draws none.
 #[test]
 fn every_area_flag_draws_a_strip_in_its_colour() {
     let at = |i: usize| marker(BlockKind::NetgameFlags, i, [20.0 * i as f32, 0.0, 0.0]);
@@ -530,8 +524,15 @@ fn every_area_flag_draws_a_strip_in_its_colour() {
     for (a, ty) in index.iter().zip(types) {
         let b = pack(std::slice::from_ref(a), &palette, None, |_| State::Rest);
         assert!(!b.hill.is_empty() && !b.fills.is_empty() && !b.wires.is_empty(), "type {ty}");
-        let want = if matches!(ty, 6 | 10 | 11) { palette.neutral } else { palette.teams[1] };
-        assert!(b.hill.iter().all(|v| v.colour[..3] == want[..]), "type {ty}");
+        let mark = if matches!(ty, 6 | 10 | 11) { palette.neutral } else { palette.teams[1] };
+        let strip = match ty {
+            3 => look::GOAL_RING,
+            11 => look::HILL_UNHELD,
+            _ => mark,
+        };
+        assert!(b.hill.iter().all(|v| v.colour[..3] == strip[..]), "type {ty}");
+        assert!(b.fills.iter().all(|v| v.color == strip), "type {ty}");
+        assert!(b.wires.iter().all(|w| w.color[..3] == mark[..]), "type {ty}");
     }
     let near = [marker(BlockKind::NetgameFlags, 0, [0.0; 3]), marker(BlockKind::NetgameFlags, 1, [2.0, 0.0, 0.0])];
     let goal = super::index(flags(&near, &[(3, 0), (3, 1)]), &[], &Layers::default());

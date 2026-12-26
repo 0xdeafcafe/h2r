@@ -2,7 +2,8 @@
 use std::f64::consts::TAU;
 
 use super::presets::Voice;
-use super::run::{Stream, levels, run, tail};
+use super::run::{Stream, tail};
+use super::whole::run;
 use super::*;
 use crate::{Pool, Project, Wave};
 
@@ -52,6 +53,12 @@ fn hz(buf: &[f32]) -> f64 {
 fn through(effect: Effect, input: &[f32]) -> Vec<f32> {
     effect.check().unwrap();
     run(&[effect], input.to_vec(), RATE, &Pool::new()).unwrap()
+}
+
+/// The meter's levels of a sound that is the same on both sides.
+fn levels(buf: &[f32]) -> audio::meter::Levels {
+    let left: Vec<f32> = buf.iter().step_by(2).copied().collect();
+    audio::meter::measure_f32(&left, 1, RATE)
 }
 
 /// The middle half: what is steady.
@@ -173,8 +180,8 @@ fn normalising_loudness_reaches_the_target_or_the_ceiling() {
             &input,
         )
     };
-    assert!((levels(&to(-20.0), RATE).lufs + 20.0).abs() < 0.05);
-    let loud = levels(&to(0.0), RATE);
+    assert!((levels(&to(-20.0)).lufs + 20.0).abs() < 0.05);
+    let loud = levels(&to(0.0));
     assert!((loud.peak_dbfs + 1.0).abs() < 0.01, "{loud:?}");
 }
 

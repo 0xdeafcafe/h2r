@@ -1012,7 +1012,7 @@ impl Panel {
             let _font = ui.push_font(fonts.code);
             (ui.text_line_height_with_spacing() * 14.0 + 16.0).round()
         };
-        let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
         theme::code_pane(ui, "##device-log", height, || {
             let _font = ui.push_font(fonts.code);
             let _space = ui.push_style_var(StyleVar::ItemSpacing([4.0, 2.0]));
@@ -1053,7 +1053,7 @@ fn command_block(ui: &Ui, fonts: &Fonts, id: &str, command: &Result<String, Stri
         let _font = ui.push_font(fonts.code);
         (ui.text_line_height() + 2.0 * theme::space().window_padding[1] + 14.0).round()
     };
-    let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+    let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
     theme::code_pane(ui, &format!("##{id}-code"), height, || {
         let _font = ui.push_font(fonts.code);
         ui.text(command);

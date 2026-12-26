@@ -172,7 +172,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
     };
     if side_by_side {
         theme::scroll_region(ui, "##history-list", [list_width, 0.0], WindowFlags::empty(), ChildFlags::NONE, "Package journal list", || {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             list_body();
         });
         drawer::beside(ui);

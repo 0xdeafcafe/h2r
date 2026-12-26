@@ -83,9 +83,9 @@ and redo in the Tags tool step through tag edits.
 | Step | What happens |
 | --- | --- |
 | Open | The disc loads; each enabled local package's patches that its build receipt applies on the map (load order, then the write target) are applied and folded into Saved. The map is not dirty for them. |
-| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
+| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints and the lines for every map named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
 | Next open after a run that did not end | The recovery file is set aside under `<data>/drafts/recovered/`; `App::restore_draft` applies its lines as the draft, `App::discard_draft` drops it. |
-| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patches::file_draft`): each tag's `block` lines as one new patch, each `set` line in the patch that holds its field over the map or a new one scoped to the bench's maps. A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
+| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patch_layers::file_layers`): each tag's `block` lines as one new patch, each `set` line for every map or for this one alone, as its edit was made ([Everywhere, or one level](#everywhere-or-one-level)). A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
 | Choosing another package | Moves nothing: the next Save files the whole draft there. |
 
 What a line says (`app/edit_lines.rs`, the draft against Saved; the format
@@ -189,6 +189,38 @@ move.
 **String IDs** are picked from a searched list or added as new text on
 **Add as new string ID**, then saved into the map's string tables: see
 [string-ids.md](string-ids.md).
+
+### Everywhere, or one level
+
+A tag belongs to every map that uses it, and a map can have a value of its
+own over the one every map has (`app/level_values.rs`):
+
+```
+ 7.5   only on coagulation     set line, maps [coagulation]
+ 7.0   everywhere else         set line, maps all
+ 6.0   the disc                (each map's own)
+```
+
+| What | How |
+| --- | --- |
+| The reach in force | `App::reach_in_force`: the last choice for the map (`App::set_reach`), else the bench's maps. It is for the edits that follow, never for those already made. |
+| An unsaved edit's reach | Noted by the bytes the edit wrote (`ReachNotes`), so an undo and a redo need nothing. The recovery file names the lines for every map in comments. |
+| A field with a value of the level's own | An edit changes that value, whatever the header says; `App::level_move` moves it. |
+| An entry of a list the level alone changes | Always the level's: its number there is not its number elsewhere, so what it is everywhere cannot be told, and the reason says so. |
+| Reading both | `App::field_values`: here, everywhere, the disc, whose value it is. `App::level_values` lists every one of the level's own; `LevelIndex` keeps what the packages give, by layer, until one changes. |
+| Taking the level's away | `App::level_clear`: an edit back to the value everywhere, one undo step. |
+| Moving one | `App::level_move`: an unsaved value is filed in the other layer at Save; a saved one moves in its package at once, a change its history takes back. |
+
+Save writes each value to its own layer (`workspace::patch_layers`): the
+other layer's line is never changed for it. A level's line sits after the
+one for every map, and goes when it says what the map has without it. A
+value for everywhere goes before the lines other maps have of their own,
+and a patch that names several maps comes apart when one of them moves a
+value out of it. `tag.save` with `reach` files them all for every map, or for
+this one alone, instead.
+
+Tests: `api/tests/level_values_tests.rs`, `app/level_values.rs` and
+`crates/tools/workspace/src/patch_layers.rs`.
 
 ### Browsing other maps and where tags live
 
@@ -574,7 +606,7 @@ click or a jump to a field opens them.
 | Element strip | Underlined tabs wrap below the head. **Duplicate** and **Delete** sit at the right, or below when narrow. Drag a tab to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles a picked element | `Cx::element_strip`, `ui::interact::pick_element` |
 | List commands | **+ Add** stays visible and gives the reason on hover when off. The head's `⋯` and right-click offer **Paste elements**, **Delete all**, **Copy all**, **Open alone** and **Show bytes**. Reset individual fields inside the list | `Cx::block_bar`, `Cx::list_menu` |
 | Element menu | **Duplicate** and **Delete** stay beside the shown element. Right-click a tab or table row, or use the element's `⋯`, to insert before or after, copy, cut, paste before, after or over, move up, down or to an index, or compare with a peer | `Cx::element_menu` |
-| Moving elements | Indices count from zero. The move box shows the valid range. Delete and moves act on a picked chunk in list order as one undo step. Copy and paste a chunk to duplicate it | `Cx::move_box`, `form::moved_order`, `app/tag_structure.rs` |
+| Moving elements | Indices count from zero. The move box shows the valid range. Duplicate, Delete and moves act on a picked chunk in list order as one undo step | `Cx::move_box`, `form::moved_order`, `app/tag_structure.rs` |
 | Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list with **Paste elements**. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
 | Copy several fields | **Copy section** copies the named, non-list fields in a visible section. For a custom group, Cmd/Ctrl-click a row's label adds or drops it and Shift-click picks the range from the last row (lists are excluded); Cmd+C or **Copy N fields** copies the selection. The system clipboard includes the full source tag and element path, each field's relative path, label, kind and value. Cmd+V or **Paste N fields** shows the source and destination above wrapping Field, Old and New columns. Hover a field for both full paths. The review counts unchanged values and explains skipped fields. **Paste** applies the changes in one undo step, subject to the destination's edit scope. A plain click or Esc clears the selection. Fields match by name and kind, else by label and kind, so they can be pasted onto another element or tag | `fields.rs` (`Cx::element`, `Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
 | Position | The table and inspector have a stepper. Its button shows the position (`1 of 2`) and opens a picker with a filter past 12 elements | `Cx::element_picker`, `form::position` |
@@ -582,7 +614,7 @@ click or a jump to a field opens them.
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
 | **Duplicate** | a copy of the one shown, after it. The copy is deep: its nested lists and data are new room with the same bytes, never shared; the tooltip counts them (`copies 1 list, 2 elements`). An element with nested elements needs room in the list as it is and growing on, and nested elements with no lists of their own; else Duplicate is off and says which | `tag_structure::copy_plan` |
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
-| Index fields | a field whose definition note says `index into <list>` holds an index into that list (the nearest element holding a list of that name). Insert, Duplicate, Delete, Delete all and the moves renumber them in the same undo step; one that named a deleted element becomes -1 when signed | `tag_structure::index_refs`, `tag_structure::remapped` |
+| Index fields | a field that names an entry of the list by its number ([Numbers that point at entries](tag-form-actions.md#numbers-that-point-at-entries)). Every list command and paste renumbers them in the same undo step; one that named a deleted element becomes -1 when signed | `tag_structure::index_refs`, `tag_structure::remapped`, `app/index_links.rs` |
 | **More → Delete all** | removes every element | `BlockOp::Clear` |
 | **More → Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
 | **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |

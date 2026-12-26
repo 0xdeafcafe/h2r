@@ -50,6 +50,8 @@ mod scripts;
 mod shader;
 mod siege_cmd;
 mod strings;
+mod structures_cmd;
+mod structures_sheet;
 mod sound;
 mod sound_usage;
 mod studio_link;
@@ -98,6 +100,7 @@ fn main() -> Result<()> {
         "superbounce" => superbounce_cmd::run(rest),
         "playspace" => playspace_cmd::run(rest),
         "building" => building_cmd::run(rest),
+        "structures" => structures_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),
         "object" => object::run(rest),

@@ -12,7 +12,8 @@
 //! 3. `.dSYM` bundles with no executable beside them, in `deps` and in the
 //!    profile directory;
 //! 4. each `incremental.kache-auto` and `incremental` that nothing wrote
-//!    in six hours and no process has open (`builds.rs`).
+//!    in six hours, and `incremental.kache-preserved` in three days, and no
+//!    process has open (`builds.rs`).
 //!
 //! The newest build's executables always have a fingerprint, so they stay.
 

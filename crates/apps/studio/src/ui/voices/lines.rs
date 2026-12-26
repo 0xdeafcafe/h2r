@@ -117,7 +117,7 @@ fn row_state(ui: &Ui, app: &App, i: usize) {
     match &r.state {
         RowState::Idle => ui.text_disabled("Not said yet"),
         RowState::Queued => ui.text_disabled("Queued"),
-        RowState::Running => ui.text_colored(theme::ACCENT, "Running: the model is saying it"),
+        RowState::Running => ui.text_colored(theme::ACCENT_BRIGHT, "Running: the model is saying it"),
         RowState::Failed(why) => ui.text_colored(
             theme::WARN,
             format!("{} {}", icon::ALERT, voice::readable(why)),

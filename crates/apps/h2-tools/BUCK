@@ -90,6 +90,7 @@ workspace_binary(
         "//crates/tools/forge-build:forge-build",
         "//crates/tools/hud-kit:hud-kit",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/workspace:workspace",
     ],
 )
@@ -156,6 +157,7 @@ workspace_test(
         "//crates/tools/forge-build:forge-build",
         "//crates/tools/hud-kit:hud-kit",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/workspace:workspace",
     ],
 )
@@ -225,6 +227,7 @@ workspace_test(
         "//crates/tools/forge-build:forge-build",
         "//crates/tools/hud-kit:hud-kit",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/workspace:workspace",
     ],
 )

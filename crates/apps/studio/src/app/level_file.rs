@@ -12,10 +12,12 @@
 //! Placement edits a package keeps as patches of the scenario are read into
 //! the level as it opens ([`level_patches`]), one undo step. The next save
 //! writes them with the level and takes the patches out.
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ::content::level_doc::{self, LevelDoc};
 use ::content::package::{Kind, Maps};
+use ::workspace::patches::Patch;
 use scenario_edit::{BlockKind, Command};
 
 use super::{App, level_patches, package_doc, path_tool};
@@ -28,15 +30,20 @@ pub struct LevelFile {
     /// Why that document is not the level shown. Save leaves it alone.
     pub unread: Option<String>,
     /// The placement patches read into the level and still in their
-    /// packages: each package, and its patches' ids.
-    pub patches: Vec<(String, Vec<String>)>,
+    /// packages: each package, and its patches' ids with their text then.
+    pub patches: Vec<(String, BTreeMap<String, String>)>,
 }
 
 impl LevelFile {
     /// Whether patch `id` of `pkg` is in the level shown.
     pub(super) fn has_patch(&self, pkg: &str, id: &str) -> bool {
-        self.patches.iter().any(|(p, ids)| p == pkg && ids.iter().any(|i| i == id))
+        self.patches.iter().any(|(p, read)| p == pkg && read.contains_key(id))
     }
+}
+
+/// All of a patch, to tell whether it is the one that was read.
+fn patch_text(p: &Patch) -> String {
+    serde_json::to_string(p).unwrap_or_default()
 }
 
 /// "1 placement patch", "3 placement patches".
@@ -102,6 +109,8 @@ impl App {
     /// said, and stays in its package as it is.
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
+        // What the packages give the map is without the patches read here.
+        self.edits.level_index = None;
         if !self.level_goes_to_package() {
             return;
         }
@@ -174,7 +183,17 @@ impl App {
             self.lighting_tool.said = Some(said.clone());
         }
         self.info(format!("{map}: {said}"));
-        self.level_file.patches = read.taken;
+        self.level_file.patches = read
+            .taken
+            .into_iter()
+            .map(|(pkg, ids)| {
+                let list = lists.iter().find(|(p, _)| *p == pkg).map_or(&[][..], |(_, l)| l.as_slice());
+                let read = list.iter().filter(|p| ids.contains(&p.id));
+                let texts = read.map(|p| (p.id.clone(), patch_text(p))).collect();
+                (pkg, texts)
+            })
+            .collect();
+        self.edits.level_index = None;
     }
 
     /// Show the level the enabled packages have for the open map.
@@ -220,16 +239,38 @@ impl App {
     pub(super) fn save_level(&mut self, target: &str) -> Result<Option<String>, String> {
         let saved = self.save_level_item(target)?;
         let mut said: Vec<String> = saved.into_iter().collect();
-        for (pkg, ids) in std::mem::take(&mut self.level_file.patches) {
+        for (pkg, read) in std::mem::take(&mut self.level_file.patches) {
+            // One changed since it was read has something the level does not.
+            let (mut out_of, mut changed) = (0, Vec::new());
             let out = self.patches_edit(&pkg, |list| {
-                list.retain(|p| !ids.contains(&p.id));
+                list.retain(|p| match read.get(&p.id) {
+                    Some(text) if *text == patch_text(p) => {
+                        out_of += 1;
+                        false
+                    }
+                    Some(_) => {
+                        changed.push(p.id.clone());
+                        true
+                    }
+                    None => true,
+                });
                 Ok(())
             });
             match out {
-                Ok(_) => said.push(format!("took {} out of {pkg}", patches_word(ids.len()))),
+                Ok(_) => {
+                    if out_of > 0 {
+                        said.push(format!("took {} out of {pkg}", patches_word(out_of)));
+                    }
+                    if !changed.is_empty() {
+                        self.notice(format!(
+                            "{} of {pkg} changed after the level read it, so it stays in {pkg} and the game still gets it",
+                            changed.join(", ")
+                        ));
+                    }
+                }
                 Err(e) => {
-                    let n = patches_word(ids.len());
-                    self.level_file.patches.push((pkg.clone(), ids));
+                    let n = patches_word(read.len());
+                    self.level_file.patches.push((pkg.clone(), read));
                     said.push(format!(
                         "{n} could not be taken out of {pkg} ({e}). The level has them too, so the game would get them twice: save again"
                     ));

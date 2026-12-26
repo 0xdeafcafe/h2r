@@ -9,6 +9,7 @@ mod bar;
 mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
+pub(crate) mod kit;
 mod chain_row;
 mod document_tabs;
 pub(crate) mod console;
@@ -654,6 +655,9 @@ impl Studio {
         self.grip_view.service(app, api, gpu, paired);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
+        // The kit's icons, once.
+        kit::icon::upload(gpu, &mut self.map_list);
+        kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -776,6 +780,7 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
+        kit::end_frame(ui);
         // Finish the square edges of popups and tooltips.
         theme::float_edges();
         // The text field being typed in keeps one steady outline.
@@ -2047,7 +2052,7 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
@@ -2109,7 +2114,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).problems.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -2129,7 +2134,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;
