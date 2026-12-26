@@ -93,6 +93,14 @@ impl App {
         &self.terrain.offers.names
     }
 
+    /// Offers `names` in place of the open level's own materials.
+    #[cfg(test)]
+    pub(crate) fn coat_offer_for_test(&mut self, names: &[&str]) {
+        self.sync_tags();
+        let level = Some((self.session.world_rev(), self.tags.tags().len()));
+        self.terrain.offers = Offers { level, names: names.iter().map(|n| (*n).to_owned()).collect() };
+    }
+
     /// The ground's layers, once there is a ground.
     pub fn coat(&self) -> Option<&Paint> {
         self.terrain.sheet().map(|s| s.ground().paint())

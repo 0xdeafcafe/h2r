@@ -117,6 +117,7 @@ mod sky;
 mod path;
 mod palettes;
 mod place;
+mod terrain;
 mod water;
 mod inspect;
 mod world_pick;

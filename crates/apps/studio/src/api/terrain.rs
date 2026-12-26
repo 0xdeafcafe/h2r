@@ -1,0 +1,367 @@
+//! `terrain.*` (docs/apps/studio/ground.md, "In the editor"): Ground and
+//! Paint as socket calls, the same functions the pointer and the panes call
+//! (`app::terrain`). A change is a `ground_edit::Op`, one step of Undo.
+
+use ground_edit::sheet::MAX_BLOCKS;
+use ground_edit::{Kind, Look, Op};
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::terrain::coat::{LAYERS, THINGS};
+use crate::app::terrain::sheet::Recipe;
+use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
+use crate::app::world_tool::WorldTool;
+
+/// The most changes one call makes.
+const MOST_OPS: usize = 64;
+
+const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted}|null","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+
+const STATE: MethodDef = def(
+    m::TERRAIN_STATE,
+    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, the level's own materials the ground can be painted in, by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
+    STATE_PARAMS,
+    STATE_RESULT,
+    r#"{"offers":true}"#,
+);
+
+const AT: MethodDef = def(
+    m::TERRAIN_AT,
+    "What the ground is like at one place: its height, slope, layer and shape. `slope` is in degrees from level. `layer` is what it is painted in most. `shape` is the lowest, highest and steepest within `radius` world units (default 6), and the average height round it. INVALID_PARAMS for a place off the sheet, REFUSED with no sheet",
+    r#"{"at":"[x,y]","radius?":"number"}"#,
+    r#"{"z":"number","normal":"[x,y,z]","slope":"number","layer":"string","shape":"{lowest,highest,round,steepest}"}"#,
+    r#"{"at":[0,0]}"#,
+);
+
+const NEW: MethodDef = def(
+    m::TERRAIN_NEW,
+    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. It is written to the package edits go to at once. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone",
+    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","replace?":"boolean"}"#,
+    STATE_RESULT,
+    r#"{"at":[-2,-2],"blocks":[4,4],"z":0}"#,
+);
+
+const DO: MethodDef = def(
+    m::TERRAIN_DO,
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string"}"#,
+    STATE_RESULT,
+    r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
+);
+
+const LOOK: MethodDef = def(
+    m::TERRAIN_LOOK,
+    "Lay layers over the ground for a kind of land, from the level's own materials. The rules that go with it put rock where it is steep, sand by the water and so on. What was painted by hand stays. `missing` is what the look would use as well and the level lacks. One step of Undo. REFUSED when the level lacks a material the look needs",
+    r#"{"look":"grass_and_rock|sand|snow|forerunner_floor"}"#,
+    r#"{"missing":"[string]","layers":"[{material,shown,share,rules}]"}"#,
+    r#"{"look":"grass_and_rock"}"#,
+);
+
+const UNDO: MethodDef = def(
+    m::TERRAIN_UNDO,
+    "Undo the last step of the ground, or with `redo` do it again. The ground has its own steps, whatever tool is in hand. REFUSED with nothing to undo or while something is under way",
+    r#"{"redo?":"boolean"}"#,
+    STATE_RESULT,
+    r#"{}"#,
+);
+
+const STOP: MethodDef = def(
+    m::TERRAIN_STOP,
+    "Stop the weather or the new ground where it is. What is done so far is one step of Undo. `stopped` is false when nothing was running",
+    r#"{}"#,
+    r#"{"stopped":"boolean"}"#,
+    r#"{}"#,
+);
+
+const TOOL: MethodDef = def(
+    m::TERRAIN_TOOL,
+    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull_up, slice, mirror, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
+    r#"{"hand?":"ground|paint|none","tool?":"string","size?":"number","strength?":"number","soft?":"number","layer?":"integer","things?":"boolean","picked?":"[string]"}"#,
+    STATE_RESULT,
+    r#"{"hand":"paint","tool":"brush","layer":1,"size":4}"#,
+);
+
+pub struct TerrainApi;
+
+impl Provider for TerrainApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![STATE, AT, NEW, DO, LOOK, UNDO, STOP, TOOL]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        let run = match method {
+            m::TERRAIN_STATE => state_call,
+            m::TERRAIN_AT => at,
+            m::TERRAIN_NEW => new,
+            m::TERRAIN_DO => change,
+            m::TERRAIN_LOOK => look,
+            m::TERRAIN_UNDO => undo,
+            m::TERRAIN_STOP => stop,
+            m::TERRAIN_TOOL => tool,
+            _ => return None,
+        };
+        Some(level(app).and_then(|()| run(app, &p)))
+    }
+}
+
+fn invalid(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::INVALID_PARAMS, why)
+}
+
+fn refused(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::REFUSED, why)
+}
+
+/// A level is open, and its ground is being read when it has one.
+fn level(app: &mut App) -> Result<(), agent_proto::RpcError> {
+    if !app.session.is_open() {
+        return Err(err(code::NO_DOCUMENT, "Open a level first"));
+    }
+    app.desk_mut().terrain_tick();
+    Ok(())
+}
+
+fn pair<T: serde::de::DeserializeOwned>(p: &P, k: &str) -> Result<Option<[T; 2]>, agent_proto::RpcError> {
+    let read = |v: &Value| serde_json::from_value(v.clone()).map_err(|_| invalid(format!("{k}: expected two numbers, not {v}")));
+    p.get(k).map(read).transpose()
+}
+
+/// The layers, each with its share of the ground and the rules that lay it.
+fn layers(app: &App) -> Vec<Value> {
+    let Some(coat) = app.coat() else { return Vec::new() };
+    let shares = app.terrain.tally().paint;
+    let of = |(at, material): (usize, &ground_edit::Material)| {
+        let rules: Vec<_> = coat.rules.iter().filter(|r| r.material == at).collect();
+        json!({"material": material.name, "shown": material.shown, "share": shares.get(at), "rules": rules})
+    };
+    coat.materials.iter().enumerate().map(of).collect()
+}
+
+fn state(app: &App) -> Value {
+    let g = &app.terrain;
+    let ground = g.sheet().map(|sheet| {
+        let (ground, recipe, tally) = (sheet.ground(), sheet.recipe(), g.tally());
+        let climbs: serde_json::Map<String, Value> = tally.steep.iter().map(|(who, part)| (who.clone(), json!(part))).collect();
+        json!({
+            "at": recipe.at.map(|c| f64::from(c) * ground_edit::sheet::SIZE),
+            "blocks": ground.blocks(),
+            "size": ground.size(),
+            "of": MAX_BLOCKS,
+            "z": recipe.z,
+            "water": ground.water(),
+            "layers": layers(app),
+            "steps": recipe.steps.len(),
+            "last": recipe.steps.last().map(|s| s.name.as_str()),
+            "holes": tally.holes,
+            "cannot_climb": climbs,
+            "counted": tally.whole,
+        })
+    });
+    let hand = match app.world_tool() {
+        WorldTool::Ground => Some("ground"),
+        WorldTool::Paint => Some("paint"),
+        _ => None,
+    };
+    let paints = hand == Some("paint");
+    let brush = if paints { g.flow } else { g.shape };
+    json!({
+        "map": app.session.map_name(),
+        "ground": ground,
+        "opening": g.opening().map(|(done, of)| json!({"done": done, "of": of})),
+        "running": g.running().map(|(name, done, of)| json!({"name": name, "done": done, "of": of})),
+        "problem": g.problem(),
+        "game_refused": g.game_refused,
+        "tool": {
+            "hand": hand,
+            "tool": if paints { g.coat.id() } else { g.tool.id() },
+            "size": brush.size,
+            "strength": brush.strength,
+            "soft": brush.soft,
+            "layer": g.layer,
+            "things": app.paints_things(),
+            "picked": g.picked.ids,
+        },
+        "can_undo": g.can_undo(),
+        "can_redo": g.can_redo(),
+    })
+}
+
+fn state_call(app: &mut App, p: &P) -> Reply {
+    let offers = p.has("offers") && p.bool("offers")?;
+    let mut out = state(app);
+    if offers {
+        let of = |name: &String| json!({"material": name, "kind": Kind::of(name).map(Kind::words)});
+        out["offers"] = app.coat_offers().iter().map(of).collect();
+    }
+    Ok(out)
+}
+
+fn at(app: &mut App, p: &P) -> Reply {
+    let place: [f32; 2] = pair(p, "at")?.ok_or_else(|| invalid("at: expected [x, y]"))?;
+    let radius = p.opt_f32("radius")?.unwrap_or(6.0);
+    if !(radius > 0.0 && radius <= ground_edit::brush::MAX_RADIUS) {
+        return Err(invalid(format!("radius: above 0, {} at most", ground_edit::brush::MAX_RADIUS)));
+    }
+    let Some(sheet) = app.terrain.sheet() else {
+        return Err(refused(no_sheet(app.session.map_name().unwrap_or("This level"))));
+    };
+    let ground = sheet.ground();
+    let point = ground.at_place(place).ok_or_else(|| invalid(format!("{place:?} is off the ground sheet")))?;
+    let layer = ground.material_at(place).and_then(|n| ground.paint().materials.get(n)).map(|m| m.name.as_str());
+    let shape = ground.relief(place, radius);
+    Ok(json!({"z": point.z, "normal": point.normal, "slope": point.slope, "layer": layer, "shape": shape}))
+}
+
+fn new(app: &mut App, p: &P) -> Reply {
+    let has = app.terrain.sheet().is_some() || app.terrain.opening().is_some();
+    if has && !(p.has("replace") && p.bool("replace")?) {
+        return Err(refused("this level has a ground sheet: `replace` throws it away, and that cannot be undone"));
+    }
+    if app.terrain.busy() && app.terrain.opening().is_none() {
+        return Err(refused("the ground is still changing"));
+    }
+    let first = app.desk_mut().terrain_first();
+    let recipe = Recipe {
+        at: pair(p, "at")?.unwrap_or(first.at),
+        blocks: pair(p, "blocks")?.unwrap_or(first.blocks),
+        z: p.opt_f32("z")?.unwrap_or(first.z),
+        steps: Vec::new(),
+    };
+    app.desk_mut().terrain_lay(recipe).map_err(refused)?;
+    app.desk_mut().terrain_tick();
+    Ok(state(app))
+}
+
+fn change(app: &mut App, p: &P) -> Reply {
+    let given = p.get("ops").and_then(Value::as_array).ok_or_else(|| invalid("ops: expected a list of changes"))?;
+    if !(1..=MOST_OPS).contains(&given.len()) {
+        return Err(invalid(format!("ops: 1 to {MOST_OPS}, not {}", given.len())));
+    }
+    let read = |(n, v): (usize, &Value)| serde_json::from_value::<Op>(v.clone()).map_err(|e| invalid(format!("ops[{n}]: {e}")));
+    let ops: Vec<Op> = given.iter().enumerate().map(read).collect::<Result<_, _>>()?;
+    app.desk_mut().terrain_ready().map_err(refused)?;
+    let runs = |op: &Op| match op {
+        Op::Erode(_) => Some("Erode"),
+        Op::Regenerate(_) => Some("New ground"),
+        _ => None,
+    };
+    if let Some(name) = ops.iter().find_map(runs) {
+        let [op] = &ops[..] else {
+            return Err(invalid("ops: an erode or a regenerate goes alone: it takes many frames"));
+        };
+        app.desk_mut().terrain_run(name, op).map_err(invalid)?;
+        return Ok(state(app));
+    }
+    let kind = given[0]["op"].as_str().unwrap_or("change").replace('_', " ");
+    let name = p.opt_str("name")?.map_or(kind, str::to_owned);
+    if name.trim().is_empty() || name.chars().count() > 64 {
+        return Err(invalid("name: 1 to 64 characters"));
+    }
+    app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
+    Ok(state(app))
+}
+
+fn look(app: &mut App, p: &P) -> Reply {
+    let name = p.str("look")?;
+    let look: Look = serde_json::from_value(json!(name))
+        .map_err(|_| invalid(format!("look: grass_and_rock, sand, snow or forerunner_floor, not {name:?}")))?;
+    let missing = app.coat_look(look).map_err(refused)?;
+    Ok(json!({"missing": missing, "layers": layers(app)}))
+}
+
+fn undo(app: &mut App, p: &P) -> Reply {
+    let redo = p.has("redo") && p.bool("redo")?;
+    app.desk_mut().terrain_ready().map_err(refused)?;
+    if !(if redo { app.terrain.can_redo() } else { app.terrain.can_undo() }) {
+        return Err(refused(if redo { "nothing to redo" } else { "nothing to undo" }));
+    }
+    app.desk_mut().terrain_undo_redo(!redo);
+    Ok(state(app))
+}
+
+fn stop(app: &mut App, _p: &P) -> Reply {
+    Ok(json!({"stopped": app.desk_mut().terrain_stop()}))
+}
+
+fn part(p: &P, k: &str) -> Result<Option<f32>, agent_proto::RpcError> {
+    match p.opt_f32(k)? {
+        Some(v) if !(0.0..=1.0).contains(&v) => Err(invalid(format!("{k}: 0 to 1, not {v}"))),
+        v => Ok(v),
+    }
+}
+
+fn tool(app: &mut App, p: &P) -> Reply {
+    let hand = match p.opt_str("hand")? {
+        None => None,
+        Some("ground") => Some(WorldTool::Ground),
+        Some("paint") => Some(WorldTool::Paint),
+        Some("none") => Some(WorldTool::Select),
+        Some(other) => return Err(invalid(format!("hand: ground, paint or none, not {other:?}"))),
+    };
+    // Everything is read before anything changes.
+    let paints = hand.unwrap_or(app.world_tool()) == WorldTool::Paint;
+    let (mut shape, mut coat) = (None, None);
+    if let Some(id) = p.opt_str("tool")? {
+        if paints {
+            coat = Some(CoatTool::from_id(id).ok_or_else(|| invalid(format!("tool: brush, eraser, fill or pick, not {id:?}")))?);
+        } else {
+            let ids = ShapeTool::ALL.map(ShapeTool::id).join(", ");
+            shape = Some(ShapeTool::from_id(id).ok_or_else(|| invalid(format!("tool: one of {ids}, not {id:?}")))?);
+        }
+    }
+    let size = p.opt_f32("size")?;
+    let most = ground_edit::brush::MAX_RADIUS;
+    if size.is_some_and(|v| !(crate::app::terrain::LEAST..=most).contains(&v)) {
+        return Err(invalid(format!("size: {} to {most} world units", crate::app::terrain::LEAST)));
+    }
+    let (strength, soft) = (part(p, "strength")?, part(p, "soft")?);
+    let layer = p.opt_usize("layer")?;
+    let have = app.coat().map_or(0, |c| c.materials.len());
+    if let Some(n) = layer.filter(|n| *n >= have) {
+        return Err(invalid(format!("layer: there is no layer {n}, the ground has {have} (of {LAYERS} at most)")));
+    }
+    let things = p.has("things").then(|| p.bool("things")).transpose()?;
+    let picked = match p.get("picked") {
+        None => None,
+        Some(v) => {
+            let ids: Vec<String> = serde_json::from_value(v.clone()).map_err(|_| invalid("picked: expected a list of ids"))?;
+            if ids.len() > THINGS {
+                return Err(invalid(format!("picked: {THINGS} at most")));
+            }
+            Some(ids)
+        }
+    };
+
+    if let Some(ids) = picked {
+        let was = std::mem::take(&mut app.terrain.picked.ids);
+        app.sync_tags();
+        for id in &ids {
+            if let Err(why) = app.paint_pick(id, true) {
+                app.terrain.picked.ids = was;
+                return Err(invalid(format!("picked: {id}: {why}")));
+            }
+        }
+        if ids.is_empty() {
+            app.paint_pick("", false).map_err(refused)?;
+        }
+    }
+    if let Some(hand) = hand {
+        app.take_world_tool(hand).map_err(refused)?;
+    }
+    if paints && (things.is_some() || p.has("picked")) {
+        app.paint_hold(things).map_err(refused)?;
+    }
+    let g = &mut app.terrain;
+    g.tool = shape.unwrap_or(g.tool);
+    g.coat = coat.unwrap_or(g.coat);
+    g.layer = layer.unwrap_or(g.layer);
+    let brush = if paints { &mut g.flow } else { &mut g.shape };
+    brush.size = size.unwrap_or(brush.size);
+    brush.strength = strength.unwrap_or(brush.strength);
+    brush.soft = soft.unwrap_or(brush.soft);
+    Ok(state(app))
+}
