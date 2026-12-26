@@ -689,3 +689,22 @@ fn a_skull_sets_dials_change_the_effects() {
     assert_eq!(gravity_step(light.gravity_scale, 4.0, &mut Gravity::default()), Some(1.0));
     assert_eq!(light.fly(-5.0, 1.0, 0.0), Some(8.0));
 }
+
+/// A co-op session carries thousandths: the usual strengths come back as
+/// they were, and a set's as every console plays them.
+#[test]
+fn strengths_go_over_the_wire_and_back() {
+    assert_eq!(Dials::from_wire(&Dials::default().to_wire()), Dials::default());
+    let set = Dials { gravity_scale: 0.333_33, fly_speed: 12.0, grenade_cap: 8, ..Dials::default() };
+    let wire = set.to_wire();
+    assert_eq!((wire.gravity_scale, wire.fly_speed, wire.grenade_cap), (333, 12_000, 8_000));
+    let played = Dials::from_wire(&wire);
+    assert_eq!(played.gravity_scale, 0.333);
+    assert_eq!(played.to_wire(), wire, "the host and its guests hold the same");
+    // Every dial of a set is inside what the session takes.
+    for d in content::skull_set::DIALS {
+        for v in [d.min, d.max] {
+            assert!((1.0..=f32::from(live_proto::session::SkullStrengths::MAX)).contains(&(v * 1000.0)), "{}", d.key);
+        }
+    }
+}

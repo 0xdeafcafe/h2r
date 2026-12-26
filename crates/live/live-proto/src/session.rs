@@ -308,6 +308,38 @@ pub const COOP: &str = "coop";
 pub const FORGE: &str = "forge";
 /// The campaign difficulties, by index.
 pub const DIFFICULTIES: [&str; 4] = ["easy", "normal", "heroic", "legendary"];
+/// How strong our skulls' effects are, each in thousandths (4000 is 4.0),
+/// so the host and its guests hold the same number to the last bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkullStrengths {
+    /// Acrophobia's climb, world units a second.
+    pub fly_speed: u16,
+    /// Low Gravity's share of the game's gravity.
+    pub gravity_scale: u16,
+    /// Fall Damage: the fastest safe landing, world units a second.
+    pub fall_safe: u16,
+    /// Fall Damage: vitality lost for each unit a second past it.
+    pub fall_damage_per_speed: u16,
+    /// Unlimited Grenades: how many of each.
+    pub grenade_cap: u16,
+}
+impl SkullStrengths {
+    /// The most any strength says: 12.0, the widest dial a skull set has.
+    pub const MAX: u16 = 12_000;
+    fn valid(&self) -> bool {
+        [
+            self.fly_speed,
+            self.gravity_scale,
+            self.fall_safe,
+            self.fall_damage_per_speed,
+            self.grenade_cap,
+        ]
+        .iter()
+        .all(|v| (1..=Self::MAX).contains(v))
+            && self.grenade_cap % 1000 == 0
+    }
+}
 /// What a co-op campaign session plays: the level and the difficulty the
 /// host chose. Only a `coop` session carries one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,6 +362,11 @@ pub struct Campaign {
     /// fingerprint differs refuses the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
+    /// How strong our skulls are, from the host's skull set
+    /// (docs/extensions/game/skulls.md, "Skull sets"); absent when they are
+    /// as usual. Every console plays the host's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skull_strengths: Option<SkullStrengths>,
     /// 0 easy, 1 normal, 2 heroic, 3 legendary ([`DIFFICULTIES`]).
     pub difficulty: u8,
 }
@@ -358,6 +395,9 @@ impl Campaign {
             .is_none_or(|n| !n.is_empty() && n.chars().count() <= 64 && !n.contains('\0'));
         if !stem_ok || !key_ok || !print_ok || !name_ok || usize::from(self.difficulty) >= DIFFICULTIES.len() {
             return Err("invalid campaign level, name or difficulty".into());
+        }
+        if self.skull_strengths.is_some_and(|s| !s.valid()) {
+            return Err("invalid skull strengths".into());
         }
         Ok(())
     }
@@ -1226,6 +1266,7 @@ mod tests {
             name: Some("Outskirts".into()),
             difficulty: 2,
             fingerprint: None,
+            skull_strengths: None,
         };
         let mut n = NewSession {
             flags: COOP.into(),
@@ -1292,6 +1333,7 @@ mod tests {
             name: None,
             difficulty: 1,
             fingerprint: Some("00ab9f".into()),
+            skull_strengths: None,
         };
         c.validate().unwrap();
         let wire = serde_json::to_value(&c).unwrap();
@@ -1306,6 +1348,39 @@ mod tests {
         }
     }
     #[test]
+    fn a_campaign_may_carry_the_hosts_skull_strengths() {
+        let strengths = SkullStrengths {
+            fly_speed: 8_000,
+            gravity_scale: 250,
+            fall_safe: 3_000,
+            fall_damage_per_speed: 300,
+            grenade_cap: 7_000,
+        };
+        let c = Campaign {
+            level: "03a_oldmombasa".into(),
+            campaign: None,
+            name: None,
+            difficulty: 1,
+            fingerprint: None,
+            skull_strengths: Some(strengths),
+        };
+        c.validate().unwrap();
+        let wire = serde_json::to_value(&c).unwrap();
+        assert_eq!(wire["skull_strengths"]["gravity_scale"], 250);
+        assert_eq!(serde_json::from_value::<Campaign>(wire).unwrap(), c);
+        for bad in [
+            SkullStrengths { fly_speed: 0, ..strengths },
+            SkullStrengths { fall_safe: 12_001, ..strengths },
+            SkullStrengths { grenade_cap: 1_500, ..strengths },
+        ] {
+            let c = Campaign { skull_strengths: Some(bad), ..c.clone() };
+            assert!(c.validate().is_err(), "{bad:?}");
+        }
+        // As usual: off the wire.
+        let usual = Campaign { skull_strengths: None, ..c };
+        assert!(serde_json::to_value(&usual).unwrap().get("skull_strengths").is_none());
+    }
+    #[test]
     fn an_update_turns_a_lobby_into_coop_and_back() {
         let mut s = session("observed", "203.0.113.9", Visibility::Friends);
         let c = Campaign {
@@ -1314,6 +1389,7 @@ mod tests {
             name: None,
             difficulty: 1,
             fingerprint: None,
+            skull_strengths: None,
         };
         let u = Update {
             campaign: Some(c.clone()),

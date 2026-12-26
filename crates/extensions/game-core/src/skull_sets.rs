@@ -4,8 +4,9 @@
 //!
 //! A profile picks a set on the Skulls page. The set then decides which
 //! skulls a campaign start turns on in place of the profile's own choices,
-//! found or not, and how strong our skulls are ([`Dials`]; in co-op they
-//! keep their usual strength, as no message carries it). The pick is the
+//! found or not, and how strong our skulls are ([`Dials`]). In co-op over
+//! Live the host's session tells its guests the strengths; on System Link,
+//! where no message carries them, they are as usual. The pick is the
 //! profile's `campaign.skull_set` ([`KEY`]), the set's file by package.
 //!
 //! A set that does not parse is listed by name with the reason and cannot
