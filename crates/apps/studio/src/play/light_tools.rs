@@ -17,7 +17,7 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 use crate::app::environment::clusters;
-use crate::app::light_inspect::Ask;
+use crate::app::light_inspect::Ask; use timeline::host_clock;
 
 /// How often the list is read again while the inspector is looked at.
 const EVERY: Duration = Duration::from_secs(2);
@@ -35,7 +35,7 @@ impl Play {
             if !self.has_method(RENDER_SUN_COVERAGE) {
                 shadows.off("This game does not report shadow coverage");
             } else if let Some(map) = app.session.map_name()
-                && shadows.request(now, self.pairing_id, map)
+                && shadows.request(host_clock::Instant::now(), self.pairing_id, map)
             {
                 self.call(RENDER_SUN_COVERAGE, Value::Null, Purpose::LightTools);
             }
@@ -110,7 +110,7 @@ impl Play {
         if method == RENDER_SUN_COVERAGE {
             app.pairing.environment.shadows.answer(
                 self.pairing_id, app.session.map_name().unwrap_or_default(),
-                result.map_err(|e| e.message), Instant::now(),
+                result.map_err(|e| e.message), host_clock::Instant::now(),
             );
             return;
         }

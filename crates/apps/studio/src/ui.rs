@@ -1303,7 +1303,7 @@ impl Studio {
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
         let mut asked = Vec::new();
-        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, &app.desk(), hovered, &mut asked);
+        let taken = !self.viewport.looking() && self.viewport.tools.whole.keys(ui, &app.desk(), hovered, &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;

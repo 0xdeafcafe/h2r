@@ -6,7 +6,8 @@
 //! bar) over the web editor's tag document (`h2_web::doc::WebDoc`): open a
 //! disc image or game folder, which the page's disc worker reads where it
 //! is, pick a map, browse its tags as a tree, read and write their fields,
-//! and download a patched copy the worker writes. Every native part it
+//! and download a patched copy the worker writes. Tools > Scenario opens
+//! the map's level in the new shell's screens. Every native part it
 //! does not have is listed in [`gated::GATED`], and the shell names it
 //! where the native editor would offer it.
 //!
@@ -14,6 +15,10 @@
 //!   host tests cover its logic.
 //! - `tree`: the tag tree.
 //! - `files`: the open map as a file the documents open.
+//! - `level`: the open level and the screens that show it
+//!   (docs/apps/studio-web/viewport-desk.md, "The shell"). Where the
+//!   browser build's `app` and `ui` are not compiled, `web/no_level.rs`
+//!   keeps the level and draws nothing.
 //! - `gated`: what is not in the browser, and why.
 //! - `page` and `run` (wasm32 only): the bridge to the page's host
 //!   (`web/src/halo2/studio/host.ts`: the pickers, the remembered disc, the
@@ -26,6 +31,11 @@
 
 pub mod files;
 pub mod gated;
+#[cfg(not(any(feature = "native", test)))]
+mod level;
+#[cfg(any(feature = "native", test))]
+#[path = "web/no_level.rs"]
+mod level;
 pub mod shell;
 pub mod tree;
 
@@ -137,12 +147,18 @@ mod tests {
         // An answer for a map no longer open is dropped.
         s.incoming(Incoming::Scenario { file: "other.map".into(), files: files.clone() });
         assert!(s.scenario().is_none());
+        assert!(!s.level_in_front());
         s.incoming(Incoming::Scenario { file: "level.map".into(), files });
+        assert!(s.level_in_front(), "a level that was read comes to the front");
         let level = s.scenario().expect("the level is read");
         assert_eq!(level.markers().len(), found.placements);
         assert!(found.placements > 0);
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "it is there already");
+        s.show_tags();
+        assert!(!s.level_in_front());
+        s.show_level();
+        assert!(s.level_in_front() && s.take_requests().is_empty(), "it is shown, not read again");
         // The tag document's file is still the map.
         let fs = s.files().fs();
         h2_web::scenario::load_tags(fs, &h2_web::scenario::maps_path("level.map"), registry).unwrap();

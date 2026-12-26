@@ -179,7 +179,7 @@ fn clip_near(t: &[[f32; 4]; 3]) -> impl ExactSizeIterator<Item = [[f32; 4]; 3]> 
     fan.into_iter().take(n.saturating_sub(2))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use scenario_edit::geometry::Camera;

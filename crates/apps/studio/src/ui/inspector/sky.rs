@@ -16,7 +16,7 @@
 //!   source (`app::clouds::save`).
 //! - **Sun**: its yaw and pitch (`environment::set_sun`), strength, the hour
 //!   and Reset for a custom sun.
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use dear_imgui_rs::Ui;
 

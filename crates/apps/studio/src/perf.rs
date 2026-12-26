@@ -16,6 +16,10 @@
 //!   allocation. A test binary has no such allocator: its allocations
 //!   read as not counted.
 //!
+//! Frames and stages are timed by the host clock
+//! (`timeline::host_clock`), which the browser build has too; when the
+//! window draws is `winit`'s own clock ([`Redraw`]).
+//!
 //! The recorder is per thread and the UI thread is the one that records;
 //! [`stats`] reads it for `studio.perf` and the Performance overlay.
 
@@ -23,7 +27,9 @@ use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant as WallInstant};
+
+use timeline::host_clock::Instant;
 
 /// The frames kept: about four seconds at 60 Hz.
 pub const WINDOW: usize = 240;
@@ -403,7 +409,7 @@ pub enum Next {
     /// Draw a frame now, for this reason.
     Draw(&'static str),
     /// Sleep until this instant or the next event.
-    Idle(Instant),
+    Idle(WallInstant),
 }
 
 /// When the window draws: at full rate while anything moves or the user
@@ -412,9 +418,9 @@ pub enum Next {
 #[derive(Clone, Debug, Default)]
 pub struct Redraw {
     pub continuous: bool,
-    awake_until: Option<Instant>,
+    awake_until: Option<WallInstant>,
     reason: &'static str,
-    last_draw: Option<Instant>,
+    last_draw: Option<WallInstant>,
 }
 
 impl Redraw {
@@ -430,13 +436,13 @@ impl Redraw {
     }
 
     /// Input or an agent request at `now`: full rate for [`LINGER`].
-    pub fn wake(&mut self, now: Instant, reason: &'static str) {
+    pub fn wake(&mut self, now: WallInstant, reason: &'static str) {
         self.awake_until = Some(now + LINGER);
         self.reason = reason;
     }
 
     /// The next step at `now`; `busy` names what moves, if anything.
-    pub fn next(&self, now: Instant, busy: Option<&'static str>) -> Next {
+    pub fn next(&self, now: WallInstant, busy: Option<&'static str>) -> Next {
         if self.continuous {
             return Next::Draw("continuous");
         }
@@ -453,7 +459,7 @@ impl Redraw {
     }
 
     /// A frame was drawn at `now`.
-    pub fn drew(&mut self, now: Instant) {
+    pub fn drew(&mut self, now: WallInstant) {
         self.last_draw = Some(now);
     }
 }
@@ -464,7 +470,7 @@ mod tests {
 
     #[test]
     fn idle_ticks_and_input_or_motion_draws_at_full_rate() {
-        let t0 = Instant::now();
+        let t0 = WallInstant::now();
         let mut r = Redraw::default();
         // The first frame draws.
         assert_eq!(r.next(t0, None), Next::Draw("tick"));
@@ -490,7 +496,7 @@ mod tests {
     #[test]
     fn one_picture_requests_one_draw_without_extending_the_input_linger() {
         let mut redraw = Redraw::default();
-        let now = Instant::now();
+        let now = WallInstant::now();
         assert_eq!(redraw.next(now, Some("picture")), Next::Draw("picture"));
         redraw.drew(now);
         assert_eq!(redraw.next(now, None), Next::Idle(now + TICK));
