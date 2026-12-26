@@ -57,7 +57,7 @@ alone, and the grey words after the field say what it is everywhere else.
 | Part | Does |
 |---|---|
 | Pieces, Tags | Things to place, or every tag by folder |
-| All levels | All levels, this level, changed, favourites |
+| All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open to the side, make a copy, rename everywhere, what uses it, put in the package, take out as a file |
