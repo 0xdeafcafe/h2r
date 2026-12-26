@@ -6,19 +6,24 @@
 //! - [`style`]: which levels a building may take its pieces from.
 //! - [`pieces`]: the level cut into pieces ([`Library::read`]), each with
 //!   its role and its open edges measured.
-//! - [`fit`]: which pieces close an open edge, where they go, and why the
-//!   others do not.
+//! - [`modules`]: the pieces put together into what a builder calls one
+//!   thing, each with its joins to what stood beside it.
+//! - [`fit`]: which modules close a join, where they go, and why the others
+//!   do not.
 //! - [`report`]: a library in numbers, to judge a cut by.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
 //!
 //! The same input gives the same output on every machine, the browser
-//! included: nothing here uses trigonometry, a hash map's order or a clock.
+//! included: nothing that decides uses trigonometry, a hash map's order or a
+//! clock.
 #![forbid(unsafe_code)]
 
 mod cut;
 pub mod fit;
 pub mod geom;
+mod group;
+pub mod modules;
 pub mod pieces;
 mod profile;
 pub mod report;
@@ -30,8 +35,10 @@ pub mod style;
 mod fixtures;
 
 pub use cut::{Joined, Settings, Tees};
-pub use fit::{Ask, Fit, Fits, Grade, Had, Refusal, Target, Want, fit, fits};
+pub use fit::{Ask, Fit, Fits, Grade, Refusal, Target, fit, fits};
 pub use geom::Transform;
+pub use group::{Grouping, Solid};
+pub use modules::{Across, Join, Kind, Module, ModuleId, Segment, Surface, Turn};
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
 pub use profile::{Beyond, Door, OpenEdge};
 pub use report::{Report, Tries};

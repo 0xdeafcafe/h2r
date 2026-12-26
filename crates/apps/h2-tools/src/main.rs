@@ -54,6 +54,7 @@ mod shader;
 mod siege_cmd;
 mod strings;
 mod structures_cmd;
+mod structures_look;
 mod structures_sheet;
 mod sound;
 mod sound_usage;

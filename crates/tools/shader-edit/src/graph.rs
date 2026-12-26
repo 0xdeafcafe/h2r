@@ -4,20 +4,19 @@
 mod compile;
 mod document;
 mod kinds;
-mod object;
 mod templates;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use compile::{
-    Cooked, HOST_PREVIEW, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, Picture, Program, ValueSlot,
-    sampler_binding, texture_binding,
-};
+pub use compile::{HOST_PREVIEW, ValueSlot};
 pub use document::{Applied, Clip, Document, Op};
 pub use kinds::{Combine, Kind, ObjectColour, Out, Port, Sum, Type, Unwired, Value, Wave};
-pub use object::ObjectBlock;
+pub use shader_program::{
+    Cooked, Cover, Look, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, ObjectBlock, Picture, Program,
+    sampler_binding, texture_binding,
+};
 pub use templates::Template;
 
 /// The version of the saved form.
@@ -87,37 +86,6 @@ pub struct Wire {
     pub to: End,
     /// The output.
     pub from: End,
-}
-
-/// How the surface goes over what is behind it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Cover {
-    /// Hides it. Opacity is not read.
-    #[default]
-    Solid,
-    /// Hides it, with holes where opacity is under a half.
-    CutOut,
-    /// Lets it through by opacity.
-    Blend,
-    /// Adds light to it.
-    Add,
-}
-
-impl Cover {
-    /// Whether the surface writes depth and draws with the solid ones.
-    pub fn is_solid(self) -> bool {
-        matches!(self, Self::Solid | Self::CutOut)
-    }
-}
-
-/// What of the pipeline a graph chooses.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Look {
-    pub cover: Cover,
-    /// Draws the backs of triangles too.
-    pub two_sided: bool,
 }
 
 /// What is wrong with a graph, and where.

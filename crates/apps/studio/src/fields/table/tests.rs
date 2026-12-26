@@ -487,7 +487,8 @@ group weap 0x10
 }
 
 /// A list's own grown list moves with its entry, and is still written at
-/// the save; the outer list does not grow round it.
+/// the save; the outer list grows round it, and a new entry's own list
+/// grows too: all three are in the saved map.
 #[test]
 fn a_grown_list_inside_an_entry_moves_with_it() {
     let t = Temp::new("grown-moves");
@@ -504,8 +505,40 @@ fn a_grown_list_inside_an_entry_moves_with_it() {
     assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 0)]);
     run(&mut app, Op::Move(vec![1, 0])).unwrap();
     assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 1)]);
-    let full = run(&mut app, Op::Block(BlockOp::Add));
-    assert_eq!(full, Err(tag_doc::HOLDS_GROWTH.to_owned()));
+    let bone = |app: &mut App, path: &str, v: u32| set(app, path, json!(v));
+    bone(&mut app, "parts[1].bones[1].bone", 21);
+    run(&mut app, Op::Block(BlockOp::Add)).unwrap();
+    let more = Command { tag: weap(), path: "parts[2].bones".into(), op: Op::Insert { at: 0, count: 3 } };
+    structure::apply(&mut app.tags, &more).unwrap();
+    bone(&mut app, "parts[2].bones[2].bone", 32);
+    set(&mut app, "parts[2].value", json!(5));
+    // The two lists of bones lie inside the grown list of parts, so the
+    // three are written as one.
+    assert!(app.tags.grown().is_empty());
+    let trees = app.tags.grown_trees();
+    assert_eq!((trees.len(), trees[0].root, trees[0].count, trees[0].rebase.len()), (1, WEAP + 8, 3, 2));
+
+    let out = t.0.join("nested.map");
+    app.dispatch(Action::SaveMapAs(out.clone()));
+    let mut saved = map::Map::from_reader(std::io::Cursor::new(std::fs::read(&out).unwrap())).unwrap();
+    saved.validate_checksum().unwrap();
+    let mut doc = tag_doc::TagDoc::new(nested_registry());
+    doc.load(&mut saved).unwrap();
+    let read = |path: &str| {
+        let (at, _, f) = tag_api::resolve(&doc, weap(), path).unwrap();
+        tag_api::value(&doc, weap(), at, &f)
+    };
+    let count = |i: u32| structure::list(&doc, weap(), &format!("parts[{i}].bones")).unwrap().count;
+    assert_eq!([count(0), count(1), count(2)], [0, 2, 3]);
+    assert_eq!([read("parts[1].bones[1].bone"), read("parts[2].bones[2].bone")], [json!(21), json!(32)]);
+    assert_eq!([read("parts[0].value"), read("parts[1].value"), read("parts[2].value")], [json!(9), json!(7), json!(5)]);
+
+    // Undone, nothing of any of them is left.
+    while app.tags.can_undo() {
+        app.dispatch(Action::Undo);
+    }
+    assert!(app.tags.grown().is_empty() && app.tags.grown_trees().is_empty());
+    assert!(app.tags.patches().is_empty(), "{:x?}", app.tags.patches());
 }
 
 /// A page of a long list reads its own rows; a search stops when the page

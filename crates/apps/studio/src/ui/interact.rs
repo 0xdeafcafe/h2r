@@ -738,25 +738,6 @@ pub(crate) fn toggle_sheet(app: &mut crate::app::App) {
     }
 }
 
-/// The keyboard shortcuts page's body (`LinkPage::Shortcuts`): the table,
-/// a section per context, scrolling under the note. Escape closes it.
-pub(crate) fn sheet_page(ui: &Ui, app: &mut crate::app::App) {
-    ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
-    crate::theme::fixed_pane(ui, "##shortcut-table", [0.0, 0.0], || {
-        for (context, lines) in shortcuts::cheat_sheet() {
-            ui.separator_with_text(context.title());
-            for (keys, does) in lines {
-                ui.text(keys);
-                ui.same_line_with_pos(150.0);
-                ui.text_disabled(does);
-            }
-        }
-    });
-    if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Escape, false) {
-        app.close_tool_page(crate::app::shell::LinkPage::Shortcuts);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

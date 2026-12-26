@@ -30,6 +30,8 @@ pub struct Level {
     pub portals: Vec<Portal>,
     /// Each face's lightmap coordinates, or empty when the caller has none.
     pub lightmap: Vec<[[f32; 2]; 3]>,
+    /// Places players start at and things they pick up lie at.
+    pub played: Vec<Vec3>,
 }
 
 pub(crate) fn points(face: &Face) -> [Vec3; 3] {

@@ -26,6 +26,7 @@ use scenario_edit::geometry::{Ray, Vec3};
 use serde_json::{Value, json};
 
 use super::App;
+use crate::viewport::desk::ToolStore;
 
 /// What a tool of the strip makes: its name, shape, size in units and param.
 const KINDS: [(&str, Shape, [u16; 3], u16); 12] = [
@@ -168,12 +169,12 @@ pub fn put_file(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), Stri
 
 /// Puts each of `files` to its `before` (`undo`) or `after` side. When one
 /// fails, those already put go back and the error names it.
-fn put_side(files: &[FileChange], undo: bool) -> Result<(), String> {
+fn put_side(store: &dyn ToolStore, files: &[FileChange], undo: bool) -> Result<(), String> {
     let side = |f: &FileChange, undo: bool| if undo { f.before.clone() } else { f.after.clone() };
     for (i, f) in files.iter().enumerate() {
-        if let Err(e) = put_file(&f.path, side(f, undo).as_deref()) {
+        if let Err(e) = store.put_file(&f.path, side(f, undo).as_deref()) {
             for g in &files[..i] {
-                let _ = put_file(&g.path, side(g, !undo).as_deref());
+                let _ = store.put_file(&g.path, side(g, !undo).as_deref());
             }
             return Err(e);
         }
@@ -309,27 +310,33 @@ impl Blockout {
 
     /// Makes `doc` the document, as one undo step called `what`. It is
     /// written first: an edit that cannot be written is not made.
-    pub fn commit(&mut self, doc: Document, what: String) -> Result<(), String> {
-        self.commit_with(doc, what, Vec::new())
+    pub(crate) fn commit(&mut self, store: &dyn ToolStore, doc: Document, what: String) -> Result<(), String> {
+        self.commit_with(store, doc, what, Vec::new())
     }
 
     /// [`Self::commit`] with package files written beside the document in
     /// the same step: each `(path, bytes)`, its bytes before kept for Undo.
     /// The files go first and the document last; when any write fails,
     /// every file goes back to what it held and nothing is made.
-    pub fn commit_with(&mut self, doc: Document, what: String, files: Vec<(PathBuf, Vec<u8>)>) -> Result<(), String> {
+    pub(crate) fn commit_with(
+        &mut self,
+        store: &dyn ToolStore,
+        doc: Document,
+        what: String,
+        files: Vec<(PathBuf, Vec<u8>)>,
+    ) -> Result<(), String> {
         let Some(o) = self.open.as_mut() else {
             return Err("no block-out document is open".into());
         };
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
         let files = files
             .into_iter()
-            .map(|(path, after)| Ok(FileChange { before: read_bytes(&path)?, after: Some(after), path }))
+            .map(|(path, after)| Ok(FileChange { before: store.read_file(&path)?, after: Some(after), path }))
             .collect::<Result<Vec<_>, String>>()?;
-        put_side(&files, false)?;
-        if let Err(e) = std::fs::write(&o.path, &text) {
-            let _ = put_side(&files, true);
-            return Err(format!("{}: {e}", o.path.display()));
+        put_side(store, &files, false)?;
+        if let Err(e) = store.write_blockout(&o.path, &text) {
+            let _ = put_side(store, &files, true);
+            return Err(e);
         }
         let before = std::mem::replace(&mut o.doc, doc);
         let (was, now) = (before.clone(), o.doc.clone());
@@ -348,29 +355,33 @@ impl Blockout {
 
     /// One edit of the open document, one undo step: `f` makes the next
     /// document, the step's name and what the caller wants back.
-    pub fn edit<T>(&mut self, f: impl FnOnce(&Document) -> Result<(Document, String, T), String>) -> Result<T, String> {
+    pub(crate) fn edit<T>(
+        &mut self,
+        store: &dyn ToolStore,
+        f: impl FnOnce(&Document) -> Result<(Document, String, T), String>,
+    ) -> Result<T, String> {
         let doc = self.doc().ok_or("no block-out document is open")?.clone();
         let (next, what, out) = f(&doc)?;
-        self.commit(next, what)?;
+        self.commit(store, next, what)?;
         Ok(out)
     }
 
     /// A face handle's drag let go: the brush takes the size and place the
     /// drag made.
-    pub fn apply_brush(&mut self, brush: &Brush) -> Result<(), String> {
+    pub(crate) fn apply_brush(&mut self, store: &dyn ToolStore, brush: &Brush) -> Result<(), String> {
         let id = brush.id.clone();
         let change = Change {
             size: Some(brush.size),
             at: Some(brush.at),
             ..Change::default()
         };
-        self.edit(|d| set(d, &id, change).map(|(n, _)| (n, format!("resize {id}"), ())))
+        self.edit(store, |d| set(d, &id, change).map(|(n, _)| (n, format!("resize {id}"), ())))
     }
 
     /// The picked brush is deleted.
-    pub fn remove_selected(&mut self) -> Result<(), String> {
+    pub(crate) fn remove_selected(&mut self, store: &dyn ToolStore) -> Result<(), String> {
         let Some(id) = self.selected.clone() else { return Ok(()) };
-        self.edit(|d| remove(d, Some(id.as_str()), None).map(|(n, _)| (n, format!("remove {id}"), ())))?;
+        self.edit(store, |d| remove(d, Some(id.as_str()), None).map(|(n, _)| (n, format!("remove {id}"), ())))?;
         self.selected = None;
         Ok(())
     }
@@ -388,7 +399,7 @@ impl Blockout {
 
     /// One step of undo (or, with `undo` false, redo): what it was, or
     /// `None` when there is none.
-    pub fn step(&mut self, undo: bool) -> Result<Option<String>, String> {
+    pub(crate) fn step(&mut self, store: &dyn ToolStore, undo: bool) -> Result<Option<String>, String> {
         let Some(o) = self.open.as_mut() else {
             return Ok(None);
         };
@@ -400,7 +411,7 @@ impl Blockout {
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
         // A file changed outside the step since it was written stops it.
         for f in &files {
-            let now = read_bytes(&f.path)?;
+            let now = store.read_file(&f.path)?;
             if now != (if undo { f.after.clone() } else { f.before.clone() }) {
                 return Err(format!(
                     "{} has changed since \"{what}\"; it is left as it is and the step is not {}",
@@ -409,10 +420,10 @@ impl Blockout {
                 ));
             }
         }
-        put_side(&files, undo)?;
-        if let Err(e) = std::fs::write(&o.path, &text) {
-            let _ = put_side(&files, !undo);
-            return Err(format!("{}: {e}", o.path.display()));
+        put_side(store, &files, undo)?;
+        if let Err(e) = store.write_blockout(&o.path, &text) {
+            let _ = put_side(store, &files, !undo);
+            return Err(e);
         }
         if undo {
             o.undo.pop();
@@ -933,7 +944,7 @@ impl App {
 
     /// Undo or redo one step of the document.
     pub(super) fn blockout_undo_redo(&mut self, undo: bool) {
-        match self.blockout.step(undo) {
+        match self.blockout.step(&self.tool_store(), undo) {
             Ok(Some(what)) => {
                 self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" }));
                 // A plan's Accept also wrote the plan and its receipt.
@@ -948,14 +959,15 @@ impl App {
     pub fn blockout_set_form(&mut self, id: &str, form: Form) {
         let change = Change { form: Some(form), ..Change::default() };
         let name = id.to_owned();
-        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, format!("make {name} {}", form.name()), b))) {
+        let what = format!("make {name} {}", form.name());
+        if let Err(e) = self.blockout.edit(&self.tool_store(), |d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
 
     /// The grid takes `grid` units.
     pub fn blockout_set_grid(&mut self, grid: u16) {
-        let r = self.blockout.edit(|d| {
+        let r = self.blockout.edit(&self.tool_store(), |d| {
             let mut next = d.clone();
             next.grid = grid;
             next.check().map_err(|e| e.to_string())?;
@@ -1097,11 +1109,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("blockout-state-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("blockout.yaml");
+        let store = crate::app::desk::HostStore::default();
         let mut s = Blockout::default();
         s.sync("yard", path.clone(), doc());
         assert!(s.preview.built.is_some(), "{:?}", s.preview.error);
         let (next, _) = add(s.doc().unwrap(), spec([-3.0, -3.0, 0.0])).unwrap();
-        s.commit(next, "add cover-1".into()).unwrap();
+        s.commit(&store, next, "add cover-1".into()).unwrap();
         assert_eq!(s.doc().unwrap().brushes.len(), 3);
         assert!(std::fs::read_to_string(&path).unwrap().contains("cover-1"));
         assert_eq!((s.can_undo(), s.can_redo()), (true, false));
@@ -1109,12 +1122,12 @@ mod tests {
         let on_disk = Document::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         s.sync("yard", path.clone(), on_disk);
         assert!(s.can_undo());
-        assert_eq!(s.step(true).unwrap().as_deref(), Some("add cover-1"));
+        assert_eq!(s.step(&store, true).unwrap().as_deref(), Some("add cover-1"));
         assert_eq!(s.doc().unwrap().brushes.len(), 2);
         assert!(!std::fs::read_to_string(&path).unwrap().contains("cover-1"));
-        assert_eq!(s.step(false).unwrap().as_deref(), Some("add cover-1"));
+        assert_eq!(s.step(&store, false).unwrap().as_deref(), Some("add cover-1"));
         assert_eq!(s.doc().unwrap().brushes.len(), 3);
-        assert_eq!(s.step(false).unwrap(), None);
+        assert_eq!(s.step(&store, false).unwrap(), None);
         // A file changed by hand is a new document.
         s.sync("yard", path, doc());
         assert!(!s.can_undo());

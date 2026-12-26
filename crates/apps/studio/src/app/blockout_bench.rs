@@ -166,7 +166,7 @@ impl App {
         let faces = ROLES.iter().map(|r| ((*r).to_owned(), material.to_owned())).collect();
         let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
         let what = format!("material of {id}");
-        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(&self.tool_store(), |d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
@@ -180,14 +180,14 @@ impl App {
         faces.insert(role.to_owned(), material.to_owned());
         let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
         let what = format!("{role} material of {id}");
-        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(&self.tool_store(), |d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
 
     /// Brush `id` joins `group`, or leaves its group with `None`: one undo step.
     pub fn blockout_set_group(&mut self, id: &str, group: Option<&str>) {
-        if let Err(e) = self.blockout.group(&[id.to_owned()], group) {
+        if let Err(e) = self.blockout.group(&self.tool_store(), &[id.to_owned()], group) {
             self.error(e);
         }
     }
@@ -206,7 +206,7 @@ impl App {
         size[axis] = units;
         let (name, change) = (id.to_owned(), Change { size: Some(size), ..Change::default() });
         let what = format!("size of {id}");
-        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(&self.tool_store(), |d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(of("floor"), Some("starter/forerunner_floor"));
         assert_eq!(of("wall"), Some("starter/human_concrete"), "the other faces keep theirs");
         assert_eq!(of("ceiling"), Some("starter/human_concrete"));
-        assert!(app.blockout.step(true).unwrap().is_some());
+        assert!(app.blockout.step(&app.tool_store(), true).unwrap().is_some());
         assert_eq!(app.blockout.settings("ramp").unwrap().faces[0].1, "starter/human_concrete", "one undo step");
     }
 
@@ -308,9 +308,9 @@ mod tests {
         assert_eq!(app.blockout.settings("ramp").unwrap().size, [512, 256, 160]);
         app.blockout_set_material("ramp", "starter/human_concrete");
         assert_eq!(app.blockout.settings("ramp").unwrap().material, "starter/human_concrete");
-        assert!(app.blockout.step(true).unwrap().is_some());
+        assert!(app.blockout.step(&app.tool_store(), true).unwrap().is_some());
         assert_eq!(app.blockout.settings("ramp").unwrap().material, "dev");
-        assert!(app.blockout.step(true).unwrap().is_some());
+        assert!(app.blockout.step(&app.tool_store(), true).unwrap().is_some());
         assert_eq!(app.blockout.settings("ramp").unwrap().size, [512, 256, 128]);
     }
 

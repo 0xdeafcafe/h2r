@@ -248,12 +248,10 @@ pub fn count_words(count: u32, capacity: u32) -> String {
     }
 }
 
-/// Whether the list may grow past its room: growing is on, and the list
-/// is not a structure BSP's or in room that grew and is not yet saved.
-pub fn can_grow(doc: &TagDoc, tag: TagId, list: &List) -> bool {
-    doc.allow_growth
-        && doc.tag(tag).is_some_and(|t| t.bsp.is_none())
-        && !doc.is_grown_room(list.pair)
+/// Whether a list of `tag` may grow past its room: growing is on, and the
+/// tag is not a structure BSP's.
+pub fn can_grow(doc: &TagDoc, tag: TagId) -> bool {
+    doc.allow_growth && doc.tag(tag).is_some_and(|t| t.bsp.is_none())
 }
 
 // --- Preflight ---
@@ -330,23 +328,22 @@ fn room_refusal(doc: &TagDoc, tag: TagId, list: &List, at: u32, count: usize) ->
     if (list.count as usize).saturating_add(count) <= list.capacity as usize {
         return None;
     }
-    doc.growth_refusal(tag, list.pair, &list.child).map(str::to_owned)
+    doc.growth_refusal(tag).map(str::to_owned)
 }
 
 /// Whether the list is full: no room left, and growing it refused. A
 /// full list's Add, Insert and Duplicate say so in their label.
 pub fn is_full(doc: &TagDoc, tag: TagId, list: &List) -> bool {
-    list.count >= list.capacity && !can_grow(doc, tag, list)
+    list.count >= list.capacity && !can_grow(doc, tag)
 }
 
 // --- Deep copy ---
 
 /// What a copy of element `i` copies besides its own bytes, or why it
 /// cannot be copied. An element with no nested elements or data is copied
-/// as it is. One with them needs room for the copy in the list as it is
-/// (a copy in grown room could not hold new room of its own until the map
-/// is saved), growing on for the nested room, and nested elements with no
-/// lists or data of their own: a copy goes one level deep.
+/// as it is. One with them needs growing on for the nested room, and
+/// nested elements with no lists or data of their own: a copy goes one
+/// level deep.
 pub fn copy_plan(doc: &TagDoc, tag: TagId, list: &List, i: u32) -> Result<Copied, String> {
     if i >= list.count {
         return Err("no such element".into());
@@ -384,17 +381,11 @@ pub fn copy_plan(doc: &TagDoc, tag: TagId, list: &List, i: u32) -> Result<Copied
     if plan.is_empty() {
         return Ok(plan);
     }
-    if doc.is_grown_room(list.address) {
-        return Err("the list lies in room that grew and is not saved yet: save, reopen the map, then copy".into());
-    }
-    if list.count >= list.capacity {
-        return Err(format!(
-            "{} is full: a copy with nested lists or data needs room in the list as it is",
-            list.label
-        ));
-    }
     if !doc.allow_growth {
         return Err("a copy's nested lists and data need new room: turn on Edit > Allow growing full blocks".into());
+    }
+    if let Some(why) = doc.growth_refusal(tag) {
+        return Err(why.into());
     }
     Ok(plan)
 }
@@ -407,13 +398,6 @@ pub fn copies_plan(doc: &TagDoc, tag: TagId, list: &List, indices: &[u32]) -> Re
         all.lists += one.lists;
         all.elements += one.elements;
         all.data += one.data;
-    }
-    if !all.is_empty() && list.count as usize + indices.len() > list.capacity as usize {
-        return Err(format!(
-            "{} has room for {} more: copies with nested lists or data need room in the list as it is",
-            list.label,
-            list.capacity - list.count.min(list.capacity)
-        ));
     }
     Ok(all)
 }

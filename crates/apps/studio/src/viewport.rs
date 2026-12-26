@@ -359,6 +359,11 @@ pub struct World {
     /// Escape this frame, with no popup open and no game holding the keys:
     /// the armed tool is put down.
     pub cancel: bool,
+    /// The marks are in the picture already: the game drew them, and the
+    /// captions and handles alone go over it.
+    pub marks_by_game: bool,
+    /// The gizmo is in the picture already: ImGuizmo's handles are clear.
+    pub gizmo_by_game: bool,
 }
 
 /// The viewport's GPU state and camera interaction.
@@ -440,6 +445,8 @@ pub struct ViewportView {
     /// The placement or volume gizmo being run is the World's: `decorate`
     /// leaves it in `gizmo_seen` for the game to draw.
     world_gizmo: bool,
+    /// [`World::gizmo_by_game`] of the picture being drawn over.
+    gizmo_by_game: bool,
     /// The game draws the gizmo being run: ImGuizmo's handles are clear.
     game_draws_gizmo: bool,
     /// The World's gizmo this frame, as `editor.marks` takes it.
@@ -506,6 +513,7 @@ impl ViewportView {
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
             world_gizmo: false,
+            gizmo_by_game: false,
             game_draws_gizmo: false,
             gizmo_seen: None,
             selection_chip: None,
@@ -583,7 +591,8 @@ impl ViewportView {
     /// input on it. The actions it asks for go to `actions`.
     pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, world: &World, actions: &mut Vec<StageAction>) {
         app.sync_map_text();
-        let World { origin, size, camera: drawn_by, steer, cancel } = *world;
+        let World { origin, size, camera: drawn_by, steer, cancel, marks_by_game: by_game, gizmo_by_game } = *world;
+        self.gizmo_by_game = gizmo_by_game;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         // A click on the picture gives this window the keys: the
@@ -648,25 +657,24 @@ impl ViewportView {
             // world marks, once it holds them (`play::presence::placements`):
             // until then these are Studio's, and after it only the captions
             // and handles stay (`world_marks`).
-            let by_game = app.pairing.placements.drawn_by_game();
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(app, ui.frame_count());
             self.picture_marks.set_focus(focus);
             self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
             live.overlay(ui, &drawn_by, rect, by_game);
-            cinematics::overlay(ui, app, &drawn_by, rect, by_game);
-            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             let desk = app.desk();
+            cinematics::overlay(ui, &desk, &drawn_by, rect, by_game);
+            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             decals::overlay(ui, &desk, &drawn_by, rect, by_game);
             readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
-            encounters::overlay(ui, app, &drawn_by, rect, by_game);
-            game_setup::overlay(ui, app, &drawn_by, rect, by_game);
+            encounters::overlay(ui, &desk, &drawn_by, rect, by_game);
+            game_setup::overlay(ui, &desk, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         // A camera setup's frustum under the pointer: a click goes to its
         // shot (`cinematics::setup_pick`).
-        let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
+        let over_setup = cinematics::setup_pick(ui, &app.desk(), &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
             app.pairing.placements.show(placed, timeline::host_clock::Instant::now());
@@ -691,7 +699,6 @@ impl ViewportView {
         let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, &drawn_by, hovered && !over_gizmo && !using_gizmo);
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
-        let by_game = app.pairing.placements.drawn_by_game();
         self.mesh_overlay(ui, &app.desk(), GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &app.desk(), &drawn_by, origin, size, by_game);
@@ -1249,7 +1256,7 @@ impl ViewportView {
             })
             && let Some(mut model) = before.matrix()
         {
-            self.world_gizmo_begin(app, at, &gizmo);
+            self.world_gizmo_begin(at, &gizmo);
             let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
@@ -1267,7 +1274,7 @@ impl ViewportView {
             }
         }
         if shown && let Some(t) = app.session.selected_transform() {
-            self.world_gizmo_begin(app, at, &gizmo);
+            self.world_gizmo_begin(at, &gizmo);
             let scale = app.session.selected_scale();
             let mut model = t.matrix();
             if self.op == GizmoOp::Scale
@@ -1333,9 +1340,9 @@ impl ViewportView {
     /// `decorate` leaves it for the game to draw, and while the game does
     /// (`play::presence::gizmo`) ImGuizmo's handles are clear, so the one
     /// the game draws is the only one in the picture.
-    fn world_gizmo_begin(&mut self, app: &App, at: &GizmoAt, gizmo: &GizmoUi<'_>) {
+    fn world_gizmo_begin(&mut self, at: &GizmoAt, gizmo: &GizmoUi<'_>) {
         self.world_gizmo = at.surface == GizmoSurface::Viewport;
-        self.game_draws_gizmo = self.world_gizmo && app.pairing.gizmo.drawn_by_game();
+        self.game_draws_gizmo = self.world_gizmo && self.gizmo_by_game;
         if self.game_draws_gizmo {
             gizmo_look::hide(gizmo);
         }
@@ -1526,7 +1533,7 @@ impl ViewportView {
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
         // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
-        if app.cinematic_shown_authored().is_some() {
+        if app.cinematics.shown_authored().is_some() {
             return None;
         }
         let index = app.cinematics.point?;
@@ -1554,11 +1561,11 @@ impl ViewportView {
     ) -> Option<(bool, bool)> {
         use crate::app::EncounterAction;
         use scenario_edit::encounters::{self as enc, Target, Val};
-        if !app.encounters_open() || app.encounters.hide {
+        if !app.desk().encounters_open() || app.encounters.hide {
             return None;
         }
-        let target = app.encounter_selected()?;
-        let raw = app.encounters()?.now.raw(target)?;
+        let target = app.desk().encounter_selected()?;
+        let raw = app.session.encounters()?.now.raw(target)?;
         let (position, yaw, turns) = match target {
             Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
             Target::Position(..) => (enc::position_at(raw), 0.0, false),
@@ -1606,7 +1613,7 @@ impl ViewportView {
             };
             app.stage_dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
         }
-        if !r.1 && app.encounter_in_gesture() {
+        if !r.1 && app.encounters.in_gesture() {
             app.stage_dispatch(StageAction::Encounter(EncounterAction::EndGesture));
         }
         Some(r)

@@ -1,28 +1,29 @@
-//! Fitting (docs/apps/studio/building-tool.md, "Fitting"): which pieces
-//! close an open edge, and where they stand.
+//! Fitting (docs/apps/studio/building-tool.md, "Fitting"): which modules
+//! close a join, and where they stand.
 //!
-//! Two edges close when one runs back along the other. A piece stands
-//! upright, turned by quarter turns and mirrored only when it may be, so
-//! there are at most eight ways to lay an edge along another; each is
-//! measured, and the ones within the tolerances are ranked.
+//! Two joins close when the edges of one run back along the edges of the
+//! other: a wall's end section against the next wall's, not a line against
+//! a line. A module stands upright, at an angle the style's levels use to
+//! what it joins, and mirrored only when it may be. Each way is measured,
+//! and the ones within the tolerances are ranked.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::geom::{QUARTERS, Transform, Vec2, Vec3, add, dot, length, scale, sub};
-use crate::pieces::{Library, Light, Piece, PieceId};
-use crate::profile::OpenEdge;
+use crate::geom::{QUARTERS, Transform, Vec2, Vec3, add, dot, length, normalize, scale, sub};
+use crate::modules::{Across, Join, Module, ModuleId, Segment, Turn, same_angle};
+use crate::pieces::{Library, Light};
 use crate::role::Role;
 use crate::style::Style;
 
-/// How close two edges lie, best first.
+/// How close two joins lie, best first.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Grade {
     /// The corners are the same corners.
     Exact,
     /// The corners are drawn together and nothing shows.
     Close,
-    /// It holds, and a trim piece covers the joint.
+    /// It holds, and trim covers the joint.
     NeedsTrim,
 }
 
@@ -30,13 +31,13 @@ pub enum Grade {
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Limit {
     pub grade: Grade,
-    /// The mean distance between the two edges.
+    /// The mean distance between the two joins.
     pub mean: f32,
     /// The largest.
     pub worst: f32,
 }
 
-/// The tolerance table. Past the last row a piece is refused.
+/// The tolerance table. Past the last row a module is refused.
 pub const LIMITS: [Limit; 3] = [
     Limit {
         grade: Grade::Exact,
@@ -56,13 +57,13 @@ pub const LIMITS: [Limit; 3] = [
 ];
 /// The last row.
 const LAST: Limit = LIMITS[2];
+/// How much longer one join may be than the other and still close all of
+/// it: the last limit at both ends.
+const SPARE: f32 = 2.0 * LAST.worst;
 
 /// Past this cosine between two surfaces' ways out of a shared edge, one
 /// lies back over the other.
 const FOLDS_BACK: f32 = 0.7;
-/// How far a piece may be turned off the way that was asked for (a cosine,
-/// about 35 degrees).
-const AS_ASKED: f32 = 0.82;
 
 /// What each part of the score counts for; every part runs from 0, the
 /// best, to 1.
@@ -71,80 +72,54 @@ const TEXTURE: f32 = 0.6;
 const FOLD: f32 = 0.5;
 const LEFT_OPEN: f32 = 0.3;
 const MIRRORED: f32 = 0.05;
-/// The level never put the piece there.
+/// The level never put the module there.
 const UNTRIED: f32 = 0.02;
 
-/// How the piece across an edge should lie.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Want {
-    /// Its own way out over the edge, and its normal there.
-    pub facing: Vec3,
-    pub normal: Vec3,
-    /// Refuse a piece that lies otherwise, or only rank it lower.
-    pub strict: bool,
-}
+/// A sample at least this often along a join, up to a number of them.
+const STEP: f32 = 0.25;
+const SAMPLES: f32 = 96.0;
 
-/// What the level had across an edge.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Had {
-    pub material: String,
-    /// The piece and where it stood.
-    pub piece: Option<(PieceId, Transform)>,
-}
-
-/// An open edge to close, where it stands.
+/// A join to close, where it stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
-    /// In order, with the standing piece on the left.
-    pub points: Vec<Vec3>,
-    /// Per stretch, as [`OpenEdge::uvs`]; empty when no piece stands there.
-    pub uvs: Vec<[Vec2; 2]>,
-    pub facing: Vec3,
-    pub normal: Vec3,
-    /// The standing piece's material at the edge.
-    pub material: Option<String>,
-    /// Whether it goes round a doorway.
-    pub door: bool,
-    pub want: Option<Want>,
-    pub had: Option<Had>,
+    /// Its faces on the left of each segment.
+    pub join: Join,
+    /// Of each segment, its material; empty when no module stands there.
+    pub materials: Vec<String>,
+    /// How the standing module is turned. The angles tried are from it.
+    pub turn: [f32; 2],
+    /// The module the level had there, and where.
+    pub had: Option<(ModuleId, Transform)>,
 }
 
 impl Target {
-    /// The open edge `edge` of `piece` standing at `at`. The piece across
-    /// it is asked to lie as the level had it, loosely.
-    pub fn of(piece: &Piece, edge: usize, at: &Transform) -> Option<Target> {
-        let e = piece.edges.get(edge)?;
-        let (mut points, mut uvs): (Vec<Vec3>, _) = (
-            e.points.iter().map(|&p| at.point(p)).collect(),
-            e.uvs.clone(),
-        );
-        if at.mirror {
-            // A mirror swaps left and right: walked back, the piece is on
-            // the left again.
-            points.reverse();
-            uvs = uvs.into_iter().rev().map(|[a, b]| [b, a]).collect();
-        }
+    /// The join `join` of `module` standing at `at`.
+    pub fn of(module: &Module, join: usize, at: &Transform) -> Option<Target> {
+        let j = module.joins.get(join)?;
+        let segments = j.segments.iter().map(|s| moved(s, at)).collect();
+        let name = |s: &Segment| module.materials[usize::from(s.material)].name.clone();
         Some(Target {
-            points,
-            uvs,
-            facing: at.vector(e.facing),
-            normal: at.vector(e.normal),
-            material: Some(piece.materials[usize::from(e.material)].name.clone()),
-            door: e.door.is_some(),
-            want: e.beyond.as_ref().map(|b| Want {
-                facing: at.vector(b.facing),
-                normal: at.vector(b.normal),
-                strict: false,
-            }),
-            had: e.beyond.as_ref().map(|b| Had {
-                material: b.material.clone(),
-                piece: b
-                    .piece
-                    .clone()
-                    .zip(b.at)
-                    .map(|(id, stood)| (id, at.of(&stood))),
-            }),
+            join: Join::new(segments, j.across.clone()),
+            materials: j.segments.iter().map(name).collect(),
+            turn: at.turn,
+            had: match &j.across {
+                Across::Module { id, at: stood } => Some((id.clone(), at.of(stood))),
+                _ => None,
+            },
         })
+    }
+}
+
+/// A segment where its module stands. A mirror swaps left and right:
+/// walked back, the face is on the left again.
+fn moved(s: &Segment, at: &Transform) -> Segment {
+    let ([a, b], [ua, ub]) = (s.ends.map(|p| at.point(p)), s.uvs);
+    Segment {
+        ends: if at.mirror { [b, a] } else { [a, b] },
+        uvs: if at.mirror { [ub, ua] } else { [ua, ub] },
+        normal: at.vector(s.normal),
+        met: s.met.map(|n| at.vector(n)),
+        material: s.material,
     }
 }
 
@@ -153,19 +128,19 @@ impl Target {
 pub struct Ask {
     /// Only these roles; empty: any.
     pub roles: Vec<Role>,
-    /// Only pieces that close the whole edge.
+    /// Only modules that close the whole join.
     pub whole: bool,
 }
 
-/// A piece that closes an edge, or part of it.
+/// A module that closes a join, or part of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fit {
-    pub piece: PieceId,
-    /// Which of its edges.
-    pub edge: usize,
+    pub module: ModuleId,
+    /// Which of its joins.
+    pub join: usize,
     pub at: Transform,
-    /// The stretch of the target it closes, along its length.
-    pub covers: [f32; 2],
+    /// How much of the target's length it closes, from 0 to 1.
+    pub covers: f32,
     pub grade: Grade,
     pub mean: f32,
     pub worst: f32,
@@ -175,68 +150,57 @@ pub struct Fit {
     pub score: f32,
 }
 
-/// Why a piece does not close an edge.
+/// Why a module does not close a join.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     OtherStyle {
         from: String,
         style: String,
     },
-    /// It carries a glowing strip.
+    /// More of it glows than a trim.
     Glows,
     OtherRole {
         role: Role,
     },
-    /// It has no open edge that was measured.
+    /// It has no join.
     Closed,
-    /// One of the two edges goes round a doorway and the other does not.
-    Doorway {
-        target: bool,
-    },
-    /// Its edge is longer than the target.
+    /// Its join is longer than the target.
     Longer {
         by: f32,
     },
-    /// Its edge is shorter, and the whole edge was asked for.
+    /// Its join is shorter, and the whole was asked for.
     Shorter {
         by: f32,
     },
-    /// No quarter turn lays its edge along the target.
+    /// No turn lays its join along the target.
     OtherWay,
-    /// The edges run alike and lie too far apart.
+    /// The joins run alike and lie too far apart.
     Shape {
         worst: f32,
     },
-    /// It would lie back over the standing piece.
+    /// It would lie back over the standing module.
     FoldsBack,
-    /// It would not lie the way that was asked for.
-    NotAsAsked,
     /// It would close it mirrored, and it may not be.
     OnlyMirrored,
-    /// It would close it turned, and it may not be.
-    OnlyTurned,
 }
 
 impl Refusal {
-    /// How near the piece came: the reason to give is the nearest one.
+    /// How near the module came: the reason to give is the nearest one.
     fn rank(&self) -> (u8, f32) {
         match self {
             Refusal::OtherStyle { .. } => (0, 0.0),
             Refusal::Glows => (1, 0.0),
             Refusal::OtherRole { .. } => (2, 0.0),
             Refusal::Closed => (3, 0.0),
-            Refusal::Doorway { .. } => (4, 0.0),
-            Refusal::Longer { by } | Refusal::Shorter { by } => (5, -by),
-            Refusal::OtherWay => (6, 0.0),
-            Refusal::Shape { worst } => (7, -worst),
-            Refusal::FoldsBack => (8, 0.0),
-            Refusal::NotAsAsked => (9, 0.0),
-            Refusal::OnlyMirrored => (10, 0.0),
-            Refusal::OnlyTurned => (11, 0.0),
+            Refusal::Longer { by } | Refusal::Shorter { by } => (4, -by),
+            Refusal::OtherWay => (5, 0.0),
+            Refusal::Shape { worst } => (6, -worst),
+            Refusal::FoldsBack => (7, 0.0),
+            Refusal::OnlyMirrored => (8, 0.0),
         }
     }
 
-    /// Whether this piece came nearer than `other`.
+    /// Whether this module came nearer than `other`.
     fn beats(&self, other: &Refusal) -> bool {
         let (a, b) = (self.rank(), other.rank());
         a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).is_gt()
@@ -251,18 +215,15 @@ impl Refusal {
     pub fn key(&self) -> &'static str {
         match self {
             Refusal::OtherStyle { .. } => "another style",
-            Refusal::Glows => "a glowing strip",
+            Refusal::Glows => "glows",
             Refusal::OtherRole { .. } => "another role",
-            Refusal::Closed => "no open edge",
-            Refusal::Doorway { .. } => "doorway or not",
+            Refusal::Closed => "no join",
             Refusal::Longer { .. } => "too long",
             Refusal::Shorter { .. } => "too short",
             Refusal::OtherWay => "runs another way",
             Refusal::Shape { .. } => "another shape",
             Refusal::FoldsBack => "folds back",
-            Refusal::NotAsAsked => "lies another way",
             Refusal::OnlyMirrored => "only mirrored",
-            Refusal::OnlyTurned => "only turned",
         }
     }
 }
@@ -273,19 +234,13 @@ impl fmt::Display for Refusal {
             Refusal::OtherStyle { from, style } => {
                 write!(f, "It is not {style}: it comes from {from}.")
             }
-            Refusal::Glows => f.write_str("It has a glowing strip on it."),
+            Refusal::Glows => f.write_str("It is a light: more of it glows than a trim."),
             Refusal::OtherRole { role } => write!(
                 f,
                 "It is not what was asked for: {}.",
                 role.name().to_lowercase()
             ),
-            Refusal::Closed => f.write_str("It has no open edge to join."),
-            Refusal::Doorway { target: true } => {
-                f.write_str("This edge goes round a doorway and the piece has none.")
-            }
-            Refusal::Doorway { target: false } => {
-                f.write_str("Its open edge goes round a doorway.")
-            }
+            Refusal::Closed => f.write_str("It has no open side to join."),
             Refusal::Longer { by } => write!(f, "Its edge is {by:.2} units too long."),
             Refusal::Shorter { by } => write!(f, "Its edge is {by:.2} units too short."),
             Refusal::OtherWay => f.write_str("Its edge runs another way, however it is turned."),
@@ -293,110 +248,116 @@ impl fmt::Display for Refusal {
                 write!(f, "Its edge has another shape: it is {worst:.2} units off.")
             }
             Refusal::FoldsBack => {
-                f.write_str("It would lie back over the piece that stands there.")
+                f.write_str("It would lie back over the module that stands there.")
             }
-            Refusal::NotAsAsked => f.write_str("It would not face the way this edge needs."),
             Refusal::OnlyMirrored => {
                 f.write_str("It fits only mirrored, and its markings would read backwards.")
             }
-            Refusal::OnlyTurned => f.write_str("It fits only turned, and it may not be turned."),
         }
     }
 }
 
-/// A profile measured along its length.
-struct Line<'a> {
-    points: &'a [Vec3],
-    along: Vec<f32>,
+/// A point of a join.
+struct Sample {
+    at: Vec3,
+    /// Along the join there.
+    way: Vec3,
+    uv: Vec2,
+    segment: usize,
 }
 
-impl<'a> Line<'a> {
-    fn new(points: &'a [Vec3]) -> Line<'a> {
-        let mut along = vec![0.0; points.len()];
-        for i in 1..points.len() {
-            along[i] = along[i - 1] + length(sub(points[i], points[i - 1]));
+fn samples(segments: &[Segment], whole: f32) -> Vec<Sample> {
+    let step = STEP.max(whole / SAMPLES);
+    let mut out = Vec::new();
+    for (segment, s) in segments.iter().enumerate() {
+        let [a, b] = s.ends;
+        let d = sub(b, a);
+        let n = ((length(d) / step).ceil() as usize).max(1);
+        for k in 0..n {
+            let t = (k as f32 + 0.5) / n as f32;
+            out.push(Sample {
+                at: add(a, scale(d, t)),
+                way: normalize(d),
+                uv: uv_at(s, t),
+                segment,
+            });
         }
-        Line { points, along }
     }
-
-    fn length(&self) -> f32 {
-        self.along.last().copied().unwrap_or(0.0)
-    }
-
-    /// The stretch `s` along falls in, and how far along that.
-    fn at(&self, s: f32) -> (usize, f32) {
-        let i = self
-            .along
-            .partition_point(|&a| a <= s)
-            .clamp(1, self.along.len() - 1)
-            - 1;
-        let run = self.along[i + 1] - self.along[i];
-        (
-            i,
-            if run > 0.0 {
-                ((s - self.along[i]) / run).clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
-        )
-    }
-
-    fn point(&self, (i, t): (usize, f32)) -> Vec3 {
-        add(
-            self.points[i],
-            scale(sub(self.points[i + 1], self.points[i]), t),
-        )
-    }
+    out
 }
 
-fn uv_at(uvs: &[[Vec2; 2]], (i, t): (usize, f32)) -> Option<Vec2> {
-    let [a, b] = *uvs.get(i)?;
-    Some([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+fn uv_at(s: &Segment, t: f32) -> Vec2 {
+    let [a, b] = s.uvs;
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-/// Every way `piece` closes `target`, best first, or the nearest it came.
-pub fn fit(target: &Target, piece: &Piece, style: &Style, ask: &Ask) -> Result<Vec<Fit>, Refusal> {
+/// The segment that runs back past `p` nearest to it: how far, which, and
+/// how far along.
+fn nearest(p: &Sample, segments: &[Segment]) -> (f32, usize, f32) {
+    let mut best = (f32::INFINITY, 0, 0.0);
+    for (i, s) in segments.iter().enumerate() {
+        let d = sub(s.ends[1], s.ends[0]);
+        let long2 = dot(d, d);
+        if long2 <= 0.0 || dot(d, p.way) > -0.5 * long2.sqrt() {
+            continue;
+        }
+        let t = (dot(sub(p.at, s.ends[0]), d) / long2).clamp(0.0, 1.0);
+        let far = length(sub(p.at, add(s.ends[0], scale(d, t))));
+        if far < best.0 {
+            best = (far, i, t);
+        }
+    }
+    best
+}
+
+/// Every way `module` closes `target`, best first, or the nearest it came.
+/// `turns` are the angles to try, as [`Library::turns`].
+pub fn fit(
+    target: &Target,
+    module: &Module,
+    style: &Style,
+    turns: &[Turn],
+    ask: &Ask,
+) -> Result<Vec<Fit>, Refusal> {
     let other = |what: &str| Refusal::OtherStyle {
         from: what.to_string(),
         style: style.name.to_string(),
     };
-    if !style.has_level(&piece.level) {
-        return Err(other(&piece.level));
+    if !style.has_level(&module.level) {
+        return Err(other(&module.level));
     }
-    if !style.has_material(&piece.materials[0].name) {
-        return Err(other(&piece.materials[0].name));
+    if !style.has_material(&module.materials[0].name) {
+        return Err(other(&module.materials[0].name));
     }
-    if piece.light == Light::Strip {
+    if module.light == Light::Panel {
         return Err(Refusal::Glows);
     }
-    if !ask.roles.is_empty() && !ask.roles.contains(&piece.role) {
-        return Err(Refusal::OtherRole { role: piece.role });
+    if !ask.roles.is_empty() && !ask.roles.contains(&module.role) {
+        return Err(Refusal::OtherRole { role: module.role });
     }
     let mut found: Vec<Fit> = Vec::new();
-    let mut nearest = Refusal::Closed;
-    let line = Line::new(&target.points);
-    if !(line.length() > 0.0) {
-        return Err(nearest);
+    let mut why = Refusal::Closed;
+    if target.join.length <= 0.0 {
+        return Err(why);
     }
-    for (i, edge) in piece.edges.iter().enumerate() {
-        match lay(target, &line, piece, i, edge, ask) {
+    for (i, join) in module.joins.iter().enumerate() {
+        match lay(target, module, i, join, turns, ask) {
             Ok(fits) => found.extend(fits),
-            Err(why) => nearest = nearest.or(why),
+            Err(reason) => why = why.or(reason),
         }
     }
     if found.is_empty() {
-        return Err(nearest);
+        return Err(why);
     }
     found.sort_by(order);
     Ok(found)
 }
 
-/// Best first; between equals by name, edge and place, so the order never
+/// Best first; between equals by name, join and place, so the order never
 /// depends on anything else.
 fn order(a: &Fit, b: &Fit) -> std::cmp::Ordering {
     let place = |f: &Fit| {
         [
-            f.covers[0],
             f.at.turn[0],
             f.at.turn[1],
             f.at.offset[0],
@@ -406,8 +367,8 @@ fn order(a: &Fit, b: &Fit) -> std::cmp::Ordering {
     };
     a.score
         .total_cmp(&b.score)
-        .then_with(|| a.piece.cmp(&b.piece))
-        .then(a.edge.cmp(&b.edge))
+        .then_with(|| a.module.cmp(&b.module))
+        .then(a.join.cmp(&b.join))
         .then(a.at.mirror.cmp(&b.at.mirror))
         .then_with(|| {
             let pairs = place(a).into_iter().zip(place(b));
@@ -418,179 +379,175 @@ fn order(a: &Fit, b: &Fit) -> std::cmp::Ordering {
         })
 }
 
-/// Every way one edge of a piece lies along the target.
+/// The size of the box round some points.
+fn reach(points: impl Iterator<Item = Vec3>) -> Vec3 {
+    let mut bounds = crate::geom::EMPTY;
+    points.for_each(|p| crate::geom::grow(&mut bounds, p));
+    crate::geom::extent(&bounds)
+}
+
+/// Every way one join of a module lies along the target.
 fn lay(
     target: &Target,
-    line: &Line,
-    piece: &Piece,
+    module: &Module,
     i: usize,
-    edge: &OpenEdge,
+    join: &Join,
+    turns: &[Turn],
     ask: &Ask,
 ) -> Result<Vec<Fit>, Refusal> {
-    if target.door != edge.door.is_some() {
-        return Err(Refusal::Doorway {
-            target: target.door,
-        });
-    }
-    let (have, want) = (edge.length, line.length());
-    if have > want + LAST.worst {
+    let (have, want) = (join.length, target.join.length);
+    if have > want + SPARE {
         return Err(Refusal::Longer { by: have - want });
     }
-    let whole = have >= want - LAST.worst;
-    if !whole && (ask.whole || target.door) {
+    let whole = have >= want - SPARE;
+    if !whole && ask.whole {
         return Err(Refusal::Shorter { by: want - have });
     }
-    // A shorter edge goes against either end; the middle is what the next
-    // piece closes.
-    let spans = if whole {
-        vec![[0.0, want]]
-    } else {
-        vec![[0.0, have], [want - have, want]]
-    };
-    // No turn changes how far an edge runs or climbs, so most edges are
-    // refused before they are measured.
-    let reach = |from: Vec3, to: Vec3| {
-        let d = sub(to, from);
-        [(d[0] * d[0] + d[1] * d[1]).sqrt(), d[2].abs()]
-    };
-    let own = reach(edge.points[0], edge.points[edge.points.len() - 1]);
-    let may = spans.iter().any(|span| {
-        let [from, to] = span.map(|s| line.point(line.at(s)));
-        let there = reach(from, to);
-        (0..2).all(|k| (there[k] - own[k]).abs() <= 2.0 * LAST.worst)
-    });
-    if !may {
+    // No turn changes how much of a join runs level and how much climbs,
+    // so most are refused before they are measured.
+    let same = |a: f32, b: f32| a <= b + SPARE && (!whole || a >= b - SPARE);
+    if !same(join.run, target.join.run) || !same(join.rise, target.join.rise) {
         return Err(Refusal::OtherWay);
     }
-    let own = Line::new(&edge.points);
+    let room = reach(target.join.segments.iter().flat_map(|s| s.ends));
+    let there = whole.then(|| samples(&target.join.segments, want));
     let mut found = Vec::new();
-    let mut nearest = Refusal::OtherWay;
+    let mut why = Refusal::OtherWay;
     for mirror in [false, true] {
-        for turn in QUARTERS {
-            for &span in &spans {
+        for angle in turns {
+            for [c, s] in QUARTERS {
+                let [a, b] = angle.turn;
                 let spin = Transform {
                     mirror,
-                    turn,
+                    turn: times(target.turn, times([c, s], [a, b])),
                     offset: [0.0; 3],
                 };
-                match measure(target, line, piece, edge, &own, spin, span) {
-                    Ok(_) if mirror && !piece.mirrors => {
-                        nearest = nearest.or(Refusal::OnlyMirrored)
+                let turned = reach(
+                    join.segments
+                        .iter()
+                        .flat_map(|s| s.ends)
+                        .map(|p| spin.vector(p)),
+                );
+                if !(0..3).all(|k| same(turned[k], room[k])) {
+                    continue;
+                }
+                for offset in offsets(&target.join, join, &spin, whole) {
+                    let at = Transform { offset, ..spin };
+                    match measure(target, there.as_deref(), module, join, at) {
+                        Ok(_) if mirror && !module.mirrors => why = why.or(Refusal::OnlyMirrored),
+                        Ok(fit) => found.push(Fit { join: i, ..fit }),
+                        Err(reason) => why = why.or(reason),
                     }
-                    Ok(_) if turn != QUARTERS[0] && !piece.turns => {
-                        nearest = nearest.or(Refusal::OnlyTurned)
-                    }
-                    Ok(fit) => found.push(Fit { edge: i, ..fit }),
-                    Err(why) => nearest = nearest.or(why),
                 }
             }
         }
     }
     if found.is_empty() {
-        Err(nearest)
+        Err(why)
     } else {
         Ok(found)
     }
 }
 
-/// Lays an edge along a stretch of the target, one way up, and measures.
+/// One turn after another.
+fn times([a, b]: [f32; 2], [c, d]: [f32; 2]) -> [f32; 2] {
+    [a * c - b * d, a * d + b * c]
+}
+
+/// Where a turned join goes: middle on middle, or, when it is shorter, with
+/// one of its ends at one of the target's.
+fn offsets(target: &Join, join: &Join, spin: &Transform, whole: bool) -> Vec<Vec3> {
+    if whole {
+        return vec![sub(target.middle, spin.vector(join.middle))];
+    }
+    let mut out: Vec<Vec3> = Vec::new();
+    for to in target.far {
+        for from in join.far {
+            let offset = sub(to, spin.vector(from));
+            if !out
+                .iter()
+                .any(|o| length(sub(*o, offset)) < LIMITS[0].worst)
+            {
+                out.push(offset);
+            }
+        }
+    }
+    out
+}
+
+/// Measures a module's join, standing at `at`, against the target. `there`
+/// is the target's samples when all of it must be closed.
 fn measure(
     target: &Target,
-    line: &Line,
-    piece: &Piece,
-    edge: &OpenEdge,
-    own: &Line,
-    spin: Transform,
-    span: [f32; 2],
+    there: Option<&[Sample]>,
+    module: &Module,
+    join: &Join,
+    at: Transform,
 ) -> Result<Fit, Refusal> {
-    // The edge runs back along the target. Mirrored, its piece is on its
-    // right, so there it runs along with it.
-    let have = own.length();
-    let on_own = |f: f32| {
-        if spin.mirror {
-            f * have
-        } else {
-            (1.0 - f) * have
-        }
-    };
-    let on_target = |f: f32| span[0] + (span[1] - span[0]) * f;
-    let there = |f: f32| line.point(line.at(on_target(f)));
-    let here = |f: f32| spin.vector(own.point(own.at(on_own(f))));
-    let chord = sub(sub(there(1.0), there(0.0)), sub(here(1.0), here(0.0)));
-    if length(chord) > 2.0 * LAST.worst {
-        return Err(Refusal::OtherWay);
+    let laid: Vec<Segment> = join.segments.iter().map(|s| moved(s, &at)).collect();
+    let here = samples(&laid, join.length);
+    let to_target: Vec<(f32, usize, f32)> = here
+        .iter()
+        .map(|p| nearest(p, &target.join.segments))
+        .collect();
+    let mut offs = vec![to_target.iter().map(|t| t.0).collect::<Vec<f32>>()];
+    if let Some(there) = there {
+        offs.push(there.iter().map(|p| nearest(p, &laid).0).collect());
     }
-    // A sample every quarter of a unit catches a broken edge's corners.
-    let n = ((have / 0.25) as usize).clamp(8, 64);
-    let fractions = || (0..=n).map(move |k| k as f32 / n as f32);
-    let count = (n + 1) as f32;
-    let offset = scale(
-        fractions().fold([0.0; 3], |sum, f| add(sum, sub(there(f), here(f)))),
-        1.0 / count,
-    );
-    let (mut mean, mut worst) = (0.0, 0.0f32);
-    for f in fractions() {
-        let off = length(sub(there(f), add(here(f), offset)));
-        mean += off / count;
-        worst = worst.max(off);
+    // The worse of the two ways to look at it.
+    let (mut mean, mut worst) = (0.0f32, 0.0f32);
+    for off in &offs {
+        mean = mean.max(off.iter().sum::<f32>() / off.len() as f32);
+        worst = off.iter().copied().fold(worst, f32::max);
     }
     let Some(limit) = LIMITS.iter().find(|l| mean <= l.mean && worst <= l.worst) else {
         return Err(Refusal::Shape { worst });
     };
 
-    let (facing, normal) = (spin.vector(edge.facing), spin.vector(edge.normal));
-    if dot(facing, target.facing) > FOLDS_BACK {
-        return Err(Refusal::FoldsBack);
-    }
-    let fold = match &target.want {
-        None => 0.0,
-        Some(want) => {
-            let lies = dot(facing, want.facing).min(dot(normal, want.normal));
-            if want.strict && lies < AS_ASKED {
-                return Err(Refusal::NotAsAsked);
-            }
-            (0.5 * (1.0 - lies)).clamp(0.0, 1.0)
-        }
-    };
-
-    let at = Transform { offset, ..spin };
     let as_level_had = target
         .had
         .as_ref()
-        .and_then(|h| h.piece.as_ref())
-        .is_some_and(|(id, stood)| *id == piece.id && stood.is_near(&at, LAST.worst));
-    let material = &piece.materials[usize::from(edge.material)].name;
-    let texture = match (&target.material, &target.had) {
-        _ if as_level_had => 0.0,
-        (None, _) => 0.0,
-        (Some(m), _) if m == material => {
-            let seam = |f: f32| {
-                let a = uv_at(&target.uvs, line.at(on_target(f)))?;
-                let b = uv_at(&edge.uvs, own.at(on_own(f)))?;
-                // Whole repeats of the texture do not show.
-                let off = |k: usize| (a[k] - b[k] - (a[k] - b[k]).round()).abs();
-                Some(off(0).max(off(1)))
-            };
-            // At most half a repeat off; a seam in one material shows half
-            // as much as a change of material.
-            fractions().map(|f| seam(f).unwrap_or(0.5)).sum::<f32>() / count
+        .is_some_and(|(id, stood)| *id == module.id && stood.is_near(&at, LAST.worst));
+    let count = here.len() as f32;
+    let (mut folded, mut fold, mut texture) = (0.0, 0.0, 0.0);
+    for (p, &(_, i, t)) in here.iter().zip(&to_target) {
+        let (mine, its) = (&laid[p.segment], &target.join.segments[i]);
+        folded += dot(mine.facing(), its.facing()) / count;
+        if let Some(met) = its.met {
+            fold += (0.5 * (1.0 - dot(mine.normal, met))).clamp(0.0, 1.0) / count;
         }
-        // The level put these two materials side by side.
-        (_, Some(had)) if had.material == *material => 0.4,
-        _ => 1.0,
+        let material = &module.materials[usize::from(mine.material)].name;
+        texture += match target.materials.get(i) {
+            _ if as_level_had => 0.0,
+            None => 0.0,
+            Some(m) if m == material => {
+                // Whole repeats of the texture do not show.
+                let uv = uv_at(its, t);
+                let off = |k: usize| (uv[k] - p.uv[k] - (uv[k] - p.uv[k]).round()).abs();
+                off(0).max(off(1))
+            }
+            Some(_) => 1.0,
+        } / count;
+    }
+    if folded > FOLDS_BACK {
+        return Err(Refusal::FoldsBack);
+    }
+    let covers = if there.is_some() {
+        1.0
+    } else {
+        (join.length / target.join.length).clamp(0.0, 1.0)
     };
-    let left_open = 1.0 - ((span[1] - span[0]) / line.length()).clamp(0.0, 1.0);
     let score = SHAPE * (mean / LAST.mean)
         + TEXTURE * texture
         + FOLD * fold
-        + LEFT_OPEN * left_open
-        + if spin.mirror { MIRRORED } else { 0.0 }
+        + LEFT_OPEN * (1.0 - covers)
+        + if at.mirror { MIRRORED } else { 0.0 }
         + if as_level_had { 0.0 } else { UNTRIED };
     Ok(Fit {
-        piece: piece.id.clone(),
-        edge: 0,
+        module: module.id.clone(),
+        join: 0,
         at,
-        covers: span,
+        covers,
         grade: limit.grade,
         mean,
         worst,
@@ -599,28 +556,50 @@ fn measure(
     })
 }
 
-/// What a library has for an edge.
+/// Whether a library's modules stand at this turn to each other often
+/// enough for it to be tried.
+pub(crate) fn is_tried(turns: &[Turn], turn: [f32; 2]) -> bool {
+    turns.iter().any(|t| same_angle(t.turn, turn))
+}
+
+/// What a library has for a join.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fits {
     /// Best first.
     pub ranked: Vec<Fit>,
-    /// How many pieces were refused, by [`Refusal::key`].
+    /// How many modules were refused, by [`Refusal::key`].
     pub refused: BTreeMap<&'static str, usize>,
-    /// The refused piece that came nearest, and why.
-    pub nearest: Option<(PieceId, Refusal)>,
+    /// The refused module that came nearest, and why.
+    pub nearest: Option<(ModuleId, Refusal)>,
 }
 
-/// Every piece of `library` that closes `target`. None may: then the edge
+impl Fits {
+    /// The best place of each kind of module, best first: the choices a
+    /// person has.
+    pub fn choices<'a>(&'a self, library: &Library) -> Vec<&'a Fit> {
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
+        self.ranked
+            .iter()
+            .filter(|f| {
+                library
+                    .module(&f.module)
+                    .is_some_and(|m| seen.insert(m.kind))
+            })
+            .collect()
+    }
+}
+
+/// Every module of `library` that closes `target`. None may: then the join
 /// stays a gap, and `nearest` says what was missing.
 pub fn fits(target: &Target, library: &Library, ask: &Ask) -> Fits {
     let mut out = Fits::default();
-    for piece in &library.pieces {
-        match fit(target, piece, &library.style, ask) {
+    for module in &library.modules {
+        match fit(target, module, &library.style, &library.turns, ask) {
             Ok(found) => out.ranked.extend(found),
             Err(why) => {
                 *out.refused.entry(why.key()).or_insert(0) += 1;
                 if out.nearest.as_ref().is_none_or(|(_, had)| why.beats(had)) {
-                    out.nearest = Some((piece.id.clone(), why));
+                    out.nearest = Some((module.id.clone(), why));
                 }
             }
         }

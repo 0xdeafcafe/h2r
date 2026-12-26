@@ -291,6 +291,7 @@ fn one_piece(l: &Loose, style: Style) -> Option<Recipe> {
     Some(Recipe {
         key: format!("{level}-{what}-{}-{}", l.bsp, l.object),
         name: String::new(),
+        part_of: None,
         level: l.level.clone(),
         bsp: l.bsp,
         style,

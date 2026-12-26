@@ -260,13 +260,13 @@ pub(crate) fn collect(
     }
     let desk = app.desk();
     let mut marks = Marks::default();
-    super::cinematics::world(app, &mut marks);
+    super::cinematics::world(&desk, &mut marks);
     super::camera_track::world(app, &mut marks);
     super::decals::world(&desk, &mut marks);
     super::readiness::world(&desk, &mut marks);
     super::spots_overlay::world(&desk, &mut marks);
-    super::encounters::world(app, &mut marks);
-    super::game_setup::world(app, &mut marks);
+    super::encounters::world(&desk, &mut marks);
+    super::game_setup::world(&desk, &mut marks);
     super::place_tools::world(&desk, &mut marks);
     super::water_tool::world(&desk, &mut marks);
     super::path_tool::world(&desk, &mut marks);

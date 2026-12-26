@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut and the picture sheets are built; closing holes, collision, the things that come along (doors, lifts, ladders, lights), the split into pieces and the pack itself are not.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes and the picture sheets are built; collision, the things that come along (doors, lifts, ladders, lights), the split into pieces, the pack itself and the refusals that keep it on the player's machine are not.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -19,7 +19,9 @@ disc map ─► h2-tools decodes it ─► Level: faces, rooms, portals, every p
                                      │
              find ─► proposed.toml and picture sheets ─► a person keeps, names, corrects
                                      │
-     recipes/structures.toml ─► take ─► Taken: faces, cut edges, placed objects
+     recipes/structures.toml ─► take ─► faces, cut edges, placed objects
+                                  │
+                      rim, foot, close ─► open edges, ground line, holes closed and left
 ```
 
 ## The recipe file
@@ -46,6 +48,7 @@ leave = { materials = ["banner"] }
 |---|---|
 | `key` | Lower-case letters, digits and `-`. It never changes once a map uses the structure |
 | `name` | What the library shows |
+| `part_of` | The `key` of the structure it is a part of, on the same level |
 | `level`, `bsp` | Where it is; `bsp` is the structure BSP, 0 when left out |
 | `style` | `human`, `covenant`, `forerunner` or `flood` |
 | `kind` | `base`, `building`, `tower`, `bridge`, `platform`, `wall`, `room` or `props` |
@@ -81,14 +84,56 @@ h2 structures show [LEVEL...] --out <DIR> [--recipes <FILE>] [--disc <ISO>]
 
 | Look | How | Kinds |
 |---|---|---|
-| Standing | Seen from above in cells of 0.25: built faces that rise a unit or more. Cells a small gap apart are one mass, parted where it is narrow; a long neck between two parts is a bridge | building, tower, bridge, platform, wall |
+| Standing | Seen from above in cells of 0.25: built faces that rise a unit or more. Cells a small gap apart are one mass | building, tower, bridge, platform, wall |
 | Rooms | `pathfind::interior::cut`: roofed rooms, cut at their doorways | room |
 | Props | Placed objects in a room that stand close together | props |
 
-A mass with several parts is proposed whole as well as in parts, up to 48
-units wide. Two that are nearly the same height, area and materials are one
-proposal, with the others counted. The largest are kept, 24 a level unless
-`--most` says otherwise. The lengths are in `find::Settings`.
+Every mass is proposed whole, however wide, and again in its parts:
+
+```
+zanzibar-3          the whole mass
+├─ zanzibar-3-1     neighbours made of the same things, together
+│  ├─ zanzibar-3-1-1
+│  └─ zanzibar-3-1-2
+└─ zanzibar-3-2     a part on its own
+```
+
+| A mass is parted | How |
+|---|---|
+| Where it is narrow | Less than `neck` across. A long narrow stretch between two parts is a part itself |
+| At a doorway | A portal of a door's size is a line nothing crosses |
+| Where it narrows between two wide places | To less than `saddle` of the narrower one |
+| Into its rooms | When it is wider than `wide` and mostly roofed |
+
+A drop between walkways is not part of the mass. A yard walled all round is,
+when its floor is near the foot of the walls. A part that is nearly all of its
+whole is not proposed again.
+
+A part's volume is cut straight across where its neighbour begins, and each
+side that cuts anything is then moved to a corner, a doorway or a change of
+material close by, when that leaves less open (`snap`).
+
+| Kind | What makes it one |
+|---|---|
+| bridge | It joins two parts, can be walked on, and has room or nothing under it |
+| wall | Long and thin |
+| tower | Taller than it is long |
+| platform | Low and flat |
+
+Backdrop is what players only look at. It is numbered apart, after the rest,
+and only whole:
+
+| Backdrop | When |
+|---|---|
+| A shell | No start, item, vehicle or control is in it, and seen level from eight ways round, `backs` of what shows is the back of a face |
+| Far off | It is more than `far` from every one of those |
+
+A mass that is mostly roofed rooms is never backdrop: rooms are seen from
+inside. Two proposals that are nearly the same height, area and materials are
+one, with the others counted. `--most` is how many of a level are kept, 24
+unless it is given, as many parts of each, and a third as many of its
+backdrop. The largest are kept, and `report.txt` lists the rest. The lengths
+are in `find::Settings`.
 
 `matter` tells terrain, plants, water and sky from what someone made, by the
 material's name.
@@ -99,13 +144,19 @@ geometry.
 | File | What |
 |---|---|
 | `proposed.toml` | The proposals as recipe rows, to copy into the committed file (`find`) |
-| `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then each structure from its front, a little to one side |
-| `each/<key>.png` | One structure, larger |
-| `report.txt` | Each level's proposals, how many were left out, too small or too wide, and sizes |
+| `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then two pictures of each structure |
+| `each/<key>.png` | The same two pictures, larger |
+| `report.txt` | Each level's proposals with their sizes and holes, and each one left out |
+| `holes.txt` | Each hole left open: where, how long, what was there and why nothing closes it |
 | `materials.txt` | What each material was taken for, by area (`find`) |
 
-`show` draws the rows of a recipe file the same way, to check a volume that
-was changed by hand.
+| Picture | What it shows |
+|---|---|
+| From the front | What someone standing there sees, each material in its own texture's average colour, with the ground just round it |
+| From higher up | Green where ground met it, red round each hole still open, blue the level's own pieces that close one |
+
+`show` draws the rows of a recipe file the same way, just as they are, to
+check a volume that was changed by hand.
 
 ## The cut
 
@@ -122,13 +173,42 @@ cut opens no seam. Each edge a split made is a `CutEdge` with the volume and
 the side of it that cut. An edge with the structure on both sides, where two
 volumes meet, is not a cut edge.
 
+## The ground line
+
+`foot` measures where the level's ground went into the structure, and where
+the two shared an edge. It is never drawn round the outline.
+
+| Result | What |
+|---|---|
+| `line` | Every stretch ground met. Empty for what hangs in the air |
+| `rims` | The stretches that close into a way round: the join for new ground |
+| `loose` | Those that do not, with where and why |
+| `bare` | Floor inside that was the ground itself and stayed behind |
+
+A proposal's `ground` is the middle height of the line.
+
+## Holes
+
+`rim` finds every edge with no face of the structure on its other side.
+
+| Edge | What becomes of it |
+|---|---|
+| Ground meets or hides it | Nothing: new ground does the same |
+| Round a doorway | It stays open, for another room to join |
+| Open in the level too | Nothing |
+| The cut made it, or something left behind was there | A hole |
+
+`close` closes a hole with whole pieces of the same level, as `building_kit`
+fits them. A hole counts as closed only when nothing is open round it. Any
+other is left and listed, with what was there and why nothing fits.
+
 ## Rules and limits
 
 - The crate reads no file and starts no thread, and builds for wasm32.
 - A prism is upright, so a structure under an overhang of another needs its
   own `to` height or a `leave` volume.
-- A structure that hangs together with its neighbours is found as one mass
-  when nothing narrow parts them. A person cuts it by hand in the file.
+- A mass is parted as seen from above, so two floors of one building are one
+  part. A person cuts those by hand in the file.
 - A material whose name says nothing is taken as built. The level's `ground`
   and `built` words correct it.
 

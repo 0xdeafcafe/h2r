@@ -384,9 +384,11 @@ over the marks (Live World is off, `controls::empty_card`,
 
 A cinematic made in Studio is a package item, not an edit of the map's
 scripts: `cinematics/<map>/<script>.cine.yaml` in the edit target, an item
-of kind `cinematic` scoped to its map (`workspace::cinematic`, built by the
+of kind `cinematic` scoped to its map (`cine_edit::doc`, built by the
 `Cinematic` builder, which changes no map). Its document holds a title, the
 script name, the map, camera points, cutscene flags, titles and shots.
+A `timeline` of tracks can take the place of the titles and shots
+([cinematic-timeline.md](../../tools/cine-edit/cinematic-timeline.md)).
 
 ```yaml
 format: 1
@@ -1142,6 +1144,7 @@ the same the other way.
 | 5 | Seek in the game: play from a tick, pause and step a cutscene, and put the camera and letterbox back after a stop | built; not yet run against the game |
 | 6 | Recordings on the timeline as bars with their own length; possess an actor and record a take; the main menu's flythrough | built; picking a camera point in the viewport open |
 | 7 | A recording as keyframed curves: lanes under an actor, a curve editor, flag blocks, and `cine.read` and `cine.set {recording}` ([Recording curves](#recording-curves)) | built; not yet played in the game |
+| 8 | A package cinematic's timeline: every kind of track, keys on any value, takes, nested sequences and the picture at any time ([cinematic-timeline.md](../../tools/cine-edit/cinematic-timeline.md)) | the document is built; its panels are open |
 
 ## Evidence
 

@@ -87,7 +87,7 @@ impl Visual {
             .filter(|&id| doc.is_changed(id))
             .and_then(|id| doc.tag(id))
             .is_some_and(|t| {
-                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).collect();
+                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).chain(doc.grown_trees().iter().map(|g| g.root)).collect();
                 behind_draft(&grown, t.address, t.size)
             });
         if behind {
