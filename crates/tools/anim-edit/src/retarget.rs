@@ -1,12 +1,12 @@
 //! Copy sparse animation channels between skeletons using local rest transforms.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use tags::anim_keys::Kind;
 use tags::anim_sample::{NodeDefault, NodeTransform, Pose, hamilton};
 
-use crate::{AnimDoc, ClipKind, Key, Node, normalize};
+use crate::{AnimDoc, ClipKind, Key, Layer, Node, normalize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NodeMapping {
@@ -74,8 +74,12 @@ pub fn retarget_report(
         unmatched_target: indices_where(used.into_iter().map(|matched| !matched)),
         dropped_channels: source
             .channels()
-            .filter(|(node, _, _)| pairs[*node].is_none())
-            .map(|(node, kind, _)| DroppedChannel { node, kind })
+            .map(|(node, kind, _)| (node, kind))
+            .chain(source.layers().iter().filter(|l| l.on).flat_map(Layer::channels))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|(node, _)| pairs[*node].is_none())
+            .map(|(node, kind)| DroppedChannel { node, kind })
             .collect(),
         nodes: pairs
             .into_iter()
@@ -124,6 +128,8 @@ pub fn retarget(
     kind: ClipKind,
 ) -> Result<(AnimDoc, RetargetReport), String> {
     let report = retarget_report(source, target_nodes, overrides)?;
+    let flat = source.flattened();
+    let source = flat.as_ref().unwrap_or(source);
     let source_rest = checked_rest(source.nodes(), source_rest, "source")?;
     let target_rest = checked_rest(target_nodes, target_rest, "target")?;
     let overlay = kind == ClipKind::Overlay;

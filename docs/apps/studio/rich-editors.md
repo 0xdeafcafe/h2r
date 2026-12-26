@@ -96,8 +96,7 @@ the reference as a block of one-byte elements:
   size limit hold is checked by the save, as for block growth
   ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6).
 - A data reference in a BSP region (`DATA_BSP_REFUSAL`), in a tag with
-  no data in the map, in a browsed map, or inside a grown block's
-  elements (`DATA_NESTED_GROWTH`) is refused. `TagDoc::data_refusal`
+  no data in the map, or in a browsed map is refused. `TagDoc::data_refusal`
   gives the reason without writing.
 
 With a game connected, a resized data reference has the `reload` effect.

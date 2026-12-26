@@ -161,6 +161,7 @@ fn near(level: &Level, recipe: &Recipe) -> Level {
             materials: level.structure.materials.clone(),
             faces: faces.iter().filter(keep).copied().collect(),
             openings: level.structure.openings.clone(),
+            times: level.structure.times.clone(),
         },
         clusters: level.clusters.clone(),
         ..Level::default()

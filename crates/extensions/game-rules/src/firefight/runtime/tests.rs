@@ -1465,6 +1465,7 @@ fn a_film_of_map_waves_replays_from_its_document() {
         file: "materialised.map".into(),
         sha256: content_hash::Sha256::of(b"map"),
         game: None,
+        build: content::FORGE_BUILD,
     });
     std::fs::write(dir.join("document.h2forge"), doc.canonical_json().unwrap()).unwrap();
     std::fs::write(dir.join(content::manifest::MANIFEST_FILE), manifest.to_toml()).unwrap();

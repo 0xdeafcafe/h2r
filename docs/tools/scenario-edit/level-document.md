@@ -1,0 +1,136 @@
+# The level document
+
+Status: Partly built. Encounters, areas, resized data, recordings, scripts, cinematics, bitmaps and sounds are not in it.
+Code: `crates/formats/content/src/level_doc.rs` (`LevelDoc`), `crates/tools/scenario-core/src/scenario/level.rs` (`Scenario::level_doc`, `Scenario::load_level`), `crates/tools/workspace/src/level_item.rs` (the build), `crates/apps/studio/src/app/level_file.rs` (Save and open). Tests: beside each.
+Switch: none.
+
+What a level's author changed of its placements, as a file of ours in a
+package. The editor writes it, and the package build turns it into the
+map's scenario. It holds nothing of the game's: a row nobody touched is
+only its number.
+
+```
+ Studio                     package                      game's map
+ ------                     -------                      ----------
+ Scenario --level_doc-->  levels/<map>.level.toml  --level item-->  scnr
+ Scenario <-load_level--  (kind = "level")
+```
+
+## The file
+
+```toml
+version = 1
+map = "example"
+scenario = 'scnr:scenarios\test\example'
+next = 2
+
+[[block]]
+kind = "crates"
+rows = 12
+hash = "0f1e2d3c4b5a6978"
+listed = 3
+palette = ['bloc:objects\crate']
+order = "0-4 11 6-10 +1"
+
+[[block.row]]
+id = "+1"
+
+[block.row.set]
+palette_index = 'bloc:objects\crate'
+position = [1.0, 2.0, 3.0]
+```
+
+| Key | What it says |
+|---|---|
+| `version` | the format. A newer one than the build reads is refused |
+| `scenario` | the scenario tag it is for, by path |
+| `next` | the number the next added row takes, so a removed row's is never used again |
+| `[[name]]` | an object name that changed or is new: `at` its place (compiled scripts hold it), `name`, and `of`, the row it names (`crates:+1`) |
+| `rows`, `hash` | the map's own rows of the list, counted and hashed: the level the document was made over |
+| `listed`, `palette` | how many entries the map's palette has, and the tags after them |
+| `order` | every row the level has, by id, in order. Left out when no row was added, removed or moved |
+| `row.set` | the fields that differ from the map's row (from zero for an added one), under their names in `map::scenario_layout`. An added row always has the fields that name something, so index 0 is said by name too |
+| `row.like` | the map's row whose pathfinding references an added row has |
+| `row.raw` | bytes no field names, by offset |
+
+A row's **id** is its place in the map as shipped (`11`), or `+` and a
+number given when it was added (`+1`). A field that refers to something
+says it by name: a palette entry by tag path, an object name by its text,
+a device group by its row id.
+
+The lists are the placement blocks (`scenario_layout::BLOCKS`) and the
+`trigger_volumes`, `kill_triggers` and `bsp_switches`. The volumes have no
+identity in the editor, so a volume's id is worked out at each save: a row
+equal to one of the map's is that one, then by place. An added volume's
+number is its place.
+
+## The build
+
+`level` is an item kind of a package (`content::package::Kind::Level`).
+Its builder reads the scenario's block tree as a `level_doc::Level`,
+applies the document and writes back the lists that differ. A field the
+document does not name stays the map's own.
+
+| Refused | Why |
+|---|---|
+| another map, or a map whose rows were changed | the scenario's path, the row counts and the hashes. The hashes are checked on the map as the build found it, so a tag edit an earlier package makes is kept |
+| a second document for one scenario | each counts its rows from the map as shipped |
+| a tag the map does not have | named in the refusal |
+
+A refusal turns the package off for that map, as any does
+([asset-store.md](../workspace/asset-store.md), "Conflicts").
+
+## In Studio
+
+| | |
+|---|---|
+| **Save** | writes the document to the package the level was read from, or to the write target at its first save (`App::save_level`). A level put back as the map has it takes the item out again |
+| Opening the map | reads the document of the first enabled local package that has one (`App::open_saved_level`). It counts as saved, and undo stops at it. The log names the package, and any other that has one |
+| A document that does not read | the map's own level is shown, the log says why, and Save does not write over it |
+| Placement patches | read into the level, one undo step ([below](#placement-patches)) |
+| Paths | their recipes are kept beside it, `levels/<map>.paths.json` ([studio-path-tool.md](../path-array/studio-path-tool.md)) |
+| Export map | writes the whole `.map`, the level in it |
+
+A map opened from a file or a map package of its own
+([maps-saving.md](../../formats/content/maps-saving.md)) saves there, whole, and has no document.
+
+### Placement patches
+
+A package can also say a placement edit as a patch of the scenario
+([tag-workspace.md](../workspace/tag-workspace.md#patches)): a field of a
+row set, a light's row added or removed. The level shown is the one home
+of a placement, so opening the map reads the enabled packages' placement
+patches into it (`App::read_level_patches`, `app::level_patches`):
+
+```text
+open  patches of scnr:<level> for this map ──> rows of the level, one undo step
+save  the level ──> levels/<map>.level.toml     the patches ──> out of their packages
+```
+
+- The log says how many were read and from which package. With no level
+  document yet, that package becomes its home.
+- A patch names a row by its place in the list, so a list is read whole or
+  left whole. One is left when a patch is for more than this map, changes
+  another part of the scenario too, names a value the row does not hold or
+  a row it lacks, or when the level document changes that list as well. The
+  log names the list and the reason, and the patches stay in the package.
+- A light's cone over pi is degrees, as the dial that wrote it showed.
+- A map opened from a map package of its own keeps its level in that
+  package. The log counts the patches, and they stay.
+
+## Limits
+
+- The tag editor also edits the scenario's rows, as patches. They are read
+  into the level when the map is next opened.
+- `Scenario::edits_beyond_lines` names what the document does not hold.
+  Save names those as not saved and opens Export map.
+- A pathfinding reference is not edited: an added row's is a copy of a
+  row's of the map.
+
+## Not verified
+
+- No game has loaded a map a `level` item changed. The tests build it on
+  an invented scenario tree.
+- Save to a running game that already has the level's package on: the
+  game's row counts are then not the disc's, which the first comparison
+  after it starts is made with (`play::sync`).

@@ -292,10 +292,13 @@ package's edit lines for the map (`edits/<map>.yaml`), and the document
 tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
 Saving keeps the disc or loose source map intact.
 
-A package holds tag edits and level geometry. Moved, added or removed
-objects (placements) are not edit lines, and nor are a curve's or another
-data field's bytes: Save says they are not saved, keeps the `*`, and opens
-**Export map...** for them. Save counts the tag edits the package's build
+A package holds tag edits, level geometry, and the objects you moved,
+added or removed, with their names and the trigger volumes. Opening the map
+again shows them. A map's objects stay in one package: Save writes them
+where they were first saved, whatever the edit target is, and says which
+package that is. Squads, areas, recordings, scripts, cutscenes, and a
+curve's or another data field's bytes are not held: Save says they are not
+saved, keeps the `*`, and opens **Export map...** for them. Save counts the tag edits the package's build
 applies on the map: an edit whose patch the build skips (its guard reads
 another value, or the patch is off) is named as not saved, with why.
 Choosing another edit target writes nothing: edits made before the switch

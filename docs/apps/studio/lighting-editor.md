@@ -1,7 +1,7 @@
 # The Lighting tool: every light of a level
 
 Status: Partly built. Placement edits reach the game when the level loads again; a light's look is live.
-Code: `crates/apps/studio/src/app/lighting.rs` (`rows`, `overlay`, `edit`, `add`, `duplicate`, `delete`, `switch`, `tick`, `rebake`), `crates/apps/studio/src/ui/lighting.rs` (`draw`), `crates/apps/studio/src/viewport/lighting.rs` (`lighting_gizmo`), `crates/apps/studio/src/play/light_tools.rs` (`lighting_pump`), `crates/apps/studio/src/api/lighting.rs` (`light.list`, `light.edit`, `light.place`). Tests: `app::lighting::tests`, `api::tests::lighting_tests`.
+Code: `crates/apps/studio/src/app/lighting.rs` (`rows`, `placed`, `edit`, `add`, `duplicate`, `delete`, `switch`, `tick`, `rebake`), `crates/apps/studio/src/ui/lighting.rs` (`draw`), `crates/apps/studio/src/viewport/lighting.rs` (`lighting_gizmo`), `crates/apps/studio/src/play/light_tools.rs` (`lighting_pump`), `crates/apps/studio/src/api/lighting.rs` (`light.list`, `light.edit`, `light.place`). Tests: `app::lighting::tests`, `api::tests::lighting_tests`.
 Switch: none.
 
 The **Lighting** tool lists every light of the open level in one place:
@@ -57,7 +57,7 @@ World stays beside it; nothing switches page.
 
 | Kind | Read from | An edit goes to |
 |---|---|---|
-| Placed lights | the scenario's `light_fixtures` and `light_fixture_palette`, from the open map's tag document | its look: its `ligh` tag. Its move and bake: a level patch. Its own shape (`custom_geometry` set): the placement's `cutoff_distance`, `falloff_distance` and `field_of_view` as level patches |
+| Placed lights | the scenario's `light_fixtures` and `light_fixture_palette`, as the open level has them (`lighting::placed`) | its look: its `ligh` tag. Its move, its bake and its own shape (light flags bit 0: cutoff, falloff and cone): its row in the open level |
 | Light tags | every `ligh` tag of the map; `placed` counts its placements, `live` the game's lights of it (`sim.lights` `definition`) | the tag |
 | Emitters | the paired game's `sim.lights` `glow` rows: `structure` (a BSP surface's glow, such as the Regret temple's light) and `glow` (an object's model) | nothing: the glow is its shader's, and the row says so |
 | Sun and sky | each of the scenario's `skies`, each sky's `lights` | the sky tag's `lights[i].parameters[0].color` and `power`. The direction and the time of day are the Environment tool's ([light-lens.md](light-lens.md#sun)) |
@@ -69,22 +69,22 @@ reads each frame change at the next frame.
 
 ### Placements
 
-Add, duplicate, delete and move are level patches in the write target
-([tag-workspace.md](../../tools/workspace/tag-workspace.md#patches)),
-scoped to the level, as `world.move` writes a placement's move:
+A light placement is a row of the open level, as every placement is
+([level-document.md](../../tools/scenario-edit/level-document.md)). The
+tool edits that row, one undo step an action, and **Save** writes it with
+the level. The tool writes no patches:
 
-| Action | Patches |
+| Action | What the level gets |
 |---|---|
-| Move | a `set` of `light_fixtures[i].position`. **Move** gives the selected placement a translate gizmo in the World (`viewport::lighting`); letting go writes it. A second move of the same placement with no patch between replaces the first |
-| Duplicate | a `block` add of `light_fixtures` like the row, then its position half a unit along x |
-| Delete | a `block` remove of the row; the rows after it move up one |
-| Place in level | a copy of a placement of the tag when there is one; else a palette entry (added when the palette lacks the tag) and a blank row naming it, at the World camera's focus |
+| Move | the row's position. **Move** gives the selected placement a translate gizmo in the World (`viewport::lighting`); letting go moves the light |
+| Duplicate | a copy of the row with no name, half a unit along x |
+| Delete | the row removed; the last row takes its place in the list |
+| Place in level | a copy of a placement of the tag when there is one, else a new row, with a palette entry when the palette lacks the tag; at the World camera's focus |
 
-The patches the tool wrote since the map's tags were read are laid over
-the tag document's rows (`lighting::overlay`), so the list shows them at
-once. A read of the tags again takes them from the document (the
-baseline applies the write target's patches) and the overlay starts
-empty.
+A package that keeps light placements as patches has them read into the
+level as it opens
+([level-document.md](../../tools/scenario-edit/level-document.md#placement-patches)),
+and the tool says so.
 
 ### Solo and mute
 
@@ -129,7 +129,7 @@ The rows and refusals are in
 
 ## Rules and limits
 
-- A placement's patches reach the game when the level loads again. The
+- A placement's edits reach the game when the level loads again. The
   game makes a placed light once, at load, from the scenario, so a moved
   placement does not move its light in the running game.
 - An emitter is read-only here. A structure glow comes from its shader.
@@ -145,11 +145,11 @@ The rows and refusals are in
 
 ## Not verified
 
-- That the H2 game reads a scenario light placement's `custom_geometry`
-  shape over its tag's.
+- That the H2 game reads a scenario light placement's own shape (light
+  flags bit 0) over its tag's.
 - A placement made by **Place in level** with no placement of its tag to
-  copy: its blank fields are the definition's defaults, and only a game load
-  shows that the game makes its light.
+  copy (`Scenario::new_entry`): only a game load shows that the game makes
+  its light.
 
 ## Related
 

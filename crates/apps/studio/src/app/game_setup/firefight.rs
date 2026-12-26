@@ -23,7 +23,7 @@ use content_hash::Sha256;
 use firefight::{Arrival, Def, Drop, Skull, SquadSpec};
 use forge_doc::waves::{self as fw, Problem};
 use forge_doc::{GroundClass, GroundRecipe, TagKey};
-use scenario_edit::{BlockKind, LabelKind};
+use scenario_edit::{BlockKind, LabelKind, Session};
 use serde_json::{Value, json};
 
 use super::super::App;
@@ -384,8 +384,8 @@ fn check_supply(s: &Supply) -> Result<(), String> {
 
 /// The open map's Firefight places: each labelled flag's index, label,
 /// position, facing and team, drops in zone order first.
-pub fn places(app: &App) -> Vec<(usize, LabelKind, [f32; 3], f32, u8)> {
-    let Some(s) = app.session.scenario() else { return Vec::new() };
+pub fn places(session: &Session) -> Vec<(usize, LabelKind, [f32; 3], f32, u8)> {
+    let Some(s) = session.scenario() else { return Vec::new() };
     let flags = BlockKind::NetgameFlags;
     let mut out: Vec<_> = s
         .flag_labels()
@@ -535,7 +535,7 @@ impl App {
     /// The marks the variant writes: the open map's drops, defend points
     /// and cover.
     pub fn firefight_marks(&self) -> Vec<FlagMark> {
-        places(self)
+        places(&self.session)
             .into_iter()
             .map(|(_, kind, at, facing, team)| FlagMark {
                 label: kind.text().to_owned(),
@@ -552,7 +552,7 @@ impl App {
     fn firefight_take(&mut self, doc: &forge_doc::ForgeDoc, package: &str, rel: &str) -> Result<(), String> {
         let parts = variant_doc::read(doc);
         let recipe = doc.ground_recipe().map_err(|e| e.to_string())?;
-        let has_marks = !places(self).is_empty();
+        let has_marks = !places(&self.session).is_empty();
         let t = &mut self.game_setup.firefight;
         if let Some(w) = parts.waves {
             t.waves = w;
@@ -664,7 +664,7 @@ impl App {
     /// The wave set's problems against the open map: a class the ground
     /// will not have, a preferred zone no drop is.
     pub fn firefight_problems(&mut self) -> Vec<Problem> {
-        let drops = places(self).iter().filter(|p| p.1 == LabelKind::Drop).count();
+        let drops = places(&self.session).iter().filter(|p| p.1 == LabelKind::Drop).count();
         let t = self.firefight_tool();
         fw::problems(&t.waves, &t.built_classes(), drops)
     }
@@ -673,7 +673,7 @@ impl App {
     pub fn firefight_checklist(&mut self) -> Vec<Check> {
         let problems = self.firefight_problems().len();
         let dirty = self.firefight_dirty();
-        let places = places(self);
+        let places = places(&self.session);
         let drops = places.iter().filter(|p| p.1 == LabelKind::Drop).count();
         let mut bases = [0usize; 2];
         for p in places.iter().filter(|p| p.1 == LabelKind::Base) {
@@ -687,7 +687,7 @@ impl App {
     pub fn firefight_json(&mut self) -> Value {
         let problems = self.firefight_problems();
         let dirty = self.firefight_dirty();
-        let places = places(self);
+        let places = places(&self.session);
         let t = self.firefight_tool().clone();
         let checks = self.firefight_checklist();
         let blocked = self.map_mode_blocker();

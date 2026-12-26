@@ -18,6 +18,7 @@
 //! document siege.rules reads as it reads a built-in layout.
 use forge_doc::BlockKind;
 use forge_doc::siege_layout::{Barrier, Plan};
+use scenario_edit::Session;
 use serde_json::{Value, json};
 
 use super::super::App;
@@ -497,6 +498,12 @@ impl SiegeTool {
     }
 }
 
+/// Where an entry the layout names stands, for the overlay.
+pub fn position(session: &Session, block: BlockKind, index: u32) -> Option<[f32; 3]> {
+    let s = session.scenario()?;
+    s.get(block, index as usize, "position").ok()?.as_vec3()
+}
+
 impl App {
     /// The tool's state, made afresh for another map and read from the
     /// edit target's Siege variant of the map the first time.
@@ -536,12 +543,6 @@ impl App {
         won
     }
 
-    /// Where an entry the layout names stands, for the overlay.
-    pub fn siege_position(&self, block: BlockKind, index: u32) -> Option<[f32; 3]> {
-        let s = self.session.scenario()?;
-        s.get(block, index as usize, "position").ok()?.as_vec3()
-    }
-
     /// Save the layout as the open map's Siege variant in `package`.
     pub fn siege_save(&mut self, package: &str) -> Result<String, Refusal> {
         let map = self.session.map_name().ok_or_else(|| Refusal::Refused("no map is open".into()))?.to_owned();
@@ -571,7 +572,7 @@ impl App {
     pub fn siege_json(&mut self) -> Value {
         let blocked = self.map_mode_blocker();
         let t = self.siege_tool().clone();
-        let at = |block, index| self.siege_position(block, index);
+        let at = |block, index| position(&self.session, block, index);
         let l = &t.layout;
         let flags = BlockKind::NetgameFlags;
         let starts = BlockKind::StartingLocations;

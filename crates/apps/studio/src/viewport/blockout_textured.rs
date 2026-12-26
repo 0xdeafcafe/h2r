@@ -8,7 +8,7 @@ use blockout_build::{Mood, Starter};
 use content_kit::stage::layout::{Layout, Light, Lights, Player};
 use scenario_edit::MapSource;
 
-use crate::app::App;
+use super::stage::MapFiles;
 
 /// Where the shaders are read from: the disc maps the preview may open.
 #[derive(Default)]
@@ -20,26 +20,17 @@ pub(crate) struct Sources {
 impl Sources {
     /// The maps `built` may read its shaders from, off the open source: the
     /// document's base and the map each set was picked from.
-    pub fn of(app: &App, base: &str) -> Sources {
-        let Some(source) = app.source() else {
-            return Sources::default();
-        };
+    pub fn of(files: &dyn MapFiles, base: &str) -> Sources {
         let mut wanted = vec![base.to_owned()];
         if let Ok(s) = Starter::builtin() {
             wanted.extend(s.maps.values().cloned());
         }
-        let have = source.map_names();
         let mut maps: Vec<(String, MapSource)> = Vec::new();
         for want in wanted {
-            let Some(name) = have.iter().find(|n| n.eq_ignore_ascii_case(&want)) else {
-                continue;
-            };
-            if maps.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            if maps.iter().any(|(n, _)| n.eq_ignore_ascii_case(&want)) {
                 continue;
             }
-            if let Ok((path, region)) = source.location(name) {
-                maps.push((name.clone(), MapSource::region(path, region)));
-            }
+            maps.extend(files.map(&want));
         }
         Sources { maps }
     }

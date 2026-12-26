@@ -312,9 +312,9 @@ retry and details next to the run action. The trace and render comparison
 remain under Controls.
 
 The agent API can request a particular source using `world.source`. A gizmo
-drag goes through `world.move` either way and writes the placement's position
-to the open scenario in the selected package, or scratch when no package is
-selected.
+drag moves the placement in the open level either way, one undo step, as
+`world.move` does. **Save** writes it with the level
+([level-document.md](../../tools/scenario-edit/level-document.md)).
 
 Block-out, the World's toolbar mode for grey-boxing a level with brushes
 and terrain, is a design: [blockout.md](blockout.md).

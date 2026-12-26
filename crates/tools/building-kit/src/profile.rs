@@ -148,8 +148,21 @@ impl Doorways {
 
     /// The doorway a stretch lies on: both ends on its plane, inside its
     /// polygon or by its rim.
-    fn of(&self, ends: [Vec3; 2]) -> Option<usize> {
+    pub fn of(&self, ends: [Vec3; 2]) -> Option<usize> {
         self.0.iter().position(|d| ends.iter().all(|&p| d.has(p)))
+    }
+
+    pub fn height(&self, doorway: usize) -> f32 {
+        self.0[doorway].size.height
+    }
+
+    /// The middle of a doorway's sill, the way through it, level, and its
+    /// size.
+    pub fn measure(&self, doorway: usize) -> (Vec3, Vec3, Door) {
+        let d = &self.0[doorway];
+        let [low, high] = d.bounds;
+        let middle = [0.5 * (low[0] + high[0]), 0.5 * (low[1] + high[1]), low[2]];
+        (middle, normalize([d.normal[0], d.normal[1], 0.0]), d.size)
     }
 }
 

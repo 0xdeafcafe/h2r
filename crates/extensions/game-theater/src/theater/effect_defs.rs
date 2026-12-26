@@ -8,13 +8,16 @@
 //!
 //! ```text
 //! effe data   +0x14 count, +0x18 events (0x38 each)
-//!   event     +0x08/+0x0c duration bounds, +0x30 count, +0x34 systems (0x38 each)     first event only
+//!   event     +0x08/+0x0c wait bounds, +0x10/+0x14 run bounds,
+//!             +0x30 count, +0x34 systems (0x38 each)                     first event only
 //!   system    +0x04 particle tag, +0x16 flags, +0x30 count, +0x34 emitters (0xb8 each)
 //! prt3 data   the interface (0x137bd0) objects, answered by `Interface`
 //! ```
 //!
 //! What it does not answer is named: the effect's later events (the event
-//! clock `0x17add0` times them), the particles'
+//! clock `0x17add0` times them), the first event's wait (the game draws it
+//! from the effect's stream before the run and starts the systems after it;
+//! the stepper starts them at once and has no wait), the particles'
 //! looks (the particle tag's size, colour and bitmap properties, drawn by
 //! the renderer's own effect materials; [`Looks`] come from the caller),
 //! and the particle tags' interface objects, which are the guest's
@@ -87,8 +90,10 @@ impl<'a, I: Interfaces> MapEffects<'a, I> {
             return None;
         }
         let event = r.word(data.wrapping_add(0x18));
-        // The event's duration bounds (`+8`, `+0xc`): the systems tick for it.
-        let span = EventSpan { lo: f32::from_bits(r.word(event.wrapping_add(8))), hi: f32::from_bits(r.word(event.wrapping_add(0xc))) };
+        // How long the event runs (`+0x10`, `+0x14`): the systems tick for
+        // it. `+8` and `+0xc` are the wait before it, after which
+        // `0x1792b0` draws the run.
+        let span = EventSpan { lo: f32::from_bits(r.word(event.wrapping_add(0x10))), hi: f32::from_bits(r.word(event.wrapping_add(0x14))) };
         let count = r.word(event.wrapping_add(0x30)) as i32;
         let systems = r.word(event.wrapping_add(0x34));
         let defs = (0..count.max(0) as u32)
@@ -166,16 +171,23 @@ mod tests {
         }
     }
 
-    /// Effect tag 1 with one event of two systems of three and one emitters.
+    /// Effect tag 1 with one event of two systems of three and one emitters,
+    /// which waits half a second and runs for 2 to 3.
     fn memory() -> Words {
+        waiting(0.5)
+    }
+
+    /// [`memory`], its event waiting `wait` seconds.
+    fn waiting(wait: f32) -> Words {
         let mut m = Words::default();
         let (table, effe, events, systems, blocks) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000);
         m.0.insert(TAGS, table);
         m.0.insert(table + 0x10 + 8, effe);
         m.0.insert(effe + 0x14, 1);
         m.0.insert(effe + 0x18, events);
-        m.0.insert(events + 8, 2.0f32.to_bits());
-        m.0.insert(events + 0xc, 2.0f32.to_bits());
+        for (at, seconds) in [(8, wait), (0xc, wait), (0x10, 2.0), (0x14, 3.0)] {
+            m.0.insert(events + at, seconds.to_bits());
+        }
         m.0.insert(events + 0x30, 2);
         m.0.insert(events + 0x34, systems);
         for (i, emitters) in [3u32, 1].into_iter().enumerate() {
@@ -195,10 +207,20 @@ mod tests {
         assert_eq!(systems[0].spec.emitters.len(), 3);
         assert_eq!(systems[1].spec.emitters.len(), 1);
         assert_eq!(systems[0].spec.emitters[1].params, 0x5000 + 0xb8);
-        assert_eq!(systems[0].spec.span, Some(EventSpan { lo: 2.0, hi: 2.0 }));
+        assert_eq!(systems[0].spec.span, Some(EventSpan { lo: 2.0, hi: 3.0 }));
         assert_eq!(systems[1].spec.span, systems[0].spec.span);
         // The answer is kept: the same slice again.
         assert!(Arc::ptr_eq(&systems, &defs.systems(1).unwrap()));
+    }
+
+    /// An event with no wait runs: its systems tick for the run, not for
+    /// the nothing it waits.
+    #[test]
+    fn an_event_that_waits_for_nothing_still_runs() {
+        let m = waiting(0.0);
+        let defs = MapEffects::new(&m, None_);
+        let systems = defs.systems(1).expect("tag 1 has an event");
+        assert_eq!(systems[0].spec.span, Some(EventSpan { lo: 2.0, hi: 3.0 }));
     }
 
     #[test]

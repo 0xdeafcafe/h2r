@@ -8,18 +8,18 @@ Studio's native build links 217 crates of this workspace. This page says which o
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 152 | in the graph of a CI step that must pass |
+| required | 155 | in the graph of a CI step that must pass |
 | advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-kit` and `shader-edit`, which Studio does not link.
+The required check also names `building-kit`, `effect-edit` and `shader-edit`, which Studio does not link.
 
 ## What a document stands on
 
 ```mermaid
 flowchart TD
-  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, shader-edit, content-kit"]
+  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, shader-edit, effect-edit, content-kit"]
   formats["map, tags, content, variants, level-packs, live-proto"]
   tools --> formats
   tools --> clock["timeline::host_clock"]
@@ -180,14 +180,14 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | apps | `h2-web` |
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
 | extensions | `debug-menu`, `hot-tags`, `lockstep` |
-| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shaders`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
+| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
 | games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
 | live | `actor-net`, `live-net`, `superbounce` |
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `ground-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `effect-edit`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `ground-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|

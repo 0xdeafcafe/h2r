@@ -186,12 +186,16 @@ depend on.
 A local [Forge package](../../extensions/forge/forge-design.md#materialising) uses format 2
 and one `[[forge]]` layer. The layer names the document hash
 (`document`), the canonical `.h2forge` file (`document_file`), and the
-materialised `.map` (`file`, `sha256`). The ID hashes the canonical
-JSON `{"base":"<base hash>","forge":["<document hash>"],"format":2}`.
+materialised `.map` (`file`, `sha256`) with the materialiser's build that
+made it (`build`, left out for the first). The ID hashes the canonical
+JSON `{"base":"<base hash>","build":2,"forge":["<document hash>"],"format":2}`,
+without `build` for the first. Raising `content::FORGE_BUILD` makes every
+variant's map again and leaves its document as it is; a map of an older
+build has another ID, so it is never taken for the new one.
 A document whose objects have game types is built for one engine, and
 its layer names that engine's variant index (`game`, 0 to 15), which
 the canonical JSON carries after `format`:
-`{"base":"<base hash>","forge":["<document hash>"],"format":2,"game":2}`
+`{"base":"<base hash>","build":2,"forge":["<document hash>"],"format":2,"game":2}`
 (`MapId::forge_game`; [forge-map-variants.md](../../extensions/forge/forge-map-variants.md),
 "Game types"). Every other document has no `game` and keeps its id.
 The document hash omits the entire `expect` block. The resolver checks

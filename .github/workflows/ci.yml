@@ -20,7 +20,7 @@ env:
   # Tested on a Mac runner (`macos`), and by Studio's workflow. The Linux
   # test jobs run every other package.
   MAC_PACKAGES: "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle"
-  STUDIO_PACKAGES: "studio,studio-director,studio-proto,level-view,incursion-live,native-render,game-render,tags-material,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,background,timeline"
+  STUDIO_PACKAGES: "studio,studio-director,studio-proto,level-view,incursion-live,native-render,game-render,tags-material,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,background,timeline"
 
 # Each long job queues on its own (its `concurrency`, here or in the workflow
 # it calls): a started one finishes and only the newest push waits behind it.
@@ -264,6 +264,7 @@ jobs:
           -p level-palettes
           -p wasmgen-abi -p wasmgen -p lift-web
           -p gfx -p native-render -p scene-extract
+          -p level-picture
       # Studio's documents (docs/apps/studio-web/studio-crates.md): the
       # crates behind its tools, without scenario-edit's viewport. Its own
       # step, as --no-default-features applies to every package named.
@@ -276,6 +277,7 @@ jobs:
           -p level-packs -p live-proto
           -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
           -p hopper-edit -p hud-edit -p content-kit -p shader-edit
+          -p effect-edit
           -p editor-core -p scenario-core -p scenario-edit -p workspace
           -p starter-map -p starter-templates -p forge-build -p forge-nav
           -p path-array -p plan-gen -p blockout-build -p building-kit
