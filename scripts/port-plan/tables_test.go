@@ -1,0 +1,69 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Use temporary synthetic exports. Real tables contain private image data.
+func TestOwnerTablePopulations(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(script string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("bash", append([]string{filepath.Join("tables", script)}, args...)...)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, "tables", name+".tsv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write("target.txt", "00000001\n")
+	write("symbols.tsv", "entry\tmodule\tmangled\tsignature\n00000001\tnetwork_session\tm\tf()\n")
+	write("types.tsv", "type\tguest\tkind\tcrate\tfields\tfunctions\nNetworkSession\tc_network_session\thandle\tgroup\t1\t1\n")
+	write("signatures.tsv", "entry\tstatus\tsymbol\n00000001\tapplied\tf\n")
+	write("index.tsv", "entry\tsymbol\tcrate\tfile\tline\tcallees\n00000001\tf\tgroup\tcrates/group/src/lib.rs\t1\t\n")
+	write("crates/runtime/src/lib.rs", "\n")
+	write("crates/group/src/lib.rs", "pub fn f() {\n    let x = ViewA(fs_base);\n    let y = ViewB(other);\n}\n")
+	write("view_fields.tsv", "record\toffset\tfield\tstorage\tpointee\tstatus\treader_ids\twriter_ids\treader_crates\twriter_crates\tread_sites\twrite_sites\n"+
+		"ViewA\t0x28\tfield_28\tu32\t\tshared\t00000001,00000002\t00000001\tgroup\tgroup\t7\t4\n"+
+		"ViewB\t0x28\tfield_28\tu32\t\tread_only\t00000002\t\tgroup\t\t9\t0\n")
+	out := filepath.Join(dir, "tables")
+	run("generate.sh", dir, filepath.Join(dir, "symbols.tsv"), out)
+	if owners := read("owners"); !strings.Contains(owners, "Kpcr\tViewA\t") || strings.Contains(owners, "ViewB") {
+		t.Fatal(owners)
+	}
+	if got := read("ranked"); !strings.Contains(got, "Kpcr\t4\t11\t4\t11\t1\n") {
+		t.Fatal(got)
+	}
+	write("region_sites.tsv", "entry\tinstruction\tregion\tview\toffset\twidth\taccess\ttarget\n"+
+		"00000001\t\tobject\tViewA\t40\t4\trw\t1\n"+
+		"00000001\t\tobject\tViewA\t40\t2\tr\t1\n"+
+		"00000001\t\tobject\tViewA\t41\t1\tr\t1\n"+
+		"00000001\t\tobject\tViewB\t40\t4\tr\t1\n"+
+		"00000001\t\tobject\t\t\t4\tr\t1\n"+
+		"00000001\t\tframe\tViewA\t40\t4\tr\t1\n"+
+		"00000002\t\tobject\tViewA\t40\t4\tr\t0\n")
+	run("sites.sh", dir, out)
+	if got := read("object-coverage"); !strings.HasSuffix(got, "5\t1\t1\t1\t1\t1\n") {
+		t.Fatal(got)
+	}
+}

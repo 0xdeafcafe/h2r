@@ -373,3 +373,13 @@ The optional third argument selects another private directory.
   field. `summary.tsv` reports export totals separately. Region totals
   include accesses without recovered views and cannot serve as a denominator
   for these aggregates.
+
+For exports produced with `analysis.access_sites`, run
+`scripts/port-plan/tables/sites.sh EXPORT TABLES` against the same export
+and its generated tables. `object-coverage.tsv` partitions target object
+sites into exact matches, missing views, unknown owners, undeclared
+offsets and width disagreements. `object-ranked.tsv` ranks known owners
+by sites and `unplaced.tsv` ranks the remaining views. A read-modify-write
+row counts once.
+
+The Port plan workflow runs synthetic data through both scripts without a disc or private tables.
