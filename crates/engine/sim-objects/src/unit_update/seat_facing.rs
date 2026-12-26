@@ -1,6 +1,6 @@
 //! `d0080 (eax unit, esi &desired_facing)`: the facing a unit with the seat
 //! facing flag (unit flags bit 21) is given, as retail computes it
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Unit callouts"). Read at
+//! (docs/engine/sim-bridge/object-callouts.md, "Unit callouts"). Read at
 //! its address with `h2 disasm`.
 //!
 //! 1. The unit's actor (`+12c`), when it has one, is asked for its facing

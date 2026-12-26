@@ -1,6 +1,6 @@
 //! Biped, item and unit damage functions the lifted code and the Rust ports call as
 //! guest functions, as typed entries marked `replaces_guest`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"), over
+//! (docs/engine/sim-bridge/object-callouts.md, "Biped leaves"), over
 //! [`Rt`] (guest memory, guest calls below the kernel's frame):
 //!
 //! | Entry | In | Out | Kernel | Guest calls |

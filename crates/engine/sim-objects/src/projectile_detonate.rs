@@ -1,7 +1,7 @@
 //! The projectile's detonation (retail `fc330`) and the two functions it
 //! runs, the detonation effect (`fcbc0`) and the material effects
 //! (`fcea0`), as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Projectile detonation and hit"),
+//! (docs/engine/sim-bridge/object-callouts.md, "Projectile detonation and hit"),
 //! transcribed from `h2 disasm` by basic-block region. Every guest callee
 //! stays one [`Callout`] with the registers and stack arguments retail
 //! sets; the frames are retail's ([`Frame`], [`SpawnFrame`],

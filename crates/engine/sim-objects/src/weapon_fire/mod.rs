@@ -1,5 +1,5 @@
 //! The barrel fire `104150` and its callee tree as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"; the caller is the
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"; the caller is the
 //! deferred fire `fd910` -> `fd980`, docs/engine/sim-objects/object-update-bodies-core.md).
 //! Each function is read at its address with `h2 disasm`. A callee that is
 //! not ported stays one [`crate::callout::Callout`] with the registers and

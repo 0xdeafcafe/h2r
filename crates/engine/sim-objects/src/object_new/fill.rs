@@ -1,5 +1,5 @@
 //! `b7be0..b7ed0`: the new datum's header and body from the placement
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Object creation").
+//! (docs/engine/sim-bridge/object-callouts.md, "Object creation").
 //!
 //! The header gets the "new" bit (`+2` bit 3) and the type (`+3`); the
 //! body the tag, the identity (`+a4..+ab`, a fresh one from the creation

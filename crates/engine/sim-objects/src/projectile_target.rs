@@ -1,5 +1,5 @@
 //! The projectile's target point `f87f0` as a typed kernel
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Projectile tree"), read at its
+//! (docs/engine/sim-bridge/object-callouts.md, "Projectile tree"), read at its
 //! address with `h2 disasm`.
 //!
 //! | Entry | In | Out |

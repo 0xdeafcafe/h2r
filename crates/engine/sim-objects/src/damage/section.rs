@@ -1,5 +1,5 @@
 //! A damaged object's section states as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Section states"),
+//! (docs/engine/sim-bridge/object-callouts.md, "Section states"),
 //! transcribed from `h2 disasm`: the state check `d9f70`, the state change
 //! `da110`, the amount `daaa0` and the effect `dae60`. Every callee they
 //! still make is one [`Callout`] with the registers and stack arguments

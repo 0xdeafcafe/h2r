@@ -1,5 +1,5 @@
 //! `1a56c0` (`find_aim_assist_targets_recursive`), the aim assist's per-object candidate walk, as
-//! an explicit work stack (docs/engine/sim-bridge/lifted-to-rust-map.md, "Marks readers").
+//! an explicit work stack (docs/engine/sim-bridge/object-callouts.md, "Marks readers").
 //!
 //! Retail calls itself for an object's first child and loops over its
 //! siblings. Each level here is a [`Level`]; a descent pushes the parent
