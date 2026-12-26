@@ -237,6 +237,10 @@ impl App {
                 self.reads.forget(super::side_reads::Kind::Model);
                 match (mode, self.areas.selected) {
                     (AreaMode::Objects, _) => {
+                        // The Geometry tool goes down with its mode.
+                        if self.bsp.whole.is_some() {
+                            self.run(super::Action::Bsp(super::bsp_edit::BspAction::Whole(super::bsp_whole::WholeAction::Close)));
+                        }
                         if let Some(open) = self.modeling.session.active {
                             self.run_model(ModelAction::Close(open));
                         }

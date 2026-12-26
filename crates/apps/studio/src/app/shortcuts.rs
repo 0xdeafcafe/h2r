@@ -406,6 +406,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
@@ -459,7 +460,12 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
     shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
     // Edit mode: the keymap's own rows follow in `all`.
-    panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
+    over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
+    // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
+    over(panel(key("B"), X::MeshEdit, "Select with a box")),
+    over(panel(key("C"), X::MeshEdit, "Select by painting over it")),
+    over(panel(key("P"), X::MeshEdit, "Paint the texture under the pointer")),
     // A field panel.
     shell(cmd("C"), X::TagData, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
     shell(cmd("X"), X::TagData, C::Cut, "Cut the shown element of the selected list"),
