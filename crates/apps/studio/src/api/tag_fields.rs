@@ -38,18 +38,18 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.data: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped",
-    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean","force?":"boolean (write a value outside the field's range)"}"#,
-    result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.data: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped. `for` says whether the value is for `everywhere` or for the open `level` alone, whatever the header says (tag.level.reach); without it a field with a value of this level's own keeps it its own, and the reply says `for` when that is not the header's",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","for?":"\"everywhere\"|\"level\"","raw?":"boolean","force?":"boolean (write a value outside the field's range)"}"#,
+    result: r#"{"path?":"string (the entry went elsewhere in a list the game searches by name)","for?":"everywhere|level","value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
 };
 
 const FIELDS: MethodDef = def(
     m::TAG_DATA,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `drag` is how to show and slide a number: its unit in words, a sensible span and a step, each with where it is from (tag.units). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians); set to the degrees shown, it keeps its stored bits",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `drag` is how to show and slide a number: its unit in words, a sensible span and a step, each with where it is from (tag.units). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians); set to the degrees shown, it keeps its stored bits. `level` is set for a value of the open level's own (tag.level.read): what it is `everywhere` and the words that say so",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,drag:{unit,word,from,scale,min,max,range_from,fills,step}|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,drag:{unit,word,from,scale,min,max,range_from,fills,step}|null,mark:string|null,level:{everywhere,text,why,unsaved}|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -67,7 +67,13 @@ fn fields(app: &mut App, p: &P) -> Reply {
     let doc = app.shown_tags();
     let (at, layout) = tag_api::field_element(doc, tag, path)
         .map_err(|reason| err(code::REFUSED, reason))?;
-    let (shown, _) = rows(app, tag, path, at, &layout, unnamed);
+    let (mut shown, _) = rows(app, tag, path, at, &layout, unnamed);
+    // The gold bar and its grey words: a value of this level's own.
+    let levels = super::level_values::of_rows(app, tag);
+    for row in &mut shown {
+        let of = row["path"].as_str().and_then(|p| levels.get(p));
+        row["level"] = of.map_or(Value::Null, |v| json!({ "everywhere": v["everywhere"], "text": v["text"], "why": v["why"], "unsaved": v["unsaved"] }));
+    }
     Ok(json!({ "fields": shown }))
 }
 
@@ -628,7 +634,7 @@ const RESET: MethodDef = def(
     m::TAG_RESET,
     "Put a field back to its value in the loaded file, as the Bytes lens's Reset to file value does: one undo step, none when it already has that value. Lists and data are refused (put back their elements or bytes)",
     r#"{"tag":"string|integer","path":"string (a tag.set path)"}"#,
-    r#"{"value":"any (the field's value now)"}"#,
+    r#"{"value":"any (the field's value now)","path?":"string (the entry went elsewhere in a list the game searches by name)"}"#,
     r#"{"tag":"itmc","path":"respawn_time"}"#,
 );
 
@@ -679,12 +685,18 @@ fn reset(app: &mut App, p: &P) -> Reply {
     }
     let action = tag_api::reset(app.shown_tags(), tag, path)
         .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
+    let mut moved = path.to_owned();
     if let Some(action) = action {
         perform(app, action)?;
+        moved = app.shown_tags().sorted_path(tag, path);
     }
-    let (at, _, f) = tag_api::resolve(app.shown_tags(), tag, path)
+    let (at, _, f) = tag_api::resolve(app.shown_tags(), tag, &moved)
         .map_err(|e| err(code::REFUSED, e))?;
-    Ok(json!({ "value": tag_api::value(app.shown_tags(), tag, at, &f) }))
+    let mut reply = json!({ "value": tag_api::value(app.shown_tags(), tag, at, &f) });
+    if moved != path {
+        reply["path"] = json!(moved);
+    }
+    Ok(reply)
 }
 
 const ELEMENTS: MethodDef = def(
@@ -921,8 +933,13 @@ fn list_command(app: &mut App, tag: TagId, path: &str, op: Op) -> Result<structu
 
 /// A list command's reply with what it did besides: the index fields it
 /// `renumbered`, the index numbers in pasted elements left `unchecked` and
-/// what a copy `copied`, each only when there was any.
+/// what a copy `copied`, each only when there was any; and `sorted` with the
+/// new entry's real `index` when the game searches the list by name.
 pub(super) fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
+    if done.sorted {
+        reply["index"] = json!(done.index);
+        reply["sorted"] = json!(true);
+    }
     if done.renumbered > 0 {
         reply["renumbered"] = json!(done.renumbered);
     }
@@ -1251,15 +1268,35 @@ impl TagFields {
                 }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
+                let reach = super::level_values::reach_param(p, "for")?;
                 perform(app, action)?;
+                // A name of a list the game searches takes its entry to where
+                // that name goes: the reply says where it is.
+                let moved = app.shown_tags().sorted_path(id, path);
+                let went = (moved != path).then(|| moved.clone());
+                let path = moved.as_str();
                 // A payload answers as its data reference reads: hex.
                 let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
                 let (at, _, f) = tag_api::resolve(app.shown_tags(), id, field).map_err(failed)?;
                 let stored = tag_api::value(app.shown_tags(), id, at, &f);
-                if angle {
-                    return Ok(json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" }));
+                let mut reply = if angle {
+                    json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" })
+                } else {
+                    json!({ "value": stored })
+                };
+                if let Some(to) = &went {
+                    reply["path"] = json!(to);
                 }
-                Ok(json!({ "value": stored }))
+                if let Some(r) = reach {
+                    app.ask_reach(id, path, r).map_err(failed)?;
+                }
+                // Whose value it is, asked for or not the header's.
+                if let Ok(v) = app.field_values(id, path)
+                    && let Some(r) = v.reach.filter(|r| reach.is_some() || *r != app.reach_in_force(app.shown_of(), &v.tag_ref))
+                {
+                    reply["for"] = json!(crate::app::level_values::word(r));
+                }
+                Ok(reply)
             }
             m::TAG_BLOCK_MOVE => {
                 let path = p.str("path")?;

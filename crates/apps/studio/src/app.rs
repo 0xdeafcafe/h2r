@@ -120,6 +120,7 @@ pub mod path_tool;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
+pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
@@ -174,6 +175,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod pixels;
@@ -2819,7 +2821,31 @@ impl App {
             TagAction::SetPhysicsShape { tag, kind, index, edit } => {
                 self.edit_physics_shape(tag, kind, index, &edit)
             }
-            action => edit_target::run_on(self.tags_of_mut(of), action),
+            action => {
+                let doc = self.tags_of_mut(of);
+                let mark = doc.undo_len();
+                if action != TagAction::Seal {
+                    doc.sorted.clear();
+                }
+                let was = (mark, doc.rev());
+                let done = edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
+                    Ok(0) => Ok(()),
+                    // The edit and the order it needs are one step, by its name.
+                    Ok(_) => {
+                        let label = doc.step_label_at(mark).unwrap_or_default();
+                        doc.squash(mark, label);
+                        Ok(())
+                    }
+                    Err(e) => {
+                        doc.rollback(mark);
+                        Err(e)
+                    }
+                });
+                if done.is_ok() {
+                    self.note_reach(of, was);
+                }
+                done
+            }
         };
         match r {
             Ok(()) => {

@@ -78,6 +78,9 @@ pub struct Outcome {
     /// The first element it made (an add, insert, copy or paste), with its
     /// real index.
     pub index: Option<u32>,
+    /// The game searches this list by name: what it made went where its
+    /// name does, not where it was asked for.
+    pub sorted: bool,
     /// Index fields it renumbered.
     pub renumbered: usize,
     /// What a copy copied besides the element.
@@ -255,6 +258,9 @@ pub fn can_grow(doc: &TagDoc, tag: TagId, list: &List) -> bool {
 
 // --- Preflight ---
 
+/// Why the entries of a list the game searches by name do not move.
+const BY_NAME: &str = "the game finds these by their names, so they stay in the order it searches them in";
+
 /// Why `op` may not run on `list`, if it may not. Checked before the
 /// command, so a refused command changes nothing.
 pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String> {
@@ -303,6 +309,8 @@ pub fn refusal(doc: &TagDoc, tag: TagId, list: &List, op: &Op) -> Option<String>
                 Some(format!("a new order names each of the {} elements once", list.count))
             } else if order.iter().copied().eq(0..list.count) {
                 Some("Already there".into())
+            } else if !super::string_ids::order_is_searchable(doc, tag, list, order) {
+                Some(BY_NAME.into())
             } else {
                 None
             }
@@ -839,7 +847,7 @@ pub fn apply(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     }
 }
 
-fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
+pub(crate) fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     let tag = cmd.tag;
     let list = list(doc, tag, &cmd.path)?;
     if let Some(why) = refusal(doc, tag, &list, &cmd.op) {
@@ -915,9 +923,22 @@ fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     let renumbered = renumber(doc, tag, &cmd.path, &cmd.op, n)?;
     let count = doc.pair(tag, list.pair).map_or(0, |(c, _)| c);
     let made = fresh(&cmd.op, n);
+    let mut index = (!made.is_empty()).then_some(made.start);
+    let mut renumbered = renumbered;
+    let mut sorted = false;
+    // New entries of a list the game searches go where their names do.
+    if let Some(was) = index {
+        let now = self::list(doc, tag, &cmd.path)?;
+        if let Some(order) = super::string_ids::search_order(doc, tag, &now) {
+            index = order.iter().position(|&i| i == was).map(|i| i as u32);
+            sorted = true;
+            renumbered += run(doc, &Command { tag, path: cmd.path.clone(), op: Op::Move(order) })?.renumbered;
+        }
+    }
     Ok(Outcome {
         count,
-        index: (!made.is_empty()).then_some(made.start),
+        index,
+        sorted,
         renumbered,
         copied,
         unchecked,
