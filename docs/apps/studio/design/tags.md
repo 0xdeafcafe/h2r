@@ -1,10 +1,10 @@
 # Tags
 
-Status: Partly built. The bytes are drawn by the older panel until their
-slice. The tag document: a form with one value column, its search, its bytes,
-the panes beside it, and its **Drive**, **Fire** and **Damage** in the
+Status: Partly built. **Put in the package** and renaming a name everywhere are
+still to come. The tag document: a form with one value column, its search, its
+bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
 running game.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -119,9 +119,10 @@ One call is out at a time (`play::try_it::Step`), in the order it lists.
 
 Fields at the left, bytes in the middle, what they mean at the right. A click
 in either picks the same field in both. Typing overwrites; Tab goes to the
-next field. A changed byte is blue. **Compare with** takes the disc, a kept
-point or another tag, and **Next difference** walks them. Padding is grey. A
-pointer or a count can be read and not typed over.
+next field. A changed byte has a blue ground, as a number's digits are blue.
+**Compare with** takes the disc, the saved tag, a kept point or another tag,
+and **Next difference** walks them. Padding is grey. A pointer or a count can
+be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 
 ## States
 

@@ -4,7 +4,7 @@
 //! drawn here, in windows of its own over the rectangle it is given: the
 //! dock of the World, the Bench of a document, or the page itself.
 use dear_imgui_rs::{
-    Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
+    Key, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
 };
 
 use super::{Studio, controls, map_is_visible};
@@ -26,7 +26,7 @@ mod tag_actions;
 pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
 mod tag_header;
 mod tag_tabs;
-pub(crate) use rect::{PANE, Rect, next, pane, pinned, raised};
+pub(crate) use rect::{PANE, Rect, next, pane, pinned};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
@@ -588,7 +588,7 @@ impl Studio {
         // Games has two inset panes below its head. They own the page edges.
         let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
+        let (workspace, fonts, dialogs, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -606,7 +606,7 @@ impl Studio {
                 let _usual = theme::popup_padding(ui);
                 super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
             }
-            LinkPage::Pose => super::pose::draw(ui, app, gpu, map_list, pose),
+
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
@@ -990,10 +990,12 @@ impl Studio {
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Other { .. }, "changes") => {
-                // The field sheet's lenses are data: the compact density.
-                let _dense = theme::density(ui, theme::Density::Compact);
-                next(r);
-                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
+                let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+                pinned(ui.window("Changes###bench-patches"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).build(|| {
+                    let _popups = theme::popup_padding(ui);
+                    crate::ui::kit::pane::ground(ui, r.size, true);
+                    self.play.waiting(ui, app, r.size, ui.is_window_focused());
+                });
             }
             // A volume, a surface or a nav pick has no chain link: the
             // level's inspector shows it over the scenario's lens.

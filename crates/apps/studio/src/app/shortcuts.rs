@@ -367,7 +367,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
-    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel or Pose's right column to its rail, or show it"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
     shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
     shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
     shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),
@@ -462,6 +462,7 @@ pub const TABLE: &[Shortcut] = &[
     // Edit mode: the keymap's own rows follow in `all`.
     over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
     // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    panel(key("4"), X::MeshEdit, "Select whole pieces"),
     over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
     over(panel(key("B"), X::MeshEdit, "Select with a box")),
     over(panel(key("C"), X::MeshEdit, "Select by painting over it")),

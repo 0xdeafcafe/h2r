@@ -839,12 +839,13 @@ impl App {
                 (g.can_undo(), g.can_redo())
             }
             Doc::Map => self.map_can(),
-            // The Presets lens has its own history (one step a form change);
-            // the Rules lens's text widget keeps the text's own undo.
+            // The Presets lens has its own history (one step a form change),
+            // and so have the script's options; the text widget keeps what
+            // is typed.
             Doc::Rules if self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Presets => {
                 self.game_setup.presets.can(&self.rules.text)
             }
-            Doc::Rules => (false, false),
+            Doc::Rules => self.rules.form.can(&self.rules.text),
             // A camera track's is its editor's (`app::assets::camera_track`).
             Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
                 Some(asset) => self.camera_track_can(&asset),
@@ -1636,7 +1637,10 @@ impl App {
                 }
                 return;
             }
-            return self.info("the script editor keeps its own undo: use it in the text");
+            if !self.rules.form_step(undo) {
+                self.info("What you typed is undone in the text: click in it and press Cmd+Z");
+            }
+            return;
         }
         if let Some(asset) = self.camera_track_tab(doc) {
             // The same step as the editor's own Undo and Redo buttons.

@@ -36,7 +36,7 @@ marked.
 | 11 | A flag set is a raw hex word, then one checkbox row per named bit. An unnamed bit shows only when set, so it cannot be turned on from the panel. | `fields.rs` `Cx::field`, `Kind::Flags` arm |
 | 12 | The tag picker is a combo listing `group: name` rows, cut at 400 with `... type to narrow the list`. Groups are four-character codes. | `fields.rs` `Cx::picker`, `PICKS` |
 | 13 | There is no search inside a tag. The only filter (`TagsUi::filter`) narrows the tag tree. | `ui/tags.rs` `all_tags` |
-| 14 | The bytes pane follows the mouse: `PanelState::hovered` is cleared each frame, so moving toward the pane changes what it shows. | `fields.rs` `panel_with_marks`, `ui/tags.rs` `hex` |
+| 14 | The bytes pane follows the mouse: `PanelState::hovered` is cleared each frame, so moving toward the pane changes what it shows. | `fields.rs` `panel_with_marks` |
 | 15 | "Show as float / integer / hex" for an unnamed span is a right-click menu with no sign that it exists; the choice is not kept and the API cannot reach it. | `fields.rs` `Cx::unknown`, `PanelState::views` |
 | 16 | The header leads with the datum, the address and the byte size, then `layout weap: N named fields, M by offset` and a `padding` checkbox. | `ui/tags.rs` `fields` |
 | 17 | Nothing on a row says whether the value differs from the file, and nothing puts one field back. Whether a change is saved, sent or waiting is in the tree's `*` and `[Pending]` marks and the Game panel. | `ui/tags.rs` `RowView::marked`, `ui/play.rs` |
@@ -373,13 +373,13 @@ fails on any outside `theme.rs`):
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
 | The Tag screen, `ui/screens/tag/` | the notices, then the form (`##tag-form`) and, while searching, the results at its left (`##tag-found`), each its own scroll; its panes are the shell's | 1, 3 |
-| The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
+| A tag's bytes, `ui/screens/tag/bytes/` | the fields (`##tag-bytes-tree`), the grid (`##tag-bytes-rows`) and the Bytes pane (`##tag-bytes-side`), each its own scroll | 1, 3 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |
 | Variants list, Playlists list, Halo 1 outliner | `##variant-list`, `##playlist-list`, `##h1-outliner-body` are `theme::panel_body` under the pinned rows | 3 |
 | Command palette, `palette.rs` | `##palette-results` is `theme::bounded_list` | 4 |
 
-`##log-lines`, `##map-grid` and `##bsp-bytes` are whole-surface bodies
+`##log-lines` and `##map-grid` are whole-surface bodies
 and pass. The field panel's pickers use `theme::bounded_list`; the search's results scroll in a pane at the form's left.
 
 ## Interfaces

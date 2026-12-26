@@ -18,6 +18,7 @@ pub mod pool;
 pub mod project;
 pub mod spectrogram;
 pub mod take;
+pub mod target;
 pub mod tempo;
 mod wave;
 
@@ -31,4 +32,5 @@ pub use edit::{
 pub use mix::{Behind, Mixer};
 pub use pool::{Audio, Loading, Pool};
 pub use project::{History, Project};
+pub use target::Target;
 pub use wave::Wave;

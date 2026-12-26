@@ -1257,6 +1257,15 @@ pub mod method {
     pub const RULES_RELOAD: &str = "rules.reload";
     pub const RULES_EXTERNAL: &str = "rules.external";
     pub const RULES_RUN: &str = "rules.run";
+    pub const RULES_OPTIONS: &str = "rules.options";
+    pub const RULES_OPTION_SET: &str = "rules.option.set";
+    pub const RULES_SETTING_SET: &str = "rules.setting.set";
+    pub const RULES_SCENARIOS: &str = "rules.scenarios";
+    pub const RULES_SCENARIOS_RUN: &str = "rules.scenarios.run";
+    pub const RULES_SCENARIOS_KEEP: &str = "rules.scenarios.keep";
+    pub const RULES_AT: &str = "rules.at";
+    pub const RULES_RENAME: &str = "rules.rename";
+    pub const RULES_FIX: &str = "rules.fix";
 
     // Model poses (docs/apps/studio/agent-api/agent-api.md, "Model poses"; the M1 slice
     // of docs/apps/studio/rich-editors.md): a `jmad` tag's animations listed
@@ -1310,6 +1319,9 @@ pub mod method {
     pub const POSE_PRESETS: &str = "pose.presets";
     pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
     pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_PRESET_DELETE: &str = "pose.preset.delete";
+    pub const POSE_CLIPS: &str = "pose.clips";
+    pub const POSE_CLIP_APPLY: &str = "pose.clip.apply";
     pub const POSE_ANIMATION_SAVE: &str = "pose.animation.save";
     pub const POSE_MOUTH: &str = "pose.mouth";
     pub const POSE_BROW: &str = "pose.brow";

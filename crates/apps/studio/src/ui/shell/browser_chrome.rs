@@ -48,8 +48,8 @@ impl Studio {
 /// The window's own panes show the documents, the game and the agent,
 /// none of which is here.
 pub(super) mod window_panes {
-    use super::super::Pane;
-    use super::{Action, App, Gpu, Rect, Studio, Ui};
+    use super::super::{Cx, Pane};
+    use super::{App, Studio};
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::ui::shell) enum WindowPane {}
@@ -84,9 +84,9 @@ pub(super) mod window_panes {
         pub(in crate::ui::shell) fn window_pane_note(&self, _app: &mut App, pane: WindowPane) -> Option<String> {
             match pane {}
         }
+    }
 
-        pub(in crate::ui::shell) fn draw_window_pane(&mut self, _ui: &Ui, _app: &mut App, _gpu: &mut Gpu<'_>, pane: WindowPane, _r: Rect, _actions: &mut Vec<Action>) {
-            match pane {}
-        }
+    pub(in crate::ui::shell) fn draw_window_pane(_cx: &mut Cx<'_, '_>, pane: WindowPane) {
+        match pane {}
     }
 }

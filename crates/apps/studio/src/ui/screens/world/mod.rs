@@ -5,6 +5,7 @@
 
 mod arrange;
 mod events;
+mod geometry;
 mod ground;
 mod hand;
 mod land;
@@ -179,12 +180,15 @@ impl World {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
+            Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
             && let Err(why) = cx.app.take_world_tool(tool)
         {
             cx.app.info(why);
+            // Said once: the tab does not ask for it again.
+            cx.app.choose_level_tab(LevelTab::Outliner);
         }
         let old = old::holds(cx.app);
         if old && !self.old {

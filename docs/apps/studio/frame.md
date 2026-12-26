@@ -240,7 +240,7 @@ package or a file brings it in front of Home.
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
-| Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
+| Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
@@ -283,7 +283,7 @@ of each page; opening one that is open brings it forward.
 | Tag > UI screens, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the Devices panel says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
-| Animate > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
+| Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
 | Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Tag > Tag library | `tags` | shows the sidebar and focuses its search; the front page stays. Indexing or empty, the sidebar says so. On a page the sidebar does not stand beside (Home, Games, Devices...) it opens over the page's left edge |
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
@@ -648,12 +648,12 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The list of open documents follows the tabs; the level picker is the toolbar's **Open** |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`check_chips`). The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip. The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
 | Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Level pane](#the-level-pane)) |
 
-The UI gate and frame shots run `controls::check` and `controls::check_chips`.
+The UI gate and frame shots run `controls::check`.
 They check that labelled chrome uses a control kind, follows that kind's
-marks, and has a distinct name. Type chips must add information to their group.
+marks, and has a distinct name.
 
 The gate also fails World overlay text that overlaps other text or runs off
 the picture (`controls::check_overlay`), and a kind listed with nothing in
@@ -731,7 +731,7 @@ with every tool (`ui/screens/world/`, [the design](design/world.md)):
 | **Retail**, **Evolve** | The game's lighting as it shipped, or with Evolve. Off while the lamp is out |
 
 What has no place of its own in the World yet is in the pane **More tools**
-(`ui/screens/world/old.rs`): Geometry, Encounters, Firefight, Siege, Playtest,
+(`ui/screens/world/old.rs`): Firefight, Siege, Playtest,
 the block-out settings, and under **More** the older toolbar (`ui/toolbar.rs`,
 `ui/layers.rs`).
 

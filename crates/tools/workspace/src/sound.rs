@@ -13,14 +13,16 @@
 //! sidecar the item writes over the map's `snd!` at `tag` in place
 //! ([`crate::import::replace`]): the WAV is the first permutation, the
 //! sidecar's `permutations` the others, each with its gain, skip fraction
-//! and mouth curve; a `raw` patch of a `snd!` lowers to such an item.
+//! and mouth curve; a `raw` patch of a `snd!` lowers to such an item. The
+//! sidecar's `distance` and `pitch_cents` are written into the sound's own
+//! playback row either way ([`Heard`]).
 //!
 //! A `data` item is any file, which adds no tag: a feature reads it (the
 //! Pogo's pose set) or another builder reads it beside its source (a
 //! model's atlas).
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
-use crate::import::Clip;
+use crate::import::{Clip, Heard};
 
 /// What a WAV file says about its clip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,10 +244,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 // unless the sidecar names one.
                 let parts = parts_of(job, &doc, clip)?;
                 let class = doc.class.is_some().then_some(class);
-                return crate::import::replace(cx, path, &parts, class).map_err(Failure::from);
+                return crate::import::replace(cx, path, &parts, class, Heard::of(&doc)).map_err(Failure::from);
             }
             let mouth = doc.mouth.bytes(ticks(&clip));
-            crate::import::install(cx, path, &clip, class, mouth).map_err(Failure::from)
+            crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc)).map_err(Failure::from)
         }
     }
 }

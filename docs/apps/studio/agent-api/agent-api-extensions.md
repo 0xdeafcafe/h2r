@@ -481,7 +481,7 @@ the window and the API stay one path.
   mesh. `bsp.whole.open {bsp?, instances?}`, `bsp.whole.close`,
   `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
   across clusters (`mode` `piece` takes the whole piece); `bsp.whole.select` takes `all`, `none`, `invert`,
-  `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
+  `linked`, `grow`, `shrink`, `room` (a cluster's number), `normal {dir?, angle?, linked?}`,
   `sphere {centre, radius, add?, remove?}`, `box {lo, hi, op?, mode?}` or
   `screen {shape, aspect?, op?, mode?, facing?}` (a box or lasso on the
   session camera's picture); `bsp.whole.op {op | ops, merge?}` runs a

@@ -96,6 +96,12 @@ fn material(m: &brushed::Material) -> Material {
             };
             (p.name.clone(), Some(picture))
         }
+        // A scene has no such material. Its first picture stands for it.
+        brushed::Material::Blend(b) => {
+            let image = &b.pictures[0].image;
+            let (width, height, rgba) = (image.width, image.height, image.pixels.clone());
+            (b.name.clone(), Some(Picture { name: b.pictures[0].name.clone(), width, height, rgba }))
+        }
     };
     Material {
         name,

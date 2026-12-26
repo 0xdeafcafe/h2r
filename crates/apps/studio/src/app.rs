@@ -16,6 +16,7 @@ pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
 pub mod pose_clip;
+pub mod pose_hand;
 pub use anim_edit::ik as pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
@@ -49,6 +50,7 @@ mod kept;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
+pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -1139,6 +1141,7 @@ pub struct App {
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
+    pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1502,6 +1505,7 @@ impl App {
             palettes: Default::default(),
             structure_shelf: Default::default(),
             standing: Default::default(),
+            thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),

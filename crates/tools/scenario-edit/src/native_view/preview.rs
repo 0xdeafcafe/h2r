@@ -824,6 +824,30 @@ fn finish_cached<R: Read + Seek>(
     })
 }
 
+/// The base maps of `piece`'s see-through parts, by material. [`object`]
+/// leaves them out of what it draws solid; a picture that cuts leaves out by
+/// their alpha asks for them here.
+pub fn see_through_maps<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    piece: &Piece,
+) -> Result<HashMap<u16, Image>, String> {
+    let wanted = piece.model.model.transparent_materials();
+    if wanted.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let geo = RenderModelGeometry::read(map, piece.mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut maps = HashMap::new();
+    for m in wanted {
+        let Some(material) = geo.materials.get(usize::from(m)) else { continue };
+        let base = load::base_map(map, material.shader.id);
+        if let Some(image) = base.and_then(|id| load::decode_first(map, files, id)) {
+            maps.insert(m, lift_dark(image));
+        }
+    }
+    Ok(maps)
+}
+
 /// One marker of a render model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelMarker {

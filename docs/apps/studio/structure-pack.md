@@ -425,7 +425,7 @@ a drop, the gizmo, the pane, Undo
 
 | Do | What happens |
 |---|---|
-| Click it, or its row under **Structure** in the Level pane | Selects it. **Alt**-click picks what is behind it, its own walls too |
+| Click it, or its row under **Structure** in the Level pane | Selects it. Another click there, or **Alt**-click, picks what is behind it, its own walls too |
 | **G**, **R**, or a drag on an arrow or the ring | Moves it, turns it about its upright. It has no other turn and no scale |
 | Position and Turn in Properties | The same, by number |
 | **Cmd+D**, **Delete** | Another one beside it, takes it away |
