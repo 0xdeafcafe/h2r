@@ -3,7 +3,7 @@
 //! module is drawn from its real faces twice, both times from the same
 //! side: alone with its joins coloured, and in orange where it stood among
 //! the other modules.
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::Result;
@@ -114,8 +114,17 @@ impl Sheet {
     }
 
     pub fn write(&self, path: &Path) -> Result<()> {
-        let file = BufWriter::new(std::fs::File::create(path)?);
-        let mut encoder = png::Encoder::new(file, self.width as u32, self.height as u32);
+        self.encode(BufWriter::new(std::fs::File::create(path)?))
+    }
+
+    pub fn png(&self) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        self.encode(&mut out)?;
+        Ok(out)
+    }
+
+    fn encode(&self, to: impl Write) -> Result<()> {
+        let mut encoder = png::Encoder::new(to, self.width as u32, self.height as u32);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);
