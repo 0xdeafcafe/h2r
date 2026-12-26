@@ -393,6 +393,7 @@ fn a_saved_map_keeps_its_recipes_beside_it_and_opens_with_them() {
     std::fs::write(&file, "{").unwrap();
     let mut broken = open(&t);
     assert!(paths(&mut api, &mut broken).is_empty());
-    broken.paths_saved(&file);
+    let recipes = broken.paths_now();
+    broken.paths_saved(&file, &recipes);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
 }
