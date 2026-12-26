@@ -250,7 +250,7 @@ impl App {
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
-                self.water_undo_redo(undo);
+                self.desk_mut().water_undo_redo(undo);
             }
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);

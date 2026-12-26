@@ -704,11 +704,11 @@ impl ViewportView {
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
         // The Water tool's outlines and handles, and its look dialog.
-        water_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
-        water_tool::panel(ui, app, origin, size);
-        water_tool::looks_popup(ui, app);
+        water_tool::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
+        water_tool::panel(ui, &mut app.desk_mut(), origin, size);
+        water_tool::looks_popup(ui, &mut app.desk_mut());
         // The Path tool's curves and points, its panel and its piece picker.
-        path_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
+        path_tool::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         crate::ui::path_tool::panel(ui, app, origin, size);
         crate::ui::path_tool::pieces_dialog(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
@@ -833,12 +833,12 @@ impl ViewportView {
         }
         // The Path tool takes the pointer while it is in hand
         // (viewport/path_tool.rs), except from a tool armed for one click.
-        if !self.tool_armed() && path_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if !self.tool_armed() && path_tool::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // The Water tool takes the pointer while it is in hand
         // (viewport/water_tool.rs).
-        if self.placing_text.is_none() && water_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && water_tool::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // Block-out mode takes the pointer: its tools place, pick and resize

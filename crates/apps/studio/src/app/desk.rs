@@ -1,7 +1,43 @@
-//! [`App::desk`]: the pieces of the `App` the viewport's drawing reads
-//! (docs/apps/studio-web/viewport-desk.md).
-use super::App;
-use crate::viewport::desk::Desk;
+//! [`App::desk`] and [`App::desk_mut`]: the pieces of the `App` the viewport
+//! reads and its tools change (docs/apps/studio-web/viewport-desk.md).
+use std::path::{Path, PathBuf};
+
+use content::package::{Kind, Maps};
+
+use super::{App, package_doc, sound_replace};
+use crate::viewport::desk::{Desk, DeskMut, ToolStore};
+
+/// The packages and files on this machine.
+struct HostStore {
+    data_root: PathBuf,
+    package: String,
+}
+
+impl ToolStore for HostStore {
+    fn package(&self) -> String {
+        self.package.clone()
+    }
+
+    fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String> {
+        package_doc::item_file(&self.data_root, package, Kind::Water, file).map_err(|e| e.to_string())
+    }
+
+    fn write_water(&self, map: &str, text: &str) -> Result<String, String> {
+        sound_replace::package_dir_in(&self.data_root, &self.package)?;
+        let file = level_packs::water_authored::file_for(map);
+        package_doc::put_item_file(&self.data_root, &self.package, Kind::Water, &file, Maps::Names(vec![map.to_owned()]), text)
+            .map_err(|e| e.to_string())?;
+        Ok(self.package.clone())
+    }
+
+    fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>> {
+        match std::fs::read_to_string(file) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}
 
 impl App {
     pub(crate) fn desk(&self) -> Desk<'_> {
@@ -17,6 +53,37 @@ impl App {
             nav: &self.nav,
             browsing: self.browsing(),
             level_tab: self.level_tab(),
+            forge_mode: self.forge_mode_on(),
+            water: &self.water,
+            path_tool: &self.path_tool,
+        }
+    }
+
+    /// Made for one call or one frame: the lines it logs are the tab's in
+    /// front when it is made.
+    pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
+        let level_tab = self.level_tab();
+        let forge_mode = self.forge_mode_on();
+        let store = HostStore { data_root: self.data_root(), package: self.patch_package(None) };
+        self.log.front = self.tabs.front();
+        DeskMut {
+            session: &mut self.session,
+            layers: &self.layers,
+            filter: &self.filter,
+            playtest: &self.playtest,
+            readiness: &self.readiness,
+            tags: &self.tags,
+            map_text: &self.map_text,
+            textures: &self.textures,
+            nav: &self.nav,
+            browsing: self.tag_browse.as_ref().map(|b| b.map.as_str()),
+            level_tab,
+            forge_mode,
+            loaded_map: self.loaded.as_deref(),
+            water: &mut self.water,
+            path_tool: &mut self.path_tool,
+            store: Box::new(store),
+            log: &mut self.log,
         }
     }
 }

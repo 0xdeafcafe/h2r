@@ -1,16 +1,22 @@
-//! What the viewport's drawing reads (docs/apps/studio-web/viewport-desk.md,
-//! "Shape"): shared borrows of the level, the layers and what the open tab
-//! shows, under the names `App`'s fields have. A file that takes a [`Desk`]
-//! names no `App`, so any holder of these pieces can draw with it.
+//! What the viewport reads and its tools change
+//! (docs/apps/studio-web/viewport-desk.md, "Shape"): borrows of the level,
+//! the layers, the tools' state and what the open tab shows, under the names
+//! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
+//! no `App`, so any holder of these pieces can draw and edit with it.
+use std::path::Path;
+
 use scenario_edit::Session;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::log::Log;
 use crate::app::map_text::MapText;
+use crate::app::path_tool::PathTool;
 use crate::app::playtest_shown::Shown;
 use crate::app::playtest_static::Readiness;
 use crate::app::tag_doc::TagDoc;
 use crate::app::textures::Textures;
+use crate::app::water::Water;
 use crate::app::{NavHistory, NavLocation};
 
 /// Shared borrows, so a copy costs nothing and any function that holds the
@@ -34,6 +40,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) browsing: Option<&'a str>,
     /// The open level's tab, with a level open.
     pub(crate) level_tab: Option<LevelTab>,
+    /// Forge mode is on: its panel places, not the level's tools.
+    pub(crate) forge_mode: bool,
+    pub(crate) water: &'a Water,
+    pub(crate) path_tool: &'a PathTool,
 }
 
 impl<'a> Desk<'a> {
@@ -41,5 +51,72 @@ impl<'a> Desk<'a> {
     /// stands. With none it shows the selected placements, and no tag.
     pub(crate) fn location(&self) -> Option<&'a NavLocation> {
         self.nav.at(self.session)
+    }
+}
+
+/// Where a tool keeps its document: the edited package and the files beside
+/// the open map. A build with neither answers that there is nothing, and
+/// the document stays in memory.
+pub(crate) trait ToolStore {
+    /// The package an edit goes to.
+    fn package(&self) -> String;
+    /// The text of `package`'s water file `file`; `None` when it has none.
+    fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
+    /// Writes `map`'s water to the package an edit goes to, and answers it.
+    fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
+    /// The text of the recipe file `file`; `None` when there is none.
+    fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
+}
+
+/// The same pieces with those the tools change borrowed mutably. The fields
+/// are separate borrows, so `&mut desk.path_tool` and `&desk.session` hold
+/// at once. What only reads takes [`Self::read`].
+pub(crate) struct DeskMut<'a> {
+    pub(crate) session: &'a mut Session,
+    pub(crate) layers: &'a Layers,
+    pub(crate) filter: &'a str,
+    pub(crate) playtest: &'a Shown,
+    pub(crate) readiness: &'a Readiness,
+    pub(crate) tags: &'a TagDoc,
+    pub(crate) map_text: &'a MapText,
+    pub(crate) textures: &'a Textures,
+    pub(crate) nav: &'a NavHistory,
+    pub(crate) browsing: Option<&'a str>,
+    pub(crate) level_tab: Option<LevelTab>,
+    pub(crate) forge_mode: bool,
+    /// The map open in the scenario tool, by the name it was loaded under.
+    pub(crate) loaded_map: Option<&'a str>,
+    pub(crate) water: &'a mut Water,
+    pub(crate) path_tool: &'a mut PathTool,
+    pub(crate) store: Box<dyn ToolStore>,
+    pub(crate) log: &'a mut Log,
+}
+
+impl DeskMut<'_> {
+    pub(crate) fn read(&self) -> Desk<'_> {
+        Desk {
+            session: self.session,
+            layers: self.layers,
+            filter: self.filter,
+            playtest: self.playtest,
+            readiness: self.readiness,
+            tags: self.tags,
+            map_text: self.map_text,
+            textures: self.textures,
+            nav: self.nav,
+            browsing: self.browsing,
+            level_tab: self.level_tab,
+            forge_mode: self.forge_mode,
+            water: self.water,
+            path_tool: self.path_tool,
+        }
+    }
+
+    pub(crate) fn info(&mut self, msg: impl Into<String>) {
+        self.log.info(msg);
+    }
+
+    pub(crate) fn error(&mut self, msg: impl Into<String>) {
+        self.log.error(msg);
     }
 }

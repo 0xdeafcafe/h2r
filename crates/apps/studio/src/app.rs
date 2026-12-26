@@ -2006,7 +2006,7 @@ impl App {
                 }
             }
             Action::PlaceWater => {
-                match self.water_set_tool(true) {
+                match self.desk_mut().water_set_tool(true) {
                     // The water is drawn in the game's picture: bring the
                     // World forward, not only the tool.
                     Ok(()) => {
@@ -2017,7 +2017,7 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
-            Action::PathTool(on) => match self.path_set_tool(on) {
+            Action::PathTool(on) => match self.desk_mut().path_set_tool(on) {
                 Ok(()) if on => {
                     if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
                         world.open(self);

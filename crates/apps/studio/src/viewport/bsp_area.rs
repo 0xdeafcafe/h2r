@@ -259,27 +259,27 @@ impl ViewportView {
             Some("scale") => self.op = GizmoOp::Scale,
             Some("cut") => app.blockout.new_cut = !app.blockout.new_cut,
             Some("path-new") => {
-                if let Err(why) = app.path_select(None) {
+                if let Err(why) = app.desk_mut().path_select(None) {
                     app.error(why);
                 }
             }
             Some("path-closed") => {
-                app.path_set_closed(!app.path_tool.doc.recipe.closed);
-                app.path_settle();
+                app.path_tool.set_closed(!app.path_tool.doc.recipe.closed);
+                app.desk_mut().path_settle();
             }
-            Some("path-delete") => match app.path_remove_point() {
-                Ok(()) => app.path_settle(),
+            Some("path-delete") => match app.path_tool.remove_point() {
+                Ok(()) => app.desk_mut().path_settle(),
                 Err(why) => app.info(why),
             },
             Some("water-look") => app.water.picker = true,
-            Some("water-delete") => app.water_remove_selected(),
+            Some("water-delete") => app.desk_mut().water_remove_selected(),
             _ => {}
         }
         if answer.exit {
             if app.path_tool.on {
-                let _ = app.path_set_tool(false);
+                let _ = app.desk_mut().path_set_tool(false);
             } else if app.water.on {
-                let _ = app.water_set_tool(false);
+                let _ = app.desk_mut().water_set_tool(false);
             } else if bsp_tab(app) {
                 actions.push(StageAction::LeaveGeometry);
             } else if app.blockout.on {

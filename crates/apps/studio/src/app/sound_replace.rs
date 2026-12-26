@@ -75,21 +75,26 @@ pub fn trim(start_ms: f64, end_ms: Option<f64>, whole_ms: f64) -> Result<Option<
     Ok((start_ms > 0.0 || end_ms.is_some()).then_some(Edit::Trim { start_ms, end_ms }))
 }
 
+/// The folder of the package `pkg` under the data folder `data`; `scratch`
+/// is made when missing.
+pub(super) fn package_dir_in(data: &Path, pkg: &str) -> Result<PathBuf, String> {
+    let refusal = |e: super::assets::CopyRefusal| match e {
+        super::assets::CopyRefusal::Params(m)
+        | super::assets::CopyRefusal::Refused(m)
+        | super::assets::CopyRefusal::Failed(m) => m,
+    };
+    if pkg == super::patch_store::SCRATCH {
+        super::package_doc::ensure_unsorted(data).map_err(|e| e.to_string())?;
+    }
+    super::sound_import::package_dir(data, pkg).map_err(refusal)
+}
+
 impl App {
     /// The package `package` names (the write target, else `scratch`, made
     /// when missing) and its folder.
     pub(super) fn package_dir_for(&mut self, package: Option<&str>) -> Result<(String, PathBuf), String> {
         let pkg = self.patch_package(package);
-        let data = self.data_root();
-        let refusal = |e: super::assets::CopyRefusal| match e {
-            super::assets::CopyRefusal::Params(m)
-            | super::assets::CopyRefusal::Refused(m)
-            | super::assets::CopyRefusal::Failed(m) => m,
-        };
-        if pkg == super::patch_store::SCRATCH {
-            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
-        }
-        let dir = super::sound_import::package_dir(&data, &pkg).map_err(refusal)?;
+        let dir = package_dir_in(&self.data_root(), &pkg)?;
         Ok((pkg, dir))
     }
 
