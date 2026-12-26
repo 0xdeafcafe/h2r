@@ -1,8 +1,8 @@
 //! The tag document's grid (docs/apps/studio/design-standards.md, "The tag
 //! document grid"): one left edge, one row height, one gap scale, one
 //! label-column rule and one value-column rule, which the head
-//! (`frame/tag_header.rs`), the view row, the path bar, the outline, the
-//! field grid (`controls::sheet`) and the aside all place themselves on.
+//! (`frame/tag_header.rs`), the view row, the field grid
+//! (`controls::sheet`) and the aside all place themselves on.
 //! A tab's own content (Bytes, a group's view) fits itself to the same
 //! numbers.
 //!
@@ -11,11 +11,8 @@
 //! A│▣ Title  snd!  (● package · reach ▾)  3 unsaved    Save  Tag actions ▾  Ask │ ‹ ›│ HEAD_H 56
 //!  │  sound › weapons › name ⎘                                                 │
 //! B│Wave  Tag data  Bytes  Live ●  Changes ●3                               ⟩│ TABS_H 32
-//! C│▣ name › Sound › Flags   Edits apply to [Only lockout ▾] [Find a field] ▽│ PATH_BAR_H 28
-//! D├──────────────┬───────────────────────────────────────┬────────────────┤
-//!  │Outline     ⋯ │▌Label .........   │ value  400  (unit) │Preview ──── ⟩  │
-//!  │▾ Sound    13 │▌Label .........   │ value  400  (unit) │                │
-//! E│Description · storage · range  ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
+//! D├──────────────────────────────────────────────────────┬────────────────┤
+//!  │ The kind's own editor                                │Preview ──── ⟩  │
 //! ```
 //!   every pane's first row on one top edge; panes have no inset; a grip
 //!   is a 1 pt line with a 7 pt target; folded, the aside is a RAIL (28)
@@ -25,26 +22,23 @@
 // a group's view) fits itself to these names, not to copies of them.
 #![allow(dead_code, unused_imports)]
 
-use super::layout::Span;
 use crate::theme;
 use crate::ui::controls::sheet;
 
-pub use super::layout::{ASIDE, GRIP, GRIP_HIT, OUTLINE, PATH_BAR_H, RAIL as RAIL_W};
+pub use super::layout::{ASIDE, GRIP, GRIP_HIT, RAIL as RAIL_W};
 pub use sheet::{LABEL, VALUE, WIDE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
-/// text, the path bar's first crumb, the state bands, the status bar's
-/// first fact and the first section title row.
+/// text, the path bar's first crumb, the state bands and
+/// the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): A the head, B the tabs, C the path bar
-/// ([`PATH_BAR_H`]), D the body (the rest), E the status bar.
+/// "The tag document grid"): A the head, B the tabs, D the body (the rest).
 pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
-pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
 /// [`HEAD_TWO_ROWS_UNDER`] wide. The folded aside's rail took 12 pt more
 /// from the document when every rail became one, so this moved with it.
@@ -87,24 +81,10 @@ pub fn head_row(ui: &dear_imgui_rs::Ui) {
     ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
 }
 
-/// The outline and preview start flush. Inset their head contents once,
+/// The preview starts flush. Inset its head's contents once,
 /// leaving enough width for the menu or fold control at the far end.
 pub fn side_head([x, y]: [f32; 2], width: f32, row: f32) -> ([f32; 2], f32) {
     ([x + EDGE, y + head_inset(row)], (width - 2.0 * EDGE).max(1.0))
-}
-
-/// Bound the sheet after reclaiming any unused outline column. The
-/// open aside takes the surplus. A folded rail stays at the right edge.
-pub fn fit_form(panes: &mut super::layout::Panes) {
-    let extra = (panes.form.w - super::layout::FORM.1).max(0.0);
-    panes.form.w -= extra;
-    if let Some(second) = &mut panes.second {
-        second.x -= extra;
-    }
-    if let Some(aside) = &mut panes.aside {
-        aside.x -= extra;
-        aside.w += extra;
-    }
 }
 
 #[cfg(test)]
@@ -123,30 +103,8 @@ mod tests {
         }
     }
 
-    /// One left edge and at most 800 pt, with all spare room given to
-    /// the open aside, even if a single section needs no outline.
     #[test]
-    fn tag_data_form_keeps_its_edge_and_gives_spare_room_to_the_aside() {
-        use super::super::layout::{Ask, panes};
-        for width in [380.0, 860.0, 1240.0, 1880.0, 2560.0] {
-            for aside in [true, false] {
-                for second in [true, false] {
-                    let mut p = panes(width, Ask { aside, second, ..Ask::default() });
-                    for remove_outline in [false, true] {
-                        if remove_outline && p.outline.take().is_some() {
-                            p.form = Span { x: 0.0, w: p.form.end() };
-                        }
-                        let before = p.form;
-                        fit_form(&mut p);
-                        assert_eq!(p.form, Span { x: before.x, w: before.w.min(800.0) });
-                        if let Some(a) = p.aside {
-                            assert_eq!(a.x, p.second.unwrap_or(p.form).end() + GRIP);
-                            assert_eq!(a.end(), width);
-                        }
-                    }
-                }
-            }
-        }
+    fn rows_and_sections_keep_their_gaps() {
         assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
         assert_eq!((ASIDE_ROW_GAP, ASIDE_SECTION_GAP), (4.0, 8.0));
     }

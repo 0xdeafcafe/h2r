@@ -8,7 +8,7 @@
 //! mesh) has a world form: lines, triangles and glyphs in world units, with
 //! no camera in them. [`Marks`] collects them in the placements' vertex
 //! format; [`collect`] gathers every overlay's marks, and the panel merges
-//! them into the placements' entry (`play::presence::placements::merge`).
+//! them into the placements' entry (`viewport::placed::merge`).
 //! The entry is sent again only when the packed marks differ, never for a
 //! camera move.
 //!
@@ -22,9 +22,9 @@ use scenario_edit::geometry::{self, Vec3};
 use scenario_edit::marker_view::Vertex;
 
 use super::mirror::Scene;
-use super::desk::Desk;
+#[cfg(feature = "native")]
 use crate::app::physics_lab::PhysicsLab;
-use crate::play::presence::placements;
+use super::placed;
 
 /// The width of a cross, a frustum, a link or a wire, in pixels at 1080p; the
 /// game scales it to the display and draws it anti-aliased.
@@ -62,7 +62,7 @@ impl Marks {
 
     /// The marks as the wire geometry, wires grouped by look.
     pub(crate) fn geometry(&self) -> PlacementGeometry {
-        placements::pack(&self.batches)
+        placed::pack(&self.batches)
     }
 
     /// A line of `width` pixels (at 1080p) and straight-alpha `color`.
@@ -225,7 +225,8 @@ pub(crate) struct State {
 /// straight lines between recorded samples that follow one another, and a
 /// diamond on the shown one. Only while the panel draws (`frame` or the one
 /// before) with the game's level open; nothing past the samples.
-fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, marks: &mut Marks) {
+#[cfg(feature = "native")]
+pub(super) fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, marks: &mut Marks) {
     if !lab.drawn_frame.is_some_and(|f| frame.saturating_sub(f) <= 1) || lab.map() != open {
         return;
     }
@@ -243,45 +244,24 @@ fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, marks: &mut
     }
 }
 
-/// Every overlay's marks in world space, packed. `live` is the Live layer's
-/// scene and `live_changed` whether it is a new one.
-pub(crate) fn collect(
-    desk: &Desk<'_>,
-    state: &mut State,
-    mesh: &super::mesh_tool::MeshInput,
-    live: &Scene,
-    live_changed: bool,
-    frame: usize,
-) -> PlacementGeometry {
+/// Every overlay's marks in world space, packed: what `tools` adds, and
+/// `live`, the Live layer's scene. `live_changed` says it is a new one.
+pub(crate) fn collect(state: &mut State, live: &Scene, live_changed: bool, tools: impl FnOnce(&mut Marks)) -> PlacementGeometry {
     if live_changed || state.live.is_none() {
         let mut marks = Marks::default();
         live.world(&mut marks);
         state.live = Some(marks.geometry());
     }
     let mut marks = Marks::default();
-    super::cinematics::world(desk, &mut marks);
-    super::camera_track::world(&mut marks);
-    super::decals::world(desk, &mut marks);
-    super::readiness::world(desk, &mut marks);
-    super::spots_overlay::world(desk, &mut marks);
-    super::encounters::world(desk, &mut marks);
-    super::game_setup::world(desk, &mut marks);
-    super::place_tools::world(desk, &mut marks);
-    super::water_tool::world(desk, &mut marks);
-    super::terrain_tool::world(desk, &mut marks);
-    super::path_tool::world(desk, &mut marks);
-    super::blockout::world(desk, &mut marks);
-    super::bsp_area::world(desk, frame, &mut marks);
-    super::mesh_tool::world(desk, mesh, &mut marks);
-    physics_trail(desk.physics_lab, desk.session.map_name(), frame, &mut marks);
+    tools(&mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {
-        Some(live) if !live.is_empty() => placements::merge(live, &own),
+        Some(live) if !live.is_empty() => placed::merge(live, &own),
         _ => own,
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

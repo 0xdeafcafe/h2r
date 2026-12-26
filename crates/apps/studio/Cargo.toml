@@ -23,24 +23,24 @@ test = false
 # `h2studio`, the whole suite. `web` is Studio in the browser
 # (`src/web.rs`, built to wasm32-unknown-unknown through `crates/apps/studio-web`
 # with `--no-default-features --features web`): the shell, the theme, the
-# tag tree and the tag fields over a map the page reads into memory. Every
-# dependency below marked optional is native-only.
+# tag tree, the tag fields and the level over a map the page reads into
+# memory. A dependency below marked optional is one build's only.
 [features]
 default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
-    "dep:resvg", "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
+    "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
     "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
-    "dep:editor-core", "dep:scenario-edit", "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
-    "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
+    "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
+    "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio",
     "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
-    "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:level-read", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-view", "dep:level-picture", "dep:game-render", "dep:frame-scene", "dep:film", "dep:timeline",
+    "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph",
+    "dep:serde", "dep:studio-director", "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:level-palettes", "dep:ground-edit", "dep:level-read", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:level-view", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -57,12 +57,11 @@ web = [
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
     "dep:js-sys",
-    "dep:timeline",
-    "dep:gfx",
+    "dear-imguizmo/wasm",
 ]
 
 [dependencies]
-resvg = { version = "0.45.1", default-features = false, optional = true }
+resvg = { version = "0.45.1", default-features = false }
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.
 term-core = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
 mem-watch = { workspace = true, features = ["gpu"], optional = true }
@@ -70,13 +69,13 @@ mem-watch = { workspace = true, features = ["gpu"], optional = true }
 dear-imgui-rs = "0.23"
 dear-imgui-wgpu = "0.23"
 dear-imgui-winit = "0.23"
-dear-imguizmo = { version = "0.23", default-features = false, optional = true }
+dear-imguizmo = { version = "0.23", default-features = false }
 wgpu = "30"
 # The wgpu instance, with the backends per host (gfx::GpuHost).
-gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"], optional = true }
+gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"] }
 # The host clock: the viewport's and the documents'; the web build sets it
 # from the page's.
-timeline = { path = "../../runtime/timeline", optional = true }
+timeline = { path = "../../runtime/timeline" }
 winit = "0.30"
 pollster = { version = "1", optional = true }
 png = { workspace = true, optional = true }
@@ -98,17 +97,17 @@ level-packs = { workspace = true, optional = true }
 level-light = { path = "../../engine/level-light", default-features = false, optional = true }
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
-editor-core = { path = "../../tools/editor-core", optional = true }
+editor-core = { path = "../../tools/editor-core" }
 # Its features are h2 desktop's, named, so h2 and h2studio share one build of it
 # and everything above it (docs/dev/build-speed.md, "One feature set").
-scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"], optional = true }
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
 # Mesh files in and out of a map's structure (src/api/structure.rs).
 structure-import = { path = "../../tools/structure-import", optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
 # The Modeling tool's targets, undo and in-place writes (docs/tools/mesh-edit/modeling.md).
-geometry-edit = { path = "../../tools/geometry-edit", optional = true }
+geometry-edit = { path = "../../tools/geometry-edit" }
 # The Textures tool's canvas, brush, fill and PNG in and out (docs/tools/mesh-edit/modeling.md).
 bitmap-edit = { path = "../../tools/bitmap-edit", optional = true }
 # The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
@@ -120,7 +119,7 @@ hud-kit = { path = "../../tools/hud-kit", optional = true }
 # model.* on a map with the Pogo Stick's kit added as the game serves it
 # (api/models.rs). `boot` already depends on it.
 content-kit = { path = "../../tools/content-kit", optional = true }
-variants = { path = "../../formats/variants", optional = true }
+variants = { path = "../../formats/variants" }
 # The game type script editor: the language intelligence (`rules::ide`),
 # the check report and the compiler (src/app/rules_edit.rs).
 rules = { workspace = true, optional = true }
@@ -161,7 +160,7 @@ level-frame = { path = "../../engine/level-frame", optional = true }
 level-view = { path = "../level-view", optional = true }
 # The level's frame and its look, which that process and the browser draw too
 # (src/viewport/level.rs).
-level-picture = { path = "../../tools/level-picture", optional = true }
+level-picture = { path = "../../tools/level-picture" }
 # The game's sky stage with no guest, in the level's frame (src/viewport/level.rs;
 # docs/engine/native-render/objects/native-objects-sky-host.md). `boot` already depends on it.
 # Named features, not `default`: the set h2 desktop resolves.
@@ -280,14 +279,14 @@ firefight = { path = "../../formats/firefight", optional = true }
 ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
 
 # Play and pair (src/play.rs): the agent API's wire types and client.
-agent-proto = { path = "../../extensions/agent-proto", optional = true }
+agent-proto = { path = "../../extensions/agent-proto" }
 vr-grip.workspace = true
 # The render.* and vr.* methods Studio calls (src/play/, src/api/).
 agent-proto-render = { path = "../../extensions/agent-proto-render", optional = true }
 agent-proto-vr = { path = "../../extensions/agent-proto-vr", optional = true }
 # The game window's desktop bindings and keyboard+mouse pad (src/play/input.rs).
 input = { path = "../../platform/input", default-features = false, optional = true }
-live-mirror = { path = "../live-mirror", optional = true }
+live-mirror = { path = "../live-mirror" }
 guest-layout = { path = "../../hooking/guest-layout", optional = true }
 ab_glyph = { version = "0.2", optional = true }
 # The agent API (src/api): method names, short forms and the client.

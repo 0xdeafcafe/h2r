@@ -15,7 +15,7 @@ use crate::app::world::GameAt;
 use crate::app::{Action, App, crumbs, frame as chain};
 use crate::play::Play;
 use crate::play::mode::Mode;
-use crate::play::pair::{Apply, Request};
+use crate::play::{Apply, pair::Request};
 use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
@@ -199,7 +199,7 @@ impl Studio {
     }
 
     /// What the open level is played as: "Slayer, 4 bots".
-    pub(super) fn played_as(&self, app: &App) -> String {
+    pub(super) fn played_as(&mut self, app: &App) -> String {
         match app.session.map_name() {
             Some(_) if self.play.campaign(app) => "Mission".to_owned(),
             Some(doc) => setup_words(&app.pairing.modes.launch_mode(doc).label(), self.play.play.bots.map_or(0, |b| b.count)),

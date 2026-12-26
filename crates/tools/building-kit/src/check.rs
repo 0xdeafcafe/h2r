@@ -8,20 +8,22 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::Result;
+use crate::crowd::{crowds, walls_of};
 use crate::form::{Flight, flight, treads};
-use crate::geom::{Vec2, Vec3, add, dot, length, scale, sub};
+use crate::geom::{Vec2, Vec3, add, clipped, dot, length, scale, sub};
 use crate::make::{Stand, agree, holes, way_at};
 use crate::need::{Need, Stood, clear_stairs, needs, open_ways};
 use crate::pieces::Library;
 use crate::plan::{Doorway, OUTSIDE, Plan, Stairs, holds};
 use crate::profile::Door;
 use crate::role::Role;
+use crate::walk::{Entry, Place, climbs, cuts, grounds, through};
 
 /// How far in front of and behind a wall something still stands in its
 /// doorway.
-const DEEP: f32 = 1.0;
+pub(crate) const DEEP: f32 = 1.0;
 /// What is lower than this is stepped over.
-const STEP: f32 = 0.3;
+pub(crate) const STEP: f32 = 0.3;
 /// How much a doorway may be under the width the plan asks for.
 const NARROWER: f32 = 0.05;
 /// How far a flight's foot may be from where it should be: in the plan, and
@@ -40,8 +42,10 @@ pub struct Limits {
     /// The least a person walks through, in world units.
     pub width: f32,
     pub height: f32,
-    /// The most triangles a building may have. A level numbers the edges of
-    /// its collision in 16 bits, and three edges go to two triangles.
+    /// The highest a person gets onto, jumping.
+    pub climb: f32,
+    /// The most triangles a building may have: a level's collision numbers
+    /// its faces in 15 bits (`collision_build::Limits::STRUCTURE`).
     pub faces: usize,
 }
 
@@ -50,7 +54,8 @@ impl Default for Limits {
         Limits {
             width: 0.6,
             height: 0.95,
-            faces: 40_000,
+            climb: 0.6,
+            faces: 0x7fff,
         }
     }
 }
@@ -64,8 +69,13 @@ pub enum Trouble {
     Doorway,
     /// Stairs are missing, end short or are blocked.
     Stairs,
+    /// Something stands between the ways into a room, or a way in and the
+    /// rest of it.
+    Blocked,
     /// No way leads to a room.
     Unreachable,
+    /// Two pieces stand in one place.
+    Crowded,
     /// A piece is not of the building's style.
     OtherStyle,
     /// The building has too many faces.
@@ -80,8 +90,8 @@ pub struct Finding {
     pub says: String,
 }
 
-/// A storey and a room of it; `None` is the open air.
-type Place = Option<(usize, usize)>;
+/// A part of a room's floor; `None` is the open air.
+type Spot = Option<(Place, usize)>;
 
 struct Checker<'a> {
     plan: &'a Plan,
@@ -89,13 +99,31 @@ struct Checker<'a> {
     limits: Limits,
     stands: Vec<Stand>,
     needs: Vec<Need>,
-    /// The places a person can walk between.
-    ways: Vec<[Place; 2]>,
+    /// The clear ways into the rooms, and which of them lead to each other,
+    /// `None` for the open air.
+    entries: Vec<Entry>,
+    ways: Vec<[Option<usize>; 2]>,
     found: Vec<Finding>,
 }
 
 /// Everything wrong with `plan` as its pieces stand, sorted by what it is.
 pub fn check(plan: &Plan, library: &Library, limits: &Limits) -> Result<Vec<Finding>> {
+    let mut checker = opened(plan, library, limits)?;
+    checker.gaps();
+    checker.crowds();
+    checker.rooms();
+    checker.found.sort_by_key(|f| f.trouble);
+    Ok(checker.found)
+}
+
+/// What `plan` needs closed and what of it stands, with its doorways and
+/// stairs left open.
+pub(crate) fn needs_left(plan: &Plan, library: &Library) -> Result<(Vec<Need>, Vec<Stand>)> {
+    let checker = opened(plan, library, &Limits::default())?;
+    Ok((checker.needs, checker.stands))
+}
+
+fn opened<'a>(plan: &'a Plan, library: &'a Library, limits: &Limits) -> Result<Checker<'a>> {
     agree(plan, library)?;
     let mut checker = Checker {
         plan,
@@ -103,6 +131,7 @@ pub fn check(plan: &Plan, library: &Library, limits: &Limits) -> Result<Vec<Find
         limits: *limits,
         stands: Vec::new(),
         needs: needs(plan),
+        entries: Vec::new(),
         ways: Vec::new(),
         found: Vec::new(),
     };
@@ -113,10 +142,7 @@ pub fn check(plan: &Plan, library: &Library, limits: &Limits) -> Result<Vec<Find
     for s in &plan.stairs {
         checker.stairs(s);
     }
-    checker.gaps();
-    checker.rooms();
-    checker.found.sort_by_key(|f| f.trouble);
-    Ok(checker.found)
+    Ok(checker)
 }
 
 impl Checker<'_> {
@@ -139,7 +165,9 @@ impl Checker<'_> {
                 continue;
             };
             *faces.entry(index).or_insert(0) += library.modules[index].faces.len();
-            self.stands.push(Stand::new(library, index, p.clone()));
+            let mut stand = Stand::new(library, index, p.clone());
+            stand.on = walls_of(&self.needs, &stand);
+            self.stands.push(stand);
         }
         let whole: usize = faces.values().sum();
         let most = faces
@@ -156,11 +184,13 @@ impl Checker<'_> {
         }
     }
 
-    /// The place a doorway or stairs name.
-    fn place(&self, floor: usize, name: &str) -> Place {
-        let rooms = &self.plan.floors.get(floor)?.rooms;
-        let room = rooms.iter().position(|r| r.name == name)?;
-        Some((floor, room))
+    /// A clear way between two places.
+    fn way(&mut self, ends: [Option<Entry>; 2]) {
+        let ends = ends.map(|end| {
+            self.entries.push(end?);
+            Some(self.entries.len() - 1)
+        });
+        self.ways.push(ends);
     }
 
     fn doorway(&mut self, d: &Doorway) {
@@ -188,8 +218,7 @@ impl Checker<'_> {
         let Limits { width, height, .. } = self.limits;
         let passes = clear >= width - 1e-3;
         if passes {
-            let ends = [0, 1].map(|k| self.place(d.floor, &d.between[k]));
-            self.ways.push(ends);
+            self.way(through(self.plan, d, at));
         }
         let says = if stands.is_none() {
             format!("{name} is missing: no piece with a way through stands there.")
@@ -267,8 +296,10 @@ impl Checker<'_> {
             );
             return self.says(Trouble::Stairs, at, says);
         }
-        let ends = [self.place(s.floor, &s.from), self.place(s.floor + 1, &s.to)];
-        self.ways.push(ends);
+        let first = chain
+            .first()
+            .map_or(start, |(_, c)| sub(c.foot, scale(c.toward, 0.25)));
+        self.way(climbs(self.plan, s, first, past));
     }
 
     /// The first place up a row of flights where something else is lower
@@ -305,11 +336,43 @@ impl Checker<'_> {
         }
     }
 
+    fn crowds(&mut self) {
+        for c in crowds(&self.needs, &self.stands) {
+            let [a, b] = c.stands.map(|k| &self.stands[k].placed.module);
+            let [w, d] = c.size;
+            let says = format!("{a} and {b} run into each other: they share {w:.1} by {d:.1}.");
+            self.says(Trouble::Crowded, c.at, says);
+        }
+    }
+
     /// Whether a person can walk to every room: from outside when a doorway
-    /// leads there, else from the first room.
+    /// leads there, else from the first room. A room something cuts up is
+    /// named for that alone when some way leads into it.
     fn rooms(&mut self) {
         let plan = self.plan;
-        let rooms: Vec<(usize, usize)> = plan
+        let grounds = grounds(plan, &self.needs, &self.stands, &self.entries, &self.limits);
+        for cut in cuts(&grounds, &self.entries) {
+            let entry = &self.entries[cut.entry];
+            let (f, r) = entry.room;
+            let room = &plan.floors[f].rooms[r].name;
+            let (at, says) = match cut.by.map(|k| &self.stands[k]) {
+                Some(s) => {
+                    let middle = scale(add(s.bounds[0], s.bounds[1]), 0.5);
+                    let says = format!(
+                        "{} stands between {} and the rest of {room}.",
+                        s.placed.module, entry.name
+                    );
+                    ([middle[0], middle[1], plan.level(f)], says)
+                }
+                None => (
+                    entry.at,
+                    format!("Most of {room} cannot be reached from {}.", entry.name),
+                ),
+            };
+            self.says(Trouble::Blocked, at, says);
+        }
+
+        let rooms: Vec<Place> = plan
             .floors
             .iter()
             .enumerate()
@@ -319,16 +382,31 @@ impl Checker<'_> {
             .doorways
             .iter()
             .any(|d| d.between.iter().any(|b| b == OUTSIDE));
-        let start: Place = if leads_out {
+        let start: Spot = if leads_out {
             None
         } else {
-            rooms.first().copied()
+            rooms
+                .first()
+                .map(|&r| (r, grounds.get(&r).map_or(0, |g| g.main)))
         };
+        let spots: Vec<(Place, usize)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(
+                |(i, e)| match grounds.get(&e.room).map(|g| g.part_at(e.at)) {
+                    Some(part) if part != 0 => (e.room, part),
+                    // Nowhere to go from here, nor from another like it.
+                    _ => (e.room, usize::MAX - i),
+                },
+            )
+            .collect();
         let mut known = vec![start];
         let mut next = 0;
         while let Some(&here) = known.get(next) {
             next += 1;
             for &[a, b] in &self.ways {
+                let [a, b] = [a, b].map(|end| end.map(|e| spots[e]));
                 for (from, to) in [(a, b), (b, a)] {
                     if from == here && !known.contains(&to) {
                         known.push(to);
@@ -336,9 +414,10 @@ impl Checker<'_> {
                 }
             }
         }
-        let name = |(f, r): (usize, usize)| &plan.floors[f].rooms[r].name;
-        let whence = start.map_or(OUTSIDE.to_string(), |r| name(r).clone());
-        for room in rooms.into_iter().filter(|&r| !known.contains(&Some(r))) {
+        let name = |(f, r): Place| &plan.floors[f].rooms[r].name;
+        let whence = start.map_or(OUTSIDE.to_string(), |(r, _)| name(r).clone());
+        let is_known = |room: Place| known.iter().flatten().any(|(r, _)| *r == room);
+        for room in rooms.into_iter().filter(|&r| !is_known(r)) {
             let outline = &plan.floors[room.0].rooms[room.1].outline;
             let middle = |k: usize| {
                 let sum: f32 = outline.iter().map(|p| p[k]).sum();
@@ -407,24 +486,7 @@ fn clear<'a>(
 
 /// The least and most x of the part of a triangle that is in a box.
 fn within(face: &Stood, room: &[Vec3; 2]) -> Option<[f32; 2]> {
-    let mut points: Vec<Vec3> = face.to_vec();
-    for k in 1..3 {
-        for (limit, sign) in [(room[0][k], 1.0), (room[1][k], -1.0)] {
-            let inside = |p: Vec3| sign * (p[k] - limit);
-            let mut kept = Vec::with_capacity(points.len() + 1);
-            for (i, &a) in points.iter().enumerate() {
-                let b = points[(i + 1) % points.len()];
-                let (da, db) = (inside(a), inside(b));
-                if da >= 0.0 {
-                    kept.push(a);
-                }
-                if (da >= 0.0) != (db >= 0.0) {
-                    kept.push(add(a, scale(sub(b, a), da / (da - db))));
-                }
-            }
-            points = kept;
-        }
-    }
+    let points = clipped(face, room, 1..3);
     let first = points.first()?[0];
     Some(
         points

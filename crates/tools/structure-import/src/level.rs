@@ -637,7 +637,7 @@ fn tag_path<R: Read + Seek>(map: &Map<R>, id: TagId) -> String {
 
 /// A shader's base map as a picture, decoding each bitmap once. A shader
 /// without one adds a note.
-fn shader_picture<R: Read + Seek>(
+pub fn shader_picture<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     shader: TagId,

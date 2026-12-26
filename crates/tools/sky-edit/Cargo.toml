@@ -1,0 +1,30 @@
+[package]
+name = "sky-edit"
+description = "Studio's sky: a panorama or layers of gradient, sun, moon, planets, ring, stars, clouds, distant ground and models, each number keyed over the day and each edit invertible; the light and the fog colour it gives the map, fog areas, rain, snow, lightning and wind, and which of it the game draws"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/water-and-sky.md"]
+status = "in progress"
+
+[dependencies]
+# The seeded noise clouds, stars and hills are made of.
+forge-shapes = { path = "../../formats/forge-shapes" }
+# Outlines, for areas of fog.
+ground-edit = { path = "../ground-edit" }
+# A number that changes over the day.
+key-curves = { path = "../../formats/key-curves" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+# The names the game's own dials have, which `game` writes to.
+sky-clouds = { path = "../../platform/sky-clouds" }
+sky-light = { path = "../../platform/sky-light" }
+
+[lints]
+workspace = true

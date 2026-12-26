@@ -1069,6 +1069,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "building-chunks"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "serde_yaml_ng",
+ "structure-pack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "building-kit"
 version = "0.1.0"
 dependencies = [
@@ -4914,6 +4925,7 @@ dependencies = [
  "asf",
  "assets",
  "audio",
+ "building-chunks",
  "building-kit",
  "campaign-evolved-game",
  "cli-common",
@@ -4950,6 +4962,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "structure-import",
  "structure-pack",
  "studio-director",
  "studio-proto",
@@ -4958,6 +4971,7 @@ dependencies = [
  "tag-repo-build",
  "tags",
  "tags-material",
+ "tempfile",
  "ureq",
  "variants",
  "vfs",
@@ -10606,6 +10620,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sky-edit"
+version = "0.1.0"
+dependencies = [
+ "forge-shapes",
+ "ground-edit",
+ "key-curves",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "sky-light",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sky-light"
 version = "0.1.0"
 dependencies = [
@@ -11180,6 +11208,7 @@ dependencies = [
  "mesh-edit",
  "pathfind",
  "serde",
+ "serde_json",
  "toml 0.9.12+spec-1.1.0",
 ]
 

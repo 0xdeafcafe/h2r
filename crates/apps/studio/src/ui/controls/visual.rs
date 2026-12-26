@@ -34,18 +34,6 @@ pub(crate) fn empty_view(
     empty_view_in(ui, size, glyph, title, hint, action, false)
 }
 
-thread_local! {
-    /// The last [`empty_card`] drawn, by frame: what marks drawn under it
-    /// keep their labels clear of ([`card_keep_out`]).
-    static CARD: std::cell::Cell<Option<(usize, [f32; 4])>> = const { std::cell::Cell::new(None) };
-}
-
-/// Where an [`empty_card`] stood this frame or the last (`[x0, y0, x1,
-/// y1]`): labels drawn under it are left out there, not half hidden.
-pub(crate) fn card_keep_out(ui: &Ui) -> Option<[f32; 4]> {
-    CARD.with(|c| c.get()).filter(|(f, _)| ui.frame_count().saturating_sub(*f) <= 1).map(|(_, r)| r)
-}
-
 /// [`empty_view`] on a solid card of its own: over a picture or marks
 /// that would show through its text (the World and the cinematic stage
 /// with no live view).
@@ -117,7 +105,7 @@ fn empty_view_in(
         let b = [(cx + used * 0.5 + pad).min(x + w).round(), (top + total + pad).min(y + h).round()];
         theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(theme::CONTAINER_R).build();
         theme::paint().add_rect(a, b, theme::RULE).rounding(theme::CONTAINER_R).thickness(1.0).build();
-        CARD.with(|c| c.set(Some((ui.frame_count(), [a[0], a[1], b[0], b[1]]))));
+        super::overlay::keep_out(ui, [a[0], a[1], b[0], b[1]]);
     }
     let draw =|s: &str, at: f32, colour: [f32; 4]| {
         let size = ui.calc_text_size(s);

@@ -13,11 +13,13 @@
 //! - [`query`]: how deep it is somewhere, what is drowned, who can ford it,
 //!   and whether it cuts the map in parts.
 //! - [`rects`]: a body as the level rectangles the running game places.
+//! - [`game`]: what of it a running game draws.
 //!
 //! The crate opens no file, starts no thread and knows no window. The same
 //! document on the same ground gives the same water.
 
 pub mod doc;
+pub mod game;
 pub mod lake;
 pub mod lay;
 pub mod look;

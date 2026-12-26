@@ -11,7 +11,9 @@ use scenario_edit::render::Viewport;
 
 use super::desk::Desk;
 use super::stage::MapFiles;
-use super::{gameplay, mirror, nav, playtest, upload_collision};
+#[cfg(feature = "native")]
+use super::playtest;
+use super::{gameplay, mirror, nav, upload_collision};
 
 #[derive(Default)]
 pub(crate) struct Placements {
@@ -40,6 +42,7 @@ pub(crate) struct Placements {
 
 /// Reads the shown map's hill look, with its shader's name; an error says
 /// what the map lacks.
+#[cfg(feature = "native")]
 pub(crate) fn read_hill_look(from: &dyn MapFiles) -> Result<(native_render::markers_hill::HillLook, String), String> {
     let mut map = from.open_shown()?;
     let mut files = from.shown_raw()?;
@@ -57,6 +60,7 @@ pub(crate) fn read_hill_look(from: &dyn MapFiles) -> Result<(native_render::mark
 /// shader's name; none when no map is open, or the map has no hill shader
 /// or it does not read, when the areas' boundaries stand as a plain glow.
 /// With a level open (`open`) a failure is said on stderr once a map.
+#[cfg(feature = "native")]
 fn hill_look(from: &dyn MapFiles, open: bool) -> (Option<std::sync::Arc<native_render::markers_hill::HillLook>>, Result<String, String>) {
     match read_hill_look(from) {
         Ok((look, name)) => (Some(std::sync::Arc::new(look)), Ok(name)),
@@ -78,6 +82,21 @@ impl Placements {
     /// The map the hill look was read for, and what the read gave.
     pub(crate) fn hill_read(&self) -> Option<(Option<String>, Result<String, String>)> {
         Some((self.hill_for.as_ref()?.0.clone(), self.hill.clone()?))
+    }
+
+    /// Reads the hill look when the map on show is another one.
+    #[cfg(feature = "native")]
+    fn sync_hill(&mut self, vp: &mut Viewport, device: &wgpu::Device, queue: &wgpu::Queue, files: Option<&dyn MapFiles>, open: bool) {
+        let Some(files) = files else {
+            return;
+        };
+        let hill_for = (files.shown_name().map(str::to_owned), open);
+        if self.hill_for.as_ref() != Some(&hill_for) {
+            let (look, read) = hill_look(files, open);
+            vp.set_hill_look(device, queue, look);
+            self.hill_for = Some(hill_for);
+            self.hill = Some(read);
+        }
     }
 
     /// Returns true if an unchanged screen pointer needs a fresh hit test.
@@ -103,24 +122,19 @@ impl Placements {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        let palette_changed = self.tags_rev != Some(desk.tags.rev());
+        let palette_changed = self.tags_rev != Some(desk.tags_rev());
         if palette_changed {
-            self.palette = gameplay::map_palette(desk.tags);
-            self.tags_rev = Some(desk.tags.rev());
+            self.palette = desk.palette();
+            self.tags_rev = Some(desk.tags_rev());
         }
         // The open map's hill look (its shader and bitmap), for the hills'
         // retail strips; not while the Tags tool browses another map.
-        if desk.browsing.is_none()
-            && let Some(files) = files
-        {
-            let hill_for = (files.shown_name().map(str::to_owned), session.is_open());
-            if self.hill_for.as_ref() != Some(&hill_for) {
-                let (look, read) = hill_look(files, session.is_open());
-                vp.set_hill_look(device, queue, look);
-                self.hill_for = Some(hill_for);
-                self.hill = Some(read);
-            }
+        #[cfg(feature = "native")]
+        if desk.browsing.is_none() {
+            self.sync_hill(vp, device, queue, files, session.is_open());
         }
+        #[cfg(not(feature = "native"))]
+        let _ = files;
         let layers_changed = self.layers.as_ref() != Some(layers);
         let linked_changed = self.linked != *linked;
         let markers_changed = self.markers_rev != Some(session.markers_rev());
@@ -179,15 +193,15 @@ impl Placements {
         if source_changed || markers_changed || mask_changed(&LayerId::NAVIGATION) {
             nav::upload(vp, device, desk);
         }
-        if source_changed
-            || markers_changed
-            || mask_changed(&LayerId::PLAYTEST)
-            || self.playtest_rev != Some(desk.playtest.rev)
+        #[cfg(feature = "native")]
         {
-            playtest::upload(vp, device, desk);
-            self.playtest_rev = Some(desk.playtest.rev);
+            let changed = source_changed || markers_changed || mask_changed(&LayerId::PLAYTEST);
+            if changed || self.playtest_rev != Some(desk.playtest.rev) {
+                playtest::upload(vp, device, desk);
+                self.playtest_rev = Some(desk.playtest.rev);
+            }
         }
-        let labels_for = (mirror::edited_game_type(), desk.map_text.rev);
+        let labels_for = (mirror::edited_game_type(), desk.text_rev());
         let labels_changed = index_changed
             || markers_changed
             || self.labels_for != Some(labels_for)
@@ -209,7 +223,7 @@ impl Placements {
         // The outliner's filter draws the rows it names filtered in. No paired
         // game reports its live areas yet, so none draws active.
         let mut marks_changed = false;
-        if index_changed || self.filter.as_deref() != Some(desk.filter) {
+        if index_changed || self.filter.as_deref() != Some(desk.filter()) {
             let marks = Marks {
                 filtered: gameplay::filtered(desk, &self.index),
                 active: BTreeSet::new(),
@@ -217,7 +231,7 @@ impl Placements {
             let projected = self.projected.get_or_insert_with(Projected::default);
             marks_changed = projected.marks != marks;
             projected.marks = marks;
-            self.filter = Some(desk.filter.to_owned());
+            self.filter = Some(desk.filter().to_owned());
         }
         let projected = self.projected.get_or_insert_with(Projected::default);
         // Without the map's shader the boundaries stand as a plain glow.
@@ -264,7 +278,7 @@ impl Placements {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::{Action, App, tag_doc::TAG_READS};

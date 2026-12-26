@@ -22,6 +22,8 @@ mesh-edit = { path = "../mesh-edit" }
 # Roofed rooms cut at their doorways (`pathfind::interior`).
 pathfind = { path = "../../formats/pathfind" }
 serde.workspace = true
+# What a file of the pack says in words.
+serde_json.workspace = true
 # The recipe file.
 toml.workspace = true
 
