@@ -112,6 +112,7 @@ was refused. `Op::label` names a step.
 
 | `Op` | What happens to the wires |
 |---|---|
+| `Start` | all go, and a template's come, with new numbers |
 | `Remove` | they go with the nodes |
 | `TakeOut` | what fed a node is joined to what it gave, through its first input of the same type (`Kind::passes`) |
 | `Off` | they stay; the program reads past the node the same way |
@@ -151,7 +152,8 @@ fog.
 
 `Graph` is what Studio saves and opens; `Document::open` refuses a damaged
 one with the reason. Studio keeps it as JSON in a `.h2shader` file
-(`ShaderGraphs::save`). `Graph::cook` makes a `shader_program::Cooked`: the program, the values
+(`ShaderGraphs::save`), in a package as a `material` item
+(`workspace::material` checks that it reads). `Graph::cook` makes a `shader_program::Cooked`: the program, the values
 and whether it glows, for a renderer that knows nothing of graphs. Both are
 plain serde types.
 
