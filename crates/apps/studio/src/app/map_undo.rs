@@ -1,10 +1,11 @@
 //! The map's one undo timeline (docs/apps/studio/click-to-edit.md, "Undo,
 //! save and live apply"): the placement edits of
-//! [`scenario_edit::Session`] and the tag edits of the open map's
-//! [`super::TagDoc`], newest first wherever each was made. Both number
+//! [`scenario_edit::Session`], the tag edits of the open map's
+//! [`super::TagDoc`] and the edits of the level's events
+//! ([`super::events`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
-//! and neither stack knows of the other.
+//! and no stack knows of another.
 //!
 //! Redo takes the oldest undone step, unless a newer one was made after it
 //! was undone: that step made it wrong. A tag's tab still steps its own
@@ -18,25 +19,35 @@ enum Stack {
     Placements,
     /// The tag document's.
     Tags,
+    /// The level's events, in the open script.
+    Events,
 }
 
 impl App {
     /// The map's step Undo takes next, and its number.
     fn map_top(&self) -> Option<(Stack, u64)> {
-        [(Stack::Placements, self.session.step_serial()), (Stack::Tags, self.tags.newest_step())]
-            .into_iter()
-            .filter_map(|(stack, serial)| Some((stack, serial?)))
-            .max_by_key(|(_, serial)| *serial)
+        [
+            (Stack::Placements, self.session.step_serial()),
+            (Stack::Tags, self.tags.newest_step()),
+            (Stack::Events, self.events_newest()),
+        ]
+        .into_iter()
+        .filter_map(|(stack, serial)| Some((stack, serial?)))
+        .max_by_key(|(_, serial)| *serial)
     }
 
     /// The map's step Redo takes next, and its number.
     fn map_redo(&self) -> Option<(Stack, u64)> {
         let floor = self.map_top().map_or(0, |(_, serial)| serial);
         let placements = self.session.redo_serial().filter(|serial| *serial > floor);
-        [(Stack::Placements, placements), (Stack::Tags, self.tags.oldest_undone(floor))]
-            .into_iter()
-            .filter_map(|(stack, serial)| Some((stack, serial?)))
-            .min_by_key(|(_, serial)| *serial)
+        [
+            (Stack::Placements, placements),
+            (Stack::Tags, self.tags.oldest_undone(floor)),
+            (Stack::Events, self.events_undone(floor)),
+        ]
+        .into_iter()
+        .filter_map(|(stack, serial)| Some((stack, serial?)))
+        .min_by_key(|(_, serial)| *serial)
     }
 
     /// Whether the map can undo, and redo.
@@ -64,6 +75,13 @@ impl App {
                     self.info(self.session.status().to_owned());
                 }
                 done
+            }
+            Stack::Events => {
+                let label = self.events_step(undo);
+                if let Some(label) = label {
+                    self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
+                }
+                label.is_some()
             }
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };

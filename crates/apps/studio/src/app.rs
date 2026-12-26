@@ -154,6 +154,7 @@ pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod events;
 pub mod game_setup;
 pub mod encounters_live;
 pub mod recording_check;
@@ -270,6 +271,7 @@ pub use library::{Compare, block_of, kind_of, markers as library_markers, tris a
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
 pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -864,6 +866,9 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the level's events: pick, add, change, order or try one
+    /// (docs/apps/studio/events.md).
+    Event(EventAction),
     /// A game setup edit: a skull set, a campaign, the Firefight or Siege
     /// tool (docs/apps/studio/game-setup.md).
     GameSetup(game_setup::SetupAction),
@@ -1179,6 +1184,7 @@ pub struct App {
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
     pub game_setup: game_setup::GameSetup,
@@ -1502,6 +1508,7 @@ impl App {
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
             // (`Engine::lighting` is `None` until one is chosen); an
@@ -2442,6 +2449,7 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
             Action::InspectorTag(action) => {

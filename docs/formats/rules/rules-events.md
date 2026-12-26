@@ -1,6 +1,6 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form, its checks and a level's names are built; no editor shows the list and no list has been played in a running game.
+Status: Partly built. The document, its source form, its checks and a level's names are built, and Studio edits the list ([events.md](../../apps/studio/events.md)); no list has been played in a running game.
 Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`), `crates/tools/scenario-edit/src/event_names.rs` (`LevelNames`). Tests: `rules::events::tests`, `scenario_edit::event_names::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`, `volumes.rs` beside it.
 Switch: none.
 

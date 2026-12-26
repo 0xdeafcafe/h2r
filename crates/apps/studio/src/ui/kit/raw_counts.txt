@@ -42,7 +42,6 @@
 9 ui/console/log.rs
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
-2 ui/encounters.rs
 2 ui/engine_objects.rs
 2 ui/extract_page.rs
 13 ui/films.rs

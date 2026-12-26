@@ -103,7 +103,6 @@ pub mod cinematic_lanes;
 pub mod cinematic_marks;
 pub mod cinematic_timeline;
 pub mod cinematics;
-mod encounters;
 pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
@@ -968,6 +967,11 @@ impl Studio {
                 if app.placement_edit_refusal(false).is_some() {
                     return None;
                 }
+                if command == C::Delete
+                    && let Some(target) = app.desk().encounter_in_hand()
+                {
+                    return Some(Action::Encounter(crate::app::EncounterAction::Remove(target)));
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),
@@ -1240,6 +1244,9 @@ impl Studio {
                         if app.session.is_open() {
                             actions.push(Action::Navigate(NavAction::Back));
                         }
+                    } else if self.viewport.tools.under_way() {
+                        // The picture puts back what is being dragged.
+                        continue;
                     } else if self.viewport.tool_armed() {
                         self.viewport.disarm();
                         let _ = app.take_world_tool(WorldTool::Select);
@@ -2714,15 +2721,12 @@ impl Studio {
 
 
 /// What the End key and the toolbar's To ground button do: the open
-/// Encounters tab's selected spawn or firing position rests on the
+/// Squad tool's selected member or firing position rests on the
 /// ground (the gizmo it draws is the one on screen), else the selected
 /// placements do.
 pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     use scenario_edit::encounters::Target;
-    if app.desk().encounters_open()
-        && !app.encounters.hide
-        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_selected()
-    {
+    if let Some(target @ (Target::Start(..) | Target::Position(..))) = app.desk().encounter_in_hand() {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }
     Action::SnapToGround { align: None }

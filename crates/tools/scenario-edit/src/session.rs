@@ -1347,7 +1347,7 @@ impl Session {
 
     /// Resolve a character tag on this map and append it once. Existing
     /// indices stay stable, including when the same edit is replayed.
-    pub fn add_encounter_character(&mut self, tag: &str) -> Result<usize> {
+    pub fn add_encounter_character(&mut self, tag: &str, merge: Option<u64>) -> Result<usize> {
         let scenario = self.scenario().ok_or(Error::Save("no map is open"))?;
         let mut matches = scenario.tags.iter().filter(|(_, t)| {
             t.group.0 == *b"char" && t.name.as_deref() == Some(tag)
@@ -1359,7 +1359,7 @@ impl Session {
             return Err(Error::Value("tag", "ambiguous character path on the open map"));
         }
         let reference = crate::TagRef { group: info.group, id };
-        self.edit_encounters("Add character to palette", None, |e, _| {
+        self.edit_encounters("Add character to palette", merge, |e, _| {
             if let Some(i) = e.characters.iter().position(|&r| r == reference) {
                 return Ok(i);
             }

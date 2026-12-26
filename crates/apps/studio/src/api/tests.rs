@@ -46,6 +46,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod events_tests;
 mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
@@ -890,6 +891,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
+            // A script of the level's own, with an event.
+            c(m::EVENTS_EDIT, json!({"op": "start"}));
+            c(m::EVENTS_EDIT, json!({"op": "add"}));
         }
         m::SCRIPT_LIST
         | m::SCRIPT_SOURCE
@@ -2426,6 +2432,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
+                        // An event is tried in a game.
+                        | m::EVENTS_TRY
                         | m::GAME_POGO
                         | m::GAME_START
                         // The mission's level is open, and its start goes
