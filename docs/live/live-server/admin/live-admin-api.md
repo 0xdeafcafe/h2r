@@ -111,6 +111,8 @@ within the hopper, the first `record_count` of them):
   that descriptor's, so a builder's copy of a new playlist is whole.
 - `maps`: the retail multiplayer maps by entry id, the map list when the
   owner's catalogue (below) is not there.
+- A record of an entry that plays a Forge map variant has `map_variant`
+  ([Map variants on entries](#map-variants-on-entries)).
 
 For Halo 2, a server with nothing published serves the built-in lineup
 ([live-matchmaking.md §6.8](../../live-hle/live-matchmaking.md)) here and from the file
@@ -239,6 +241,56 @@ This is `apply_patch`, `check_scripts` and `check_file` in
 `crates/live/live-server/src/admin.rs`; the Worker serves the same
 router, so both homes check the same way.
 
+### Map variants on entries
+
+An entry plays its map as it is, or as one Forge map variant of it. The
+hopper file has no room for that, so the server keeps a table beside the
+file, by playlist and entry position (`live_proto::hopper::map_variants`,
+`crates/live/live-server/src/hopper_variants.rs`). The table is the
+server-signed event `HopperVariantsSet`, which names the file it goes with
+by hash and says nothing about another.
+
+```json
+"map_variant": { "map_id": "…", "id": "…", "name": "Castle",
+                 "base_map": "lockout", "available": true }
+```
+
+- `map_id` names the variant: the `MapId` of the map its document builds,
+  which a session advertises and the entry keeps. `id` is the document's
+  hash, as `/v1/map-variants` has it.
+- `available` is false for a variant taken off the public list or deleted
+  since. The entry keeps it, but nobody can play it until it is listed
+  again.
+
+In `PUT /v1/titles/{title}/hopper`, a record's `map_variant` is a `map_id`,
+`null` for the map plain, or absent. Absent keeps the one of the slot the
+record comes from (`from`, `from_hopper`), so a reorder or a copy carries
+it, and a record built from `variant` has none. The file and its table are
+written in one append. For each playlist the patch names:
+
+| Refused | Because |
+|---|---|
+| a variant nobody published here | there is no document to fetch |
+| one that is not listed (unlisted, hidden or deleted) | a playlist's maps are public |
+| a variant of another map | the entry's level is the base every member loads from |
+| two entries with the same map and game variant, and different map variants | a host is handed only the map and game variant matchmaking drew, so it could not tell which |
+
+`PUT /v1/titles/{title}/hopper/map-variants`, admin-only, sets the whole
+table of a file published whole, under the same checks:
+
+```json
+{ "file": "<sha256 of the published file>",
+  "entries": [ { "hopper": 0, "entry": 3, "map_variant": "<map_id>" } ] }
+```
+
+A `file` other than the one served is a 409.
+
+An entry's map variant is the pin of its hopper's ranked sessions: while it
+is listed and on an entry, a ranked session of that hopper may name it, as
+it may a map pinned with `h2 live maps pin`. `GET /v1/hoppers/pins` serves
+the playable ones as `variants`, beside the pins, and the game's own check
+reads them there.
+
 ### Importing the base image
 
 ```
@@ -247,7 +299,9 @@ h2 live hopper import <path> [--title 4D530064] [--server URL] [--data DIR]
 
 `path` is the owner's own `n:\multiplayer_hopper.dat` (the raw image the
 game caches) or a download envelope; the command shows the 16 playlists it
-found and publishes the file. Game data never goes in the repo - only to
+found and publishes the file, then the map variants Studio's playlist editor
+keeps beside it (`<file>.map-variants.json`; none beside it leaves the
+entries with none). Game data never goes in the repo - only to
 the owner's server. Until one is imported or edited, Halo 2's hopper
 endpoints serve the built-in lineup.
 

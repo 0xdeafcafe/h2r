@@ -26,6 +26,7 @@ use live_proto::hopper::{
     MAX_STRING, MAX_TITLE, RECORD, Record, VARIANT_AT, VARIANT_SIZE, Variant, set_slot_record,
     slot_record, slot_variant,
 };
+use live_proto::maps::MapId;
 use variants::GameVariant;
 use variants::record::{self as vrecord, Problem};
 
@@ -62,6 +63,9 @@ pub struct EditRecord {
     /// A game variant picked for this entry ([`set_variant`]): it replaces
     /// the source slot's last 0x130 bytes. `None` keeps the source's.
     pub picked: Option<Box<[u8; VARIANT_SIZE]>>,
+    /// The Forge map variant the entry plays its map as
+    /// ([`crate::map_variants`]): saved beside the file, not in it.
+    pub map_variant: Option<MapId>,
 }
 
 /// A key no other record of this run has ([`EditRecord::key`]).
@@ -73,13 +77,7 @@ pub fn fresh_key() -> u64 {
 
 impl PartialEq for EditRecord {
     fn eq(&self, o: &Self) -> bool {
-        self.id == o.id
-            && self.string == o.string
-            && self.flags == o.flags
-            && self.dwords == o.dwords
-            && self.variant == o.variant
-            && self.src == o.src
-            && self.picked == o.picked
+        self.same_slot(o) && self.map_variant == o.map_variant
     }
 }
 
@@ -88,6 +86,17 @@ impl Eq for EditRecord {}
 impl EditRecord {
     pub fn weight(&self) -> u32 {
         self.dwords[0]
+    }
+
+    /// Whether the file holds the same of both entries.
+    fn same_slot(&self, o: &Self) -> bool {
+        self.id == o.id
+            && self.string == o.string
+            && self.flags == o.flags
+            && self.dwords == o.dwords
+            && self.variant == o.variant
+            && self.src == o.src
+            && self.picked == o.picked
     }
 
     fn fields(&self) -> Record {
@@ -337,6 +346,7 @@ pub fn builtin_record(map_id: u32, key: &str) -> Option<EditRecord> {
         variant: Some(slot_variant(&slot)),
         src: None,
         picked: Some(Box::new(*v.bytes())),
+        map_variant: None,
     })
 }
 
@@ -360,6 +370,7 @@ pub fn load(file: &HopperFile) -> Vec<EditHopper> {
                         variant: file.variant(i, j).ok(),
                         src: Some(SlotRef { hopper: i, slot: j }),
                         picked: None,
+                        map_variant: None,
                     }
                 })
                 .collect();
@@ -467,6 +478,36 @@ pub fn hopper_errors(h: &EditHopper) -> Vec<String> {
     errs
 }
 
+/// Whether the file holds the same of both working copies of a hopper:
+/// equal but for their entries' map variants, which it has no room for.
+fn same_in_file(a: &EditHopper, b: &EditHopper) -> bool {
+    let EditHopper {
+        index,
+        hopper_type,
+        status,
+        name,
+        title,
+        description,
+        ranges,
+        dwords,
+        records,
+        template,
+        clear,
+    } = a;
+    *index == b.index
+        && *hopper_type == b.hopper_type
+        && *status == b.status
+        && *name == b.name
+        && *title == b.title
+        && *description == b.description
+        && *ranges == b.ranges
+        && *dwords == b.dwords
+        && *template == b.template
+        && *clear == b.clear
+        && records.len() == b.records.len()
+        && records.iter().zip(&b.records).all(|(r, o)| r.same_slot(o))
+}
+
 /// Every hopper that differs from `baseline`, with its errors, labelled as
 /// the playlist list numbers them. Unchanged hoppers are not checked: they
 /// are written back exactly as they were (a blank image's empty hoppers
@@ -474,7 +515,7 @@ pub fn hopper_errors(h: &EditHopper) -> Vec<String> {
 pub fn errors(baseline: &[EditHopper], edited: &[EditHopper]) -> Vec<String> {
     edited
         .iter()
-        .filter(|h| baseline.get(h.index) != Some(*h))
+        .filter(|h| !baseline.get(h.index).is_some_and(|was| same_in_file(was, h)))
         .flat_map(|h| {
             hopper_errors(h)
                 .into_iter()
@@ -506,18 +547,21 @@ pub enum ApplyError {
 /// edited) into a copy of `base`. Hoppers equal to their loaded state keep
 /// every byte; in a changed one, records are rebuilt from their source
 /// slots, and descriptor fields and text are written only if they changed.
+/// The entries' map variants are checked against each other, and saved
+/// beside the file by [`crate::session::HopperSession`].
 pub fn apply(base: &HopperFile, edited: &[EditHopper]) -> Result<HopperFile, ApplyError> {
     if edited.len() != HOPPERS || edited.iter().enumerate().any(|(i, h)| h.index != i) {
         return Err(ApplyError::Hoppers(edited.len()));
     }
     let baseline = load(base);
-    let errs = errors(&baseline, edited);
+    let mut errs = errors(&baseline, edited);
+    errs.extend(crate::map_variants::conflicts(base, edited));
     if !errs.is_empty() {
         return Err(ApplyError::Invalid(errs));
     }
     let mut out = base.clone();
     for (h, was) in edited.iter().zip(&baseline) {
-        if h == was {
+        if same_in_file(h, was) {
             continue;
         }
         let i = h.index;
@@ -636,6 +680,7 @@ pub fn add_record(h: &mut EditHopper) -> bool {
         variant: None,
         src: None,
         picked: None,
+        map_variant: None,
     });
     r.key = fresh_key();
     h.records.push(r);

@@ -517,6 +517,21 @@ a script made elsewhere is written as a `.h2variant` with `h2 variants
 from-script` (a preset with `--preset NAME`) and loaded into the picker
 as a file.
 
+**Map variants.** Under an entry's map, a second combo names the Forge map
+variant the entry plays the map as, or **No map variant**: the
+`map-variant` items of the packages that are on, and the variants saved in
+the game or fetched from Live (`app/playlist_variants.rs`), of the entry's
+own map. The combo is there for a map with variants, and for an entry that
+has one. It follows the entry through moves and copies, and giving the entry
+another map drops it. The `.dat` has no room for it, so Save and **Export
+playlist file...** keep the entries' map variants in
+`<file>.map-variants.json` beside it (`live_proto::hopper::map_variants`),
+which names the file by hash: opened beside another version of the file, it
+is left out and the log says so. Two entries of a playlist with the same map
+and game variant must have the same map variant; the table names the pair and
+Save waits. `playlist.entry {op: "map_variant"}` gives or takes one
+([live-admin-api.md](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)).
+
 **Start from a preset**: the web builder's historical lineups, resolved
 against the disc's maps and the entries already in the file (each new
 entry copies a whole published entry of the same game type, preferring
@@ -553,5 +568,6 @@ The presets' playlist texts are the preset's own; the disc's
 `matchmaking_hopper_descriptions` strings are not read yet.
 
 To put a saved file on a Live server, run `h2 live hopper import <file>`
-on the server's machine (docs/live/live-server/admin/live-admin.md); the editor does not
-publish by itself.
+on the server's machine (docs/live/live-server/admin/live-admin.md): it publishes the
+file, then the map variants beside it. The editor does not publish by
+itself.

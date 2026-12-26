@@ -114,6 +114,7 @@ pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_variants;
 pub mod playtest;
 pub mod playtest_sim;
 pub mod playtest_shown;
@@ -2784,10 +2785,12 @@ impl App {
     }
 
     /// Read the playlist tool's map list and variant choices for the
-    /// source (each only when the source changed).
+    /// source (each only when the source changed), and the Forge map
+    /// variants there are.
     pub fn refresh_playlist_sources(&mut self) {
         self.hoppers.refresh_catalog(self.source.as_ref());
         self.hoppers.refresh_variants(self.source.as_ref());
+        self.refresh_playlist_map_variants();
     }
 
     fn run_playlist(&mut self, action: Action) {
@@ -2801,12 +2804,15 @@ impl App {
         }
         match action {
             Action::OpenHopper(path) => match self.hoppers.open_path(&path) {
-                Ok(format) => {
+                Ok((format, left_out)) => {
                     self.hopper_selected = 0;
                     self.hopper_preset = None;
                     self.tool = ToolKind::Playlists;
                     self.refresh_playlist_sources();
                     self.info(format!("opened {} ({})", path.display(), format.describe()));
+                    if let Some(why) = left_out {
+                        self.info(why);
+                    }
                 }
                 Err(e) => self.error(format!("{}: {e}", path.display())),
             },
@@ -2829,8 +2835,8 @@ impl App {
             Action::ExportPlaylist(path) => {
                 let result = self.hoppers.build().and_then(|file| {
                     let bytes = hopper_edit::write_file(&file, self.hoppers.format().expect("built"))?;
-                    std::fs::write(&path, bytes)?;
-                    Ok(())
+                    std::fs::write(&path, &bytes)?;
+                    self.hoppers.save_map_variants(&path, &bytes)
                 });
                 match result {
                     Ok(()) => self.info(format!("exported {}", path.display())),
@@ -2865,6 +2871,7 @@ impl App {
             }
             Action::RefreshPickerVariants => {
                 self.hoppers.refresh_saved_variants();
+                self.refresh_playlist_map_variants();
                 self.info("re-read the saved variants");
             }
             other => unreachable!("not a playlist action: {other:?}"),

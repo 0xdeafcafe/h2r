@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 use crate::TitleId;
@@ -55,10 +56,20 @@ pub struct VariantsSet {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VariantsDoc {
-    /// The SHA-256 of the hopper file, as published (the download
-    /// envelope's bytes).
+    /// The SHA-256 of the hopper file's bytes: as published for the route
+    /// (the download envelope), as saved for the editor's file.
     pub file: String,
     pub entries: Vec<Row>,
+}
+
+impl VariantsDoc {
+    /// `table`, going with the hopper file whose bytes are `file`.
+    pub fn of(file: &[u8], table: &Table) -> Self {
+        VariantsDoc {
+            file: Sha256::of(file).to_string(),
+            entries: rows(table),
+        }
+    }
 }
 
 /// A table's rows, by hopper and entry.
@@ -94,6 +105,43 @@ pub fn beside(file: &std::path::Path) -> std::path::PathBuf {
     let mut name = file.file_name().unwrap_or_default().to_owned();
     name.push(".map-variants.json");
     file.with_file_name(name)
+}
+
+/// The map variants kept [`beside`] the hopper file at `path`, whose bytes
+/// are `file`: empty with no such file. One kept for other bytes, or that
+/// does not read, is refused in words, since its rows could name entries
+/// that have moved.
+pub fn read_beside(path: &std::path::Path, file: &[u8]) -> Result<Table, String> {
+    let at = beside(path);
+    let bytes = match std::fs::read(&at) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Table::new()),
+        Err(e) => return Err(format!("{}: {e}", at.display())),
+    };
+    let doc: VariantsDoc =
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))?;
+    if doc.file != Sha256::of(file).to_string() {
+        return Err(format!(
+            "{} is for another version of the playlist file: its map variants were not read",
+            at.display()
+        ));
+    }
+    table(&doc.entries).map_err(|e| format!("{}: {e}", at.display()))
+}
+
+/// Keeps `table` [`beside`] the hopper file just written at `path` with the
+/// bytes `file`; with none to keep, the file an earlier save left goes.
+pub fn write_beside(path: &std::path::Path, file: &[u8], table: &Table) -> std::io::Result<()> {
+    let at = beside(path);
+    if table.is_empty() {
+        return match std::fs::remove_file(&at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let mut json = serde_json::to_vec_pretty(&VariantsDoc::of(file, table))?;
+    json.push(b'\n');
+    std::fs::write(at, json)
 }
 
 /// An entry's map variant as the admin view and `GET /v1/hoppers/pins`
@@ -149,6 +197,26 @@ mod tests {
             beside(std::path::Path::new("/a/multiplayer_hopper.dat")),
             std::path::Path::new("/a/multiplayer_hopper.dat.map-variants.json")
         );
+    }
+
+    #[test]
+    fn a_kept_table_reads_back_for_its_own_file_only() {
+        let dir = std::env::temp_dir().join(format!("map-variants-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("multiplayer_hopper.dat");
+        assert_eq!(read_beside(&path, b"a file").unwrap(), Table::new());
+        let t = Table::from([((1, 4), MapId([3; 32]))]);
+        write_beside(&path, b"a file", &t).unwrap();
+        assert_eq!(read_beside(&path, b"a file").unwrap(), t);
+        let e = read_beside(&path, b"another").unwrap_err();
+        assert!(e.contains("another version of the playlist file"), "{e}");
+        std::fs::write(beside(&path), b"{").unwrap();
+        assert!(read_beside(&path, b"a file").is_err());
+        // An empty table leaves no file, and none is no error.
+        write_beside(&path, b"a file", &Table::new()).unwrap();
+        assert!(!beside(&path).exists());
+        write_beside(&path, b"a file", &Table::new()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
