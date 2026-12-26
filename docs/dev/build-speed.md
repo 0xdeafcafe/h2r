@@ -489,7 +489,7 @@ Pages build on master supplies the browser modules for
   (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
   sccache needs.
 - The Linux job lints the workspace without `studio` and `studio-web`,
-  which the macOS job lints: studio's lib alone peaks at 14 to 27 GB in
+  which the Clippy job lints: studio's lib alone peaks at 14 to 27 GB in
   clippy, and on the runner's 16 GB the kernel kills the runner mid-step,
   even with swap and `-j 1`. It grows swap to 16 GB for the rest.
 - sccache keys each rustc call by its inputs, so the workspace's own

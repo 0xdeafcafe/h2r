@@ -817,7 +817,7 @@ pub mod tests {
         assert_eq!(rows.texts(3), [(0, ID_BASE + 4)]);
         assert_eq!(rows.description(3), Some(INFO_IDS.id(3)));
         assert_eq!(rows.picture(3), Some(u32::MAX));
-        assert_eq!(rows.focused_panel(3).unwrap()[..2], ["Status", "Cannot be played"]);
+        assert_eq!(rows.focused_panel(3).unwrap()[..2], ["Status", "Unplayable"]);
         rows.live_text();
         let why = rows.text(INFO_IDS.id(3)).unwrap();
         assert!(why.starts_with("Cannot be played: levels: no skull") && !why.contains('\n'), "{why}");

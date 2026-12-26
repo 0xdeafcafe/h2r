@@ -62,13 +62,13 @@ jobs:
       # Clippy is the check: it reports every crate's warnings and lints on
       # every push without failing on them. Its deny-by-default groups
       # (correctness, suspicious) are lowered to warnings, so only a compile
-      # error fails the step; the allows match ci.yml's macOS job. The h2 binary the last step starts is built here, once, so no
+      # error fails the step; the allows match ci.yml's Clippy job. The h2 binary the last step starts is built here, once, so no
       # later step compiles the cli on its own. Both commands run; the step
       # fails if either does.
       # Studio's lib alone peaks at 14 to 27 GB in clippy (measured locally);
       # on the runner's 16 GB, even with 16 GB of swap and one rustc at a
       # time, the kernel kills the runner ("received a shutdown signal").
-      # Studio and studio-web are not linted here: the macOS job in ci.yml
+      # Studio and studio-web are not linted here: the Clippy job in ci.yml
       # lints them. The swap file takes the rest of the workspace's peaks.
       - name: Grow swap to 16 GB
         run: |

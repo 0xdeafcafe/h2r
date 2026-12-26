@@ -1381,11 +1381,12 @@ mod tests {
         let all = strings();
         // A name and a collected help for all, three row texts each (On,
         // Off, the locked help), two helps per multiplayer row, a found
-        // message for each of ours, the row's and the pages' titles, Start
+        // message for each of ours, the row's and the pages' titles, the skull
+        // set's row, the sandbox's row, Start
         // Level and Review Mission with their descriptions, and the legends.
         assert_eq!(
             all.len(),
-            2 * TOTAL + 15 + 3 * TOTAL + 2 * crate::skulls_mp::MP.len() + crate::skulls_custom::OURS
+            2 * TOTAL + 17 + 3 * TOTAL + 2 * crate::skulls_mp::MP.len() + crate::skulls_custom::OURS
         );
         let mut ids: Vec<u32> = all.iter().map(|(i, _)| *i).collect();
         assert!(ids.iter().all(|i| is_ours(*i)));

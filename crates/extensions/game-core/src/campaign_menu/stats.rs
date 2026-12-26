@@ -94,7 +94,7 @@ pub fn campaign(info: &Info) -> Vec<String> {
 
 /// The columns of a campaign that cannot be played.
 pub fn refused() -> Vec<String> {
-    columns(vec![("Status", "Cannot be played".into())], CAMPAIGN_LINES)
+    columns(vec![("Status", "Unplayable".into())], CAMPAIGN_LINES)
 }
 
 pub fn caption(info: &Info) -> String {
