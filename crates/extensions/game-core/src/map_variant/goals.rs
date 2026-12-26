@@ -208,7 +208,7 @@ mod tests {
         let asked = std::cell::Cell::new(0);
         let rows = || {
             asked.set(asked.get() + 1);
-            let flags = vec![FlagRow { kind: 0, team: 0, identifier: 0 }];
+            let flags = vec![FlagRow { kind: 11, team: 0, identifier: 0 }];
             Ok((asked.get() > 1).then(|| MapRows { flags, ..MapRows::default() }))
         };
         read(&state, "maps/fixture", &wanted, rows, |_| Ok(doc()));
