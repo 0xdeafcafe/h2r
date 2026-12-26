@@ -189,7 +189,7 @@ impl Flat {
 
 /// How far a fade has come, `at` ticks in.
 fn part(fade: Fade, at: f64) -> f64 {
-    if at >= f64::from(fade.ticks) {
+    if fade.ticks == 0 || at >= f64::from(fade.ticks) {
         1.0
     } else {
         fade.ease.of(at / f64::from(fade.ticks))
