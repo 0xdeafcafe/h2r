@@ -77,6 +77,11 @@ running the boot and simulation bridge differential suites. A separate
 comparison runs generated integer returns against the original image
 and fails if no matching entry runs. This job requires the R2 secrets.
 
+The run summary separates installation decisions from measured graph
+removals. The first count is available before the second build. Only a
+successful discovery comparison publishes the removal count. The bindings
+ledger and source files stay on the runner.
+
 The job derives `target.txt` from the entry column of the checkout’s
 desktop discovery. It passes that file to `--entries` with
 `scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
