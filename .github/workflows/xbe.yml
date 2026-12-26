@@ -12,6 +12,12 @@ on:
   schedule:
     - cron: "40 */6 * * *"
   workflow_dispatch:
+    inputs:
+      job:
+        description: Jobs to run
+        type: choice
+        options: [all, oxidise]
+        default: all
 
 permissions:
   contents: read
@@ -24,6 +30,7 @@ env:
 jobs:
   xbe:
     name: emit, clang build, boot (XBE only)
+    if: github.event_name != 'workflow_dispatch' || inputs.job != 'oxidise'
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -77,6 +84,10 @@ jobs:
   oxidise:
     name: 0xidise runtime and image differentials
     if: github.event_name == 'workflow_dispatch'
+    # A newer dispatch on the same branch replaces the running export.
+    concurrency:
+      group: xbe-oxidise-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 180
     steps:

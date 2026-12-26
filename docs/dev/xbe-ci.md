@@ -79,3 +79,13 @@ The job derives `target.txt` from the entry column of the checkout’s
 desktop discovery. It passes that file to `--entries` with
 `scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
 The list follows the build’s remaining functions as typed ports land.
+
+The dispatch input `job` is `all` (the default, both jobs) or `oxidise`,
+which runs the export alone and never queues the clang boot job:
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=oxidise
+```
+
+The export job has a concurrency group per branch, so a newer dispatch
+cancels the one running. Scheduled runs take only the clang boot job.
