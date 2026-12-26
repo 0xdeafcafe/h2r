@@ -40,6 +40,7 @@ pub use kit::Reservation;
 
 /// Versions pinned by an F2 document. Geometry-changing generators have no
 /// writes in F2. Changing the construction or kit rules bumps forge_build.
+/// Added objects' header bytes changed at 1: nothing is published, and a bump would refuse documents that exist.
 pub const VERSIONS: BuilderVersions = BuilderVersions::CURRENT;
 
 /// A generate recipe that makes the F2 session kit part of document content.
