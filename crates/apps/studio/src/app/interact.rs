@@ -1963,6 +1963,9 @@ impl App {
         if self.session.selected_volume().is_some() {
             return self.run(Action::SelectVolume(None));
         }
+        if self.session.selected_stood().is_some() {
+            return self.run(Action::SelectStructure(None));
+        }
         if self.areas.selected.is_some() {
             return self.run(Action::Area(super::bsp_areas::AreaAction::Select(None)));
         }

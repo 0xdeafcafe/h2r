@@ -91,6 +91,7 @@ arrow shows only that one.
 | A group of hundreds | The first few, then **Show all 61** |
 | Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
+| A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 
 ## The tools' panes
 
@@ -104,7 +105,9 @@ value goes to all. A trigger volume has its box and what uses it.
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
-the level's own water is picked at any time. With nothing selected the pane is
+the level's own water is picked at any time. So is a
+[ready-made structure](../structure-pack.md#moved-by-hand): where it stands, its
+turn, and whether the map is built with it yet. With nothing selected the pane is
 about the level.
 
 ### Place

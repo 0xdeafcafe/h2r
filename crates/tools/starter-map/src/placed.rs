@@ -24,9 +24,9 @@ use structure_pack::{Field, Index, Packed, Thing, ThingKind};
 
 use crate::{Error, Result};
 
+pub use structure_pack::pack::{Row, Summary};
+pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
 pub use structure_pack::{Placed, Sketch, Stand};
-pub use structure_pack::pack::Row;
-pub use structure_pack::placed::{Add, Change, Move, Placements};
 
 /// The file beside [`FILE`] with what is not built yet.
 const WAITING: &str = "placing.toml";
@@ -129,6 +129,11 @@ fn buildings(data_root: &Path) -> Pack {
     }
 }
 
+/// The geometry of building `key`.
+pub fn read_building(data_root: &Path, key: &str) -> Result<Packed> {
+    buildings(data_root).file(key)
+}
+
 /// Whether the geometry of building `key` is there.
 pub fn has_building(data_root: &Path, key: &str) -> bool {
     data_root.join(BUILDINGS).join(file_of(key)).is_file()
@@ -228,7 +233,7 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
                     b.name, b.file, p.id
                 )));
             }
-            read.insert(&p.key, buildings(data_root).file(&b.key)?);
+            read.insert(&p.key, read_building(data_root, &b.key)?);
             continue;
         }
         let pack = match &mut pack {

@@ -47,6 +47,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 pub(crate) mod palettes;
+pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod new_map;
 pub mod structure;
@@ -540,6 +541,10 @@ pub enum Action {
     /// Select a level collision surface by index (clearing the placements
     /// and the volume), or none. Read only.
     SelectSurface(Option<usize>),
+    /// Select a ready-made structure that stands in the map, by its number.
+    SelectStructure(Option<u32>),
+    /// Move, copy or take away one of them.
+    Stand(standing::StandAction),
     /// Select a pathfinding sector, bot polygon, bot link or spot
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
@@ -1132,6 +1137,8 @@ pub struct App {
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    /// The ready-made structures of the open map, moved by hand.
+    pub(crate) standing: standing::Standing,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1494,6 +1501,7 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             structure_shelf: Default::default(),
+            standing: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -2222,7 +2230,10 @@ impl App {
                 self.gesture(|s| s.slide_selection(&ray, grab, &offsets, opts));
             }
             Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
-            Action::EndGesture => self.session.end_gesture(),
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.take_moved_structure();
+            }
             Action::MovePlacement {
                 block,
                 index,
@@ -2234,6 +2245,8 @@ impl App {
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
+            Action::SelectStructure(id) => self.pick_structure(id),
+            Action::Stand(action) => self.run_stand(action),
             Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
             Action::SetVolumeFrame {

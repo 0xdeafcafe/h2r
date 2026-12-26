@@ -1002,7 +1002,8 @@ impl Studio {
                     && !repository(app)
                     && (app.session.selected_volume().is_some()
                         || app.session.selected_surface().is_some()
-                        || app.session.selected_nav().is_some()) =>
+                        || app.session.selected_nav().is_some()
+                        || app.session.selected_stood().is_some()) =>
             {
                 self.place_window(ui, app, gpu, r, actions)
             }

@@ -789,6 +789,7 @@ impl App {
                     || s.selected_volume().is_some()
                     || s.selected_surface().is_some()
                     || s.selected_nav().is_some()
+                    || s.selected_stood().is_some()
                     || self.nav_location().selection().is_some()
                 {
                     State::Ready

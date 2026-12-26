@@ -1,13 +1,17 @@
 //! The structures of the player's own pack, as the Library lists them with
 //! the pieces (docs/apps/studio/structure-pack.md, "In Studio's Library").
-//! One is dragged onto the picture, where the map is built again with it.
+//! One is dragged onto the picture, where it stands from then on. The question
+//! that asks to save the map, so that it can be built with it, is here too.
 
 use dear_imgui_rs::TextureId;
 use starter_map::placed::{Pack, Row as Structure};
 
 use super::pieces::{Pieces, group};
+use crate::app::Action;
+use crate::app::standing::StandAction;
 use crate::ui::kit::card::{Card, PICTURE_ROW};
 use crate::ui::kit::drag::{self, Cargo, Carried};
+use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
@@ -31,7 +35,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str) {
     if !group(cx, state, KEY, NAME, Icon::Building, count, !find.is_empty()) {
         return;
     }
-    let off = cx.app.replace_structure_off();
+    let off = cx.app.structures_off();
     // One picture a frame: each is read and made smaller.
     let mut read = false;
     for (kind, rows) in groups {
@@ -39,6 +43,30 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str) {
         for structure in rows {
             card(cx, &pack, structure, off, &mut read);
         }
+    }
+}
+
+/// Over the picture at `at`: the map has edits to save before it can be built
+/// with its structures. Whether it asks.
+pub(super) fn ask(cx: &mut Cx<'_, '_>, at: [f32; 2]) -> bool {
+    if !cx.app.structures_ask() {
+        return false;
+    }
+    cx.ui.set_cursor_screen_pos(at);
+    let words = "The structures are built in once the map's edits are saved";
+    let does = "Saves the map, which is then built again with its structures";
+    match feedback::toast(cx.ui, "world-structures", feedback::Level::Info, words, "Save and build", does) {
+        Some(feedback::ToastHit::Act) => cx.actions.push(Action::Save),
+        Some(feedback::ToastHit::Close) => cx.app.structures_put_away(),
+        None => {}
+    }
+    true
+}
+
+/// A number held in the pane is one undo step until it is let go.
+pub(super) fn settle(cx: &mut Cx<'_, '_>) {
+    if cx.app.structure_dragged() && !cx.ui.is_any_item_active() {
+        cx.actions.push(Action::Stand(StandAction::Release));
     }
 }
 
@@ -88,7 +116,7 @@ fn picture(cx: &mut Cx<'_, '_>, pack: &Pack, key: &str, read: &mut bool) -> Opti
 }
 
 /// Its width, depth and height, in metres.
-fn size([x, y, z]: [f32; 3]) -> String {
+pub(super) fn size([x, y, z]: [f32; 3]) -> String {
     let [x, y, z] = [x, y, z].map(|v| (v * METRES).round());
     format!("{x} \u{d7} {y} \u{d7} {z} m")
 }
