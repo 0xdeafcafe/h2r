@@ -1,18 +1,20 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, fitting and the disc report are built; the plan, `building.yaml`, the checks and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting and the disc report are built; the plan, `building.yaml`, the checks and Studio's page are not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
-A level's geometry is cut into pieces, each with its open edges measured,
-and a building is made by finding pieces that close each other's edges.
-Four rules hold everywhere:
+A level's geometry is cut into surfaces (pieces), and the surfaces are put
+together into modules: what a builder calls one thing, such as a stretch of
+wall with its trim and its back, or a doorway with its jambs. A building is
+made by finding modules that close each other's joins. Four rules hold
+everywhere:
 
-- Only the game's own faces. No box, slab or cap is ever made up; an edge
+- Only the game's own faces. No box, slab or cap is ever made up; a join
   nothing fits stays marked as a gap.
 - One style a building, from one level or levels built by the same hands.
-- Light comes through openings, roof gaps and real lamps. A piece with a
-  glowing strip on it is never used.
+- Light comes through openings, roof gaps and real lamps. A module with
+  a glowing strip on it is never used.
 - The geometry is read from the owner's disc each time. Nothing of it is
   stored or committed, and the tests use invented meshes.
 
@@ -21,10 +23,12 @@ Four rules hold everywhere:
 ```
 disc map ─► the caller decodes it ─► Structure: triangles, materials, rooms, door openings
                                        │  Library::read(style, structures, settings)
-   cut ─► fragments ─► rim ─► open edges ─► role ─► Piece (its own space, a stable name)
+   cut ─► fragments ─► rim ─► open edges ─► role ─► Piece (a surface)
                                        │
-   an open edge where it stands (Target) ─► fits ─► ranked: piece, place, grade
-                                                └─► refused: counts, and the nearest reason
+   flat patches ─► joined into one thing ─► cut at bays ─► Module, with its Joins
+                                       │
+   a join where it stands (Target) ─► fits ─► ranked: module, place, grade
+                                          └─► refused: counts, and the nearest reason
 ```
 
 ### Cutting
@@ -42,9 +46,17 @@ Triangles are joined over shared edges, corners welded by exact position.
 | Niches | An upright patch with 70% of its rim on one wall joins that wall | `enclosed` (0.7) |
 | Small patches | Under 0.35 square units, or 0.6 long, joins the neighbour in its room it shares the most edge with, stone to stone before stone to rock | `min_area`, `min_span` |
 
-Left out and counted in `Skipped`: glass, water and sky, faces with no
-area, small patches with no neighbour, terrain (rock longer than 16 units,
+Left out and counted in `Skipped`: glass, water and sky, plants, cracks and
+`invalid`, faces with no area, small patches with no neighbour, terrain (rock longer than 16 units,
 or that meets no stonework) and pieces of another builder's materials.
+
+### Materials
+
+A shader's name says what it is, by the words in it and the folders it is
+in: stone, metal, rock and ground, light, dressing (plants, cracks and
+`invalid`) or clear. Dirty metal is metal. A name with no word for any, or
+with words for both rock and stonework, is a guess, and the report lists
+the guesses.
 
 ### Pieces
 
@@ -84,12 +96,56 @@ An `OpenEdge` holds its points, texture coordinates, length, height,
 facing, normal and material, and `beyond`: what stood across it in the
 level, and where.
 
+### Modules
+
+A surface is split into flat patches. A wide one is something itself; one
+under 0.45 wide, or under 2 square units, is trim. They join in this order:
+
+| Step | What joins |
+|---|---|
+| Objects | an instanced object is one module, however often it is placed (`Module::times`) |
+| Piers | upright patches that show three or four sides, up to 6 wide: a pier, a buttress or a block stays whole |
+| Smooth runs | wide patches that go on without a fold, round a curve too |
+| Backs | a wall and the nearest face looking the other way within 2 units; a floor and its underside within 1.5 |
+| Trim and ends | a narrow patch joins what it shares the most edge with; a wall takes its cap and an end shorter than 2, a flight its sides |
+| Strips | whatever is still a strip joins what it touches most, or is left out and counted |
+
+A straight wall is then cut beside its doorways, and where a bay repeats:
+the longest run of like stretches with some relief to them (pilasters,
+niches). It is only cut along edges the level has, right through from front
+to back, so no triangle is split. Two walls that meet at a corner, a wall
+and its floor, and two styles are never one module.
+
+`Module::surfaces` keeps the pieces inside it. `Module::solid` says
+whether it has a body, and why not:
+
+| `Solid` | Meaning |
+|---|---|
+| `Closed` | closes on itself |
+| `Thick` | shows a front and a back, or three sides |
+| `BackElsewhere` | one side; its back is in another module |
+| `BackTooFar` | one side; the nearest face behind is over 2 units away |
+| `Shell` | one side; the level has nothing behind it, as in a room cut into rock |
+
+A `Join` is every edge between a module and one other, so a wall's end is
+its whole section: front, back and trim. A join with ground, with something
+left out or with nothing is one for each run of edges that hangs together.
+
+A module's role is measured as a piece's is. Trim, broken and ground join
+are not roles of a module, and a small thing that is mostly light is a
+lamp.
+
+`Library::kinds` groups the modules that are the same shape in the same
+materials, turned or mirrored. A good cut finds the artists' own repeats.
+
 ### Fitting
 
-Two edges close when one runs back along the other. There are eight ways
-to try, four quarter turns and their mirrors. A mirror is refused for a
-piece with writing or symbols (`Piece::mirrors`), and a turn when
-`Piece::turns` is off.
+Two joins close when the edges of one run back along the edges of the
+other. A module is tried at the angles the style's own levels use
+(`Library::turns`): square, and every other angle that three or more
+neighbours stand at, up to 12. Each is tried at the four quarter turns and
+mirrored, and a mirror is refused for a module with writing or symbols
+(`Module::mirrors`).
 
 | Grade | Mean distance | Largest | What it takes |
 |---|---|---|---|
@@ -98,46 +154,53 @@ piece with writing or symbols (`Piece::mirrors`), and a turn when
 | Needs trim | 0.1 | 0.25 | a trim piece over the joint |
 | Refused | more | more | |
 
-Distances are in world units, about 3 m each. A shorter edge may close
-part of a longer one, from either end (`Fit::covers`).
+Distances are in world units, about 3 m each. A shorter join may close
+part of a longer one, from either end; `Fit::covers` is how much of it.
+`Fits::choices` gives the best place of each kind, which is what a person
+chooses from.
 
 The score, lowest first, adds up:
 
 | Part | Weight | 0 | 1 |
 |---|---|---|---|
 | Shape | 1 | the same line | the last limit |
-| Texture | 0.6 | runs on | another material (0.4 when the level puts the two side by side) |
+| Texture | 0.6 | runs on, or as the level had it | another material |
 | Lie | 0.5 | as the level's own neighbour lay | the other way up |
 | Left open | 0.3 | closes all of it | closes none |
 | Mirrored | 0.05 | no | yes |
 | Untried | 0.02 | the level's own neighbour in its place | anything else |
 
-Equal scores go by name, edge and place, so the order is always the same.
+Equal scores go by name, join and place, so the order is always the same.
 
 ### The disc report
 
 `h2 building report --out DIR` cuts every level of the disc, many at once,
-and writes three files a style. `--style delta-stone`, or a level's name,
+and writes four files a style. `--style delta-stone`, or a level's name,
 does one.
 
 | File | Holds |
 |---|---|
 | `<style>.txt`, `<style>.json` | the numbers below |
-| `<style>.png` | about 40 pieces, spread over the roles and sizes, drawn from the real faces |
+| `<style>.png` | 24 modules, no two alike, spread over the roles and sizes |
+| `<style>-repeats.png` | the 24 most repeated modules |
 
 | Number | Read it as |
 |---|---|
-| Sizes by role, and the size half the area is in | walls cut too small show here first |
-| Patches joined back and left out | what the cut threw together or away |
-| Open edges with a known neighbour, one left out, none | what fitting has to go by |
-| The level's own neighbour: first, second to fifth, worse, refused and why | whether `fits` finds what the artists did, over 100 edges spread through the level (`--edges`) |
-| T-junctions, and the pairs of patches only one cuts apart | how much a cut that split long edges would join |
-| Materials whose stone or rock was a guess | names with no word for either, or words for both |
+| Modules by role, with sizes and the size half the area is in | walls cut too small show here first |
+| Modules with a body, by count and by area, and why the others have none | how much can stand free |
+| Repeats: different modules, how many come more than once, the most repeated | whether the cut found the artists' own repeats |
+| What was put together: backs, piers, cuts at doorways and bays, strips | which rule did the work |
+| Joins with another module, ground, something left out, nothing | what fitting has to go by |
+| Angles between neighbours past quarter turns | what `fits` tries |
+| The level's own neighbour: first, second to fifth, worse, refused and why | whether `fits` finds what the artists did, over 100 joins spread through the level (`--edges`) |
+| Joins something else fits too, and how many different modules | how much choice a builder has |
+| T-junctions, among how many edges with one face | how much a cut that split long edges would join |
+| Materials whose stone, metal or rock was a guess | names with no word for any, or words for both |
 
-On the sheet each piece is drawn twice from the same side: alone, with
-lines a unit apart and its open edges coloured, and in orange where it
-stood. The folder must be outside the Git checkout, since the sheets are
-the disc's geometry.
+On a sheet each module is drawn twice from the same side: alone, with
+lines a unit apart and its joins coloured, and in orange where it stood.
+The folder must be outside the Git checkout, since the sheets are the
+disc's geometry.
 
 A level with no named style is a style of its own name with all of its
 materials (`Style::of_level`).
@@ -146,15 +209,16 @@ materials (`Style::of_level`).
 
 | Call | Gives |
 |---|---|
-| `Library::read(style, structures, settings)` | the style's pieces, or an error for a level of another style |
-| `Target::of(piece, edge, at)` | an open edge of a standing piece |
-| `fit(target, piece, style, ask)` | every way that piece closes it, or a `Refusal` |
+| `Library::read(style, structures, settings)` | the style's pieces and modules, or an error for a level of another style |
+| `Target::of(module, join, at)` | a join of a standing module |
+| `fit(target, module, style, turns, ask)` | every way that module closes it, or a `Refusal` |
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
-| `Report::new(library, tries)` | the disc report's numbers; `try_edges` gives the `Tries` |
+| `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
 The caller turns a disc map into a `Structure`, as `building_read.rs` does.
 `Structure::openings` takes only door-size upright portals
-(`pathfind::interior::socket`).
+(`pathfind::interior::socket`), and `Structure::times` is how often each
+object is placed.
 
 `Refusal` prints as a sentence for the window: "Its edge is 2.00 units too
 long."
@@ -162,22 +226,25 @@ long."
 ## Rules and limits
 
 - The crate builds for wasm32: no file access, threads or native
-  libraries. It uses no trigonometry, so the Mac and the browser agree.
-- A piece stands upright. Only its turn about +z changes.
-- Whether a piece runs into others already standing is not checked by a
+  libraries. Nothing it decides uses trigonometry, so the Mac and the
+  browser agree.
+- A module stands upright. Only its turn about +z changes.
+- Whether a module runs into others already standing is not checked by a
   fit.
-- One style has a name: Delta stone, `05a_deltaapproach`.
-- A level's own neighbour cannot go back where it stood when its edge is
-  longer than the one it stands against, or when it stood at no quarter
-  turn. The report counts the first as "too long", or as "fits elsewhere
-  only" when another of its edges fits, and the second as an odd angle.
+- A wall is not cut where that would split a triangle, so a bay whose
+  faces run on into the next stays with it.
+- One style has a name: Delta stone, `05a_deltaapproach` and
+  `05b_deltatowers`, the two levels built from the Delta temple's materials.
+  `08a_deltacliffs` and `08b_deltacontrol` use a handful of them.
+- T-junctions cut patches apart in `03a_oldmombasa` and
+  `03b_newmombasa` only. Edges are compared at their place in the level,
+  within 0.005 units, across rooms.
 
 ## Not verified
 
-- The settings, the roles' limits and the words that tell stone from rock
-  are set by reasoning. The disc report is there to judge them by.
-- Whether T-junctions cut many retail walls. Such an edge has nothing in
-  `beyond`, and `Tees` counts them.
+- The settings, the limits in `group.rs`, the roles' limits and the words
+  that tell materials apart are set by reasoning. The disc report is there
+  to judge them by.
 
 ## Related
 

@@ -12,7 +12,7 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 | [hud-edit](hud-edit/README.md) | The HUD editor's UI-free logic. |
 | [bitmap-edit](bitmap-edit/README.md) | The Textures tool's canvas: tiled RGBA8 layers, brush, fill, adjust, resample, PNG and undo. |
 | [mesh-edit](mesh-edit/README.md) | The modeling kernel: an editable radial-edge mesh, its operations and stable export. |
-| [building-kit](building-kit/README.md) | The building tool's core: a level cut into pieces, and the pieces that close an open edge. |
+| [building-kit](building-kit/README.md) | The building tool's core: a level put together into modules (a stretch of wall, a doorway, a flight of stairs), and the modules that close a join. |
 | [structure-pack](structure-pack/README.md) | Whole structures cut from a level: the recipe file, the finder that proposes them, and the cut. |
 | [path-array](path-array/README.md) | The curve tool's maths: bezier paths, arc length, rotation-minimising frames and piece fitting into placements. |
 | [collision-build](collision-build/README.md) | The collision compiler: polygons to a Halo 2 collision BSP; `coll` BSPs as meshes. |
