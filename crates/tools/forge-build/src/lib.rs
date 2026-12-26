@@ -19,7 +19,6 @@ mod placement;
 mod tag_fields;
 
 use std::{
-    fs::File,
     io::{self, Cursor, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
@@ -27,6 +26,7 @@ use std::{
 
 use content::{Manifest, MapId, manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo}, store};
 use content_hash::Sha256;
+use hostfs::File;
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Forge, ForgeDoc, Limits, MapRef, Recipe, Refusal,
 };
@@ -157,7 +157,7 @@ impl Built {
                 // The directory name uses a hash prefix. Only replace the
                 // same build, including its exact file names and digests.
                 let mut existing = String::new();
-                if dir.symlink_metadata()?.is_dir() {
+                if hostfs::symlink_metadata(&dir)?.is_dir() {
                     File::open(dir.join(MANIFEST_FILE))?
                         .take(32 * 1024)
                         .read_to_string(&mut existing)?;
