@@ -285,14 +285,14 @@ impl PictureMarks {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        let palette_changed = self.tags_rev != Some(desk.tags.rev());
+        let palette_changed = self.tags_rev != Some(desk.tags_rev());
         if palette_changed {
-            self.palette = gameplay::map_palette(desk.tags);
-            self.tags_rev = Some(desk.tags.rev());
+            self.palette = desk.palette();
+            self.tags_rev = Some(desk.tags_rev());
         }
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
-        let text = (mirror::edited_game_type(), desk.map_text.rev);
+        let text = (mirror::edited_game_type(), desk.text_rev());
         let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
         let rebuilt = sources_changed
             || focus_changed
@@ -430,7 +430,7 @@ impl PictureMarks {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use scenario_edit::gameplay_view::Wire;
     use scenario_edit::marker_view::Vertex;

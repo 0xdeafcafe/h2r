@@ -121,7 +121,7 @@ pub(crate) fn merge(base: &PlacementGeometry, extras: &PlacementGeometry) -> Pla
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use scenario_edit::gameplay_view::Wire;
     use scenario_edit::marker_view::Vertex;

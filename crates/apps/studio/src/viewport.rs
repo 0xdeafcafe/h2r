@@ -8,51 +8,87 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
-pub(crate) mod camera_keys;
-pub(crate) mod camera_track;
-pub(crate) mod cinematics;
-pub(crate) mod daylight;
-mod decals;
 pub(crate) mod desk;
-pub(crate) mod encounters;
-mod game_setup;
-mod lighting;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
-pub(crate) mod blockout;
-pub(crate) mod blockout_textured;
-pub(crate) mod bsp_area;
-pub(crate) mod bsp_whole;
+pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
 pub(crate) mod modal;
 pub(crate) mod nav;
-pub(crate) mod placing;
-pub(crate) mod path_tool;
-pub(crate) mod place_tools;
-pub(crate) mod water_tool;
-mod world_pick;
-pub(crate) mod scatter;
-pub(crate) mod brush;
-pub(crate) mod launch;
-pub(crate) mod live_records;
-pub(crate) mod placed;
-pub(crate) mod placements;
 pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
-pub(crate) mod world_marks;
-pub(crate) mod playtest;
-pub(crate) mod readiness;
-mod spots_overlay;
-pub(crate) mod mesh_tool;
-pub(crate) mod sculpt;
+pub(crate) mod placed;
+pub(crate) mod placements;
+pub(crate) mod placing;
 pub(crate) mod stage;
 pub(crate) mod tools;
-mod paint;
+pub(crate) mod world_marks;
+
+// The tools with documents of their own, and the game's picture.
+#[cfg(feature = "native")]
+mod level_tools;
+#[cfg(not(feature = "native"))]
+#[path = "viewport/no_tools.rs"]
+mod level_tools;
+
+#[cfg(feature = "native")]
+pub(crate) mod blockout;
+#[cfg(feature = "native")]
+pub(crate) mod blockout_textured;
+#[cfg(feature = "native")]
+pub(crate) mod brush;
+#[cfg(feature = "native")]
+pub(crate) mod bsp_area;
+#[cfg(feature = "native")]
+pub(crate) mod bsp_whole;
+#[cfg(feature = "native")]
+pub(crate) mod camera_keys;
+#[cfg(feature = "native")]
+pub(crate) mod camera_track;
+#[cfg(feature = "native")]
+pub(crate) mod cinematics;
+#[cfg(feature = "native")]
+pub(crate) mod daylight;
+#[cfg(feature = "native")]
+mod decals;
+#[cfg(feature = "native")]
+pub(crate) mod encounters;
+#[cfg(feature = "native")]
+mod game_setup;
+#[cfg(feature = "native")]
+pub(crate) mod launch;
+#[cfg(feature = "native")]
 pub(crate) mod level;
-pub(crate) mod status_rows;
+#[cfg(feature = "native")]
+mod lighting;
+#[cfg(feature = "native")]
+pub(crate) mod mesh_tool;
+#[cfg(feature = "native")]
+mod paint;
+#[cfg(feature = "native")]
 pub(crate) mod palette;
+#[cfg(feature = "native")]
+pub(crate) mod path_tool;
+#[cfg(feature = "native")]
+pub(crate) mod place_tools;
+#[cfg(feature = "native")]
+pub(crate) mod playtest;
+#[cfg(feature = "native")]
+pub(crate) mod readiness;
+#[cfg(feature = "native")]
+pub(crate) mod scatter;
+#[cfg(feature = "native")]
+pub(crate) mod sculpt;
+#[cfg(feature = "native")]
+mod spots_overlay;
+#[cfg(feature = "native")]
+pub(crate) mod status_rows;
+#[cfg(feature = "native")]
+pub(crate) mod water_tool;
+#[cfg(feature = "native")]
+mod world_pick;
 
 pub use action::StageAction;
 pub use tools::{Pointer, Press};
@@ -73,6 +109,7 @@ use stage::{Live, Stage};
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
 /// were written (docs/apps/studio/realtime-edits.md, R15).
+#[cfg(feature = "native")]
 pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, desk: &desk::Desk<'_>) -> usize {
     paint::Painted::default().sync(vp, queue, desk).written
 }
@@ -185,10 +222,6 @@ pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operat
     StageAction::GestureSet { position, ypr }
 }
 
-/// The merge key of a component gizmo drag's steps
-/// (`ModelAction::Apply`'s `merge`): one drag is one undo step.
-const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
-
 /// The pictures a gizmo is drawn over: Studio's viewport, and the Game
 /// panel's picture of the game (docs/apps/studio/game-view.md, "Editing in
 /// the panel").
@@ -209,6 +242,22 @@ impl GizmoSurface {
 
     fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// The picture a frame is drawn over, for the tools: the camera it was
+/// drawn from, its place in points, and whether the game drew the marks.
+#[derive(Clone, Copy)]
+struct Over<'a> {
+    camera: &'a geometry::Camera,
+    origin: [f32; 2],
+    size: [f32; 2],
+    by_game: bool,
+}
+
+impl Over<'_> {
+    fn rect(&self) -> [f32; 4] {
+        [self.origin[0], self.origin[1], self.size[0], self.size[1]]
     }
 }
 
@@ -390,12 +439,10 @@ impl World {
 
 /// The viewport's GPU state and camera interaction.
 pub struct ViewportView {
-    /// The Plan bench draft's sketch, for the Plan layer.
-    blockout_underlay: blockout::UnderlayTexture,
+    /// What the tools with documents of their own keep between frames.
+    pub(crate) tools: level_tools::ToolView,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
-    /// The editing mode's floating tool palette (`viewport::palette`).
-    pub(crate) palette: palette::Palette,
     /// Gizmo axes follow the placement (local) or the world.
     pub local: bool,
     pub snap: Snap,
@@ -433,9 +480,6 @@ pub struct ViewportView {
     /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
     hover_at: Option<[f32; 2]>,
-    /// The open sky under the pointer (the sky, or the clouds high up), as
-    /// a click there would pick it ([`open_sky`], `app::sky_pick`).
-    sky_hover: Option<crate::app::environment::SkyPick>,
     /// A grab, rotate or scale of the selection in progress
     /// ([`modal`]): it has the keyboard and the mouse.
     pub(crate) modal: Option<modal::Modal>,
@@ -444,12 +488,6 @@ pub struct ViewportView {
     pub(crate) menus: menus::Menus,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
-    /// The sculpt brush over the target in edit mode.
-    sculpt: sculpt::SculptBrush,
-    /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
-    pub(crate) whole: bsp_whole::WholeInput,
-    /// Edit mode's pointer, hover and gizmo drag.
-    mesh: mesh_tool::MeshInput,
     /// Where the last frame showed the image: origin and size in points.
     shown: Option<[f32; 4]>,
     /// Which of the viewport and the Game panel's picture hold a drag.
@@ -480,12 +518,6 @@ pub struct ViewportView {
     /// The Outliner row whose marks draw, one a tree (`ui::placement_tree`),
     /// and the frame it was last drawn picked on.
     listed: [Option<(ListRow, usize)>; 2],
-    /// The time-of-day bar and the sun's handle.
-    daylight: daylight::Daylight,
-    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
-    /// stage, where the script lights the scene and the picture sits on the
-    /// transport (docs/apps/studio/cinematics.md, "The document").
-    pub(crate) no_daylight: bool,
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
 }
@@ -499,10 +531,9 @@ impl Default for ViewportView {
 impl ViewportView {
     pub fn new() -> Self {
         Self {
-            blockout_underlay: Default::default(),
+            tools: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
-            palette: palette::Palette::default(),
             local: false,
             snap: Snap::default(),
             camera: camera::Controller::new(),
@@ -521,13 +552,9 @@ impl ViewportView {
             cycle_next: false,
             hover: None,
             hover_at: None,
-            sky_hover: None,
             modal: None,
             menus: Default::default(),
             area: Default::default(),
-            sculpt: Default::default(),
-            whole: Default::default(),
-            mesh: Default::default(),
             shown: None,
             holds: GizmoHolds::default(),
             drag: [None; 2],
@@ -541,8 +568,6 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             listed: [None; 2],
-            daylight: Default::default(),
-            no_daylight: false,
             world_marks: Default::default(),
         }
     }
@@ -587,9 +612,7 @@ impl ViewportView {
         focus.kinds.extend(self.placing.map(|(kind, _)| kind));
         focus.kinds.extend(self.placing_label.map(|_| BlockKind::NetgameFlags));
         focus.kinds.extend(stage.forge_block());
-        if stage.desk().place_tools.scatter.armed {
-            focus.kinds.insert(stage.desk().place_tools.scatter.item.block);
-        }
+        level_tools::focus(&stage.desk(), &mut focus);
         focus
     }
 
@@ -618,56 +641,15 @@ impl ViewportView {
         self.gizmo_by_game = gizmo_by_game;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
-        // A click on the picture gives this window the keys: the
-        // placement edits follow the viewport's focus, not only the mouse.
-        crate::ui::interact::viewport(ui);
-        let rect = [origin[0], origin[1], size[0], size[1]];
+        let over = Over { camera: &drawn_by, origin, size, by_game };
+        let rect = over.rect();
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
         // The game draws every placement itself: no live object stands
         // for one in Studio's place.
         let linked = BTreeSet::new();
-        // A tag dragged from the Browser is placed where the cursor meets
-        // the level (`app::interact`); off the level it has nowhere to go.
-        let dropped = crate::ui::interact::dropped(
-            ui,
-            |p| {
-                if !matches!(p, crate::app::interact::Payload::Tag(_)) {
-                    return None;
-                }
-                let m = ui.io().mouse_pos();
-                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-                let ray = drawn_by.ray(uv[0], uv[1], aspect);
-                let at = stage
-                    .desk()
-                    .session
-                    .surface_hit_visible(&ray, stage.desk().layers)
-                    .unwrap_or([f32::NAN; 3]);
-                // A shader changes the material of the faces under the
-                // pointer (Alt: the flat area only), not a place.
-                if p.is_shader() {
-                    return Some(crate::app::interact::Target::Surface {
-                        origin: ray.origin,
-                        dir: ray.dir,
-                        narrow: ui.io().key_alt(),
-                    });
-                }
-                Some(crate::app::interact::Target::Viewport { at })
-            },
-            |p, t| match t {
-                crate::app::interact::Target::Viewport { at } if at[0].is_nan() => {
-                    Err("the cursor is off the level: drop it on a surface".into())
-                }
-                _ => stage.drop_check(p, t),
-            },
-        );
-        // Off the level nothing is placed and nothing is logged.
-        actions.extend(
-            dropped
-                .filter(|(_, t)| !matches!(t, crate::app::interact::Target::Viewport { at } if at[0].is_nan()))
-                .map(|(payload, target)| StageAction::Drop { payload, target }),
-        );
+        level_tools::begin(ui, stage, &over, actions);
         let labelled = labels_selection(&stage.desk());
         // The layer overlays, then the placements' marks and captions,
         // hidden behind the level (`picture_marks`, `picture_depth`).
@@ -681,21 +663,14 @@ impl ViewportView {
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(stage, ui.frame_count());
             self.picture_marks.set_focus(focus);
-            self.picture_marks.set_extras(world_marks::collect(&stage.desk(), &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
-            live.overlay(ui, &drawn_by, rect, by_game);
             let desk = stage.desk();
-            cinematics::overlay(ui, &desk, &drawn_by, rect, by_game);
-            camera_track::overlay(ui, &drawn_by, rect, by_game);
-            decals::overlay(ui, &desk, &drawn_by, rect, by_game);
-            readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
-            spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
-            encounters::overlay(ui, &desk, &drawn_by, rect, by_game);
-            game_setup::overlay(ui, &desk, &drawn_by, rect, by_game);
+            let extras = world_marks::collect(&mut self.world_marks, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
+            self.picture_marks.set_extras(extras);
+            live.overlay(ui, &drawn_by, rect, by_game);
+            level_tools::under(ui, &desk, &over);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
-        // A camera setup's frustum under the pointer: a click goes to its
-        // shot (`cinematics::setup_pick`).
-        let over_setup = cinematics::setup_pick(ui, &stage.desk(), &drawn_by, rect, hovered && !self.flying, actions);
+        let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed()
             && let Some(live) = stage.live_mut()
@@ -717,38 +692,8 @@ impl ViewportView {
         self.selection_widget(ui, &stage.desk(), &drawn_by, rect, labelled, &captions);
         // The area's handles, on the selected netgame flag.
         let (over_area, using_area) = self.area.run(ui, stage, origin, size, &drawn_by);
-        // The sculpt brush, while Modeling's brush is on.
-        let (over_brush, using_brush) = self.sculpt.run(ui, stage, origin, size, &drawn_by);
-        // The whole BSP: its selection gestures, drags and paint
-        // (viewport/bsp_whole.rs).
-        let (over_whole, using_whole) = self.whole.run(ui, stage, origin, size, &drawn_by, hovered && !over_gizmo && !using_gizmo);
-        let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
-        // Edit mode's wire, selection and normals over the level.
-        self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
-        // The hovered and the selected BSP area, in the geometry mode.
-        self.area_overlay(ui, &stage.desk(), &drawn_by, origin, size, by_game);
-        // Block-out mode: the grid, the gauges and the Draft preview.
-        let underlay = self.blockout_underlay.sync(gpu, &stage.desk());
-        blockout::overlay(ui, &stage.desk(), &drawn_by, origin, size, underlay, by_game);
-        // Scatter's area and points, and the selected launcher's arc.
-        place_tools::overlay(ui, &mut stage.desk_mut(), &drawn_by, origin, size, by_game);
-        // The Water tool's outlines and handles, and its look dialog.
-        water_tool::overlay(ui, &mut stage.desk_mut(), &drawn_by, origin, size, by_game);
-        water_tool::panel(ui, &mut stage.desk_mut(), origin, size);
-        water_tool::looks_popup(ui, &mut stage.desk_mut());
-        // The Path tool's curves and points, its panel and its piece picker.
-        path_tool::overlay(ui, &mut stage.desk_mut(), &drawn_by, origin, size, by_game);
-        stage.path_panel(ui, origin, size);
-        // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) =
-            if self.no_daylight { (false, false) } else { self.daylight.run(ui, stage, origin, size, &drawn_by) };
-        // The editing mode's floating palette: its tools, Done and Esc.
-        let over_done = self.status_done(ui, &mut stage.desk_mut(), origin, size, actions);
-        let (over_day, using_day) = (over_day || over_done, using_day);
-        let (over_gizmo, using_gizmo) = (
-            over_gizmo || over_area || over_brush || over_day || over_setup,
-            using_gizmo || using_area || using_brush || using_day,
-        );
+        let (over_tool, using_tool) = self.run_tools(ui, stage, gpu, &over, hovered && !over_gizmo && !using_gizmo, actions);
+        let (over_gizmo, using_gizmo) = (over_gizmo || over_area || over_tool || over_setup, using_gizmo || using_area || using_tool);
 
         let io = ui.io();
         let alt = io.key_alt();
@@ -782,43 +727,10 @@ impl ViewportView {
                 self.hover = target;
                 crate::perf::keep_drawing("gameplay hover");
             }
-            // Open sky: what a plain click would pick there, in the
-            // objects mode with no tool armed (docs/apps/studio/light-lens.md,
-            // "Sky, clouds and sun in the viewport").
-            let selects = stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Objects
-                && !bsp_area::bsp_tab(&stage.desk())
-                && !self.tool_armed()
-                && !stage.forge_armed()
-                && mesh_tool::mesh_target(stage.desk().modeling).is_none()
-                && self.placing_text.is_none();
-            let sky = pointer_at
-                .filter(|_| selects && target.is_none() && cluster.is_none())
-                .filter(|_| open_sky(&stage.desk(), stage.live(), &ray, &linked, projected))
-                .map(|_| crate::app::sky_pick::open_sky_pick(ray.dir, stage.sky().is_some_and(|sky| sky.has_clouds())));
-            if self.sky_hover != sky {
-                self.sky_hover = sky;
-                crate::perf::keep_drawing("sky hover");
-            }
-            // Anything else drawn there: the paired game's `world.pick`
-            // (viewport/world_pick.rs).
-            if let Some(live) = stage.live_mut() {
-                live.hover(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
-            }
+            let free = pointer_at.is_some() && target.is_none() && cluster.is_none();
+            self.hover_rest(stage, &ray, &linked, uv, free);
         }
-        // The open sky's hover: a thin rule along the picture's edge and
-        // what a click there edits.
-        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying)
-            .filter(|_| stage.live().and_then(|live| live.seen_at(uv)).is_none())
-        {
-            let paint = crate::theme::paint();
-            paint
-                .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
-                .thickness(1.0)
-                .build();
-            ui.tooltip_text(crate::app::sky_pick::hover_text(pick));
-        }
-        // The game's record under the pointer, and the World pick.
-        world_pick::overlay(ui, stage, &drawn_by, origin, size, uv, hovered && !over_gizmo && !alt && !self.flying);
+        self.hover_marks(ui, stage, &over, uv, hovered && !over_gizmo && !alt && !self.flying);
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying). The
@@ -864,38 +776,17 @@ impl ViewportView {
             press.pressed = true;
             self.cycle_next = true;
         }
-        // The Path tool takes the pointer while it is in hand
-        // (viewport/path_tool.rs), except from a tool armed for one click.
-        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
-            return;
-        }
-        // The Water tool takes the pointer while it is in hand
-        // (viewport/water_tool.rs).
-        if self.placing_text.is_none() && water_tool::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
-            return;
-        }
-        // Block-out mode takes the pointer: its tools place, pick and resize
-        // brushes (viewport/blockout.rs).
-        if self.placing_text.is_none() && blockout::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
-            return;
-        }
-        // The Encounters tab's picks and place tools (viewport/encounters.rs).
-        if self.placing_text.is_none() && encounters::input(stage, &pointer, press, hovered && !over_gizmo, size) {
-            return;
-        }
-        // Scatter's area drag, the launcher's target and its handles
-        // (viewport/place_tools.rs).
-        if self.placing_text.is_none() && place_tools::input(ui, &mut stage.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
+        if self.tool_takes(ui, stage, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = mesh_tool::mesh_target(stage.desk().modeling).is_some();
+        let editing_mesh = level_tools::editing_mesh(&stage.desk());
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        let objects = stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        let objects = level_tools::objects(&stage.desk());
         if press.pressed && !self.tool_armed() && !stage.forge_armed()
             && !editing_mesh && objects
         {
@@ -972,22 +863,16 @@ impl ViewportView {
                 } else if let Some(pick) = stage.desk().session.pick_nav(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectNav(Some(pick)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some(target) = stage.desk_mut().area_at(&ray) {
-                    actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+                } else if let Some(action) = level_tools::area_at(stage, &ray) {
+                    actions.push(action);
                 } else if let Some(surface) = stage.desk().session.pick_surface(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
                     actions.push(StageAction::FocusSelected);
                 } else if let Some(p) = stage.desk().session.surface_hit_visible(&ray, stage.desk().layers) {
                     let to = camera::focus_point(stage.desk().session.camera(), p, 30.0);
                     self.camera.go_to(stage.desk_mut().session.camera_mut(), to);
-                } else if crate::app::sky_pick::open_sky_pick(ray.dir, stage.sky().is_some_and(|sky| sky.has_clouds()))
-                    == crate::app::environment::SkyPick::Clouds
-                {
-                    // A double-click on the clouds is the one click that
-                    // opens their editor.
-                    if let Some(sky) = stage.sky_mut() {
-                        sky.open_clouds();
-                    }
+                } else {
+                    level_tools::focus_sky(stage, &ray);
                 }
             }
         }
@@ -1001,31 +886,13 @@ impl ViewportView {
     fn gizmo(&mut self, ui: &Ui, stage: &mut dyn Stage, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
         self.gizmo_disc = None;
-        // The Cinematics panel's picked camera point takes the gizmo: a
-        // placement selected under it gets none while the point is picked.
         let view = geometry::flat(&camera.view());
         let proj = geometry::flat(&camera.proj(aspect));
-        // The open camera track's handles, once it rides on a placement.
-        if let Some(r) = self.camera_track_gizmo(ui, stage, camera, origin, size, &view, &proj) {
-            return r;
-        }
-        // A package cinematic's points and flags, when one is shown.
-        if let Some(r) = self.authored_gizmo(ui, stage, camera, origin, size, &view, &proj) {
-            return r;
-        }
-        if let Some(r) = self.camera_point_gizmo(ui, stage, origin, size, &view, &proj) {
-            return r;
-        }
-        // The Lighting tool's placement, while Move is on.
-        if let Some(r) = self.lighting_gizmo(ui, stage, origin, size, &view, &proj) {
-            return r;
-        }
-        // So does the Encounters tab's selected spawn or firing position.
-        if let Some(r) = self.encounter_gizmo(ui, stage, origin, size, &view, &proj) {
+        if let Some(r) = self.tool_gizmo(ui, stage, camera, origin, size, &view, &proj) {
             return r;
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
-        let objects = stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        let objects = level_tools::objects(&stage.desk());
         let shown = objects && stage.desk().session.selected().is_some_and(|(kind, _)| stage.desk().layers.placement(kind));
         let at = GizmoAt {
             surface: GizmoSurface::Viewport,
@@ -1046,9 +913,7 @@ impl ViewportView {
         let io = ui.io();
         // A modal transform's right click cancels it, not flies.
         if at.hovered
-            && !self.whole.ate_right()
-            && !camera_track::ate_right()
-            && !cinematics::ate_right()
+            && !self.tools.ate_right()
             && self.modal.is_none()
             && ui.is_mouse_clicked(MouseButton::Right)
         {
@@ -1095,7 +960,7 @@ impl ViewportView {
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() && !camera_track::ate_wheel() {
+            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() {
                 io.mouse_wheel()
             } else {
                 0.0
@@ -1137,6 +1002,7 @@ impl ViewportView {
 
     /// The Bot superbounce spots layer alone over the Spartan's view, where
     /// the World has no camera of its own to draw from.
+    #[cfg(feature = "native")]
     pub(crate) fn picture_spots(&mut self, ui: &Ui, stage: &dyn Stage, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
         spots_overlay::overlay(ui, &stage.desk(), camera, [origin[0], origin[1], size[0], size[1]], false);
     }
@@ -1159,122 +1025,8 @@ impl ViewportView {
         let snap = self.snap_now(ui);
         self.world_gizmo = false;
         self.game_draws_gizmo = false;
-        // Edit mode: the same gizmo, on the selected vertices' centre. A
-        // drag keeps its matrix on its surface, and each frame's change of
-        // it is one `MeshOp::Transform` of a merged step, sealed when no
-        // surface holds the drag.
-        if let Some(target) = mesh_tool::mesh_target(stage.desk().modeling) {
-            let centre = stage
-                .desk()
-                .modeling
-                .session
-                .mesh(target)
-                .and_then(|m| crate::app::mesh_tool::selection_centre(m));
-            let slot = at.surface.index();
-            let (mut over, mut using) = (false, false);
-            if let Some(centre) = centre {
-                let before = self.mesh.gizmo[slot].unwrap_or_else(|| crate::app::mesh_tool::gizmo_model(centre));
-                let mut model = before;
-                let mut config = gizmo
-                    .manipulate_config(&view, &proj, &mut model)
-                    .operation(volume_gizmo_operation(self.op))
-                    .mode(mode);
-                if let Some(snap) = gizmo_snap(self.op, &snap) {
-                    config = config.snap(snap);
-                }
-                let changed = config.build();
-                (over, using) = (gizmo.is_over(), gizmo.is_using());
-                self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
-                // Alt held as a drag starts in the Geometry tool: BSP
-                // surgery's copy. The mesh stays; the release places the
-                // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
-                let starts = changed && !self.mesh.dragging && self.mesh.copy_drag.is_none();
-                if starts && ui.io().key_alt() && bsp_area::bsp_tab(&stage.desk()) {
-                    self.mesh.copy_drag = Some((before, model));
-                } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
-                    *to = model;
-                } else if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
-                    stage.dispatch(StageAction::Model(crate::app::modeling::ModelAction::Apply {
-                        target,
-                        ops: vec![crate::app::mesh_tool::transform_op(delta)],
-                        merge: Some(MESH_GIZMO_MERGE),
-                    }));
-                    self.mesh.dragging = true;
-                }
-                self.mesh.gizmo[slot] = using.then_some(model);
-            } else {
-                self.mesh.gizmo[slot] = None;
-            }
-            self.holds.set(at.surface, using);
-            if !using {
-                self.drag[slot] = None;
-            }
-            if !self.holds.any() && self.mesh.dragging {
-                self.mesh.dragging = false;
-                stage.dispatch(StageAction::Model(crate::app::modeling::ModelAction::Seal));
-            }
-            if !self.holds.any()
-                && let Some((from, to)) = self.mesh.copy_drag.take()
-            {
-                let pivot = stage.desk().modeling.session.mesh(target).and_then(|m| m.snip_pivot().ok());
-                if let Some(matrix) = pivot.and_then(|c| mesh_tool::about_pivot(&from, &to, c)) {
-                    use crate::app::bsp_surgery::SurgeryAction;
-                    stage.dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
-                        to: geometry_edit::SnipKind::Structure { copy: true },
-                        matrix,
-                        role: None,
-                        landmark: false,
-                    })));
-                }
-            }
-            return (over, using);
-        }
-        // The whole BSP: the gizmo on the whole selection's centre. Its
-        // drag is a live one (`WholeAction::Drag`): each frame sends the
-        // whole change since it began, the surround following by the
-        // proportional falloff, and the release keeps it.
-        if stage.desk().bsp.whole.is_some() && at.surface == GizmoSurface::Viewport {
-            let (mut over, mut using) = (false, false);
-            let centre = match self.whole.gizmo {
-                Some((_, now)) => Some([now[12], now[13], now[14]]),
-                None => stage.desk().whole_frame().1,
-            };
-            if let Some(centre) = centre {
-                let before = self.whole.gizmo.map_or_else(|| crate::app::mesh_tool::gizmo_model(centre), |g| g.1);
-                let mut model = before;
-                let mut config = gizmo
-                    .manipulate_config(&view, &proj, &mut model)
-                    .operation(volume_gizmo_operation(self.op))
-                    .mode(mode);
-                if let Some(snap) = gizmo_snap(self.op, &snap) {
-                    config = config.snap(snap);
-                }
-                let changed = config.build();
-                (over, using) = (gizmo.is_over(), gizmo.is_using());
-                self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
-                let start = self.whole.gizmo.map_or(before, |g| g.0);
-                if using {
-                    self.whole.gizmo = Some((start, model));
-                }
-                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&start, &model) {
-                    let tools = &stage.desk().bsp.whole_tools;
-                    let shape = crate::app::bsp_whole::WholeShape::Transform {
-                        matrix: delta,
-                        pivot: None,
-                        radius: tools.drag_radius(),
-                        falloff: tools.falloff,
-                    };
-                    stage.dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::Drag(shape))));
-                }
-            }
-            if !using && self.whole.gizmo.take().is_some() {
-                stage.dispatch(StageAction::Bsp(crate::app::bsp_edit::BspAction::Whole(crate::app::bsp_whole::WholeAction::DragEnd { cancel: false })));
-            }
-            self.holds.set(at.surface, using);
-            if !using {
-                self.drag[at.surface.index()] = None;
-            }
-            return (over, using);
+        if let Some(r) = self.geometry_gizmo(ui, stage, &gizmo, at, &view, &proj, mode, &snap) {
+            return r;
         }
         let mut over = false;
         let mut using = false;
@@ -1547,106 +1299,6 @@ impl ViewportView {
     pub(crate) fn gizmo_widgets(&self) -> (Option<([f32; 2], f32)>, Option<&([f32; 4], String)>) {
         (self.gizmo_disc, self.selection_chip.as_ref())
     }
-
-    /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
-    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
-    /// undo step, written to the paired game when the drag ends.
-    fn camera_point_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
-        if stage.desk().cinematics.shown_authored().is_some() {
-            return None;
-        }
-        let index = stage.desk().cinematics.point?;
-        if stage.desk().cinematics.hide_points {
-            return None;
-        }
-        let before = stage.desk().cinematics.level()?.points.get(index)?.clone();
-        let key = cinematics::PointKey { index, before, op: self.op };
-        Some(self.camera_key_gizmo(ui, stage, &key, self.op, origin, size, view, proj))
-    }
-}
-
-impl ViewportView {
-    /// The gizmo on the spawn or firing position selected in the
-    /// Encounters tab (docs/apps/studio/encounters.md): it moves either and
-    /// turns a spawn, a whole drag as one undo step.
-    fn encounter_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        use crate::app::EncounterAction;
-        use scenario_edit::encounters::{self as enc, Target, Val};
-        if !stage.desk().encounters_open() || stage.desk().encounters.hide {
-            return None;
-        }
-        let target = stage.desk().encounter_selected()?;
-        let raw = stage.desk().session.encounters()?.now.raw(target)?;
-        let (position, yaw, turns) = match target {
-            Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
-            Target::Position(..) => (enc::position_at(raw), 0.0, false),
-            _ => return None,
-        };
-        let mut model = encounters::matrix(position, yaw);
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        // A firing position has no facing: the gizmo moves it under Rotate too.
-        let kind = if self.op == GizmoOp::Rotate && turns { GizmoOp::Rotate } else { GizmoOp::Translate };
-        let op = match kind {
-            GizmoOp::Rotate => Operation::ROTATE_Z,
-            _ => Operation::TRANSLATE,
-        };
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(kind, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *stage.desk().session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            let (at, facing) = encounters::moved(kind, position, yaw, &model);
-            let fields = if turns && facing != yaw {
-                vec![("facing".to_owned(), Val::Float(facing))]
-            } else {
-                vec![("position".to_owned(), Val::Vec3(at))]
-            };
-            stage.dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
-        }
-        if !r.1 && stage.desk().encounters.in_gesture() {
-            stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
-        }
-        Some(r)
-    }
 }
 
 /// A linked hit uses the same frame action as an authored placement click.
@@ -1809,10 +1461,7 @@ pub(crate) fn pick_action_at(
 /// of its caption: placements selected, in the objects mode, outside
 /// edit mode and with no camera point picked.
 fn labels_selection(desk: &desk::Desk<'_>) -> bool {
-    desk.areas.mode == crate::app::bsp_areas::AreaMode::Objects
-        && mesh_tool::mesh_target(desk.modeling).is_none()
-        && desk.cinematics.point.is_none()
-        && desk.session.selected().is_some()
+    level_tools::selection_free(desk) && desk.session.selected().is_some()
 }
 
 fn selection_label(desk: &desk::Desk<'_>) -> String {
@@ -1895,9 +1544,9 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<
                 }
                 let picked = selected == Some(i);
                 // The selected surface in collision's own colour
-                // (`app::geometry_kind`), apart from visual geometry's.
+                // (`theme::geo`), apart from visual geometry's.
                 let edge = if picked {
-                    let [r, g, b, _] = crate::app::geometry_kind::GeometryKind::Collision.outline();
+                    let [r, g, b, _] = crate::theme::geo::COLLISION;
                     [r, g, b]
                 } else {
                     color
@@ -1989,7 +1638,7 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &d
     vp.set_layer_overlay(device, LayerId::Markers, &[], &lines);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::App;
@@ -2121,7 +1770,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod live_click_tests {
     use super::*;
     use crate::app::{Action, App};

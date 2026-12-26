@@ -105,7 +105,7 @@ pub(crate) fn build(frame: &Frame<'_>) -> Option<GizmoMark> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

@@ -42,6 +42,7 @@ use serde_json::{Value, json};
 use super::App;
 use super::problems::Problem;
 use crate::api::checks::Severity;
+pub(crate) use crate::viewport::placing::next_team_phase;
 
 /// What a finished build keeps: the counts, the problems, the cost and the
 /// receipt of its inputs. The built map is not kept; its pathfinding is
@@ -171,30 +172,6 @@ pub fn labels_of(scenario: &Scenario) -> Result<Labels, String> {
         }
     }
     Ok(out)
-}
-
-/// The team and phase the next label of `kind` takes in the window: a
-/// base or a siege line takes the team the placed ones leave short (red,
-/// then blue, as the build wants one base for each team), and a siege line
-/// the phase its pair of sides is in. The same rule Forge's marker
-/// placing has.
-pub fn next_team_phase(scenario: &Scenario, kind: LabelKind) -> (u8, u16) {
-    let placed = scenario
-        .flag_labels()
-        .iter()
-        .filter(|(_, l)| l.kind == kind)
-        .count();
-    let team = if kind.has_team() {
-        (placed % 2) as u8
-    } else {
-        0
-    };
-    let phase = if kind.has_phase() {
-        (placed / 2) as u16
-    } else {
-        0
-    };
-    (team, phase)
 }
 
 /// The ground file for `labels`, in the build's canonical order: what a
