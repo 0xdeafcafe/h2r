@@ -38,7 +38,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, Studio's own play button sending the settings | M | game |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, team size, extra weapons, every weapon slot in the game's editor, lobby texts | names with any character | L | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
-| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
+| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens, `map-variant` packs as the lobby's map variants | a pack played in a running game, Serenity deltas (refused by name, L) | L | game |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
 | [Pogo Stick](live/superbounce/pogo-stick.md) | the weapon and its tricks | the Elite's own pose set | M | owner, game |
 | [Scripted HUDs](tools/hud-kit/hud-kit.md) | the kit, prompts, banners, navpoints, the Superbounce and Firefight HUDs, the scripts' objective HUDs | the colour hook and flash, the pointer's turn, the game's `hud.kit` method | M | game |

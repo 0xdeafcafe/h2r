@@ -116,6 +116,11 @@ saved and a packaged variant and false of a fetched one.
 | `load`, `duplicate` | as a saved one; the copy is a saved file |
 | `rename`, `delete` | refused, `variant_packaged`: "That map variant belongs to the package <id>. Duplicate it to change it." |
 
+A map package under `<data>/maps` holds map variants too, as `[[pack]]`
+layers ([maps.md](../../formats/content/maps.md#map-variants-in-a-package)).
+They are packaged variants with the handle `map:<directory>.<stem>`, given
+to the store by `variants::install_map_packages`.
+
 `list_with`, `load_with` and `suggestable_with` take the packaged
 variants as an argument in place of the installed ones; Studio and the
 tests call them. A package that is off takes its variants out of every

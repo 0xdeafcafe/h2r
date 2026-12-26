@@ -25,6 +25,9 @@
 //! **Suggestions.** [`suggest`] marks the variants a game variant's `maps`
 //! name; the picker opens on the first.
 //!
+//! **Map packages.** [`map_packages`] gives the store the variants a map
+//! package under `<data>/maps` carries.
+//!
 //! **Goals.** [`goals`] says in the picker which game types a variant has
 //! goals for.
 //!
@@ -60,6 +63,7 @@ use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
 
 pub mod goals;
+pub mod map_packages;
 pub mod members;
 pub mod playlist;
 
