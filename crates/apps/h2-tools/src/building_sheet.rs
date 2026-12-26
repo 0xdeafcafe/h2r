@@ -17,9 +17,9 @@ const PANE: usize = 240;
 const CELL: [usize; 2] = [2 * PANE, PANE + 46];
 const HEADER: usize = 64;
 /// Samples a pixel, each way.
-const FINE: usize = 2;
+pub(super) const FINE: usize = 2;
 
-type Rgb = [u8; 3];
+pub(super) type Rgb = [u8; 3];
 const PAPER: Rgb = [30, 32, 36];
 const PAPER_AMONG: Rgb = [22, 24, 27];
 const INK: Rgb = [236, 236, 232];
@@ -50,7 +50,7 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
-    fn new(width: usize, height: usize) -> Sheet {
+    pub(super) fn new(width: usize, height: usize) -> Sheet {
         Sheet {
             width,
             height,
@@ -58,7 +58,7 @@ impl Sheet {
         }
     }
 
-    fn fill(&mut self, at: [usize; 2], size: [usize; 2], colour: Rgb) {
+    pub(super) fn fill(&mut self, at: [usize; 2], size: [usize; 2], colour: Rgb) {
         for y in at[1]..(at[1] + size[1]).min(self.height) {
             for x in at[0]..(at[0] + size[0]).min(self.width) {
                 self.pixels[y * self.width + x] = colour;
@@ -68,7 +68,7 @@ impl Sheet {
 
     /// Eight pixels a letter, times `big`; what does not fit in `width` is
     /// left off.
-    fn text(&mut self, at: [usize; 2], width: usize, big: usize, colour: Rgb, text: &str) {
+    pub(super) fn text(&mut self, at: [usize; 2], width: usize, big: usize, colour: Rgb, text: &str) {
         for (i, c) in text.chars().take(width / (8 * big)).enumerate() {
             let glyph = font8x8::BASIC_FONTS.get(c).unwrap_or([0; 8]);
             for (row, bits) in glyph.iter().enumerate() {
@@ -81,13 +81,14 @@ impl Sheet {
     }
 
     /// Copies a pane in, averaging its samples.
-    fn paste(&mut self, at: [usize; 2], pane: &Pane) {
-        for y in 0..PANE {
-            for x in 0..PANE {
+    pub(super) fn paste(&mut self, at: [usize; 2], pane: &Pane) {
+        let [width, height] = pane.size.map(|side| side / FINE);
+        for y in 0..height {
+            for x in 0..width {
                 let mut sum = [0usize; 3];
                 for s in 0..FINE * FINE {
                     let (fx, fy) = (FINE * x + s % FINE, FINE * y + s / FINE);
-                    let p = pane.pixels[fy * SIDE + fx];
+                    let p = pane.pixels[fy * pane.size[0] + fx];
                     for k in 0..3 {
                         sum[k] += usize::from(p[k]);
                     }
@@ -114,73 +115,83 @@ impl Sheet {
 /// Where a picture is taken from: far off along `eye`, with no
 /// perspective.
 #[derive(Copy, Clone)]
-struct View {
+pub(super) struct View {
     eye: Vec3,
     right: Vec3,
     up: Vec3,
     centre: Vec3,
     /// Samples a unit.
     zoom: f32,
+    /// Samples across and down.
+    size: [usize; 2],
 }
 
 impl View {
-    /// All of `bounds`, seen from `eye`.
-    fn new(eye: Vec3, bounds: [Vec3; 2]) -> View {
+    /// All of `bounds`, seen from `eye`, in a picture of `size` pixels.
+    pub(super) fn new(eye: Vec3, bounds: [Vec3; 2], size: [usize; 2]) -> View {
+        let size = size.map(|side| side * FINE);
         let eye = normalize(eye);
         let right = normalize(cross([0.0, 0.0, 1.0], eye));
         let up = cross(eye, right);
         let half = scale(sub(bounds[1], bounds[0]), 0.5);
         let reach = |way: Vec3| (0..3).map(|k| (half[k] * way[k]).abs()).sum::<f32>();
+        let fits = |side: usize, reach: f32| 0.46 * side as f32 / reach.max(0.05);
         View {
             eye,
             right,
             up,
             centre: add(bounds[0], half),
-            zoom: 0.46 * SIDE as f32 / reach(right).max(reach(up)).max(0.05),
+            zoom: fits(size[0], reach(right)).min(fits(size[1], reach(up))),
+            size,
         }
     }
 
     /// Samples across and down, and how near.
-    fn seen(&self, p: Vec3) -> Vec3 {
+    pub(super) fn seen(&self, p: Vec3) -> Vec3 {
         let p = sub(p, self.centre);
-        let middle = 0.5 * SIDE as f32;
+        let middle = self.size.map(|side| 0.5 * side as f32);
         [
-            middle + self.zoom * dot(p, self.right),
-            middle - self.zoom * dot(p, self.up),
+            middle[0] + self.zoom * dot(p, self.right),
+            middle[1] - self.zoom * dot(p, self.up),
             dot(p, self.eye),
         ]
     }
 }
 
 /// How a face is drawn.
-struct Paint {
-    colour: Rgb,
+pub(super) struct Paint {
+    pub colour: Rgb,
     /// From behind; `None` leaves it out.
-    back: Option<Rgb>,
+    pub back: Option<Rgb>,
     /// Lines a unit apart, to judge size by.
-    lines: bool,
+    pub lines: bool,
     /// Nothing outside is drawn.
-    within: [Vec3; 2],
+    pub within: [Vec3; 2],
 }
 
-const SIDE: usize = PANE * FINE;
+/// A piece's picture.
+const SQUARE: [usize; 2] = [PANE; 2];
 
 /// One picture, in samples.
-struct Pane {
+pub(super) struct Pane {
+    size: [usize; 2],
     pixels: Vec<Rgb>,
     near: Vec<f32>,
 }
 
 impl Pane {
-    fn new(paper: Rgb) -> Pane {
+    /// An empty picture of `size` pixels.
+    pub(super) fn new(size: [usize; 2], paper: Rgb) -> Pane {
+        let size = size.map(|side| side * FINE);
         Pane {
-            pixels: vec![paper; SIDE * SIDE],
-            near: vec![f32::NEG_INFINITY; SIDE * SIDE],
+            size,
+            pixels: vec![paper; size[0] * size[1]],
+            near: vec![f32::NEG_INFINITY; size[0] * size[1]],
         }
     }
 
     /// Draws a triangle, counter-clockwise from the side it shows.
-    fn face(&mut self, view: &View, p: [Vec3; 3], paint: &Paint) {
+    pub(super) fn face(&mut self, view: &View, p: [Vec3; 3], paint: &Paint) {
         let normal = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
         let to_eye = dot(normal, view.eye);
         let Some(colour) = (if to_eye > 0.0 {
@@ -203,7 +214,7 @@ impl Pane {
         let span = |k: usize| {
             let low = s.iter().map(|p| p[k]).fold(f32::INFINITY, f32::min);
             let high = s.iter().map(|p| p[k]).fold(f32::NEG_INFINITY, f32::max);
-            low.max(0.0) as usize..(high.max(0.0) as usize + 1).min(SIDE)
+            low.max(0.0) as usize..(high.max(0.0) as usize + 1).min(self.size[k])
         };
         // The lines show on the two ways a face runs.
         let runs = normal.map(|n| n.abs() < 0.7);
@@ -218,7 +229,7 @@ impl Pane {
                     continue;
                 }
                 let near = a * s[0][2] + b * s[1][2] + c * s[2][2];
-                let i = y * SIDE + x;
+                let i = y * self.size[0] + x;
                 if near <= self.near[i] {
                     continue;
                 }
@@ -237,21 +248,21 @@ impl Pane {
     }
 
     /// Draws a thick line over what is no more than a little nearer.
-    fn line(&mut self, view: &View, from: Vec3, to: Vec3, colour: Rgb) {
+    pub(super) fn line(&mut self, view: &View, from: Vec3, to: Vec3, colour: Rgb) {
         let (a, b) = (view.seen(from), view.seen(to));
         let long = (b[0] - a[0]).abs().max((b[1] - a[1]).abs());
-        let steps = (long.min(4.0 * SIDE as f32) as usize).max(1);
+        let steps = (long.min(4.0 * self.size[0].max(self.size[1]) as f32) as usize).max(1);
         let slack = 8.0 / view.zoom;
         for k in 0..=steps {
             let p = add(a, scale(sub(b, a), k as f32 / steps as f32));
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (x, y) = (p[0] as i32 + dx, p[1] as i32 + dy);
-                    let side = 0..SIDE as i32;
-                    if !side.contains(&x) || !side.contains(&y) {
+                    let [wide, high] = self.size.map(|side| side as i32);
+                    if !(0..wide).contains(&x) || !(0..high).contains(&y) {
                         continue;
                     }
-                    let i = y as usize * SIDE + x as usize;
+                    let i = y as usize * self.size[0] + x as usize;
                     if p[2] + slack >= self.near[i] {
                         self.pixels[i] = colour;
                     }
@@ -293,8 +304,8 @@ fn inside(placed: &Transform, p: Vec3) -> Vec3 {
 
 /// The piece on its own.
 fn alone(library: &Library, piece: &Piece) -> Pane {
-    let mut pane = Pane::new(PAPER);
-    let view = View::new(eye(piece), piece.bounds);
+    let mut pane = Pane::new(SQUARE, PAPER);
+    let view = View::new(eye(piece), piece.bounds, SQUARE);
     for f in &piece.faces {
         let colour = match piece.materials[usize::from(f.material)].kind {
             MaterialKind::Natural => ROCK,
@@ -327,11 +338,11 @@ fn alone(library: &Library, piece: &Piece) -> Pane {
 /// The piece where it stood, and what stood round it.
 fn among(library: &Library, index: usize) -> Pane {
     let piece = &library.pieces[index];
-    let mut pane = Pane::new(PAPER_AMONG);
+    let mut pane = Pane::new(SQUARE, PAPER_AMONG);
     let round = (0.4 * length(piece.size())).clamp(1.0, 8.0);
     let [low, high] = piece.bounds;
     let within = [low.map(|x| x - round), high.map(|x| x + round)];
-    let view = View::new(eye(piece), within);
+    let view = View::new(eye(piece), within, SQUARE);
     for (i, other) in library.pieces.iter().enumerate() {
         if (&other.level, other.bsp) != (&piece.level, piece.bsp) {
             continue;
@@ -439,15 +450,16 @@ mod tests {
     }
 
     fn middle(pane: &Pane) -> Rgb {
-        pane.pixels[SIDE / 2 * SIDE + SIDE / 2]
+        let [width, height] = pane.size;
+        pane.pixels[height / 2 * width + width / 2]
     }
 
     #[test]
     fn the_nearer_face_hides_the_other_whichever_comes_first() {
-        let view = View::new([0.1, 0.1, 1.0], [[-1.0; 3], [1.0; 3]]);
+        let view = View::new([0.1, 0.1, 1.0], [[-1.0; 3], [1.0; 3]], SQUARE);
         let (red, green) = ([200, 0, 0], [0, 200, 0]);
         for order in [[(0.0, green), (0.5, red)], [(0.5, red), (0.0, green)]] {
-            let mut pane = Pane::new(PAPER);
+            let mut pane = Pane::new(SQUARE, PAPER);
             for (z, colour) in order {
                 for t in square(z) {
                     pane.face(&view, t, &paint(colour));
@@ -460,9 +472,9 @@ mod tests {
 
     #[test]
     fn a_back_and_what_is_outside_are_not_drawn() {
-        let mut pane = Pane::new(PAPER);
-        let below = View::new([0.1, 0.1, -1.0], [[-1.0; 3], [1.0; 3]]);
-        let above = View::new([0.1, 0.1, 1.0], [[-1.0; 3], [1.0; 3]]);
+        let mut pane = Pane::new(SQUARE, PAPER);
+        let below = View::new([0.1, 0.1, -1.0], [[-1.0; 3], [1.0; 3]], SQUARE);
+        let above = View::new([0.1, 0.1, 1.0], [[-1.0; 3], [1.0; 3]], SQUARE);
         let small = Paint {
             within: [[-1.0, -1.0, 0.5], [1.0; 3]],
             ..paint(STONE)
@@ -472,6 +484,25 @@ mod tests {
             pane.face(&above, t, &small);
         }
         assert_eq!(middle(&pane), PAPER);
+    }
+
+    #[test]
+    fn a_picture_need_not_be_square() {
+        let size = [90, 30];
+        let mut pane = Pane::new(size, PAPER);
+        let view = View::new([0.1, 0.1, 1.0], [[-1.0; 3], [1.0; 3]], size);
+        for t in square(0.0) {
+            pane.face(&view, t, &paint(STONE));
+        }
+        assert_ne!(middle(&pane), PAPER);
+        // It fits the short side, so the long one has room to spare.
+        assert_eq!(pane.pixels[size[1] * pane.size[0]], PAPER);
+        let mut sheet = Sheet::new(100, 40);
+        sheet.fill([0, 0], [100, 40], INK);
+        sheet.paste([5, 5], &pane);
+        let at = |x: usize, y: usize| sheet.pixels[y * sheet.width + x];
+        assert_eq!([at(5, 5), at(94, 34)], [PAPER; 2]);
+        assert_eq!([at(4, 5), at(95, 34), at(94, 35)], [INK; 3]);
     }
 
     #[test]
