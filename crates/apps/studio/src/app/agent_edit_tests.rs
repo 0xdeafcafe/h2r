@@ -44,6 +44,10 @@ fn a_tag_request_admits_only_its_tag() {
     // An id is checked after the call, by the steps it made.
     assert!(in_scope(&tag, m::TAG_SET, &json!({"tag": "0xe1230003"})).is_ok());
     assert!(in_scope(&tag, m::TAG_SET, &json!({"tag": r"itmc:kit"})).is_err());
+    // An edit of the tag as a document is an edit of the tag.
+    assert!(in_scope(&tag, m::EFFECT_EDIT, &json!({"tag": key, "edits": []})).is_ok());
+    assert!(in_scope(&tag, m::SHADER_EDIT, &json!({"tag": r"shad:kit", "edits": []})).is_err());
+    assert!(in_scope(&tag, m::SHADER_GRAPH_EDIT, &json!({"graph": 1, "edits": []})).is_err());
     assert!(in_scope(&tag, m::ENCOUNTERS_EDIT, &json!({"op": "set"})).is_err());
     assert!(in_scope(&tag, m::DOC_UNDO, &json!({"doc": key})).is_err());
     assert!(in_scope(&tag, m::DOC_UNDO, &json!({"doc": "map"})).is_err());

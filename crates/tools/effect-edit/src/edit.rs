@@ -136,6 +136,40 @@ pub enum Edit {
     },
 }
 
+impl Edit {
+    /// What it does, in a few words for an undo list.
+    pub fn label(&self) -> String {
+        let words = match self {
+            Self::AddEvent { .. } => "add an event",
+            Self::RemoveEvent { .. } => "remove an event",
+            Self::MoveEvent { .. } => "move an event",
+            Self::Event { .. } => "change an event",
+            Self::LoopTo { .. } => "change where it loops to",
+            Self::Add { kind, .. } => return format!("add {}", kind.label().to_lowercase()),
+            Self::Remove { items } if items.len() == 1 => "remove an item",
+            Self::Remove { items } => return format!("remove {} items", items.len()),
+            Self::Move { items, .. } if items.len() == 1 => "move an item",
+            Self::Move { items, .. } => return format!("move {} items", items.len()),
+            Self::Reference { .. } => "change an item's tag",
+            Self::Marker { .. } => "change an item's marker",
+            Self::Field { field, .. } | Self::EffectField { field, .. } => {
+                return format!("set {}", field.replace('_', " "));
+            }
+            Self::Sound { .. } => "change the looping sound",
+            Self::AddEmitter { .. } => "add an emitter",
+            Self::RemoveEmitter { .. } => "remove an emitter",
+            Self::Movement { .. } => "change how particles move",
+            Self::Curve { at, .. } | Self::Function { at, .. } => {
+                return format!("change the curve {}", at.curve.label().to_lowercase());
+            }
+            Self::Drive { at, .. } => {
+                return format!("change what moves {}", at.curve.label().to_lowercase());
+            }
+        };
+        words.to_owned()
+    }
+}
+
 /// Makes an edit, and says where the items it was about are now.
 pub(crate) fn apply(effect: &mut Record, edit: &Edit) -> Result<Vec<ItemId>> {
     match edit {

@@ -4,7 +4,7 @@ Status: Partly built. The crates behind Studio's documents take their files and 
 Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
-Studio's native build links 217 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
+Studio's native build links 219 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
@@ -13,7 +13,7 @@ Studio's native build links 217 crates of this workspace. This page says which o
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-kit`, `effect-edit` and `shader-edit`, which Studio does not link.
+The required check also names `building-kit`, which Studio does not link.
 
 ## What a document stands on
 

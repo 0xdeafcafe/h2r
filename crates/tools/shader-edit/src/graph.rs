@@ -1,8 +1,10 @@
 //! Our own shaders: nodes and wires, checked as they are made, and compiled
 //! to WGSL (docs/tools/shader-edit/shader-documents.md, "Our own shaders").
 
+mod canvas;
 mod compile;
 mod document;
+mod find;
 mod kinds;
 mod templates;
 
@@ -10,8 +12,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use canvas::{Hit, Shape};
 pub use compile::{HOST_PREVIEW, ValueSlot};
-pub use document::{Applied, Clip, Document, Op};
+pub use document::{Applied, Clip, Document, Op, Placed};
+pub use find::{Found, Loose, find};
 pub use kinds::{Combine, Kind, ObjectColour, Out, Port, Sum, Type, Unwired, Value, Wave};
 pub use shader_program::{
     Cooked, Cover, Look, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, ObjectBlock, Picture, Program,
@@ -89,8 +93,9 @@ pub struct Wire {
 }
 
 /// What is wrong with a graph, and where.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeId>,
     pub why: String,
 }

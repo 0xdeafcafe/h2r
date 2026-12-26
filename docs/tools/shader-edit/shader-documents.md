@@ -1,8 +1,8 @@
 # Shader documents
 
-Status: Partly built. The documents and the compiler are built. Studio has no page over them, and no renderer draws a compiled graph; Studio's Shader tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md), "Shaders").
-Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`).
-Tests: `crates/tools/shader-edit/tests/instance.rs`, `tests/graph.rs`.
+Status: Partly built. The documents, the compiler and Studio's calls over them are built. Studio has no page over them, and no renderer draws a compiled graph; Studio's Shader tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md), "Shaders").
+Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `canvas.rs`, `graph/canvas.rs` (`Shape`, `Hit`), `graph/find.rs` (`find`); `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`); `crates/apps/studio/src/app/shader_edit.rs`, `api/shader_graph.rs` (`shader.view`, `shader.edit`, `shader.graph.*`).
+Tests: `crates/tools/shader-edit/tests/instance.rs`, `tests/graph.rs`; `api/shader_graph/tests.rs` in Studio.
 Switch: none.
 
 `shader-edit` holds the shader a person edits, without a window: named
@@ -107,6 +107,25 @@ compile again.
 | a value, a name, a node's place | new numbers in one buffer at most (`Graph::values`) |
 | a wire, a node, a picture, a setting, the look | `Graph::compile` and a new shader module |
 
+`apply_all` makes several `Op`s one step, or none of them and says which
+was refused. `Op::label` names a step.
+
+### On a canvas
+
+A page draws a graph and asks it what the pointer is on; the sizes are
+`canvas.rs`'s, the same for a `View` of a retail shader.
+
+| Ask | Answer |
+|---|---|
+| `Graph::shapes` | each node's rectangle, and where its inputs and outputs are |
+| `Graph::line` | a wire's curve, as four points |
+| `Graph::hit` | the end, node or wire under a point: an end first, then a node, then a wire |
+| `Graph::within` | the nodes a dragged rectangle touches |
+| `Graph::tidy` | an `Op::Arrange` that lays nodes out in columns by what feeds what |
+| `find` | the kinds that some words fit, and, for a wire let go of over nothing, those it can go to and the port |
+| `Graph::showing` | a graph that draws one output alone, for a node's thumbnail |
+| `View::places`, `View::line` | the same for a retail shader, whose nodes keep no places |
+
 ### The program
 
 `Graph::compile` answers a `shader_program::Program`, laid out as
@@ -119,7 +138,8 @@ fog.
 ### Saved forms
 
 `Graph` is what Studio saves and opens; `Document::open` refuses a damaged
-one with the reason. `Graph::cook` makes a `shader_program::Cooked`: the program, the values
+one with the reason. Studio keeps it as JSON in a `.h2shader` file
+(`ShaderGraphs::save`). `Graph::cook` makes a `shader_program::Cooked`: the program, the values
 and whether it glows, for a renderer that knows nothing of graphs. Both are
 plain serde types.
 

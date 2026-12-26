@@ -36,7 +36,7 @@ native = [
     "dep:editor-core", "dep:scenario-edit", "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio",
-    "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
+    "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:campaign-evolved-import", "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
@@ -184,6 +184,10 @@ tag-repo-build.workspace = true
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }
+# An effect tag as a timeline, and shaders as nodes and wires
+# (src/app/effect_edit.rs, src/app/shader_edit.rs).
+effect-edit = { path = "../../tools/effect-edit", optional = true }
+shader-edit = { path = "../../tools/shader-edit", optional = true }
 # Waveform edits and the permutation list of a package sound (api/sound_edit.rs).
 sound-edit = { workspace = true, optional = true }
 # The tag workspace's disc images (src/app/workspace.rs).

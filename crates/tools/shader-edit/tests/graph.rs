@@ -2,10 +2,11 @@
 //! by the front end wgpu reads it with.
 
 use naga::{AddressSpace, TypeInner};
+use shader_edit::canvas::{Rect, distance};
 use shader_edit::graph::{
-    Clip, Combine, Cooked, Cover, Document, End, Graph, HOST_PREVIEW, Kind, Look, MAX_NODES,
-    MAX_TEXTURES, MAX_VALUES, NodeId, ObjectBlock, ObjectColour, Op, Program, Sum, Template, Type,
-    Value, Wave, sampler_binding, texture_binding,
+    Clip, Combine, Cooked, Cover, Document, End, Graph, HOST_PREVIEW, Hit, Kind, Look, Loose,
+    MAX_NODES, MAX_TEXTURES, MAX_VALUES, NodeId, ObjectBlock, ObjectColour, Op, Program, Sum,
+    Template, Type, Value, Wave, find, sampler_binding, texture_binding,
 };
 
 const SURFACE: NodeId = NodeId(0);
@@ -817,4 +818,130 @@ fn a_cooked_shader_needs_no_graph() {
         serde_json::from_str::<Cooked>(&text).expect("a shader"),
         cooked
     );
+}
+
+// ------------------------------------------------------------------ canvas
+
+#[test]
+fn a_pointer_finds_an_end_then_a_node_then_a_wire() {
+    let mut d = document();
+    let pulse = d
+        .apply(&Op::Add {
+            kind: Kind::Pulse { wave: Wave::Smooth },
+            at: [-400.0, 0.0],
+        })
+        .expect("a node")
+        .nodes[0];
+    connect(&mut d, (pulse, "value"), (SURFACE, "opacity"));
+    let g = d.graph();
+    let shapes = g.shapes();
+    let of = |id| shapes.iter().find(|s| s.node == id).expect("a shape");
+    let opacity = End::new(SURFACE, "opacity");
+    let [.., to] = of(SURFACE).inputs[..] else {
+        panic!("the surface has inputs");
+    };
+    let from = of(pulse).outputs[0];
+    assert_eq!(g.hit(to, 6.0), Some(Hit::Input(opacity.clone())));
+    assert_eq!(
+        g.hit([from[0] + 2.0, from[1]], 6.0),
+        Some(Hit::Output(End::new(pulse, "value")))
+    );
+    assert_eq!(g.hit([-300.0, 10.0], 6.0), Some(Hit::Node(pulse)));
+
+    let line = g.line(&g.wires[0]).expect("a curve");
+    assert_eq!((line[0], line[3]), (from, to));
+    let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+    assert!(distance(&line, middle) < 1.0, "the curve is even");
+    assert_eq!(g.hit(middle, 6.0), Some(Hit::Wire(opacity)));
+    assert_eq!(g.hit([middle[0], middle[1] + 300.0], 6.0), None);
+
+    let dragged = Rect::between([-100.0, 60.0], [-500.0, -20.0]);
+    assert_eq!(g.within(dragged), [pulse]);
+}
+
+#[test]
+fn a_tidy_graph_runs_right_and_covers_nothing() {
+    for template in Template::ALL {
+        let mut graph = template.graph();
+        for n in &mut graph.nodes {
+            n.at = [3.0, 4.0];
+        }
+        let mut d = Document::open(graph).expect("a graph");
+        let tidy = d.graph().tidy(&[]);
+        assert!(!d.apply(&tidy).expect("a layout").program);
+        let (g, shapes) = (d.graph(), d.graph().shapes());
+        assert_eq!(g.surface().expect("a surface").at, [3.0, 4.0]);
+        for w in &g.wires {
+            let at = |id| g.node(id).expect("a node").at[0];
+            assert!(at(w.from.node) < at(w.to.node), "{template:?}: {w:?}");
+        }
+        for (i, a) in shapes.iter().enumerate() {
+            for b in &shapes[i + 1..] {
+                assert!(!a.rect.meets(&b.rect), "{template:?}: {a:?} {b:?}");
+            }
+        }
+        assert_eq!(g.tidy(&[]), tidy, "a tidy graph stays");
+        assert!(d.undo() && !d.can_undo(), "one step");
+    }
+}
+
+#[test]
+fn a_kind_is_found_by_words_and_by_the_wire() {
+    let named = |words, wire| -> Vec<_> {
+        let found = find(words, wire);
+        found.into_iter().map(|f| (f.label, f.port)).collect()
+    };
+    assert_eq!(find("", None).len(), Kind::all().len());
+    assert_eq!(named("sc", None)[0], ("Scroll", None));
+    assert_eq!(named("bump", None)[0].0, "Normal map");
+    assert_eq!(named("RIM", None), [("Fresnel", None)]);
+    assert!(named("scroll bump", None).is_empty());
+    let takes_places = named("", Some(Loose::Gives(Type::Uv)));
+    assert!(takes_places.contains(&("Texture", Some("uv"))));
+    assert!(!takes_places.iter().any(|f| f.0 == "Tint"));
+    // A grey does for a colour, after what gives colours.
+    let gives = named("", Some(Loose::Takes(Type::Colour)));
+    let place = |label| gives.iter().position(|f| f.0 == label);
+    assert!(place("Texture") < place("Pulse"));
+    assert_eq!(place("Scroll"), None);
+}
+
+#[test]
+fn a_node_is_shown_alone() {
+    let graph = Template::EnergyShield.graph();
+    let mut shown = 0;
+    for n in &graph.nodes {
+        for out in n.kind.outputs() {
+            let end = End::new(n.id, out.id);
+            if out.ty == Type::Uv {
+                assert!(graph.showing(&end).is_err());
+                continue;
+            }
+            let alone = graph.showing(&end).expect("a graph");
+            assert!(alone.problems().is_empty());
+            check(&alone, out.label);
+            shown += 1;
+        }
+    }
+    assert!(shown > 3);
+}
+
+#[test]
+fn a_batch_is_one_step_or_nothing() {
+    let mut d = document();
+    let add = Op::Add {
+        kind: Kind::Time,
+        at: [0.0; 2],
+    };
+    let remove = Op::Remove {
+        nodes: vec![SURFACE],
+    };
+    let (place, why) = d
+        .apply_all(&[add.clone(), remove], None)
+        .expect_err("the surface stays");
+    assert_eq!((place, &*why.0), (1, "a shader keeps its surface"));
+    assert_eq!((d.graph().nodes.len(), d.can_undo()), (1, false));
+    let done = d.apply_all(&[add.clone(), add], None).expect("two nodes");
+    assert_eq!(done.nodes, [NodeId(1), NodeId(2)]);
+    assert!(d.undo() && !d.can_undo());
 }

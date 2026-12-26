@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
 use tags::defs::{Record, Val};
 
 use super::read::{block, leaf, named};
@@ -12,9 +13,11 @@ use super::tree::{BITMAPS, PIXELS, Tree, VERTICES, WRITES, Write};
 use super::words::{curve_words, short};
 use super::{Driver, ShaderTag, lanes_written, register};
 use crate::Result;
+use crate::canvas::{self, Rect};
 
 /// A node, by what it is.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeId {
     /// Game time.
     Time,
@@ -33,7 +36,7 @@ pub enum NodeId {
 }
 
 /// A value of a node, and the path that changes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Field {
     pub label: &'static str,
     /// The path `tag.set` takes, or empty for one that is only shown.
@@ -41,7 +44,7 @@ pub struct Field {
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ViewNode {
     pub id: NodeId,
     pub title: String,
@@ -51,7 +54,7 @@ pub struct ViewNode {
 }
 
 /// A wire: what `from` gives, and how `to` takes it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Wire {
     pub from: NodeId,
     pub to: NodeId,
@@ -60,7 +63,7 @@ pub struct Wire {
 }
 
 /// The shader as a graph, at one level of detail.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct View {
     /// In columns from what drives to the shader, each in its own order.
     pub nodes: Vec<ViewNode>,
@@ -77,6 +80,38 @@ impl View {
     /// The wires into a node.
     pub fn wires_to(&self, id: &NodeId) -> impl Iterator<Item = &Wire> {
         self.wires.iter().filter(move |w| w.to == *id)
+    }
+
+    /// Where each node lies, in the order of the nodes: columns from what
+    /// drives to the shader. A row under the title is the detail, and one
+    /// for each field follows.
+    pub fn places(&self) -> Vec<Rect> {
+        let place = |id: &NodeId| self.nodes.iter().position(|n| n.id == *id);
+        let rects: Vec<Rect> = self
+            .nodes
+            .iter()
+            .map(|n| canvas::node([0.0; 2], 1 + n.fields.len()))
+            .collect();
+        let sizes: Vec<[f32; 2]> = rects.iter().map(|r| r.size).collect();
+        let wires: Vec<(usize, usize)> = self
+            .wires
+            .iter()
+            .filter_map(|w| Some((place(&w.from)?, place(&w.to)?)))
+            .collect();
+        canvas::columns(&sizes, &wires)
+            .into_iter()
+            .zip(sizes)
+            .map(|(at, size)| Rect { at, size })
+            .collect()
+    }
+
+    /// A wire's curve among nodes at `places`.
+    pub fn line(&self, wire: &Wire, places: &[Rect]) -> Option<[[f32; 2]; 4]> {
+        let place = |id: &NodeId| places.get(self.nodes.iter().position(|n| n.id == *id)?);
+        Some(canvas::wire(
+            place(&wire.from)?.right(),
+            place(&wire.to)?.left(),
+        ))
     }
 }
 

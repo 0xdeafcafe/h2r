@@ -19,6 +19,13 @@ pub struct Clip {
     pub wires: Vec<Wire>,
 }
 
+/// A node and where it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placed {
+    pub node: NodeId,
+    pub at: [f32; 2],
+}
+
 /// One change to a graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -34,6 +41,10 @@ pub enum Op {
     Move {
         nodes: Vec<NodeId>,
         by: [f32; 2],
+    },
+    /// Puts nodes at places, as [`Graph::tidy`] does.
+    Arrange {
+        places: Vec<Placed>,
     },
     /// A person's name for a node; empty goes back to the kind's.
     Name {
@@ -76,8 +87,33 @@ pub enum Op {
     },
 }
 
+impl Op {
+    /// What it does, in a few words for an undo list.
+    pub fn label(&self) -> String {
+        let count = |n: usize| match n {
+            1 => "a node".to_owned(),
+            n => format!("{n} nodes"),
+        };
+        match self {
+            Self::Add { kind, .. } => format!("add {}", kind.label().to_lowercase()),
+            Self::Remove { nodes } => format!("remove {}", count(nodes.len())),
+            Self::Move { nodes, .. } => format!("move {}", count(nodes.len())),
+            Self::Arrange { places } => format!("arrange {}", count(places.len())),
+            Self::Name { .. } => "name a node".to_owned(),
+            Self::Settings { kind, .. } => format!("change {}", kind.label().to_lowercase()),
+            Self::Value { input, .. } => format!("set {input}"),
+            Self::Reset { input, .. } => format!("reset {input}"),
+            Self::Connect { .. } => "add a wire".to_owned(),
+            Self::Disconnect { .. } => "remove a wire".to_owned(),
+            Self::Look { .. } => "change how it covers".to_owned(),
+            Self::Rename { .. } => "rename the shader".to_owned(),
+            Self::Paste { clip, .. } => format!("paste {}", count(clip.nodes.len())),
+        }
+    }
+}
+
 /// What an operation did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub changed: bool,
     /// Whether the program is another one. Otherwise only
@@ -124,6 +160,21 @@ impl Document {
         self.change(op, Some(run))
     }
 
+    /// Makes several changes, one undo step: all of them, or none. The
+    /// error is the place of the one refused, and why.
+    pub fn apply_all(
+        &mut self,
+        ops: &[Op],
+        run: Option<u64>,
+    ) -> std::result::Result<Applied, (usize, crate::Refused)> {
+        let mut after = self.graph.clone();
+        let mut nodes = Vec::new();
+        for (i, op) in ops.iter().enumerate() {
+            nodes.extend(after.apply(op).map_err(|e| (i, e))?);
+        }
+        Ok(self.adopt(after, nodes, run))
+    }
+
     /// Copies nodes and the wires among them. The surface is left out: a
     /// shader has one.
     pub fn copy(&self, nodes: &[NodeId]) -> Clip {
@@ -167,8 +218,13 @@ impl Document {
     fn change(&mut self, op: &Op, run: Option<u64>) -> Result<Applied> {
         let mut after = self.graph.clone();
         let nodes = after.apply(op)?;
+        Ok(self.adopt(after, nodes, run))
+    }
+
+    /// Takes the changed graph, one undo step.
+    fn adopt(&mut self, after: Graph, nodes: Vec<NodeId>, run: Option<u64>) -> Applied {
         if after == self.graph {
-            return Ok(Applied::default());
+            return Applied::default();
         }
         let program = !self.graph.same_program(&after);
         let before = std::mem::replace(&mut self.graph, after);
@@ -176,11 +232,11 @@ impl Document {
             Some(run) => self.undo.record_coalesced(before, run),
             None => self.undo.record(before),
         }
-        Ok(Applied {
+        Applied {
             changed: true,
             program,
             nodes,
-        })
+        }
     }
 }
 
@@ -245,6 +301,12 @@ impl Graph {
                     let to = [node.at[0] + by[0], node.at[1] + by[1]];
                     finite(to)?;
                     node.at = to;
+                }
+            }
+            Op::Arrange { places } => {
+                for p in places {
+                    finite(p.at)?;
+                    self.known(p.node)?.at = p.at;
                 }
             }
             Op::Name { node, name } => self.known(*node)?.name = name.trim().to_owned(),

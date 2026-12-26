@@ -665,7 +665,42 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // A synthetic swatch the sample example reads.
         m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),
+        // The invented effects, with room for a longer one.
+        m::EFFECT_TIMELINE
+        | m::EFFECT_ITEM
+        | m::EFFECT_EDIT
+        | m::EFFECT_COPY
+        | m::EFFECT_PASTE
+        | m::EFFECT_START
+        | m::EFFECT_FIT => {
+            let map = t.path("effect.map");
+            std::fs::write(&map, super::effect::tests::burst_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.dispatch(Action::SetAllowGrowth(true));
+        }
+        // A graph is open, with a step to undo; the one to open is saved.
+        m::SHADER_GRAPH_READ
+        | m::SHADER_GRAPH_EDIT
+        | m::SHADER_GRAPH_UNDO
+        | m::SHADER_GRAPH_TIDY
+        | m::SHADER_GRAPH_COPY
+        | m::SHADER_GRAPH_COMPILE
+        | m::SHADER_GRAPH_SAVE
+        | m::SHADER_GRAPH_CLOSE => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            c(m::SHADER_GRAPH_NEW, json!({"template": "hologram"}));
+            c(m::SHADER_GRAPH_EDIT, json!({"graph": 1, "edits": [{"op": "rename", "name": "Strip"}]}));
+        }
+        m::SHADER_GRAPH_OPEN => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            c(m::SHADER_GRAPH_NEW, json!({"template": "glow_strip"}));
+            let path = t.path("out/strip.h2shader").display().to_string();
+            c(m::SHADER_GRAPH_SAVE, json!({"graph": 1, "path": path}));
+            c(m::SHADER_GRAPH_CLOSE, json!({"graph": 1}));
+        }
         m::SHADER_READ
+        | m::SHADER_VIEW
+        | m::SHADER_EDIT
         | m::SHADER_SET
         | m::SHADER_PREVIEW
         | m::SHADER_CODE

@@ -948,6 +948,63 @@ fn near_keyed<V: Value>(a: &Keyed<V>, b: &Keyed<V>) -> bool {
     }
 }
 
+/// The game's own values along a curve, for drawing it: the line itself, or
+/// a strip of its colours.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Line {
+    /// At even steps of the first input, from 0 to 1.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f64>,
+    /// The same with the second input at 1, when the curve lies between two.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub to: Vec<f64>,
+    /// A curve of colours as red, green, blue and alpha, each 0 to 1.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub colours: Vec<[f64; 4]>,
+    /// The other end's colours, when it lies between two.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub to_colours: Vec<[f64; 4]>,
+}
+
+/// What the game makes of a curve at `count` places.
+pub fn line(f: &Function, carries: Carries, count: usize) -> Line {
+    let count = count.clamp(2, 1024);
+    let between = read(f, carries).is_between();
+    let along = |r: f32| -> Vec<f32> {
+        (0..count)
+            .map(|i| f.evaluate(i as f32 / (count - 1) as f32, r))
+            .collect()
+    };
+    let ends = [Some(along(0.0)), between.then(|| along(1.0))];
+    match carries {
+        Carries::Colour => {
+            let [colours, to_colours] = ends.map(|e| {
+                let e = e.unwrap_or_default();
+                e.into_iter().map(|v| unpack(f.output_colour(v))).collect()
+            });
+            Line {
+                colours,
+                to_colours,
+                ..Line::default()
+            }
+        }
+        Carries::Number => {
+            let (lo, hi) = range(f).unwrap_or((0.0, 1.0));
+            let [values, to] = ends.map(|e| {
+                let e = e.unwrap_or_default();
+                e.into_iter()
+                    .map(|v| lo + (hi - lo) * f64::from(v))
+                    .collect()
+            });
+            Line {
+                values,
+                to,
+                ..Line::default()
+            }
+        }
+    }
+}
+
 /// Whether two shapes are the same but for the last digit a file or a
 /// socket lost.
 pub fn alike(a: &Shape, b: &Shape) -> bool {
