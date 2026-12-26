@@ -1,0 +1,90 @@
+# Studio screens
+
+Status: Partly built. The trait, its panes and the first screen (Keyboard
+shortcuts) are in; pages without a screen still draw their old panels.
+Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
+`crates/apps/studio/src/ui/screens/`.
+Switch: none.
+
+One frame draws the window. A screen says what it has, and draws only what is
+inside: never a window, a pane's title, a tab, a splitter or a bar.
+
+```text
++--------+---+----------------------------------+----------+
+| Left   | s | tools                    tools() | Right    |
+| pane() | t +----------------------------------+          |
+|        | r | document              document() +----------+
+|        | i |                                  | Below    |
+|        | p | strip()                          |          |
+|        +---+----------------------------------+          |
+|        | Foot                                 |          |
++--------+--------------------------------------+----------+
+| hint                                       status()      |
++----------------------------------------------------------+
+```
+
+## The trait
+
+| Method | Gives | Left out |
+|---|---|---|
+| `id` | the key its panes' places and sizes are kept under | needed |
+| `shows` | whether it draws a `Page` (`app/shell/view.rs`); one screen may draw several | needed |
+| `document` | the middle, over all of `cx.room` | needed |
+| `panes` | a `Pane` for each: id, name, icon, place, starting size, keys. Those of one place share it as tabs, in this order | no panes |
+| `pane` | the content of the pane asked for, under its title | nothing drawn |
+| `bars` | which of the next two it has | neither |
+| `tools` | the bar over the document: what can be done to it, left to right | not called |
+| `strip` | the upright bar at the document's left: the tools the pointer can take in hand | not called |
+| `status` | what the next press does, and cells at the right of the status bar | an empty bar |
+| `pressed` | what a status cell with `acts` does | nothing |
+
+`Cx` is what each drawing method is handed:
+
+| Field | Holds |
+|---|---|
+| `ui` | Dear ImGui, for the kit's calls. The cursor is at the room's top left |
+| `room` | the size to fill, in points |
+| `focused` | this part has the keyboard: pass it to a row's `selected` |
+| `page` | the page in front |
+| `app`, `actions` | the app, and the commands to run after the frame. A change to a document is an `Action`, so it is one undo step |
+| `gpu` | for pictures and 3D views |
+| `studio` | state the old panels keep on the window |
+| `show_pane(id)` | brings one of the screen's panes in front |
+
+The window's title, menus, toolbar (Back, Save, Undo, Play), document tabs and
+status bar are the shell's. A screen adds nothing to them but `status`.
+
+## Adding a screen
+
+`ui/screens/shortcuts.rs` is the smallest whole one: a list, a pane that
+narrows it, a tool, a status line and its tests.
+
+1. Write `ui/screens/<name>.rs` with a struct that holds the screen's own
+   state, and `impl Screen` for it.
+2. Add it to `all()` in `ui/screens/mod.rs`.
+3. Delete the old panel: its file, its field on `Studio`, its arm in
+   `ui/frame.rs` or `ui/tool_pages.rs`, and its line in
+   `ui/kit/raw_counts.txt`. Move its tests to the screen.
+4. Correct the docs that describe the page.
+
+## Rules and limits
+
+- Everything is drawn with `ui::kit` ([component-kit.md](component-kit.md)).
+  `raw::screens_draw_through_the_kit` fails on a raw call in a new file.
+- Every feature of the old page is still reachable, and by keyboard alone.
+- No file access, thread or platform call in a screen: it also runs in the
+  browser build. Work of that kind is the app's.
+- A pane that has nothing to do with what is open is left out of `panes`. One
+  that is only empty stays, and says what it is for (`feedback::empty`).
+- A pane's content scrolls by itself when it is taller than the pane. One with
+  a fixed head draws its own `touch::scroll` under it, `cx.room` less the head.
+- A document narrower than 320 points or lower than 160 is never made: the
+  panes give way first.
+- Tests find a screen's parts by window: `screen-<id>` is the document,
+  `pane-<id>-<pane>` a pane, `tools-<id>` and `strip-<id>` its bars and `status-<id>` its
+  status line, as in `pane-shortcuts-places>###place-all`.
+
+## Evidence
+
+- `[code]` `ui/shell/places.rs` tests the rectangles; `ui/screens/shortcuts.rs`
+  tests the example through a headless window.

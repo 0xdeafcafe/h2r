@@ -1,29 +1,24 @@
 //! The Lighting tool's move gizmo (docs/apps/studio/lighting-editor.md,
 //! "Placements"): with Move on, the selected light placement gets a
 //! translate gizmo in the World. A drag moves the row the list shows;
-//! letting go writes the move as a level patch (`app::lighting::edit`).
+//! letting go moves the light in the open level (`app::lighting::edit`).
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 
+use super::desk::Desk;
+use super::stage::Stage;
 use super::{GizmoOp, GizmoSurface, ViewportView, gizmo_look, gizmo_snap};
-use crate::app::App;
 use crate::app::level_tab::LevelTab;
-use crate::app::lighting::{self, Edit};
 
-/// The placement the gizmo is on, and where it is now.
-fn target(app: &mut App) -> Option<(String, usize, [f32; 3])> {
-    if !app.lighting_tool.moving || app.level_tab() != Some(LevelTab::Lighting) {
+/// The placement the gizmo is on, and where a drag has it.
+fn picked(desk: &Desk<'_>) -> Option<(String, usize, Option<[f32; 3]>)> {
+    let tool = desk.lighting_tool;
+    if !tool.moving || desk.level_tab != Some(LevelTab::Lighting) {
         return None;
     }
-    let id = app.lighting_tool.selected.clone()?;
+    let id = tool.selected.clone()?;
     let i: usize = id.strip_prefix("placed:")?.parse().ok()?;
-    if let Some((d, p)) = app.lighting_tool.drag
-        && d == i
-    {
-        return Some((id, i, p));
-    }
-    let row = lighting::find(app, &id)?;
-    Some((id, i, row.position?))
+    Some((id, i, tool.drag.filter(|(d, _)| *d == i).map(|(_, p)| p)))
 }
 
 impl ViewportView {
@@ -32,13 +27,17 @@ impl ViewportView {
     pub(super) fn lighting_gizmo(
         &mut self,
         ui: &Ui,
-        app: &mut App,
+        stage: &mut dyn Stage,
         origin: [f32; 2],
         size: [f32; 2],
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
-        let (id, i, at) = target(app)?;
+        let (id, i, held) = picked(&stage.desk())?;
+        let at = match held {
+            Some(at) => at,
+            None => stage.light_position(&id)?,
+        };
         let mut model = crate::app::mesh_tool::gizmo_model(at);
         let gizmo = ui.guizmo();
         gizmo.set_drawlist_window();
@@ -54,18 +53,20 @@ impl ViewportView {
         let changed = config.build();
         let r = (gizmo.is_over(), gizmo.is_using());
         if changed {
-            app.lighting_tool.drag = Some((i, [model[12], model[13], model[14]]));
+            stage.desk_mut().lighting_tool.drag = Some((i, [model[12], model[13], model[14]]));
         }
         if !r.1
-            && let Some((d, p)) = app.lighting_tool.drag
+            && let Some((d, p)) = stage.desk().lighting_tool.drag
             && d == i
         {
-            // Let go: the move is written once, as a level patch.
-            match lighting::edit(app, &id, &Edit { position: Some(p), ..Edit::default() }, false) {
-                Ok(_) => app.lighting_tool.said = Some(format!("Moved light {i}: a level patch")),
+            // Let go: the light moves once, one undo step.
+            let moved = stage.move_light(&id, p);
+            let desk = stage.desk_mut();
+            match moved {
+                Ok(()) => desk.lighting_tool.said = Some(format!("Moved light {i}")),
                 Err(why) => {
-                    app.lighting_tool.drag = None;
-                    app.lighting_tool.said = Some(why);
+                    desk.lighting_tool.drag = None;
+                    desk.lighting_tool.said = Some(why);
                 }
             }
         }

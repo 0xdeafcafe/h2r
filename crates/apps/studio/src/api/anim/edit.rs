@@ -113,6 +113,7 @@ pub(super) fn read(app: &App, id: u64, with_keys: bool) -> Reply {
         "name": doc.name(),
         "status": super::rig::status_json(&status),
         "frame_rate": HZ,
+        "layers": doc.layers().len(),
         "frames": doc.frames(),
         "duration": doc.frames() as f32 / HZ,
         "revision": doc.revision(),

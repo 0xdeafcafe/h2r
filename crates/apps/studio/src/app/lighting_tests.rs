@@ -1,95 +1,91 @@
+use scenario_edit::fixture;
+
+use super::super::level_file::tests::{Temp, said};
 use super::*;
 
-const SCNR: &str = r"scnr:scenarios\test\example";
+/// The invented level's one light tag, which no palette lists.
+const LAMP: &str = r"ligh:objects\test\spare_kit";
 
-fn row(palette: i64, at: [f32; 3]) -> JsonMap<String, Value> {
-    let mut m = JsonMap::new();
-    m.insert("palette_index".into(), json!(palette));
-    m.insert("position".into(), json!(at));
-    m
+fn level_with_a_light_tag(name: &str) -> (Temp, App) {
+    let t = Temp::with(name, &fixture::fixture_with_spare(*b"ligh"));
+    let app = t.open();
+    (t, app)
 }
 
-fn base() -> Fixtures {
-    Fixtures {
-        rows: vec![row(0, [1.0, 2.0, 3.0]), row(1, [4.0, 5.0, 6.0])],
-        palette: vec![Some(r"ligh:lights\lamp".into()), Some(r"ligh:lights\torch".into())],
-    }
+fn at(app: &App) -> Vec<[f32; 3]> {
+    placed(app).iter().map(|p| p.position).collect()
 }
 
-fn block(id: &str, path: &str, op: Op, like: Option<usize>, index: Option<usize>) -> Patch {
-    Patch {
-        id: id.into(),
-        label: None,
-        tag: SCNR.into(),
-        maps: Maps::Names(vec!["example".into()]),
-        on: true,
-        block: vec![BlockLine { path: path.into(), op, like, index, to: None }],
-        set: Vec::new(),
-        raw: None,
-        new: None,
-        take: None,
-    }
+fn palette(app: &App) -> usize {
+    app.session.scenario().unwrap().block(LIGHTS).palette.len()
 }
 
-fn set(id: &str, path: &str, value: Value) -> Patch {
-    let line = ::workspace::SetLine::from_json(path, &value).unwrap();
-    Patch::set(id, SCNR, Maps::Names(vec!["example".into()]), line)
-}
-
-/// The tool's own patches, in order, lie over the tag document's rows: a
-/// duplicate copies its row, a set replaces one field, a remove shifts
-/// the rows after it. Patches it did not write, or of another level or
-/// tag, are already in the rows or not this level's.
+/// A light added is a row of the open level, with the palette entry it
+/// needs, in one undo step. Save keeps it in the package's level and
+/// writes no patch.
 #[test]
-fn the_tools_patches_lie_over_the_placements_in_order() {
-    let list = vec![
-        block("p-0001", "light_fixtures", Op::Add, Some(0), None),
-        set("p-0002", "light_fixtures[2].position", json!([9.0, 9.0, 9.0])),
-        block("p-0003", "light_fixtures", Op::Remove, None, Some(0)),
-        set("p-0004", "light_fixtures[0].position", json!([7.0, 7.0, 7.0])),
-        // Not the tool's: left alone.
-        set("p-0009", "light_fixtures[0].position", json!([0.0, 0.0, 0.0])),
-    ];
-    let made: Vec<String> = ["p-0001", "p-0002", "p-0003", "p-0004"].map(String::from).to_vec();
-    let f = overlay(base(), &list, &made, SCNR, "example");
-    assert_eq!(f.rows.len(), 2);
-    assert_eq!(vec3_of(&f.rows[0]["position"]), Some([7.0, 7.0, 7.0]), "the torch moved");
-    assert_eq!(f.tag_of(0), Some(r"ligh:lights\torch"));
-    assert_eq!(vec3_of(&f.rows[1]["position"]), Some([9.0, 9.0, 9.0]), "the copy of the lamp, moved");
-    assert_eq!(f.tag_of(1), Some(r"ligh:lights\lamp"));
+fn an_added_light_is_a_row_of_the_level_and_saved_with_it() {
+    let (t, mut app) = level_with_a_light_tag("light-add");
+    assert_eq!((at(&app).len(), palette(&app)), (0, 0));
+    assert_eq!(add(&mut app, LAMP, [1.0, 2.0, 3.0]).unwrap(), "placed:0");
+    assert_eq!(add(&mut app, LAMP, [4.0, 5.0, 6.0]).unwrap(), "placed:1");
+    assert_eq!(at(&app), [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+    assert_eq!(palette(&app), 1, "the second takes the first's entry");
+    assert_eq!(rows(&mut app)[0].tag.as_deref(), Some(LAMP));
 
-    // Another level's patch, or one turned off, is not laid over.
-    let mut off = set("p-0005", "light_fixtures[0].position", json!([5.0, 5.0, 5.0]));
-    off.on = false;
-    let mut elsewhere = set("p-0006", "light_fixtures[1].position", json!([6.0, 6.0, 6.0]));
-    elsewhere.maps = Maps::Names(vec!["other".into()]);
-    let made = vec!["p-0005".to_owned(), "p-0006".to_owned()];
-    assert_eq!(overlay(base(), &[off, elsewhere], &made, SCNR, "example"), base());
+    assert!(app.session.undo() && app.session.undo());
+    assert_eq!((at(&app).len(), palette(&app)), (0, 0), "one step a light, its palette entry in it");
+    assert!(app.session.redo());
+
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("placements in mine"), "{}", said(&app));
+    assert!(app.patches_read("mine").unwrap().is_empty());
+    let again = t.open();
+    assert_eq!(at(&again), [[1.0, 2.0, 3.0]]);
+    assert!(!again.is_dirty());
 }
 
-/// A new palette entry and a blank placement naming it.
+/// A move, a bake choice, a copy and a delete are each one undo step of the
+/// level. A gizmo's drag moves only what the list shows until it ends.
 #[test]
-fn a_new_palette_entry_and_a_blank_row_read_as_a_placement_of_its_tag() {
-    let list = vec![
-        block("p-0001", "light_fixture_palette", Op::Add, None, None),
-        set("p-0002", "light_fixture_palette[2].light", json!(r"ligh:lights\new")),
-        block("p-0003", "light_fixtures", Op::Add, None, None),
-        set("p-0004", "light_fixtures[2].palette_index", json!(2)),
-    ];
-    let made: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
-    let f = overlay(base(), &list, &made, SCNR, "example");
-    assert_eq!(f.palette_of(r"ligh:lights\new"), Some(2));
-    assert_eq!(f.tag_of(2), Some(r"ligh:lights\new"));
+fn a_move_a_bake_a_copy_and_a_delete_are_undo_steps_of_the_level() {
+    let (_t, mut app) = level_with_a_light_tag("light-edit");
+    add(&mut app, LAMP, [1.0, 2.0, 3.0]).unwrap();
+    let to = Edit { position: Some([7.0, 8.0, 9.0]), ..Edit::default() };
+    assert!(edit(&mut app, "placed:0", &to, true).unwrap().is_empty());
+    assert_eq!(at(&app), [[1.0, 2.0, 3.0]]);
+    assert_eq!(rows(&mut app)[0].position, Some([7.0, 8.0, 9.0]));
+    let wrote = edit(&mut app, "placed:0", &to, false).unwrap();
+    assert_eq!(wrote, [json!({"to": "level", "path": "light_fixtures[0].position", "value": [7.0, 8.0, 9.0]})]);
+    assert_eq!(at(&app), [[7.0, 8.0, 9.0]]);
+
+    let bake = Edit { bake: Some(Bake::Baked), ..Edit::default() };
+    edit(&mut app, "placed:0", &bake, false).unwrap();
+    assert_eq!(placed(&app)[0].lightmap, 3);
+    assert_eq!(rows(&mut app)[0].bake, Some(Bake::Baked));
+
+    assert_eq!(duplicate(&mut app, 0).unwrap(), "placed:1");
+    assert_eq!(at(&app), [[7.0, 8.0, 9.0], [7.5, 8.0, 9.0]]);
+    assert_eq!(placed(&app)[1].lightmap, 3, "a copy is like its light");
+    delete(&mut app, 0).unwrap();
+    assert_eq!(at(&app), [[7.5, 8.0, 9.0]]);
+    assert!(delete(&mut app, 1).is_err());
+
+    for want in [vec![[7.0, 8.0, 9.0], [7.5, 8.0, 9.0]], vec![[7.0, 8.0, 9.0]], vec![[7.0, 8.0, 9.0]], vec![[1.0, 2.0, 3.0]], vec![]] {
+        assert!(app.session.undo());
+        assert_eq!(at(&app), want);
+    }
+    assert!(app.patches_read("mine").unwrap_or_default().is_empty());
 }
 
 /// A placement's lightmap type is its own unless it takes its tag's.
 #[test]
 fn baked_or_dynamic_comes_from_the_placement_else_its_tag() {
     assert_eq!(Bake::of_tag("lightmaps_only"), Some(Bake::Baked));
-    assert_eq!(Bake::of_placement("use_light_tag_setting", Some(Bake::Both)), Some(Bake::Both));
-    assert_eq!(Bake::of_placement("dynamic_only", Some(Bake::Baked)), Some(Bake::Dynamic));
+    assert_eq!(Bake::of_placement(0, Some(Bake::Both)), Some(Bake::Both));
+    assert_eq!(Bake::of_placement(1, Some(Bake::Baked)), Some(Bake::Dynamic));
     for b in Bake::ALL {
-        assert_eq!(Bake::of_placement(b.placement_word(), None), Some(b));
+        assert_eq!(Bake::of_placement(b.placement_value(), None), Some(b));
         assert_eq!(Bake::parse(b.name()), Some(b));
     }
     for k in LightKind::ALL {
@@ -157,6 +153,4 @@ fn in_view_is_in_front_within_the_picture() {
 #[test]
 fn a_tags_path_reads_as_its_last_part() {
     assert_eq!(short_name(r"ligh:objects\lights\lamp_blue"), "lamp_blue");
-    assert_eq!(split_path("light_fixtures[3].position"), Some(("light_fixtures", 3, "position")));
-    assert_eq!(split_path("light_fixtures"), None);
 }

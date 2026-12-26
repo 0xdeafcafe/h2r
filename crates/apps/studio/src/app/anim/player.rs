@@ -131,6 +131,7 @@ impl Chain {
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
         let ctx = Context::read(&mut map)
             .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
+        let space = app.anim_space(&map, &ctx);
         let mut graphs: Vec<Loaded> = Vec::new();
         let mut notes = Vec::new();
         let mut seen = HashSet::new();
@@ -143,7 +144,7 @@ impl Chain {
                 notes.push(format!("the inheritance goes past {MAX_GRAPHS} graphs; the rest are not listed"));
                 break;
             }
-            let loaded = match read_graph(&map, &ctx, app.anim_graph_key(id)) {
+            let loaded = match read_graph(&map, &space, app.anim_graph_key(id)) {
                 Ok(loaded) => loaded,
                 Err(e) if !graphs.is_empty() => {
                     notes.push(format!("an inherited graph does not read: {e}"));
@@ -192,6 +193,16 @@ impl Chain {
             animations,
             notes,
         })
+    }
+
+    /// Whether a graph it read has been edited since, or a document's
+    /// length has.
+    pub(crate) fn stale(&self, app: &App) -> bool {
+        let longer = |e: &Entry| match e.clip {
+            Clip::Doc(doc) => app.anim_doc(doc).is_ok_and(|clip| clip.frames() != e.frames),
+            Clip::Retail { .. } => false,
+        };
+        self.graphs.iter().any(|g| g.key != app.anim_graph_key(g.key.tag)) || self.animations.iter().any(longer)
     }
 
     /// The model's own graph's tag.

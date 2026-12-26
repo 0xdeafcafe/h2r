@@ -2,6 +2,7 @@
 //! empty multiplayer scenario. Cache comparisons clear existing placements
 //! before using the same editor defaults and source data for each record.
 
+use scenario_edit::layout::flag_rules;
 use scenario_edit::{BlockKind, Scenario, Value};
 
 use crate::placements::{H2Flag, Plan};
@@ -93,6 +94,9 @@ pub fn apply(s: &mut Scenario, plan: &Plan) -> Result<Applied, ApplyError> {
         s.set(NetgameFlags, i, "facing", Value::Float(f.facing))?;
         s.set(NetgameFlags, i, "type", Value::Int(f.kind.raw().into()))?;
         s.set(NetgameFlags, i, "team", Value::Int(f.team.into()))?;
+        // Halo 1 has no such word: the flag is in play as Halo 2's own is.
+        let flags = flag_rules::needed(f.kind.raw(), f.team);
+        s.set(NetgameFlags, i, "flags", Value::Int(flags.into()))?;
         // Halo 2 pairs a teleporter's entrance with its exits by the
         // identifier (`+0x14`), not the team: Halo 1's channel goes there.
         if matches!(

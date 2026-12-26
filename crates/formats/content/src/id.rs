@@ -29,8 +29,10 @@ use content_hash::Sha256;
 /// Format 2 hashes `{"base":"<base hash>","forge":["<document hash>"],"format":2}`,
 /// with `"game":<engine index>` after `format` for a document whose objects
 /// have game types: the map is built for that engine
-/// (docs/extensions/forge/forge-map-variants.md, "Game types"). Every other document
-/// keeps the id it has without the member. See docs/extensions/forge/forge-design.md
+/// (docs/extensions/forge/forge-map-variants.md, "Game types"), and
+/// `"build":<n>` after `base` for a map of build [`FORGE_BUILD`] 2 or later,
+/// so a map an older build made is not taken for this one's. The document
+/// is the same either way. See docs/extensions/forge/forge-design.md
 /// for the document hash and expectations.
 ///
 /// Displays, parses and serialises as 64 lowercase hex digits.
@@ -73,7 +75,13 @@ impl MapId {
     /// The format 2 identity of a materialised Forge document, built for
     /// the engine `game` when its objects have game types.
     pub fn forge_game(base: Sha256, document: Sha256, game: Option<u8>) -> Self {
-        Self(Sha256::of(canonical_forge(base, document, game).as_bytes()).0)
+        Self::forge_built(base, document, game, FORGE_BUILD)
+    }
+
+    /// The format 2 identity of a document materialised by build `build`
+    /// ([`ForgeLayer::build`](crate::manifest::ForgeLayer::build)).
+    pub fn forge_built(base: Sha256, document: Sha256, game: Option<u8>, build: u32) -> Self {
+        Self(Sha256::of(canonical_forge(base, document, game, build).as_bytes()).0)
     }
 
     /// The canonical JSON that [`MapId::of`] hashes.
@@ -81,7 +89,7 @@ impl MapId {
         if manifest.package.format == FORGE_FORMAT
             && let (Some(base), [layer]) = (manifest.base.sha256, manifest.forge.as_slice())
         {
-            return canonical_forge(base, layer.document, layer.game);
+            return canonical_forge(base, layer.document, layer.game, layer.build);
         }
         let id = Identity {
             format: manifest.package.format,
@@ -98,13 +106,23 @@ impl MapId {
     }
 }
 
-fn canonical_forge(base: Sha256, document: Sha256, game: Option<u8>) -> String {
-    match game {
-        None => format!(r#"{{"base":"{base}","forge":["{document}"],"format":2}}"#),
-        Some(game) => {
-            format!(r#"{{"base":"{base}","forge":["{document}"],"format":2,"game":{game}}}"#)
-        }
-    }
+/// The build of the materialiser (`forge-build`), which every map it writes
+/// names. Raise it when the same document makes other bytes that matter:
+/// each variant is then built again, and its document still opens, unlike
+/// after a change of `forge_doc::BuilderVersions`, which refuses the
+/// documents that name another.
+///
+/// 1: a flag added from scratch held no flags, so no game used it.
+pub const FORGE_BUILD: u32 = 2;
+
+fn canonical_forge(base: Sha256, document: Sha256, game: Option<u8>, build: u32) -> String {
+    let build = match build {
+        // The maps of the first build name none.
+        1 => String::new(),
+        n => format!(r#""build":{n},"#),
+    };
+    let game = game.map_or_else(String::new, |game| format!(r#","game":{game}"#));
+    format!(r#"{{"base":"{base}",{build}"forge":["{document}"],"format":2{game}}}"#)
 }
 
 impl FromStr for MapId {
@@ -336,18 +354,19 @@ mod tests {
             file: "local.map".into(),
             sha256: h(0x33),
             game: None,
+            build: FORGE_BUILD,
         }];
         assert_eq!(Manifest::from_toml(&manifest.to_toml()).unwrap(), manifest);
         assert!(!manifest.to_toml().contains("game"), "no game, no member");
         assert_eq!(
             MapId::canonical(&manifest),
-            r#"{"base":"1111111111111111111111111111111111111111111111111111111111111111","forge":["2222222222222222222222222222222222222222222222222222222222222222"],"format":2}"#
+            r#"{"base":"1111111111111111111111111111111111111111111111111111111111111111","build":2,"forge":["2222222222222222222222222222222222222222222222222222222222222222"],"format":2}"#
         );
         let id = manifest.map_id();
         assert_eq!(id, MapId::forge(h(0x11), h(0x22)));
         assert_eq!(
             id.to_string(),
-            "ff9e7c653b78c31eba63f40bd105efee54628c026cbcd89135dab606c8029774"
+            "346baa5825efaf63ec3d08e213677a28b2ab294a236a02553fb4d0a267aecce2"
         );
 
         manifest.package.name = "Renamed".into();
@@ -377,15 +396,42 @@ mod tests {
         assert!(invalid.validate().is_err());
     }
 
+    /// A package on disk from before builds were numbered names none: it is
+    /// read as build 1 and is not this build's map of the same document.
+    #[test]
+    fn a_map_of_an_older_build_is_another_map() {
+        use crate::manifest::ForgeLayer;
+
+        let mut manifest = Manifest::retail("fixture", h(0x11));
+        manifest.package.format = FORGE_FORMAT;
+        manifest.forge = vec![ForgeLayer {
+            document: h(0x22),
+            document_file: "document.h2forge".into(),
+            file: "local.map".into(),
+            sha256: h(0x33),
+            game: None,
+            build: 1,
+        }];
+        let text = manifest.to_toml();
+        assert!(!text.contains("build"), "{text}");
+        assert_eq!(Manifest::from_toml(&text).unwrap(), manifest);
+        assert_eq!(
+            manifest.map_id().to_string(),
+            "ff9e7c653b78c31eba63f40bd105efee54628c026cbcd89135dab606c8029774"
+        );
+        assert_ne!(manifest.map_id(), MapId::forge(h(0x11), h(0x22)));
+        manifest.forge[0].build = 0;
+        assert!(manifest.validate().is_err());
+    }
+
     #[test]
     fn forge_game_golden_vector() {
         use crate::manifest::ForgeLayer;
 
-        // A document without object game types keeps its id: `None` is the
-        // format 2 vector above, byte for byte.
+        // `None` is the format 2 vector above, byte for byte.
         assert_eq!(
             MapId::forge_game(h(0x11), h(0x22), None).to_string(),
-            "ff9e7c653b78c31eba63f40bd105efee54628c026cbcd89135dab606c8029774"
+            "346baa5825efaf63ec3d08e213677a28b2ab294a236a02553fb4d0a267aecce2"
         );
 
         let mut manifest = Manifest::retail("fixture", h(0x11));
@@ -396,17 +442,18 @@ mod tests {
             file: "local.map".into(),
             sha256: h(0x33),
             game: Some(2),
+            build: FORGE_BUILD,
         }];
         manifest.validate().unwrap();
         assert_eq!(Manifest::from_toml(&manifest.to_toml()).unwrap(), manifest);
         assert_eq!(
             MapId::canonical(&manifest),
-            r#"{"base":"1111111111111111111111111111111111111111111111111111111111111111","forge":["2222222222222222222222222222222222222222222222222222222222222222"],"format":2,"game":2}"#
+            r#"{"base":"1111111111111111111111111111111111111111111111111111111111111111","build":2,"forge":["2222222222222222222222222222222222222222222222222222222222222222"],"format":2,"game":2}"#
         );
         let slayer = manifest.map_id();
         assert_eq!(
             slayer.to_string(),
-            "59e9ba39b690f918914eaae9d4671d8282307da42ff50d6dfa8658b20d8a8c14"
+            "f272903035a07bd6849243a05b7753604d6892ab78ab4e53dc4369d4d75e3576"
         );
         assert_eq!(slayer, MapId::forge_game(h(0x11), h(0x22), Some(2)));
         assert_ne!(slayer, MapId::forge(h(0x11), h(0x22)));

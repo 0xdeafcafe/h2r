@@ -22,6 +22,7 @@ use forge_shapes::Shape;
 use forge_shapes::units::{MAX, MIN};
 
 use super::blockout::{self as bo, Spec};
+use crate::viewport::desk::ToolStore;
 
 /// The brush tools, in the order the toolbar's list shows them.
 pub const TOOLS: [&str; 13] = [
@@ -535,11 +536,17 @@ impl bo::Blockout {
     /// The gesture of the picked tool from `a` to `b`, added as one undo
     /// step. The first brush made is picked. Answers the ids and what the
     /// sizes stopped on.
-    pub fn place(&mut self, tool: &str, a: [f32; 2], b: [f32; 2]) -> Result<(Vec<String>, Vec<String>), String> {
+    pub(crate) fn place(
+        &mut self,
+        store: &dyn ToolStore,
+        tool: &str,
+        a: [f32; 2],
+        b: [f32; 2],
+    ) -> Result<(Vec<String>, Vec<String>), String> {
         let placed = placed(self, tool, a, b)?;
         let (specs, notes) = (placed.specs, placed.notes);
         let name = tool.to_owned();
-        let ids = self.edit(|d| {
+        let ids = self.edit(store, |d| {
             add_all(d, specs).map(|(n, ids)| {
                 let what = format!("{name} {}", ids.join(" "));
                 (n, what, ids)
@@ -557,19 +564,19 @@ impl bo::Blockout {
     }
 
     /// `ids` take `group` (or leave theirs), one undo step.
-    pub fn group(&mut self, ids: &[String], group: Option<&str>) -> Result<(), String> {
+    pub(crate) fn group(&mut self, store: &dyn ToolStore, ids: &[String], group: Option<&str>) -> Result<(), String> {
         let what = match group {
             Some(g) => format!("group {} in {g}", ids.join(" ")),
             None => format!("ungroup {}", ids.join(" ")),
         };
-        self.edit(|d| set_group(d, ids, group).map(|n| (n, what, ())))
+        self.edit(store, |d| set_group(d, ids, group).map(|n| (n, what, ())))
     }
 
     /// `ids` move by `by` world units, one undo step.
-    pub fn move_by(&mut self, ids: &[String], by: [f32; 3]) -> Result<(), String> {
+    pub(crate) fn move_by(&mut self, store: &dyn ToolStore, ids: &[String], by: [f32; 3]) -> Result<(), String> {
         let what = format!("move {}", ids.first().map_or("", String::as_str));
         let what = if ids.len() > 1 { format!("{what} and {} more", ids.len() - 1) } else { what };
-        self.edit(|d| move_brushes(d, ids, by).map(|n| (n, what, ())))
+        self.edit(store, |d| move_brushes(d, ids, by).map(|n| (n, what, ())))
     }
 
     /// The picked brush and the rest of its group.
@@ -774,27 +781,27 @@ mod tests {
         app.blockout.open_in_memory("yard", doc(), Some(gauges()));
         let before = app.blockout.doc().unwrap().clone();
         // A bridge is three brushes and one step.
-        let (ids, _) = app.blockout.place("bridge", [-6.0, -6.0], [-0.88, -6.0]).unwrap();
+        let (ids, _) = app.blockout.place(&app.tool_store(), "bridge", [-6.0, -6.0], [-0.88, -6.0]).unwrap();
         assert_eq!(ids.len(), 3);
         assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));
         assert_eq!(app.blockout.picked().len(), 3, "picking one of a group picks the group");
         let placed = app.blockout.doc().unwrap().clone();
         // Moving the picked brush moves the bridge, and is one step.
-        app.blockout.move_by(&app.blockout.picked(), [1.0, 1.0, 0.0]).unwrap();
+        app.blockout.move_by(&app.tool_store(), &app.blockout.picked(), [1.0, 1.0, 0.0]).unwrap();
         let moved = app.blockout.doc().unwrap().clone();
         for id in &ids {
             let (a, b) = (placed.brush(id).unwrap().at, moved.brush(id).unwrap().at);
             assert!((b[0] - a[0] - 1.0).abs() < 1e-3 && (b[1] - a[1] - 1.0).abs() < 1e-3, "{id}");
         }
-        assert_eq!(app.blockout.step(true).unwrap().as_deref(), Some(&*format!("move {} and 2 more", ids[0])));
+        assert_eq!(app.blockout.step(&app.tool_store(), true).unwrap().as_deref(), Some(&*format!("move {} and 2 more", ids[0])));
         assert_eq!(app.blockout.doc().unwrap(), &placed);
         // Grouping and leaving the group are steps too.
-        app.blockout.group(&["a".into(), "b".into()], Some("front")).unwrap();
+        app.blockout.group(&app.tool_store(), &["a".into(), "b".into()], Some("front")).unwrap();
         assert_eq!(picked(app.blockout.doc().unwrap(), "a"), vec!["a", "b"]);
-        assert!(app.blockout.step(true).unwrap().is_some());
+        assert!(app.blockout.step(&app.tool_store(), true).unwrap().is_some());
         assert_eq!(app.blockout.doc().unwrap(), &placed);
-        assert!(app.blockout.step(true).unwrap().is_some());
+        assert!(app.blockout.step(&app.tool_store(), true).unwrap().is_some());
         assert_eq!(app.blockout.doc().unwrap(), &before);
-        assert!(app.blockout.place("palace", [0.0; 2], [0.0; 2]).is_err());
+        assert!(app.blockout.place(&app.tool_store(), "palace", [0.0; 2], [0.0; 2]).is_err());
     }
 }

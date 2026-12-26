@@ -54,16 +54,17 @@ fn a_mesa_has_a_flat_floor_and_a_top_in_the_middle() {
     }
 }
 
+/// What a car climbs here is this test's own: a Warthog's is not known.
+fn fits(g: &Ground, c: usize, r: usize) -> bool {
+    let car = Climber { name: "car".into(), width: 2.0, slope: Some(25.0), step: None };
+    (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| g.passable(c, r, &car) == Some(true)))
+}
+
 /// The cells a car gets to from the middle, on a map of the size levels are.
-/// What it climbs is this test's own: a Warthog's is not known.
 fn reached(style: Style, seed: u32) -> (Ground, Vec<[usize; 2]>) {
     let mut g = level(5);
     g.apply(&Op::Regenerate(new(style, seed))).expect("new ground");
-    let car = Climber { name: "car".into(), width: 2.0, slope: Some(25.0), step: None };
     let [w, h] = [g.columns() - 1, g.rows() - 1];
-    let fits = |c: usize, r: usize| {
-        (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| g.passable(c, r, &car) == Some(true)))
-    };
     let mut seen = vec![false; w * h];
     let mut cells = vec![[w / 2, h / 2]];
     seen[h / 2 * w + w / 2] = true;
@@ -72,7 +73,7 @@ fn reached(style: Style, seed: u32) -> (Ground, Vec<[usize; 2]>) {
         let [c, r] = cells[k];
         for [c, r] in [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]] {
             let inside = c > 0 && r > 0 && c < w - 1 && r < h - 1;
-            if inside && !seen[r * w + c] && fits(c, r) {
+            if inside && !seen[r * w + c] && fits(&g, c, r) {
                 seen[r * w + c] = true;
                 cells.push([c, r]);
             }
@@ -108,6 +109,64 @@ fn a_car_gets_down_from_the_middle_mesa() {
         let (g, cells) = reached(Style::Mesa, seed);
         let low = cells.iter().filter(|p| g.z(p[0], p[1]) < 3.0).count();
         assert!(low * 3 > g.columns() * g.rows(), "seed {seed}: it gets to {low} cells below");
+    }
+}
+
+#[test]
+fn a_car_gets_to_nearly_all_open_ground() {
+    for style in [Style::Hills, Style::Coast, Style::SnowRidges] {
+        for seed in [1, 2] {
+            let (g, cells) = reached(style, seed);
+            let [w, h] = [g.columns() - 1, g.rows() - 1];
+            let dry = |c: usize, r: usize| style != Style::Coast || g.z(c, r) > 0.0;
+            let open = (0..w * h)
+                .map(|i| [i % w, i / w])
+                .filter(|&[c, r]| c > 0 && r > 0 && c < w - 1 && r < h - 1)
+                .filter(|&[c, r]| dry(c, r) && fits(&g, c, r))
+                .count();
+            let got = cells.iter().filter(|p| dry(p[0], p[1])).count();
+            assert!(got * 10 >= open * 9, "{style:?} {seed}: it gets to {got} of {open} cells");
+        }
+    }
+}
+
+/// The highest place, and the highest at least 40 units from it.
+fn two_tops(g: &Ground) -> [f32; 2] {
+    let all = || (0..g.rows()).flat_map(|r| (0..g.columns()).map(move |c| [c, r]));
+    let top = all().max_by_key(|p| g.height(p[0], p[1])).expect("samples");
+    let far = |p: &[usize; 2]| p[0].abs_diff(top[0]).pow(2) + p[1].abs_diff(top[1]).pow(2) > 80 * 80;
+    let next = all().filter(far).map(|p| g.z(p[0], p[1])).fold(f32::MIN, f32::max);
+    [g.z(top[0], top[1]), next]
+}
+
+#[test]
+fn one_hill_and_one_ridge_stand_over_the_others() {
+    for style in [Style::Hills, Style::SnowRidges] {
+        for seed in [1, 2] {
+            let mut g = level(5);
+            g.apply(&Op::Regenerate(new(style, seed))).expect("new ground");
+            let [top, next] = two_tops(&g);
+            assert!(top > 13.0 && top > next * 1.2, "{style:?} {seed}: {top}, and then {next}");
+        }
+    }
+}
+
+#[test]
+fn a_coast_has_cliffs_by_the_sea() {
+    for seed in [1, 2, 3] {
+        let mut g = level(5);
+        g.apply(&Op::Regenerate(new(Style::Coast, seed))).expect("new ground");
+        let [w, h] = [g.columns() - 1, g.rows() - 1];
+        let by_the_sea = |c: usize, r: usize| {
+            let near = |v: usize, most: usize| (v.saturating_sub(28)..=(v + 28).min(most)).step_by(4);
+            near(r, h).any(|r| near(c, w).any(|c| g.z(c, r) < 0.0))
+        };
+        let steep = |c: usize, r: usize| {
+            let p = g.place(c, r).map(|v| v as f32 + 0.25);
+            g.at_place(p).is_some_and(|p| p.z > 0.5 && p.z < 8.0 && p.slope > 45.0)
+        };
+        let cells = (0..w * h).map(|i| (i % w, i / w)).filter(|&(c, r)| steep(c, r) && by_the_sea(c, r)).count();
+        assert!(cells > 400, "seed {seed}: {cells} cells of cliff by the sea");
     }
 }
 

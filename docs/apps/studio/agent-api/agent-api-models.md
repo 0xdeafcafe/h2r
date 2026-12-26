@@ -283,7 +283,8 @@ the same form as `sound.*`. Document IDs last for the Studio session,
 and edits live in memory.
 
 Graph blocks resolve across the map’s ordinary
-metadata, including blocks shared between tags in a store-built level.
+metadata, including blocks shared between tags in a store-built level,
+and with the tag's unsaved edits.
 
 - `anim.list {tag}`: the graph's animations, each
   `{index, name, type (base|overlay|replacement|unknown), frames,
@@ -352,7 +353,8 @@ metadata, including blocks shared between tags in a store-built level.
   tolerance. It is null when the source clip cannot open as a document,
   including aim grids.
 - `anim.read {doc, keys?}` returns `{doc, name, status, frame_rate,
-  frames, duration, revision, nodes}` for the document's current keys.
+  layers, frames, duration, revision, nodes}` for the document's current
+  keys, those under its layers (`layers` counts them).
   Each key includes `{frame, value, interp, tangent}`. A tangent has the
   channel's width and uses stored coordinates per frame (quaternion
   components for rotation). `status` is `{state, source_clip, edited,
@@ -383,6 +385,26 @@ metadata, including blocks shared between tags in a store-built level.
   key replaces one on its frame. A key that would leave the clip, a
   backwards range, or `by`/`at` with the wrong `op` is `INVALID_PARAMS`
   and changes nothing. Answers `{doc, revision, changed}`.
+- `anim.graph {tag, set?, clips?}`, `anim.graph.find {tag, set, state |
+  overlay}`, `anim.graph.clip {tag, clip}` and `anim.graph.edit {tag,
+  edits}` read and edit the graph itself: which clip plays in which state
+  of a set (`combat:rifle:br`), the transitions between states and the
+  events in each clip. They see the tag's unsaved edits, and a batch of
+  edits is one undo step, all or none
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
+- `anim.clip.edit {doc, edits, model?}` changes a whole document as one
+  undo step, all or none: `insert`, `cut`, `trim`, `retime`, `warp`,
+  `reverse`, `loop`, `mirror` and `foot_lock`. Answers `{doc, revision,
+  changed, frames, done, contacts, graph_edits, notes}`; `graph_edits`
+  is for `anim.graph.edit`, and brings the clip's events along. An edit
+  that is not one is `INVALID_PARAMS`, one that can't be done `REFUSED`
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#clips)).
+- `anim.clip.layers {doc, op?, ...}` lists the clips laid over a
+  document, or changes them as one undo step: `add` (`from_doc` or
+  `animation`, with `how`, `weight`, `at` and `nodes`), `set`, `remove`,
+  `move` and `flatten`. A weight is a number or a curve. `anim.pose`, a
+  build and `anim.save` play them. Answers `{doc, revision, changed,
+  layers}`.
 - `anim.new {tag, name, frames}` creates an empty base clip on the
   graph's skeleton. The name must contain a non-space character.
   `frames` is an integer from 1 to 32767.
@@ -611,6 +633,9 @@ the rotation leaves its stored quaternions unchanged.
 map scoping, lock updates and key round-trips through `anim.save`.
 `api/anim/transfer_tests.rs` covers `anim.retarget` and `anim.import`
 on the invented graph and an invented glTF file.
+`api/anim/graph_tests.rs` covers `anim.graph.*` on the same graph: the
+sets, a lookup that falls back to `any`, a batch as one undo step, a bad
+batch refused whole, and a state added with and without room.
 `api/anim/rig_tests.rs` covers `anim.nodes` (the tree, a search keeping
 the parent, the moving filter), `anim.key_pose` on the biped map (the
 interpolated turn pinned, the unkeyed translation at the model's rest,

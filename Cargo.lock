@@ -278,6 +278,7 @@ name = "anim-edit"
 version = "0.1.0"
 dependencies = [
  "hostfs",
+ "key-curves",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1073,6 +1074,7 @@ version = "0.1.0"
 dependencies = [
  "mesh-edit",
  "serde",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
 ]
 
@@ -1392,6 +1394,17 @@ dependencies = [
  "serde",
  "wasm-bindgen",
  "windows-link",
+]
+
+[[package]]
+name = "cine-edit"
+version = "0.1.0"
+dependencies = [
+ "key-curves",
+ "libm",
+ "path-array",
+ "serde",
+ "serde_yaml_ng",
 ]
 
 [[package]]
@@ -3136,6 +3149,20 @@ dependencies = [
  "variants",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "effect-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "key-curves",
+ "map",
+ "serde",
+ "serde_json",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4885,6 +4912,7 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
+ "assets",
  "audio",
  "building-kit",
  "campaign-evolved-game",
@@ -4908,6 +4936,7 @@ dependencies = [
  "hud-kit",
  "level-geo",
  "level-palettes",
+ "level-read",
  "lsp-server",
  "lsp-types",
  "map",
@@ -6319,6 +6348,20 @@ dependencies = [
  "serde_json",
  "sky-clouds",
  "wgpu",
+]
+
+[[package]]
+name = "level-read"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "building-kit",
+ "editor-core",
+ "level-geo",
+ "map",
+ "pathfind",
+ "scenario-core",
+ "tags",
 ]
 
 [[package]]
@@ -10140,10 +10183,19 @@ dependencies = [
  "naga",
  "serde",
  "serde_json",
+ "shader-program",
  "shaders",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shader-program"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -13870,6 +13922,7 @@ dependencies = [
  "bitmap-edit",
  "campaign-cards",
  "campaign-evolved-game",
+ "cine-edit",
  "content",
  "content-hash",
  "content-kit",
@@ -13886,6 +13939,7 @@ dependencies = [
  "h2-game",
  "h3-game",
  "hostfs",
+ "hs",
  "hud-kit-core",
  "indexmap",
  "level-packs",

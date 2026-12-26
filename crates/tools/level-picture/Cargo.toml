@@ -14,7 +14,7 @@ frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
 level-frame = { path = "../../engine/level-frame" }
 native-render = { path = "../../engine/native-render" }
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false, features = ["native-preview"] }
 serde.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
 wgpu = "30"

@@ -40,6 +40,7 @@ tag-writers = { path = "crates/formats/tag-writers" }
 tags-material = { path = "crates/formats/tags-material" }
 tag-defs-data = { path = "crates/formats/tag-defs-data" }
 anim-edit = { path = "crates/tools/anim-edit" }
+cine-edit = { path = "crates/tools/cine-edit" }
 sound-edit = { path = "crates/tools/sound-edit" }
 map = { path = "crates/formats/map" }
 assets = { path = "crates/platform/assets" }
@@ -103,6 +104,7 @@ boot = { path = "crates/apps/boot" }
 campaign-cards = { path = "crates/formats/campaign-cards" }
 content = { path = "crates/formats/content" }
 key-curves = { path = "crates/formats/key-curves" }
+shader-program = { path = "crates/formats/shader-program" }
 content-hash = { path = "crates/formats/content-hash" }
 level-packs = { path = "crates/formats/level-packs" }
 level-store = { path = "crates/formats/level-store" }
@@ -213,6 +215,10 @@ opt-level = 3
 
 # The disc-gated tests analyse the whole image; unoptimised that takes minutes.
 [profile.dev.package.analyze]
+opt-level = 2
+
+# Its tests weather whole maps, tens of steps each.
+[profile.dev.package.ground-edit]
 opt-level = 2
 
 [profile.dev.package.iced-x86]

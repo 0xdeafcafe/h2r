@@ -68,10 +68,12 @@ fn row(p: &PropDoc, thing: &Thing, heading: f32, extras: &Extras) -> Option<Shee
             degrees(heading.rem_euclid(360.)),
             nearest_heading(heading),
         )),
+        // The values are the teams by number, Neutral (8, as on every
+        // retail flag and starting point of no team) last: the row picked is
+        // the field's value. Any other number is a team the game has none for.
         ("picker", "team") => {
-            let team = int_of(thing, "team");
-            let current = if team < 0 { 0 } else { (team + 1) as usize };
-            picker(p, help, Prop::Team, values, current.min(last))
+            let team = usize::try_from(int_of(thing, "team")).unwrap_or(last);
+            picker(p, help, Prop::Team, values, team.min(last))
         }
         // The spawner's team is the document's property, not a field: None
         // first, then the teams in order.

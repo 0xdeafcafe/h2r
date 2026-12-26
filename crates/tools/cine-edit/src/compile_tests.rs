@@ -1,0 +1,591 @@
+use key_curves::{Ease, Keyed};
+
+use crate::doc::{Cinematic, Key, Shot, Title};
+use crate::timeline::*;
+use crate::timeline_tests::{add, blank, every_kind, point_shot, ramp, travel};
+use crate::{LIMITS, Limit};
+
+fn with(build: impl FnOnce(&mut Timeline)) -> Cinematic {
+    let mut doc = blank();
+    build(doc.timeline.as_mut().unwrap());
+    doc.check().unwrap();
+    doc
+}
+
+/// The calls of a compiled document with the tick each runs at.
+fn calls(doc: &Cinematic) -> Vec<(u32, String)> {
+    let mut clock = 0;
+    let mut calls = Vec::new();
+    for line in doc.compiled().source.lines().skip(1) {
+        let line = line.trim();
+        if let Some(ticks) = line
+            .strip_prefix("(sleep ")
+            .and_then(|l| l.strip_suffix(')'))
+        {
+            clock += ticks.parse::<u32>().unwrap();
+        } else if line != ")" {
+            calls.push((clock, line.to_owned()));
+        }
+    }
+    calls
+}
+
+fn has(doc: &Cinematic, tick: u32, call: &str) {
+    let calls = calls(doc);
+    assert!(
+        calls.iter().any(|(t, c)| *t == tick && c == call),
+        "no {call} at {tick} in {calls:#?}"
+    );
+}
+
+#[test]
+fn shots_compile_the_same_as_clips() {
+    let mut doc = blank();
+    doc.timeline = None;
+    let key = |k: u32| Key {
+        position: [k as f32, 0.0, 0.0],
+        orientation: [0.0; 3],
+    };
+    doc.shots = vec![
+        Shot::Cut {
+            point: "wide".into(),
+            ticks: 60,
+            travel: 0,
+        },
+        Shot::Cut {
+            point: "close".into(),
+            ticks: 30,
+            travel: 15,
+        },
+        Shot::Animation {
+            source: "dolly.jma".into(),
+            anchor: Some("mark".into()),
+            keys: (0..12).map(key).collect(),
+        },
+    ];
+    doc.titles = vec![Title {
+        name: "chapter".into(),
+        text: "One".into(),
+        tick: 60,
+        seconds: [0.5, 2.0, 0.5],
+    }];
+    let shots = doc.compiled();
+    let clips = doc.with_timeline(doc.to_timeline()).compiled();
+    assert_eq!(clips.source, shots.source);
+    assert_eq!(
+        (clips.shot_of, clips.titles, clips.flags),
+        (shots.shot_of, shots.titles, shots.flags)
+    );
+    assert_eq!(clips.points.len(), shots.points.len());
+    for (a, b) in clips.points.iter().zip(&shots.points) {
+        assert_eq!(a.name, b.name);
+        for (x, y) in a
+            .position
+            .iter()
+            .chain(&a.orientation)
+            .zip(b.position.iter().chain(&b.orientation))
+        {
+            assert!((x - y).abs() <= 1e-5, "{}: {x} and {y}, limit 1e-5", a.name);
+        }
+    }
+}
+
+#[test]
+fn a_moving_camera_becomes_points_along_its_way() {
+    let doc = with(|l| {
+        let path = Stand::Path(travel([0.0; 3], [12.0, 0.0, 0.0], 12.0));
+        let mut shot = Camera::new(path);
+        shot.fov = Some(ramp(70.0, 58.0, 12.0));
+        add(l, MAIN, 0, 13, What::Camera(shot));
+    });
+    let out = doc.compiled();
+    let made: Vec<(&str, f32)> = out.points[2..]
+        .iter()
+        .map(|p| (p.name.as_str(), p.position[0]))
+        .collect();
+    let want = [
+        ("test_0_0", 0.0),
+        ("test_0_1", 5.0),
+        ("test_0_2", 10.0),
+        ("test_0_3", 12.0),
+    ];
+    for (made, want) in made.iter().zip(&want) {
+        assert_eq!(made.0, want.0);
+        assert!((made.1 - want.1).abs() < 1e-5, "{made:?}, want {want:?}");
+    }
+    assert_eq!(made.len(), 4);
+    has(&doc, 0, "(camera_set test_0_0 0)");
+    has(&doc, 0, "(camera_set test_0_1 5)");
+    has(&doc, 10, "(camera_set test_0_3 2)");
+    has(&doc, 0, "(camera_set_field_of_view 65 5)");
+    has(&doc, 10, "(camera_set_field_of_view 58 2)");
+    has(&doc, 13, "(camera_set_field_of_view 70 0)");
+    assert!(out.limits.iter().all(|l| !l.lost) && !out.limits.is_empty());
+}
+
+#[test]
+fn a_still_camera_is_one_call() {
+    let doc = with(|l| {
+        let mut shot = Camera::new(Stand::Point {
+            point: "wide".into(),
+        });
+        shot.look = Some(Look::Flag {
+            flag: "mark".into(),
+        });
+        shot.focus = Some(Focus {
+            distance: Keyed::Fixed(4.5),
+            blur: Keyed::Fixed(0.5),
+        });
+        add(l, MAIN, 0, 100, What::Camera(shot));
+    });
+    let sets = calls(&doc)
+        .iter()
+        .filter(|(_, c)| c.starts_with("(camera_set "))
+        .count();
+    assert_eq!(sets, 1);
+    has(&doc, 0, "(cinematic_screen_effect_start true)");
+    has(
+        &doc,
+        0,
+        "(cinematic_screen_effect_set_depth_of_field 4.5 0.5 0.5 0 0.5 0.5 0)",
+    );
+    has(&doc, 100, "(cinematic_screen_effect_stop)");
+}
+
+#[test]
+fn an_actor_acts() {
+    let doc = with(|l| {
+        let walk = Body::Animation {
+            graph: r"objects\chief".into(),
+            animation: "walk".into(),
+            looped: true,
+        };
+        let wave = Body::Animation {
+            graph: r"objects\chief".into(),
+            animation: "wave".into(),
+            looped: false,
+        };
+        add(l, MAIN, 0, 30, What::Body(walk));
+        let clip = add(l, MAIN, 30, 20, What::Body(wave));
+        clip.from = 4.0;
+        clip.fade_in = Fade {
+            ticks: 5,
+            ease: Ease::Linear,
+        };
+        add(
+            l,
+            MAIN,
+            60,
+            30,
+            What::Body(Body::Recording {
+                recording: "chief_run".into(),
+            }),
+        );
+        add(
+            l,
+            MAIN,
+            10,
+            10,
+            What::Move(Move {
+                travel: travel([5.0, 0.0, 0.0], [9.0, 0.0, 0.0], 10.0),
+                yaw: None,
+            }),
+        );
+        add(
+            l,
+            MAIN,
+            5,
+            10,
+            What::Face(Face {
+                mouth: None,
+                expression: Some("angry".into()),
+            }),
+        );
+    });
+    has(&doc, 0, "(object_create chief_object)");
+    has(&doc, 0, "(object_teleport chief_object test_f1)");
+    has(
+        &doc,
+        0,
+        r#"(custom_animation_loop chief_object "objects\\chief" "walk" false)"#,
+    );
+    has(
+        &doc,
+        30,
+        r#"(unit_custom_animation_at_frame chief_object "objects\\chief" "wave" true 4)"#,
+    );
+    has(&doc, 50, "(unit_stop_custom_animation chief_object)");
+    has(&doc, 60, "(recording_play chief_object chief_run)");
+    has(&doc, 90, "(recording_kill chief_object)");
+    has(&doc, 10, "(object_teleport chief_object test_f2)");
+    has(
+        &doc,
+        5,
+        r#"(unit_set_emotional_state chief_object "angry" 1 0)"#,
+    );
+    has(
+        &doc,
+        15,
+        r#"(unit_set_emotional_state chief_object "angry" 0 0)"#,
+    );
+    let stops = calls(&doc)
+        .iter()
+        .filter(|(_, c)| c.starts_with("(unit_stop"))
+        .count();
+    assert_eq!(stops, 1, "the wave takes the walk over");
+    let out = doc.compiled();
+    assert_eq!(out.flags.len(), 3);
+    assert_eq!(out.flags[2].position, [5.0, 0.0, 0.0]);
+    assert!(
+        out.limits
+            .iter()
+            .any(|l| l.lost && l.kind == Some(Kind::Move))
+    );
+}
+
+#[test]
+fn sounds_effects_fades_and_the_sun() {
+    let doc = with(|l| {
+        let tag = |looped| SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped,
+        };
+        add(
+            l,
+            MAIN,
+            0,
+            20,
+            What::Sound(Sound {
+                source: tag(false),
+                volume_db: Keyed::Fixed(-20.0),
+            }),
+        );
+        let clip = add(
+            l,
+            MAIN,
+            30,
+            20,
+            What::Sound(Sound {
+                source: tag(true),
+                volume_db: Keyed::Fixed(0.0),
+            }),
+        );
+        clip.fade_out = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+        let line = Line {
+            sound: r"sound\hello".into(),
+            speaker: Some("chief".into()),
+            subtitle: String::new(),
+        };
+        add(l, MAIN, 7, 20, What::Dialogue(line));
+        let spot = Spot::Place {
+            position: Keyed::Fixed([1.0, 2.0, 3.0]),
+            turn: Keyed::Fixed([0.0; 3]),
+        };
+        add(
+            l,
+            MAIN,
+            9,
+            5,
+            What::Effect(Effect {
+                effect: r"effects\dust".into(),
+                spot,
+            }),
+        );
+        let spot = Spot::Actor {
+            actor: "chief".into(),
+            marker: "head".into(),
+        };
+        add(
+            l,
+            MAIN,
+            9,
+            5,
+            What::Effect(Effect {
+                effect: r"effects\spark".into(),
+                spot,
+            }),
+        );
+        let clip = add(
+            l,
+            MAIN,
+            40,
+            30,
+            What::Fade(Colour {
+                colour: [1.0, 0.5, 0.0],
+                amount: Keyed::Fixed(1.0),
+            }),
+        );
+        clip.fade_in.ticks = 15;
+        clip.fade_out.ticks = 10;
+        add(
+            l,
+            MAIN,
+            0,
+            11,
+            What::TimeOfDay(TimeOfDay {
+                hour: ramp(23.0, 25.0, 10.0),
+            }),
+        );
+    });
+    has(&doc, 0, r#"(sound_impulse_start "sound\\wind" none 0.1)"#);
+    has(&doc, 30, r#"(sound_looping_start "sound\\wind" none 1)"#);
+    has(&doc, 45, r#"(sound_looping_set_scale "sound\\wind" 0.5)"#);
+    has(&doc, 50, r#"(sound_looping_stop "sound\\wind")"#);
+    has(
+        &doc,
+        7,
+        r#"(sound_impulse_start "sound\\hello" chief_object 1)"#,
+    );
+    has(&doc, 9, r#"(effect_new "effects\\dust" test_f1)"#);
+    has(
+        &doc,
+        9,
+        r#"(effect_new_on_object_marker "effects\\spark" chief_object "head")"#,
+    );
+    has(&doc, 40, "(fade_out 1 0.5 0 15)");
+    has(&doc, 60, "(fade_in 1 0.5 0 10)");
+    has(&doc, 0, "(time_of_day_speed 0)");
+    has(&doc, 0, "(time_of_day_set 23)");
+    has(&doc, 5, "(time_of_day_set 0)");
+    has(&doc, 10, "(time_of_day_set 1)");
+    let limits = doc.compiled().limits;
+    assert!(limits.is_empty(), "{limits:?}");
+}
+
+#[test]
+fn a_nested_sequence_is_laid_out_in_the_script() {
+    let doc = with(|l| {
+        l.sequences.insert("inner".into(), Sequence::default());
+        add(l, "inner", 0, 10, point_shot("wide"));
+        add(l, "inner", 10, 10, point_shot("close"));
+        add(
+            l,
+            "inner",
+            12,
+            1,
+            What::Event(Event {
+                call: "(print hello)".into(),
+            }),
+        );
+        add(
+            l,
+            MAIN,
+            20,
+            20,
+            What::Sequence(Nested {
+                sequence: "inner".into(),
+            }),
+        );
+    });
+    has(&doc, 20, "(camera_set wide 0)");
+    has(&doc, 30, "(camera_set close 0)");
+    has(&doc, 32, "(print hello)");
+}
+
+#[test]
+fn what_the_game_cannot_play_is_said() {
+    let kinds: std::collections::BTreeSet<Kind> = LIMITS.iter().map(|(k, _)| *k).collect();
+    assert_eq!(kinds.len(), Kind::ALL.len(), "every kind has its say");
+    let out = every_kind().compiled();
+    let lost: std::collections::BTreeSet<Kind> = out
+        .limits
+        .iter()
+        .filter(|l| l.lost)
+        .filter_map(|l| l.kind)
+        .collect();
+    let want = [
+        Kind::Move,
+        Kind::Face,
+        Kind::Weapon,
+        Kind::Dialogue,
+        Kind::Light,
+    ];
+    assert_eq!(lost, want.into());
+    let text = out.limits_text();
+    assert!(
+        text.starts_with("Movement: not played: ") || text.contains("\nMovement: not played: "),
+        "{text}"
+    );
+    let mut seen: Vec<&Limit> = Vec::new();
+    for l in &out.limits {
+        assert!(!seen.contains(&l), "said twice: {l:?}");
+        seen.push(l);
+    }
+}
+
+#[test]
+fn a_script_compiles_the_same_every_time_and_only_uses_names_it_has() {
+    let doc = every_kind();
+    let out = doc.compiled();
+    assert_eq!(out, doc.compiled());
+    for (_, call) in calls(&doc) {
+        let words: Vec<&str> = call.trim_matches(['(', ')']).split(' ').collect();
+        let known = match words[0] {
+            "camera_set" => out.points.iter().any(|p| p.name == words[1]),
+            "object_teleport" | "effect_new" => out.flags.iter().any(|f| f.name == words[2]),
+            "cinematic_set_title" => out.titles.iter().any(|t| t.name == words[1]),
+            _ => true,
+        };
+        assert!(known, "{call}");
+    }
+    let mut names: Vec<_> = out.points.iter().map(|p| &p.name).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), out.points.len());
+}
+
+#[test]
+fn somebody_the_build_places_is_made_and_taken_away() {
+    let mut doc = blank();
+    let line = doc.timeline.as_mut().unwrap();
+    line.cast[0].tag = Some(r"bipd:objects\chief".into());
+    add(line, MAIN, 0, 60, point_shot("wide"));
+    doc.check().unwrap();
+    has(&doc, 0, "(object_create chief_object)");
+    has(&doc, 60, "(object_destroy chief_object)");
+    let out = doc.compiled();
+    assert!(
+        out.end_source.contains("(object_destroy chief_object)"),
+        "{}",
+        out.end_source
+    );
+
+    for bad in ["objects\\chief", "biped:objects\\chief", "bipd:"] {
+        let line = doc.timeline.as_mut().unwrap();
+        line.cast[0].tag = Some(bad.into());
+        assert!(doc.check().unwrap_err().contains("a tag is"), "{bad}");
+    }
+}
+
+#[test]
+fn what_changes_the_world_is_listed() {
+    let quiet = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        add(
+            l,
+            MAIN,
+            0,
+            10,
+            What::TimeOfDay(TimeOfDay {
+                hour: Keyed::Fixed(6.0),
+            }),
+        );
+    });
+    let world = quiet.compiled().world;
+    assert!(world.is_empty(), "{world:?}");
+
+    // A call written by hand counts, whatever it is.
+    let loud = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        let call = "(sound_impulse_stop a)".to_owned();
+        add(l, MAIN, 20, 1, What::Event(Event { call }));
+    });
+    assert_eq!(
+        loud.compiled().world,
+        [(20, "(sound_impulse_stop a)".to_owned())]
+    );
+}
+
+#[test]
+fn the_end_script_puts_back_what_was_on() {
+    let doc = with(|l| {
+        let mut shot = Camera::new(Stand::Point {
+            point: "wide".into(),
+        });
+        shot.fov = Some(Keyed::Fixed(40.0));
+        add(l, MAIN, 0, 60, What::Camera(shot));
+        let source = SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped: true,
+        };
+        add(
+            l,
+            MAIN,
+            0,
+            60,
+            What::Sound(Sound {
+                source,
+                volume_db: Keyed::Fixed(0.0),
+            }),
+        );
+    });
+    assert_eq!(doc.end_script(), "test_end");
+    assert_eq!(
+        doc.compiled().end_source,
+        r#"(script static void test_end
+    (camera_set_field_of_view 70 0)
+    (sound_looping_stop "sound\\wind")
+    (camera_control false)
+    (cinematic_stop)
+)
+"#
+    );
+}
+
+fn mix(name: &str, volume_db: f64) -> What {
+    What::Sound(Sound {
+        source: SoundSource::Mix { mix: name.into() },
+        volume_db: Keyed::Fixed(volume_db),
+    })
+}
+
+#[test]
+fn a_mix_is_trimmed_and_faded_in_a_sound_of_its_own() {
+    let doc = with(|l| {
+        let clip = add(l, MAIN, 10, 30, mix("sounds/The score", -20.0));
+        clip.from = 45.0;
+        clip.fade_out = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+    });
+    has(
+        &doc,
+        10,
+        r#"(sound_impulse_start "cinematics\\test\\the_score" none 1)"#,
+    );
+    let out = doc.compiled();
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+    assert!(out.world.is_empty(), "{:?}", out.world);
+    let [sound] = &out.sounds[..] else {
+        panic!("{:?}", out.sounds)
+    };
+    assert_eq!(sound.tag, r"cinematics\test\the_score");
+    assert_eq!(sound.file(), "sounds/The score.mix.yaml");
+    assert_eq!(sound.from, 1.5);
+    // A tenth as loud, and gone at the end: a gain for each tick's two ends.
+    assert_eq!(sound.gains.len(), 31);
+    for (i, want) in [(0, 0.1), (20, 0.1), (25, 0.05), (30, 0.0)] {
+        let gain = sound.gains[i];
+        assert!((gain - want).abs() < 1e-9, "{gain} at tick {i}, not {want}");
+    }
+}
+
+#[test]
+fn clips_that_sound_the_same_share_one_sound() {
+    let doc = with(|l| {
+        add(l, MAIN, 0, 30, mix("score", 0.0));
+        add(l, MAIN, 60, 30, mix("score", 0.0));
+        add(l, MAIN, 120, 30, mix("score", -6.0));
+        add(l, MAIN, 180, 30, mix("other/score.mix.yaml", 0.0));
+    });
+    let out = doc.compiled();
+    let tags: Vec<&str> = out.sounds.iter().map(|s| s.tag.as_str()).collect();
+    assert_eq!(
+        tags,
+        [
+            r"cinematics\test\score",
+            r"cinematics\test\score_2",
+            r"cinematics\test\score_3"
+        ]
+    );
+    has(
+        &doc,
+        60,
+        r#"(sound_impulse_start "cinematics\\test\\score" none 1)"#,
+    );
+    assert_eq!(out.sounds[2].file(), "other/score.mix.yaml");
+}

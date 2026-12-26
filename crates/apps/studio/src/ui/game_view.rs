@@ -282,18 +282,13 @@ impl GameViewUi {
             eye: Some(pointer.camera.eye()),
             hit: (hovered && app.tool_options.readout).then(|| app.session.surface_hit(&pointer.ray)).flatten(),
         });
+        let before = *app.session.camera();
         // A game behind this picture may already draw the marks and the
         // gizmo in its own: here they are Studio's.
-        let by_game = (app.pairing.placements.drawn_by_game(), app.pairing.gizmo.drawn_by_game());
-        app.pairing.placements.set_drawn_by_game(false);
-        app.pairing.gizmo.set_drawn_by_game(false);
-        let before = *app.session.camera();
-        let world = World { origin, size, camera, steer: true, cancel };
+        let world = World { origin, size, camera, steer: true, cancel, marks_by_game: false, gizmo_by_game: false };
         let mut asked = Vec::new();
         viewport.draw(ui, app, gpu, &world, &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
-        app.pairing.placements.set_drawn_by_game(by_game.0);
-        app.pairing.gizmo.set_drawn_by_game(by_game.1);
         if before != *app.session.camera() {
             // Both are sent it before this frame is submitted, so the
             // game's picture takes over from the same place.
@@ -741,6 +736,8 @@ fn edit(
         // the moved eye goes to the game before this frame is submitted.
         steer: app.pairing.view.mode() == Mode::Editor,
         cancel,
+        marks_by_game: app.pairing.placements.drawn_by_game(),
+        gizmo_by_game: app.pairing.gizmo.drawn_by_game(),
     };
     let mut asked = Vec::new();
     viewport.draw(ui, app, gpu, &world, &mut asked);

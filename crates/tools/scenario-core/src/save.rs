@@ -458,7 +458,8 @@ fn write_snapshot<R: Read + Seek>(
         editor.patch_metadata(g.root, &pair)?;
     }
     // A top block written whole with its nested blocks (the encounter
-    // editor's squads or zones): laid out where it will land, its nested
+    // editor's squads or zones, another tag's block that holds blocks):
+    // laid out where it will land, its nested
     // pairs rebased to there, then the root pair pointed at it.
     for g in &changes.tree_grown {
         let address = editor.next_metadata_address(16)?;

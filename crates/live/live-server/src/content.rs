@@ -58,6 +58,7 @@ use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
+use live_proto::disc_mark::{self, Way};
 use live_proto::maps::{
     self, Action, BaseInfo, CONTENT_MODERATED, CONTENT_REPORTED, CONTENT_STORED,
     CONTENT_UPLOADS_SET, ContentStored, Credit, Credited, Detailed, Details, Downloaded,
@@ -782,9 +783,17 @@ pub struct Stored {
     pub stored: bool,
 }
 
+/// The refusal of an upload that holds the mark of what is built from a
+/// player's own disc.
+pub(crate) fn from_disc(way: Way) -> ApiError {
+    let name = "This file".into();
+    forbidden(disc_mark::Refused { name, way }.to_string())
+}
+
 /// Streams a request body into `out` (nothing is stored until the caller
 /// finishes it), hashing as it goes, and stops at the cap: `layer` bytes,
-/// or `map` bytes when it starts as a whole map does.
+/// or `map` bytes when it starts as a whole map does; and at the mark of
+/// what is built from a player's own disc.
 async fn receive(
     body: Body,
     out: &mut crate::blobs::BlobWriter,
@@ -795,6 +804,7 @@ async fn receive(
     let mut hasher = ::content_hash::Hasher::default();
     let mut head = Vec::new();
     let mut size = 0u64;
+    let mut mark = disc_mark::Scanner::default();
     let over = |whole: bool| {
         too_large(if whole {
             format!("a whole map is at most {} MiB", map / MIB)
@@ -816,6 +826,10 @@ async fn receive(
             return Err(over(whole));
         }
         hasher.update(&data);
+        mark.update(&data);
+        if mark.found() {
+            return Err(from_disc(Way::Upload));
+        }
         out.write(&data).await.map_err(|e| {
             eprintln!("live: content: {e}");
             unavailable("the content store cannot write")

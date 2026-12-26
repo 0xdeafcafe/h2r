@@ -1066,7 +1066,7 @@ pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &m
         return;
     }
     app.firefight_tool();
-    let places = ff::places(app);
+    let places = ff::places(&app.session);
     let problems = app.firefight_problems();
     let checks = app.firefight_checklist();
     let dirty = app.firefight_dirty();

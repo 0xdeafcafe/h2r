@@ -501,7 +501,7 @@ impl App {
 
     /// The shown map's reader, its region in that reader (none for the
     /// whole of it) and a name for its errors.
-    fn shown_reader(&self) -> Result<(Box<dyn ReadSeek>, Option<(u64, u64)>, String), String> {
+    pub(super) fn shown_reader(&self) -> Result<(Box<dyn ReadSeek>, Option<(u64, u64)>, String), String> {
         if let Some(b) = &self.tag_browse {
             let src = self
                 .source

@@ -26,6 +26,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use content::disc_mark::{Refused, Scanner, Way};
 use content::patch::Source;
 use content::{Data, Library, MapId};
 use content_hash::{Hasher, Sha256};
@@ -105,9 +106,12 @@ impl Source for Region {
     }
 }
 
-fn hash_file(path: &Path) -> io::Result<(Sha256, u64, Vec<u8>)> {
+/// A map file's SHA-256, length and first [`HEAD`] bytes, and whether it holds
+/// what was built from the player's own disc.
+fn hash_file(path: &Path) -> io::Result<(Sha256, u64, Vec<u8>, bool)> {
     let mut f = File::open(path)?;
     let mut h = Hasher::default();
+    let mut mark = Scanner::default();
     let mut buf = vec![0; 1 << 20];
     let mut head = Vec::new();
     let mut len = 0u64;
@@ -120,9 +124,10 @@ fn hash_file(path: &Path) -> io::Result<(Sha256, u64, Vec<u8>)> {
             head.extend_from_slice(&buf[..n.min(HEAD - head.len())]);
         }
         h.update(&buf[..n]);
+        mark.update(&buf[..n]);
         len += n as u64;
     }
-    Ok((h.finish(), len, head))
+    Ok((h.finish(), len, head, mark.found()))
 }
 
 /// The packages that are mods: patch layers over a base, not a converted
@@ -182,7 +187,13 @@ pub fn installed(
                     path
                 }
             };
-            let (sha256, len, head) = hash_file(&path)?;
+            let (sha256, len, head, from_disc) = hash_file(&path)?;
+            if from_disc {
+                anyhow::bail!(Refused {
+                    name: p.manifest.display_name(),
+                    way: Way::Publish,
+                });
+            }
             let size = u32::try_from(len)
                 .map_err(|_| anyhow::anyhow!("{len} bytes is too large for a map"))?;
             Ok(FoundMod {
@@ -344,6 +355,27 @@ mod tests {
             Some(Box::new(Cursor(other.clone())) as Box<dyn Source>)
         });
         assert!(found.mods.is_empty(), "a base that is not the package's");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_mod_built_from_the_players_disc_is_left_out_with_a_notice() {
+        let root = scratch("disc");
+        let maps = content::store::maps_dir(&root);
+        let base = invented(1, 0x55, 4096);
+        let (mut walls, mut ours) = (base.clone(), base.clone());
+        let mark = content::disc_mark::MARK;
+        walls[0x900..0x900 + mark.len()].copy_from_slice(&mark);
+        ours[0x900] = 9;
+        package(&maps, "walls", "Walls", "midship", &base, &walls);
+        package(&maps, "ours", "Ours", "midship", &base, &ours);
+        let found = installed(&root, &root.join("scratch"), &mut |_| {
+            Some(Box::new(Cursor(base.clone())) as Box<dyn Source>)
+        });
+        let names: Vec<&str> = found.mods.iter().map(|m| &m.info.name[..]).collect();
+        assert_eq!(names, ["Ours"]);
+        assert_eq!(found.notices.len(), 1, "{:?}", found.notices);
+        assert!(found.notices[0].contains("Walls is built from your own disc"));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

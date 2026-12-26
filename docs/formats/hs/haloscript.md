@@ -474,6 +474,22 @@ round-trips:
 H2_DISC=disc/halo2.iso cargo test -p hs --release --test compile_disc -- --ignored --nocapture
 ```
 
+**Without the executable.** `Catalog::of_map(scenario)`
+(`crates/formats/hs/src/interface.rs`) is a catalogue for compiling into a
+map with no game executable at hand, as a package build does. It holds the
+types and the calls a cutscene uses: control, objects, cameras, fades,
+sounds, effects, animations. The map's own scripts add theirs: a builtin
+whose calls all have one shape gets those parameters, and one called in
+different shapes is taken without a parameter list. A call neither has is
+`call.unknown`.
+
+**Tables from a tag.** `Scenario::from_tables(nodes, strings, scripts,
+globals, references)` reads the five tables from their bytes, with no cache
+around them. `Scenario::calling_after(caller, called)` makes one script run
+another when it is done: the caller's body goes into a `begin` with the call
+after it. The caller is a `startup`, `dormant` or `static void` script, since
+a `continuous` one never ends and another's value is its last line.
+
 ## Casts (E)
 
 `0x0020a290(value, to = cx, from = dx)` converts every evaluated value to
