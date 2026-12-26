@@ -7,7 +7,7 @@ use super::super::level_file::tests::{Temp, said};
 use super::*;
 
 /// The invented level's one light tag, which no palette lists.
-const LAMP: &str = r"ligh:objects\test\spare_kit";
+const LAMP: &str = r"ligh:objects\test\kit";
 
 fn open(name: &str) -> (Temp, App) {
     let t = Temp::with(name, &fixture::fixture_with_spare(*b"ligh"));
