@@ -1,4 +1,4 @@
-//! The recorded load and its replay on the small built map of
+//! The recorded load and the file made of it, on the small built map of
 //! `api::tests`, at an offset inside a larger file as in a disc image.
 
 use super::*;
@@ -6,7 +6,10 @@ use crate::api::{
     self, method,
     tests::{THING, registry, tiny},
 };
+use hostfs::ReadOnly as _;
 use serde_json::json;
+use std::path::Path;
+use std::sync::Arc;
 
 /// The map 0x1000 bytes into an image, with padding after it.
 fn image() -> (Vec<u8>, u64, u64) {
@@ -17,12 +20,24 @@ fn image() -> (Vec<u8>, u64, u64) {
     (image, 0x1000, map.len() as u64)
 }
 
+/// The document opened from the ranges as Studio does: by path, from a file
+/// system with nothing else in it.
+fn reopen(ranges: Ranges) -> WebDoc {
+    let path = Path::new("/maps/tiny.map");
+    let mut fs = hostfs::Overlay::new(Arc::new(hostfs::MemFs::new()));
+    fs.add(path, Arc::new(SentMap::new(ranges).unwrap())).unwrap();
+    hostfs::portable::scoped(Arc::new(fs), || {
+        let mut map = Map::from_reader(hostfs::portable::File::open(path).unwrap()).unwrap();
+        WebDoc::load(&mut map, registry()).unwrap()
+    })
+}
+
 fn fields(doc: &mut WebDoc) -> serde_json::Value {
     api::call(Some(doc), method::TAG_DATA, &json!({ "tag": THING })).unwrap()
 }
 
 #[test]
-fn the_replay_is_the_document_the_worker_loaded() {
+fn the_sent_file_opens_as_the_document_the_worker_loaded() {
     let (image, base, len) = image();
     let (mut loaded, ranges) = record(io::Cursor::new(image.clone()), base, len, registry()).unwrap();
     // The ranges round-trip through the buffer the worker sends.
@@ -34,24 +49,31 @@ fn the_replay_is_the_document_the_worker_loaded() {
         assert!(o >= base && o + b.len() as u64 <= base + len, "{o:#x}+{}", b.len());
         assert_eq!(b, &image[o as usize..o as usize + b.len()]);
     }
-    let mut replayed = replay(&sent, registry()).unwrap();
-    assert_eq!(replayed.name, loaded.name);
-    assert_eq!(replayed.scenario_path, loaded.scenario_path);
-    assert_eq!(replayed.tags().len(), loaded.tags().len());
-    assert_eq!(fields(&mut replayed), fields(&mut loaded));
+    let mut reopened = reopen(sent);
+    assert_eq!(reopened.name, loaded.name);
+    assert_eq!(reopened.scenario_path, loaded.scenario_path);
+    assert_eq!(reopened.tags().len(), loaded.tags().len());
+    assert_eq!(fields(&mut reopened), fields(&mut loaded));
 }
 
 #[test]
 fn a_read_outside_the_ranges_is_refused() {
-    let (image, base, len) = image();
-    let (_, ranges) = record(io::Cursor::new(image), base, len, registry()).unwrap();
-    let mut r = Replay::new(&ranges);
-    r.seek(SeekFrom::Start(0)).unwrap();
-    let err = r.read(&mut [0u8; 4]).unwrap_err();
-    assert!(err.to_string().contains("not among the bytes"), "{err}");
-    // At the container's end a read is the end, as a file answers it.
-    r.seek(SeekFrom::End(0)).unwrap();
-    assert_eq!(r.read(&mut [0u8; 4]).unwrap(), 0);
+    let mut ranges = Ranges { base: 0x1000, len: 0x40, end: 0x2000, ..Ranges::default() };
+    ranges.keep(0x1000, b"daeh");
+    ranges.keep(0x1010, b"tail");
+    let map = SentMap::new(ranges.clone()).unwrap();
+    assert_eq!(map.size(), 0x40);
+    // Offsets are the map's; a run that ends early gives what it has.
+    let mut buf = [0u8; 8];
+    assert_eq!(map.read_at(0, &mut buf).unwrap(), 4);
+    assert_eq!(&buf[..4], b"daeh");
+    let err = map.read_at(4, &mut buf).unwrap_err();
+    assert!(err.to_string().contains("0x4: not among the bytes"), "{err}");
+    // At the map's end a read is the end, as a file answers it.
+    assert_eq!(map.read_at(0x40, &mut buf).unwrap(), 0);
+    // A map its container cannot hold is refused.
+    ranges.len = 0x1001;
+    assert!(SentMap::new(ranges).is_err());
 }
 
 #[test]
@@ -87,7 +109,7 @@ fn bad_buffers_are_named() {
 fn the_worker_save_writes_what_the_document_save_writes() {
     let (image, base, len) = image();
     let (_, ranges) = record(io::Cursor::new(image.clone()), base, len, registry()).unwrap();
-    let mut doc = replay(&ranges, registry()).unwrap();
+    let mut doc = reopen(ranges);
     for (path, value) in [("mode", json!("auto")), ("parts[1].weight", json!(4.5))] {
         api::call(Some(&mut doc), method::TAG_SET, &json!({ "tag": THING, "path": path, "value": value })).unwrap();
     }

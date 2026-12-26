@@ -1,7 +1,7 @@
 # Studio's crates in the browser
 
 Status: Partly built. The crates behind Studio's documents take their files and clocks from the browser's layers and have a CI check; the tools' panels, the viewport and the crates under "No check" stay native.
-Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`.
+Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
 Studio's native build links 216 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
@@ -199,15 +199,18 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 
 ## Opening a map in a document
 
-Design. The documents open a `scenario_edit::MapSource` (a path or bytes) or an `editor_core::MapSource` (a disc or a folder). The browser has neither until the page gives it one.
+Partly built: the open map is the file `/maps/<name>.map`, and the tag document opens it. The other documents take the same path, and wait for the worker to send the bytes they read.
 
-| Step | Where | What |
-|---|---|---|
-| 1 | `web/src/halo2/studio/host.ts`, `worker.ts` | the worker loads the document over a `Recorder` and sends the ranges it read, as `doc.open` does for `WebDoc` |
-| 2 | `studio-web` at start | `hostfs::install` an `Overlay` over a `MemFs`, and `host_clock::install` with the page's `performance.now()` and `Date.now()` |
-| 3 | the page's `Opened` event | `Overlay::add` the ranges at `/maps/<name>.map` as a `ReadOnly`; a read outside them is an error, not zeroes |
-| 4 | `editor_core::MapSource`, `scenario_edit::Session::open` | open that path as natively |
-| 5 | Save | the document writes to `hostfs`; the page downloads the file or hands the patches to `doc.save` |
+| Step | Where | What | State |
+|---|---|---|---|
+| 1 | `web/src/halo2/worker.ts`, `h2_web::ranges::record` | the worker loads the document over a `Recorder` and sends the ranges it read | built for the tag document |
+| 2 | `run::start`, `page::install_clock` | the page's `performance.now()` and `Date.now()` are the `host_clock` | built |
+| 3 | `WebStudio::open_ranges`, `web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
+| 4 | `shell::open_doc` | the document opens the path | built for the tag document |
+| 5 | `scenario_edit::Session::open`, `editor_core::MapSource` | open the same path. `h2-web` needs a recorded load for each: the scenario document reads the BSP regions and their raw geometry too | design |
+| 6 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+
+What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
 Packages and projects need files that outlive the page. OPFS sync access handles exist only in a worker and Studio runs on the main thread, so the worker owns the `PackFs` and Studio works on a `MemFs` copy of the open package, sent back on Save.
 
@@ -288,7 +291,18 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 
 ### Memory
 
-Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
+Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
+
+| Document | Largest level needs | Limit |
+|---|---|---|
+| tags | 8.5 MiB sent, about twice that held | 256 MiB |
+| scenario, multiplayer | about 100 MiB in all | 256 MiB |
+| scenario, campaign | about 375 MiB in all, before Dear ImGui's heap | 512 MiB, with the map before closed first |
+| the viewport's level | not measured | set from a measurement |
+
+The provider owns the memory, so its build and `--max-memory` in `scripts/studio-web.sh` change together.
+
+A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
 
 ## Next crates
 
@@ -300,8 +314,8 @@ Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, a
 ## Not verified
 
 - The step's crates have not been compiled for wasm32 with these layers; the states are read from the manifests, the lock file and the sources.
-- A document opened over an `Overlay` in a browser.
-- How long a level's pipelines take to build on the page's thread, and how much memory a level's load needs.
+- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag document so.
+- How long a level's pipelines take to build on the page's thread, and how much memory a level's textures and meshes need.
 - `wgpu` 30's limits on the browsers Studio supports: `native-render` asks for more than the WebGPU defaults where the adapter offers it.
 
 ## Related

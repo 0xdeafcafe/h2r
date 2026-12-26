@@ -57,6 +57,7 @@ web = [
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
     "dep:js-sys",
+    "dep:timeline",
 ]
 
 [dependencies]
@@ -275,12 +276,16 @@ incursion-live = { path = "../incursion-live", optional = true }
 # The web build's tag document and its agent API methods (`WebDoc`,
 # `api::call`; src/web.rs), without the h2-web module's page imports.
 h2-web = { path = "../h2-web", default-features = false }
+# The open map as a file its documents open (src/web/files.rs).
+hostfs.workspace = true
 
 # The web build's browser glue (src/web/page.rs, src/web/run.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4.80", optional = true }
 js-sys = { version = "0.3.107", optional = true }
+# The host clock the documents read, set from the page's.
+timeline = { path = "../../runtime/timeline", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = [
     "console",
     "CssStyleDeclaration",
@@ -291,6 +296,7 @@ web-sys = { version = "0.3.107", optional = true, features = [
     "HtmlElement",
     "Location",
     "Node",
+    "Performance",
     "Window",
 ] }
 

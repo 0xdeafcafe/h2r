@@ -4925,6 +4925,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "font",
+ "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
  "map",
@@ -11084,6 +11085,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "hostfs",
  "hot-render",
  "hs",
  "hud-edit",
@@ -11140,6 +11142,7 @@ dependencies = [
  "tempfile",
  "term-core",
  "term-keys",
+ "timeline",
  "ureq",
  "variants",
  "vfs",

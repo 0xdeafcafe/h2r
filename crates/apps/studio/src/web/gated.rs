@@ -28,7 +28,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
-        why: "their panels are part of the native editor, and the page does not give their documents a map yet (docs/apps/studio-web/studio-crates.md)",
+        why: "their panels are part of the native editor, and the open map's file has only the bytes the tag document reads (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
         instead: "their tags open in Tag data",
     },
     Gated {
