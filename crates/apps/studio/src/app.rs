@@ -2843,6 +2843,7 @@ impl App {
                 });
                 if done.is_ok() {
                     self.note_reach(of, was);
+                    self.follow_order(of);
                 }
                 done
             }

@@ -230,3 +230,21 @@ fn a_restored_draft_knows_what_was_for_everywhere() {
     save(&mut app);
     assert_eq!(lines(&app), [row("all", 7.0)]);
 }
+
+/// A folded list's bar says what it holds of the level's own.
+#[test]
+fn a_lists_bar_says_what_it_holds_for_this_map_only() {
+    let t = Temp::new("level-form");
+    let (mut app, mut api) = open(&t);
+    let bar = |app: &mut App, api: &mut Api| {
+        let page = call(api, app, m::TAG_FORM, json!({"tag": "weap"}));
+        page["blocks"].as_array().unwrap().iter().find(|b| b["path"] == "parts").unwrap()["level"].clone()
+    };
+    assert_eq!(bar(&mut app, &mut api), serde_json::Value::Null);
+    let set = |value: u32, reach: &str| json!({"tag": "weap", "path": "parts[1].value", "value": value, "for": reach});
+    call(&mut api, &mut app, m::TAG_SET, set(3, "everywhere"));
+    assert_eq!(bar(&mut app, &mut api), serde_json::Value::Null, "a value for every map");
+    call(&mut api, &mut app, m::TAG_SET, set(4, "level"));
+    let level = bar(&mut app, &mut api);
+    assert_eq!(level, json!({"values": 1, "entries": false, "text": "1 value only in this map"}));
+}

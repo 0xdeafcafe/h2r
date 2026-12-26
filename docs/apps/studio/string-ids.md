@@ -92,7 +92,10 @@ the same step, and the numbers that point at its entries follow
 ([tag-form-actions.md](tag-form-actions.md)). `tag.set` and `tag.reset`
 answer the entry's new `path` when it moved, and an entry added, copied or
 pasted goes in where its name does (`sorted`, with its `index`). Such a
-list's entries are not moved by hand: the reason says so.
+list's entries are not moved by hand: the reason says so. The form keeps
+showing the entry it showed, with what was open in it
+(`form::Shown::reordered`), and the selected row goes with its entry
+(`fields::PanelState::keep_selection`).
 
 Tests: `api/tests/string_id_tests.rs` and `app/string_ids.rs`.
 
