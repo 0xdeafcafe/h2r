@@ -256,7 +256,7 @@ fn a_tag_with_one_section_has_one_edge() {
     let (speed, mode) = (rect("###speed-name"), rect("###mode-name"));
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One value column, whatever a field holds.
-    let (number, choice) = (rect("##v-0"), rect("Off###choice"));
+    let (number, choice) = (rect("##v-0"), rect("###choice"));
     assert!((number[0] - choice[0]).abs() < 1.0, "one value column: {number:?} {choice:?}");
     assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);

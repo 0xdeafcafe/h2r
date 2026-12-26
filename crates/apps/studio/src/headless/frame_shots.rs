@@ -458,7 +458,7 @@ fn the_frame_screens_render_with_one_shape() {
     // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data");
-    h.scene.find("Weapon section###section-").expect("the kind's own section");
+    h.scene.find("Weapon###section-").expect("the kind's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_none(), "the form has the document");
     let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());

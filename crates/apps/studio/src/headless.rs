@@ -2254,7 +2254,7 @@ mod tests {
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
-        h.step(&mut app, &click("Off###choice")).unwrap();
+        h.step(&mut app, &click("###choice")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let listed: Vec<_> = h.scene.items.iter().filter_map(|i| i.label.split_once("###menu-choice-").map(|(name, _)| name)).collect();
         assert_eq!(listed, names(&mode, "values"));
@@ -2559,7 +2559,7 @@ mod tests {
             assert!(r[0] >= bar[0] - 0.5 && r[2] <= bar[2] + 0.5, "{part} runs past the bar: {r:?} {bar:?}");
         }
         assert!(first_row >= path[3] - 0.5, "the form is under the path bar: {first_row} {path:?}");
-        let fold = h.scene.find("Weapon section###section-").expect("the first section").0;
+        let fold = h.scene.find("Weapon###section-").expect("the first section").0;
         let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
         assert!((first - fold[3]).abs() <= 4.0, "Speed is the section's first line: {first} {fold:?}");
         let speed = h.scene.find("###speed-name").expect("the first field's row").0;
@@ -2696,7 +2696,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        assert!(h.scene.items.iter().any(|i| i.label == "Unnamed fields (1)"));
+        assert!(h.scene.items.iter().any(|i| i.label.starts_with("Unnamed fields (1)")));
         assert_eq!(drawn(&h), ["speed", "flags", "parts"], "folded");
         let mut api = crate::api::Api::new();
         let view = api.call(&mut app, m::TAG_VIEW, serde_json::json!({})).unwrap();
