@@ -10,8 +10,10 @@
 //! what the verified blob holds. No field is an offset, a length the
 //! receiver allocates by, or text.
 
+mod objective;
 mod state;
 
+pub use objective::ObjectiveCue;
 pub use state::{
     MAX_BYTES as MAX_STATE_BYTES, MAX_WAYPOINTS, MAX_WIDGETS, PerViewer, State, StateError, View, Viewer,
     WaypointView, Waypoint, Widget, WidgetView, fill_byte, view,
@@ -210,6 +212,11 @@ pub enum Cue {
     /// A checkpoint was made (`set_checkpoint`): a line in the feed. The
     /// checkpoint itself is the authority's, which makes every spawn.
     Checkpoint,
+    /// One team's objective HUD (`objective`, `objective_mark`, `meter`,
+    /// `countdown`; `vm::RulesExt::objectives`), whole. The authority sends a
+    /// team's when it changes and every [`OBJECTIVE_REPEAT`] ticks from the
+    /// first one on, an emptied one included, as the areas are.
+    Objective(ObjectiveCue),
 }
 
 /// What a player reads when a checkpoint is made.
@@ -295,6 +302,14 @@ pub const SUN_REPEAT: u32 = WALLS_REPEAT;
 pub const TITLE: u8 = 9;
 /// A checkpoint's kind byte.
 pub const CHECKPOINT: u8 = 10;
+/// A team's objective's kind byte.
+pub const OBJECTIVE: u8 = 11;
+/// How often the authority repeats each team's objective, in ticks:
+/// [`WALLS_REPEAT`], for the same reason.
+pub const OBJECTIVE_REPEAT: u32 = WALLS_REPEAT;
+/// The ticks between two cues for a team when only its gauge moved, so one a
+/// script steps every tick costs a client three cues a second.
+pub const METER_STEP: u32 = 10;
 
 impl Cue {
     /// The kind byte of the `Cue` record's payload.
@@ -311,6 +326,7 @@ impl Cue {
             Cue::Sun(_) => SUN,
             Cue::Title(_) => TITLE,
             Cue::Checkpoint => CHECKPOINT,
+            Cue::Objective(_) => OBJECTIVE,
         }
     }
 
@@ -348,6 +364,7 @@ impl Cue {
             }
             Cue::Title(text) => Ok(text.to_le_bytes().to_vec()),
             Cue::Checkpoint => Ok(Vec::new()),
+            Cue::Objective(objective) => objective.encode(),
         }
     }
 
@@ -423,6 +440,7 @@ impl Cue {
             }
             CHECKPOINT if bytes.is_empty() => Ok(Cue::Checkpoint),
             CHECKPOINT => Err(CueError::TrailingBytes),
+            OBJECTIVE => ObjectiveCue::decode(bytes, strings).map(Cue::Objective),
             kind => Err(CueError::UnknownKind(kind)),
         }
     }
@@ -517,6 +535,8 @@ pub enum CueError {
     TooManyMarkers(usize),
     /// A sound that is no sound-group entry of the blob's tag table.
     BadSound(u16),
+    /// An objective with a flag, a mark or a gauge no host sends.
+    BadObjective,
     /// A picker number past the two a script may offer.
     BadPicker(u8),
     /// More than [`crate::vm::MAX_PICK_ROWS`] rows in one offer.
@@ -861,8 +881,8 @@ mod tests {
         let bytes = full().encode().unwrap();
         // An unknown kind.
         assert_eq!(
-            Cue::decode(9, &bytes, &strings),
-            Err(CueError::UnknownKind(9))
+            Cue::decode(200, &bytes, &strings),
+            Err(CueError::UnknownKind(200))
         );
         // A payload over the record's bound.
         assert_eq!(
@@ -1231,7 +1251,7 @@ mod tests {
             let len = (next() % (MAX_CUE_BYTES as u64 + 4)) as usize;
             let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
             let any = (next() % 256) as u8;
-            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, TITLE, CHECKPOINT, any] {
+            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, TITLE, CHECKPOINT, OBJECTIVE, any] {
                 if let Ok(cue) = Cue::decode(kind, &bytes, &strings) {
                     assert_eq!(cue.kind(), kind);
                     assert_eq!(cue.encode().as_deref(), Ok(bytes.as_slice()));

@@ -18,10 +18,12 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ::rules::limits::{Spent, Write};
-use ::rules::show::{self, Audience, Cue, HoleValue, Message, State, To};
+use ::rules::caps::TICKS_PER_SECOND;
+use ::rules::show::{self, Audience, Cue, HoleValue, Message, ObjectiveCue, State, To};
 use ::rules::sun::Sun;
+use ::rules::ty::MAX_TEAMS;
 use ::rules::types::{StartLine, Type};
-use ::rules::vm::Arg;
+use ::rules::vm::{Arg, Objective};
 use ::rules::{Ir, caps};
 use guest_layout::GuestMemory;
 use guest_layout::entry::Cx;
@@ -293,11 +295,19 @@ fn clear_sun() {
     }
 }
 
-/// Forgets the held state and hides the HUDs it fed, and forgets the music
-/// and the script's clock: a new match, a machine that left its session or a
-/// lost game starts it empty.
+/// Forgets the host script's objectives and hides the HUD they fed.
+fn clear_objectives() {
+    if std::mem::replace(&mut *lock(&OBJECTIVES), NO_OBJECTIVES) != NO_OBJECTIVES {
+        crate::objective_hud::clear();
+    }
+}
+
+/// Forgets the held state and hides the HUDs it fed, and forgets the music,
+/// the objectives and the script's clock: a new match, a machine that left
+/// its session or a lost game starts it empty.
 pub fn clear_held() {
     clear_sun();
+    clear_objectives();
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
     *lock(&HEARD) = None;
     retract_held();
@@ -683,9 +693,12 @@ fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
         Cue::StartClip(_) | Cue::Title(_) | Cue::Checkpoint => vec![(Write::Cue, show::EVERYONE)],
         Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
         Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
-        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) | Cue::Sun(_) => {
-            vec![(Write::Standing, 0)]
-        }
+        Cue::Walls(_)
+        | Cue::Markers { .. }
+        | Cue::Pick(_)
+        | Cue::Music(_)
+        | Cue::Sun(_)
+        | Cue::Objective(_) => vec![(Write::Standing, 0)],
     }
 }
 
@@ -768,6 +781,57 @@ fn present_sun(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
     crate::match_sun::set_script(heard_sun(crate::match_sun::script(), told, now));
     Ok(())
+}
+
+/// Each team's objective as the host last said it: the newest cue, as (tick,
+/// sequence), and the state on this machine's clock. None until a team's
+/// first; the HUD goes once every team said is empty.
+type Objectives = [Option<((u32, u8), Objective)>; MAX_TEAMS];
+const NO_OBJECTIVES: Objectives = [None; MAX_TEAMS];
+static OBJECTIVES: Mutex<Objectives> = Mutex::new(NO_OBJECTIVES);
+
+/// How far a repeat's clock may be from the one a client counts before the
+/// client takes it: a third of a second, so the seconds do not twitch with
+/// the channel's delay.
+const CLOCK_SLACK: u32 = TICKS_PER_SECOND as u32 / 3;
+
+/// Takes a team's objective said at `key`, at this machine's tick `now`; a
+/// late cue changes nothing.
+fn take_objective(held: &mut Objectives, key: (u32, u8), said: &ObjectiveCue, now: u32) {
+    let Some(slot) = held.get_mut(usize::from(said.team)) else { return };
+    let mut next = said.at(now);
+    if let Some((at, last)) = slot {
+        if key <= *at {
+            return;
+        }
+        if let (Some(ends), Some(told)) = (last.ends, next.ends)
+            && ends.abs_diff(told) <= CLOCK_SLACK
+        {
+            next.ends = Some(ends);
+        }
+    }
+    *slot = Some((key, next));
+}
+
+/// Draws the host's objectives for this machine's local users, each tick, as
+/// the host draws its own (`crate::objective_hud`). Hidden once when every
+/// team's is empty.
+pub fn draw_objectives(cx: &Cx) {
+    let held = *lock(&OBJECTIVES);
+    if held == NO_OBJECTIVES {
+        return;
+    }
+    let objectives = held.map(|h| h.map_or(Objective::default(), |(_, o)| o));
+    let Some(ir) = cx.read(script_ir) else { return };
+    let fed = cx.read(|m| {
+        let things = census::things(m).unwrap_or_default();
+        let zones = Zones::read(m, &Table::of_census(&things));
+        let now = ::bots::guest::game_tick(m).unwrap_or(0);
+        crate::objective_hud::publish(m, &ir, &objectives, now, &zones)
+    });
+    if !fed {
+        crate::objective_hud::clear();
+    }
 }
 
 /// The newest markers cue of each part a client acted on.
@@ -923,6 +987,11 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
             show_line(&cx.read(roster), &line);
             return Ok(());
         }
+        Cue::Objective(said) => {
+            let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
+            take_objective(&mut lock(&OBJECTIVES), (cue.tick, cue.sequence), &said, now);
+            return Ok(());
+        }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
         Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
@@ -1051,6 +1120,30 @@ mod tests {
         let late = Sun::new(24 * H - 1, 0, 0);
         assert_eq!(heard_sun(late, Some((1, 0)), 50), late);
         assert_eq!(heard_sun(first, None, 200), None);
+    }
+
+    /// A client has the host's objective, its clock on its own ticks: a
+    /// repeat leaves the seconds alone, a new clock and an emptied objective
+    /// are taken, and a late cue says nothing.
+    #[test]
+    fn a_client_holds_each_teams_objective_and_counts_its_clock() {
+        let host = Objective { text: Some(0), meter: Some((1, 4)), ends: Some(900), ..Objective::default() };
+        let said = |o: &Objective, tick| ObjectiveCue::of(1, o, tick);
+        let mut held = NO_OBJECTIVES;
+        // The client's own clock runs 50 ticks ahead of the host's.
+        take_objective(&mut held, (600, 0), &said(&host, 600), 650);
+        assert_eq!(held[1].unwrap().1, Objective { ends: Some(950), ..host });
+        assert_eq!(held[0], None, "the other team has none");
+        let more = Objective { meter: Some((2, 4)), ..host };
+        take_objective(&mut held, (690, 0), &said(&more, 690), 743);
+        assert_eq!(held[1].unwrap().1, Objective { ends: Some(950), ..more }, "three ticks late");
+        take_objective(&mut held, (640, 0), &said(&host, 640), 744);
+        assert_eq!(held[1].unwrap().1.meter, Some((2, 4)), "a late cue");
+        let longer = Objective { ends: Some(1500), ..more };
+        take_objective(&mut held, (700, 0), &said(&longer, 700), 750);
+        assert_eq!(held[1].unwrap().1.ends, Some(1550), "a new clock");
+        take_objective(&mut held, (710, 0), &said(&Objective::default(), 710), 760);
+        assert!(held[1].unwrap().1.is_empty());
     }
 
     /// The authority takes its state back when its script goes, in a record

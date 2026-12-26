@@ -875,6 +875,8 @@ pub struct Runtime {
     sunned: bool,
     /// The clock last sent as a cue and the tick it was sent, as `wall_cue`.
     sun_cue: Option<(Option<::rules::sun::Sun>, u32)>,
+    /// Each team's objective last sent as a cue, as `wall_cue`.
+    objective_cues: [publish::SentObjective; ::rules::ty::MAX_TEAMS],
     /// The music last sent as a cue and the tick it was sent, as `wall_cue`.
     music_cue: Option<(Option<u16>, u32)>,
     /// The music this machine last started for the script, by tag path. It
@@ -973,6 +975,7 @@ impl Runtime {
             marker_cue: None,
             sunned: false,
             sun_cue: None,
+            objective_cues: Default::default(),
             music_cue: None,
             music_on: None,
             pick_cue: None,
@@ -1296,6 +1299,7 @@ impl Runtime {
         self.music_on = None;
         self.music_cue = None;
         self.sun_cue = None;
+        self.objective_cues = Default::default();
         if bots::guest::game_mode(m) != Some(MODE_MULTIPLAYER) {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
@@ -1981,6 +1985,7 @@ impl Runtime {
         self.send_markers(tick);
         self.send_music(tick);
         self.send_sun(tick);
+        self.send_objectives(tick);
         self.send_picks(tick);
     }
 

@@ -87,7 +87,7 @@ A `Viewer` enforces the cue and sound caps itself, on what it receives, so
 a host that ignores them gains nothing: a cue over one is dropped and
 logged. Its second runs on its own clock and is half as long, since the
 network can bring a whole second's cues at once. It takes 64 walls, markers,
-music, clock and picker cues a tick and 250 in its second, as the host repeats
+music, clock, objective and picker cues a tick and 250 in its second, as the host repeats
 those. The byte cap is the plan's.
 
 ## No script value reaches engine memory unchecked
