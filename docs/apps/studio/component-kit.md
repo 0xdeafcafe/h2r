@@ -159,7 +159,9 @@ and, for several things, a count.
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
   a grid, the choices of a combo.
-- **⌃Tab** moves between open documents. **⌥1** to **⌥9** go to a pane.
+- **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
+  the left, the right, below that and the foot, **⌥0** to the document and
+  **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
   out one step: the drag, the edit, the popup, the selection.
 - Typing in a list jumps to the name. **F2** renames.

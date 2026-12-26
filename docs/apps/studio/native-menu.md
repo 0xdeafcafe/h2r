@@ -14,13 +14,13 @@ with `h2 studio`), from `brand::PRODUCT`.
 `native_menu::menus` builds the menus from the command catalogue
 (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)): each menu's
 groups in order, a separator between them, and a submenu for the groups
-`catalogue::SUBMENUS` names (File New, Open, Import, Export; View Gizmo,
-Snapping, Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
+`catalogue::SUBMENUS` names (File New, Open, Import, Export; View Snapping,
+Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
 
 | Entry | Is | Runs |
 |---|---|---|
 | `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (Hide, Minimize, Zoom ...) down the responder chain |
-| `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
+| `Panel(Panel)` | a row of View → Panels: one of the side panel's (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
 
 The Codex rows are for agents and are in no menu. An off item's
@@ -81,7 +81,7 @@ Keep personal artwork in the `ick` folder under the [host config directory](../.
 as `ass.jpg` and the [icon](#the-logo-slot) as `logo.png`. Restart ick
 after replacing either file. Both files stay outside the checkout.
 
-The Problems drawer always uses the bundled picture. It scales the card to the drawer's height
+The Problems pane always uses the bundled picture. It scales the card to the pane's height
 (`ui::about::card`: the photo kept 1:2 in whole points, the band at least
 16 pt), in its corner when the checks finish with no errors and some
 warnings, as H2EK's Error Report did.

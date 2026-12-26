@@ -4,7 +4,7 @@ Status: Built. The game goes on from the same moment where a machine snapshot ca
 Code: `crates/apps/studio/src/app/rebuild.rs` (the build, `Rebuild`), `src/app/rebuild/state_code.rs` (whether the code that saves state changed), `src/play/rebuild.rs` (the restart, `Play::drive_rebuild`), `src/play/rebuild/moment.rs` (the moment), `src/play/rebuild/renderer.rs` (the renderer's restart), `src/api/rebuild.rs` (`game.rebuild`), `src/ui/rebuild.rs` (the button and the wipe). Tests: `src/app/rebuild/tests.rs`, `src/play/rebuild/tests.rs`, `src/play/rebuild/moment_tests.rs`, `src/play/rebuild/renderer_tests.rs`.
 Switch: none.
 
-Edit an engine crate, press **Rebuild game**, and the open World shows the
+Edit an engine crate, press **Rebuild the game**, and the open World shows the
 new engine on the same level, without Studio restarting. An agent does the
 same with `game.rebuild`. It sits between cargo and the start every level
 open makes. The rule that must hold: **the game that runs is not touched
@@ -13,7 +13,7 @@ until the build has worked**.
 ## How it works
 
 ```text
-Rebuild game ─> cargo build ─┬─ errors ──> Error List           the old game runs on
+Rebuild the game ─> cargo build ─┬─ errors ──> Error List           the old game runs on
                              └─ built ─> picture ─> save ─> stop ─> start ─> load ─> picture ─> before | after
                                                                       │
                                                                       └─ exit, no picture ─> the old binary again
@@ -163,9 +163,9 @@ With only the renderer rebuilt, the game still draws with the old code:
 [`view.compare_renderers`](level-view.md#the-same-picture-checked) gives how
 far the two pictures are apart, as numbers and a picture.
 
-**Rebuild game** is on the toolbar while the last game's `h2` is in a
-cargo target directory (`ui::rebuild::offers`). It is **Stop build** while
-it builds.
+**Rebuild the game** is on the toolbar after Restart, and in **Game** (⌘B),
+while the last game's `h2` is in a cargo target directory
+(`ui::rebuild::offers`). It is **Stop build** while it builds.
 
 ## Rules and limits
 

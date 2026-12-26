@@ -812,7 +812,7 @@ impl PlayUi {
     ) {
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
-        // game's details in the Output pane (`PlayUi::game_details`).
+        // game's details in the Changes pane (`PlayUi::game_details`).
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
@@ -826,7 +826,7 @@ impl PlayUi {
         }
     }
 
-    /// The game's details, in the Output pane beside the edits waiting for
+    /// The game's details, in the Changes pane beside the edits waiting for
     /// it: what Play starts in, the game's own overlays, the session, bots,
     /// player and VR bench.
     fn game_details(&mut self, ui: &Ui, app: &mut App) {

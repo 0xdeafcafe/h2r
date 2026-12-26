@@ -114,7 +114,7 @@ footer drawer or a second library.
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
-| Work waiting or running | the edge tabs: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the window's foot |
+| Work waiting or running | the panes at the foot: **Output**, **Changes**, **Problems**, **Console** | the window's foot |
 
 **One editor per tag.** A tag opens the same editor from either home, in
 a document tab. No editor lives only under the scenario: the Scenario home's
