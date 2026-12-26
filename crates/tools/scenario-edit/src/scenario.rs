@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod data;
 pub mod ground;
+pub mod names;
+#[cfg(test)]
+mod names_tests;
 pub mod palette;
 #[cfg(test)]
 mod palette_tests;
@@ -423,7 +426,8 @@ pub struct VolumeRemoved {
     pub repointed: Vec<(VolumeKind, usize, i16)>,
 }
 
-/// The scenario object names block, kept so a removal can repoint names.
+/// The scenario object names block. Naming an object edits or appends an
+/// entry ([`names`]), and a removal repoints the ones it moves.
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     pub address: u32,
@@ -468,7 +472,7 @@ pub struct Scenario {
     pub address: u32,
     pub size: u32,
     pub blocks: Vec<Block>,
-    /// Scenario object names (edited only by removals).
+    /// Scenario object names ([`names`]).
     pub names: Names,
     /// Trigger volumes and what names them, decoded from
     /// [`Self::volume_block`] after every edit.
@@ -476,8 +480,17 @@ pub struct Scenario {
     /// The trigger volume, kill trigger and BSP switch blocks' bytes, by
     /// [`VolumeKind`].
     volume_blocks: [VolumeBlock; 3],
-    /// Each trigger volume name's text, by string ID, from the map's table.
+    /// Each trigger volume name's text, by string ID: the map's own, and
+    /// the ones given since ([`names`]).
     volume_names: HashMap<u32, String>,
+    /// The map's string table, when the scenario was read from a map.
+    strings: Option<std::sync::Arc<[Option<String>]>>,
+    /// Volume names the map's table lacks, in the order they were given.
+    /// A save adds the ones still used ([`Self::volume_rows`]).
+    volume_strings: Vec<String>,
+    /// Trigger volumes the map's compiled scripts name
+    /// ([`Self::set_script_uses`]).
+    script_volumes: Vec<usize>,
     /// Why the volume blocks may not be edited, when they may not.
     volume_lock: Option<String>,
     /// The scenario has compiled script nodes (see [`SCRIPT_NODES`]).
@@ -584,6 +597,7 @@ impl Scenario {
         let mut scenario = Self::decode(id, loc.address, &bytes, tags, &mut fetch)?;
         scenario.volumes.resolve_names(map.strings());
         scenario.encounters.resolve_names(map.strings());
+        scenario.strings = Some(map.strings().into());
         scenario.volume_names = scenario
             .volumes
             .triggers
@@ -739,6 +753,9 @@ impl Scenario {
             volumes,
             volume_blocks,
             volume_names: HashMap::new(),
+            strings: None,
+            volume_strings: Vec::new(),
+            script_volumes: Vec::new(),
             volume_lock,
             scripted,
             tags,
@@ -1171,27 +1188,27 @@ impl Scenario {
                     .push((root, (b.len() as u32).to_le_bytes().to_vec()));
             }
         }
-        diff_into(
-            &mut out.patches,
-            self.names.address,
-            layout::OBJECT_NAME_STRIDE,
-            &self.names.entries,
-            &self.names.original,
-        );
+        self.names
+            .changes(self.address, &mut out.patches, &mut out.tag_grown);
         // The volume blocks, by the same rules; one that outgrew its
         // source is written as the tag editor's grown blocks are.
+        let triggers = self.volume_rows(&mut out.strings);
         for (kind, b) in VolumeKind::ALL.iter().zip(&self.volume_blocks) {
             let (offset, stride) = kind.block();
             let root = self.address + offset;
+            let rows = match kind {
+                VolumeKind::Trigger => &*triggers,
+                VolumeKind::Kill | VolumeKind::BspSwitch => b.entries(),
+            };
             if b.len() > b.capacity() {
                 out.tag_grown.push(TagGrown {
                     root,
                     count: b.len() as u32,
-                    bytes: b.entries.concat(),
+                    bytes: rows.concat(),
                 });
                 continue;
             }
-            diff_into(&mut out.patches, b.address, stride, &b.entries, &b.original);
+            diff_into(&mut out.patches, b.address, stride, rows, &b.original);
             if b.len() != b.capacity() {
                 out.patches
                     .push((root, (b.len() as u32).to_le_bytes().to_vec()));
@@ -1512,8 +1529,9 @@ impl Scenario {
 
     /// Why entry `index` of a volume block may not be removed, if it may
     /// not: a trigger volume a kill trigger or BSP switch names (each is
-    /// named), or a source volume of a scripted map, whose scripts may
-    /// name it or the last volume by index.
+    /// named), one a script compiled here names by index or whose removal
+    /// would move one, or a source volume of a scripted map, whose scripts
+    /// may name it or the last volume by index.
     pub fn volume_remove_refusal(&self, kind: VolumeKind, index: usize) -> Option<String> {
         if let Some(why) = self.volume_refusal(kind) {
             return Some(why);
@@ -1537,6 +1555,9 @@ impl Scenario {
                 self.volumes.label(index),
                 names.join(" and ")
             ));
+        }
+        if let Some(why) = self.script_volume_refusal(index) {
+            return Some(why);
         }
         (self.scripted && index < block.capacity()).then(|| {
             format!(

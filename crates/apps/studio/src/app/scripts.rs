@@ -523,6 +523,7 @@ impl super::App {
                 .find(|e| nav::Key::of(&l.map, e) == k)
                 .map(|e| e.source.item);
         }
+        self.scripts_hold_names();
         self.scripts.compile = None;
         self.scripts.edit = match &self.scripts.state {
             Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {

@@ -169,12 +169,13 @@ impl From<scenario_edit::Error> for Refusal {
     }
 }
 
-/// The name `prefix_<n>` with the first `n` none of `taken` has.
+/// The name `prefix_<n>` with the first `n` none of `taken` has, ignoring
+/// case.
 pub fn fresh_name(prefix: &str, taken: impl Iterator<Item = String>) -> String {
     let taken: Vec<String> = taken.collect();
     (0..)
         .map(|n| format!("{prefix}_{n}"))
-        .find(|n| !taken.contains(n))
+        .find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n)))
         .expect("a free name")
 }
 

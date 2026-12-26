@@ -584,6 +584,18 @@ One game session per Studio instance, launched or connected locally or through a
   indices follow scenario order. The action is undoable and observes the
   block growth setting. The three blocks are the editor's own list (`scenario_edit::volumes::VolumeBlock`),
   not `map::scenario_layout` blocks, so `scenario.*` does not list them.
+- **Names scripts use.** `names.list {kind?, query?}` returns `names`:
+  each object name, trigger volume, squad and squad group that has a name,
+  as `{kind, index, name, of, script_value}`. `of` is the placement an
+  object name names (`{block, index}`, null when it names nothing), and
+  `script_value` the data word a compiled script holds for it, in hex.
+  `names.set {kind, index, name}` names or renames one as one undo step
+  and returns its row; an `object` takes `block` too, and its `index` is
+  the placement's. `"name": null` takes an object's or a volume's name
+  off (a squad always has one); leaving `name` out is `INVALID_PARAMS`. A
+  name another thing of the kind has is `REFUSED`
+  ([scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md),
+  "Names"). `script.compile` finds the names as they are.
 - **Level collision.** `collision.surfaces` lists every surface of each
   structure BSP's collision BSP (`scenario_edit::collision_view`) with
   its plane (`[nx, ny, nz, d]`, the flip bit applied), raw `flags`

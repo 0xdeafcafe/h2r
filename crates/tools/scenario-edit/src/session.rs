@@ -23,6 +23,7 @@ mod area;
 mod collision;
 mod ground;
 mod multi;
+mod names;
 mod nav;
 mod props;
 mod read;

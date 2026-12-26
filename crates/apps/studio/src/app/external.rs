@@ -231,6 +231,10 @@ pub fn context(l: &Loaded, scenario: Option<&scenario_edit::Scenario>) -> Contex
         objects.extend((0..s.names.len()).filter_map(|i| s.names.name(i).map(str::to_owned)));
         let volumes = names.entry("trigger_volume".to_owned()).or_default();
         volumes.extend(s.volumes.triggers.iter().filter_map(|v| v.name.clone()));
+        let ai = s.script_names().into_iter().filter(|r| {
+            matches!(r.kind, scenario_edit::NameKind::Squad | scenario_edit::NameKind::SquadGroup)
+        });
+        names.entry("ai".to_owned()).or_default().extend(ai.map(|r| r.name));
     }
     let kinds = catalog.script_kinds();
     Context {

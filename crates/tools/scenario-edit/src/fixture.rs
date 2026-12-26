@@ -397,6 +397,15 @@ pub fn fixture_with_volumes_at_end() -> Vec<u8> {
     at_end(fixture_with_volumes())
 }
 
+/// [`fixture_with_volumes_at_end`] with a string table: volume 0 is named
+/// `yard`, and `cellar` names nothing.
+pub fn fixture_with_named_volumes() -> Vec<u8> {
+    let mut b = fixture_with_volumes();
+    string_ids(&mut b, &["", "yard", "cellar"]);
+    put(&mut b, sfile(VOLUMES_AT), (4 << 24) | 1);
+    at_end(b)
+}
+
 /// `b` with a copy of its tag index and metadata placed after everything
 /// else and the header pointed at it, so the metadata ends the file while
 /// raw data past the old metadata stays where its pointers say (the old

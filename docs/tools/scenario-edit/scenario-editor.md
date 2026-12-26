@@ -203,7 +203,9 @@ in `edit.rs`) follow the placement rules of §6:
   It is refused while a kill trigger or BSP switch names the volume (the
   refusal names them), and, in a map with compiled script nodes
   (`scnr+0x238` count), for a volume the map came with: script atoms
-  name volumes by index, and the editor does not read the atoms' types.
+  name volumes by index, and the editor does not read the source atoms'
+  types. A script compiled in Studio holds the volumes it names in place
+  the same way (section 6, "Names").
 - Adding appends, in place up to the source count and as a grown copy
   past it (saved with the other grown blocks, `Changes::tag_grown`).
 - BSP switches are read only: what else refers to a switch by index has
@@ -230,6 +232,8 @@ in `edit.rs`) follow the placement rules of §6:
   type, editor source and folder index -1. A zero type identifies a biped.
 - `Scenario::palette_slot(tag)` says which palette entry places a tag, or
   which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
+- `Op::ObjectName` and `Op::VolumeName` give a placement or a trigger
+  volume the name scripts call it by, or take it off (section 6, "Names").
 - `History` applies `Command`s (one or more `Op`s: set, remove, add) with
   undo and redo. A command that fails part-way is rolled back. Commands
   of field sets with the same merge key in a row (one drag, or typing
@@ -545,6 +549,59 @@ loaded a map with a grown palette.
 A tag another map holds is copied into the open map's package first
 ([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
 drop"); from then on it is placed as above.
+
+### Names
+
+Scripts name objects, trigger volumes, squads and squad groups. The
+compiled script holds the thing's index, never its text
+(`NameKind::script_value`, V in
+[scripts.md](../../games/h1/campaign/scripts.md), "Step 4"):
+
+| Kind | Where the name is | A literal's data |
+|---|---|---|
+| Object | the object names block (`+0x48`), and the placement's `+0x02` points back at the entry | `0xffff0000 \| entry` |
+| Trigger volume | a string ID at the volume's `+0x0` | the volume's index |
+| Squad | 32 bytes at the squad's `+0x0` | the squad's index |
+| Squad group | 32 bytes at the group's `+0x0` | `0x40000000 \| group` |
+
+`scenario/names.rs` adds, changes and looks them up:
+
+- **Rename** writes the text in the entry the placement already has, so
+  scripts compiled before still find the object.
+- **Name an object that has none** appends an entry, up to the 640 the
+  engine reads. It takes an entry with that text that names nothing,
+  when there is one.
+- **Take a name off** leaves its entry in the block, naming nothing (-1):
+  removing it would move the entries scripts hold by index.
+- **Name a volume** uses the map's own string when its table has the text.
+  Otherwise the save adds the string after the tag editor's, and only when
+  a volume still uses it.
+- **Squads and groups** are named through the encounters
+  ([encounters.md](encounters.md)).
+
+A name is unique among its kind, ignoring case; squads and groups are one
+kind, since one script type (`ai`) names both. It is ASCII with no space,
+bracket, quote or semicolon, at most 31 characters (127 for a volume),
+and not `none`, `true` or `false`. A map's own names are kept as they
+are, repeats included.
+
+`Scenario::script_value(type, token)` answers the script compiler
+(`hs::Options::resolve`) from the names as they are. It answers nothing
+for a name two things share, one that names nothing, or an object of
+another type than the literal's (`weapon_name` takes weapons only).
+`Session::set_script_uses` holds the volumes and squads the scripts
+compiled in Studio name: none is removed, or moved to another index by a
+removal, until the script stops naming it. Undoing the step that added
+one is not refused.
+
+Not covered: a squad's starting locations. Their value is known
+(`0xc0000000 | squad << 16 | location`), but not how a script spells one,
+so only one the map's scripts already spell compiles. No game has loaded
+a map with a name added here.
+
+The agent API is `names.list` and `names.set`
+([agent-api-pairing.md](../../apps/studio/agent-api/agent-api-pairing.md)).
+No panel sets an object's or a volume's name.
 
 ### Object placement limits
 

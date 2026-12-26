@@ -129,6 +129,44 @@ fn a_compile_that_fits_is_in_place_one_undo_step_and_saves() {
     assert!(!app.session.is_dirty(), "the saved state again");
 }
 
+/// The names a script may use are the level's as they are: an object or a
+/// volume named since the map was opened compiles, and a volume a script
+/// holds by its index stays while it does.
+#[test]
+fn a_script_finds_the_names_the_level_has_now() {
+    let t = Temp::new("compile-names");
+    let mut app = open(&t, true);
+    let mut api = Api::new();
+    let compile = |api: &mut Api, app: &mut App, body: &str| {
+        let source = format!("(script static void helper\n  ({body}))");
+        call(api, app, m::SCRIPT_COMPILE, json!({"source": source, "apply": true}))["ok"].clone()
+    };
+    let holds = |app: &App, ty: u16, data: u32| {
+        let tables = &app.scripts_loaded().unwrap().tables;
+        tables.nodes().iter().any(|n| n.live() && n.atom() && n.opcode() == ty && n.data() == data)
+    };
+    assert_eq!(compile(&mut api, &mut app, "invented_select gate"), false);
+    // Weapon 0 is named by the third object name.
+    let gate = json!({"kind": "object", "block": "weapons", "index": 0, "name": "gate"});
+    call(&mut api, &mut app, m::NAMES_SET, gate);
+    assert_eq!(compile(&mut api, &mut app, "invented_select gate"), true);
+    assert!(holds(&app, 56, 0xffff_0002));
+
+    call(&mut api, &mut app, m::VOLUME_ADD, json!({}));
+    call(&mut api, &mut app, m::VOLUME_ADD, json!({}));
+    call(&mut api, &mut app, m::NAMES_SET, json!({"kind": "volume", "index": 1, "name": "yard"}));
+    assert_eq!(compile(&mut api, &mut app, "invented_watch yard"), true);
+    assert!(holds(&app, 20, 1));
+    // Volume 1 would take volume 0's slot, and the script says 1.
+    for index in [0, 1] {
+        let e = api.call(&mut app, m::VOLUME_REMOVE, json!({"index": index})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("compiled script"), "{}", e.message);
+    }
+    call(&mut api, &mut app, m::SCRIPT_UNDO, json!({}));
+    call(&mut api, &mut app, m::VOLUME_REMOVE, json!({"index": 1}));
+}
+
 #[test]
 fn a_new_script_grows_a_table_and_needs_growth_on() {
     let t = Temp::new("compile-grow");
