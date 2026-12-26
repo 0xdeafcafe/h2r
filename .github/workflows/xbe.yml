@@ -96,6 +96,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: 0xdeafcafe/0xidise
+          # The bundled networks (models/*.bin) are LFS objects; without them
+          # the converter does not compile.
+          lfs: true
           ref: main
           path: .converter
           persist-credentials: false
