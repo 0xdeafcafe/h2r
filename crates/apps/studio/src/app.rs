@@ -2678,7 +2678,7 @@ impl App {
         self.ok_or_log(r);
         let r = self.session.set_bsp_patches(self.tags.bsp_patches());
         self.ok_or_log(r);
-        let r = self.session.set_tag_grown(self.tags.grown());
+        let r = self.session.set_tag_grown(self.tags.grown(), self.tags.grown_trees());
         self.ok_or_log(r);
         let r = self
             .session
