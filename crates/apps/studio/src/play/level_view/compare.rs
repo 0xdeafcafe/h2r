@@ -12,7 +12,7 @@ use agent_proto::picture::PictureCamera;
 use agent_proto_render::compare::{self, Rgba};
 use serde_json::{Value, json};
 
-use super::super::camera::Pose;
+use super::super::camera::{Mode, Pose};
 use super::super::picture::{Frame, Picture};
 use crate::app::App;
 use crate::app::world::GameAt;
@@ -106,7 +106,9 @@ fn refusal(app: &App) -> Option<String> {
     if !paused && !app.pairing.held {
         return Some("the game is playing, so its picture moves: stop Play or game.pause first".into());
     }
-    if app.pairing.view.drawn().is_none() {
+    // The editor's camera may only not have been sent yet, which a
+    // comparison waits for ([`Run::missing`]).
+    if app.pairing.view.drawn().is_none() && app.pairing.view.mode() == Mode::Player {
         return Some("the game draws from its player's view: game.camera {\"mode\":\"editor\"} first".into());
     }
     None
