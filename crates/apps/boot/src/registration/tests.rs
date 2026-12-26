@@ -91,7 +91,7 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
             &[
                 "h1-particle-physics", "h1-flag", "h1-glow", "h1-lightning",
                 "h1-sound-promotion", "h1-conversations", "h1-command-atoms",
-                "campaign-squad-pools", "ai-pools", "hs-runtime", "h1-health", "h1-ai-control",
+                "campaign-squad-pools", "ai-pools", "ai-order-areas", "hs-runtime", "h1-health", "h1-ai-control",
                 "h1-script-builtins", "data-salts",
             ],
             &["h1-hud", "h1-hud-text"],
