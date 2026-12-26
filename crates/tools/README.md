@@ -6,7 +6,8 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 |---|---|
 | [forge-build](forge-build/) | Local Forge document materialisation and kit allocation |
 | [editor-core](editor-core/README.md) | The UI-free parts of `h2studio` shared by its tools. |
-| [scenario-edit](scenario-edit/README.md) | The scenario placement editor: typed blocks, undo, patched `.map` output. |
+| [scenario-core](scenario-core/README.md) | A scenario as data: placement blocks, edits, geometry and art, with no session or renderer. |
+| [scenario-edit](scenario-edit/README.md) | The scenario placement editor: the session, packages, recipes and the native viewport. |
 | [geometry-edit](geometry-edit/README.md) | The Modeling tool's targets, undo and in-place geometry writes. |
 | [hopper-edit](hopper-edit/README.md) | The playlist editor's UI-free logic. |
 | [hud-edit](hud-edit/README.md) | The HUD editor's UI-free logic. |
@@ -14,6 +15,7 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 | [mesh-edit](mesh-edit/README.md) | The modeling kernel: an editable radial-edge mesh, its operations and stable export. |
 | [building-kit](building-kit/README.md) | The building tool's core: a level cut into pieces, and the pieces that close an open edge. |
 | [structure-pack](structure-pack/README.md) | Whole structures cut from a level: the recipe file, the finder that proposes them, and the cut. |
+| [level-palettes](level-palettes/README.md) | The palettes a level is filled from: what the disc's maps place, and the loose rocks and plants in their geometry. |
 | [path-array](path-array/README.md) | The curve tool's maths: bezier paths, arc length, rotation-minimising frames and piece fitting into placements. |
 | [collision-build](collision-build/README.md) | The collision compiler: polygons to a Halo 2 collision BSP; `coll` BSPs as meshes. |
 | [perf](perf/README.md) | Sampling profiler, timeline capture and the benchmark harness. |

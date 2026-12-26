@@ -267,12 +267,12 @@ pub(crate) fn collect(
     super::spots_overlay::world(&desk, &mut marks);
     super::encounters::world(app, &mut marks);
     super::game_setup::world(app, &mut marks);
-    super::place_tools::world(app, &mut marks);
-    super::water_tool::world(app, &mut marks);
-    super::path_tool::world(app, &mut marks);
-    super::blockout::world(app, &mut marks);
-    super::bsp_area::world(app, frame, &mut marks);
-    super::mesh_tool::world(app, mesh, &mut marks);
+    super::place_tools::world(&desk, &mut marks);
+    super::water_tool::world(&desk, &mut marks);
+    super::path_tool::world(&desk, &mut marks);
+    super::blockout::world(&desk, &mut marks);
+    super::bsp_area::world(&desk, frame, &mut marks);
+    super::mesh_tool::world(&desk, mesh, &mut marks);
     physics_trail(&app.physics_lab, app.session.map_name(), frame, &mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {

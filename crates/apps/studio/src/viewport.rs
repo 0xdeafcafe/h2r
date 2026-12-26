@@ -33,6 +33,7 @@ pub(crate) mod place_tools;
 pub(crate) mod water_tool;
 mod world_pick;
 pub(crate) mod scatter;
+pub(crate) mod brush;
 pub(crate) mod launch;
 pub(crate) mod placements;
 pub(crate) mod picture_depth;
@@ -695,27 +696,27 @@ impl ViewportView {
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
         let by_game = app.pairing.placements.drawn_by_game();
-        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
+        self.mesh_overlay(ui, &app.desk(), GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
-        self.area_overlay(ui, app, &drawn_by, origin, size, by_game);
+        self.area_overlay(ui, &app.desk(), &drawn_by, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
-        let underlay = self.blockout_underlay.sync(gpu, app);
-        blockout::overlay(ui, app, &drawn_by, origin, size, underlay, by_game);
+        let underlay = self.blockout_underlay.sync(gpu, &app.desk());
+        blockout::overlay(ui, &app.desk(), &drawn_by, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
-        place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
+        place_tools::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         // The Water tool's outlines and handles, and its look dialog.
-        water_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
-        water_tool::panel(ui, app, origin, size);
-        water_tool::looks_popup(ui, app);
+        water_tool::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
+        water_tool::panel(ui, &mut app.desk_mut(), origin, size);
+        water_tool::looks_popup(ui, &mut app.desk_mut());
         // The Path tool's curves and points, its panel and its piece picker.
-        path_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
+        path_tool::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         crate::ui::path_tool::panel(ui, app, origin, size);
         crate::ui::path_tool::pieces_dialog(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
         // The editing mode's floating palette: its tools, Done and Esc.
-        let over_done = self.status_done(ui, app, origin, size, actions);
+        let over_done = self.status_done(ui, &mut app.desk_mut(), origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush || over_day || over_setup,
@@ -755,7 +756,7 @@ impl ViewportView {
             // objects mode with no tool armed (docs/apps/studio/light-lens.md,
             // "Sky, clouds and sun in the viewport").
             let selects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
-                && !bsp_area::bsp_tab(app)
+                && !bsp_area::bsp_tab(&app.desk())
                 && !self.tool_armed()
                 && !crate::ui::forge_palette::armed(app)
                 && mesh_tool::mesh_target(&app.modeling).is_none()
@@ -833,17 +834,17 @@ impl ViewportView {
         }
         // The Path tool takes the pointer while it is in hand
         // (viewport/path_tool.rs), except from a tool armed for one click.
-        if !self.tool_armed() && path_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if !self.tool_armed() && path_tool::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // The Water tool takes the pointer while it is in hand
         // (viewport/water_tool.rs).
-        if self.placing_text.is_none() && water_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && water_tool::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
-        if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && blockout::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // The Encounters tab's picks and place tools (viewport/encounters.rs).
@@ -852,7 +853,7 @@ impl ViewportView {
         }
         // Scatter's area drag, the launcher's target and its handles
         // (viewport/place_tools.rs).
-        if self.placing_text.is_none() && place_tools::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && place_tools::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =
@@ -939,7 +940,7 @@ impl ViewportView {
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
                     actions.push(StageAction::SelectNav(Some(pick)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some((target, _)) = app.hover_area(ray.origin, ray.dir) {
+                } else if let Some((target, _)) = app.areas.hover_at(&app.session, ray.origin, ray.dir) {
                     actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
                 } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
@@ -1153,7 +1154,7 @@ impl ViewportView {
                 // surgery's copy. The mesh stays; the release places the
                 // copy where the gizmo was left (docs/apps/studio/bsp-surgery.md).
                 let starts = changed && !self.mesh.dragging && self.mesh.copy_drag.is_none();
-                if starts && ui.io().key_alt() && bsp_area::bsp_tab(app) {
+                if starts && ui.io().key_alt() && bsp_area::bsp_tab(&app.desk()) {
                     self.mesh.copy_drag = Some((before, model));
                 } else if changed && let Some((_, to)) = self.mesh.copy_drag.as_mut() {
                     *to = model;
@@ -1201,7 +1202,7 @@ impl ViewportView {
             let (mut over, mut using) = (false, false);
             let centre = match self.whole.gizmo {
                 Some((_, now)) => Some([now[12], now[13], now[14]]),
-                None => app.whole_frame().1,
+                None => app.desk().whole_frame().1,
             };
             if let Some(centre) = centre {
                 let before = self.whole.gizmo.map_or_else(|| crate::app::mesh_tool::gizmo_model(centre), |g| g.1);

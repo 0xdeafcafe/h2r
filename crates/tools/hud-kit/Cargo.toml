@@ -23,7 +23,7 @@ serde_json.workspace = true
 hud-kit-core.workspace = true
 # The preview draws through the HUD editor's renderer and placement.
 hud-edit = { path = "../hud-edit" }
-scenario-edit = { path = "../scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../scenario-core" }
 
 [dev-dependencies]
 tag-defs-data.workspace = true

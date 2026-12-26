@@ -1,0 +1,194 @@
+//! What Studio keeps for the renderer's process, and a Play that waits.
+
+use super::super::pair::GAME_NEVER;
+use super::super::testing::Temp;
+use super::*;
+
+fn job(name: &str) -> Job {
+    Job {
+        params: OpenParams {
+            name: name.into(),
+            map: format!("{name}.map").into(),
+            region: None,
+            store: None,
+            shared: None,
+            discs: Vec::new(),
+            bakes: None,
+        },
+        bytes: None,
+    }
+}
+
+/// Things wait for a process that is reading: the newest of each goes, and
+/// an open takes nothing of the level before it along.
+#[test]
+fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
+    let mut wanted = Wanted::default();
+    assert!(!wanted.any());
+    wanted.merge(Wanted { size: Some([640, 480]), pose: Some(json!(1)), place: Some((1, Vec::new())), ..Default::default() });
+    wanted.merge(Wanted { size: Some([800, 600]), ..Default::default() });
+    assert_eq!((wanted.size, &wanted.pose), (Some([800, 600]), &Some(json!(1))));
+    wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
+    assert!(wanted.place.is_none() && wanted.pose.is_none());
+    assert_eq!(wanted.size, Some([800, 600]), "the pane is the same");
+    wanted.merge(Wanted { pose: Some(json!(2)), ..Default::default() });
+    assert!(wanted.open.as_ref().is_some_and(|(world, _)| *world == 2), "a pose leaves the open");
+    assert!(wanted.any());
+}
+
+#[test]
+fn taking_empties_what_waits_and_ends_when_studio_is_done() {
+    let control = Control::default();
+    assert!(control.take(Duration::ZERO).is_some_and(|w| !w.any()), "nothing by the deadline");
+    control.put(Wanted { size: Some([1, 1]), ..Default::default() });
+    assert_eq!(control.take(Duration::from_secs(5)).and_then(|w| w.size), Some([1, 1]));
+    assert!(control.take(Duration::ZERO).is_some_and(|w| !w.any()));
+    control.put(Wanted { size: Some([2, 2]), ..Default::default() });
+    control.close();
+    assert!(control.take(Duration::from_secs(5)).is_none());
+}
+
+/// A level in Studio's memory reaches the process as a file of its own.
+#[test]
+fn bytes_in_memory_are_written_for_the_process() {
+    let t = Temp::new("level-view-bytes");
+    let held = Job { bytes: Some(Arc::from(&b"map bytes"[..])), ..job("lockout") };
+    let params = held.ready(&t.0, 7).unwrap();
+    assert_eq!(params.map, t.0.join("7.map"));
+    assert_eq!(std::fs::read(&params.map).unwrap(), b"map bytes");
+    assert_eq!(job("lockout").ready(&t.0, 8).unwrap().map, PathBuf::from("lockout.map"));
+}
+
+#[test]
+fn the_program_beside_studio_comes_before_the_one_beside_h2() {
+    let t = Temp::new("level-view-find");
+    let name = format!("{}{}", ::level_view::BIN, std::env::consts::EXE_SUFFIX);
+    let [studio, h2] = ["studio", "h2"].map(|dir| {
+        let dir = t.0.join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    });
+    let find = || find_beside(Some(&studio.join("h2studio")), Some(&h2.join("h2")));
+    assert_eq!(find(), None);
+    std::fs::write(h2.join(&name), "").unwrap();
+    assert_eq!(find(), Some(h2.join(&name)));
+    std::fs::write(studio.join(&name), "").unwrap();
+    assert_eq!(find(), Some(studio.join(&name)));
+}
+
+#[test]
+fn only_a_start_nobody_waits_for_is_quiet() {
+    let quiet = Start { idle: true, drawn: true, asked: false, loaded: false, shown: false };
+    assert!(quiet.quiet());
+    for loud in [
+        Start { idle: false, ..quiet },
+        Start { drawn: false, ..quiet },
+        Start { asked: true, ..quiet },
+        Start { loaded: true, ..quiet },
+        Start { shown: true, ..quiet },
+    ] {
+        assert!(!loud.quiet(), "{loud:?}");
+    }
+}
+
+/// Each game is lowered once at most: one that was raised stays raised.
+#[test]
+fn a_game_is_lowered_once_and_raised_once() {
+    let mut priority = Priority::default();
+    let mut calls = Vec::new();
+    let mut keep = |game, quiet| priority.keep_with(game, quiet, |pid, low| {
+        calls.push((pid, low));
+        true
+    });
+    keep(None, true);
+    keep(Some(7), true);
+    keep(Some(7), true);
+    keep(Some(7), false);
+    keep(Some(7), true);
+    keep(Some(8), true);
+    keep(None, false);
+    assert_eq!(calls, [(7, true), (7, false), (8, true)]);
+
+    let mut refused = 0;
+    let mut priority = Priority::default();
+    for _ in 0..3 {
+        priority.keep_with(Some(7), true, |_, _| {
+            refused += 1;
+            false
+        });
+    }
+    assert_eq!(refused, 1, "a system that refuses is asked once");
+}
+
+/// A Play kept for the game starts it for this level alone, and is dropped
+/// when its start fails, it is stopped or another level opens.
+#[test]
+fn a_waiting_play_is_of_its_level_and_ends_with_its_start() {
+    let t = Temp::new("level-view-due");
+    let mut app = super::super::tests::editor(&t);
+    let mut play = Play::default();
+    let now = Instant::now();
+    let world = app.session.world_rev();
+    app.pairing.set_game_start(GameStart::Play);
+    app.pairing.requests.clear();
+    assert!(!app.pairing.wants_game(world));
+
+    play.play_when_ready(&mut app, Request::Play, false);
+    assert!(app.pairing.wants_game(world), "the level's game is wanted from here on");
+    play.drive_play_due(&mut app, now);
+    assert_eq!(app.pairing.play_due, Some((world, Request::Play)), "no game yet: it waits");
+    assert!(app.pairing.requests.is_empty());
+
+    app.pairing.start_failure = Some("no h2".into());
+    play.drive_play_due(&mut app, now);
+    assert_eq!(app.pairing.play_due, None);
+
+    app.pairing.start_failure = None;
+    app.pairing.play_due = Some((world + 1, Request::Play));
+    play.drive_play_due(&mut app, now);
+    assert_eq!(app.pairing.play_due, None, "another level's");
+
+    app.pairing.play_due = Some((world, Request::Play));
+    app.pairing.set_game_start(GameStart::Never);
+    play.drive_play_due(&mut app, now);
+    assert_eq!(app.pairing.play_due, None);
+}
+
+/// With the game set never to start, Play says where that is changed; a
+/// game already running is not in its way.
+#[test]
+fn never_refuses_what_starts_a_game() {
+    let t = Temp::new("level-view-never");
+    let mut app = super::super::tests::editor(&t);
+    let play = Play::default();
+    app.pairing.set_game_start(GameStart::Never);
+    let mut link = play.link_view(&app);
+    assert!(link.game_never && !link.play_waits);
+    for request in [Request::Play, Request::WalkHere(None), Request::StartOwn, Request::StartAtRest, Request::Launch(None)] {
+        assert_eq!(request.refusal(&link), Some(GAME_NEVER), "{request:?}");
+    }
+    assert_ne!(Request::Stop.refusal(&link), Some(GAME_NEVER));
+    link.play_waits = true;
+    assert_eq!(Request::Play.refusal(&link), None);
+
+    app.pairing.set_game_start(GameStart::Play);
+    assert!(!play.link_view(&app).game_never);
+}
+
+#[test]
+fn another_start_or_an_end_replaces_a_waiting_play() {
+    for request in [Request::Stop, Request::EndGame, Request::Launch(None), Request::StartOwn, Request::Play] {
+        assert!(request.replaces_play(), "{request:?}");
+    }
+    for request in [Request::StartAtRest, Request::Pause, Request::Edit(true)] {
+        assert!(!request.replaces_play(), "{request:?}");
+    }
+}
+
+#[test]
+fn a_level_view_that_is_off_says_so_and_shows_nothing() {
+    let view = LevelView::default();
+    assert!(!view.enabled, "tests start no process");
+    assert!(!view.shows(0) && !view.coming(0));
+    assert_eq!(view.json(0)["state"], "off");
+}

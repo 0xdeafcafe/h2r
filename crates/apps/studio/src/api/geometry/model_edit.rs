@@ -120,7 +120,7 @@ pub(super) fn select(app: &mut App, p: &P) -> Reply {
     let mesh = app.modeling.session.mesh(t).expect("open");
     Ok(json!({
         "target": t.id(),
-        "geometry": app.geometry_kind(t).name(),
+        "geometry": app.desk().geometry_kind(t).name(),
         "mode": mode_name(mesh.selection().mode()),
         "selected": mesh.selection().len(),
         "stats": stats_json(app, t),
@@ -240,7 +240,7 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let name = list.first().map_or_else(String::new, |s| s.tag_name.clone());
             Ok(json!({
                 "target": t.id(),
-                "geometry": app.geometry_kind(t).name(),
+                "geometry": app.desk().geometry_kind(t).name(),
                 "model": format!("{:#010x}", model.0),
                 "name": name,
                 "sections": sections,

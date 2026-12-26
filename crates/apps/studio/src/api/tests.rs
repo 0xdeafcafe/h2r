@@ -105,6 +105,8 @@ mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
 mod path_tests;
+mod palettes_tests;
+mod place_bring_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
@@ -327,6 +329,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
+        // A stroke that waits, to take back (api/tests/place_bring_tests.rs).
+        m::PLACE_UNBRING => {
+            app.set_loaded_map("example");
+            app.place_bring.wait_for_test("stroke-1", "example");
+        }
+        // A catalogue of a few invented things (api/tests/palettes_tests.rs).
+        n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
@@ -2704,7 +2713,19 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     for field in ["sandbox", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "game_audio":false}));
+    // The three starts are one setting, and `live_world` switches between
+    // two of them.
+    for (params, start, live) in [
+        (json!({"game_start":"never"}), "never", false),
+        (json!({"live_world":false}), "never", false),
+        (json!({"live_world":true}), "background", true),
+        (json!({"live_world":false}), "play", false),
+    ] {
+        let set = call(&mut api, &mut app, m::GAME_SETTINGS, params);
+        assert_eq!((&set["game_start"], &set["live_world"]), (&json!(start), &json!(live)));
+    }
+    assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, json!({"game_start":"later"}))), code::INVALID_PARAMS);
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));

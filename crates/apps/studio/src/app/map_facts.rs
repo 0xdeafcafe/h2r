@@ -97,7 +97,7 @@ impl App {
         self.sync_cinematics();
         let mut counts = self.level_outline();
         let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-        for geom in self.bsp_geoms().iter().filter(|g| !g.is_empty()) {
+        for geom in self.areas.geoms(&self.session).iter().filter(|g| !g.is_empty()) {
             bounds.add(geom.min);
             bounds.add(geom.max);
         }

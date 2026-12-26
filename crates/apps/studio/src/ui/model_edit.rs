@@ -196,7 +196,7 @@ fn body(
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
 ) {
-    let kind = app.geometry_kind(target);
+    let kind = app.desk().geometry_kind(target);
     header(ui, app, st, target, mesh, kind, actions);
 
     // The tools down the left, the mesh beside them.

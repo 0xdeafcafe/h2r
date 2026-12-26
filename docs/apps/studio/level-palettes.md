@@ -1,0 +1,208 @@
+# Palettes for filling a level
+
+Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built; the panel is not. The editor reads the catalogue from the command's file, and cannot place a level's own rocks.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Switch: none.
+
+A palette holds the things a level is filled with: rocks, trees, animals,
+crates and lamps, from every map on the owner's disc. The catalogue is read
+from the disc each time; the repository holds the rules and none of the list.
+
+```
+disc maps ─► each placeable tag ─► Evidence ─► sort ─────┐
+                                                         ├─► Catalogue ─► text, JSON
+disc levels ─► their own geometry ─► Structure ─► loose ─┘
+```
+
+## The palettes
+
+| Palette | Word | What is in it |
+|---|---|---|
+| Rocks | `rocks` | Boulders and stalagmites, and loose rocks from the levels' geometry |
+| Trees and plants | `plants` | Trees, bushes, vines, grass, and plants from the levels' geometry |
+| Animals | `animals` | Wild creatures |
+| Human, Covenant, Forerunner, Flood | `human`, `covenant`, `forerunner`, `flood` | Everything else someone made, by who made it |
+| Vehicles | `vehicles` | Every vehicle and fixed gun |
+| Weapons | `weapons` | Weapons, grenades, ammunition, power-ups |
+| Lights and effects | `lights` | Lamps, and fires, smoke, sparks, waterfalls and sounds with a place |
+
+Each thing is in one palette. Its style (`Look`) is kept apart, so a vehicle
+is in Vehicles and still Covenant.
+
+A living character (`bipd`) is not in the catalogue: a squad places it.
+
+## What decides
+
+`sort` asks in this order and stops at the first answer. Each entry keeps the
+reason (`Entry::why`).
+
+1. **What the tag is.** A vehicle, a weapon, a pickup, a creature or a sound
+   goes by its tag group. A creature goes by its own side, so an infection
+   form is Flood and a Sentinel is Forerunner.
+2. **Whether it draws anything.** A model with only hidden materials is what it
+   carries: a light, an effect or a sound.
+3. **Its materials.** Each is read as rock, plant, lamp or someone's work
+   (`structure_pack::matter`, then `maker`), and the most common wins. When
+   two are level, the path chooses between them. A thing is a light when it is
+   named as one, or when it carries a light and half its materials are lamps.
+4. **Its path**, for a thing whose materials say nothing.
+
+A thing nothing speaks for is unsorted, and the reason names its materials.
+A decorator set that paints marks (wheel tracks, scorches, blood, stains,
+decals) is unsorted as well: a mark is not a thing to fill a level with,
+whatever it is a picture of.
+
+`maker` reads a path in three steps: a folder that names who made it, then a
+word in a name, then the level the folder is named after.
+
+### Set aside
+
+These could be placed and nobody would want to. They stay in the catalogue,
+out of every palette.
+
+| Reason (`Aside`) | How it is known |
+|---|---|
+| `broken` | Its folder is for the pieces something breaks into |
+| `film` | Its folder is for cutscenes or the menu |
+| `helper` | It draws and carries nothing, or its folder is for stand-ins |
+| `fired` | A weapon with no model: a vehicle or a creature fires it |
+| `part` | A variant of another vehicle's model carries it, as a hull does its turret |
+| `ground` | Rock in a level's geometry that is not a loose thing (below) |
+
+## Loose rocks and plants in a level
+
+Most of a level's rocks and many of its trees are instanced objects in the
+structure, and no tag places them. `loose` reads each object once, with how
+often it stands there and whether it has collision.
+
+An object is a plant when half its drawn area is plant. It is rock when nine
+tenths of it is, and loose when none of these holds:
+
+| Ruled out | Test |
+|---|---|
+| A piece of hillside | Longer than 25 units |
+| A scrap | Shorter than 0.1 units all round |
+| A patch of ground | Its shortest side is under 0.15 of its longest |
+| A face of rock | Open at the back: its faces' directions, weighted by area, add up to more than 0.6 of its area. A closed lump adds up to 0, a flat sheet to 1 |
+
+The same rock in two structures or two levels is one entry with every spot it
+is at. Two are the same when their triangle count, materials and area for
+their size agree, so a turned or scaled copy matches.
+
+### How one is placed
+
+A loose rock or plant is a structure of one piece. Its entry carries a recipe
+([structure-pack.md](structure-pack.md)) that names the level, the structure
+and the number of the placement it is read from, and the height its lowest
+point is at. The structure pack builds it from the player's own disc like any
+other structure, so there is one way to put a level's geometry in another
+level. The recipe's key goes by the object's number on the disc
+(`lockout-rock-0-12`) and stays the same when the limits above move. Its
+style is that of the level it is from, as a recipe has no style for nature.
+
+## An entry
+
+| Field | What it is |
+|---|---|
+| `name` | The Forge items browser's name (`forge::palette::labels`), with abbreviations written out. A level's rock is "Rock 3 (Lockout)", the largest first |
+| `kind` | Scenery, crate, machine, control, vehicle, weapon, equipment, creature, sound, decorator or level geometry |
+| `source` | The tag, or every level, structure and object number |
+| `recipe` | For a level's rock or plant, how the structure pack builds it |
+| `extents`, `radius` | The model's own bounds. With no model, only the radius its tag gives |
+| `maps` | Every map that has it |
+| `moves` | Still, animated, works (a machine), can be pushed, driven or alive |
+| `collision`, `physics` | Whether it has a collision model, and a physics body |
+| `materials` | Its shaders' tag paths |
+| `needs` | What its tag, model, variants and attachments name. Bringing it into another map takes everything these reach (`App::bring_preview` counts it) |
+
+A thing in many maps is described by the first one read. The levels are read
+before the menu and the shared maps.
+
+## Finding a thing
+
+An entry has an id, which is what a call names it by and what a favourite
+keeps: `tag:<group>:<path>`, or `level:<level>:<structure>:<object>` for a
+level's rock. A rock that stands in several places goes by any of them.
+
+`Filter` narrows a list by palette (or what is unsorted), who made it, a map
+it is in, and words. Every word must be in its name, path, kind or materials.
+
+**More like this** (`Catalogue::similar`) looks in the entry's own palette
+and says how each is like it ("same materials, larger").
+
+| Counts for | Share |
+|---|---|
+| Materials in common | 0.35 |
+| Words of the name in common | 0.25 |
+| The same size | 0.15 |
+| The same proportions | 0.15 |
+| The same maker | 0.10 |
+
+A thing with neither a material nor a word in common is left out, however
+close its size.
+
+`Shelf` keeps one person's favourites and the last 32 things they placed, by
+id. An id the disc's catalogue lacks is named, not dropped.
+
+### Placing one
+
+`Entry::route` says what it takes to put an entry in the open level.
+
+| Route | When |
+|---|---|
+| `here` | The level holds the tag |
+| `bring` | Another map holds it: it comes in with everything it reaches |
+| `structure` | A level's own geometry: the structure pack builds its recipe |
+| `no` | A creature or a decorator set, which the scenario has no placed list for, or a piece of a level's ground |
+
+## In the editor
+
+The editor reads `<data>/studio/palettes.json`, and reads it again when the
+file changes. Without it the calls say which command makes it:
+
+```
+h2 palettes list --json <data>/studio/palettes.json
+```
+
+| Agent call | What it does |
+|---|---|
+| `palettes.list` `{palette?, look?, map?, text?, offset?, limit?}` | A page of entries, and how many every palette has under the same look, map and words. `unsorted` is asked for as a palette |
+| `palettes.similar` `{id, limit?}` | More like one entry, with a score and why |
+| `palettes.favourite` `{id, on?}` | Keeps a favourite, or takes it away |
+| `palettes.saved` | Favourites and the last placed, and the ids this disc lacks |
+
+Each entry has what a tile shows (name, kind, size, who made it, whether it
+moves and collides, its maps) and its `route`. Its `id` is what
+`place.scatter` takes as an item's `tag`
+([editor-scenario.md](editor-scenario.md), "The brush" and "From another
+map"). A level's own rock is refused there by name: it is a structure, and the
+editor has no call that adds one.
+
+Favourites and the last placed belong to the person, for every level, in
+`<data>/studio/palette-shelf.json`. Every scatter, brush stroke and settled
+stroke counts as placed.
+
+Tests: `api::tests::palettes_tests`, on an invented catalogue.
+
+## The command
+
+```
+h2 palettes list                            every palette, and what could not be sorted
+h2 palettes list --palette rocks --full     one palette, with sources, reasons and needs
+h2 palettes list --unsorted                 only what could not be sorted
+h2 palettes list --aside                    what is set aside as well
+h2 palettes list --no-geometry              tags only
+h2 palettes list zanzibar --json FILE       the whole catalogue as JSON
+```
+
+The JSON file must be outside the Git checkout. The command writes no
+geometry. A tag or a level that does not decode is named at the end, and the
+command then fails after printing the rest.
+
+## Not verified
+
+- The limits for a loose rock are chosen, not measured over the disc.
+- A crate with a physics body is said to move when pushed. A tag that fixes
+  its body in place is not told apart.
+- A decorator set is one entry under what most of its shaders are, though its
+  variants can differ.

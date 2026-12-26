@@ -792,6 +792,63 @@ The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
 scatter that falls short (crowded, no ground) says how many and why.
 
+### The brush
+
+A brush scatters several things at once along a stroke, or over any of
+the areas above, as one undo step (`viewport/brush.rs`, `App::brush_points`,
+`App::brush_commit`). Scatter is a brush of one thing with no limits. The
+section above has no controls for the rest: `place.scatter` reaches it.
+
+```text
+ stroke ─► area ─► a dart ─► which thing, how big ─► on the ground, turned
+                     ▲                                      │
+                     └── thrown again when a limit is not met ◄┘
+```
+
+| Input | What it does |
+|---|---|
+| `items` | 1 to 32 things. Each has a `weight` (how often it comes against the others), a `size` (its least and most scale, where its block has one) and a `radius` (the room it takes across the floor at its own size: half its model's wider side unless given). Two never overlap, however close the spacing |
+| `area.stroke` | `points` the brush was held at, its `radius`, and how far over and under them the ground may be. A stroke that crosses itself is no denser there |
+| `slope` | The least and most slope of the ground, in degrees from flat |
+| `height` | The lowest and highest the ground may be |
+| `walls` | Nothing past a wall from where the brush was held, and nothing standing in one. A wall is a surface steeper than 60 degrees that rises over 0.6 units |
+| `water` | Nothing under water the Water tool placed |
+| `keep_clear` | How far to keep from every spawn, flag and netgame weapon, and from every path of the Path tool |
+
+`walls`, `water` and `keep_clear` (1.5 units) are on for `items` and for a
+stroke unless turned off, and off for one `item` over an area. Under a roof
+or a walkway a stroke lands on the floor it was drawn on. What was turned away
+is counted by reason (`steep`, `outside`, `walled`, `wet`, `kept`).
+
+A level's own water is not kept out of: the editor does not read its
+surfaces. `height` does that job where the shore is level.
+
+### From another map
+
+`place.scatter` with `bring: true` lays things only another map holds
+(`app/place_bring.rs`). An open level cannot gain a tag: it holds a new one
+once it is opened again with the package the tag is in. So a stroke is placed
+in two steps, each undone on its own.
+
+```text
+ stroke ─► takes, one change of the edit target package ─► open the level again ─► place.settle
+              │                                             with the package          one undo step
+              └─ points kept in <data>/studio/waiting-strokes.json
+```
+
+| Step | What it writes | Undo |
+|---|---|---|
+| The stroke | Every tag it needs, with what each reaches, as takes (`App::takes_write`). A blocked one refuses the lot | `place.unbring`, which also forgets the points |
+| `place.settle` | The points as placements, and their palette entries | Undo |
+
+- `brings` in a preview says how many tags and bytes each thing adds.
+- Two strokes of the same thing share its take. It leaves the package with the
+  last of them.
+- A copy of an entry (`like`) cannot be in a stroke that waits.
+- A thing of another map takes the room the palettes' catalogue says it is
+  wide, or its `radius` when given. With no catalogue
+  ([level-palettes.md](level-palettes.md)) it takes none.
+
 ### Paths
 
 **Path** (the World toolbar's More menu, Alt+L) repeats palette items along
@@ -845,14 +902,20 @@ surface it meets before the landing. A flight past 10 s is refused.
 
 | Agent call | What it does |
 |---|---|
-| `place.scatter` `{item, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, seed, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, or a new one added in the same undo step, as a tag dropped on the viewport is placed; REFUSED when no palette takes the tag's kind |
+| `place.scatter` `{item\|items, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, slope, height, walls, water, keep_clear, seed, bring, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, or a new one added in the same undo step, as a tag dropped on the viewport is placed; REFUSED when no palette takes the tag's kind |
+| `place.waiting` | The strokes of other maps' things that wait for the open level, and whether it holds their tags (`ready`) |
+| `place.settle` `{id?}` | Places the ones that are ready, each as one undo step; the others say what they lack |
+| `place.unbring` `{id}` | Forgets a stroke and takes its tags back out of the package |
 | `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |
 
 Tests: `viewport::scatter::tests` (spacing, count and density, seed,
 ground snap on an invented floor, align, avoid, area kinds),
+`viewport::brush::tests` (weights, sizes, slope and height, walls, floors
+under a roof, spawns, paths and water, an even stroke),
 `viewport::launch::tests` (the stepped arc lands on the target, wall
 clearance, aim) and `api::tests::place_tests` (both calls, one undo step,
-the speed in the phantom of `fixture::fixture_with_launcher`).
+the speed in the phantom of `fixture::fixture_with_launcher`) and
+`api::tests::place_bring_tests` (one change, waiting, settling, taking back).
 
 ### What the viewport shows, and what it does not yet
 
