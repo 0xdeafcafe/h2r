@@ -4,10 +4,12 @@
 //! barriers, spawn points, netgame flags, nav) and as `editor.marks`
 //! (the selection, `play::presence`).
 //!
-//! In editor mode the editor's kinds are on from the start. [`Sync::step`]
-//! is the whole policy over a [`Link`], so tests drive it with the invented
-//! game (`play::testing::StageGame`); `Play::drive_overlays` runs it once a
-//! frame over the real link without waiting on the answer.
+//! The picture starts clean: every kind is off until Controls > Overlays
+//! turns it on, and Studio's own marks (`viewport::picture_marks`) show the
+//! same points and volumes when they are asked for. [`Sync::step`] is the
+//! whole policy over a [`Link`], so tests drive it with the invented game
+//! (`play::testing::StageGame`); `Play::drive_overlays` runs it once a frame
+//! over the real link without waiting on the answer.
 
 use agent_proto::debug::{self, View};
 use serde_json::{Value, json};
@@ -16,16 +18,6 @@ use super::Play;
 use super::link::Purpose;
 use super::stage::Link;
 use crate::App;
-
-/// The views an editor-mode game starts with.
-pub const EDITOR: [View; 6] = [
-    View::TriggerVolumes,
-    View::KillVolumes,
-    View::InvisibleBarriers,
-    View::SpawnPoints,
-    View::NetgameFlags,
-    View::Nav,
-];
 
 /// How far from the player the lines reach, world units: the most
 /// `debug.view` takes, as a free or editor camera looks well past the
@@ -46,11 +38,7 @@ pub struct Sync {
 
 impl Default for Sync {
     fn default() -> Self {
-        let mut on = [false; View::COUNT];
-        for view in EDITOR {
-            on[view as usize] = true;
-        }
-        Self { on, selection: true, sent_to: None, changed: Vec::new() }
+        Self { on: [false; View::COUNT], selection: true, sent_to: None, changed: Vec::new() }
     }
 }
 

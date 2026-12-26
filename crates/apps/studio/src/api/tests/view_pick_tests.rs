@@ -8,6 +8,7 @@
 use super::bench_tests::ready;
 use super::*;
 use crate::app::environment as env;
+use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
 use scenario_edit::geometry::Tri;
 
@@ -116,6 +117,12 @@ fn the_sun_handle_picks_the_sun_where_the_shared_projection_puts_it() {
     let h = sky_pick::handles(&camera, SIZE[0] / SIZE[1], &lights, crate::viewport::daylight::foot(SIZE[1]));
     let at = h.sun.expect("the sun stands in the picture");
     assert!((at[0] - 0.5).abs() < 0.01 && (at[1] - 0.5).abs() < 0.01, "looking at it: {at:?}");
+
+    // Outside the lighting tools neither the bar nor the handle is there.
+    assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+    assert_eq!(pick(&mut api, &mut app, at, false)["kind"], "sky", "no handle on the clean picture");
+    assert_ne!(pick(&mut api, &mut app, [0.5, 0.99], false)["kind"], "bar", "and no bar");
+    assert!(app.choose_level_tab(LevelTab::Lighting));
 
     let v = pick(&mut api, &mut app, at, false);
     assert_eq!(v["kind"], "sun", "{v}");

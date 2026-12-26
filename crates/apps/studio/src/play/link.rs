@@ -41,7 +41,7 @@ pub(super) use object::ObjectDispatch;
 pub const POLL: Duration = Duration::from_millis(250);
 /// How long one call may wait for its answer. A slow answer fails that
 /// call only; the connection stays up and the late reply is skipped.
-const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What a call was for, so its answer finds its way back.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +165,9 @@ pub enum Event {
     Lost(String),
     /// The control connection's latest session status.
     Poll(Value),
+    /// A status poll went unanswered for the call timeout: the game is busy
+    /// and is asked again.
+    Slow,
     /// The edit was withdrawn or its stream changed before it reached the socket.
     ObjectSkipped(u64),
     Answer {
@@ -538,10 +541,14 @@ fn run(
                         let _ = events.send(Event::Poll(status));
                     }
                     // A busy game (a load, a bake) answers late: poll again.
-                    Err(e) if e.is_timeout() => {}
+                    Err(e) if e.is_timeout() => {
+                        let _ = events.send(Event::Slow);
+                    }
                     // The lab host turns the same game socket timeout into
                     // an RPC response so this session stays usable.
-                    Err(CallError::Rpc(e)) if e.code == agent_proto::code::TIMEOUT => {}
+                    Err(CallError::Rpc(e)) if e.code == agent_proto::code::TIMEOUT => {
+                        let _ = events.send(Event::Slow);
+                    }
                     Err(e) => {
                         let _ = events.send(Event::Lost(reason(&e)));
                         return;

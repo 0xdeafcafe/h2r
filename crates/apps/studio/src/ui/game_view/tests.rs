@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use scenario_edit::geometry::{self, Marker, Tri, Vec3};
 use scenario_edit::BlockKind;
+use scenario_edit::layers::LayerId;
 
 use super::*;
 use crate::app::Action;
@@ -306,6 +307,7 @@ fn deleting_what_the_picture_selected_deletes_the_viewports_pick() {
         .iter()
         .find(|m| m.block == BlockKind::Weapons)
         .expect("the example map has weapons");
+    assert!(!app.layers.marked(LayerId::Placement(BlockKind::Weapons)), "a quiet marker is picked");
     let camera = looking_at(marker.position).camera(ASPECT);
     let uv = camera.project(marker.position, ASPECT).unwrap();
     let (viewport, picture) =

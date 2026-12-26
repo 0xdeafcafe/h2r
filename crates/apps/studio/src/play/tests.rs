@@ -1440,6 +1440,54 @@ fn a_reconnect_that_answers_waits_past_the_give_up_limit() {
     assert_eq!(app.pairing.live_link.given_up, 1);
 }
 
+/// The link's own timeout for a call the game left unanswered.
+fn no_answer() -> agent_proto::RpcError {
+    let mut e = agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "no answer in 10s; the game is busy");
+    e.data = Some(json!({"timeout": true}));
+    e
+}
+
+/// A slow game is not an error: calls that time out raise no toast and no
+/// error, the World says the game is busy until it answers anything, and
+/// what Studio drives by itself is asked again.
+#[test]
+fn a_call_a_busy_game_leaves_unanswered_is_calm_and_asked_again() {
+    let (_t, _game, mut app, mut play) = paired("busy-calm", "example", SessionKind::Local);
+    let errors = |app: &App| app.log().iter().filter(|l| l.status.is_error()).count();
+    let before = errors(&app);
+    let timed_out = |purpose: Purpose, method: &str| Event::Answer { purpose, method: method.into(), result: Err(no_answer()) };
+    for (purpose, method) in [
+        (Purpose::Control("camera"), agent_proto_render::method::RENDER_VIEW),
+        (Purpose::Control("overlays"), agent_proto::debug::method::VIEW),
+        (Purpose::Control("fill"), agent_proto::sim::method::PLACEMENT_FILL),
+        (Purpose::Capabilities, method::METHODS),
+        (Purpose::Map, agent_proto::hot::method::EDIT_MAP),
+        (Purpose::Other, method::MAPS_RESCAN),
+    ] {
+        play.on_event(&mut app, timed_out(purpose, method));
+        assert_eq!(play.toasts(Instant::now()).count(), 0, "{method}");
+        assert_eq!(errors(&app), before, "{method}");
+    }
+    play.on_event(&mut app, Event::Slow);
+    assert_eq!(errors(&app), before);
+    assert!(play.is_paired(), "the link and what the game offers stay");
+    assert!(play.has_method(method::STATUS), "a busy game's methods are not none");
+    assert!(app.pairing.view.drawn().is_none(), "the camera is placed again");
+
+    // Busy at once, with no gap between one unanswered call and the next.
+    play.unanswered = play.unanswered_at(Instant::now());
+    play.publish(&mut app);
+    let busy = app.pairing.busy.clone().expect("the World says the game is busy");
+    assert!(busy.elapsed >= super::link::CALL_TIMEOUT, "{busy:?}");
+    assert!(!matches!(app.pairing.phase, recovery::Phase::Lost | recovery::Phase::Exited), "{:?}", app.pairing.phase);
+
+    // Any real answer ends it, and a real refusal is still said.
+    let refusal = agent_proto::RpcError::new(agent_proto::sim::REFUSED, "not that one");
+    play.on_event(&mut app, Event::Answer { purpose: Purpose::Other, method: "test.act".into(), result: Err(refusal) });
+    assert!(play.slow.is_none());
+    assert_eq!(play.toasts(Instant::now()).count(), 1);
+}
+
 #[test]
 fn reconnect_keeps_acknowledged_edits_only_for_the_same_identity() {
     let (_t, game, mut app, mut play) = paired("reconnect", "example", SessionKind::Local);

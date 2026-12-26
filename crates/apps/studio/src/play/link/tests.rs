@@ -284,3 +284,28 @@ fn a_call_over_the_games_line_limit_fails_alone_and_the_link_stays() {
     assert!(refused.message.contains("line limit"), "{}", refused.message);
     assert_eq!(answers[1].as_ref().unwrap()["after"], true);
 }
+
+/// A game whose status polls go unanswered is slow, not lost: the link says
+/// so at each one and stays open.
+#[test]
+fn an_unanswered_status_poll_is_slow_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mute.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let options = Options {
+        poll: Duration::from_millis(5),
+        call_timeout: Duration::from_millis(40),
+        ..Options::default()
+    };
+    let link = Link::open(Endpoint::Unix(path), options);
+    // Accepted and never answered.
+    let _held = listener.accept().unwrap();
+    let mut slow = 0;
+    while slow < 2 {
+        match link.next(Duration::from_secs(5)) {
+            Some(Event::Slow) => slow += 1,
+            Some(Event::Connected) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+}

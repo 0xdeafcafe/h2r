@@ -12,7 +12,7 @@ save is refused. **Revert** discards edits since the last save.
 | To get | Choose | Set |
 |---|---|---|
 | The original sky | Static | **Sky's own** |
-| A fixed afternoon | Static | **17:30** on the time bar |
+| A fixed afternoon | Static | **17:30** on the time bar (open the **Lighting** or **Environment** tool) |
 | A day in 12 minutes | Cycle | Start at **06:00** and set the period to **12 min** |
 | A sunset cued by a scene | Scripted | Drive the sun from [Halo Script](../../formats/hs/haloscript.md) |
 
@@ -113,8 +113,8 @@ click (no Alt, no tool armed, the objects mode) picks, in order:
 
 | Under the pointer | Hover | Click |
 |---|---|---|
-| The time bar | its controls' own | the bar's control |
-| The sun's or the moon's handle (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to select" | picks the **Sun** (a drag moves it, above) |
+| The time bar, with the Lighting or Environment tool open | its controls' own | the bar's control |
+| The sun's or the moon's handle, with the same tools (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to select" | picks the **Sun** (a drag moves it, above) |
 | A live object, placement, volume, navigation pick or collision surface that no shown structure hides | the placement's hover | selects the tightest of them as ever (below), and lets go of any sky pick |
 | A shown surface with nothing on it | none | clears the selection and the sky pick |
 | Open sky, at least 12 degrees up (`sky_pick::CLOUDS_ABOVE`) while the map has a cloud layer | a thin rule along the picture's edge and "Clouds · double-click to edit" | picks the **Clouds** quietly (no tool, tab or editor changes) and clears the selection; a double-click opens the [Clouds editor](clouds-editor.md) |

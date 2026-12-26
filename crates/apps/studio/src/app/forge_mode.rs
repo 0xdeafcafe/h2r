@@ -98,6 +98,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
     Some(match action {
         Action::SetField { .. }
         | Action::SetArea { .. }
+        | Action::NameObject { .. }
         | Action::ConvertHill(_)
         | Action::SnapToGround { .. }
         | Action::FacePoint(_)
@@ -115,6 +116,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
         | Action::AddVolume { .. }
+        | Action::NameVolume { .. }
         | Action::LinkBsp(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
         Action::BuildGround | Action::Encounter(_) => HIDDEN[4].1,
@@ -145,7 +147,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
         "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
         "scenario.group", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
         "place.launcher", "place.slide", "path.add", "path.set", "path.remove", "path.bake",
-        "clipboard.cut", "clipboard.paste", "clipboard.duplicate",
+        "clipboard.cut", "clipboard.paste", "clipboard.duplicate", "names.set",
     ];
     const BSP_READS: &[&str] = &[".state", ".pick", ".select", ".sealed", ".materials", ".open", ".close"];
     const BLOCKOUT_READS: &[&str] =

@@ -226,6 +226,18 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
             next.set(layer, on);
         }
     }
+    if let Some(marks) = p.get("marks") {
+        let entries = marks.as_object()
+            .ok_or_else(|| err(code::INVALID_PARAMS, "marks must map layer names to booleans"))?;
+        for (name, value) in entries {
+            let layer = LayerId::markers().chain(LayerId::VOLUMES).find(|id| id.id() == name.as_str())
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("no markers are named {name:?}")))?;
+            let on = value.as_bool().ok_or_else(|| {
+                err(code::INVALID_PARAMS, format!("marks.{name} must be true or false"))
+            })?;
+            next.set_mark(layer, on);
+        }
+    }
     if let Some(value) = p.0.get("solo") {
         let row = if value.is_null() {
             None
@@ -282,6 +294,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
                 "label": id.label(),
                 "group": id.group(),
                 "on": app.layers.visible(id),
+                "marked": app.layers.marked(id),
                 "count": app.layer_count(id),
                 "color": crate::theme::layer_color(id),
             });
@@ -659,11 +672,12 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let _ = crate::app::environment::ensure(app);
     let camera = *app.session.camera();
     let ray = camera.ray(uv[0], uv[1], aspect);
-    let bar = crate::viewport::daylight::shown(size) && uv[1] > crate::viewport::daylight::foot(size[1]);
+    let lit = crate::viewport::daylight::shown(app, size);
+    let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.
     let lights = sky_pick::lights(app, std::time::Instant::now());
-    let light = lights.filter(|l| !l.scripted && !bar && crate::viewport::daylight::shown(size)).and_then(|l| {
+    let light = lights.filter(|l| !l.scripted && !bar && lit).and_then(|l| {
         let h = sky_pick::handles(&camera, aspect, &l, crate::viewport::daylight::foot(size[1]));
         sky_pick::light_at(&h, uv, size)
     });

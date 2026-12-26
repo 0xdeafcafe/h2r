@@ -941,10 +941,10 @@ impl PlayUi {
                     ui.text_disabled("Waiting for live frames");
                 }
             }
-            let mut live = app.layers.visible(scenario_edit::layers::LayerId::Live);
+            let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
             if theme::checkbox(ui, "Show live objects in the viewport", &mut live) {
                 let mut layers = app.layers.clone();
-                layers.set(scenario_edit::layers::LayerId::Live, live);
+                layers.set_mark(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
             theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest);
@@ -1037,16 +1037,20 @@ impl PlayUi {
         ui.set_item_tooltip("Where Play starts the player");
     }
 
-    fn advanced(&mut self, ui: &Ui, _app: &mut App) {
+    fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
         ui.set_next_item_width(-1.0);
-        ui.input_text("##h2-binary", &mut p.h2_path)
+        let named = ui
+            .input_text("##h2-binary", &mut p.h2_path)
             .hint(found.map_or_else(
                 || "h2 binary".into(),
                 |path| format!("h2: {}", path.display()),
             ))
             .build();
+        if named {
+            app.rebuild.use_found();
+        }
         ui.set_item_tooltip(
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
@@ -1216,6 +1220,7 @@ impl PlayUi {
             return false;
         };
         self.play.h2_path = path.display().to_string();
+        app.rebuild.use_found();
         true
     }
 

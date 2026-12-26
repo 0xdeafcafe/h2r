@@ -222,6 +222,11 @@ impl Play {
                     self.edits.session_reason = Some(e.message);
                     return;
                 }
+                // A busy game left it unanswered: asked again at its next status.
+                if super::link::timed_out(&e) {
+                    self.edits.session_reason = Some("waiting for the game: it is busy".into());
+                    return;
+                }
                 if e.code == agent_proto::code::UNAVAILABLE
                     && (self.reload_copy.is_some()
                         || (self.waiting == Waiting::Launch && self.pending_spawn.is_some()))

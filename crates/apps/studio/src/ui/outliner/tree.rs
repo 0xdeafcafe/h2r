@@ -127,6 +127,12 @@ impl TreeState {
         }
     }
 
+    /// Whether `key` is the row last picked, by a click or the arrows, and
+    /// is open: closing a group lets it go.
+    pub fn is_picked(&self, key: &str) -> bool {
+        self.cursor.as_deref() == Some(key) && self.is_open(key)
+    }
+
     /// Open `key` for good (a selection made elsewhere coming into view).
     pub fn reveal(&mut self, key: &str) {
         self.open.insert(key.to_owned());

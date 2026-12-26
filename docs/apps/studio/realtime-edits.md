@@ -17,6 +17,9 @@ the same bytes the save would write, applied at one tick boundary through a
 named agent method that `SessionKind::writes` admits**, so reloading the
 saved map shows what the live game showed.
 
+A change to the engine's own code is no live edit: Studio builds the game and
+starts it again on the same view ([engine-loop.md](engine-loop.md)).
+
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 
 ## How it works

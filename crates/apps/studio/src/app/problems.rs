@@ -125,7 +125,12 @@ pub struct Problems {
 
 impl Problems {
     pub(super) fn replace_job_rows(&mut self, rows: Vec<Problem>) {
-        self.rows.retain(|p| p.area != "jobs");
+        self.replace_rows("jobs", rows);
+    }
+
+    /// The rows of `area` in place of the ones it had.
+    pub(super) fn replace_rows(&mut self, area: &str, rows: Vec<Problem>) {
+        self.rows.retain(|p| p.area != area);
         self.rows.extend(rows);
         self.sort();
     }
@@ -384,6 +389,7 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         }
         if wanted("build") {
             out.rows.extend(app.job_problem_rows());
+            out.rows.extend(app.rebuild.problem_rows());
             out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
             // The open map's imported mesh: materials drawn with the ruler.
             let imported = app.structure_problem_rows();
@@ -537,6 +543,14 @@ impl App {
             && let (Ok(id), Ok(seq)) = (job.parse(), line.parse())
         {
             self.jobs.reveal = Some((id, seq));
+            return;
+        }
+        // An engine compile error: its source file, in the outside editor.
+        if p.area == super::rebuild::AREA {
+            match (&p.path, p.at) {
+                (Some(path), Some((line, col))) => self.open_source_file(std::path::Path::new(path), line, col),
+                _ => self.info(format!("{}: no file to open", p.message)),
+            }
             return;
         }
         let gone = if let Some((line, col)) = p.at {

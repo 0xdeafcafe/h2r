@@ -190,6 +190,7 @@ pub mod chat_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
+pub mod rebuild;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
@@ -227,6 +228,7 @@ pub mod map_tags;
 pub mod places;
 pub mod props;
 pub mod world;
+mod world_show;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use doc_save::PlaylistPlace;
@@ -516,6 +518,17 @@ pub enum Action {
     AddVolume {
         frame: Option<scenario_edit::volumes::Frame>,
         kill: bool,
+    },
+    /// Give a placement the name scripts call it by, or take it off.
+    NameObject {
+        block: BlockKind,
+        index: usize,
+        name: Option<String>,
+    },
+    /// The same for a trigger volume.
+    NameVolume {
+        index: usize,
+        name: Option<String>,
     },
     /// Remove an entry of a volume block: a trigger volume or a kill
     /// trigger.
@@ -1038,6 +1051,8 @@ pub struct App {
     pub update: crate::update::Update,
     /// The local device build, deployment or live debug session.
     pub device_build: crate::device_build::DeviceBuild,
+    /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
+    pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
     pub filter: String,
     /// Where edits go and what waits for it (`app::edit_target`).
@@ -1165,6 +1180,8 @@ pub struct App {
     pub disc: disc::DiscState,
     pub(crate) disc_index: std::cell::RefCell<disc_search::DiscCache>,
     pub(crate) favourites: favourites::Favourites,
+    /// Whose marks the World keeps drawn, between runs (`app::world_show`).
+    world_show: world_show::WorldShow,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     pub jobs: jobs::Jobs,
@@ -1409,6 +1426,7 @@ impl App {
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
+            rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
             packages: Vec::new(),
@@ -1472,6 +1490,7 @@ impl App {
             disc: Default::default(),
             disc_index: Default::default(),
             favourites: Default::default(),
+            world_show: Default::default(),
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
@@ -1529,6 +1548,7 @@ impl App {
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());
+        app.world_show.apply(&mut app.layers);
         app
     }
 
@@ -1536,6 +1556,8 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.world_show = world_show::WorldShow::at(root.clone());
+        self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
@@ -2048,7 +2070,12 @@ impl App {
                 self.select_campaign_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
-            Action::SetLayers(layers) => self.layers = layers,
+            Action::SetLayers(layers) => {
+                if let Err(e) = self.world_show.keep(&layers) {
+                    self.error(format!("What the World shows could not be remembered: {e}"));
+                }
+                self.layers = layers;
+            }
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
@@ -2268,6 +2295,14 @@ impl App {
                     self.info(format!("Linked BSP {} to {}", link.from, link.to));
                     self.record_placement_selection(before);
                 }
+            }
+            Action::NameObject { block, index, name } => {
+                let r = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(r);
+            }
+            Action::NameVolume { index, name } => {
+                let r = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(r);
             }
             Action::RemoveVolume(kind, i) => {
                 let r = self.session.remove_volume(kind, i);
