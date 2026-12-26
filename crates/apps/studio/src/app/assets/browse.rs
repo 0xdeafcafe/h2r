@@ -189,7 +189,7 @@ impl App {
         Ok(view)
     }
 
-    fn show_browse(&mut self, view: Result<BrowseView, String>) {
+    fn land_browse(&mut self, view: Result<BrowseView, String>) {
         match view {
             Ok(view) => {
                 self.browse.view = Some(view);
@@ -202,13 +202,13 @@ impl App {
     /// [`super::super::Action::WhereUsed`].
     pub(crate) fn show_where_used(&mut self, asset: &str) {
         let view = self.where_used(asset);
-        self.show_browse(view);
+        self.land_browse(view);
     }
 
     /// [`super::super::Action::ShowEdits`].
     pub(crate) fn show_edits(&mut self, asset: &str) {
         let view = self.asset_edits(asset);
-        self.show_browse(view);
+        self.land_browse(view);
     }
 
     /// [`super::super::Action::ClearBrowse`]: the Browser lists again.
