@@ -10601,6 +10601,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sky-edit"
+version = "0.1.0"
+dependencies = [
+ "forge-shapes",
+ "ground-edit",
+ "key-curves",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "sky-light",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sky-light"
 version = "0.1.0"
 dependencies = [
