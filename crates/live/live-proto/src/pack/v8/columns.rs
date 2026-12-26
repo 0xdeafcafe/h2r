@@ -100,7 +100,13 @@ impl History {
         }
         Ok(delta)
     }
-    pub(super) fn read_frame<T: Symbols>(&mut self, r: &mut T, dt: u64, seq: u64) -> Result<Frame> {
+    /// The frame and the lists it was built from.
+    pub(super) fn read_frame<T: Symbols>(
+        &mut self,
+        r: &mut T,
+        dt: u64,
+        seq: u64,
+    ) -> Result<(Frame, [Vec<Entity>; LIST_COUNT])> {
         if r.bit(META, false) {
             self.meta = read_meta(&blob(r, META + 1, &[], MAX_STRING + 24)?)?;
         }
@@ -127,7 +133,7 @@ impl History {
             &hits,
         )?;
         f.machine_positions = travel;
-        Ok(f)
+        Ok((f, lists))
     }
 
     pub(super) fn write_frame<T: Symbols>(

@@ -173,7 +173,12 @@ describe("mock world through the reducer", () => {
     const s = initialState();
     applyEvents(s, w.log);
     expect(Object.keys(s.accounts).length).toBe(w.accounts.size);
-    expect(Object.keys(s.games).length).toBe(w.games.size);
+    // A Live co-op campaign game may be private: the stream holds it for the
+    // reader's own read to settle.
+    const ids = (held: boolean) => [...w.games.values()]
+      .filter((g) => (g.mode === "campaign" && g.kind.online === true) === held).map((g) => g.id).sort();
+    expect(Object.keys(s.games).sort()).toEqual(ids(false));
+    expect([...s.held].sort()).toEqual(ids(true));
     expect(Object.values(s.games).some((g) => g.status === "ended")).toBe(true);
     for (const g of Object.values(s.games)) {
       const sim = w.games.get(g.game_id)!;

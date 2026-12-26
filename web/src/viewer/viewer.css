@@ -65,6 +65,8 @@ html.gv-locked, html.gv-locked body { overflow: hidden; }
 .v3-tag small { max-width: 58px; font-weight: 400; font-size: 10px; color: #b9c6d2; }
 .v3-tag small:empty, .v3-tag small[hidden] { display: none; }
 .v3-tag .v3-bot { padding: 0 3px; font-size: 9px; line-height: 12px; letter-spacing: .04em; color: #dfe7f2; background: #33496a; }
+.v3-tag .v3-camo { flex: none; font-style: normal; font-size: 9px; line-height: 12px; letter-spacing: .04em; color: #cfe6ff; }
+.v3-tag--camo { opacity: .6; }
 .v3-label--ai .v3-tag-plate { font-weight: 400; font-size: 10px; line-height: 13px; padding: 0 4px 0 3px; background: rgba(0, 0, 0, .45); cursor: default; }
 .v3-label:is(:hover, .on) .v3-tag-plate { background: rgba(0, 0, 0, .88); border-color: #fff; }
 .v3-label:is(:hover, .on) { z-index: 5 !important; }

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { caretFor, createKeyboard, insert, keyboardStep, LINE_BOX, openKeyboard } from "../src/xdash/keyboard";
 import { codePointsOf, isFill, KEYBOARD_FIELDS, mirrorOf, overLimit, selectionFor, typedCues, unitsOf } from "../src/dash/keyboardInput";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the layout matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 describe("the hidden input's mirroring", () => {
   test("UTF-16 and code point indices convert both ways, a pair as one", () => {

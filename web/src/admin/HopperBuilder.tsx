@@ -94,7 +94,7 @@ export default function HopperBuilder() {
   const canAddMap = () => (current()?.records.length ?? MAX_RECORDS) < MAX_RECORDS;
 
   function loadMarks(): void {
-    void live.api().clankerHoppers().then((body) => setMarks(parseClankerMarks(body))).catch(() => setMarks(new Set()));
+    void live.api().clankerHoppers().then((body) => setMarks(parseClankerMarks(body))).catch(() => setMarks(new Set<number>()));
   }
 
   onMount(() => {

@@ -3,10 +3,10 @@ import * as THREE from "three";
 import { createLayer, createLayers, LAYER, setTransparency, washAlpha, type Wash } from "../src/xdash/layer";
 import { ASPECT, createXdashScene } from "../src/xdash/scene";
 import { createWaitCursor, createWaitLayer, spinAngle, WAIT_SCENE, WAIT_VIEWPOINT } from "../src/xdash/wait";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the input matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 const hidden = (fade: number): Wash => ({ from: 0, to: 0, start: 0, fade });
 

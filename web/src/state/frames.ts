@@ -1,7 +1,9 @@
 // Frame buffering and interpolation. Frames are not reactive state: they
-// arrive at up to 15 Hz per game and are read directly by the canvas loop.
+// arrive at up to 15 Hz per game (each with its players' samples from the
+// tick before it, mid.ts) and are read directly by the canvas loop.
 
 import { isMachineBaseline } from "../api/pack";
+import { samplesAround } from "./mid";
 import type { Frame, FrameHit, FrameMachine, FrameObject, FramePlayer, FrameVehicle, MachinePosition } from "../api/types";
 
 export const TICKS_PER_SECOND = 30;
@@ -45,6 +47,8 @@ export interface SampledPlayer {
   /** Vitality held at the frame at or before the sampled tick, when known. */
   body?: number;
   shield?: number;
+  /** Active camouflage held at that frame: 1 fading, 2 mostly there, 3 full. */
+  camo?: number;
   /** The observed tick and life state, which may precede a snapped pose. */
   vitalsTick?: number;
   vitalsAlive?: boolean;
@@ -324,6 +328,7 @@ export function fromFramePlayer(p: FramePlayer, tick?: number, held: FramePlayer
   if (seat !== null) out.seat = seat;
   if (typeof held?.body === "number" && held.body >= 0 && held.body <= 1) out.body = held.body;
   if (typeof held?.shield === "number" && held.shield >= 0 && held.shield <= 4) out.shield = held.shield;
+  if (held?.camo && held.camo >= 1 && held.camo <= 3) out.camo = Math.trunc(held.camo);
   if (held && (out.body !== undefined || out.shield !== undefined)) {
     if (tick !== undefined) out.vitalsTick = tick;
     out.vitalsAlive = held.alive && held.stance !== "dead";
@@ -368,26 +373,27 @@ function blendPlayers(from: readonly FramePlayer[], to: readonly FramePlayer[] |
     // With fire masks each shot is on its tick, including the later frame's as the clock passes them.
     fired(s, pa, a.tick, a.tick - 32);
     fired(s, pb, b.tick, a.tick);
-    const va = cleanVel(pa.vel), vb = cleanVel(pb.vel);
+    const [p, q] = samplesAround(pa, a.tick, pb, b.tick, tick);
+    const u = Math.min(1, Math.max(0, (tick - p.tick) / (q.tick - p.tick)));
+    const va = p.vel, vb = q.vel;
     if (va && vb && b.tick - a.tick <= HERMITE_MAX_TICKS) {
-      // Both samples say how they were moving: the path that leaves `a`
-      // and arrives at `b` at those velocities (game units a second, so
-      // scaled to the span), and the velocity along it.
-      const span = (b.tick - a.tick) / TICKS_PER_SECOND;
-      s.x = hermite(pa.pos[0], va[0] * span, pb.pos[0], vb[0] * span, t);
-      s.y = hermite(pa.pos[1], va[1] * span, pb.pos[1], vb[1] * span, t);
-      s.z = hermite(pa.pos[2], va[2] * span, pb.pos[2], vb[2] * span, t);
-      s.vel = [lerp(va[0], vb[0], t), lerp(va[1], vb[1], t), lerp(va[2], vb[2], t)];
+      // Both samples say how they were moving: the path that leaves the one
+      // and arrives at the other at those velocities (game units a second,
+      // so scaled to the span), and the velocity along it.
+      const span = (q.tick - p.tick) / TICKS_PER_SECOND;
+      s.x = hermite(p.pos[0]!, va[0] * span, q.pos[0]!, vb[0] * span, u);
+      s.y = hermite(p.pos[1]!, va[1] * span, q.pos[1]!, vb[1] * span, u);
+      s.z = hermite(p.pos[2]!, va[2] * span, q.pos[2]!, vb[2] * span, u);
+      s.vel = [lerp(va[0], vb[0], u), lerp(va[1], vb[1], u), lerp(va[2], vb[2], u)];
     } else {
-      s.x = lerp(pa.pos[0], pb.pos[0], t);
-      s.y = lerp(pa.pos[1], pb.pos[1], t);
-      s.z = lerp(pa.pos[2], pb.pos[2], t);
+      s.x = lerp(p.pos[0]!, q.pos[0]!, u);
+      s.y = lerp(p.pos[1]!, q.pos[1]!, u);
+      s.z = lerp(p.pos[2]!, q.pos[2]!, u);
     }
-    s.yaw = lerpAngle(pa.yaw, pb.yaw, t);
+    s.yaw = lerpAngle(p.yaw, q.yaw, u);
     const anim = blendAnim(cleanAnim(pa.anim), cleanAnim(pb.anim), a.tick, b.tick, tick);
     if (anim) s.anim = anim; else delete s.anim;
-    const aa = cleanAim(pa.aim), ab = cleanAim(pb.aim);
-    if (aa && ab) s.aim = nlerpAim(aa, ab, t);
+    if (p.aim && q.aim) s.aim = nlerpAim(p.aim, q.aim, u);
     const sa = cleanSpeed(pa.speed), sb = cleanSpeed(pb.speed);
     if (sa !== null && sb !== null) s.speed = lerp(sa, sb, t);
     out.push(s);
@@ -464,7 +470,7 @@ function actorsOf(f: Frame): { players: FramePlayer[]; info: Map<number, { id: s
     players.push({
       index, alive: true, pos: a.pos, yaw: a.yaw, vehicle: cleanId(a.vehicle), species: a.species, aim: a.aim, weapon: a.weapon, shots: a.shots,
       stance: a.stance, speed: a.speed, actions: a.actions, grenade: a.grenade,
-      vel: a.vel, fire: a.fire, anim: a.anim, seat: a.seat, body: a.body, shield: a.shield,
+      vel: a.vel, fire: a.fire, anim: a.anim, seat: a.seat, body: a.body, shield: a.shield, camo: a.camo,
     });
   }
   return { players, info };

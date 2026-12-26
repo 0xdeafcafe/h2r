@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { api, page } from "../src/api/http";
 import { targetFor } from "../src/api/server";
 import type { SessionFilters } from "../src/lib/sessionFilters";
+import { asFetch } from "./helpers";
 
 describe("REST helpers", () => {
   test("lists parse items, opaque next and position", () => {
@@ -24,7 +25,7 @@ describe("REST helpers", () => {
     const controller = new AbortController();
     const seen: URL[] = [];
     const signals: (AbortSignal | null | undefined)[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(asFetch(async (input, init) => {
       const url = new URL(String(input));
       seen.push(url);
       signals.push(init?.signal);
@@ -32,7 +33,7 @@ describe("REST helpers", () => {
       return Response.json(cursor
         ? { items: ["second"], next: null, position: 15 }
         : { items: ["first"], next: "cursor-2", position: 12, variants: ["Rockets & Swords", "Tea Time", null, ""] });
-    });
+    }));
     try {
       const rest = api(targetFor("http://h:1"));
       expect(await rest.sessions(controller.signal, options)).toEqual({
@@ -54,8 +55,8 @@ describe("REST helpers", () => {
   });
 
   test("an older session list omits variant choices", async () => {
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json({ items: ["open"], next: null, position: 3 }));
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(asFetch(async () =>
+      Response.json({ items: ["open"], next: null, position: 3 })));
     try {
       const rest = api(targetFor("http://h:1"));
       const result = await rest.sessions(undefined, { kind: "coop" });
@@ -73,7 +74,7 @@ describe("REST helpers", () => {
     expect(u.searchParams.get("from")).toBe("1042");
     expect(u.searchParams.get("exclude")).toBe("GameFrame");
     expect(u.searchParams.get("frames")).toBe("packed");
-    expect(u.searchParams.get("frame_version")).toBe("8");
+    expect(u.searchParams.get("frame_version")).toBe("9");
     expect(new URL(a.streamUrl(null)).searchParams.get("from")).toBe("0");
   });
 });

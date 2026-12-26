@@ -1,9 +1,10 @@
-// v8 keeps a causal predictor per list, row ordinal and field. Keys seed the
+// v8 (and v9, which adds a section to it: pack-extras.ts) keeps a causal predictor per list, row ordinal and field. Keys seed the
 // predictor and dictionary from the embedded v7 frame, leaving entropy priors fresh.
 import { K, LISTS, HIT, PackError, dir, dyaw, idText, materialize,
   type Counter, type Direction, type Entity, type Field, type Val, type Vec3 } from "./pack";
 import { oct, rotatedOct } from "./pack-math";
 import { RangeModels, RangeReader } from "./pack-range";
+import { EXTRA_CONTEXTS, ExtraStream, STEP } from "./pack-extras";
 import type { Frame } from "./types";
 
 const WIDTH = 128, LIST_WIDTH = 24 * WIDTH, META = 8 * LIST_WIDTH;
@@ -86,7 +87,7 @@ class Rows {
 }
 
 export class V8Stream {
-  private readonly models = new RangeModels(META + 256);
+  private readonly models = new RangeModels(META + 256 + EXTRA_CONTEXTS);
   private readonly rows = Array.from({ length: 8 }, () => new Rows());
   private readonly dictionary: { kind: K; value: Val }[] = [];
   private lists: Entity[][] = [];
@@ -96,8 +97,13 @@ export class V8Stream {
   private bsp?: number;
   private cut?: number;
   private cinematic: boolean;
+  /** The version 9 section; a version 8 stream has none. */
+  private readonly extras?: ExtraStream;
 
-  constructor(private frame: Frame, lists: Entity[][], hits: Entity[], public seq: Counter) {
+  /** From a key's v7 frame. `frame` stays without the version 9 values: the
+   *  next frame shares what did not change with it. */
+  constructor(private frame: Frame, lists: Entity[][], hits: Entity[], public seq: Counter, version: number) {
+    if (version === 9) this.extras = new ExtraStream(META + 256);
     this.game = frame.game_id;
     this.bsp = frame.bsp ?? undefined;
     this.cut = frame.cut ?? undefined;
@@ -245,8 +251,32 @@ export class V8Stream {
     return q[0]!;
   }
 
+  /** A version 9 key's frame, given the section after its v7 key. */
+  key(bytes: Uint8Array, start: number, end: number): Frame {
+    const r = new RangeReader(bytes, this.models, start, end);
+    const frame = this.extras!.read(r, this.frame, this.lists[0]!, 0, true);
+    r.finish();
+    return frame;
+  }
+
+  isVersion(version: number): boolean { return (version === 9) === !!this.extras; }
+
   delta(bytes: Uint8Array, start: number, end: number, dt: number, seq: Counter): Frame {
     const r = new RangeReader(bytes, this.models, start, end);
+    const frame = this.next(r, dt);
+    r.finish();
+    this.seq = seq;
+    return frame;
+  }
+
+  /** A recorded run's deltas (pack-runs.ts): one stream, each with its tick step first. */
+  run(bytes: Uint8Array, start: number, end: number, deltas: number, visit: (frame: Frame) => void): void {
+    const r = new RangeReader(bytes, this.models, start, end);
+    for (let i = 0; i < deltas; i++) visit(this.next(r, r.uint(META + 256 + STEP)));
+    r.finish();
+  }
+
+  private next(r: RangeReader, dt: number): Frame {
     if (r.bit(META)) {
       const c = new ByteCursor(blob(r, META + 1, 279));
       const n = bounded(c.uint(), 255);
@@ -277,10 +307,9 @@ export class V8Stream {
       }
       frame.machine_positions = updates;
     }
-    r.finish();
+    const full = this.extras ? this.extras.read(r, frame, lists[0]!, dt, false) : frame;
     this.lists = lists;
     this.frame = frame;
-    this.seq = seq;
-    return frame;
+    return full;
   }
 }
