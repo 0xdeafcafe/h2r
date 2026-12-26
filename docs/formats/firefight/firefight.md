@@ -942,9 +942,9 @@ the campaign allegiance table; the coordinator's run R5 settles it). Enemy
 humans are legal in a custom set; allies are a round's `allies`
 ("The definition"), which the director places but the game does not yet
 put on the home team or give a hold order. The kit version
-(`KIT_VERSION`) is 6, the first whose Elite carries every property row
-the engine reads unchecked; 5 was the first whose record carries the
-faction. The version names the kit's output: the built-in kits' stamps,
+(`KIT_VERSION`) is 8. Kits from 6 on have an Elite that carries every
+property row the engine reads unchecked, and kits from 5 on a record that
+carries the faction. The version names the kit's output: the built-in kits' stamps,
 a `map` item's ground and a Forge document's ground all key on it, so a
 change to the bytes a build writes raises it, or kits built before the
 change stay current. `the_kit_version_names_the_built_bytes` fails when
