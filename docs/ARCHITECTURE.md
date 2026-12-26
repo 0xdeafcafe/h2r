@@ -160,6 +160,7 @@ the workspace checks are in
 | `hostfs` | formats | The file system the data root lives on: std::fs natively, an in-memory one in the browser (docs/formats/hostfs/hostfs.md) | [hostfs.md](formats/hostfs/hostfs.md) |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
 | `jma` | formats | JMA, the Halo animation source text: per-frame node transforms, and a camera's frames as trak control points | [camera-tracks.md](apps/studio/camera-tracks.md) |  |
+| `key-curves` | formats | Keys on a value over time and the curve between them: stepped, linear, smooth, eased and free handles, evaluated at any time, with the edits a curve editor makes | [key-curves.md](formats/key-curves/key-curves.md) | in progress |
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
