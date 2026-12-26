@@ -1,10 +1,10 @@
 //! `names.*`: what scripts call the open map's objects, trigger volumes,
-//! squads and squad groups
+//! squads, squad groups and device groups
 //! (docs/tools/scenario-edit/scenario-editor.md, "Names").
 
 use agent_proto::RpcError;
 use scenario_edit::encounters::{Target, Val};
-use scenario_edit::{NameKind, NameRow, Scenario};
+use scenario_edit::{BlockKind, NameKind, NameRow, Scenario};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -19,7 +19,7 @@ fn kind(name: &str) -> Result<NameKind, RpcError> {
     NameKind::from_name(name).ok_or_else(|| {
         err(
             code::INVALID_PARAMS,
-            format!("kind: object, volume, squad or squad_group, not {name:?}"),
+            format!("kind: object, volume, squad, squad_group or device_group, not {name:?}"),
         )
     })
 }
@@ -80,6 +80,20 @@ fn set(app: &mut App, p: &P) -> Reply {
                 ));
             }
             app.perform(Action::NameVolume { index, name }, false)
+                .map_err(refused)?;
+            Ok(json!({ "name": named(open(app)?, kind, Some(index)) }))
+        }
+        NameKind::DeviceGroup => {
+            let index = p.usize("index")?;
+            let block = BlockKind::DeviceGroups;
+            let count = open(app)?.block(block).len();
+            if index >= count {
+                return Err(err(
+                    code::INVALID_PARAMS,
+                    format!("no device group {index} (the map has {count})"),
+                ));
+            }
+            app.perform(Action::NameObject { block, index, name }, false)
                 .map_err(refused)?;
             Ok(json!({ "name": named(open(app)?, kind, Some(index)) }))
         }

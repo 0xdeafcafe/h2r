@@ -48,6 +48,10 @@ or two placement blocks that share bytes, make the read fail.
 | Machines / palette | `+0xa8` / `+0xb0` | `0x48` / `0x28` | E, same |
 | Sound scenery / palette | `+0xd8` / `+0xe0` | `0x50` / `0x28` | E, same |
 | Crates / palette | `+0x328` / `+0x330` | `0x4c` / `0x28` | E for `0x4c`; palette stride V |
+| Device groups | `+0xa0` | `0x28` | V, the names on the disc's maps; C |
+| Controls / palette | `+0xb8` / `+0xc0` | `0x44` / `0x28` | E, object type table `0x00468630` |
+| Lights / palette | `+0xe8` / `+0xf0` | `0x6c` / `0x28` | V, palette indices and positions; C |
+| Decals / palette | `+0x138` / `+0x140` | `0x10` / `0x8` | V, same; C |
 | Player starting locations | `+0x100` | `0x34` | **E**: `0x0014ef96` `imul eax,34h` on `[scnr+0x104]`; `0x0014bcb8` steps `0x34` |
 | Netgame flags | `+0x118` | `0x20` | **E**: `0x0019cbcb`, `0x00241875` `shl eax,5` on `[scnr+0x11c]` |
 | Netgame equipment | `+0x120` | `0x90` | E: `0x0015aeea` `(i*9)<<4` |
@@ -62,7 +66,7 @@ Only these fields are typed. Every other byte of an element is kept as
 read and is never written.
 
 **Object placements** (scenery, vehicles, equipment, weapons, machines,
-sound scenery, crates) share a head:
+controls, sound scenery, crates) share a head, and a light has the same:
 
 | Offset | Field | Type | Editable | Evidence |
 |---|---|---|---|---|
@@ -76,6 +80,41 @@ sound scenery, crates) share a head:
 A palette entry starts with an 8-byte tag reference: the group as a
 little-endian FourCC, then the full salted tag ID. The rest is kept as
 read, and is zero in an entry the editor adds ("Palettes" in section 6).
+
+Every object placement on the disc also has a header the editor writes in
+a new one and does not type: an ID no other placement has at `+0x28`, its
+object type at `+0x2e` (zero is a biped), its source at `+0x2f` (1, the
+editor) and -1 for no folder at `+0x32` (V, eleven retail multiplayer
+maps).
+
+**Machines and controls** end in four fields: power group `+0x34` and
+position group `+0x36` (i16, -1 or a device group; "Device groups" in
+section 6), device flags `+0x38` u32 (starts open, starts off, changes
+only once, position reversed, not usable from any side; E `0x001076e0`),
+and the machine's (E `0x00115020`) or control's (C) own flags `+0x3c` u32.
+
+**Device groups** (`0x28`): a name of 32 bytes, up to the first NUL, the
+value it starts at `+0x20` f32 (0 off or closed, 1 on or open) and flags
+`+0x24` u32 (bit 0 changes only once) (C).
+
+**Sound scenery** has its reach after the head: volume type `+0x34` (0
+sphere, 1 vertical cylinder), height `+0x38`, minimum and maximum distance
+`+0x3c` and `+0x40`, inner and outer cone angle `+0x44` and `+0x48` in
+radians, and outer cone gain `+0x4c` in dB. The sound build `0x0018cbc0`
+reads each, and leaves the sound's own where one is not set (E).
+
+**Lights** (`0x6c`) are not objects: their type and ID are zero, and an
+object name that names one has no type (V). After the head come the light
+type `+0x3c` (sphere, orthogonal, projective, pyramid), light flags
+`+0x3e` (bit 0 the shape below and not the tag's), lightmap type `+0x40`,
+target point `+0x4c`, width `+0x58`, height scale `+0x5c`, field of view
+`+0x60`, falloff `+0x64` and cutoff `+0x68` (C). The two group fields are
+-1 on every retail light (V) and read only.
+
+**Decals** (`0x10`): palette index `+0x0`, yaw `+0x2` and pitch `+0x3`,
+position `+0x4` (V, C). Yaw and pitch are signed bytes, 127 for half a
+turn (C). The editor shows them as raw bytes and does not work them out
+from the surface.
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type
@@ -228,8 +267,8 @@ in `edit.rs`) follow the placement rules of §6:
   back exactly. `Scenario::add(block, bytes)` appends one element;
   `new_entry(block, like, position)` makes one (a copy of `like`, or
   zeroed with the palette's first entry and name index -1) with its
-  position set. A fresh scenery row also has its own object ID, scenery
-  type, editor source and folder index -1. A zero type identifies a biped.
+  position set. A fresh object placement has its header (section 2) with
+  an ID of its own, and a fresh device is in no device group.
 - `Scenario::palette_slot(tag)` says which palette entry places a tag, or
   which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
 - `Op::ObjectName` and `Op::VolumeName` give a placement or a trigger
@@ -472,7 +511,9 @@ Read in the XBE (**E**) unless marked:
   moves with the element. HaloScript and the runtime keep name indices,
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
-  (`0x000bf760`), not by index.
+  (`0x000bf760`), not by index. New scenery rows each take the lowest free
+  ID (`scenario/object_ids.rs`), several in one command included; a
+  duplicate of one placement keeps its source's.
 - Runtime objects keep their placement index (`+0x1a`) and the
   placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
   `0x000d5640` rebuilds its mask from them each time it runs (see "Object
@@ -550,10 +591,26 @@ A tag another map holds is copied into the open map's package first
 ([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
 drop"); from then on it is placed as above.
 
+### Device groups
+
+A device group is a value from 0 to 1 that devices share. A machine or
+control names one as its power, one as its position, or neither (-1), by
+index. `scenario/devices.rs` keeps the index right:
+
+- A device takes only a group the level has.
+- A group a device names is not removed, and the refusal names the device.
+- Removing a group moves the last one to its slot. The devices of the one
+  that moved follow, in the same undo step.
+- A group a compiled script names stays where it is, as does one that came
+  with a map that has scripts.
+
+`Op::Add`, `Op::Remove` and `Op::Set` edit a group as any row, and
+`Op::ObjectName` names it ("Names").
+
 ### Names
 
-Scripts name objects, trigger volumes, squads and squad groups. The
-compiled script holds the thing's index, never its text
+Scripts name objects, trigger volumes, squads, squad groups and device
+groups. The compiled script holds the thing's index, never its text
 (`NameKind::script_value`, V in
 [scripts.md](../../games/h1/campaign/scripts.md), "Step 4"):
 
@@ -563,6 +620,7 @@ compiled script holds the thing's index, never its text
 | Trigger volume | a string ID at the volume's `+0x0` | the volume's index |
 | Squad | 32 bytes at the squad's `+0x0` | the squad's index |
 | Squad group | 32 bytes at the group's `+0x0` | `0x40000000 \| group` |
+| Device group | 32 bytes at the group's `+0x0` | `(0xe564 + group) << 16 \| group` |
 
 `scenario/names.rs` adds, changes and looks them up:
 
@@ -578,6 +636,8 @@ compiled script holds the thing's index, never its text
   a volume still uses it.
 - **Squads and groups** are named through the encounters
   ([encounters.md](encounters.md)).
+- **A device group's** name is written in its row. A copy of a group has
+  none.
 
 A name is unique among its kind, ignoring case; squads and groups are one
 kind, since one script type (`ai`) names both. It is ASCII with no space,
@@ -589,10 +649,13 @@ are, repeats included.
 (`hs::Options::resolve`) from the names as they are. It answers nothing
 for a name two things share, one that names nothing, or an object of
 another type than the literal's (`weapon_name` takes weapons only).
-`Session::set_script_uses` holds the volumes and squads the scripts
-compiled in Studio name: none is removed, or moved to another index by a
-removal, until the script stops naming it. Undoing the step that added
-one is not refused.
+`Session::set_script_uses` holds the volumes, squads and device groups the
+scripts compiled in Studio name: none is removed, or moved to another index by a
+removal, until the script stops naming it. An undo or redo that would do
+either, or leave a name a script holds with no object, is refused and says
+to undo or change the script first (`History::step_refusal`). The scripts
+keep their own undo steps; one that would bring back a script naming a
+thing the level has lost since is refused too.
 
 Not covered: a squad's starting locations. Their value is known
 (`0xc0000000 | squad << 16 | location`), but not how a script spells one,
