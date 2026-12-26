@@ -32,10 +32,11 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::pane;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll, tight};
+use crate::ui::kit::touch::{fill, scroll, tight};
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
@@ -154,10 +155,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi) {
         return;
     };
     scroll(ui, "##review-item", room, || {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-        ui.group(|| detail(ui, cx.app, st, &item, cx.actions, cx.gpu, room[0] - 2.0 * space::EDGE));
-        end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+        pane::inset(ui, ui.content_region_avail()[0], |w| detail(ui, cx.app, st, &item, cx.actions, cx.gpu, w));
     });
 }
 

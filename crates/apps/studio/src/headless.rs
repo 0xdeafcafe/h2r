@@ -1579,6 +1579,7 @@ mod tests {
             "##output-task",
             "##job-lines",
             "##waiting",
+            "##director",
             "##waiting-game",
             "##review-rows",
             "##review-item",

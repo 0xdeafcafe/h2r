@@ -210,7 +210,7 @@ impl ConsoleUi {
                 self.shell_focused = self.terminal.focused();
             }
             View::Director => {
-                self.director.draw(ui, app);
+                self.director.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)]);
                 // The Director's **Sign in** is Rush's, in the Chat.
                 if self.director.take_sign_in() {
                     self.open_chat();

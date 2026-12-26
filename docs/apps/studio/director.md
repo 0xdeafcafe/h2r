@@ -33,13 +33,13 @@ The network should invent and revise unseen routes, encounters and objectives wh
 
 ### Incursion pilot
 
-The game starts its neural Director automatically. For a separate manual test, pair Ick with a writable Incursion pad and open **Session → Director** or **Console → Director**. **Start Rush pilot** and **Observe** each open one silent session through the owner's Codex account in Rush.
+The game starts its neural Director automatically. For a separate manual test, pair Ick with a writable Incursion pad and open **Session → Director** or **Console → Director**. **Start** and **Only watch** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
-| Start Rush pilot | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
+| Start | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
 | Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Studio checks `incursion.status.traversal_ready` before publishing the canyon. Use `source: "scripted"` to exercise the route without a model. |
-| Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
+| Only watch | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
 Direct play and neural traversal [stream ahead](incursion-neural.md#continuous-travel) across four fixed joins. Tasks are optional and the roads stay open for backtracking. The scripted and Rush pilots retain objective-based progression. The host installs the next stretch before [clearing the temporary barriers](incursion-neural.md#how-the-passage-opens).
@@ -129,11 +129,11 @@ Falls Road is a playable blockout for testing driving and orders. Its
 terrain patches, solid gates and buildings use placeholder scenery.
 Water, distant scenery and finished materials are outside this test.
 
-Open **Console → Director → Incursion · Falls Road blockout**. Pair Studio with a
+Open **Console → Director → Incursion, Falls Road**. Pair Studio with a
 writable solo game on the `incursion` map, locally or on the lab. Start
-with the player alive on the pad. **Start Falls Road** builds the route and
+with the player alive on the pad. **Start** builds the route and
 shows the current order, countdown or hold progress and retries.
-**Stop Falls Road** ends the expedition. The Firefight controls below it
+**Stop** ends the expedition. The Firefight controls above it
 operate independently.
 
 The route in [falls-road.json](../../../content/incursion/maps/falls-road.json)
@@ -181,9 +181,9 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 | Source | Does | Starts from |
 |---|---|---|
-| Watch (`off`) | Reads the game and draws the pace; sends nothing | Console, Director, **Start Watch**; or `director.start {"source":"off"}` |
-| Policy (`policy`) | Also applies the plan's rules through the gate | **Start Policy**; or `director.start {"source":"policy","plan":"<id>"}` |
-| Director (`rush`) | Policy, plus a model in a Rush session that is pushed the fight and answers by calling `director.act` | **Start Director** (on only when the account is `ready`); or `director.start {"source":"rush"}` |
+| Watch (`off`) | Reads the game and draws the pace; sends nothing | Console, Director, **Watch**; or `director.start {"source":"off"}` |
+| Policy (`policy`) | Also applies the plan's rules through the gate | **Policy**; or `director.start {"source":"policy","plan":"<id>"}` |
+| Director (`rush`) | Policy, plus a model in a Rush session that is pushed the fight and answers by calling `director.act` | **Director** (on only when the account is `ready`); or `director.start {"source":"rush"}` |
 | Scripted (`scripted`) | Policy, plus a brain that plays a `replies` list; for tests, needs no account | `director.start` only |
 
 `director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
@@ -271,19 +271,20 @@ A `session send` returns in 0.03 to 0.2 s. The meter keeps the live figures (bel
 
 ## Read the panel
 
-The Console's third tab, **Director** (`ui/console/director.rs`), shows
-[adaptive Incursion](#adaptive-incursion) and [Falls Road](#falls-road) above the Firefight panel. It reads the run
+The Console's third view, **Director** (`ui/console/director.rs`), shows
+the Firefight run, then [adaptive Incursion](#adaptive-incursion) and
+[Falls Road](#falls-road), each under a band that folds it. It reads the run
 reports and the account check without calling the game from the draw.
 
 | Part | Shows |
 |---|---|
 | Header | State (Idle, Watching, Running, Stopping), source (Watch, Policy, Director, Scripted), plan, run clock (`m:ss`); the game paired or not |
-| Account row | By `account.state`: `checking`; `no_rush` with why, **Install Rush** and `brew install 0xdeafcafe/tap/rush`; `old_rush` with the version found and `brew upgrade rush`; `signed_out` with a **Sign in** button (opens Agent, where Rush's sign-in is); `ready` with the agents signed in, and in a run the agent, model and short session id |
-| Buttons | Start Watch, Start Policy, Start Director, Stop; a Codex or Claude picker beside them when both are signed in. A start is off with its reason while a run is on or no game is paired; Director is also off unless the account is `ready` |
+| Account row | By `account.state`: `checking`; `no_rush` with why, **Install Rush** and `brew install 0xdeafcafe/tap/rush`; `old_rush` with the version found and `brew upgrade rush`; `signed_out` with a **Sign in** button (opens the Chat, where Rush's sign-in is); `ready` with the agents signed in, and in a run the agent, model and short session id |
+| Buttons | **Watch**, **Policy**, **Director**, **Stop**; a Codex or Claude menu over them when both are signed in. A start is off with its reason while a run is on or no game is paired; Director is also off unless the account is `ready` |
 | Pace | Now against the plan's target over the last 120 s: the accent line is now, the dim line is the target |
-| Players and zones | The first player's zone, distance, vehicle, shield and hp; one row a zone with distance in world units, seconds to reach, actors and whether it was looked at or visited |
-| Decisions | The last eight, newest first: verb, the gate's worst verdict (`ok`, `clipped`, `stale`, `refused`; `(dry)` in a dry run), the reason and the decision's one-sentence `why` |
-| Meter | Pushes, turns, turns left; calls by verdict; waits, skipped, mid-turn, interrupts, fallbacks; push to first call and turn length as p50 and p95; the cadence in use. **Slow** shows in amber when `slow`; **Out of turns** in red at none left. No dollars, no tokens |
+| Players and zones | The first player's zone, distance, vehicle, shield and hp; one row a zone with distance in world units, seconds to reach, actors and whether it was looked at or visited. A heading sorts |
+| Decisions | The last eight, newest first: an icon for the gate's worst verdict, the verb, the verdict (`ok`, `clipped`, `stale`, `refused`; `(dry)` in a dry run), the reason and the decision's one-sentence `why` |
+| Calls | Pushes, turns, turns left; calls by verdict; waits, skipped, mid-turn, interrupts, fallbacks; push to first call and turn length as p50 and p95; the cadence in use. A warning when `slow`; an error at no turns left. No dollars, no tokens |
 | Rate | After a stop, **Too easy**, **Right**, **Too hard** (the feel, optional) and **Good** or **Not good**, which call `director.rate` for the last run |
 
 A run that ended by itself (ten failed samples in a row) shows `Ended: <why>` in the header.

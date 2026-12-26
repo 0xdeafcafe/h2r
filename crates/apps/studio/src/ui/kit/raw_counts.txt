@@ -34,7 +34,7 @@
 30 ui/cinematics.rs
 18 ui/clouds_editor.rs
 1 ui/console/ask.rs
-3 ui/console/director.rs
+1 ui/console/director.rs
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
 2 ui/engine_objects.rs
