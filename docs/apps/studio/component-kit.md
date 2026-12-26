@@ -206,6 +206,7 @@ short shows its whole name.
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
 | Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
 | Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
@@ -216,6 +217,26 @@ short shows its whole name.
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
+
+## The grid
+
+Cells in columns that say one thing of many rows: a model's looks and its
+damage. Code: `crates/apps/studio/src/ui/kit/grid.rs`. The page keeps a
+`Cells` (the cursor, the box picked, what is open) and gives a `Grid` its
+headings and a way to ask for a cell; the grid answers one `GridHit` and
+changes nothing.
+
+| Part | Rule |
+|---|---|
+| Answer | One for the whole box: the page stores it on every cell of `Cells::picked` in one undo step |
+| Cell | Words, a dim note at its right, a mark at its edge. It takes words, one of a list, or nothing |
+| List | Opens under the cell with a search; Return picks the first that fits |
+| Number | Dragged, from end to end in 200 points, Shift ten times finer; answered once, when let go |
+| `ON_NOW` | The fill of a cell that says what the picture shows |
+| Gold edge | Something is wrong with the cell; its tooltip says what |
+| Held columns | The first ones stay while the rest go along |
+| Tab | One stop, the cursor's cell. Up from the first row is the headings |
+| Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
 
 ## The timeline
 

@@ -28,6 +28,7 @@ use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
 
 mod boards;
+pub(super) mod cells;
 
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
@@ -110,6 +111,7 @@ struct Sample {
     tab: usize,
     split: f32,
     boards: boards::Boards,
+    cells: cells::Table,
     command: CommandPane,
     said: String,
 }
@@ -139,6 +141,7 @@ impl Default for Sample {
             tab: 1,
             split: 200.0,
             boards: boards::Boards::default(),
+            cells: cells::Table::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -153,6 +156,12 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn show_part(n: usize) {
     SAMPLE.with(|s| s.borrow_mut().part = n);
+}
+
+/// What the page's grid holds, read or set.
+#[cfg(test)]
+pub(super) fn sample_cells<T>(on: impl FnOnce(&mut cells::Table) -> T) -> T {
+    SAMPLE.with(|s| on(&mut s.borrow_mut().cells))
 }
 
 /// The page's body.
@@ -633,6 +642,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    ui.dummy([1.0, space::EDGE]);
+    cells::draw(ui, &mut s.cells);
 }
 
 fn panes(ui: &Ui, s: &mut Sample) {

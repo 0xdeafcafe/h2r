@@ -45,6 +45,8 @@ pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
 pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];
 /// Play while the game runs.
 pub(crate) const PLAY_ON: [f32; 4] = [0.353, 0.204, 0.063, 1.0];
+/// The cells of a grid that say what the picture shows.
+pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
 /// Under the pointer, and pressed, on a bar of any colour.
 pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];

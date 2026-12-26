@@ -12,6 +12,7 @@ pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod form;
 pub(crate) mod graph;
+pub(crate) mod grid;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod keys;
