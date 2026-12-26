@@ -1357,10 +1357,11 @@ pub fn register_late_for_profile(
     // OptiMatch playlists into the server's clanker hoppers and the rest.
     if i.allow_bot_add {
         crate::clankermatch::install(features, i.live.clone()).context("installing Clankermatch")?;
-        // The lobby reads the server's Clanker marks to say whether
-        // MULTIPLAYER's playlist is a Clanker one.
-        crate::lobby_tabs::header::set_live(i.live.clone());
     }
+    // The lobby reads the server's Clanker marks to say whether
+    // MULTIPLAYER's playlist is a Clanker one, and marks and reads a Forge
+    // lobby's session.
+    crate::lobby_tabs::header::set_live(i.live.clone());
     // Back to the Xbox Live menu, the cursor is on the browser or co-op
     // row the player chose, past the four rows retail restores.
     custom_games::install_cursor(features).context("installing the Live menu's cursor")?;

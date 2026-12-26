@@ -37,7 +37,6 @@ picking one up. Finished features are in [features.md](features.md).
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
-| [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker, the prompt line and its tag edit | the host's mode on Xbox Live (T6: the session record has no mode field) | S | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
 | [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
@@ -162,6 +161,7 @@ tables; this page does not copy them.
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |
+| [Party lobby](extensions/game/party-lobby.md) | join an Xbox Live lobby in FORGE from a second console and see it named FORGE there | S | game |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |

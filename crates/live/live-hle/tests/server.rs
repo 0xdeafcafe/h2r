@@ -2594,6 +2594,64 @@ fn guests_read_the_skulls_their_host_advertises() {
         }
     );
 }
+/// A lobby in FORGE marks its session, new or open, and a member that
+/// joined it reads the mark (docs/extensions/game/party-lobby.md, "Other
+/// machines"); a shared Forge session that ends leaves the lobby's mark.
+#[test]
+fn a_member_reads_a_forge_lobby_from_its_hosts_session() {
+    let s = Server::new();
+    let a = s.account("Host");
+    let b = s.account("Guest");
+    let mut host = World::new(&s.embedded.url, &[&a]);
+    let mut guest = World::raw_network(
+        &s.embedded.url,
+        json!([b.json()]),
+        Duration::from_millis(100),
+        32000,
+    );
+    host.logon();
+    guest.logon();
+    let wait = Duration::from_secs(5);
+    let flags = || {
+        s.get_as_operator::<Page<live_proto::session::Session>>("/v1/sessions").items[0]
+            .advertisement
+            .flags
+            .clone()
+    };
+    // The lobby is in FORGE before the game advertises it.
+    host.hle.set_forge_lobby(true);
+    for (i, id) in [1, 2, 3, 5, 6, 7, 8].into_iter().enumerate() {
+        attr(&host, MATCH_ATTR + i as u32 * 16, id, 100 + u64::from(id));
+    }
+    assert_eq!(
+        host.call(
+            "XOnlineMatchSessionCreate",
+            &[1, 7, 0, 0, 7, MATCH_ATTR, 0, OUT]
+        ),
+        0
+    );
+    let create = host.u32(OUT);
+    assert_eq!(host.wait(create), TASK_SUCCESS);
+    assert_eq!(flags(), "forge");
+
+    assert!(!guest.hle.cached_host_forge(), "nothing joined");
+    let cap = guest.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let (_, table, count) = match_search(&mut guest, 1, 0, cap);
+    assert_eq!(count, 1);
+    let row = guest.u32(table);
+    assert_eq!(guest.call("XNetRegisterKey", &[row + 4, row + 0x30]), 0);
+    assert!(guest.hle.cached_host_forge());
+    assert!(!host.hle.cached_host_forge(), "its own session is not a joined one");
+
+    // A shared session starts and ends: the lobby is still in FORGE.
+    host.hle.set_forge(true);
+    host.hle.set_forge(false);
+    assert_eq!(flags(), "forge");
+    host.hle.set_forge_lobby(false);
+    s.until(|| flags() == "custom");
+    guest.hle.host_skulls(wait); // reads the session again
+    assert!(!guest.hle.cached_host_forge());
+}
 /// A Live host's variant options for its next game ride on its
 /// advertisement (docs/extensions/game/game-options.md section 3): a joined guest reads
 /// them at its own game start, asking the server again, and a host that
