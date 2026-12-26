@@ -5889,7 +5889,6 @@ mod tests {
         assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
         assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
         assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
-        assert_eq!(crate::ui::tags::grid::RAIL_W, RAIL_W, "the tag page's folded aside");
     }
 
     /// Tag data wells are flat: the fill lightens under the pointer and on

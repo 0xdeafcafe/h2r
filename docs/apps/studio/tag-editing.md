@@ -148,31 +148,23 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 | Form | The rows, editable as soon as the tag opens, up to 792 wide. Over them, only when due: why it is read only, a draft of a run that did not end, what the last Save did, a tag that is not in the open level (**Bring it in**), an edit that was not made | `screens/tag/form.rs`, `tags::form` |
 | Search results | At the form's left while a search or **Changed fields only** is on, 200 to 480 wide; under 560 in the form's place | `screens/tag/find.rs` |
 | Library | The tags of every level, of this level, those changed or the favourites; a row drags to a reference | `screens/library.rs`, `ui/library.rs` |
-| Preview | The picture or the sound's player; none for a tag with nothing to preview | `screens/tag/side.rs`, `tags::aside::preview` |
+| Preview | A model turned round, with the materials it wears; a sound's player; a picture, a shader's picture, an effect. **Show in the game** sends the tag to the running game. No pane for a tag with nothing to preview | `screens/tag/preview.rs` |
 | Curve | The curve that is open | `fields::curve::panel` |
-| Changes | [Changes](tag-fields.md#changes) | `tags::changes::body` |
-| Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **In maps**. One row per destination, its fields under it (`tags::by_destination`), with a count (`name ×3`). A kind shows 8 rows, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row goes through `App::go` (`Dest::Hop`), the one resolver of deep links | `tags::links` |
-| History | The journal changes that touched the tag across local packages, newest first, each opening [the History tab](changes-page.md#the-history-tab); then its raw resources | `tags::more` |
+| Changes | [Changes](tag-fields.md#changes) | `screens/tag/changes.rs` |
+| Used by, Uses | The levels and the tags it is linked to, grouped by kind, one row for each with the fields that link them in its tooltip. The fields are the open level's own links (`ui/disc.rs`); the Index's rows stand in until those are read. A group shows 4, then **Show all**. A double click opens one at the field, with Cmd or Ctrl in a tab beside, through `App::go`, the one resolver of deep links | `screens/tag/links.rs` |
+| History | The points the tag was kept at: a click lists what differs from one, field by field, and **Put back** makes the tag as it was then in one undo step. Then the journal changes that touched the tag across local packages, newest first, each opening [the History tab](changes-page.md#the-history-tab) | `screens/tag/history.rs` |
 | Status bar | What the cursor's row holds; the problems' count, how the game takes the edits (a click opens Live) | `screens/tag/mod.rs` |
 
 Alt+Cmd+0 and `tag.view {aside_folded}` fold the panes at the right away and
 bring them back, for every tag, kept in the layout's file
 (`frame::aside_ini`).
 
-A kind's own editor, Live and Changes are the older page: a head, the tabs,
-the body and a status bar (`ui/tags.rs` `fields`, `ui/frame/tag_header.rs`,
-`ui/frame/tag_tabs.rs`, `ui/tags/layout.rs`;
-[design-standards.md](design-standards.md#the-tag-document-grid)).
-
-| Page width | Editor | Beside it |
-|---|---|---|
-| under 960 | the whole width | a drawer, 320 wide, over its right edge |
-| 960 to below 1700 | the rest | 320, dragged 240 to 400 |
-| 1700 and up | the rest | 400 |
-
-The folded aside leaves a rail at the right edge, 40 pt wide like every
-rail of the app (`layout::RAIL`, `theme::RAIL_W`; `tags::aside_rail`): the
-fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
+A sound, a picture, an animation, a level, a string table, a HUD and a
+screen have a page of their own: a head, the tabs and the kind's editor
+(`ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`;
+[design-standards.md](design-standards.md#the-tag-document-grid)). Its Tag
+data, Bytes and Live tabs are the Tag screen, and its Changes tab is the
+form with the Changes pane in front.
 
 | Part | What it holds |
 |---|---|
@@ -181,7 +173,6 @@ fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
 | Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
 | Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, shown in the Library, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Take out as a file…**, **Read over this tag…**, off with the reason on a read-only tag), **Draft** (**Keep it as it is…**, off with no changes to keep, and the way back to each kept one), then the tag's facts: its size, BSP, number and a shared map's note. A row that needs more opens a dialog, which is the window's, not the page's (`Studio::tag_action_dialogs`, `ui/bring.rs`) |
 | Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
-| Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the editor's right edge (`ui/tags/drawer.rs`). **Preview** also holds History and Resources. The same button or Escape closes the drawer |
 | Status bar | the window's own ([frame.md](frame.md#the-status-bar)): what the row the keys are on is, the problems' count, and what the game does with an edit (a press opens Live) |
 
 #### Tabs
@@ -217,10 +208,9 @@ keeps `primary` for the tab the tag opens on, `model` for the kind tab of a
 vehicle, a biped or a weapon, and a view's own lens (`vr`) for a view
 (`frame::tab_of`, `frame::lens_of`). The Tag screen draws these views under
 its own bar (`screens/tag/views.rs`); a sound, a picture, a level, an
-animation, a string table, a HUD and a screen have pages of their own.
-A kind tab drawn by the field panel's
-tag view (`fields::rich`: a shader's Program, a model) and Tag data are
-kept in step with it both ways (`frame::sync_sheet_tab`).
+animation, a string table, a HUD and a screen have pages of their own. The
+field panel's tag view (`fields::rich`: a shader's Program, a model) follows
+the view in front (`Tag::ready`).
 
 Changes carries an amber dot and the unsaved count; Live a green dot
 while a game takes the tag's edits, blue while one is on its way.
@@ -233,7 +223,7 @@ shown; `tag.view` lists them with their marks.
 Each tag tab keeps its own view (`app/tag_view.rs` `TagView`): the
 search, **Changed only**, **Compare**, the tab and the open bars (`fields::ViewSettings`),
 the open elements, the selection and the lists' folds
-(`fields::PanelView`), each pane's scroll, the order of its sections, the drawer and the dragged widths. Bringing another tag to the
+(`fields::PanelView`), the form's scroll and the order of its sections. Bringing another tag to the
 front parks the view with its tag and puts back the new tag's, or a fresh
 one (`TagsUi::show_view`, `TagViews::switch`); a view brought back puts
 its panes back at their scroll. Back after following a reference so
@@ -368,7 +358,7 @@ This rule covers every studio panel, not only the Tags tool (**Design**):
    dialog or a popup has one: `min(rows, cap)` rows, the cap clamped to
    the viewport.
 
-`theme::panel_body`, `theme::bounded_list`, the tag page's panes (`theme::placed_pane`, `tags::fields`) and `theme::scroll_region` (a canvas, column or rail of its own) are the only callers
+`theme::panel_body`, `theme::bounded_list`, the tag page's panes (`theme::placed_pane`) and `theme::scroll_region` (a canvas, column or rail of its own) are the only callers
 of `child_window` in `ui/`. A panel whose whole content is one surface
 (the log, the map grid, a preview picture) is a body with nothing above
 it and passes rule 2.
@@ -383,7 +373,6 @@ fails on any outside `theme.rs`):
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
 | The Tag screen, `ui/screens/tag/` | the notices, then the form (`##tag-form`) and, while searching, the results at its left (`##tag-found`), each its own scroll; its panes are the shell's | 1, 3 |
-| A kind's editor, `tags::fields` | a read-only line only when one is due, then the editor and the aside side by side, each its own scroll (`##tag-form`, `##tag-aside`); narrow, the editor alone and the drawer (`##tag-drawer`) over its right edge | 1, 3 |
 | The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |
@@ -545,7 +534,7 @@ or `docs`.
 
 T4 touches only the formats crate and can run beside T1 to T3. T6, T7
 and T8 are independent of each other once T2 (and for T7, T5) is in. T13
-is independent of the tag slices except for `tags::fields`.
+is independent of the tag slices.
 
 ## Evidence
 

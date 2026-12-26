@@ -261,19 +261,15 @@ colour. A patch's scope resolves over the tree before anything is built
 | lacks | the map has no such tag; counted for a class word or a list, not for `all` |
 
 The count reads `21 of 23, 2 variants, skipped 05a, 05b: was 6, not in 3
-maps`, and the maps picker shows it for each scope before one is chosen. A
+maps`, and `patches.picker` answers it for each scope before one is chosen. A
 skip is decided per patch, because the builder's own refusal would turn a
 whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
 
-In the **Package patches** fold of a tag's Changes lens (`ui/patches.rs`) a patch's row reads as words:
-the tag's type glyph and name, the field's label path and the change, the
-old value first when the patch names it (`battle_rifle · Barrels 0 ›
-Rounds per second › Upper: 8.0 → 10.0`); at its right where it applies and
-whether it is live (`spillway only · live`), **Maps…** (the picker),
-**Revert** and its switch. The id, the op and the whole tag are its
-tooltip. The section head names the package and the count, with what the
-patches reach at its right (`1 map · 2 skipped`).
+Studio shows a patch as the change it makes, in words: in the Changes pane
+beside a tag, and on the Changes page with every package's
+([tag-fields.md](../../apps/studio/tag-fields.md#changes),
+[changes-page.md](../../apps/studio/changes-page.md)).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`

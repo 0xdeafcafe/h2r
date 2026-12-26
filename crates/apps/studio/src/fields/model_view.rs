@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use anim_edit::NodeMapping;
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::{FourCC, TagId};
 
@@ -222,16 +222,11 @@ fn thousands(n: usize) -> String {
     out
 }
 
-/// The picture's well: drawn again when anything it shows changes;
-/// orbit with a drag, zoom with the wheel.
-fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi) {
-    let avail = ui.content_region_avail();
-    let view = [avail[0].max(64.0), (avail[0] * 0.66).clamp(240.0, 520.0)];
+/// The model posed for a well `view` points wide and high, drawn again only
+/// when anything it shows changes.
+fn redraw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2]) {
     let scale = ui.io().display_framebuffer_scale();
-    let size = [
-        (view[0] * scale[0]).round().max(1.0) as u32,
-        (view[1] * scale[1]).round().max(1.0) as u32,
-    ];
+    let size = [0, 1].map(|i| (view[i] * scale[i]).round().max(1.0) as u32);
     let state = app.model_view.state.clone();
     let lit = app.lit();
     let key = format!(
@@ -254,6 +249,51 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
         let drawn = app.model_view_pose(tag).map(|posed| render(gpu, &posed, &state, size, lit));
         st.shown = Some((key, drawn));
     }
+}
+
+/// The picture of `drawn`, uploaded.
+fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
+    match &drawn.texture {
+        Texture::Gpu { id, .. } => Some(id.texture_id()),
+        Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
+    }
+}
+
+/// The model as the Tag screen's Preview pane shows it ([`look`]).
+pub(crate) struct Look {
+    pub(crate) picture: TextureId,
+    pub(crate) triangles: usize,
+}
+
+/// The picture of `tag`'s model in the pose and the variant picked for it,
+/// `view` points wide and high, or why there is none.
+pub(crate) fn look(
+    ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi, view: [f32; 2],
+) -> Result<Look, String> {
+    redraw(ui, app, tag, gpu, pictures, st, view);
+    match &st.shown {
+        Some((_, Ok(drawn))) => {
+            let picture = uploaded(drawn, gpu, pictures).ok_or("The picture did not upload")?;
+            Ok(Look { picture, triangles: drawn.triangles })
+        }
+        Some((_, Err(why))) => Err(why.clone()),
+        None => Err("There is no picture of it".to_owned()),
+    }
+}
+
+/// Look at the model from `by` further round and up, `nearer` times as near.
+pub(crate) fn turn(app: &mut App, by: [f32; 2], nearer: f32) {
+    let orbit = &mut app.model_view.state.orbit;
+    orbit.yaw -= by[0];
+    orbit.pitch = (orbit.pitch + by[1]).clamp(-1.5, 1.5);
+    orbit.zoom = (orbit.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+}
+
+/// The picture's well: orbit with a drag, zoom with the wheel.
+fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut ModelUi) {
+    let avail = ui.content_region_avail();
+    let view = [avail[0].max(64.0), (avail[0] * 0.66).clamp(240.0, 520.0)];
+    redraw(ui, app, tag, gpu, pictures, st, view);
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##model-well", view);
     let hovered = ui.is_item_hovered();
@@ -268,11 +308,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
             return;
         }
     };
-    let id = match &drawn.texture {
-        Texture::Gpu { id, .. } => Some(id.texture_id()),
-        Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
-    };
-    if let Some(id) = id {
+    if let Some(id) = uploaded(drawn, gpu, pictures) {
         dl.add_image_rounded(id, origin, [origin[0] + view[0], origin[1] + view[1]], [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
     }
     let at = |uv: [f32; 2]| [origin[0] + uv[0] * view[0], origin[1] + uv[1] * view[1]];
@@ -302,16 +338,10 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
         ui.tooltip_text(name);
     }
     // Orbit: a left drag; zoom: the wheel over the well.
-    let state = &mut app.model_view.state;
-    if active && ui.is_mouse_dragging(MouseButton::Left) {
-        let [dx, dy] = ui.io().mouse_delta();
-        state.orbit.yaw -= dx * 0.01;
-        state.orbit.pitch = (state.orbit.pitch + dy * 0.01).clamp(-1.5, 1.5);
-    }
-    let wheel = ui.io().mouse_wheel();
-    if hovered && wheel != 0.0 {
-        state.orbit.zoom = (state.orbit.zoom * (1.0 - wheel * 0.1)).clamp(0.05, 20.0);
-    }
+    let dragged = active && ui.is_mouse_dragging(MouseButton::Left);
+    let by = if dragged { ui.io().mouse_delta().map(|d| d * 0.01) } else { [0.0; 2] };
+    let wheel = if hovered { ui.io().mouse_wheel() } else { 0.0 };
+    turn(app, by, 1.1f32.powf(wheel));
 }
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
