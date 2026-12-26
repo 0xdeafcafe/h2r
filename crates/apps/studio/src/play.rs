@@ -1210,13 +1210,16 @@ impl Play {
                     // reach it only as the write target package's items.
                     app.sky_takes_for_store(&document)?;
                 }
-            } else if let Some(document) = app.session.map_name().map(look::bare)
-                && let Some(said) = app.sky_takes_into(&launch::launch_copy(&map_dir, &level), &document)?
-            {
+            } else if let Some(document) = app.session.map_name().map(look::bare) {
                 // The copy is exact (the package rewrite leaves it alone), so
                 // the tags a 3D sky pick copied into the map's package (its
-                // donor sky and far models) are applied to it here.
-                app.info(said);
+                // donor sky and far models), and what the level has from
+                // other maps, are applied to it here.
+                let copy = launch::launch_copy(&map_dir, &level);
+                if let Some(said) = app.sky_takes_into(&copy, &document)? {
+                    app.info(said);
+                }
+                app.brought_to_play(&copy, &document);
             }
             (data, map_dir, level, from_store)
         };

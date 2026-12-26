@@ -414,6 +414,12 @@ pub struct PageAt {
 }
 
 impl NativeLoad {
+    /// The screen fog's ramp ([`NativeLayers::fog_ramp`]); `ramp_unread` for a
+    /// load with no layers.
+    pub fn fog_ramp(&self) -> Result<&Image, String> {
+        self.layers.as_ref().ok_or("ramp_unread")?.fog_ramp()
+    }
+
     /// Load BSP `index` of the scenario with its base maps and pages.
     pub fn read<R: Read + Seek>(
         map: &mut Map<R>,

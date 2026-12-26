@@ -34,7 +34,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         return;
     }
     call(api, app, m::BSP_WHOLE_OPEN, json!({}));
-    if matches!(name, m::BSP_WHOLE_OP | m::BSP_WHOLE_SHAPE | m::BSP_WHOLE_DRAG | m::BSP_WHOLE_KEY) {
+    if matches!(name, m::BSP_WHOLE_OP | m::BSP_WHOLE_SHAPE | m::BSP_WHOLE_DRAG | m::BSP_WHOLE_KEY | m::BSP_WHOLE_BUILD) {
         call(api, app, m::BSP_WHOLE_SELECT, json!({"all": true}));
     }
 }
@@ -478,4 +478,139 @@ fn a_shader_drop_opens_the_whole_bsp_and_set_material_adds_a_slot() {
     assert_eq!(list["materials"][1]["faces"], 2, "{list}");
     assert_eq!(list["materials"][1]["name"], "levels\\test\\shaders\\floor");
     assert_eq!(list["materials"][1]["base_name"], "levels\\test\\bitmaps\\floor");
+}
+
+#[test]
+fn a_click_takes_the_whole_piece_and_a_second_one_with_extend_lets_it_go() {
+    let t = Temp::new("bsp-whole-piece");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let click = |extend: bool| json!({"origin": [1, 1, 5], "dir": [0, 0, -1], "mode": "piece", "extend": extend});
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_PICK, click(false));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("face"), json!(2)), "{s}");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_PICK, click(true));
+    assert_eq!(s["selected"], 0, "{s}");
+}
+
+#[test]
+fn an_operation_is_one_step_and_its_numbers_become_the_tools() {
+    let t = Temp::new("bsp-whole-build");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset"}));
+    assert_eq!(code_of(r), code::REFUSED, "nothing selected");
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 0.5}));
+    assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
+    assert_eq!((s["collision"]["state"].clone(), s["trying"].clone()), (json!("in_step"), Value::Null));
+    assert_eq!(app.bsp.build.inset, 0.5);
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["faces"], 2);
+
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "pull", "distance": 0}));
+    assert_eq!(code_of(r), code::REFUSED, "a pull of nothing");
+    for bad in [json!({"op": "melt"}), json!({"op": "pull", "way": "down"}), json!({"op": "cut", "origin": [0, 0, 1]})] {
+        assert_eq!(code_of(api.call(&mut app, m::BSP_WHOLE_BUILD, bad)), code::INVALID_PARAMS);
+    }
+}
+
+#[test]
+fn a_try_is_made_from_the_level_as_it_was_until_it_is_kept_or_put_back() {
+    let t = Temp::new("bsp-whole-try");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let inset = |d: f32| json!({"op": "inset", "thickness": d, "try": true});
+    let has = |app: &App, x: f32| {
+        let mesh = app.modeling.session.mesh(floor()).unwrap();
+        mesh.vert_ids().any(|v| (mesh.position(v)[0] - x).abs() < 1e-4 && (mesh.position(v)[1] - x).abs() < 1e-4)
+    };
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, inset(0.5));
+    let first = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!(first["trying"], json!({"op": "inset", "error": null}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_BUILD, inset(1.0));
+    assert_eq!(s["faces"], first["faces"], "one inset, not one in another: {s}");
+    assert!(has(&app, 1.0) && !has(&app, 0.5));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_DRAG_END, json!({}));
+    assert_eq!((s["collision"]["state"].clone(), s["trying"].clone()), (json!("in_step"), Value::Null), "{s}");
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!((s["faces"].clone(), s["selected"].clone()), (json!(2), json!(2)), "one undo, and the selection stays: {s}");
+
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, inset(1.0));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_DRAG_END, json!({"cancel": true}));
+    assert_eq!(s["faces"], 2);
+    assert!(!app.modeling.session.can_redo(), "put back leaves nothing to redo");
+}
+
+#[test]
+fn numbers_that_cannot_be_done_say_why_and_the_next_ones_go_on() {
+    let t = Temp::new("bsp-whole-try-refused");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let slice = |at: f32| json!({"op": "slice", "axis": "x", "offset": at, "keep": "both", "try": true});
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, slice(0.0));
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, slice(50.0));
+    assert_eq!(code_of(r), code::REFUSED);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!((s["faces"].clone(), s["trying"]["op"].clone()), (json!(2), json!("slice")), "{s}");
+    assert!(s["trying"]["error"].as_str().unwrap().contains("does not cross"), "{s}");
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_BUILD, slice(1.0));
+    assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
+    assert_eq!(s["trying"]["error"], Value::Null);
+    // Another edit keeps it as it is.
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"none": true}));
+    assert!(s["faces"].as_u64().unwrap() > 2 && s["trying"].is_null(), "{s}");
+}
+
+#[test]
+fn a_hole_is_said_by_the_check_and_the_undo_closes_it() {
+    let t = Temp::new("bsp-whole-check");
+    let (mut api, mut app) = level(&t);
+    let r = api.call(&mut app, m::BSP_WHOLE_CHECK, json!({}));
+    assert_eq!(code_of(r), code::REFUSED, "no whole BSP open");
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let h = call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}));
+    assert_eq!((h["well"].clone(), h["rooms"].clone()), (json!(true), json!({"used": 1, "most": 512})), "{h}");
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 1}));
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "delete"}));
+    let h = call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}));
+    assert_eq!((h["sealed"].clone(), h["open"].clone()), (json!(false), json!(4)), "{h}");
+    assert_eq!(h["open_edges"].as_array().unwrap().len(), 4);
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}))["sealed"], true);
+}
+
+#[test]
+fn escape_puts_a_try_back_then_lets_the_selection_go_then_the_tool() {
+    use crate::app::world_tool::WorldTool;
+    let t = Temp::new("bsp-whole-escape");
+    let (mut api, mut app) = level(&t);
+    app.take_world_tool(WorldTool::Geometry).unwrap();
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 1, "try": true}));
+    app.dispatch(Action::StepOut);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!((s["trying"].clone(), s["faces"].clone(), s["selected"].clone()), (Value::Null, json!(2), json!(2)), "{s}");
+    app.dispatch(Action::StepOut);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["selected"], 0);
+    assert_eq!(app.world_tool(), WorldTool::Geometry);
+    app.dispatch(Action::StepOut);
+    assert_eq!(app.world_tool(), WorldTool::Select);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["open"], false, "the level closes with its tool");
+}
+
+#[test]
+fn a_try_with_nothing_to_work_on_is_refused_and_none_is_left_running() {
+    let t = Temp::new("bsp-whole-try-nothing");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "pull", "try": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["trying"].is_null());
 }

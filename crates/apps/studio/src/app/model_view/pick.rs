@@ -340,6 +340,23 @@ impl App {
         })
     }
 
+    /// Material `material` of the render model `mode` is `shader`, a tag as
+    /// `group:name`, on every part that has it. One undo step.
+    pub fn model_part_shader(&mut self, mode: TagId, material: usize, shader: &str) -> Result<(), String> {
+        let name = shader.rsplit(['\\', ':']).next().unwrap_or(shader);
+        self.tag_step(format!("{name} on the model"), |app| {
+            super::set(app, mode, &format!("materials[{material}].shader"), serde_json::json!(shader))
+        })
+    }
+
+    /// How many frames the animation `name` of `tag`'s model has.
+    pub fn model_clip_frames(&mut self, tag: TagId, name: &str) -> Option<usize> {
+        self.model_view_source(tag).ok()?;
+        let chain = self.model_view_chain()?.as_ref().ok()?;
+        let found = chain.animations.iter().find(|e| e.name == name)?;
+        Some(found.frames)
+    }
+
     /// The shaders `region` is made of when it shows `permutation`, as
     /// `group:name`, with the element of the render model each is in.
     pub fn model_part_shaders(

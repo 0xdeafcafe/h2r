@@ -480,7 +480,7 @@ the window and the API stay one path.
 - **Whole BSP.** `api/bsp_whole.rs`: every cluster of a structure as one
   mesh. `bsp.whole.open {bsp?, instances?}`, `bsp.whole.close`,
   `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
-  across clusters; `bsp.whole.select` takes `all`, `none`, `invert`,
+  across clusters (`mode` `piece` takes the whole piece); `bsp.whole.select` takes `all`, `none`, `invert`,
   `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
   `sphere {centre, radius, add?, remove?}`, `box {lo, hi, op?, mode?}` or
   `screen {shape, aspect?, op?, mode?, facing?}` (a box or lasso on the
@@ -489,6 +489,12 @@ the window and the API stay one path.
   shader}`) on every selected cluster as one undo step;
   `bsp.whole.key {key, origin?, dir?}` is the Blender keymap (extrude,
   inset, bevel, loop cut, merge...) on the whole selection;
+  `bsp.whole.build {op, ...}` is one of the Geometry tool's operations
+  (`pull`, `inset`, `bevel`, `cut`, `divide`, `slice`, `bridge`, `fill`,
+  `mirror`, `copy_half`, `weld`, `delete`) with its numbers, one undo step,
+  or with `try` one frame of a live try that `bsp.whole.drag_end` ends;
+  `bsp.whole.check` says whether the game takes the level as edited (edges
+  opened, limits, refusals);
   `bsp.whole.shape {kind}` is `soft`, `raise`, `smooth`, `round_off`, `dab`
   or `transform {matrix}` with `radius?` and `falloff?`;
   `bsp.whole.drag` takes the same params as one frame of a live drag
@@ -879,7 +885,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 | `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
-| `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, state, size, triangles, holes_left, joints, things, missing, picture}]}` |
+| `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, tags, state, size, triangles, holes_left, joints, things, missing, picture}]}` |
 | `structure.placed {map?}` | the structures that stand in a package: `{map, path, structures: [{id, key, name, at, turn, things}], built}`, `built` what the last build brought and left out |
 | `structure.place {map?, add?, move?, remove?, renew?, bake?}` | adds (`[{key, at, turn?}]`), moves (`[{id, at?, turn?}]`) and removes (`[id]`) structures in one build of the package's map, or changes nothing; `renew` takes the pack's cut of those that stand there; answers as `structure.import` does, with `added` (the new ids) and `built`. The built map is marked [built from the player's disc](../structure-pack.md#built-from-your-disc) |
 
@@ -926,11 +932,11 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 
 | Method | Does |
 |---|---|
-| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted}`), null where the level has no sheet; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`; the tool in hand. `offers` adds the level's materials by the names Paint takes |
+| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted}`), null where the level has no sheet; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`; the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
 | `terrain.at {at, radius?}` | `z`, `normal`, `slope` in degrees, `layer`, and the `shape` within `radius` (6) |
 | `terrain.new {at?, blocks?, z?, replace?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back |
 | `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
-| `terrain.look {look}` | `grass_and_rock`, `sand`, `snow` or `forerunner_floor` from the level's own materials; `missing` is what it would use as well |
+| `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
 | `terrain.undo {redo?}`, `terrain.stop {}` | takes a step back or does it again; ends weather or new ground there, keeping what is done |
 | `terrain.tool {hand?, tool?, size?, strength?, soft?, layer?, things?, picked?}` | what the pointer holds and how it is set, for Ground or Paint. A refusal changes nothing |
 
@@ -955,7 +961,7 @@ No level open is `NO_DOCUMENT`. A change that does not read, or that the documen
 
 ### Palettes
 
-What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings in what another map holds ([editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
 
 ### Plan
 

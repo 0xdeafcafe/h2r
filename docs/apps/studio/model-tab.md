@@ -1,11 +1,11 @@
 # The Model tab: model setup, animation player and porting
 
 Status: Partly built. The player samples with the tags sampler, not the engine's; root motion has no movement data to play; frame shots wait on a build.
-Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `fields/model_view.rs` (the window), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
+Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `ui/screens/model/` (the screen, [model.md](design/model.md)), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
 Switch: none.
 
-An `hlmt`, `mode`, `bipd`, `vehi` or `weap` tag has a **Model** tab beside
-**Tag data** in the Tags tool. It draws the tag's model with one
+An `hlmt` or `mode` tag opens on the Model screen, and a `bipd`, `vehi` or
+`weap` tag has it in its view menu. It draws the tag's model with one
 permutation a region, edits the `hlmt`'s variants, plays the model's
 animations on it, and ports clips onto it from another graph. The window
 and the agent API (`model.setup.*`, `anim.play`, `anim.sample`,
@@ -13,24 +13,15 @@ and the agent API (`model.setup.*`, `anim.play`, `anim.sample`,
 write goes through the Tags tool's document as an ordinary edit with
 undo, or through a package as an animation item.
 
-```
- Show  Tag data | Model editor
- Camera ▾  View ▾                         3,912 vertices · 6,024 triangles
-┌──────────────────────────────────────────────────────────────────────┐
-│                       the posed model (well)                         │
-│              drag: orbit · wheel: zoom · bones · markers             │
-└──────────────────────────────────────────────────────────────────────┘
- Model Setup
- Variant [0. default (9) ▾]  Save  Delete  Reset  More ▾
- [x] head        (base) (helmet_odst) (helmet_cqb)
- [x] left arm    (base) (shoulder_pad)
- [ ] backpack    (base)
- Animation Player
- [combat:pistol:idle  (1,240) ▾]
- ▶ ■ ⏮ ⏭  [x] Loop  [x] Root motion  [1.00x ▾]  ━━━━━●──── frame 12 / 59 · 0.40 s
- Overlay [None ▾]
- Port animations  [Show]
-```
+| Pane | File | Shows |
+|---|---|---|
+| Model | `tree.rs` | parts, what the look carries, points, materials, bones, and the tags it bumps, falls and plays by |
+| Looks | `looks.rs` | the variants by part |
+| Damage | `damage.rs` | each part's steps, on the model as it is worn down |
+| Shape | `ui/modeling.rs` | the render model's sections, of the open level |
+| Clips | `clips.rs` | the player |
+| Bring clips | `port.rs` | porting |
+| Properties | `side.rs` | what is picked |
 
 ## How it works
 
@@ -181,8 +172,10 @@ The tag does not change.
 `player::Chain::read` walks the graph's `parent` and `inheritance`
 references breadth first (at most 8 graphs). The list is the graph's
 animations, then each inherited graph's not already listed (nearest
-wins), then the graph's session documents (`anim_docs`). The dropdown
-groups them by mode and class (`Entry::groups`) and searches by name.
+wins), then the graph's session documents (`anim_docs`). The Clips pane
+groups them by mode and class (`Entry::groups`) and searches by name. A
+press shows a clip and a double click plays it; an overlay's **Lay it over**
+plays it on top of the one in the picture.
 
 `App::model_view_pose`, each frame the head moves:
 
@@ -192,7 +185,7 @@ groups them by mode and class (`Entry::groups`) and searches by name.
 2. lays a base clip over the model's defaults, or adds an overlay clip
    to the rest pose at weight 1 (the engine's scaled-add rule);
 3. adds the chosen overlay at its weight;
-4. with **Root motion** off, holds each root node at its rest
+4. with **Travel** off, holds each root node at its rest
    translation;
 5. composes the nodes up the render model's tree (`posed_nodes`).
 
@@ -214,22 +207,22 @@ back, left (+y), right, top.
 
 ### Porting
 
-The Model tab keeps separate form drafts for each tag in the open map.
-Changing the target animation graph clears its port mapping.
+The **Bring clips** pane keeps what is being brought for each tag of the open
+map and the graph it plays from.
 
-**Port animations** picks a source graph and its clips, and
+It picks a source graph and its clips, and
 `App::anim_port` runs each:
 
 1. `anim_open` the source clip (the Animation window's document, with
    its session edits);
 2. `anim_retarget` it onto the model's graph: nodes pair by name, the
-   mapping table's rows win; rest-pose rotation deltas and bone length
+   pairs changed by hand win; rest-pose rotation deltas and bone length
    ratios are applied (`anim_edit::retarget`);
-3. with **Port to package**, `anim_save` into the edit target: a name
+3. with **Bring and keep**, `anim_save` into the edit target: a name
    the target has replaces that clip, a new name is placed by its
    `mode:class:type:action` (`placement_of`).
 
-**Preview** answers the node table alone. **Port** makes documents and
+**See the match** answers the bones alone. **Bring them** makes documents and
 plays the first on the model. One picked clip can take a new name (the
 label rename).
 
@@ -237,7 +230,8 @@ label rename).
 
 | Caller | Calls |
 |---|---|
-| `ui/tags.rs` `tag_fields` | `fields::model_view::draw`, with the app mutable (the `TAG_VIEWS` row is a placeholder) |
+| `ui/screens/model/` | `App::model_setup`, `model_setup_edit`, `model_damage_edit`, `model_view_pose`, `model_view_animations`, `model_clip_frames`, `anim_port` (the `TAG_VIEWS` row is a placeholder) |
+| `ui/screens/tag/preview.rs` | `fields::model_view::look` and `turn`: the picture of the Preview pane |
 | `api/anim/player.rs` | `App::model_setup`, `model_setup_edit`, `model_view_animations`, `model_view_pose`, `model_graph`, `anim_port`; `model_view::picture` for the PNG |
 | `app/anim/player.rs` | `anim_info`, `anim_open`, `anim_retarget`, `anim_save`, `anim_doc_replaces` |
 
@@ -255,14 +249,14 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
   needs Edit > Allow growing full blocks, and so do the new element's own
   regions. With it off, New says its picks are not written.
 - **Inherited targets.** The package builder writes no clip into a graph
-  that inherits, so Port to package refuses one; Port makes documents.
+  that inherits, so Bring and keep refuses one; Bring them makes documents.
 - **Two animations at once** is the overlay at a weight; two base clips
   do not blend.
 
 ## Not verified
 
 - Masterchief (`objects\characters\masterchief\masterchief`) on a disc
-  map: the permutation chips, a clip mid-play, and a port preview.
+  map: its looks, a clip mid-play, and a match of bones.
   These need a build and a window.
 - Textured under a playing clip at the window's frame rate on a large
   model.

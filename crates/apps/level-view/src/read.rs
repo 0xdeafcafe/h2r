@@ -143,13 +143,9 @@ pub fn start(
     answer
 }
 
-/// How many threads read the level: two cores stay free for the draw loop
-/// and the rest of the machine.
-fn cores() -> usize {
-    std::thread::available_parallelism()
-        .map_or(4, usize::from)
-        .saturating_sub(2)
-        .clamp(1, 8)
+/// How many threads read the level.
+fn readers() -> usize {
+    background::load_workers(std::thread::available_parallelism().map_or(4, usize::from))
 }
 
 fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {
@@ -271,9 +267,9 @@ impl Job {
                 .map(|gap| format!("world: {gap}")),
         );
         // Every BSP's shaders name the same ramp.
-        let ramp = worlds
+        let ramp = loads
             .iter()
-            .map(NativeWorld::fog_ramp)
+            .map(NativeLoad::fog_ramp)
             .reduce(Result::or)
             .unwrap_or_else(|| Err("no world".into()));
         let fog = Fog::load(&self.ctx, haze, ramp).map(|fog| Arc::new(Mutex::new(fog)));
@@ -302,7 +298,7 @@ impl Job {
             let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
             let readers = self.stage("the map", || {
-                Readers::open(source, cores(), background::load_current)
+                Readers::open(source, readers(), background::load_current)
             })??;
             let (shapes, errors) =
                 self.stage("the geometry and its lightmap", || readers.shapes())?;

@@ -901,10 +901,8 @@ pub mod method {
     // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
     pub const PLACE_PLANTS: &str = "place.plants";
     pub const PLACE_UNPLANT: &str = "place.unplant";
-    // Strokes of another map's things (app/place_bring.rs).
-    pub const PLACE_WAITING: &str = "place.waiting";
-    pub const PLACE_SETTLE: &str = "place.settle";
-    pub const PLACE_UNBRING: &str = "place.unbring";
+    // A level's own rocks (app/rocks.rs; editor-scenario.md, "Rocks").
+    pub const PLACE_ROCKS: &str = "place.rocks";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
@@ -1075,6 +1073,8 @@ pub mod method {
     pub const BSP_WHOLE_KEY: &str = "bsp.whole.key";
     pub const BSP_WHOLE_MATERIALS: &str = "bsp.whole.materials";
     pub const BSP_WHOLE_PAINT: &str = "bsp.whole.paint";
+    pub const BSP_WHOLE_BUILD: &str = "bsp.whole.build";
+    pub const BSP_WHOLE_CHECK: &str = "bsp.whole.check";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";

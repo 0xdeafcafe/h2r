@@ -1051,15 +1051,6 @@ impl Studio {
             (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
                 self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
             }
-            // A model of the open map: its preview and its mesh sections.
-            (Address::Tag { key, .. }, "primary")
-                if matches!(&key.group.0, b"hlmt" | b"mode") && super::level_assets::map_tag(app, key).is_some() =>
-            {
-                let Some(id) = super::level_assets::map_tag(app, key) else { return };
-                let _dense = theme::density(ui, theme::Density::Compact);
-                let window = pinned(ui.window("Model###bench-model"), r, WindowFlags::empty());
-                window.build(|| self.model_bench(ui, app, gpu, id, actions));
-            }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>

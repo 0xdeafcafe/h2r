@@ -132,7 +132,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
 }
 
 /// The menu of what can be done with the tag as a whole.
-fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>) {
+pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>) {
     let ui = cx.ui;
     if Tool::new("tag-head-more", Icon::More, "The whole tag", "Copy it, bring it in, take it out as a file, keep it as it is").show(ui) {
         menu::open_below(ui, MORE_LIST, false);

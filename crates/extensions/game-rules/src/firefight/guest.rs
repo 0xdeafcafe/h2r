@@ -66,6 +66,10 @@ pub mod scenario {
     pub const NAME_LEN: usize = 32;
     /// Squad: team, `u16`.
     pub const SQUAD_TEAM: u32 = 0x24;
+    /// Squad: how many the level places on Normal, `i16`
+    /// (`scenario_core::encounters`, which this and
+    /// [`START_CHARACTER`] follow).
+    pub const SQUAD_COUNT: u32 = 0x2c;
     /// Squad: character palette index, `i16`, read per actor at
     /// `0x2037cc` when the start names none.
     pub const SQUAD_CHARACTER: u32 = 0x36;
@@ -82,6 +86,9 @@ pub mod scenario {
     pub const START_REFERENCE_FRAME: u32 = 0x10;
     /// Starting location: facing, yaw then pitch, `f32` radians.
     pub const START_FACING: u32 = 0x14;
+    /// Starting location: its own character palette index, `i16`, -1 for
+    /// the squad's.
+    pub const START_CHARACTER: u32 = 0x20;
     /// Zone: flags, `u32`; the kit's roles are above the engine's bits.
     pub const ZONE_FLAGS: u32 = 0x20;
     /// Zone: firing positions and areas.
@@ -834,23 +841,27 @@ async fn place_at_starts(
         Ok::<_, MemFault>(())
     })
     .map_err(guest)?;
+    let none = format!(
+        "the engine placed no actor for slot {}: class row {} at zone {}",
+        p.slot, p.character, p.zone
+    );
+    make(cx, squad, p.count, team, none).await
+}
+
+/// Places `count` actors of the scenario squad `squad` from its starts and
+/// puts them on `team`; the error `none` when the engine placed none.
+async fn make(cx: &Cx, squad: u16, count: u16, team: u8, none: String) -> anyhow::Result<()> {
     let before = squad_actors(cx, squad)?;
     // Any start (-1), not forced, spawn flag 1: the arguments the counted
     // evaluator passes at 0x2a5052.
     call(
         cx,
         GuestCall::new(points::AI_SQUAD_PLACE.base)
-            .eax(u32::from(p.count))
+            .eax(u32::from(count))
             .args([u32::from(squad), u32::MAX, 0, 1]),
     )
     .await?;
-    anyhow::ensure!(
-        squad_actors(cx, squad)? > before,
-        "the engine placed no actor for slot {}: class row {} at zone {}",
-        p.slot,
-        p.character,
-        p.zone
-    );
+    anyhow::ensure!(squad_actors(cx, squad)? > before, "{none}");
     call(
         cx,
         GuestCall::new(points::AI_SET_TEAM.base)
@@ -1121,13 +1132,95 @@ pub async fn ally(cx: &Cx, kit: &KitLayout, slot: u8, team: u8, base: u8) -> any
 
 /// Remove a slot's squad: its actors, their units and what it placed.
 pub async fn erase_squad(cx: &Cx, kit: &KitLayout, slot: u8) -> anyhow::Result<()> {
-    let squad = squad_index(kit, slot)?;
+    erase(cx, squad_index(kit, slot)?).await
+}
+
+/// Remove the scenario squad `squad`: its actors, their units and what it
+/// placed.
+pub async fn erase(cx: &Cx, squad: u16) -> anyhow::Result<()> {
     call(
         cx,
         GuestCall::new(points::AI_ERASE.base).args([u32::from(squad)]),
     )
     .await?;
     Ok(())
+}
+
+/// Give the scenario squad `squad` the scenario order `order`.
+pub async fn give_order(cx: &Cx, squad: u16, order: u16) -> anyhow::Result<()> {
+    call(
+        cx,
+        GuestCall::new(points::AI_SET_ORDERS.base)
+            .eax(u32::from(squad))
+            .ecx(u32::from(order)),
+    )
+    .await?;
+    Ok(())
+}
+
+/// The names of the scenario's squads and of its orders, in its own order,
+/// and whether each squad has a starting location. None on a map with no
+/// scenario.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Encounters {
+    pub squads: Vec<(String, bool)>,
+    pub orders: Vec<String>,
+}
+
+pub fn read_encounters(m: &dyn GuestMemory) -> Result<Encounters, MemFault> {
+    let scnr = m.u32(points::SCENARIO.base)?;
+    if scnr == 0 {
+        return Ok(Encounters::default());
+    }
+    let mut out = Encounters::default();
+    for at in block(m, scnr, scenario::SQUADS)? {
+        out.squads.push((name(m, at)?, !block(m, at, scenario::SQUAD_STARTS)?.is_empty()));
+    }
+    for at in block(m, scnr, scenario::ORDERS)? {
+        out.orders.push(name(m, at)?);
+    }
+    Ok(out)
+}
+
+/// Whether the scenario has any squad, the kit's or its own.
+pub fn has_squads(m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    let scnr = m.u32(points::SCENARIO.base)?;
+    Ok(scnr != 0 && !block(m, scnr, scenario::SQUADS)?.is_empty())
+}
+
+/// A scenario squad as the level places it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Authored {
+    /// How many on Normal.
+    pub count: u16,
+    pub team: u8,
+    /// The character palette rows of its members, each once.
+    pub characters: Vec<u16>,
+}
+
+pub fn authored(m: &dyn GuestMemory, squad: u16) -> Result<Authored, MemFault> {
+    let at = squad_record(m, squad)?;
+    let own = m.u16(at + scenario::SQUAD_CHARACTER)?;
+    let mut characters = Vec::new();
+    for start in block(m, at, scenario::SQUAD_STARTS)? {
+        let row = m.u16(start + scenario::START_CHARACTER)?;
+        let row = if row == u16::MAX { own } else { row };
+        if !characters.contains(&row) {
+            characters.push(row);
+        }
+    }
+    let count = i16::from_le_bytes(m.u16(at + scenario::SQUAD_COUNT)?.to_le_bytes());
+    Ok(Authored {
+        count: u16::try_from(count).unwrap_or(0),
+        team: m.u16(at + scenario::SQUAD_TEAM)? as u8,
+        characters,
+    })
+}
+
+/// Places the scenario squad `squad` as the level has it: `count` of its
+/// own characters at its own starts, on `team`.
+pub async fn place_authored(cx: &Cx, squad: u16, count: u16, team: u8) -> anyhow::Result<()> {
+    make(cx, squad, count, team, format!("the engine placed no actor of squad {squad}")).await
 }
 
 /// The players array's record size and its data pointer

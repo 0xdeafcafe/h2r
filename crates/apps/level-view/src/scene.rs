@@ -226,9 +226,9 @@ impl Lit {
         wanted.sort_unstable_by_key(|tag| tag.0);
         wanted.dedup();
         let named = carried::named(&catalog, &mut wanted);
-        let objects = HostObjects::load(
-            map,
-            scene::resource_files(source),
+        let again = || -> Result<_, String> { Ok((open(source)?, scene::resource_files(source))) };
+        let objects = HostObjects::load_ahead(
+            &again,
             tables.palettes.clone(),
             tables.formats.clone(),
             &wanted,

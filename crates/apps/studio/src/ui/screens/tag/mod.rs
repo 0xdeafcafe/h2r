@@ -32,7 +32,6 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{Doc, tag_api};
 use crate::fields::{self, rich};
 use crate::play::issues::Kind;
-use crate::ui::level_assets;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// What the document shows of the tag.
@@ -120,7 +119,6 @@ fn view_of(app: &App) -> Option<View> {
         lens if frame::tab_of(&link.address, lens) == "data" => Some(View::Form),
         // The level's own page shows it, but in the Library.
         "primary" if key.group.0 == *b"scnr" => app.on_repository().then_some(View::Form),
-        "primary" if matches!(&key.group.0, b"hlmt" | b"mode") && level_assets::map_tag(app, key).is_some() => None,
         lens if kind.is_some_and(|k| k.rich.is_some() && k.lens == lens) => Some(View::Kind),
         "primary" => None,
         // A lens nothing draws yet.

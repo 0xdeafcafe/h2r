@@ -99,8 +99,7 @@ arrow shows only that one.
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. **Every field** at the foot opens its whole entry as a tag
-form.
+value goes to all. A trigger volume has its box and what uses it.
 
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,
@@ -110,7 +109,9 @@ about the level.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below. The pane
+The Library turns to **Pieces**: palettes at the top, pictures below, and the
+[structures of the player's own pack](../structure-pack.md#in-studios-library),
+which are dragged onto the level. The pane
 says how a piece lands (what it rests on, how far it leans, how deep it
 sinks), how each one differs (turn, size, which piece), what is like it, and
 how much room the level has. **One**, **Along a path** and **Scatter** are in

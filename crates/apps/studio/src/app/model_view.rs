@@ -1,7 +1,7 @@
 //! The Model tab of `hlmt`, `mode`, `bipd`, `vehi` and `weap` tags
 //! (docs/apps/studio/model-tab.md): the model drawn with one permutation
 //! per region, the `hlmt`'s variants read and written, and the model's
-//! animations played on it. The window (`fields::model_view`) and the
+//! animations played on it. The screen (`ui::screens::model`) and the
 //! agent API (`model.setup.*`, `anim.play`, `anim.sample`) share the
 //! state here ([`ModelView`]), so what one sets the other shows.
 //!

@@ -1455,6 +1455,26 @@ impl HostObjects {
         map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
         definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
     ) -> Result<Self, String> {
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, None)
+    }
+
+    /// [`Self::load`] of a whole level's definitions: the models are read
+    /// and their programs parsed on several threads, each of which opens the
+    /// map with `again`, ahead of their upload.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_ahead(
+        again: Reopen<'_>, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams,
+    ) -> Result<Self, String> {
+        let (map, files) = again()?;
+        Self::load_with(map, files, palettes, formats, definitions, device, queue, seams, Some(again))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_with(
+        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue, seams: Seams, again: Option<Reopen<'_>>,
+    ) -> Result<Self, String> {
         let mut o = opened(map, files, palettes, formats, false, seams).map_err(|e| e.to_string())?;
         let mut loaded = Loaded::default();
         loaded.casters.rest = Some(HashMap::new());
@@ -1465,34 +1485,53 @@ impl HostObjects {
         let mut drawless = HashSet::new();
         let mut colours = HashMap::new();
         let mut exported = HashMap::new();
-        for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
-            let resolved = super::resolve_definition(&o, definition);
-            if let Ok(Some(found)) = &resolved {
-                let variant = variant_value(found.model.variant.index(), found.model.variant_count);
-                exported.insert(definition.0, exports_at_rest(&o, definition, variant));
-            }
-            match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| None) {
-                Ok(Some((mode, _))) => {
-                    index.insert(definition.0, mode);
-                    if let Some(c) = change_colours_of(&o, definition) {
-                        colours.insert(definition.0, c);
+        let resolved: Vec<_> = definitions.iter().copied().filter(|d| seen.insert(*d))
+            .map(|definition| (definition, super::resolve_definition(&o, definition))).collect();
+        let mut modes = HashSet::new();
+        let modes = resolved.iter().filter_map(|(_, found)| Some(found.as_ref().ok()?.as_ref()?.mode))
+            .filter(|&mode| modes.insert(mode)).collect();
+        let shared = again.and_then(|_| read_ahead::Shared::new(modes, device));
+        let used = std::thread::scope(|threads| {
+            let mut ahead = again.zip(shared.as_ref())
+                .map(|(again, shared)| read_ahead::ReadAhead::start(threads, shared, again, &o, (device, queue)));
+            for (definition, mut resolved) in resolved {
+                let mut read = None;
+                if let Ok(Some(found)) = &mut resolved {
+                    let variant = variant_value(found.model.variant.index(), found.model.variant_count);
+                    exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+                    if let Some((model, cutouts)) = ahead.as_mut().and_then(|ahead| ahead.take(found.mode)) {
+                        read = Some(model);
+                        found.cutouts = cutouts;
                     }
-                    match ShadowTags::read(&o, definition) {
-                        Ok(tags) => {
-                            shadow.insert(definition.0, tags);
+                }
+                match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| read.take()) {
+                    Ok(Some((mode, _))) => {
+                        index.insert(definition.0, mode);
+                        if let Some(c) = change_colours_of(&o, definition) {
+                            colours.insert(definition.0, c);
                         }
-                        Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
+                        match ShadowTags::read(&o, definition) {
+                            Ok(tags) => {
+                                shadow.insert(definition.0, tags);
+                            }
+                            Err(why) => gaps.push(format!("object {:#010x}: its shadow's tags ({why})", definition.0)),
+                        }
+                    }
+                    Ok(None) => {
+                        drawless.insert(definition.0);
+                    }
+                    Err(why) => {
+                        let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
+                        gaps.push(format!("object {name}: {why}"));
                     }
                 }
-                Ok(None) => {
-                    drawless.insert(definition.0);
-                }
-                Err(why) => {
-                    let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
-                    gaps.push(format!("object {name}: {why}"));
-                }
             }
-        }
+            let used = o.decoder.used().clone();
+            match ahead {
+                Some(ahead) => ahead.finish(used),
+                None => used,
+            }
+        });
         // Flush queued texture writes before the models draw.
         queue.submit([]);
         let Loaded { coverage, lit, h1, h3, mut casters, .. } = loaded;
@@ -1505,7 +1544,7 @@ impl HostObjects {
         models.h3 = h3;
         models.coverage = coverage;
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
-        models.palettes = o.decoder.used().clone();
+        models.palettes = used;
         models.sun_models = Some(Arc::new(casters.finish()));
         // The names each definition's shaders read, from the shaders its
         // drawn parts name (layers 3, 2 and 15 alike), and the names it

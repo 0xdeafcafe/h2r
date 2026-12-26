@@ -105,6 +105,14 @@ const GROUNDS: &[&str] = &["stalag", "grotto", "mounds", "excavation", "reef"];
 /// Nature whatever else the name says.
 const ROCKS: &[&str] = &["cliff", "rock", "boulder", "terrain"];
 
+/// Whether a material's name is a street's, which [`matter`] has as ground: a
+/// structure stands on it. A thing put down by itself is none.
+pub fn is_street(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let name = name.rsplit(['\\', '/']).next().unwrap_or(&name);
+    name.split('_').any(|p| STREETS.contains(&p))
+}
+
 /// What `material` is.
 pub fn matter(material: &Material, words: &Words) -> Matter {
     let path = material.name.to_ascii_lowercase().replace('/', "\\");

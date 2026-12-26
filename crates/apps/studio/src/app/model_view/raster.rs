@@ -1,4 +1,4 @@
-//! The Model tab's CPU pictures (docs/apps/studio/model-tab.md, "View"):
+//! The Model tab's CPU pictures (docs/apps/studio/model-tab.md, "Drawing"):
 //! Shaded and Wireframe from the posed model's skinned vertices, and the
 //! bone and marker overlays `anim.sample` draws into its PNG. The window
 //! uploads the same pictures; only Textured needs the GPU.

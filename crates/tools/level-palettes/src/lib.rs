@@ -27,4 +27,6 @@ pub use loose::{Loose, Stands, Subject, loose};
 pub use maker::Look;
 pub use shelf::Shelf;
 pub use sort::{Aside, Palette, Place, Sorted, sort};
+/// What a level's own rock is cut by, to be stood in another level.
+pub use structure_pack::Recipe;
 pub use text::Show;

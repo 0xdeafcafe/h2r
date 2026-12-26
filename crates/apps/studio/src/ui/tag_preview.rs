@@ -145,11 +145,6 @@ impl Visual {
         ui.dummy([width, 0.0]);
     }
 
-    /// A well's height for a pane `width` wide: a third of it and a bit,
-    /// 160 to 260 points.
-    pub(in crate::ui) fn well_height(width: f32) -> f32 {
-        (width * 0.35).clamp(160.0, 260.0)
-    }
 
     /// The well's fill and its 1 pt rule border.
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {

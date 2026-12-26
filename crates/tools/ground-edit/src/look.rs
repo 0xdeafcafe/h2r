@@ -1,13 +1,15 @@
 //! Starting looks: a whole set of materials and rules in one go.
 //!
-//! A look is a list of kinds of material and the rules each is laid by. The
-//! materials themselves come from the level that is open, or from one the
-//! user picks: the caller lists what it has ([`Offer`]), and a look uses
-//! nothing else. When the level lacks one the look cannot do without, it is
-//! refused, saying so; one it can is left out, and named.
+//! A look is a list of kinds of material and the rules each is laid by, and
+//! the sort of country they come from. Its materials are the disc's own
+//! levels' ground and cliffs ([`Look::offers`], [`crate::materials`]), or
+//! what the caller lists ([`Offer`]); a look uses nothing else. When the list
+//! lacks one the look cannot do without, it is refused, saying so; one it can
+//! is left out, and named.
 
 use serde::{Deserialize, Serialize};
 
+use crate::materials::{Biome, SOURCES};
 use crate::paint::{Paint, Repaint};
 use crate::rules::{By, Rule, When};
 use crate::sheet::Ground;
@@ -75,7 +77,7 @@ impl Kind {
     }
 }
 
-/// A material a level has.
+/// A material there is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offer {
     /// As the running game names it.
@@ -104,8 +106,12 @@ pub enum Look {
     /// Grass, worn to dirt on banks and in hollows, sand at the water, rock
     /// where it is steep.
     GrassAndRock,
+    /// The same, of Delta Halo's grass, dirt, beach and cliffs.
+    Island,
     /// Sand, with dirt in hollows and rock where it is steep.
     Sand,
+    /// The same, of a dry canyon's sand and red cliffs.
+    Desert,
     /// Snow, thin on banks and ridges, off the rock where it is steep.
     Snow,
     /// Clean Forerunner floor, with dirt gathered in hollows and wall
@@ -142,7 +148,32 @@ fn lay(strength: f32, ragged: f32, when: When) -> Rule {
 }
 
 impl Look {
-    pub const ALL: [Look; 4] = [Look::GrassAndRock, Look::Sand, Look::Snow, Look::ForerunnerFloor];
+    pub const ALL: [Look; 6] =
+        [Look::GrassAndRock, Look::Island, Look::Sand, Look::Desert, Look::Snow, Look::ForerunnerFloor];
+
+    /// The country its materials come from first.
+    pub fn biome(self) -> Biome {
+        match self {
+            Look::GrassAndRock | Look::ForerunnerFloor => Biome::Valley,
+            Look::Island => Biome::Island,
+            Look::Sand => Biome::Coast,
+            Look::Desert => Biome::Desert,
+            Look::Snow => Biome::Snow,
+        }
+    }
+
+    /// The listed materials in the order the look picks from them: its own
+    /// country's before the rest. The Forerunner ones are the starter set's
+    /// (content/blockout/materials.yaml).
+    pub fn offers(self) -> Vec<Offer> {
+        let mut land: Vec<_> = SOURCES.iter().collect();
+        // Stable: within a country the list's order stands.
+        land.sort_by_key(|s| s.biome != self.biome());
+        land.into_iter()
+            .map(|s| Offer { name: s.name(), kind: Some(s.kind) })
+            .chain(["starter/forerunner_floor", "starter/forerunner_wall"].map(Offer::new))
+            .collect()
+    }
 
     /// The kinds, from the bottom up; whether it needs each; the rules of
     /// each.
@@ -151,13 +182,13 @@ impl Look {
         let ridge = |reach: f32, by: f32| over(By::Curve { reach }, by, by);
         let steep = |degrees: f32, soft: f32| over(By::Slope, degrees, soft);
         match self {
-            Look::GrassAndRock => vec![
+            Look::GrassAndRock | Look::Island => vec![
                 (Kind::Grass, true, vec![]),
                 (Kind::Dirt, false, vec![lay(0.6, 0.8, steep(27.0, 12.0)), lay(0.8, 0.6, hollow(3.0, 0.3))]),
                 (Kind::Sand, false, vec![lay(1.0, 0.6, under(By::Water, 2.0, 3.0))]),
                 (Kind::Rock, true, vec![lay(1.0, 0.5, steep(40.0, 8.0))]),
             ],
-            Look::Sand => vec![
+            Look::Sand | Look::Desert => vec![
                 (Kind::Sand, true, vec![]),
                 (Kind::Dirt, false, vec![lay(0.5, 0.8, hollow(4.0, 0.4))]),
                 (Kind::Rock, false, vec![lay(1.0, 0.5, steep(37.0, 8.0))]),
@@ -175,8 +206,8 @@ impl Look {
         }
     }
 
-    /// The look made of what a level has. Of two materials of a kind it takes
-    /// the first, so list the ones the level uses most on its ground first.
+    /// The look made of `offers`. Of two materials of a kind it takes the
+    /// first.
     pub fn dress(self, ground: &Ground, offers: &[Offer]) -> Result<Dress> {
         let pick = |kind: Kind| offers.iter().find(|o| o.kind() == Some(kind));
         let mut paint = Paint { materials: Vec::new(), rules: Vec::new() };
@@ -185,7 +216,7 @@ impl Look {
         for (kind, needed, rules) in self.layers() {
             let Some(offer) = pick(kind) else {
                 if needed {
-                    return Err(bad("look", format!("this level has no {} material", kind.words())));
+                    return Err(bad("look", format!("there is no {} material", kind.words())));
                 }
                 missing.push(kind);
                 continue;

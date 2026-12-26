@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level and the refusals that keep all of it on the player's machine are built; a window to place them from is not.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level, their list in Studio's Library and the refusals that keep all of it on the player's machine are built. Moving, turning and taking away a placed one by hand in the window is not: `structure.place` does it.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/cap.rs` (`cap`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/studio/src/app/structure_shelf.rs`, `crates/apps/studio/src/ui/screens/world/structures.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`. Tests: each module's own, `crates/tools/structure-pack/src/find_tests.rs` and `crates/tools/structure-pack/src/cap_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -42,12 +42,14 @@ name = "Watchtower"
 level = "example"
 style = "forerunner"
 kind = "tower"
+tags = ["tall", "look out"]
 state = "named"
 ground = 2.5
 front = 90
 placements = [14, 15]
 cut = [{ prism = [[0, 0], [8, 0], [8, 6], [0, 6]], from = 2.4, to = 14 }]
 leave = { materials = ["banner"] }
+capped = true
 ```
 
 | Field | What |
@@ -57,7 +59,8 @@ leave = { materials = ["banner"] }
 | `part_of` | The `key` of the structure it is a part of, on the same level |
 | `level`, `bsp` | Where it is; `bsp` is the structure BSP, 0 when left out |
 | `style` | `human`, `covenant`, `forerunner` or `flood` |
-| `kind` | `base`, `building`, `tower`, `bridge`, `platform`, `wall`, `room`, `props`, `level` (most of a level) or `rock` (natural rock that stands by itself) |
+| `kind` | `base`, `building`, `tower`, `bridge`, `platform`, `wall`, `room`, `props`, `level` (most of a level) or `rock` (natural rock that stands by itself). The library's groups |
+| `tags` | Lower-case words the library finds it by, besides its name, level, style and kind |
 | `state` | `proposed` (the finder's) or `named` (a person kept it) |
 | `ground` | The height the ground met it at |
 | `front` | The way its front faces, in degrees from +x towards +y |
@@ -65,6 +68,8 @@ leave = { materials = ["banner"] }
 | `placements` | The placed objects that come along. Without it, those mostly inside the volume do |
 | `cut` | The volume: everything inside any of its parts |
 | `leave` | What stays behind though it is inside: `placements`, words in `materials`, `volumes` |
+| `capped` | Every flat side of the cut is covered where something was solid, and not only where a hole is left |
+| `close` | Openings to cover: `at`, a place in one, and `with`, a place on the flat side of the level to cover it with |
 | `note` | Anything a person should know |
 
 Lengths are world units (3.048 m), +z up. A part of a volume is one of:
@@ -80,11 +85,28 @@ A level's row has a `title`, its usual `style`, and three optional word lists:
 `ground` for material names that are terrain there, `built` for names that are
 not, and `rock` for natural rock that stands by itself, such as an arch. `Recipes::problems` says what is wrong with a file, a line each.
 
+### Cutting by hand
+
+A structure that the finder offers only in the whole is cut out with a row of
+its own.
+
+1. Start from the part's row in `parts.toml`, or read the outline off the
+   level's sheet. Give it a prism for each stretch, from above. Prisms that
+   share a side are one volume.
+2. Leave `placements` out, so that the objects mostly inside come along.
+3. Set `capped = true`, which covers the walls and floors the cut goes
+   through.
+4. Run `h2 structures show <LEVEL> --move`. It moves each side to the corner,
+   doorway or change of material close by that leaves least open, measures the
+   ground line, and writes the rows to `moved.toml`. Copy the cut from there.
+5. Look at the picture. For an opening covered with the wrong thing, add
+   `close = [{ at = [...], with = [...] }]`.
+
 ## Finding structures
 
 ```sh
 h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--no-pictures] [--disc <ISO>]
-h2 structures show [LEVEL...] --out <DIR> [--no-pictures] [--recipes <FILE>] [--disc <ISO>]
+h2 structures show [LEVEL...] --out <DIR> [--move] [--no-pictures] [--recipes <FILE>] [--disc <ISO>]
 ```
 
 `find` looks at each structure BSP four ways:
@@ -175,6 +197,8 @@ geometry.
 | File | What |
 |---|---|
 | `proposed.toml` | The proposals as recipe rows, to copy into the committed file (`find`) |
+| `parts.toml` | The parts offered only in the whole, as rows to cut by hand from (`find`) |
+| `moved.toml` | The rows shown, with their cuts moved to the level's own edges (`show --move`) |
 | `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then two pictures of each structure |
 | `each/<key>.png` | The same two pictures, larger |
 | `report.txt` | Each level's proposals with their sizes, holes, collision, pieces and what comes along, and each one left out |
@@ -232,8 +256,27 @@ A proposal's `ground` is the middle height of the line.
 | The cut made it, or something left behind was there | A hole |
 
 `close` closes a hole with whole pieces of the same level, as `building_kit`
-fits them. A hole counts as closed only when nothing is open round it. Any
-other is left and listed, with what was there and why nothing fits.
+fits them. A hole counts as closed only when nothing is open round it.
+
+`cap` then covers what the cut left open through something solid. It looks at
+each flat side of the cut by itself:
+
+```
+ cut wall   ███      ███        solid between the wall's two faces: covered
+            ███      ███
+ corridor   ███ open ███        nothing solid there: it stays open, a joint
+            ████████████
+ ground     ~~~~~~~~~~~~        the ground closes the foot
+```
+
+| What covers it | How it is chosen |
+|---|---|
+| A flat side of the level, laid as often as it takes and cropped to the section | The nearest in size, of the material most of the opening's edges have |
+| The flat side at `with` | The recipe's `close` names it |
+
+A section that does not close into an outline with something solid in it is
+not covered. Any hole that is left is listed, with what was there and why
+nothing fits.
 
 ## Joints
 
@@ -306,8 +349,11 @@ h2 structures pack [LEVEL...] [--only <KEY>] [--data <DIR>] [--disc <ISO>]
 ```
 
 `pack` cuts every structure of the recipe file, proposed or named, and writes
-them as one package of the data directory. Studio lists it with the player's
-other packages.
+them as one package of the data directory (`level_read::pack`). Studio lists it
+with the player's other packages, and adds to it by itself: a rock laid with
+the brush is cut when it is built in ([editor-scenario.md](editor-scenario.md#rocks)).
+One that Studio cut has no picture until `pack` builds it again. The two hold
+`<data>/packages/disc-structures.lock` while they write.
 
 | File of `<data>/packages/disc-structures/` | What |
 |---|---|
@@ -333,6 +379,37 @@ the pack was built. The command prints each structure's size, triangles, holes
 closed and left, joints, materials with no picture, and what is wrong with its
 collision. A folder inside a Git checkout is refused.
 
+## In Studio's Library
+
+With a level open, the Library's **Pieces** have a group of their own for the
+pack.
+
+```
+▾ Structures                        66
+  Bases
+  ┌──────┐ Coagulation base
+  │  pic │ 52 × 47 × 22 m
+  └──────┘
+  Towers
+  ...
+```
+
+| Do | What happens |
+|---|---|
+| Search | Finds by name, level, style, kind and `tags`, every word at once |
+| Drag one onto the level | It stands where it is let go, on the ground or a wall, its front to the camera to the nearest 15 degrees. The map is built again with it, saved and opened |
+| Rest on one | Its triangles and the level it is from |
+
+| Why it can't be dragged | What to do |
+|---|---|
+| No pack | Run `h2 structures pack` |
+| The map was not made by New map | Open one that was |
+| Unsaved edits | Save first: the structure is built into the saved map |
+| A map is being built | Wait for it |
+
+`App::structure_shelf` keeps the list and the pictures, and reads them again
+when the pack is built again.
+
 ## In a level
 
 A map made by New map keeps which structures stand in it and where. Its own
@@ -349,7 +426,7 @@ its doors, lights and the like ─► rows of the map's scenario
 
 | Call | What it does |
 |---|---|
-| `structure.pack` | Lists the pack: key, name, size, triangles, holes left, what comes along, a picture |
+| `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
 | `structure.placed` | Lists what stands in a map, and what the last build left out |
 | `structure.place` | Adds, moves and removes any number of them in one build. `renew` takes the pack's cut of those that stand there |
 
@@ -427,6 +504,8 @@ or sends one by a program of their own. A `git push` is not looked at.
   own `to` height or a `leave` volume.
 - A mass is parted as seen from above, so two floors of one building are one
   part. A person cuts those by hand in the file.
+- An object of the level comes whole or not at all, so a beam that runs
+  through two structures goes with the one it is mostly in.
 - A material whose name says nothing is taken as built. The level's `ground`
   and `built` words correct it.
 
