@@ -1224,6 +1224,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_NODES
         | m::ANIM_KEY_POSE
         | m::ANIM_KEYS
+        | m::ANIM_GRAPH
+        | m::ANIM_GRAPH_FIND
+        | m::ANIM_GRAPH_CLIP
+        | m::ANIM_GRAPH_EDIT
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();

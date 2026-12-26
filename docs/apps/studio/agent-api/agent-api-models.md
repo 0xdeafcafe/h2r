@@ -383,6 +383,13 @@ metadata, including blocks shared between tags in a store-built level.
   key replaces one on its frame. A key that would leave the clip, a
   backwards range, or `by`/`at` with the wrong `op` is `INVALID_PARAMS`
   and changes nothing. Answers `{doc, revision, changed}`.
+- `anim.graph {tag, set?, clips?}`, `anim.graph.find {tag, set, state |
+  overlay}`, `anim.graph.clip {tag, clip}` and `anim.graph.edit {tag,
+  edits}` read and edit the graph itself: which clip plays in which state
+  of a set (`combat:rifle:br`), the transitions between states and the
+  events in each clip. They see the tag's unsaved edits, and a batch of
+  edits is one undo step, all or none
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
 - `anim.new {tag, name, frames}` creates an empty base clip on the
   graph's skeleton. The name must contain a non-space character.
   `frames` is an integer from 1 to 32767.
@@ -611,6 +618,9 @@ the rotation leaves its stored quaternions unchanged.
 map scoping, lock updates and key round-trips through `anim.save`.
 `api/anim/transfer_tests.rs` covers `anim.retarget` and `anim.import`
 on the invented graph and an invented glTF file.
+`api/anim/graph_tests.rs` covers `anim.graph.*` on the same graph: the
+sets, a lookup that falls back to `any`, a batch as one undo step, a bad
+batch refused whole, and a state added with and without room.
 `api/anim/rig_tests.rs` covers `anim.nodes` (the tree, a search keeping
 the parent, the moving filter), `anim.key_pose` on the biped map (the
 interpolated turn pinned, the unkeyed translation at the model's rest,

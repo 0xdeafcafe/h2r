@@ -25,6 +25,8 @@ mod transfer;
 mod player;
 #[path = "anim/rig.rs"]
 mod rig;
+#[path = "anim/graph.rs"]
+mod graph;
 
 const LIST: MethodDef = def(
     m::ANIM_LIST,
@@ -337,6 +339,10 @@ impl Provider for Anim {
             rig::NODES,
             rig::KEY_POSE,
             rig::KEYS,
+            graph::GRAPH,
+            graph::FIND,
+            graph::CLIP,
+            graph::EDIT,
             save::SAVE,
             transfer::RETARGET,
             transfer::IMPORT,
@@ -362,6 +368,10 @@ impl Provider for Anim {
             m::ANIM_NODES => rig::nodes(app, &p),
             m::ANIM_KEY_POSE => rig::key_pose(app, &p),
             m::ANIM_KEYS => rig::keys(app, &p),
+            m::ANIM_GRAPH => graph::graph(app, &p),
+            m::ANIM_GRAPH_FIND => graph::find(app, &p),
+            m::ANIM_GRAPH_CLIP => graph::clip(app, &p),
+            m::ANIM_GRAPH_EDIT => graph::edit(app, &p),
             m::ANIM_SAVE => save::save(app, &p),
             m::ANIM_RETARGET => transfer::retarget(app, &p),
             m::ANIM_IMPORT => transfer::import(app, &p),
@@ -582,6 +592,9 @@ pub(crate) mod tests;
 #[path = "anim/read_tests.rs"]
 pub(super) mod read_tests;
 
+#[cfg(test)]
+#[path = "anim/graph_tests.rs"]
+mod graph_tests;
 #[cfg(test)]
 #[path = "anim/transfer_tests.rs"]
 pub(super) mod transfer_tests;
