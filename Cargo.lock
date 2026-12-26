@@ -10170,7 +10170,9 @@ name = "sim-bridge"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "callback-tests",
  "engine",
+ "guest-callback",
  "guest-layout",
  "hooks",
  "hs",

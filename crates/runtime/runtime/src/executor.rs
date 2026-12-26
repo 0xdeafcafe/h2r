@@ -306,9 +306,7 @@ impl SecondExecutor {
     /// clock stands at `main`'s guest time now.
     pub fn snapshot(&mut self, main: &Runtime) -> CopyKind {
         debug_assert!(!self.aliased(), "a snapshot waits for the open alias");
-        let time = main.guest_time();
-        self.runtime
-            .set_guest_clock(time.map(|t| Arc::new(move || Some(t)) as crate::tsc::GuestClock));
+        self.snapshot_clocks(main);
         let mut view = self.runtime.memory();
         let mut live = main.memory();
         self.runtime.restore_tsc_last(main.tsc_last());
@@ -324,6 +322,13 @@ impl SecondExecutor {
         }
         self.base = Some(live.freeze_ram().0);
         kind
+    }
+
+    fn snapshot_clocks(&self, main: &Runtime) {
+        let time = main.guest_time();
+        self.runtime.set_guest_clock(time.map(|t| Arc::new(move || Some(t)) as crate::tsc::GuestClock));
+        let date = main.calendar();
+        self.runtime.set_calendar(Some(Arc::new(move || date)));
     }
 
     /// A snapshot or an open alias to run against.
@@ -374,10 +379,7 @@ impl SecondExecutor {
             return Err(AliasError::Open);
         }
         if fresh {
-            let time = main.guest_time();
-            self.runtime.set_guest_clock(
-                time.map(|t| Arc::new(move || Some(t)) as crate::tsc::GuestClock),
-            );
+            self.snapshot_clocks(main);
         }
         // Live, then the executor's: the alias keeps live's guard and takes
         // the executor's many times over. The executor is one thread's.

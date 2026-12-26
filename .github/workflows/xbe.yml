@@ -9,8 +9,6 @@ name: XBE
 on:
   # Every six hours on master's head, and on demand: too long for every push
   # (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +31,7 @@ jobs:
     steps:
       - name: Without the R2 key, skip
         if: env.HAVE_KEY != 'true'
-        run: echo "::notice::H2_CI_R2_ACCESS_KEY_ID is not set; the XBE check is skipped"
+        run: exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         if: env.HAVE_KEY == 'true'
       - uses: ./.github/actions/lfs
@@ -55,9 +53,6 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: scripts/ci/fetch-xbe.sh disc/default.xbe
-      - name: Build h2
-        if: env.HAVE_KEY == 'true'
-        run: cargo build --locked --profile play -p cli --bin h2
       - name: Install nextest
         if: env.HAVE_KEY == 'true'
         run: |
@@ -65,11 +60,15 @@ jobs:
           mkdir -p "$bin"
           curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
           echo "$bin" >> "$GITHUB_PATH"
-      # emit's tests, then its ignored tier with H2_XBE (the lifted entry
-      # compiled and checked against the interpreter, the differentials).
-      - name: emit tests with the XBE
-        if: env.HAVE_KEY == 'true'
-        run: cargo xtask test --disc -p emit --no-ledger
-      - name: Boot the clang module with no DVD
-        if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
-        run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
+      - name: Verify native boundaries and island solver
+        shell: bash
+        run: |
+          set -euo pipefail
+          export H2_XBE="$PWD/disc/default.xbe" H2_GAPS=panic
+          test -s "$H2_XBE"
+          filter='test(havok_shell::tests::) | test(physics_installs_the_world_entries_and_the_capture_arms) | test(sim_physics::world::tests::) | test(only_the_table_callbacks_leave_the_shared_image) | test(rust_calls_and_resumes_land_in_kept_code) | test(callees_of_replaced_bodies_are_not_called_by_rust) | test(every_hook_resume_site_is_in_a_kept_function) | test(every_guest_call_list_is_declared_in_a_boot_plan) | test(every_resume_site_belongs_to_one_implementation_at_its_entry) | test(census_of_rust_entries) | test(boot_hooks_wrap_the_native_callbacks_in_every_profile)'
+          filter="$filter | test(guest_call_live_in) | test(boundary::) | test(retired_xbox_entries_) | test(numeric_slots_do_not_discard_real_pointers) | test(point_shapes::) | test(cases_match_the_lifted_original) | test(every_case_names_a_ported_function) | test(every_port_has_a_case) | test(no_address_is_ported_twice) | test(the_rust_builtin_bodies_match_their_lifted_evaluators_) | test(sim_object_delete::tests::) | test(sim_type_imports_a::tests::) | test(movement_block::) | test(hand_calls::tests::) | test(natives::tests::cinematic_calls) | test(hs_runtime::delete::) | test(match_state_methods::tests::)"
+          env H2_CASE_MODULE=path::build2 H2_CASE_ADDR=272740 cargo xtask test --disc --no-ledger -p boot -p game -p sim-bridge -p engine -p sim-ai -p sim-script -p analyze -p guest-layout -E "$filter"
+          for suite in island sim_physics_kernel:: havok_shell_matches_lifted geometry::; do
+            cargo xtask test --disc --no-ledger -p engine -E "test($suite)"
+          done

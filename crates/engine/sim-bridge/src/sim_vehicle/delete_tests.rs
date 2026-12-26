@@ -1,35 +1,31 @@
 //! The object delete `0xb8540` ([`sim_objects::object_delete`]) against the
 //! lifted body on one memory (`crate::lifted_diff`; needs `H2_XBE`, else
-//! the test passes without running). Every guest callee is a stub; the
-//! header, the body and the frame are compared. The seeds pick the two
+//! the test passes without running). The original clears script variables.
+//! Compare the header, body, table and return value. The seeds pick the two
 //! answers of `b9ce0` and `b9d20`, the type (6 on some) and the body's link
 //! byte (none on some).
 
 use super::physics_tests::{regs, world};
-use super::*;
-use crate::lifted_diff::{Case, Stub, check_masked};
-use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
+use crate::lifted_diff::{Case, Stub, check as check_original, put};
+use guest_layout::entry::{Cx, EntryFuture};
+use sim_objects::functions::evaluator::SCRIPT_VARIABLES;
 use sim_objects::object_delete::callee as a;
 
 const DATA_PTR: u32 = 0x0064_0100;
 const BODY: u32 = 0x0064_1000;
+const VARIABLES: u32 = 0x0064_4000;
 const OBJECT: u32 = 0xe200_0001;
 
-async fn entry(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let object = cx.arg(0)?;
-    let mut rt = Rt::new(&cx, e.esp);
-    sim_objects::object_delete::delete(&mut rt, e.esp, object, e.ebx).await;
-    Ok(Ret::new(0, 4))
-}
-
 fn entry_fn(cx: Cx) -> EntryFuture {
-    Box::pin(entry(cx))
+    Box::pin(crate::sim_object_delete::delete_entry(cx))
 }
 
 fn check(seed: u32) -> bool {
     let mut w = world(seed, 0x40);
     let r = seed.wrapping_mul(0x9e37_79b1) ^ (seed << 7);
+    put(&mut w, SCRIPT_VARIABLES, VARIABLES);
+    w.push((VARIABLES, vec![0xff; 0x300]));
+    put(&mut w, VARIABLES + 0x280, OBJECT);
     let header = DATA_PTR + 12;
     w.push((header + 2, vec![(r >> 4) as u8 & 0x0f]));
     w.push((header + 3, vec![if r & 4 != 0 { 6 } else { (r >> 8) as u8 % 5 }]));
@@ -46,7 +42,6 @@ fn check(seed: u32) -> bool {
         Stub::new(a::UNLINK, 1, 4, 0),
         Stub::new(a::WAKE, 2, 8, 0),
         Stub::new(a::CELLS, 0, 0, 0),
-        Stub::new(a::TAIL, 0, 0, 0),
     ];
     let case = Case {
         point: a::DELETE,
@@ -54,9 +49,9 @@ fn check(seed: u32) -> bool {
         regs: regs(),
         stack: &[OBJECT],
         stubs: &stubs,
-        watch: &[(header, 12), (BODY, 0x400)],
+        watch: &[(header, 12), (BODY, 0x400), (VARIABLES, 0x300)],
     };
-    check_masked(&format!("delete seed {seed}"), &case, &entry_fn, 0)
+    check_original(&format!("delete seed {seed}"), &case, &entry_fn)
 }
 
 #[test]

@@ -15,7 +15,7 @@
 //! body's `+a4`, `+a8` and `+ab` become none; `15b220` (`eax` the handle,
 //! the sign-extended `+af` on the stack) runs when `+af` is not `0xff`;
 //! `109400(handle)`, `bb950(0, none)` (`eax` the handle), `a7a60` (`eax`)
-//! and `10ace0` (`edx`) end it.
+//! and the script variable clear end it.
 //!
 //! **The delete tree.** [`delete`] on the object, then the eight delete
 //! callbacks of the table at `0x468664` (`(object)`, `ret 4`), then each
@@ -28,14 +28,14 @@
 //!
 //! **The free tree.** With `top` (the argument's low byte): `b9890` (`eax`)
 //! when attached, `b7300` (`edx`), and `b87b0(handle)` when body `+4` bit 8
-//! is set. Then `d4a60` (`eax`), `bee60` (`ebx`), each child from `+10`
+//! is set. Then widget deletion, `bee60` (`ebx`), each child from `+10`
 //! along `+0c` by the free tree with `top` 0, `146bf0` around `1c37f0`
 //! (`eax`) and `278f00` when the body's `+c0` bit 6 is set (read after
 //! the children), `108bf0` (`ebx`) and `bc300(handle)`, whose `eax` the
 //! free tree returns.
 //!
-//! Each callee is one guest call, made at the `ESP` retail's call gives
-//! it: the kernels [`GuestMem::enter`] their frame before every call, so a
+//! Each remaining guest call runs at the original stack depth.
+//! The kernels [`GuestMem::enter`] their frame before every call, so a
 //! host whose `enter` sets the frame (rather than lowering it) calls each
 //! callee exactly where retail does. The two trees call [`delete`] and
 //! themselves directly, as Rust, at the `ESP` retail's `call` gives the
@@ -43,14 +43,59 @@
 //! kernels keep no state.
 
 use guest_layout::entry::GuestCall;
-use guest_layout::{Datum, ObjectHeader, points};
-
+use guest_layout::{Datum, DatumHandle, GuestMemory, MemFault, ObjectHeader, Off, points};
 
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::fields::Fields;
 use crate::object_callouts::{CLIENT, GameGlobals};
 use crate::object_core::ObjectCore;
+
+pub mod function_variables;
+
+/// Borrow the live data arrays for a synchronous operation. No borrow
+/// spans a callout or a recursive tree walk.
+pub trait DeleteHost: Callout {
+    fn with_memory<T>(&mut self, f: impl FnOnce(&mut dyn GuestMemory) -> Result<T, MemFault>) -> T;
+}
+
+/// Release the widget payloads and list nodes in chain order. A liquid
+/// pool can be absent or invalid during map disposal. Antenna and cloth
+/// payloads always belong to their corresponding live pools.
+fn widgets_delete(h: &mut impl DeleteHost, object: Datum) {
+    use crate::object_storage::{OBJECT_STATE, STATE_ARRAYS};
+    use guest_layout::datum::{DatumArray, layout};
+
+    const FIRST_WIDGET: Off<Datum> = Off::new(0xdc);
+    const LIQUID: usize = 2;
+
+    let body = h.body(object);
+    let mut widget = h.field(body, FIRST_WIDGET);
+    if !widget.is_none() {
+        h.with_memory(|m| {
+            let mut list = DatumArray::at(m.u32(OBJECT_STATE.global)?);
+            while !widget.is_none() {
+                let data = m.u32(list.addr.wrapping_add(layout::DATA))?;
+                let node = data.wrapping_add(u32::from(widget.index()) * OBJECT_STATE.array.element);
+                // Both deletes may poison the released records.
+                let next = Datum(m.u32(node.wrapping_add(8))?);
+                let payload = DatumHandle(m.u32(node.wrapping_add(4))?);
+                if !payload.is_none() {
+                    let kind = usize::from(m.u16(node.wrapping_add(2))?);
+                    let pool = m.u32(STATE_ARRAYS[kind].global)?;
+                    if kind != LIQUID || (pool != 0 && m.u8(pool.wrapping_add(layout::VALID))? != 0) {
+                        DatumArray::at(pool).delete(m, payload)?;
+                    }
+                    list = DatumArray::at(m.u32(OBJECT_STATE.global)?);
+                }
+                list.delete(m, DatumHandle(widget.raw()))?;
+                widget = next;
+            }
+            Ok(())
+        });
+    }
+    h.set_field(body, FIRST_WIDGET, Datum::NONE);
+}
 
 /// The three registers the delete saves: its frame below the entry's
 /// `ESP`.
@@ -86,8 +131,6 @@ pub mod callee {
     pub const WAKE: u32 = 0x000b_b950;
     /// `eax` the handle.
     pub const CELLS: u32 = 0x000a_7a60;
-    /// `edx` the handle.
-    pub const TAIL: u32 = 0x0010_ace0;
 
     /// `eax` the kept child: a biped or vehicle in network mode 4.
     pub const KEEP_UNIT: u32 = points::OBJECT_DELETE_KEEP_UNIT.base;
@@ -100,8 +143,6 @@ pub mod callee {
     pub const DEACTIVATE: u32 = points::OBJECT_DEACTIVATE.base;
     /// `(handle)` on the stack, when body `+4` bit 8 is set.
     pub const WORLD_OUT: u32 = 0x000b_87b0;
-    /// `eax` the handle.
-    pub const SUBSYSTEMS: u32 = 0x000d_4a60;
     /// `ebx` the handle: the object's effects end and its lights go.
     pub const EFFECTS: u32 = 0x000b_ee60;
     /// No arguments: the Havok pressure check.
@@ -131,7 +172,7 @@ const NONE: u32 = 0xffff_ffff;
 const HEADER_DELETE: u8 = 0x10;
 
 /// Every guest function the delete calls.
-pub const GUEST_CALLS: &[u32] = &[EXEMPT, REPORTED, REPORT, MARK, TYPE6, BODY, LINK, UNLINK, WAKE, CELLS, TAIL];
+pub const GUEST_CALLS: &[u32] = &[EXEMPT, REPORTED, REPORT, MARK, TYPE6, BODY, LINK, UNLINK, WAKE, CELLS];
 
 /// Every guest function the delete tree calls besides [`GUEST_CALLS`]: the
 /// table's callbacks and the two network keeps.
@@ -150,7 +191,7 @@ pub const TREE_GUEST_CALLS: &[u32] = &[
 
 /// Every guest function the free tree calls.
 pub const FREE_GUEST_CALLS: &[u32] =
-    &[DETACH, DEACTIVATE, WORLD_OUT, SUBSYSTEMS, EFFECTS, PRESSURE, PHYSICS, OVERFLOW, TYPE_FREE, BODY_FREE];
+    &[DETACH, DEACTIVATE, WORLD_OUT, EFFECTS, PRESSURE, PHYSICS, OVERFLOW, TYPE_FREE, BODY_FREE];
 
 fn body<H: GuestMem>(h: &H, object: u32) -> u32 {
     h.field(h.header(Datum(object)), ObjectHeader::BODY)
@@ -158,8 +199,8 @@ fn body<H: GuestMem>(h: &H, object: u32) -> u32 {
 
 /// `entry` and `ebx` are the register values on entry to `0xb8540` (`esp` and
 /// `ebx`). The report at `0xb8580` receives `ebx` unchanged. The result is
-/// the `eax` left by `10ace0`.
-pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32, ebx: u32) -> u32 {
+/// the final script variable scan result.
+pub async fn delete<H: DeleteHost>(h: &mut H, entry: u32, object: u32, ebx: u32) -> u32 {
     h.enter(entry.wrapping_sub(FRAME_BYTES));
     let header = h.header(Datum(object));
     let body = h.field(header, ObjectHeader::BODY);
@@ -195,8 +236,8 @@ pub async fn delete<H: Callout>(h: &mut H, entry: u32, object: u32, ebx: u32) ->
     }
     h.call("delete unlink 109400", GuestCall::new(UNLINK).args([object])).await;
     h.call("delete wake bb950", GuestCall::new(WAKE).eax(object).args([0, NONE])).await;
-    h.call("delete cells a7a60", GuestCall::new(CELLS).eax(object)).await;
-    h.call("delete tail 10ace0", GuestCall::new(TAIL).edx(object)).await.eax
+    let cells = h.call("delete cells a7a60", GuestCall::new(CELLS).eax(object)).await.eax;
+    function_variables::clear_all(h, Datum(object)).unwrap_or(cells)
 }
 
 /// One caller of the trees waiting on its children: its frame, its object
@@ -211,7 +252,7 @@ struct Level {
 /// `0xb83b0`; `entry` is the callee's `ESP` at its first instruction.
 /// Always none (`eax` at its `ret`). A table callback outside
 /// [`CALLBACKS`] is still called, as retail does, and named a gap.
-pub async fn delete_tree<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 {
+pub async fn delete_tree<H: DeleteHost>(h: &mut H, entry: u32, object: u32) -> u32 {
     let mut levels: Vec<Level> = Vec::new();
     let (mut entry, mut object) = (entry, object);
     'enter: loop {
@@ -264,7 +305,7 @@ pub async fn delete_tree<H: Callout>(h: &mut H, entry: u32, object: u32) -> u32 
 
 /// `0xb8460`; `entry` is the callee's `ESP` at its first instruction, `top`
 /// the low byte of its second argument. The `eax` `bc300` leaves.
-pub async fn free_tree<H: Callout>(h: &mut H, entry: u32, object: u32, top: bool) -> u32 {
+pub async fn free_tree<H: DeleteHost>(h: &mut H, entry: u32, object: u32, top: bool) -> u32 {
     let mut levels: Vec<Level> = Vec::new();
     let (mut entry, mut object, mut top) = (entry, object, top);
     'enter: loop {
@@ -281,7 +322,7 @@ pub async fn free_tree<H: Callout>(h: &mut H, entry: u32, object: u32, top: bool
                 h.call("free tree world out b87b0", GuestCall::new(WORLD_OUT).args([object])).await;
             }
         }
-        h.call("free tree subsystems d4a60", GuestCall::new(SUBSYSTEMS).eax(object)).await;
+        widgets_delete(h, Datum(object));
         h.call("free tree effects bee60", GuestCall::new(EFFECTS).ebx(object)).await;
         let mut level = Level { frame, object, next: h.field(own, ObjectCore::FIRST_CHILD).0 };
         loop {
@@ -306,7 +347,7 @@ pub async fn free_tree<H: Callout>(h: &mut H, entry: u32, object: u32, top: bool
 
 /// `b84ed` to the `ret`: the body re-read through the header, its `+c0`
 /// bit 6 kept across `1c37f0` (`bl`).
-async fn free_tail<H: Callout>(h: &mut H, frame: u32, object: u32) -> u32 {
+async fn free_tail<H: DeleteHost>(h: &mut H, frame: u32, object: u32) -> u32 {
     let held = (h.field(body(&*h, object), ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0;
     // `ebx` is the handle (`0xb84b5`) with the bit in `bl`; `146bf0` saves it
     // and writes `bl` before it reads it, and the live-in table lists it.

@@ -1,5 +1,5 @@
-//! The island solve `0x0031c100` (`sim_havok::island`, the port
-//! `HAVOK_ISLAND_SOLVE`) and the contact builder `0x0031f620`
+//! The island solve `0x0031c100` (`sim_havok::island_solve`)
+//! and the contact builder `0x0031f620`
 //! (`sim_havok::jacobian::contact`) against the lifted original
 //! (docs/engine/sim-havok/havok-step.md, "The island solve").
 //!
@@ -14,8 +14,7 @@
 //! image the tests return.
 #![cfg(feature = "differential")]
 
-use guest_layout::points;
-use engine::sim_physics::{PHYSICS_PORTS, Port, supported};
+use engine::sim_physics::island_solve::supported;
 use ir::interp::{Cpu, FlatMemory};
 use lifted::Code;
 use lifted::cpu::from_interp as abi_cpu;
@@ -312,10 +311,6 @@ fn the_frame_writes_match_the_lifted_entry() {
     }
 }
 
-fn port() -> &'static Port {
-    PHYSICS_PORTS.iter().find(|p| p.point.base == points::HAVOK_ISLAND_SOLVE.base).unwrap()
-}
-
 fn guest(m: &FlatMemory) -> Guest {
     let mut g = Guest::new();
     g.map_zeroed(0, RAM as u32, Permissions::RW).unwrap();
@@ -342,7 +337,7 @@ fn islands_the_model_does_not_cover_are_declined_and_counted() {
         let cpu = runtime::CpuAbi { esp: STACK, ..runtime::CpuAbi::default() };
         let index = Fallback::ALL.iter().position(|f| *f == reason).unwrap();
         let before = island::fallbacks().0[index].1;
-        assert!(!supported(port(), &cpu, &g), "{reason:?}");
+        assert!(!supported(&cpu, &g), "{reason:?}");
         assert!(island::fallbacks().0[index].1 > before, "{reason:?} counted");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -629,7 +624,7 @@ fn the_port_solves_a_contact_island() {
     let g = guest(&mem);
     let mut cpu = runtime::CpuAbi { esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
     cpu.x87.control = 0x027f;
-    assert!(supported(port(), &cpu, &g));
+    assert!(supported(&cpu, &g));
 }
 
 // ---- the mass-scaled and the driven contact `vt[+0x24]` ---------------------

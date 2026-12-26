@@ -37,6 +37,9 @@ impl Mem for RtMem {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         Some(Arc::new(RtMem(Arc::clone(&self.0))))
     }
+    fn calendar(&self) -> Option<[u16; 6]> {
+        self.0.calendar()
+    }
     /// The counter generated code's `rdtsc` reads (`h2shim_v1_rdtsc`).
     fn tsc(&self) -> Option<u64> {
         Some(self.0.read_tsc())

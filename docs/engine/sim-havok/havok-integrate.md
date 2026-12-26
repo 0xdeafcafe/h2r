@@ -1,13 +1,12 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline. The deactivation test `0x00316b30` is `sim_havok::deactivation::test` run in the shell (`deactivation_test`), and the island integrate `0x00316a20` is a shell stage running the solver `0x0031c100` (`island_solve`) or `motion_solve`'s `forces` and `pose` by motion class (`integrate_motion`), with no callout for either. A deactivator, motion class or float state the kernels do not cover is a named gap that leaves that island awake or that body unstepped, and an island's actions are a named gap; none falls back to the lifted code. The runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against. The shell does not reach the arms `physics.island.deactivation` and `physics.island.integrate`; they stay installed over the lifted entries until those go.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below and the split pass `0x0030e720` (`engine::havok_split`) inline. The deactivation test `0x00316b30` is `sim_havok::deactivation::test` run in the shell (`deactivation_test`), and the island integrate `0x00316a20` is a shell stage running the solver `0x0031c100` (`island_solve`) or `motion_solve`'s `forces` and `pose` by motion class (`integrate_motion`), with no callout for either. A deactivator, motion class or float state the kernels do not cover is a named gap that leaves that island awake or that body unstepped, and an island's actions are a named gap; none falls back to the lifted code. The runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against. Only the deactivation arm remains installed. Island integration and solving have no dispatcher hooks.
 Code: `crates/engine/sim-havok/src/{integrate_phase,deactivation,island_integrate,motion_solve}.rs` (the models), `crates/engine/engine/src/havok_shell.rs` (the shell's stages), `crates/engine/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/engine/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/engine/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/engine/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
 Phase 5's integrate phase, entry by entry: what each reads and writes,
 the path its Rust model covers and what it declines. The models are
-bit-exact with retail on the paths they cover; everything else goes to
-the guest, counted by reason. The step tree and the censuses are
+checked against retail on the paths they cover. The shell reports a gap on a declined island. The step tree and the censuses are
 [havok-step.md](havok-step.md)'s; the arms are
 [sim-rewrite-havok.md](sim-rewrite-havok.md) §9.5.
 
@@ -288,18 +287,10 @@ type 3's export takes it through the quaternion.
 **The port.** `sim_havok::island_integrate::integrate` runs the entry on
 a write journal: the solve stage of `island_solve`, or `motion_solve`'s
 `forces` and `pose` per entity, which share their float code with
-`accumulate` and `export`. The engine's
-`sim_physics/island_integrate.rs` captures the journal, the callee-saved
-registers, ecx and esp, and `parity`'s `physics.island.integrate` arm
-answers with it from the first call (sim-rewrite-havok.md §9.5). A call declines
-to the guest, counted by reason (`island_integrate::fallbacks`, read with
-`havok.islands`), when the island holds actions (`action`), a motion's
-unconstrained slots are not one of the four pairs above (`motion`), the
-x87 stack is not empty, rounding is not nearest or a float would trap
-or load non-finite (`float`), the solve declines (`solve`, its own
-reason counted by the solve when the guest calls it), the monitor stream
-is on (`monitor`), a word is unreadable or a store unwritable or two
-stores share physical bytes (`memory`), or (`unobserved`, kept on the wire and 0).
+`accumulate` and `export`. The differential tests use
+`sim_physics/island_integrate.rs` to compare this journal and the return
+state against the original entry. Only the differential build includes
+that adapter. The live shell handles declines as described above.
 
 ## Not verified
 
