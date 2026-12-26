@@ -69,7 +69,7 @@ pub(crate) struct Rect {
 }
 
 impl Rect {
-    fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    pub(crate) fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { pos: [x, y], size: [w.max(1.0), h.max(1.0)] }
     }
 
@@ -83,7 +83,7 @@ impl Rect {
     }
 
     /// `h` points on top, the rest directly below with no gap.
-    fn cut_top(self, h: f32) -> (Rect, Rect) {
+    pub(crate) fn cut_top(self, h: f32) -> (Rect, Rect) {
         let h = h.clamp(1.0, (self.size[1] - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], self.size[0], h),
@@ -629,7 +629,11 @@ impl Studio {
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
+        // A page with a screen of its own (`ui::screens`); the match is the
+        // pages that have none yet.
+        let screen = self.screen(ui, app, gpu, page, body_main, actions);
         match shown {
+            _ if screen => {}
             Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
