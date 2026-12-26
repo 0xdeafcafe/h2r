@@ -1981,7 +1981,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:screen_progress", 25, 5285),
         ("host:saved_game_screens", 37, 2685),
         ("host:screen_widgets", 32, 3368),
-        ("host:simulation_boundary", 152, 11455),
+        ("host:simulation_boundary", 158, 11633),
         ("host:havok_convex_shape", 28, 3861),
         ("host:havok_simulation_island", 20, 3385),
         ("host:havok_world_listeners", 12, 1397),
@@ -2437,7 +2437,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         }
         // Site fingerprints include trailing bytes outside the decoded graph.
         if feature == "host:simulation_boundary" {
-            for (pc, excess) in [(0x632e0, 3), (0x6b800, 3), (0x6b890, 3), (0x8cc00, 6), (0x210e20, 3), (0x22ca70, 10)] {
+            for (pc, excess) in [(0x632e0, 3), (0x6b800, 3), (0x6b890, 3), (0x8cc00, 6), (0x210e20, 3), (0x22ca70, 10), (0x214ed0, 22), (0x320cd1, 10)] {
                 let site = sim_bridge::boundary::SITES.iter().find(|s| s.entry == pc).unwrap();
                 assert_eq!(site.len as u32, graph.functions[&pc].bytes + excess);
                 expected_bytes -= excess;
