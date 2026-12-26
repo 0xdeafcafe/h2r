@@ -111,7 +111,7 @@ impl Play {
             How::Ask(Request::StartMission(mission))
         } else if self.own_forge {
             How::Ask(Request::StartOwnForge)
-        } else if app.pairing.held && app.pairing.live_world {
+        } else if app.pairing.held && app.pairing.wants_game(app.session.world_rev()) {
             How::AtRest
         } else {
             How::Ask(Request::StartOwn)

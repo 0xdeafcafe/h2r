@@ -1061,6 +1061,3 @@ fn lay_out(
     }
     TreeGrown { root, count: elements.len() as u32, bytes, rebase }
 }
-
-#[cfg(test)]
-mod tests;

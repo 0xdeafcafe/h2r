@@ -16,6 +16,9 @@ use tags::registry::{Field, Kind, Layout};
 use super::{Cx, Row, row, titles};
 use crate::app::{TagDoc, tag_api};
 use crate::theme;
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::touch;
 
 /// One element of a comparison: its tag and address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,10 +104,7 @@ pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differ
         ui.table_next_column();
         if l.differs {
             let [x, y] = ui.cursor_screen_pos();
-            ui.get_window_draw_list()
-                .add_rect([x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::WARN)
-                .filled(true)
-                .build();
+            touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
         }
         ui.text(&l.label);
         ui.table_next_column();
@@ -137,11 +137,10 @@ impl Cx<'_, '_> {
             lines.len()
         ));
         ui.same_line();
-        if theme::filter_chip(ui, None, "Only differing", "compare-only", view.only_differing) {
-            view.only_differing = !view.only_differing;
-        }
+        let only = Tip::new("Only differing", "Leaves out the fields that are the same");
+        button::check(ui, "compare-only", &only, &mut view.only_differing, false, None);
         ui.same_line();
-        let back = crate::ui::controls::ghost(ui, "Back to element", "compare-back");
+        let back = Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field().show(ui);
         let (left, right) = (titles::text(&titles, shown), titles::text(&titles, other));
         table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing);
         if back {

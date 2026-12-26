@@ -271,7 +271,7 @@ same asset opens the same tab from any of them:
 A route that edits the level brings World forward (`App::open_world`): a
 level tool, a placement revealed, a plan's read, block-out turned on, a
 viewport pick. World keeps the level tool it was left on; Scripts and
-Cinematics give way to it. With no level open the tag library's Everything scope shows in the sidebar and the front page stays. No
+Cinematics give way to it. With no level open the tag library's **All tags** scope shows in the sidebar and the front page stays. No
 other code writes the focus: `deep_links_write_no_focus_of_their_own`
 (`app/shell_tests.rs`) holds the old writers (a tool switch, a direct tool
 write) at zero in the deep-link files.
@@ -482,7 +482,7 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Home in place of the Bench | nothing open |
 
-The sidebar's **This scenario** scope shows the tags of the current map
+The sidebar's level scope, named after the level, shows the tags of the current map
 ([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Assets → Tag library**
 and Cmd+L show the sidebar (folded or docked) while the page in front stays;
 with no level open it lists everything.
@@ -549,7 +549,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom. Each tab shows its panel's mark (`controls::drawer::mark`): the open tab's glyph takes the accent and its label the Medium face, and its count is the same pill the panel's head shows ([Drawer panels](design-standards.md#drawer-panels)). The read-out is the current document's state only (`App::status_bar`): a line logged with another tab in front, or an information line older than 12 s, is left to the Console |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Library with a Type chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
 | Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Outliner](#the-outliner)) |
 
 The UI gate and frame shots run `controls::check` and `controls::check_chips`.
@@ -785,34 +785,46 @@ page's left edge when it is asked. It is no tab and no page: showing it never
 changes the page in front.
 
 ```text
-+-----------+--------------------------+     +-+------------------------+
-| Tags    « |  the page in front       |     |T| the page; the sidebar   |
-| [This scenario | Everything]         |     |a| opens over its left     |
-| [ search ]  [type] [origin]          |     |g| edge, a scrim past it   |
-| tree ...                             |     |s|                         |
-+-----------+--------------------------+     +-+------------------------+
++--------------------+-----------------+     +-+------------------------+
+| Tag Explorer   v p |  the page in    |     |T| the page; the sidebar  |
+| home refresh       |  front          |     |a| opens over its left    |
+|  filter reveal new |                 |     |g| edge, a scrim past it  |
+| [ search ]         |                 |     |s|                        |
+| All tags | lockout |                 |     | |                        |
+|  | Changed 2       |                 |     | |                        |
+| tree ...           |                 |     | |                        |
+| Tag Explorer | Art Bible             |     | |                        |
++--------------------+-----------------+     +-+------------------------+
   docked (window 1200 pt and over)            folded strip, 40 pt
 ```
 
+What stands over the list is the same for every scope
+(`ui/tag_explorer.rs`), drawn with the
+[component kit](component-kit.md):
+
 | Rule | Behaviour |
 |---|---|
+| Tools | **Show every tag** clears the search and the filters, **Refresh** reads the tags again, **What the list shows** is a menu (how the tags are arranged, the classes, and in All tags the origins and the levels), **Go to the open tag** opens its folders and scrolls to it, and **New tag** makes one beside the tag picked |
+| Narrowed | A line over the list says what it is narrowed to and how many tags match, with **Show all**. Nothing narrowing it, there is no line |
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
-| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open. **Everything** lists the library's tree (`ui/library.rs`). Both offer **Path** and **Type** |
-| Fold | Use « in the sidebar head to fold it to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
+| Scope | Three tabs: **All tags** lists the library's tree (`ui/library.rs`), the open level's name lists its tags (`map_tags_tool`) and is off with no level open, and **Changed** lists the tags edited here or supplied by a package, with their number. The level's tab has the gold underline |
+| Fold | The pin in the title, or **Hide** in its menu, folds the sidebar to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor, the Model editor and Clouds; `LinkPage::library_beside`). Every other page (Home, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Assets > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
-Both scopes name a tag type from one table (`app/kinds.rs` `GROUP_WORDS`,
-through `kinds::group_label`). A group code is normalised to lower case,
-so `bipd`, `BIPD` and `bipd ` are one type: **Biped  bipd** on a View by
-Type folder in Everything, **Bipeds  bipd  N** on a group header in This
-scenario, and **Biped** on a row or search result. A group with no word
-shows its lower-case code, and a folder's tooltip gives the code. Search
-takes the code in any case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
+Every row is one line (`kit::row::Row`, 18 points): its class's icon
+(`ui/tags/class.rs`), the tag's file name with its class as the extension
+(`warthog.vehicle`), and its class code faint at the right. A folder has the
+number of tags under it there. A changed tag has a `*` after its name, and a
+tag that cannot be written is dim.
 
-In Path, sibling tags with the same name show their class codes in a
-muted column at the right of their rows.
+Every scope names a class from one table (`app/kinds.rs` `GROUP_WORDS`,
+through `kinds::group_label`). A group code is normalised to lower case,
+so `bipd`, `BIPD` and `bipd ` are one class: **Biped** on a folder in All
+tags, **Bipeds** on a header in the level's, the code in the tooltip. A
+class with no word shows its lower-case code. Search takes the code in any
+case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
 
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 
@@ -820,7 +832,7 @@ Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 |---|---|
 | Cmd+L | Shows the sidebar and focuses its search; over a page it does not stand beside. With focus in the sidebar it returns the keyboard to the page and leaves the sidebar open |
 | Cmd+F | in the sidebar, takes the search |
-| Tab | moves from the scope switch to the search box |
+| Tab | moves the keyboard's ring through the pane's parts; Left and Right fold and open a row |
 | Up, Down | move the cursor through the rows |
 | Enter | opens the row's tag in a kept tab; Alt+Enter opens its fields |
 | Click, Down/Up to a row | opens the tag in the **preview** tab; the next click replaces it |
@@ -828,59 +840,56 @@ Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 | Escape | folds the overlay: of a narrow window, or one over a page the sidebar does not stand beside |
 | Cmd+W | closes an unpinned page in front and leaves the sidebar alone |
 
-`shell.open {page: "tags"}` focuses the current scope. `shell.panel {panel: "library" | "tags-home" | "repository"}` shows the sidebar on Everything, `scenario-tags` and `map-tags` on This scenario (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+`shell.open {page: "tags"}` focuses the current scope. `shell.panel {panel: "library" | "tags-home" | "repository"}` shows the sidebar on All tags, `scenario-tags` and `map-tags` on the open level's (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 
 ### Map tags
 
-The sidebar's **This scenario** scope lists every tag the open map holds
+The sidebar's level scope lists every tag the open map holds
 including the scenario tag (`ui/sidebar_tags.rs` `map_tags_tool`,
 `app/map_tags.rs`).
 
 ```text
-05b_deltatowers ─────────────────────── 7,970 tags
-[ Path, type · h1 / h3                            ]
-[ Type | Path | Related | Similar ]
-[All types] [◆ Weapon] [◆ Vehicle] [◆ Biped] [+12]
+ home  refresh  filter  reveal  new
+[ Search Tag Explorer                             ]
+ All tags | 05b_deltatowers | Changed 1
 ┌ one scroll ─────────────────────────────────────┐
-│ Recent ───────────────────────────────────────  │
-│    ◆  battle_rifle                     12.3 KB  │
-│ Edited 1 ─────────────────────────────────────  │
-│    ◆  delta_sky  Edited                 2.1 KB  │
-│ This level ───────────────────────────────────  │
-│    ◆  05b_deltatowers                  1.2 MB   │
-│    ◆  05b_deltatowers_bsp0             8.4 MB   │
-│ ›  ◆  Weapons  weap  14                2.6 MB   │
-│ ⌄  ◆  Vehicles  vehi  6                1.9 MB   │
-│           ghost                        310 KB   │
-│ All types 58 ─────────────────────────────────  │
-│ ›  ◆  Bitmaps  bitm  1,019            42.0 MB   │
+│ Recent                                          │
+│    ◆ battle_rifle.weapon                   weap │
+│ Edited  1                                       │
+│    ◆ delta_sky.sky *                        sky │
+│ This level                                      │
+│    ◆ 05b_deltatowers.scenario              scnr │
+│ ›  ◆ Weapons                                 14 │
+│ ⌄  ◆ Vehicles                                 6 │
+│       ◆ ghost.vehicle                    310 KB │
+│ All types  58                                   │
+│ ›  ◆ Bitmaps                              1,019 │
 └─────────────────────────────────────────────────┘
 ```
 
 | Part | Behaviour |
 |---|---|
-| Head | The map's name and how many tags it holds, on the drawer kit's section rule (`drawer::section_note`) |
-| Arrangement | **Type**, **Path**, **Related** or **Similar** (`map_tags::Arrange`) in the drawer kit's segments (`drawer::segments`; a panel too narrow for them gets the compact segmented control). The chips, filter and Find uses apply to all four |
-| List | One scroll region, every line one row high, drawn by one clipper; no group scrolls on its own. Rows are the drawer kit's (`drawer::Row`): hover fill, the select fill with a 2 pt accent rule, one left edge |
-| Type, at first | With no words, chip or Find uses: **Recent** (the last five tags picked, `App::saved_tags`), **Edited** (the tags changed in this session, `TagDoc::is_changed`), **This level** (the scenario, structure and sky tags one by one, then the Weapons, Vehicles and Bipeds groups folded), then **All types**, every other group folded, in name order (`sidebar_tags.rs` `lines`) |
-| Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
-| Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, its faint group code, the faint count and, at the right, the group's total size, and its tooltip gives the code. Every group the definitions or Guerilla's extensions know has one word in `kinds::group_word` (**Planar fog**, **Light volume**, **Breakable surface**), matched whatever case the map stored; a group with no word shows its lower-case code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
-| Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
+| Arrangement | **By class**, **By folder**, **Related** or **Similar** (`map_tags::Arrange`), in the filter's menu. The classes, words and Find uses apply to all four |
+| List | One scroll region, every line one row high, drawn by one clipper; no group scrolls on its own |
+| Classes | The filter's menu lists the classes the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then the rest in `map_tags::CLASSES` order. Any number may be on, and the menu stays open while they are picked; none on is **All classes**. The filter tool is lit while a class or Find uses narrows the list |
+| Type, at first | With no words, class or Find uses: **Recent** (the last five tags picked, `App::saved_tags`), **Edited** (the tags changed in this session, `TagDoc::is_changed`), **This level** (the scenario, structure and sky tags one by one, then the Weapons, Vehicles and Bipeds groups folded), then **All types**, every other group folded, in name order (`sidebar_tags.rs` `lines`) |
+| Type, narrowed | Words, a class or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
+| Group | Folded until opened. Its header has the arrow, the class's icon, the plural name and the count; its tooltip gives the code and the group's total size. Every group the definitions or Guerilla's extensions know has one word in `kinds::group_word` (**Planar fog**, **Light volume**, **Breakable surface**), matched whatever case the map stored; a group with no word shows its lower-case code (`group_title`). Its rows stand one level in, each with its size |
+| Mixed rows | A row of **Recent**, **Edited** or **This level** has its class code at the right |
 | Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
-| Chips | One row, 6 points apart (`drawer::GAP`): **All types**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All types |
 | Filter | Every word is in the tag's path (either slash) or names its type (group code in any case, its word or Guerilla's file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
-| Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
-| Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
-| Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
+| Count | While the list is narrowed the line over it says how many of the map's tags show (`map_tags::count_text`), and under Find uses which tag they use |
+| Row | The file name, then at the right the first of: **uses it** or **used by it** against the tag hovered; in Related and Similar, why the tag is listed; the game a converted tag came from (`h3`); its size or class code. A tag changed in this session or by a package has a `*`. A read-only tag's name is dim. Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size, how it is changed and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
+| Hover | The rows that use the tag and the rows it uses say so, and its placements are outlined in the viewport |
 | Click | Selects the tag and opens its [preview tab](#opening-tags) beside the World. Enter or a double-click keeps the tab and folds a narrow overlay. Alt+Enter opens Tag data |
 | Editor | The tag's tab holds the editor and links. Edits to the open map appear in the World |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
-| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the sidebar's Everything scope at the tag), **Find uses**, **Show Related to this**, **Show Similar to this** |
-| Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
-| Selection | The tags of the placements selected in the view are marked, and their groups open |
+| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (All tags at the tag), **Find uses**, **Show Related to this**, **Show Similar to this**. The Menu key or Shift+F10 opens it for the row with the ring |
+| Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all** ends it |
+| Selection | The tags of the placements selected in the view have the grey selected fill, and their groups open. The tag in front has the blue one while the pane has the keyboard |
 
 `chain.layout {library: {open: true, scope: "scenario"}, tags}` shows the
 sidebar, sets the filters and returns the groups

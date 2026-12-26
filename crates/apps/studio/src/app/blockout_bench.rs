@@ -166,7 +166,7 @@ impl App {
         let faces = ROLES.iter().map(|r| ((*r).to_owned(), material.to_owned())).collect();
         let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
         let what = format!("material of {id}");
-        if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
@@ -180,14 +180,14 @@ impl App {
         faces.insert(role.to_owned(), material.to_owned());
         let (name, change) = (id.to_owned(), Change { faces: Some(faces), ..Change::default() });
         let what = format!("{role} material of {id}");
-        if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }
 
     /// Brush `id` joins `group`, or leaves its group with `None`: one undo step.
     pub fn blockout_set_group(&mut self, id: &str, group: Option<&str>) {
-        if let Err(e) = self.blockout_group(&[id.to_owned()], group) {
+        if let Err(e) = self.blockout.group(&[id.to_owned()], group) {
             self.error(e);
         }
     }
@@ -206,7 +206,7 @@ impl App {
         size[axis] = units;
         let (name, change) = (id.to_owned(), Change { size: Some(size), ..Change::default() });
         let what = format!("size of {id}");
-        if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
+        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, what, b))) {
             self.error(e);
         }
     }

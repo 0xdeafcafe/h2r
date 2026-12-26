@@ -26,9 +26,9 @@ flowchart LR
 | Type | What | Built by |
 |---|---|---|
 | `Desk<'a>` (built, `viewport/desk.rs`) | a `Copy` struct of shared borrows, one for each field below that is only read, under the field's own name | `App::desk(&self)` (`app/desk.rs`), and the browser shell from its own fields |
-| `DeskMut<'a>` | the same with `&'a mut` borrows, for the tools; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)`, and the browser shell |
+| `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`), and the browser shell |
 | `Stage` | what each build does its own way | `App`, `web::shell` |
-| `ToolStore` | where a tool keeps its document: the map's name, the package, the files beside it | the native packages and data folder; the browser has none |
+| `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder; in the browser, one that answers that there is nothing |
 | `Sky` | the time of day, the sun and the clouds, which edit tags and the running game | the native environment; the browser has none |
 | `Live` | the running game's picture and picks | `play::pair::Bridge`; the browser has none |
 | `MapFiles` | other maps of the open source | the native source; the browser's sent files |
@@ -82,7 +82,7 @@ A function takes the least it needs:
 | `place_tools` | `place_tools`, `viewport.rs` | yes | nothing |
 | `blockout`, `plan` | `blockout`, `bsp_area` | yes | `app/blockout.rs`, `blockout_plan.rs`, `plan_marks.rs`, `plan_draft.rs` name `crate::api` and read files |
 | `modeling` | `viewport.rs`, `mesh_tool`, `bsp_whole`, `sculpt` | no | host calls in `app/modeling.rs` |
-| `areas` | `viewport.rs`, `bsp_area`, `mesh_tool`, `tools`, `world_pick` | no | nothing |
+| `areas` | `viewport.rs`, `bsp_area`, `mesh_tool`, `tools`, `world_pick` | `hover` | nothing |
 | `bsp` | `viewport.rs`, `bsp_whole` | `whole_tools` | `app/bsp_whole.rs` names `crate::api` |
 | `surgery` | `mesh_tool` | no | nothing |
 | `textures` (`fg`, `brush`, the painted pictures) | `bsp_whole`, `paint` | no | host calls in `app/textures.rs`; the paint state alone is enough |
@@ -99,8 +99,8 @@ A function takes the least it needs:
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
 | `fly_speed` | `viewport.rs` | through its setter's clamp | nothing |
 | `frame` (`picture_aspect`, `gameplay`, the hill's facts) | `viewport.rs`, `placements` | `picture_aspect` | those apart from the native frame's state |
-| `level_tab`, `browsing`, `nav` (read through `location()`), and `loaded_map` with step 5 | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | `level_tab` and `browsing` are values filled when the desk is made; `NavHistory` is std types |
-| `store` (new: `&dyn ToolStore`) | the calls of `water`, `path_tool` and `blockout` below | no | `None` in the browser: the document stays in memory |
+| `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made; `NavHistory` is std types |
+| `store` (`Box<dyn ToolStore>`) | the calls of `water` and `path_tool` below | no | the browser's own answers `None`: the document stays in memory |
 | `log` | everything that calls `info` or `error` | through both | nothing: `app::log::Log`, on the host clock; the desk's maker sets its `front` tab |
 
 "Host calls" are `std::fs`, `std::thread`, `std::time` and the like; [studio-crates.md](studio-crates.md) says what replaces each.
@@ -112,28 +112,28 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | From (`app/`) | Calls |
 |---|---|
 | `app.rs` | `info`, `error`, `fly_speed`, `set_fly_speed` |
-| `water.rs` | `water_set_tool`, `water_set`, `water_set_style`, `water_set_new_style`, `water_set_built_in_style`, `water_style_of`, `water_looks`, `water_look`, `water_pick_look`, `water_select_placed`, `water_select_builtin`, `water_selected_key`, `water_deselect`, `water_remove_selected`, `water_finish` |
-| `path_tool.rs` | `path_set_tool`, `path_select`, `path_touch`, `path_settle`, `path_push_point`, `path_set_closed`, `path_remove_point`, `path_preview`, `path_place`, `paths_follow` |
-| `place_tools.rs` | `scatter_preview`, `scatter_preview_made`, `launcher_plan` |
-| `blockout.rs`, `blockout_tools.rs` | `blockout_set_mode`, `blockout_apply_brush`, `blockout_remove_selected`, `blockout_place`, `blockout_move`, `blockout_picked` |
-| `plan_marks.rs`, `plan_draft.rs` | `plan_gesture_shown`, `plan_draw_rect`, `plan_draw_point`, `plan_drop_handle`, `plan_end_path`, `plan_draft_of` |
-| `bsp_areas.rs`, `geometry_kind.rs` | `hover_area`, `clear_area_hover`, `bsp_geoms`, `geometry_kind` |
-| `bsp_whole.rs`, `bsp_surgery.rs` | `whole_targets`, `whole_frame`, `whole_hit`, `seal_status` |
+| `water.rs` (built) | all but `water_target` and `water_off`. What needs the tool's state alone is on `Water`: `style_of`, `selected_key`, `select_placed`, `deselect`. `App` keeps `water_take_state` and `water_select_builtin` for `play::water` |
+| `path_tool.rs` (built) | all but the save's (`paths_now`, `paths_saved`, `paths_landed`, `paths_unsaved`, `paths_file_in`) and `path_bake`. On `PathTool`: `touch`, `cancel_drag`, `push_point`, `set_closed`, `remove_point` |
+| `place_tools.rs` (built) | `scatter_preview`; on `Desk`, `scatter_points` and `launcher_plan`; on `ScatterTool`, `preview_made`. The writes stay on `App` |
+| `blockout.rs`, `blockout_tools.rs` (built) | none: each needs the mode's state alone, so it is on `Blockout`: `edit`, `place`, `group`, `move_by`, `picked`, `apply_brush`, `remove_selected`, `turn_off`. Turning the mode on (`blockout_set_mode`) stays on `App` |
+| `plan_marks.rs`, `plan_draft.rs` (built) | `plan_gesture`, `plan_gesture_shown`, `plan_draw_rect`, `plan_draw_path`, `plan_draw_point`, `plan_drop_handle`, `plan_end_path`. On `Plans`: `draft`, `draft_of`, `draft_index`, `draft_set`, `draft_step`, `mark` |
+| `bsp_areas.rs`, `geometry_kind.rs` (built) | on `Desk`, `geometry_kind`. What needs the picker's state and the open level is on `BspAreas` and takes the `Session`: `groups`, `geoms`, `hover_at` |
+| `bsp_surgery.rs` (built) | none: `seal_status` is on `Modeling` |
+| `bsp_whole.rs` (built) | none: `whole_targets`, `whole_meshes`, `whole_frame` and `whole_hit` only read, so they are on `Desk` |
 | `encounters.rs` | `encounters`, `encounters_open`, `encounter_selected`, `encounter_in_gesture`, `encounter_findings_current` |
 | `cinematics.rs`, `cinematics/authored.rs` | `cinematic_in_gesture`, `cinematic_shown_authored`, `cinematic_author_dragging` |
 | `assets/camera_track.rs` | `camera_track_opened`, `camera_track_gesture` (their state is a thread local, not a field) |
 | `game_setup/siege.rs` | `siege_position` |
 | `frame/gameplay.rs` | `record_gameplay_frame`, `record_hill_look`, `record_hill_vertices` |
 
-Three groups reach past the level to where their document is kept, which is what `ToolStore` answers:
+Two groups reach past the level to where their document is kept. `ToolStore` answers what the desk cannot hold:
 
 | Group | Reads through `App` |
 |---|---|
-| `water` | `loaded_map`, `patch_package`, `package_dir_for`, `data_root`, `package_doc::{item_file, put_item_file}` |
-| `path_tool` | `saved_path`, `paths_file` (the maps folder or beside the source), `forge_mode_on` for its refusal |
-| `blockout` | `opened_package`, and `api::blockout_load` and `api::blockout_default_gauges`, which take `App` |
+| `water` | `loaded_map` (a field); `ToolStore::{package, read_water, write_water}` |
+| `path_tool` | `forge_mode` for its refusal (a field); `ToolStore::read_paths`. The recipe file's place comes from the `Session` |
 
-`water_set_tool` and `path_set_tool` call each other, so `water` and `path_tool` move in one commit. `blockout_set_mode` answers an `api` error (`RpcError`): it takes a plain message instead and the API wraps it.
+No viewport code turns block-out mode on, so `opened_package`, `api::blockout_load` and `api::blockout_default_gauges` stay behind `App::blockout_set_mode`. `Blockout::commit` writes `blockout.yaml` itself: the browser needs that write behind `ToolStore` before the tool is turned on there (step 8).
 
 Free functions that take the whole `App` change their parameter the same way:
 
@@ -178,7 +178,7 @@ pub(crate) trait MapFiles {
 
 | Group | Variants |
 |---|---|
-| picking | `Select`, `ToggleSelect`, `SelectVolume`, `SelectSurface`, `SelectNav`, `FocusSelected` |
+| picking | `Select`, `ToggleSelect`, `SelectVolume`, `SelectSurface`, `SelectNav`, `SelectLive`, `FocusSelected` |
 | moving | `GestureSet`, `GestureSlide`, `GestureScale`, `VolumeGesture`, `EndGesture`, `SetArea`, `SealEdit`, `Undo` |
 | adding | `AddVolume`, `PlaceAt`, `PlaceLabelAt`, `PlaceMapTextAt`, `Drop` |
 | geometry | `Model` (`Apply`, `Seal`, `Close`), `Bsp` (`Pick`, `Surgery`, `Whole`, `WholeTools`), `Area` (`Edit`, `Mode`, `Select`), `LeaveGeometry` |
@@ -199,7 +199,7 @@ pub(crate) trait MapFiles {
 | `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`, `gizmo_drawn_by_game` | Studio draws it |
 | `world_pick.{seen_at, hover_at, point, pointer, click}` | `viewport.rs`, `world_pick` | the same five | nothing under the pointer |
 | `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `DeskMut` | nothing picked |
-| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk` (`apply` and `apply_loose` the `DeskMut`). `placement_action` answers an `Action`, which `viewport.rs` turns into a `StageAction`; what `apply_loose` dispatches comes back the same way | the level's own picks only |
+| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`. `placement_action`, `apply` and `apply_loose` answer the `StageAction` a click makes and change nothing; `SelectLive` is a live object no placement stands for | the level's own picks only |
 | `shown`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene(&self) -> Option<LiveScene<'_>>` | an empty `Scene` |
 | `engine.lighting_shown()`, `engine.sun` | `app::environment::level_inputs` (the level's `Inputs`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
 
@@ -242,7 +242,7 @@ Callers that hold only `&App` pass the piece a function reads.
 |---|---|---|
 | the gizmo | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
 | `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
-| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`; the times go to `play/` and `app/environment.rs`, which take std's |
+| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`); `app/environment.rs` takes std's |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-frame`, `native-render`, `game-render` and `geometry-edit` for both; `viewport` and the moved modules under `any(native, web)` |
 
@@ -256,7 +256,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
-| 5 | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
+| 5 (built for `water`, `path_tool`, `place_tools` and `blockout` with `plan`, `bsp_area`, `mesh_tool`, and `bsp_whole` but for its `run`) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
 | 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |

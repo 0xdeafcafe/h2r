@@ -11,13 +11,11 @@
 //! A│▣ Title  snd!  (● package · reach ▾)  3 unsaved    Save  Tag actions ▾  Ask │ ‹ ›│ HEAD_H 56
 //!  │  sound › weapons › name ⎘                                                 │
 //! B│Wave  Tag data  Bytes  Live ●  Changes ●3                               ⟩│ TABS_H 32
-//! C│(the tab's tools: search, views, filters)                                │ TOOLBAR_H 34
-//!  │Description · storage · range · Disc · Saved                              │ HELP_H 20
-//! D│Sound › Flags                                                           ⎘│ PATH_BAR_H 28
-//! E├──────────────┬───────────────────────────────────────┬────────────────┤
-//!  │Outline     ⋯ │▌Label .........   │ value ≤ 280  unit ⋯│Preview ──── ⟩  │
-//!  │▾ Sound    13 │▌Label .........   │ value ≤ 280       ⋯│                │
-//! F│path · +0x4C · 8 bytes        ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
+//! C│▣ name › Sound › Flags   Edits apply to [Only lockout ▾] [Find a field] ▽│ PATH_BAR_H 28
+//! D├──────────────┬───────────────────────────────────────┬────────────────┤
+//!  │Outline     ⋯ │▌Label .........   │ value  400  (unit) │Preview ──── ⟩  │
+//!  │▾ Sound    13 │▌Label .........   │ value  400  (unit) │                │
+//! E│Description · storage · range  ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
 //! ```
 //!   every pane's first row on one top edge; panes have no inset; a grip
 //!   is a 1 pt line with a 7 pt target; folded, the aside is a RAIL (28)
@@ -32,23 +30,20 @@ use crate::theme;
 use crate::ui::controls::sheet;
 
 pub use super::layout::{ASIDE, GRIP, GRIP_HIT, OUTLINE, PATH_BAR_H, RAIL as RAIL_W};
-pub use sheet::{LABEL as LABEL_MAX, LABEL_SMALL as LABEL_MIN, VALUE, WIDE};
+pub use sheet::{LABEL, VALUE, WIDE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
-/// text, the toolbar's first control, the path bar's first crumb, the
-/// state bands, the status bar's first fact and the first section title row.
+/// text, the path bar's first crumb, the state bands, the status bar's
+/// first fact and the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): A the head, B the tabs, C the toolbar, D the
-/// path bar ([`PATH_BAR_H`]), E the body (the rest), F the status bar.
+/// "The tag document grid"): A the head, B the tabs, C the path bar
+/// ([`PATH_BAR_H`]), D the body (the rest), E the status bar.
 pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
-pub const TOOLBAR_H: f32 = 34.0;
-/// One caption below the tools, also reserved while the cursor is clear.
-pub const HELP_H: f32 = 20.0;
 pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
 /// [`HEAD_TWO_ROWS_UNDER`] wide. The folded aside's rail took 12 pt more
@@ -152,7 +147,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((ROW_GAP, SECTION_GAP), (4.0, 8.0));
+        assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
         assert_eq!((ASIDE_ROW_GAP, ASIDE_SECTION_GAP), (4.0, 8.0));
     }
 }

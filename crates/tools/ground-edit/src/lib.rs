@@ -52,6 +52,7 @@ pub mod query;
 pub mod regenerate;
 pub mod rules;
 pub mod run;
+mod shape;
 pub mod sheet;
 pub mod stamp;
 mod swath;

@@ -1,10 +1,11 @@
 //! The encounter blocks on the invented fixture
 //! ([`crate::fixture::fixture_with_encounters`]): read, edited through the
 //! session's undo, written in place or grown, and read back after a save.
-use super::*;
+use crate::encounters::*;
 use crate::fixture::{self, META, SCNR, encounters_at};
 use crate::save::MapSource;
-use crate::{GROWTH_OFF, Scenario, Session};
+use crate::{GROWTH_OFF, Scenario, Session, TagRef};
+use tags::bytes::{i16_at, u32_at};
 
 #[test]
 fn an_added_character_and_its_squad_survive_save() {

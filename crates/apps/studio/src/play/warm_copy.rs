@@ -365,7 +365,7 @@ impl Play {
     }
 
     fn needs_rest_copy(&self, app: &App) -> bool {
-        app.pairing.live_world
+        app.pairing.wants_game(app.session.world_rev())
             && app.pairing.play_state == PlayState::Idle
             && self.child.is_none()
             && !self.link_open()

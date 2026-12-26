@@ -19,7 +19,7 @@ frame-scene = { path = "../../engine/frame-scene" }
 # The screen modes the HUD kit's model shares (`layout::Mode`).
 hud-kit-core.workspace = true
 png = { workspace = true }
-scenario-edit = { path = "../scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../scenario-core" }
 
 [features]
 # The invented test map (src/fixture.rs); its bitmap is `map::flat_bitmap`.

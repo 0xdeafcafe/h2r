@@ -66,7 +66,8 @@ fn paired(name: &str) -> (Temp, App) {
 fn pick(app: &mut App, id: u32) {
     let object = *app.pairing.shown.as_ref().unwrap().objects.iter().find(|o| o.id == id).unwrap();
     let hit = select::Hit { object: id, placement: None, tag: object.tag, point: [0.0; 3], distance: 1.0 };
-    select::apply(app, hit, false);
+    let picked = select::apply(app, hit, false);
+    app.stage_dispatch(picked);
 }
 
 #[test]

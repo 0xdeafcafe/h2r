@@ -1,7 +1,7 @@
 # Palettes for filling a level
 
-Status: Partly built. The catalogue, its sorting and `h2 palettes list` are built; the panel, the brush that scatters from a palette, favourites and "more like this" are not.
-Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built; the panel is not. The editor reads the catalogue from the command's file, and cannot place a level's own rocks.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
 A palette holds the things a level is filled with: rocks, trees, animals,
@@ -117,6 +117,72 @@ style is that of the level it is from, as a recipe has no style for nature.
 
 A thing in many maps is described by the first one read. The levels are read
 before the menu and the shared maps.
+
+## Finding a thing
+
+An entry has an id, which is what a call names it by and what a favourite
+keeps: `tag:<group>:<path>`, or `level:<level>:<structure>:<object>` for a
+level's rock. A rock that stands in several places goes by any of them.
+
+`Filter` narrows a list by palette (or what is unsorted), who made it, a map
+it is in, and words. Every word must be in its name, path, kind or materials.
+
+**More like this** (`Catalogue::similar`) looks in the entry's own palette
+and says how each is like it ("same materials, larger").
+
+| Counts for | Share |
+|---|---|
+| Materials in common | 0.35 |
+| Words of the name in common | 0.25 |
+| The same size | 0.15 |
+| The same proportions | 0.15 |
+| The same maker | 0.10 |
+
+A thing with neither a material nor a word in common is left out, however
+close its size.
+
+`Shelf` keeps one person's favourites and the last 32 things they placed, by
+id. An id the disc's catalogue lacks is named, not dropped.
+
+### Placing one
+
+`Entry::route` says what it takes to put an entry in the open level.
+
+| Route | When |
+|---|---|
+| `here` | The level holds the tag |
+| `bring` | Another map holds it: it comes in with everything it reaches |
+| `structure` | A level's own geometry: the structure pack builds its recipe |
+| `no` | A creature or a decorator set, which the scenario has no placed list for, or a piece of a level's ground |
+
+## In the editor
+
+The editor reads `<data>/studio/palettes.json`, and reads it again when the
+file changes. Without it the calls say which command makes it:
+
+```
+h2 palettes list --json <data>/studio/palettes.json
+```
+
+| Agent call | What it does |
+|---|---|
+| `palettes.list` `{palette?, look?, map?, text?, offset?, limit?}` | A page of entries, and how many every palette has under the same look, map and words. `unsorted` is asked for as a palette |
+| `palettes.similar` `{id, limit?}` | More like one entry, with a score and why |
+| `palettes.favourite` `{id, on?}` | Keeps a favourite, or takes it away |
+| `palettes.saved` | Favourites and the last placed, and the ids this disc lacks |
+
+Each entry has what a tile shows (name, kind, size, who made it, whether it
+moves and collides, its maps) and its `route`. Its `id` is what
+`place.scatter` takes as an item's `tag`
+([editor-scenario.md](editor-scenario.md), "The brush" and "From another
+map"). A level's own rock is refused there by name: it is a structure, and the
+editor has no call that adds one.
+
+Favourites and the last placed belong to the person, for every level, in
+`<data>/studio/palette-shelf.json`. Every scatter, brush stroke and settled
+stroke counts as placed.
+
+Tests: `api::tests::palettes_tests`, on an invented catalogue.
 
 ## The command
 

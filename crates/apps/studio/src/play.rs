@@ -18,6 +18,7 @@ mod blockout_live;
 pub mod camera;
 pub mod camera_link;
 pub mod latest;
+pub mod level_view;
 pub mod link_watch;
 pub mod predict;
 pub(crate) mod display;
@@ -297,6 +298,11 @@ pub struct LinkView {
     pub start_due: bool,
     /// The game this editor started: its level, socket and mode.
     pub own: Option<OwnGame>,
+    /// Play and Walk here are kept until the game at rest shows the level
+    /// (`Play::play_waits`).
+    pub play_waits: bool,
+    /// No game runs and the setting starts none ([`pair::GameStart::Never`]).
+    pub game_never: bool,
     pub paired: bool,
     pub(crate) over_lab: bool,
     pub(crate) lab_read_only: bool,
@@ -401,6 +407,8 @@ pub struct Play {
     figure_serial: u64,
     /// The launched game, its log, and the spawn it waits for.
     child: Option<launch::OwnedChild>,
+    /// Its priority while it starts behind the renderer's picture.
+    priority: level_view::Priority,
     child_endpoint: Option<Endpoint>,
     /// The `h2` the launched game runs, watched for a rebuild
     /// (`crate::update`: "Game out of date").
@@ -574,6 +582,7 @@ impl Play {
             figure_wait: None,
             figure_serial: 0,
             child: None,
+            priority: Default::default(),
             child_endpoint: None,
             launched_h2: None,
             camera_refused: None,
@@ -707,7 +716,7 @@ impl Play {
         // says the same, not "No live view".
         let asked = failure.is_none()
             && !paired
-            && (app.pairing.live_world || app.pairing.play_state != warm::PlayState::Idle);
+            && (app.pairing.wants_game(app.session.world_rev()) || app.pairing.play_state != warm::PlayState::Idle);
         let starting = (self.child.is_some() && !paired)
             .then(|| self.own_game.as_ref().map(|(level, _)| preparing(level)))
             .flatten()
@@ -852,6 +861,8 @@ impl Play {
             start_due: self.rest_due.is_some() || self.rest_copy.is_some()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
+            play_waits: self.play_waits(app),
+            game_never: app.pairing.game_start() == pair::GameStart::Never && self.child.is_none() && !paired,
             paired,
             over_lab: self.over_lab(),
             lab_read_only: self.lab_read_only(),
@@ -1509,7 +1520,7 @@ impl Play {
     /// so the World shows its picture and Play can mount it in place.
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
-    /// booting, or `live_world` off starts nothing.
+    /// booting, or a setting that starts none ([`pair::GameStart`]) starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
         // The exit of a level that is no longer open is over.
         if let (Some(on), Some(here)) = (&self.exited_on, app.session.map_name())
@@ -1525,7 +1536,7 @@ impl Play {
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
         }
-        if !app.pairing.live_world || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+        if !app.pairing.wants_game(app.session.world_rev()) || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
@@ -1584,7 +1595,7 @@ impl Play {
             app.pairing.restarts = 0;
         }
         let level = self.own_game.as_ref().map(|(level, _)| level.clone());
-        match exit::after(returns && app.pairing.live_world, app.pairing.restarts) {
+        match exit::after(returns && app.pairing.wants_game(app.session.world_rev()), app.pairing.restarts) {
             exit::After::Restart(delay) => {
                 app.pairing.restarts += 1;
                 app.pairing.start_failure = None;
@@ -1737,7 +1748,7 @@ impl Play {
     /// game starts. Otherwise the open map's game boots again
     /// ([`Self::retry_rest`]).
     pub fn retry_world(&mut self, app: &mut App, now: Instant) {
-        app.pairing.live_world = true;
+        app.pairing.game_wanted = Some(app.session.world_rev());
         self.retry_rest(app);
         if matches!(app.pairing.phase, recovery::Phase::Reconnecting | recovery::Phase::Lost) {
             self.reconnect_now(app, now);
@@ -1765,7 +1776,7 @@ impl Play {
         self.own_document = None;
         self.child_endpoint = None;
         self.menu_failure = false;
-        app.pairing.live_world = true;
+        app.pairing.game_wanted = Some(app.session.world_rev());
         self.retry_rest(app);
         if self.retrying.is_none() {
             let level = app.session.map_name().unwrap_or("the level").to_owned();
@@ -2165,6 +2176,7 @@ impl Play {
         self.drive_rebuild(app, now);
         // Revalidate queued controls against the newest map, session and local unit.
         self.prepare_opening(app);
+        self.drive_play_due(app, now);
         self.take_requests(app, now);
         self.observe_possession(app);
         self.poll_rest_copy(app);
@@ -2191,6 +2203,7 @@ impl Play {
         self.env_pump(app);
         self.drive_overlays(app);
         self.drive_pane_size(app);
+        self.drive_level_view(app, now);
         self.drive_input(app);
         self.engine_pump(app, now);
         // Before Inspect's pump: an armed light pick reads its click.
@@ -2242,7 +2255,7 @@ impl Play {
             self.exited_on = None;
         }
         self.publish(app);
-        self.update_presence(app, now);
+        self.update_presence(app, timeline::host_clock::Instant::now());
     }
 
     /// Game-link controls requested by the UI and by `game.*`.
@@ -2274,6 +2287,15 @@ impl Play {
         for r in reqs {
             let mut link = self.link_view(app);
             link.start_due |= start_due;
+            // The newest thing asked of the game replaces a Play that waits.
+            let waits = link.play_waits && matches!(r, Request::Play | Request::WalkHere(_));
+            if waits || r.replaces_play() {
+                app.pairing.play_due = None;
+            }
+            if waits {
+                self.play_when_ready(app, r, link.start_due);
+                continue;
+            }
             if let Some(why) = r.refusal(&link) {
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").

@@ -71,7 +71,7 @@ impl Scenario {
 
     /// Why the data reference at `pair` may not be resized here, if it may
     /// not (growth is the session's to allow; see
-    /// [`crate::Session::data_refusal`]).
+    /// `scenario_edit::Session::data_refusal`).
     pub fn data_pair_refusal(&self, pair: u32) -> Option<&'static str> {
         let Some((n, a)) = self.source_pair(pair) else {
             return Some(DATA_OUTSIDE);

@@ -192,7 +192,7 @@ fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
     let mut library = app.frame.library.clone();
     if let Some(value) = fields.get("scope") {
         library.scope = value.as_str().and_then(frame::LibraryScope::parse)
-            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario or all"))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario, all or changed"))?;
         if library.scope == frame::LibraryScope::Scenario && !app.session.is_open() {
             return Err(err(code::REFUSED, "library.scope: open a scenario first"));
         }
@@ -238,7 +238,7 @@ fn layout_json(app: &App) -> Value {
 /// are read: what the list shows (`app::map_tags`).
 fn sidebar_tags_json(app: &App) -> Value {
     let mut v = sidebar_groups_json(app);
-    // The Tags home's Map filter and View by, the same state its controls use.
+    // How the Tag Explorer arranges and narrows its tags, the same state its controls use.
     let home = &app.frame.tags_home;
     v["maps"] = json!(home.maps);
     v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
@@ -296,7 +296,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
                 .ok_or_else(|| err(code::INVALID_PARAMS, "tags.types: an array of type ids"))?;
             tags.set_classes(ids).map_err(|e| err(code::INVALID_PARAMS, format!("tags.types: {e}")))?;
         }
-        // The Tags home's Map filter and View by.
+        // How the Tag Explorer arranges and narrows its tags.
         if let Some(maps) = filter.get("maps") {
             home_tags.maps = maps
                 .as_array()

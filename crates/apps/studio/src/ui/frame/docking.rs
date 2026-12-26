@@ -334,7 +334,7 @@ impl Studio {
                 self.viewport_window(ui, app, gpu, r, actions);
             }
             Panel::Library => {
-                self.sidebar(ui, app, gpu, r, actions);
+                self.sidebar(ui, app, r, actions);
             }
             Panel::Bench => {
                 let _t = crate::perf::span("ui.bench");

@@ -14,7 +14,7 @@ cli-common = { path = "../cli-common" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 map.workspace = true
 pathfind = { path = "../../formats/pathfind" }
-scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../../tools/scenario-core" }
 serde.workspace = true
 serde_json.workspace = true
 starter-templates = { path = "../../tools/starter-templates" }
