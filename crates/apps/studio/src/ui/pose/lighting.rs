@@ -1,4 +1,4 @@
-//! The Look tab's **Lighting** card (docs/apps/studio/pose-studio.md,
+//! The Light and background pane's **Lighting** card (docs/apps/studio/pose-studio.md,
 //! "Lighting"): the presets as lit spheres, the key (a swatch and its
 //! strength, then its direction ball), the fill and the rim (a swatch and a
 //! strength each; their directions under a fold), the ambient's sky and
@@ -129,7 +129,7 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
         None => {}
     }
     let name = app.pose.light.name();
-    controls::note(ui, &format!("{name} \u{b7} {} steps the presets", keys::keys("light_next")), Some(theme::DIM));
+    controls::note(ui, &format!("{name} \u{b7} L steps the presets"), Some(theme::DIM));
 }
 
 /// The name field and Save, under the presets while Save as is open:

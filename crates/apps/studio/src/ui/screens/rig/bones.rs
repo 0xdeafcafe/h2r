@@ -1,0 +1,133 @@
+//! The skeleton as a tree, in the Bones pane. A bone picked here is picked
+//! in the picture too, and the tree goes to one picked there.
+
+use std::collections::BTreeSet;
+
+use dear_imgui_rs::StyleVar;
+
+use super::super::model::parts::tools;
+use super::picture::View;
+use super::{Hand, may_stay, mirror, posed, stay, stays};
+use crate::app::anim::{NodeFilter, parent_of, skeleton_rows};
+use crate::app::frame::plural;
+use crate::app::pose::Character;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::search;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::{bar, feedback, tabs};
+use crate::ui::shell::Cx;
+
+const SHOWN: [(&str, &str); 2] = [("All", "Every bone he has"), ("Moved", "Only the bones that are not at rest")];
+
+#[derive(Default)]
+pub(super) struct Bones {
+    typed: String,
+    moved: bool,
+    /// The bones whose own are folded away.
+    folded: BTreeSet<usize>,
+    /// The bone last picked in the tree, which is in view already.
+    here: Option<usize>,
+}
+
+impl Bones {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {
+        let ui = cx.ui;
+        let room = cx.room;
+        tools(ui, || {
+            let app = &mut *cx.app;
+            if Tool::new("bones-show", Icon::Show, "Bones", "Shows his bones over him").key(Bound::Own("H")).switch(!app.pose.bones_hidden).show(ui) {
+                app.pose.bones_hidden = !app.pose.bones_hidden;
+            }
+            bar::next(ui);
+            if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", "Gives the other side the same as the bone picked, or swaps the sides when none is").key(Bound::Own("M")).show(ui) {
+                mirror(app, false);
+            }
+            bar::next(ui);
+            let end = may_stay(app);
+            let kept = end.is_ok_and(|end| stays(app, end));
+            let does = "The hand or foot picked stays where it is while the rest of him moves";
+            if Tool::new("bones-stay", Icon::Lock, "Stay", does).key(Bound::Own("P")).switch(kept).off(end.err()).show(ui) {
+                stay(app);
+            }
+            bar::gap(ui);
+            if let Some(n) = tabs::switch(ui, "bones-shown", &SHOWN, usize::from(self.moved)) {
+                self.moved = n == 1;
+            }
+        });
+        search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, room[0]);
+
+        let Ok(doc) = cx.app.anim_doc(c.doc) else { return };
+        let nodes = doc.nodes();
+        let go = std::mem::take(&mut hand.go).then_some(cx.app.pose.selected).flatten().filter(|n| self.here != Some(*n));
+        if self.here != cx.app.pose.selected {
+            self.here = None;
+        }
+        // What the bone hangs from opens, so that it can be seen.
+        let mut above = go.and_then(|n| parent_of(nodes, n));
+        for _ in 0..nodes.len() {
+            let Some(n) = above else { break };
+            self.folded.remove(&n);
+            above = parent_of(nodes, n);
+        }
+        let filter = if self.moved { NodeFilter::Keyed } else { NodeFilter::All };
+        let rows = skeleton_rows(doc, &self.typed, filter, &self.folded);
+        let count = plural(nodes.len(), "bone", "bones");
+        let changed = posed(cx.app, c);
+        let folds = !self.moved && self.typed.trim().is_empty();
+        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        scroll(ui, "##rig-bones", [room[0], h], || {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            for (n, row) in rows.iter().enumerate() {
+                let app = &mut *cx.app;
+                let on = app.pose.selected == Some(row.node);
+                let open = row.children.then(|| !folds || !self.folded.contains(&row.node));
+                let kept = stays(app, row.node);
+                let note = if n == 0 { count.as_str() } else if kept { "stays" } else { "" };
+                let id = format!("rig-bone-{}", row.node);
+                let hit = Row::new(&id, &row.label)
+                    .icon(Icon::Bone)
+                    .note(note)
+                    .tree(row.depth, open)
+                    .selected(on, cx.focused)
+                    .changed(changed.contains(&row.node))
+                    .dim(!row.matched)
+                    .does("A press picks the bone, a double click goes to it")
+                    .show(ui);
+                if on && go == Some(row.node) {
+                    ui.set_scroll_here_y(0.5);
+                }
+                if hit.clicked || hit.opened {
+                    self.here = Some(row.node);
+                }
+                if hit.clicked {
+                    app.pose.selected = Some(row.node);
+                }
+                if hit.opened {
+                    app.pose.selected = Some(row.node);
+                    view.fit(app);
+                }
+                match hit.fold.filter(|_| folds) {
+                    Some(true) => {
+                        self.folded.remove(&row.node);
+                    }
+                    Some(false) => {
+                        self.folded.insert(row.node);
+                    }
+                    None => {}
+                }
+            }
+            if rows.is_empty() {
+                let (words, hint) = if self.typed.trim().is_empty() {
+                    ("He is at rest", "The bones you turn and move are listed here")
+                } else {
+                    ("No bone by that name", "Search for part of its name")
+                };
+                feedback::empty(ui, "rig-bones-none", Icon::Bone, words, hint, None, [room[0], 5.0 * size::ROW]);
+            }
+        });
+    }
+}

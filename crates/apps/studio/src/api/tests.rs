@@ -1226,6 +1226,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_PRESETS
         | m::POSE_PRESET_SAVE
         | m::POSE_PRESET_APPLY
+        | m::POSE_PRESET_DELETE
+        | m::POSE_CLIPS
+        | m::POSE_CLIP_APPLY
         | m::POSE_MOUTH
         | m::POSE_LIPSYNC
         | m::POSE_CHARACTERS
@@ -1243,10 +1246,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::POSE_OPEN {
                 call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
             }
-            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
             }
-            if name == m::POSE_PRESET_APPLY {
+            if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
             }
         }
