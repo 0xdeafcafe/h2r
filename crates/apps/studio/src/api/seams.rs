@@ -176,6 +176,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::palettes::PalettesApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
+    // The level's own sky and water (app::environment::level_sky, level_water).
+    api.register(Box::new(super::level_sky::LevelSkyApi));
+    api.register(Box::new(super::level_water::LevelWaterApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
     // view.aim: where the owner looks, the Chat's context every turn.

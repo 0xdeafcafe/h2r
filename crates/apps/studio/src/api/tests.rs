@@ -108,6 +108,8 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod level_sky_tests;
+mod level_water_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -328,6 +330,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // A sky of the level's own, and a picture to give it
+        // (api/tests/level_sky_tests.rs).
+        m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),

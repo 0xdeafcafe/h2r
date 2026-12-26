@@ -158,7 +158,17 @@ impl Sheet {
                 tangent,
                 binormal: side.map(|v| -v),
                 lightmap: [0.0; 2],
-                water: [amplitude, depth.max(0.0), 0.0, 0.0, 0.0, 0.0, waves.clamp(0.0, 1.0), foam.clamp(0.0, 1.0), 0.0],
+                water: [
+                    amplitude,
+                    depth.max(0.0),
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    waves.clamp(0.0, 1.0),
+                    foam.clamp(0.0, 1.0),
+                    0.0,
+                ],
             }
         });
         Surface { look, page: -1, cluster: 0, vertices: vertices.collect(), triangles: self.triangles.clone() }

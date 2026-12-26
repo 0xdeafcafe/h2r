@@ -33,16 +33,26 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 
 /// Every part of a map's water and what the game does with it.
 pub const ROWS: [Row; 11] = [
-    row("level", Shows::Partly, "as level rectangles (Laid::rects)", "the document's own mesh, with its shore"),
-    row("rectangle", Shows::Yes, "as a level rectangle", ""),
-    row("outline", Shows::Partly, "as level rectangles", "the document's own mesh, with its corners"),
-    row("lake", Shows::Partly, "as level rectangles that go under the bank", "the document's own mesh, with its shore"),
-    row("river", Shows::No, "nothing: the game places level water only", "the document's own mesh"),
-    row("look", Shows::Partly, "a water material of the level's own", "colour, clarity and waves from the document"),
-    row("foam", Shows::Partly, "where the level's own material paints it", "foam by the distance to the shore"),
-    row("flow", Shows::Partly, "one scroll for a material", "a way of its own at every place"),
-    row("floating", Shows::No, "nothing: placed water holds nothing up", "a body of water in the simulation"),
-    row("under water", Shows::No, "nothing", "fog, colour, sound and drowning for an eye under it"),
+    row("level", Shows::Yes, "its own mesh, in Retail and in Evolve", ""),
+    row("rectangle", Shows::Yes, "its own mesh, in Retail and in Evolve", ""),
+    row("outline", Shows::Yes, "its own mesh, in Retail and in Evolve", ""),
+    row("lake", Shows::Yes, "its own mesh, up to its shore, in Retail and in Evolve", ""),
+    row("river", Shows::Yes, "its own mesh, down its bed, in Retail and in Evolve", ""),
+    row(
+        "look",
+        Shows::Yes,
+        "colour, clarity, waves, ripples and shine; or a water material of the level's own by name",
+        "",
+    ),
+    row("foam", Shows::Yes, "at the shore and on the crests", ""),
+    row("flow", Shows::Yes, "the pattern goes with the water", ""),
+    row(
+        "floating",
+        Shows::No,
+        "nothing: it holds nothing up",
+        "the game's loader handing the simulation this water (level_water::load)",
+    ),
+    row("under water", Shows::No, "nothing", "fog, colour, sound and drowning for an eye under it, by the same loader"),
     row("split screen", Shows::No, "nothing", "a water pass for each view"),
 ];
 
