@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
+pub mod anim_graph;
 pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
@@ -2752,6 +2753,7 @@ impl App {
                 });
                 if done.is_ok() {
                     self.note_reach(of, was);
+                    self.follow_order(of);
                 }
                 done
             }

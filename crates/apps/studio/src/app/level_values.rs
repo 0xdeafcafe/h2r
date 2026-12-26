@@ -185,6 +185,30 @@ pub struct FieldValues {
     pub patch: Option<String>,
 }
 
+/// What a list holds of the open level's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListLevel {
+    /// The values in it, its nested lists' included.
+    pub values: usize,
+    /// Its entries were added, removed or reordered for the level alone.
+    pub entries: bool,
+}
+
+impl ListLevel {
+    /// The bar's words: `its entries and 2 values only in this map`.
+    pub fn words(&self) -> String {
+        let values = match self.values {
+            1 => "1 value".to_owned(),
+            n => format!("{n} values"),
+        };
+        match (self.entries, self.values) {
+            (true, 0) => "its entries only in this map".to_owned(),
+            (true, _) => format!("its entries and {values} only in this map"),
+            _ => format!("{values} only in this map"),
+        }
+    }
+}
+
 impl FieldValues {
     pub fn is_level(&self) -> bool {
         self.reach == Some(Reach::Level)
@@ -555,6 +579,30 @@ impl App {
         Ok(out)
     }
 
+    /// What each of `lists` of a tag holds of the open level's own, for the
+    /// lists that hold any: a folded list says so on its bar.
+    pub(crate) fn list_levels(&mut self, tag: TagId, lists: &[String]) -> Result<BTreeMap<String, ListLevel>, String> {
+        let of = self.shown_of();
+        let map = self.map_of(of).ok_or("open a map first")?;
+        let index = self.level_index(&map);
+        let values = self.level_values(Some(tag))?;
+        let doc = self.tags_of(of);
+        let Some(tag_ref) = edit_lines::tag_ref(doc, tag) else { return Ok(BTreeMap::new()) };
+        let edits = edit_lines::of_one(doc, tag).edits;
+        let changed = |list: &str| {
+            let mut own = edits.iter().filter(|e| e.tag == tag_ref && e.block.iter().any(|b| b.path == list));
+            own.any(|e| self.block_reach(of, &index, e) == Reach::Level)
+        };
+        let of_list = |list: &String| {
+            let l = ListLevel {
+                values: values.iter().filter(|v| in_list(&v.path, list)).count(),
+                entries: index.own_list(&tag_ref, list).is_some() || changed(list),
+            };
+            (l != ListLevel::default()).then(|| (list.clone(), l))
+        };
+        Ok(lists.iter().filter_map(of_list).collect())
+    }
+
     /// Take the level's own value of a field away: it is what it is
     /// everywhere again. An edit, one undo step, saved with the draft.
     pub(crate) fn level_clear(&mut self, tag: TagId, path: &str) -> Result<FieldValues, String> {
@@ -704,6 +752,14 @@ mod tests {
         n.settle(tag);
         n.note(tag, 0, 4, Reach::Level, false);
         assert_eq!(n.of(tag, 0, 4).unwrap().reach, Reach::Level);
+    }
+
+    #[test]
+    fn a_lists_own_reads_in_words() {
+        let words = |values, entries| ListLevel { values, entries }.words();
+        assert_eq!(words(1, false), "1 value only in this map");
+        assert_eq!(words(0, true), "its entries only in this map");
+        assert_eq!(words(2, true), "its entries and 2 values only in this map");
     }
 
     #[test]

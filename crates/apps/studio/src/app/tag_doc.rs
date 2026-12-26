@@ -174,7 +174,15 @@ pub enum BlockOp {
     Clear,
 }
 
-/// How many block operations [`TagDoc::block_ops_since`] reaches back.
+/// What changed a list's elements, for a view that holds one by its index.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ListChange {
+    Op(BlockOp),
+    /// The old indices in their new order.
+    Order(Vec<u32>),
+}
+
+/// How many list changes [`TagDoc::block_ops_since`] reaches back.
 const BLOCK_OPS_KEPT: usize = 64;
 
 /// Why **Delete all** is off on a list with no elements.
@@ -549,7 +557,7 @@ pub struct TagDoc {
     changes: Vec<Change>,
     /// The latest block operations, oldest first, each with the shape
     /// revision it made ([`Self::block_ops_since`]).
-    block_ops: std::collections::VecDeque<(u64, TagId, u32, BlockOp)>,
+    block_ops: std::collections::VecDeque<(u64, TagId, u32, ListChange)>,
     /// Where the elements of each block a block operation changed lay in
     /// the loaded file, by tag and the block's elements address now
     /// ([`Self::element_origin`]). A block with no entry has its file's
@@ -1298,7 +1306,7 @@ impl TagDoc {
             && n >= self.capacity(tag, pair)
         {
             self.grow(tag, pair, layout, op, n, a)?;
-            self.note_block_op(tag, pair, op);
+            self.note_block_op(tag, pair, ListChange::Op(op.clone()));
             return Ok(());
         }
         let elem = |i: u32| a + i * size;
@@ -1386,7 +1394,7 @@ impl TagDoc {
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
-        self.note_block_op(tag, pair, op);
+        self.note_block_op(tag, pair, ListChange::Op(op.clone()));
         Ok(())
     }
 
@@ -1471,22 +1479,22 @@ impl TagDoc {
         Ok(self.read_source(tag, from + offset, len))
     }
 
-    /// Keep `op` on the block at `pair` in the short journal a view reads to
+    /// Keep `op` of the block at `pair` in the short journal a view reads to
     /// keep an element it holds by index ([`Self::block_ops_since`]).
-    fn note_block_op(&mut self, tag: TagId, pair: u32, op: &BlockOp) {
+    fn note_block_op(&mut self, tag: TagId, pair: u32, op: ListChange) {
         if self.block_ops.len() == BLOCK_OPS_KEPT {
             self.block_ops.pop_front();
         }
-        self.block_ops.push_back((self.shape_rev, tag, pair, op.clone()));
+        self.block_ops.push_back((self.shape_rev, tag, pair, op));
     }
 
     /// The block operations made after shape revision `rev`, oldest first:
     /// the block's `(count, address)` pair and the operation. A view that
     /// holds an element by its index (the field panel's selected row,
-    /// `fields::PanelState`) moves it as an insert or a removal moved the
-    /// element. `None` when the journal no longer reaches back to `rev`,
+    /// `fields::PanelState`) moves it as an insert, a removal or a new
+    /// order moved the element. `None` when the journal no longer reaches back to `rev`,
     /// or an undo, redo or load changed the shape since.
-    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &BlockOp)>> {
+    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &ListChange)>> {
         if rev == self.shape_rev {
             return Some(Vec::new());
         }
@@ -2458,6 +2466,7 @@ impl TagDoc {
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
+        self.note_block_op(tag, pair, ListChange::Order(order.to_vec()));
         Ok(())
     }
 

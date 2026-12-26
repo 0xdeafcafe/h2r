@@ -326,7 +326,9 @@ Notes on some:
   `all` is `open` or `closed`, and `element` is `{path, index}`, the
   drop-down's pick, which also opens the bar. Each of `blocks` is
   `{path, label, count, capacity, open, element, element_text, position,
-  buttons: {add, insert, duplicate, delete, delete_all}}`; `notes` is
+  buttons: {add, insert, duplicate, delete, delete_all}, level}`; `level`
+  is `{values, entries, text}` for a list that holds values of the open
+  level's own (`2 values only in this map`), else null; `notes` is
   `[{section, title, text}]`; `in_project` is whether the first edit has
   brought the tag into the project and `chip` the chip the page shows
   for it. A path that is not a list of the element, or an index past

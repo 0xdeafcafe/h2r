@@ -11,6 +11,7 @@ use tags::anim_sample::{NodeTransform, Pose};
 mod angles;
 mod check;
 mod gltf;
+pub mod graph;
 mod retarget;
 mod source;
 

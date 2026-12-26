@@ -80,6 +80,7 @@ use crate::App;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::shell::Dest;
 use crate::app::tag_api::FieldFocus;
+use crate::app::tag_doc::ListChange;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKind};
 use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
@@ -593,8 +594,9 @@ impl PanelState {
     }
 
     /// Keep the selected row on its field through a change of the lists:
-    /// an insert, a duplicate or a removal before it moves its element's
-    /// index ([`shifted_path`], from [`TagDoc::block_ops_since`]), and its
+    /// an insert, a duplicate or a removal before it, or a new order (the
+    /// list went back in the order the game searches it in), moves its
+    /// element's index ([`shifted_path`], from [`TagDoc::block_ops_since`]), and its
     /// addresses are read again. An undo, a redo or a load, which the
     /// journal does not cover, finds the element again by where it lay in
     /// the file ([`refound_path`]). A removal of its element, a new element
@@ -648,7 +650,7 @@ impl PanelState {
 /// whose `(count, address)` pair is at `pair` moved as `op` moved that
 /// element; `None` when `op` removed it. Read after `op`: the steps before
 /// the list's are as they were, so its pair is found from them.
-pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: &BlockOp) -> Option<String> {
+pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: &ListChange) -> Option<String> {
     let mut out: Vec<String> = Vec::new();
     for step in path.split('.') {
         let indexed = step
@@ -661,7 +663,11 @@ pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: 
         };
         let list = if out.is_empty() { name.to_owned() } else { format!("{}.{name}", out.join(".")) };
         let here = crate::app::tag_api::resolve(doc, tag, &list).ok().map(|(at, _, f)| at + f.offset);
-        let k = if here == Some(pair) { shifted_index(k, op)? } else { k };
+        let k = match op {
+            _ if here != Some(pair) => k,
+            ListChange::Op(op) => shifted_index(k, op)?,
+            ListChange::Order(order) => order.iter().position(|&from| from == k)? as u32,
+        };
         out.push(format!("{name}[{k}]"));
     }
     Some(out.join("."))
@@ -3277,6 +3283,32 @@ mod tests {
         st.keep_selection(&app.tags);
         assert!(st.selected.is_none(), "its element was removed");
         assert_eq!(picked(), None, "a paste needs a new pick");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new order of the list takes the selected row with its element,
+    /// one the edits made too, which has no place in the file to be found
+    /// again by.
+    #[test]
+    fn the_selection_goes_where_a_new_order_puts_its_element() {
+        use crate::ui::interact;
+        let dir = std::env::temp_dir().join(format!("h2studio-fields-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, child) = growing_weapon(&dir);
+        let tag = crate::app::tag_tests::weap_id();
+        let pair = crate::app::tag_tests::WEAP + 8;
+        parts_op(&mut app, &child, BlockOp::Add);
+        let mut st = PanelState::default();
+        select(&mut st, &app.tags, "parts[2].value");
+        interact::pick_field(tag, "parts[2].value", false);
+        app.tags.reorder(tag, pair, &child, &[2, 0, 1], "move").unwrap();
+        st.keep_selection(&app.tags);
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[0].value", "the added element");
+        assert_eq!(interact::picked_field().map(|f| f.path).as_deref(), Some("parts[0].value"));
+        app.tags.reorder(tag, pair, &child, &[1, 2, 0], "move").unwrap();
+        parts_op(&mut app, &child, BlockOp::Remove(0));
+        st.keep_selection(&app.tags);
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[1].value", "an order, then a removal before it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
