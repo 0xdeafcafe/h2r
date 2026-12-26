@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["apps/studio/cinematics.md"]
+doc = ["tools/cine-edit/cinematic-timeline.md", "apps/studio/cinematics.md"]
 status = "in progress"
 
 # No files, devices, clocks or threads: the browser editor runs it too.

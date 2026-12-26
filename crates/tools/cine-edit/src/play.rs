@@ -160,9 +160,9 @@ pub(crate) struct Flat {
     pub end: f64,
     /// Where its first tick is, which may be before `start` when a nested
     /// sequence starts part way in.
-    origin: f64,
+    pub origin: f64,
     /// Main ticks a tick of its own track.
-    scale: f64,
+    pub scale: f64,
 }
 
 impl Flat {
@@ -181,14 +181,9 @@ impl Flat {
     }
 
     /// Its fades at a time, 0 to 1.
-    fn weight(&self, t: f64) -> f64 {
+    pub fn weight(&self, t: f64) -> f64 {
         let at = self.local(t);
         part(self.clip.fade_in, at) * part(self.clip.fade_out, f64::from(self.clip.len) - at)
-    }
-
-    /// Main ticks a content tick.
-    pub fn stretch(&self) -> f64 {
-        self.scale / self.clip.speed
     }
 }
 
@@ -544,8 +539,14 @@ impl Player {
         Placed { on, position, turn }
     }
 
-    /// The upper row that has a shot now, or the shot that ended last.
-    pub(crate) fn camera_at(&self, t: f64) -> Option<View> {
+    /// What the camera sees from.
+    fn camera_at(&self, t: f64) -> Option<View> {
+        self.shot_at(t).map(|(_, view)| view)
+    }
+
+    /// The shot of the upper row that has one now, or the shot that ended
+    /// last, with its place in [`Player::flat`].
+    pub(crate) fn shot_at(&self, t: f64) -> Option<(usize, View)> {
         // On each row, the last to start of the shots showing, or of all.
         let now = self.cameras.values().filter_map(|row| {
             let last = row
@@ -561,13 +562,13 @@ impl Player {
         let mut best: Option<(&Vec<usize>, usize, &Flat)> = None;
         for (row, i, f) in now {
             if f.shows(t) {
-                return self.shot(row, i, t);
+                return self.shot(row, i, t).map(|v| (row[i], v));
             }
             if best.is_none_or(|(_, _, b)| f.end > b.end) {
                 best = Some((row, i, f));
             }
         }
-        best.and_then(|(row, i, _)| self.shot(row, i, t))
+        best.and_then(|(row, i, _)| Some((row[i], self.shot(row, i, t)?)))
     }
 
     /// Shot `i` of a camera row at `t`, on its way from the ones before it

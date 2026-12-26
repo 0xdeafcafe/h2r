@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Timeline;
+use crate::compile::Limit;
 
 /// The source's suffix.
 pub const SUFFIX: &str = ".cine.yaml";
@@ -127,6 +128,13 @@ pub struct Compiled {
     /// The document's shot each `camera_set` of the source belongs to, in
     /// the source's order.
     pub shot_of: Vec<usize>,
+    /// The cutscene flags the source needs: the document's, then those made
+    /// for places it calls by name.
+    pub flags: Vec<Flag>,
+    /// The cutscene titles the source needs.
+    pub titles: Vec<Title>,
+    /// What of the timeline the game doesn't play, or plays another way.
+    pub limits: Vec<Limit>,
 }
 
 impl Shot {
@@ -373,6 +381,10 @@ impl Cinematic {
                 return Err(format!("title {}: at most 255 characters", t.name));
             }
         }
+        if self.timeline.is_some() {
+            // Compiling a timeline gives each point it makes a free name.
+            return Ok(());
+        }
         unique(
             "compiled camera point",
             self.compiled().points.iter().map(|p| p.name.as_str()),
@@ -405,8 +417,12 @@ impl Cinematic {
     /// `camera_set` at its tick (an animation shot's keys sampled every
     /// [`SAMPLE`] ticks, and its last, the camera travelling between), each
     /// title's `cinematic_set_title` at its tick, sleeps between, then the
-    /// camera given back and `cinematic_stop`.
+    /// camera given back and `cinematic_stop`. A timeline compiles to the
+    /// calls [`crate::compile`] lists.
     pub fn compiled(&self) -> Compiled {
+        if self.timeline.is_some() {
+            return crate::compile::compiled(self);
+        }
         let mut points = self.points.clone();
         let mut events: Vec<(u32, String)> = Vec::new();
         let mut shot_of = Vec::new();
@@ -454,26 +470,32 @@ impl Cinematic {
         }
         // Stable: a title after the shot that starts at its tick.
         events.sort_by_key(|(tick, _)| *tick);
-        let mut source = format!(
-            "(script static void {}\n    (cinematic_start)\n    (camera_control true)\n",
-            self.script
-        );
-        let mut clock = 0;
-        for (tick, line) in events {
-            if tick > clock {
-                source.push_str(&format!("    (sleep {})\n", tick - clock));
-                clock = tick;
-            }
-            source.push_str(&format!("    {line}\n"));
-        }
-        if at > clock {
-            source.push_str(&format!("    (sleep {})\n", at - clock));
-        }
-        source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
         Compiled {
-            source,
+            source: script_of(&self.script, &events, at),
             points,
             shot_of,
+            flags: self.flags.clone(),
+            titles: self.titles.clone(),
+            limits: Vec::new(),
         }
     }
+}
+
+/// A cutscene of `events` in time order, `end` ticks long.
+pub(crate) fn script_of(name: &str, events: &[(u32, String)], end: u32) -> String {
+    let mut source =
+        format!("(script static void {name}\n    (cinematic_start)\n    (camera_control true)\n");
+    let mut clock = 0;
+    for (tick, line) in events {
+        if *tick > clock {
+            source.push_str(&format!("    (sleep {})\n", tick - clock));
+            clock = *tick;
+        }
+        source.push_str(&format!("    {line}\n"));
+    }
+    if end > clock {
+        source.push_str(&format!("    (sleep {})\n", end - clock));
+    }
+    source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
+    source
 }

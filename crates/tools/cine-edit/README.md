@@ -9,5 +9,7 @@ effects, titles, fades, the time of day and script calls.
 - `Player::at(t)` is everything at a time, from the document and `t` alone.
 - No files, devices, clocks or threads, so the browser editor runs it too.
 
+[docs/tools/cine-edit/cinematic-timeline.md](../../../docs/tools/cine-edit/cinematic-timeline.md)
+has the timeline, and what the game can't play of it yet.
 [docs/apps/studio/cinematics.md](../../../docs/apps/studio/cinematics.md)
-has the format, under "Package cinematics" and "The cinematic timeline".
+has the document of shots, under "Package cinematics".

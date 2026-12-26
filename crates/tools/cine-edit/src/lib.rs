@@ -1,30 +1,51 @@
 //! The cinematic document and its timeline
-//! (docs/apps/studio/cinematics.md, "The cinematic timeline").
+//! (docs/tools/cine-edit/cinematic-timeline.md).
 //!
 //! | Module | Has |
 //! |---|---|
 //! | [`doc`] | the `.cine.yaml` document, and what its shots compile to |
 //! | [`timeline`] | tracks, clips and what they hold |
 //! | [`play`] | the picture at any time |
+//! | [`compile`] | the timeline as a script, and what the game can't play of it |
+//!
+//! [`History`] holds a document with its undo steps, [`Timeline::edit`]
+//! opens a sequence for edits, [`Snap`] says where a drag lands, and
+//! [`File`] keeps the text of a document nobody changed.
 //!
 //! A picture depends on the document and the time alone, so playing,
 //! scrubbing back and exporting agree. No files, devices, clocks or
 //! threads: the caller reads and writes the text.
 
 mod check;
+pub mod compile;
 pub mod doc;
+mod edit;
+mod file;
+mod history;
 pub mod play;
 mod shake;
+mod snap;
 pub mod timeline;
 mod upgrade;
 
 #[cfg(test)]
+mod compile_tests;
+#[cfg(test)]
 mod doc_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod play_tests;
 #[cfg(test)]
 mod timeline_tests;
 
+pub use compile::{LIMITS, Limit};
 pub use doc::Cinematic;
+pub use edit::{Clipboard, Edge, Edit, Ripple, Selection};
+pub use file::File;
+pub use history::History;
 pub use play::{Frame, Player};
+pub use snap::Snap;
 pub use timeline::{Clip, Kind, MAIN, RATE, Sequence, Timeline, Track, What};

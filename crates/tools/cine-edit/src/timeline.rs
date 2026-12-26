@@ -481,8 +481,13 @@ fn is_level(v: &Keyed<f64>) -> bool {
 pub enum SoundSource {
     /// A sound project of the package, `<name>.mix.yaml` (`sound-edit`).
     Mix { mix: String },
-    /// A `snd!` or `lsnd` tag.
-    Tag { sound: String },
+    /// A `snd!` tag, or a `lsnd` one that is `looped`: it plays until the
+    /// clip ends.
+    Tag {
+        sound: String,
+        #[serde(default, skip_serializing_if = "is_default")]
+        looped: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

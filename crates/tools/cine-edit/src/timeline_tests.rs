@@ -178,6 +178,7 @@ pub fn every_kind() -> Cinematic {
             What::Sound(Sound {
                 source: SoundSource::Tag {
                     sound: r"sound\wind".into(),
+                    looped: true,
                 },
                 volume_db: Keyed::Fixed(0.0),
             }),
