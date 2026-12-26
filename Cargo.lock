@@ -4911,6 +4911,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "structure-pack",
  "studio-director",
  "studio-proto",
  "superbounce",
@@ -10998,6 +10999,18 @@ dependencies = [
  "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "structure-pack"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "game-markers",
+ "mesh-edit",
+ "pathfind",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
