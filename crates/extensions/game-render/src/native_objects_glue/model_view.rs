@@ -405,7 +405,7 @@ mod view_entry_tests {
     #[test]
     fn a_front_face_the_shadow_does_not_decode_is_the_layer_setups() {
         let pass_sets_nothing: [tags::shader::RenderStateValue; 0] = [];
-        let base = crate::native_objects_glue::frame::opaque_states();
+        let base = crate::native_objects_glue::opaque_states();
         let mut stale = base.clone();
         stale.0.retain(|(t, _)| *t != R::FrontFace);
         stale.0.push((R::FrontFace, 0));

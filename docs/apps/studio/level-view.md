@@ -200,7 +200,7 @@ picture; they follow in the first copy.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|
-| Sky model | `HostSky` is in `game-render`, which depends on `game-core` | a crate with `native_objects_glue::host` and its planner, used by both (slice 3) |
+| Sky model | the process does not load `level_objects::host::HostSky` | its layer in the level's frame (slice 3) |
 | Lit objects and the shadows they cast | the same: `HostObjects`. The process draws them by the model pass, lit by the lightmap under them | slice 3 |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | lit objects from slice 3, functions at rest values |
 | Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |

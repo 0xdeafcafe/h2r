@@ -21,7 +21,7 @@ use native_render::world::Owner;
 
 use super::frame::{Entry, Piece, Sorted, pieces, sorted_runs};
 use super::h3::{Family, FamilyRun, H3TransparentStage, H3WaterStage, family_runs};
-use super::{LayerRun, LayerViewPass, ObjectTransparents};
+use super::{LayerRun, LayerViewPass, LayerWorld, ObjectTransparents};
 use crate::native_world_glue::Ready;
 
 /// The layer's inputs: the structure's parts and keys, the objects'
@@ -158,7 +158,7 @@ impl TransparentsPlan {
             ops.push(FrameOp::Stage {
                 slot,
                 stage: Box::new(LayerViewPass {
-                    ready: ready.clone(),
+                    ready: ready.clone().map(|ready| ready as Arc<dyn LayerWorld>),
                     objects: objects.models.clone(),
                     texaccum: objects.texaccum,
                     layer: 15,

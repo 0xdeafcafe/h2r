@@ -4041,6 +4041,7 @@ dependencies = [
  "input",
  "kernel",
  "level-light",
+ "level-objects",
  "level-packs",
  "live-proto",
  "logging",
@@ -6322,6 +6323,32 @@ dependencies = [
  "sky-clouds",
  "sky-light",
  "tags",
+]
+
+[[package]]
+name = "level-objects"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "engine",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "h1-render",
+ "h3-render",
+ "level-light",
+ "logging",
+ "map",
+ "mem-watch",
+ "native-render",
+ "scene-extract",
+ "shaders",
+ "sky-clouds",
+ "sky-light",
+ "tags",
+ "tags-material",
+ "timeline",
+ "wgpu",
 ]
 
 [[package]]

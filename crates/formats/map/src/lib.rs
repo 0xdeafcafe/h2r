@@ -33,7 +33,7 @@ pub mod target;
 pub mod writer;
 
 pub use format::*;
-pub use reader::Map;
+pub use reader::{Map, MapReader, NativeMap};
 pub use target::CacheTarget;
 
 /// A malformed, unsupported or unreadable cache file.
