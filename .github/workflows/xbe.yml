@@ -88,6 +88,10 @@ jobs:
           ref: fc7cf3ef21a314dfecb17208be8bbf1a076cec66
           path: .converter
           persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: scripts/port-plan/go.mod
+          cache: false
       - name: Prepare tools
         run: |
           scripts/ci/install-rust.sh
