@@ -131,7 +131,7 @@ One game session per Studio instance, launched or connected locally or through a
   Use `game.mode {"mode":"edit"}` to freeze the level. Asking for both
   `here` and `free_camera` is invalid.
 - **Edit and Play.** `game.mode {mode: "edit"|"play", here?: bool}` is the
-  Play bar's Edit/Play button and `P`, over the same pause and resume path
+  Play bar's Edit/Play button and `F6`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
   `play` resumes a frozen Spartan or the game's own session pause (which
   moves nothing), else stands him at the camera's position (Walk here, so

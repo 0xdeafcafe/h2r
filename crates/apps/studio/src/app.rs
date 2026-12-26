@@ -246,6 +246,7 @@ pub mod map_tags;
 pub mod places;
 pub mod props;
 pub mod world;
+pub mod world_tool;
 mod world_show;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
@@ -1097,6 +1098,8 @@ pub struct App {
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
+    /// The tool in hand over the level (`app::world_tool`).
+    pub world: world_tool::WorldState,
     /// The package that keeps the open level ([`level_file`]).
     pub level_file: level_file::LevelFile,
     /// What the viewport's level shows: the Lighting menu's look, drawn
@@ -1436,6 +1439,7 @@ impl App {
             palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
+            world: Default::default(),
             level_file: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),

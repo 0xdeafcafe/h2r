@@ -1,5 +1,5 @@
 //! The World's menus at the cursor (docs/apps/studio/editor-scenario.md,
-//! "Blender keys"): the add menu (Shift+A), the pie menu (Q or a middle
+//! "Blender keys"): the add menu (Shift+A), the pie menu (a middle
 //! click that does not drag) and the lists of the toolbar's More menu a key
 //! opens. The viewport asks for one (`viewport::menus`); this draws it and
 //! turns a pick into the actions the toolbar and the outliner use, so
@@ -250,9 +250,9 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     ui.dummy(size);
     let Some(i) = picked else { return };
     match i {
-        0 => viewport.begin_modal(ui, app, Kind::Grab),
-        1 => viewport.begin_modal(ui, app, Kind::Rotate),
-        2 => viewport.begin_modal(ui, app, Kind::Scale),
+        0 => viewport.begin_modal(ui, app, Kind::Grab, None),
+        1 => viewport.begin_modal(ui, app, Kind::Rotate, None),
+        2 => viewport.begin_modal(ui, app, Kind::Scale, None),
         3 => actions.push(Action::Duplicate),
         4 => actions.push(Action::Delete),
         5 => actions.push(super::snap_to_ground_action(app)),

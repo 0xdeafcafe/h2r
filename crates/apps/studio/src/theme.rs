@@ -422,22 +422,22 @@ pub const LINE_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// A checkbox's or a switch's border under the pointer.
 pub const BOX_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
-pub const CONTROL_BORDER_RAISED: [f32; 4] = rgb(85, 85, 85);
+pub const CONTROL_BORDER_RAISED: [f32; 4] = rgb(85, 85, 88);
 /// What the user reads or edits.
 pub const TEXT: [f32; 4] = rgb(241, 241, 241);
 /// Placeholders, counts, units, meta: the same grey as [`DIM`], so the
 /// window has two text steps.
 pub const FAINT: [f32; 4] = DIM;
 /// Text that is permanently unavailable (exempt from AA).
-pub const DISABLED: [f32; 4] = rgb(101, 101, 101);
+pub const DISABLED: [f32; 4] = rgb(122, 122, 122);
 /// Selection, the same on every surface: a whole row or tool in a dark
 /// step of the accent, its text in [`SELECT_INK`] ([`on_select`]).
-pub const SELECT: [f32; 4] = rgb(51, 153, 255);
+pub const SELECT: [f32; 4] = rgb(42, 118, 201);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
-pub const SELECT_HOVER: [f32; 4] = rgb(41, 140, 240);
+pub const SELECT_HOVER: [f32; 4] = rgb(48, 125, 209);
 /// A selected tool or tab while it is held.
-pub const SELECT_PRESS: [f32; 4] = rgb(28, 125, 220);
+pub const SELECT_PRESS: [f32; 4] = rgb(34, 102, 180);
 /// A hovered row, a ghost button under the pointer, where no [`surface`]
 /// guard says otherwise: [`Surface::Canvas`]'s.
 pub const HOVER: [f32; 4] = Surface::Canvas.hover();
@@ -446,7 +446,7 @@ pub const PRESS: [f32; 4] = Surface::Canvas.press();
 /// A name or a glyph on the selection fill, and the quieter text beside it
 /// (a count, a type word).
 pub const SELECT_INK: [f32; 4] = rgb(255, 255, 255);
-pub const SELECT_NOTE: [f32; 4] = rgb(235, 244, 255);
+pub const SELECT_NOTE: [f32; 4] = rgb(230, 241, 253);
 
 /// `colour` as it is drawn on a row or a control that may be `selected`:
 /// text goes white, the greys to [`SELECT_NOTE`] and the accent to its
@@ -810,13 +810,13 @@ pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 pub const ACCENT: [f32; 4] = rgb(0, 122, 204);
 /// Accent text on [`OVERLAY`], [`CONTROL`] and [`SELECT`]; a link under
 /// the pointer; a primary button's border under the pointer.
-pub const ACCENT_BRIGHT: [f32; 4] = rgb(0, 151, 251);
+pub const ACCENT_BRIGHT: [f32; 4] = rgb(85, 170, 255);
 /// An accent chip's fill, an edited row's wash.
 pub const ACCENT_SOFT: [f32; 4] = rgb(28, 52, 72);
 /// An active element's bar in a field list (`fields::block_bar`).
 pub const ACTIVE_CONTROL: [f32; 4] = RULE_STRONG;
 /// Labels, secondary text, unselected tabs, icons at rest.
-pub const DIM: [f32; 4] = rgb(153, 153, 153);
+pub const DIM: [f32; 4] = rgb(160, 160, 160);
 /// Failed, refused, danger text. Only for something that failed or will
 /// destroy work.
 pub const ERROR: [f32; 4] = rgb(232, 104, 92);
@@ -5807,8 +5807,7 @@ mod tests {
             assert!(contrast(ACCENT, s) >= 3.0, "ACCENT on {s:?}");
         }
         for fill in [SELECT, SELECT_HOVER, SELECT_PRESS] {
-            // Visual Studio 2012's own row: white on #3399FF is 2.9:1.
-            assert!(contrast(SELECT_INK, fill) >= 2.8 && contrast(SELECT_NOTE, fill) >= 2.5, "on {fill:?}");
+            assert!(contrast(SELECT_INK, fill) >= 4.0 && contrast(SELECT_NOTE, fill) >= 3.5, "on {fill:?}");
         }
         // Text on any soft fill is TEXT.
         for soft in [OK_SOFT, WARN_SOFT, ERROR_SOFT, INFO_SOFT, ACTIVITY_SOFT, ACCENT_SOFT] {

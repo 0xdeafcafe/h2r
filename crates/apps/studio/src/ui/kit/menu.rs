@@ -9,13 +9,13 @@ use super::button::{Button, Tone};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{fill, label, line, text, tight, touch};
+use super::touch::{fill, label, line, mid, text, tight, touch};
 use crate::theme;
 use crate::ui::controls;
 use crate::ui::controls::popup_anchor::{self, AnchoredPopup, Rect};
 
 /// The room a row's icon takes, and the least a menu is wide.
-const ICON_W: f32 = 26.0;
+const ICON_W: f32 = 28.0;
 const LEAST_W: f32 = 160.0;
 
 /// Words with their mnemonic marked: `&File` is File, opened by F.
@@ -42,6 +42,11 @@ thread_local! {
     /// When and where the press that opened a list went down, while the
     /// button is still held: letting go over a row picks it.
     static PRESS: Cell<Option<(f64, [f32; 2])>> = const { Cell::new(None) };
+    /// A row was picked this frame: every menu over it closes too.
+    static PICKED: Cell<bool> = const { Cell::new(false) };
+    /// Left and Right belong to a [`sub`] this frame, and did last frame:
+    /// they do not step the menu bar.
+    static INSIDE: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
 }
 
 /// Open the list `id` under the last item; `held` when the press that
@@ -55,6 +60,9 @@ pub(crate) fn open_below(ui: &Ui, id: &str, held: bool) {
 
 /// The press ends with the frame its button is let go in.
 pub(super) fn end(ui: &Ui) {
+    PICKED.set(false);
+    let [now, _] = INSIDE.get();
+    INSIDE.set([false, now]);
     if !ui.is_mouse_down(MouseButton::Left) {
         PRESS.set(None);
     }
@@ -113,6 +121,7 @@ pub(crate) struct MenuRow<'a> {
     key: Bound,
     checked: bool,
     picked: bool,
+    lit: bool,
     danger: bool,
     more: bool,
     stay: bool,
@@ -144,6 +153,12 @@ impl<'a> MenuRow<'a> {
     /// A switch that is on: the menu stays open when it is pressed.
     pub(crate) fn check(mut self, on: bool) -> Self {
         (self.checked, self.stay) = (on, true);
+        self
+    }
+
+    /// A command that is on: the menu closes when it is picked.
+    pub(crate) fn mark(mut self, on: bool) -> Self {
+        self.checked = on;
         self
     }
 
@@ -183,10 +198,10 @@ impl<'a> MenuRow<'a> {
         let over = on.hovered || (PRESS.get().is_some() && ui.is_mouse_hovering_rect(on.min, on.max));
         let dl = theme::paint();
         let lit = on.held || self.picked;
-        fill(&dl, on.min, on.max, if lit { t::ACCENT } else if over || on.focused { t::POPUP_HOVER } else { theme::FLAT_BUTTON });
+        fill(&dl, on.min, on.max, if lit { t::ACCENT } else if over || self.lit || on.focused { t::POPUP_HOVER } else { theme::FLAT_BUTTON });
         let y = on.min[1];
         if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
-            let at = [on.min[0] + 5.0, y + 3.0];
+            let at = [on.min[0] + 6.0, mid(y, size::MENU_ROW, size::ICON)];
             if self.checked && self.icon.is_some() {
                 line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], t::LINK);
             }
@@ -201,16 +216,69 @@ impl<'a> MenuRow<'a> {
         let right = on.max[0] - space::WORD - more;
         text(ui, &dl, right - (trail - 24.0).max(0.0), y, size::MENU_ROW, trail + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, &chord);
         if self.more {
-            icon::draw(ui, Icon::Closed, [on.max[0] - size::ICON - 2.0, y + 3.0]);
+            icon::draw(ui, Icon::Closed, [on.max[0] - size::ICON - 2.0, mid(y, size::MENU_ROW, size::ICON)]);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));
         let picked = self.off.is_none() && theme::posed().is_none() && (on.clicked || typed || (over && let_go(ui)));
         drop(off);
         if picked && !self.stay {
+            PICKED.set(true);
             ui.close_current_popup();
         }
         picked
+    }
+}
+
+/// Whether `at` is in `a`..`b`.
+fn within(at: [f32; 2], a: [f32; 2], b: [f32; 2]) -> bool {
+    at[0] >= a[0] && at[0] < b[0] && at[1] >= a[1] && at[1] < b[1]
+}
+
+/// A row with a menu of its own beside it, drawn by `rows`. The pointer
+/// over it, a press, or Right while it has the ring opens it. Left, or
+/// the pointer over another row, closes it, and a pick in it closes every
+/// menu it came from.
+pub(crate) fn sub(ui: &Ui, id: &str, words: &str, does: &str, off: Option<&str>, rows: impl FnOnce()) {
+    let list = format!("##{id}-sub");
+    let open = off.is_none() && ui.is_popup_open(&list);
+    let hit = MenuRow { lit: open, ..MenuRow::new(id, words).does(does).off(off).more() }.show(ui);
+    let row = popup_anchor::last_item_rect(ui);
+    let focused = theme::keyboard_focus(ui);
+    let parent = (ui.window_pos(), ui.window_size());
+    let pointer = !super::keys::steering();
+    let pointed = pointer && ui.is_window_hovered() && ui.is_mouse_hovering_rect(row.min, row.max);
+    if focused || open {
+        INSIDE.set([true, INSIDE.get()[1]]);
+    }
+    if off.is_none() && theme::posed().is_none() && !open && (hit || pointed || (focused && ui.is_key_pressed(Key::RightArrow))) {
+        ui.open_popup(&list);
+    }
+    if !ui.is_popup_open(&list) {
+        return;
+    }
+    let screen = ui.io().display_size();
+    let top = row.min[1] - theme::POPUP_PADDING[1];
+    controls::next_popup_size([0.0, 0.0], [f32::MAX, (screen[1] - top).max(6.0 * size::MENU_ROW)]);
+    if row.max[0] + 1.5 * LEAST_W > screen[0] {
+        controls::next_popup_under_right([row.min[0] + 2.0, top]);
+    } else {
+        popup_anchor::next_at([row.max[0] - 2.0, top]);
+    }
+    let style = theme::popup_style(ui);
+    let shown = popup_anchor::begin_placed(ui, &list);
+    drop(style);
+    if let Some(_menu) = shown {
+        rows();
+        let at = ui.io().mouse_pos();
+        let ([x, y], [w, h]) = parent;
+        let away = pointer && !ui.is_window_hovered() && within(at, [x, y], [x + w, y + h]) && !within(at, row.min, row.max);
+        if away || (ui.is_window_focused() && open && ui.is_key_pressed(Key::LeftArrow)) {
+            ui.close_current_popup();
+        }
+    }
+    if PICKED.get() {
+        ui.close_current_popup();
     }
 }
 
@@ -231,14 +299,14 @@ pub(crate) fn group(ui: &Ui, words: &str) {
 
 /// The menu bar: `heads` with their mnemonics marked (`&File`), drawn in
 /// capitals. Option and the letter, or F10 and the arrows, open one;
-/// while one is open, pointing at another opens that. `rows` draws the
-/// open menu's rows.
-pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], mut rows: impl FnMut(&Ui, usize)) {
+/// while one is open, pointing at another opens that. `ask` opens one
+/// from outside. `rows` draws the open menu's rows.
+pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut rows: impl FnMut(&Ui, usize)) {
     let list = |n: usize| format!("##{id}-{n}");
     let open = (0..heads.len()).find(|n| ui.is_popup_open(list(*n)));
     let first = open.is_none() && ui.is_key_pressed(Key::F10) && !ui.io().key_shift();
-    let mut want = if first { Some(0) } else { None };
-    if let Some(on) = open {
+    let mut want = if first { Some(0) } else { ask };
+    if let Some(on) = open.filter(|_| !INSIDE.get()[1]) {
         let step = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
         if step != 0 {
             want = Some((on as i32 + step).rem_euclid(heads.len() as i32) as usize);
@@ -299,14 +367,14 @@ pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Opti
     let tone = if danger { Tone::Danger } else { Tone::Primary };
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
-    let w = go.natural(ui).max(75.0);
-    let lw = leave.natural(ui).max(75.0);
+    let (go, leave) = (go.dialog(ui), leave.dialog(ui));
+    let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0];
     ui.set_cursor_screen_pos([x + (room - w - lw - space::EDGE).max(0.0), y]);
-    let mut hit = go.width(w).show(ui).then_some(true);
+    let mut hit = go.show(ui).then_some(true);
     ui.same_line_with_spacing(0.0, space::EDGE);
-    if leave.width(lw).show(ui) {
+    if leave.show(ui) {
         hit = Some(false);
     }
     if theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
