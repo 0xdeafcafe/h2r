@@ -189,6 +189,32 @@ fn only_the_pack_that_cut_it_the_same_way_is_read() {
 }
 
 #[test]
+fn a_building_is_read_from_the_players_own_folder_and_needs_no_pack() {
+    let data = tempfile::tempdir().unwrap();
+    let building = structure_pack::placed::Building {
+        key: "temple-1".into(),
+        name: "Temple".into(),
+        file: "temple.building.yaml".into(),
+    };
+    let stand = Stand {
+        at: [0.0; 3],
+        turn: 0.0,
+    };
+    let mut want = Placements::default();
+    want.add_building(&building, stand, None).unwrap();
+    let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("open temple.building.yaml"), "{why}");
+    let made = tower("temple-1", Vec::new());
+    keep_building(data.path(), &made).unwrap();
+    assert!(has_building(data.path(), "temple-1"));
+    assert_eq!(read_all(data.path(), &want).unwrap(), [made]);
+    // The structures beside it still come from the pack.
+    want.add(&recipe("tower"), stand);
+    let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("h2 structures pack"), "{why}");
+}
+
+#[test]
 fn a_structure_is_a_scene_where_it_stands_with_its_own_collision() {
     let stand = Stand {
         at: [10.0, 20.0, 1.0],

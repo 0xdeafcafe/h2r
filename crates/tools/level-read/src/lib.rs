@@ -5,6 +5,8 @@
 //!   with their rooms, doorways and placed objects.
 //! - [`structures`]: a level as `structure_pack` cuts structures from it, with
 //!   its collision and what is placed in it.
+//! - [`chunks`]: a building style's own structures, cut out, closed and kept
+//!   in a cache folder, as `building_chunks` builds with them.
 //! - [`palettes`]: everything the maps place, and the loose rocks and plants
 //!   in the levels' own geometry, sorted into `level_palettes::Catalogue`.
 //! - [`pack`]: the player's pack of structures, written to their data
@@ -15,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod building;
+pub mod chunks;
 pub mod looks;
 pub mod pack;
 pub mod palettes;

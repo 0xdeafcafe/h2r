@@ -95,6 +95,10 @@ impl Pack {
                 "the pack has no structure {key}; `h2 structures pack` builds it from your disc"
             )));
         }
+        self.file(key)
+    }
+
+    fn file(&self, key: &str) -> Result<Packed> {
         let at = self.dir.join(file_of(key));
         let file = hostfs::read(&at).map_err(|e| unread(&at, e))?;
         let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
@@ -107,6 +111,32 @@ impl Pack {
         let bytes = hostfs::read(&at).map_err(|e| unread(&at, e))?;
         structure_import::picture::decode(&bytes, file).map_err(|e| unread(&at, e))
     }
+}
+
+/// Where the geometry of the player's own buildings is, in the data
+/// directory: made of the disc's structures, so it is in no package.
+pub const BUILDINGS: &str = "studio/buildings";
+
+/// The folder of the player's own buildings, as a pack that lists nothing.
+fn buildings(data_root: &Path) -> Pack {
+    Pack {
+        dir: data_root.join(BUILDINGS),
+        index: Index::default(),
+    }
+}
+
+/// Whether the geometry of building `key` is there.
+pub fn has_building(data_root: &Path, key: &str) -> bool {
+    data_root.join(BUILDINGS).join(file_of(key)).is_file()
+}
+
+/// Keeps a building's geometry, sealed as made from the player's disc, so
+/// that a map can be built with it.
+pub fn keep_building(data_root: &Path, packed: &Packed) -> Result<()> {
+    let key = &packed.summary.recipe.key;
+    let at = data_root.join(BUILDINGS).join(file_of(key));
+    content::store::write_atomic(&at, &disc_mark::seal(&packed.encode()))
+        .map_err(|e| unread(&at, e))
 }
 
 /// Where the map `name` of a package keeps its placed structures.
@@ -149,12 +179,26 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
     if placed.placed.is_empty() {
         return Ok(Vec::new());
     }
-    let pack = Pack::open(data_root)?;
+    let mut pack = None;
     let mut read: BTreeMap<&str, Packed> = BTreeMap::new();
     for p in &placed.placed {
         if read.contains_key(p.key.as_str()) {
             continue;
         }
+        if let Some(b) = placed.building(&p.key) {
+            if !has_building(data_root, &b.key) {
+                return Err(Error::Structure(format!(
+                    "{} is not in this machine's buildings: open {} with the Building tool and place it again as number {}",
+                    b.name, b.file, p.id
+                )));
+            }
+            read.insert(&p.key, buildings(data_root).file(&b.key)?);
+            continue;
+        }
+        let pack = match &mut pack {
+            Some(pack) => pack,
+            none => none.insert(Pack::open(data_root)?),
+        };
         let packed = pack.read(&p.key)?;
         let recipe = placed.recipes.iter().find(|r| r.key == p.key);
         if !recipe.is_some_and(|r| r.cuts_as(&packed.summary.recipe)) {
@@ -180,20 +224,26 @@ pub(crate) fn stand_in(
     placed: &Placements,
     structures: &[Packed],
 ) -> Result<Scene> {
-    let pack = Pack::open(data_root)?;
-    let mut pictures = BTreeMap::new();
-    for file in structures
-        .iter()
-        .flat_map(|s| &s.materials)
-        .filter_map(|m| m.picture.as_ref())
-    {
-        if !pictures.contains_key(file) {
-            pictures.insert(file.clone(), pack.picture(file)?);
+    let own = buildings(data_root);
+    // Of the pack's structures, and of the player's own buildings.
+    let mut pictures = [BTreeMap::new(), BTreeMap::new()];
+    let is_own = |p: &structure_pack::Placed| placed.building(&p.key).is_some();
+    let of_pack = placed.placed.iter().any(|p| !is_own(p));
+    let pack = of_pack.then(|| Pack::open(data_root)).transpose()?;
+    for (p, s) in placed.placed.iter().zip(structures) {
+        let from = if is_own(p) { Some(&own) } else { pack.as_ref() };
+        let Some(from) = from else { continue };
+        let read = &mut pictures[usize::from(is_own(p))];
+        for file in s.materials.iter().filter_map(|m| m.picture.as_ref()) {
+            if !read.contains_key(file) {
+                read.insert(file.clone(), from.picture(file)?);
+            }
         }
     }
     let mut out = base;
     for (p, packed) in placed.placed.iter().zip(structures) {
-        let scene = scene_of(packed, &p.stand(), &|file| pictures.get(file).cloned());
+        let read = &pictures[usize::from(is_own(p))];
+        let scene = scene_of(packed, &p.stand(), &|file| read.get(file).cloned());
         out =
             join(&out, options, &scene).map_err(|e| Error::Structure(format!("{}: {e}", p.key)))?;
     }

@@ -106,27 +106,6 @@ fn the_order_is_the_recipe_files_however_it_was_built() {
 }
 
 #[test]
-fn a_picture_is_written_once_and_marked() {
-    let t = tempfile::tempdir().unwrap();
-    let picture = Picture {
-        name: "wall".into(),
-        width: 1,
-        height: 1,
-        rgba: vec![1, 2, 3, 255],
-    };
-    let name = texture(t.path(), &picture).unwrap();
-    let renamed = Picture {
-        name: "other".into(),
-        ..picture
-    };
-    assert_eq!(texture(t.path(), &renamed).unwrap(), name);
-    let file = std::fs::read(t.path().join(&name)).unwrap();
-    assert!(disc_mark::holds(&file));
-    let read = structure_import::picture::decode(&file, "wall").unwrap();
-    assert_eq!(read.rgba, renamed.rgba);
-}
-
-#[test]
 fn only_what_the_pack_lacks_is_cut_and_each_once() {
     let index = Index {
         structures: vec![row("kept"), row("changed")],

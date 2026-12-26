@@ -149,7 +149,7 @@ pub struct Mass {
 
 /// Where the edge between two corners crosses a height along `k`. The same
 /// whichever way round it is asked, so faces beside each other still meet.
-fn crossing(a: &Corner, b: &Corner, k: usize, at: f32) -> Corner {
+pub(crate) fn crossing(a: &Corner, b: &Corner, k: usize, at: f32) -> Corner {
     let order = (0..3)
         .map(|i| a.position[i].total_cmp(&b.position[i]))
         .find(|o| o.is_ne());

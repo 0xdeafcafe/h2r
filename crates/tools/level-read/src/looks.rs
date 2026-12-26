@@ -4,18 +4,20 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
+use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use assets::{Region, ResourceFiles};
+pub use building_kit::picture::Rgb;
+use content::disc_mark;
+use content::store::write_atomic;
+use content_hash::Hasher;
 use editor_core::MapSource;
 use map::{Map, ResourceFile, TagId};
 use scenario_core::geometry::SHARED_CACHES;
 use scenario_core::scene::{self, BitmapRole, Image};
 use structure_import::Picture;
 use structure_import::level::shader_picture;
-
-/// Red, green and blue.
-pub type Rgb = [u8; 3];
 
 /// A level open for its materials' textures.
 pub struct Looks {
@@ -65,6 +67,15 @@ impl Looks {
         out
     }
 
+    /// The shader of that path, if the level has it.
+    pub fn shader(&self, name: &str) -> Option<TagId> {
+        let is_it = |t: &&map::Tag| {
+            t.group.0 == *b"shad"
+                && (t.name.as_deref()).is_some_and(|n| n.eq_ignore_ascii_case(name))
+        };
+        self.map.tags().iter().find(is_it).map(|t| t.id)
+    }
+
     /// The whole picture a shader is drawn with, if it has one that can be
     /// read.
     pub fn picture(&mut self, shader: TagId, name: &str) -> Option<Picture> {
@@ -88,6 +99,27 @@ impl Looks {
         })?;
         average(scene::decode_bitmap(&mut self.map, &mut self.files, base)?)
     }
+}
+
+/// The folder of the materials' pictures in a pack.
+pub const TEXTURES: &str = "textures";
+
+/// Writes a material's picture under `dir`, sealed as from the player's
+/// disc, and gives its name there. It is named by what is in it: levels
+/// share most of theirs, and one that is there already is the same.
+pub fn keep(dir: &Path, picture: &Picture) -> Result<String> {
+    let mut hash = Hasher::default();
+    hash.update(&picture.width.to_le_bytes());
+    hash.update(&picture.height.to_le_bytes());
+    hash.update(&picture.rgba);
+    let name = format!("{TEXTURES}/{}.png", hash.finish());
+    let file = dir.join(&name);
+    if !file.is_file() {
+        let png = structure_import::picture::encode_png(picture)?;
+        let png = disc_mark::seal_png(&png).context("a picture was not written as a PNG")?;
+        write_atomic(&file, &png)?;
+    }
+    Ok(name)
 }
 
 /// A texture's average colour, as bright as Studio draws one with no
@@ -119,5 +151,26 @@ mod tests {
         }
         let [r, ..] = average(two([40, 30, 20, 255], [40, 30, 20, 255])).unwrap();
         assert!(r > 55, "{r}");
+    }
+
+    #[test]
+    fn a_picture_is_written_once_and_marked() {
+        let t = tempfile::tempdir().unwrap();
+        let picture = Picture {
+            name: "wall".into(),
+            width: 1,
+            height: 1,
+            rgba: vec![1, 2, 3, 255],
+        };
+        let name = keep(t.path(), &picture).unwrap();
+        let renamed = Picture {
+            name: "other".into(),
+            ..picture
+        };
+        assert_eq!(keep(t.path(), &renamed).unwrap(), name);
+        let file = std::fs::read(t.path().join(&name)).unwrap();
+        assert!(disc_mark::holds(&file));
+        let read = structure_import::picture::decode(&file, "wall").unwrap();
+        assert_eq!(read.rgba, renamed.rgba);
     }
 }

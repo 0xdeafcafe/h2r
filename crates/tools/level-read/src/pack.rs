@@ -16,14 +16,13 @@ use building_kit::{Library, Style};
 use content::disc_mark;
 use content::package::{LOCK_FILE, Lock, MANIFEST_FILE};
 use content::store::write_atomic;
-use content_hash::{Hasher, Sha256};
+use content_hash::Sha256;
 use editor_core::MapSource;
-use structure_import::Picture;
 use structure_pack::pack::{FOLDER, INDEX, Row, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Level, Packed, Placements, Proposal, Recipes, Words, placed, take};
 
-use crate::looks::{Looks, Rgb};
+use crate::looks::{Looks, Rgb, TEXTURES, keep};
 use crate::{side_by_side, structures};
 
 const MANIFEST: &str = "[package]
@@ -37,8 +36,6 @@ built_from_disc = true
 kind = \"data\"
 source = \"structures.h2s\"
 ";
-/// Where the materials' pictures are.
-const TEXTURES: &str = "textures";
 /// Structures of a level cut at once.
 const AT_ONCE: usize = 4;
 
@@ -112,7 +109,7 @@ pub fn cut(
                 pictures.push((material, picture));
             }
         }
-        let files = side_by_side(AT_ONCE, pictures.len(), |i| texture(dir, &pictures[i].1));
+        let files = side_by_side(AT_ONCE, pictures.len(), |i| keep(dir, &pictures[i].1));
         let mut textures = BTreeMap::new();
         for ((material, _), file) in pictures.iter().zip(files) {
             textures.insert(*material, file?);
@@ -238,22 +235,6 @@ pub fn with_used(mut recipes: Recipes, data: &Path) -> Recipes {
         }
     }
     recipes
-}
-
-/// Writes a material's picture, named by what is in it: levels share most
-/// of theirs, and one that is there already is the same.
-fn texture(dir: &Path, picture: &Picture) -> Result<String> {
-    let mut hash = Hasher::default();
-    hash.update(&picture.width.to_le_bytes());
-    hash.update(&picture.height.to_le_bytes());
-    hash.update(&picture.rgba);
-    let name = format!("{TEXTURES}/{}.png", hash.finish());
-    let file = dir.join(&name);
-    if !file.is_file() {
-        let png = structure_import::picture::encode_png(picture)?;
-        write_atomic(&file, &marked(&png)?)?;
-    }
-    Ok(name)
 }
 
 fn marked(png: &[u8]) -> Result<Vec<u8>> {
