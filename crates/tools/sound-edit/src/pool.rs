@@ -341,6 +341,12 @@ impl Pool {
         self.audio.get(key)
     }
 
+    /// Hold samples another pool has decoded: what a clipboard's clips play
+    /// ([`Clipboard::sources`](crate::project::Clipboard::sources)).
+    pub fn share(&mut self, key: &str, audio: Audio) {
+        self.audio.insert(key.to_owned(), audio);
+    }
+
     /// Give `project` a new source: `file` is where the caller found
     /// `wave`, and `edits` are the sound's own (`<name>.sound.yaml`), heard
     /// by every clip over it. All at once: [`Loading`] is the same in pieces.
