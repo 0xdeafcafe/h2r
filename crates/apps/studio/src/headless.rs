@@ -1412,10 +1412,10 @@ mod tests {
         assert!(found.is_empty(), "characters neither Inter nor the icon font has:\n{}", found.join("\n"));
     }
 
-    /// No file under `src/` but `theme.rs` writes a colour literal (four
-    /// float numbers in brackets, or an `rgb(`/`rgba(` call) for UI
-    /// chrome, so a second theme stays possible: every colour is a
-    /// `theme::` token. Tests are left out, and the listed files, which
+    /// No file under `src/` but `theme.rs` and the kit's `tokens.rs` writes
+    /// a colour literal (four float numbers in brackets, or an
+    /// `rgb(`/`rgba(` call) for UI chrome, so a second theme stays possible:
+    /// every colour is a token. Tests are left out, and the listed files, which
     /// hold the viewport overlay's colours or four floats that are not a
     /// colour.
     #[test]
@@ -1423,6 +1423,8 @@ mod tests {
         const EXCEPTIONS: &[(&str, &str)] = &[
             ("theme.rs", "the tokens"),
             ("theme/", "the tokens"),
+            ("ui/kit/tokens.rs", "the kit's tokens"),
+            ("app/rig.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
             ("api/pose/mod.rs", "a quaternion"),
@@ -1458,6 +1460,7 @@ mod tests {
             }
             let source = std::fs::read_to_string(file).unwrap();
             let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
+            let source = source.split("#[cfg(all(test, feature = \"native\"))]\nmod ").next().unwrap();
             let code = source
                 .lines()
                 .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
@@ -1485,7 +1488,7 @@ mod tests {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut found = Vec::new();
         check(&src, &src, &mut found);
-        assert!(found.is_empty(), "colours outside theme.rs:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "colours outside theme.rs and kit/tokens.rs:\n{}", found.join("\n"));
     }
 
     /// `theme::fold` is the only caller of `collapsing_header`.
@@ -1520,8 +1523,10 @@ mod tests {
     }
 
     /// No `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`: a child
-    /// window comes from `theme` (`panel_body`, `bounded_list`, `placed_pane`,
-    /// `fixed_pane`, or `scroll_region` for a canvas, column or rail of its own).
+    /// window is the kit's (`kit::touch::scroll`, or `still` for a sheet that
+    /// moves in its own way), which Tab goes in and out of, or on a screen
+    /// not yet drawn from the kit `theme`'s (`panel_body`, `bounded_list`,
+    /// `placed_pane`, `fixed_pane`, `scroll_region`).
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
         fn check(file: &Path, found: &mut Vec<String>) {
@@ -1532,6 +1537,10 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs") {
+                return;
+            }
+            // The helper itself.
+            if file.ends_with("ui/kit/touch.rs") {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
@@ -1549,7 +1558,7 @@ mod tests {
             check(&src.join(part), &mut found);
         }
         found.sort();
-        assert!(found.is_empty(), "these call child_window; use theme::panel_body, theme::bounded_list or theme::scroll_region:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "these call child_window; use kit::touch::scroll or kit::touch::still:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -2486,7 +2495,12 @@ mod tests {
             assert_eq!(menus, [index]);
         }
         // The second row's menu targets that row even while the first is shown.
+        let (more, _) = h.scene.find("element-more-1").unwrap();
+        let form = h.scene.windows.iter().find(|w| w.name.rsplit('/').next().is_some_and(|n| n.contains("##tag-form_"))).unwrap().rect;
+        assert!(more[1] >= form[1] && more[3] <= form[3], "the second row {more:?} is in sight in {form:?}");
         h.step(&mut app, &click("element-more-1")).unwrap();
+        let menu: Vec<_> = h.scene.items.iter().map(|i| i.label.as_str()).filter(|l| l.contains("###menu-")).collect();
+        assert!(menu.iter().any(|l| l.contains("###menu-entry-compare")), "the row's menu has {menu:?}");
         h.step(&mut app, &click("###menu-entry-compare")).unwrap();
         assert_eq!(app.tag_fields.form.table(tag, "parts").compare, Some(1));
     }

@@ -389,7 +389,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(if edited {
-                "Write the picks into this variant (one undo step). Regions you did not pick keep their choices"
+                "Writes the picks into this variant in one undo step. The other regions keep theirs"
             } else {
                 "Nothing is picked over this variant"
             });

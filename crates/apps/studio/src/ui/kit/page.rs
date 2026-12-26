@@ -675,7 +675,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::EDGE]);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
-    theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], [0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]);
+    theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
     // Parts that take each other's place are one choice; one that comes and
     // goes has a tick.
     ui.set_cursor_screen_pos([gx + 10.0, gy + 10.0]);

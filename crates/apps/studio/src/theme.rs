@@ -122,7 +122,7 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 pub const TIGHT: f32 = 4.0;
 pub const GAP: f32 = 8.0;
 pub const EDGE: f32 = 12.0;
-pub const GROUP_GAP: f32 = 15.0;
+pub const GROUP_GAP: f32 = 16.0;
 pub const PAGE_MARGIN: f32 = 24.0;
 /// The pane grid shared by all densities, dialogs and the tag sheet.
 pub const WINDOW_PADDING: [f32; 2] = [EDGE, GAP];
@@ -426,13 +426,14 @@ pub const TEXT: [f32; 4] = rgb(241, 241, 241);
 pub const FAINT: [f32; 4] = DIM;
 /// Text that is permanently unavailable (exempt from AA).
 pub const DISABLED: [f32; 4] = rgb(122, 122, 122);
-/// Selection, the same on every surface: a whole row or tool in a dark
-/// step of the accent, its text in [`SELECT_INK`] ([`on_select`]).
+/// Selection, the same on every surface: a whole row in a dark step of
+/// the accent, its text in [`SELECT_INK`] ([`on_select`]). A tool or a
+/// switch that is on is the accent itself ([`PRIMARY`]).
 pub const SELECT: [f32; 4] = rgb(42, 118, 201);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
 pub const SELECT_HOVER: [f32; 4] = rgb(48, 125, 209);
-/// A selected tool or tab while it is held.
+/// A selected row while it is held.
 pub const SELECT_PRESS: [f32; 4] = rgb(34, 102, 180);
 /// A hovered row, a ghost button under the pointer, where no [`surface`]
 /// guard says otherwise: [`Surface::Canvas`]'s.
@@ -846,12 +847,12 @@ pub const BAR_BG: [f32; 4] = CHROME;
 pub const CONTROL_H: f32 = 22.0;
 /// A control's height in the compact density (data surfaces).
 pub const CONTROL_H_COMPACT: f32 = 18.0;
-/// A list, tree or menu row in the comfortable density. Form rows are
-/// [`CONTROL_H`] plus 4 of spacing. [`row_h`] is the current density's.
+/// A list, tree or menu row in the comfortable density. [`row_h`] is the
+/// current density's.
 pub const ROW_H: f32 = 18.0;
 /// A field row's pitch in a form: a 22 pt well and 6 of spacing.
 pub const FORM_ROW_H: f32 = 20.0;
-/// A row in the compact density: form rows are 22 plus 4 of spacing.
+/// A row in the compact density.
 pub const ROW_H_COMPACT: f32 = 18.0;
 /// The viewport's tool strip and the bench's head rows.
 pub const STRIP_H: f32 = 26.0;
@@ -1031,12 +1032,14 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (26, 24 or 22).
+/// A control's height in the current density ([`CONTROL_H`] or
+/// [`CONTROL_H_COMPACT`]).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (26, 24 or 22).
+/// A list or tree row's height in the current density ([`ROW_H`] or
+/// [`ROW_H_COMPACT`]).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -2779,8 +2782,8 @@ fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
 }
 
 /// A bare control's one surface for the current interaction (clear at
-/// rest): the [`current_surface`]'s hover and press, the selection fills
-/// on every surface.
+/// rest): the [`current_surface`]'s hover and press, and the accent on
+/// every surface for one that is on.
 fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
     let on = current_surface();
     match (selected, hovered, held) {
@@ -5625,7 +5628,7 @@ mod tests {
         // The guard needs no frame: it only swaps the thread-local.
         let restore = SurfaceGuard { prev: SURFACE.with(|c| c.replace(Surface::Sidebar)) };
         assert_eq!(control_fill(false, true, false), Surface::Sidebar.hover());
-        assert_eq!(control_fill(true, true, false), SELECT_HOVER, "selection is the same everywhere");
+        assert_eq!(control_fill(true, true, false), PRIMARY_HOVER, "a control that is on is the accent everywhere");
         drop(restore);
         assert_eq!(current_surface(), Surface::Canvas);
     }
@@ -5940,10 +5943,10 @@ mod tests {
                 empty_state_action(ui, icon::FILE, "No tag open", "Pick a tag in the Library to open it here.", "Open a tag");
                 {
                     let _dense = density(ui, Density::Compact);
-                    assert_eq!((control_h(), row_h()), (22.0, 22.0));
-                    assert_eq!(ui.frame_height(), 22.0);
+                    assert_eq!((control_h(), row_h()), (CONTROL_H_COMPACT, ROW_H_COMPACT));
+                    assert_eq!(ui.frame_height(), CONTROL_H_COMPACT);
                     button(ui, "Apply###t-compact", ButtonKind::Secondary);
-                    assert_eq!(ui.item_rect_size()[1], 22.0);
+                    assert_eq!(ui.item_rect_size()[1], CONTROL_H_COMPACT);
                 }
                 assert_eq!(control_h(), CONTROL_H);
                 assert_eq!(ui.frame_height(), CONTROL_H);
@@ -6802,10 +6805,11 @@ mod off_tests {
         assert!(bare.is_empty(), "every disabled control says why:\n{}", bare.join("\n"));
     }
 
-    /// Every menu row is the shared one ([`super::MenuEntry`]: icon, title,
-    /// the table's chord, the off reason) and every right-click menu opens
-    /// beside its item (`controls::context_menu`): nothing outside
-    /// `theme.rs` draws Dear ImGui's own menu items or context popups.
+    /// Every menu row is the kit's (`ui::kit::menu::MenuRow`: icon, title,
+    /// the table's chord, what it does, the off reason) and every
+    /// right-click menu opens beside its item (`kit::menu::context`):
+    /// nothing outside `theme.rs` draws Dear ImGui's own menu items or
+    /// context popups. `kit/raw.rs` names them to count them.
     #[test]
     fn every_menu_row_is_the_shared_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -6814,7 +6818,7 @@ mod off_tests {
         let mut raw = Vec::new();
         for path in files {
             let rel = path.strip_prefix(&root).unwrap().display().to_string();
-            if rel == "theme.rs" {
+            if matches!(rel.as_str(), "theme.rs" | "ui/kit/raw.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -6828,7 +6832,7 @@ mod off_tests {
                     "begin_popup_context_item",
                 ] {
                     if line.contains(call) {
-                        raw.push(format!("{rel}:{}: {call}: use theme::MenuEntry / controls::context_menu", n + 1));
+                        raw.push(format!("{rel}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", n + 1));
                     }
                 }
             }
