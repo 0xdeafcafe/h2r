@@ -11,12 +11,13 @@ use super::sheet::{Sheet, edit};
 use super::words;
 use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::field::{self, Change, Combo, Number, TagField, TagHit, TextField, Vector, note};
-use crate::ui::kit::form::{self, Property, RowHit, band};
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::space;
+pub(super) use crate::ui::screens::parts::words_in;
+use crate::ui::screens::parts::{opens, row};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -34,17 +35,6 @@ impl Default for Side {
     fn default() -> Self {
         Self { pick: Pick::default(), open: [true; BANDS], folded: BTreeSet::new() }
     }
-}
-
-/// A row in the pane, or in the form where there is room for one.
-fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)) -> RowHit {
-    if wide { p.form(ui, |w, _| field(w)) } else { p.show(ui, |w, _| field(w)) }
-}
-
-/// A band, and whether what is under it shows.
-fn opens(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
-    band(ui, id, words, note, open);
-    *open
 }
 
 impl Side {
@@ -319,18 +309,6 @@ fn several(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, count: usize) {
     if Button::new("nodes-delete", "Delete", "Takes them out, with their lines").icon(Icon::Delete).show(ui) {
         sheet.delete(id, cx.actions);
     }
-}
-
-/// A line of dim words across the pane.
-pub(super) fn words_in(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        ui.text_disabled(words);
-    }
-    end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
 }
 
 #[cfg(test)]

@@ -203,7 +203,7 @@ impl App {
 
     /// The first source at hand with every map on it: a map on its own, or a
     /// folder of someone's maps, is not the disc.
-    fn whole_disc(&self) -> Option<MapSource> {
+    pub(super) fn whole_disc(&self) -> Option<MapSource> {
         let mut at = self.halo2_sources();
         // A test never reads the owner's disc.
         if !cfg!(test) {
@@ -266,13 +266,15 @@ impl App {
         Ok(id)
     }
 
-    /// `tags` (`<group>:<path>`) were placed. A list that cannot be written is
-    /// an error in the log: what was placed stands.
+    /// `tags` (`<group>:<path>`, or a level's rock by its id) were placed. A
+    /// list that cannot be written is an error in the log: what was placed
+    /// stands.
     pub(super) fn palette_placed(&mut self, tags: &[String]) {
         if tags.is_empty() {
             return;
         }
-        let ids: Vec<String> = tags.iter().map(|tag| format!("tag:{tag}")).collect();
+        let id = |tag: &String| if tag.starts_with("level:") { tag.clone() } else { format!("tag:{tag}") };
+        let ids: Vec<String> = tags.iter().map(id).collect();
         if let Err(e) = self.palettes.shelf.change(|shelf| shelf.placed(ids.iter().map(String::as_str))) {
             self.error(format!("the last placed things were not written: {e}"));
         }

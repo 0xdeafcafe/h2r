@@ -137,14 +137,38 @@ fn pickable(state: &EncounterState) -> impl Iterator<Item = (Target, Vec3)> + '_
 /// The spawn or position nearest `at` (pixels on a picture `size` large)
 /// within [`PICK`], spawns winning a tie.
 pub fn pick(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<Target> {
-    pickable(state)
-        .filter_map(|(t, p)| {
-            let s = camera.project(p, aspect)?;
-            let d = (s[0] * size[0] - at[0]).hypot(s[1] * size[1] - at[1]);
-            (d <= PICK).then_some((t, d))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(t, _)| t)
+    nearest(pickable(state), camera, aspect, size, at)
+}
+
+fn nearest(
+    of: impl Iterator<Item = (Target, Vec3)>,
+    camera: &Camera,
+    aspect: f32,
+    size: [f32; 2],
+    at: [f32; 2],
+) -> Option<Target> {
+    of.filter_map(|(t, p)| {
+        let s = camera.project(p, aspect)?;
+        let d = (s[0] * size[0] - at[0]).hypot(s[1] * size[1] - at[1]);
+        (d <= PICK).then_some((t, d))
+    })
+    .min_by(|a, b| a.1.total_cmp(&b.1))
+    .map(|(t, _)| t)
+}
+
+/// The squad with the member nearest `at`, as [`pick`] has it.
+pub fn pick_squad(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2], at: [f32; 2]) -> Option<usize> {
+    let members = pickable(state).filter(|(t, _)| matches!(t, Target::Start(..)));
+    squad_of(nearest(members, camera, aspect, size, at))
+}
+
+/// Every member as a dot, for a tool that takes a squad and nothing else of
+/// the encounters.
+pub(super) fn members(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    let Some(state) = desk.session.encounters().filter(|s| s.error.is_none() && !desk.encounters_open()) else { return };
+    for (_, at) in pickable(state).filter(|(t, _)| matches!(t, Target::Start(..))) {
+        marks.dot(at, SPAWN_DOT, spawn_colour());
+    }
 }
 
 /// How far a press moves, in points, before it drags what it picked.

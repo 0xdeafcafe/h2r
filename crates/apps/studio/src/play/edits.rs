@@ -1215,6 +1215,7 @@ impl Play {
         // sky and far models, in the map's package) are applied to it.
         if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
             app.sky_takes_into(&file, &document)?;
+            app.brought_to_play(&file, &document);
         }
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()

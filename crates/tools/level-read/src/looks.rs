@@ -1,6 +1,6 @@
 //! The colour each of a level's materials has on the whole: its own
-//! texture's average, so a picture of a structure or a building can be recognised
-//! (docs/apps/studio/structure-pack.md, "Finding structures").
+//! texture's average, and the picture it is drawn with
+//! (docs/apps/studio/structure-pack.md, "Finding structures" and "The pack").
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use assets::{Region, ResourceFiles};
-use building_kit::picture::Rgb;
+pub use building_kit::picture::Rgb;
 use content::disc_mark;
 use content::store::write_atomic;
 use content_hash::Hasher;

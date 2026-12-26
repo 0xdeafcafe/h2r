@@ -1,0 +1,185 @@
+//! The lines of a log: its time, then its words in the code face, one
+//! under another. A click picks a line, Shift and a click or a drag picks a
+//! run, and the page copies them.
+
+use dear_imgui_rs::{ItemHoveredFlags, Key, ListClipper, MouseButton, Ui, WindowHoveredFlags};
+
+use super::tips::{self, Tip};
+use super::tokens::{self as t, space};
+use super::touch::{Touch, fill, past_tab, scroll, text, tight, touch};
+use crate::theme;
+
+/// A line's height: they stand closer than a list's rows.
+const LINE: f32 = 16.0;
+/// The room its time takes.
+const TIME: f32 = 48.0;
+
+/// The lines picked in a log.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Pick {
+    anchor: Option<usize>,
+    end: usize,
+    dragging: bool,
+}
+
+impl Pick {
+    /// The first and the last.
+    pub(crate) fn range(&self) -> Option<(usize, usize)> {
+        self.anchor.map(|a| (a.min(self.end), a.max(self.end)))
+    }
+
+    /// Those of `all` it holds.
+    pub(crate) fn of<'a, T>(&self, all: &'a [T]) -> Option<&'a [T]> {
+        let (a, b) = self.range()?;
+        all.get(a..=b.min(all.len().saturating_sub(1)))
+    }
+
+    fn has(&self, row: usize) -> bool {
+        self.range().is_some_and(|(a, b)| (a..=b).contains(&row))
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Pick::default();
+    }
+
+    /// Line `row` was drawn as `on`, the last item. A press on the one line
+    /// picked lets it go.
+    fn touch(&mut self, ui: &Ui, on: &Touch, row: usize) {
+        if on.pressed || (on.clicked && on.focused) {
+            if ui.io().key_shift() && self.anchor.is_some() {
+                self.end = row;
+            } else if self.range() == Some((row, row)) {
+                self.clear();
+                return;
+            } else {
+                (self.anchor, self.end) = (Some(row), row);
+            }
+            self.dragging = on.pressed;
+        } else if self.dragging
+            // The line the drag began on holds the mouse: the others are
+            // hovered only past it.
+            && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+        {
+            self.end = row;
+        }
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.dragging = false;
+        }
+    }
+
+    /// Whether Copy was pressed for the log: in the pane with the keyboard
+    /// (`focused`), or with the pointer over it. Escape there drops the
+    /// lines picked.
+    pub(crate) fn keys(&mut self, ui: &Ui, focused: bool) -> bool {
+        if ui.io().want_text_input() || !(focused || ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS)) {
+            return false;
+        }
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
+            self.clear();
+        }
+        (ui.io().key_super() || ui.io().key_ctrl()) && ui.is_key_pressed_with_repeat(Key::C, false)
+    }
+
+    /// What Copy says: `Copy 3 lines` with lines picked, else `all`.
+    pub(crate) fn copy_words(&self, count: usize, all: &str) -> String {
+        match self.range().map(|(a, b)| (b + 1).min(count).saturating_sub(a)) {
+            Some(1) => "Copy the line".to_owned(),
+            Some(n) if n > 1 => format!("Copy {n} lines"),
+            _ => all.to_owned(),
+        }
+    }
+}
+
+/// `count` lines in `size`, those in sight drawn by `draw`. `show` is
+/// brought to the middle; with none, a log that has `grown` keeps its end
+/// in sight while it was.
+pub(crate) fn list(ui: &Ui, id: &str, size: [f32; 2], count: usize, grown: bool, show: Option<usize>, mut draw: impl FnMut(usize)) {
+    scroll(ui, id, size, || {
+        let _mono = theme::push_code(ui);
+        let end = (show.is_none() && grown && ui.scroll_y() >= ui.scroll_max_y() - 1.0).then(|| count.checked_sub(1)).flatten();
+        let to = show.or(end);
+        tight(ui, || {
+            let mut rows = ListClipper::new(count).items_height(LINE).begin(ui);
+            if let Some(n) = to {
+                rows.include_item_by_index(n);
+            }
+            for n in rows.iter() {
+                draw(n);
+                if to == Some(n) {
+                    ui.set_scroll_here_y(if show.is_some() { 0.5 } else { 1.0 });
+                }
+            }
+        });
+    });
+}
+
+/// Line `n` of a log. `lit` is the one a page asked for. Its paths show as
+/// file names, and its tooltip has the whole of it when it does not fit.
+pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) {
+    let w = ui.content_region_avail()[0].max(TIME);
+    let on = past_tab(ui, || touch(ui, &format!("##{id}-{n}"), [w, LINE], &Tip::new(if words.is_empty() { "An empty line" } else { words }, "")));
+    pick.touch(ui, &on, n);
+    let dl = theme::paint();
+    if pick.has(n) {
+        fill(&dl, on.min, on.max, t::PICKED);
+    } else if lit {
+        fill(&dl, on.min, on.max, t::SELECTED_IDLE);
+    } else if on.hovered {
+        fill(&dl, on.min, on.max, t::POPUP_HOVER);
+    }
+    let [x, y] = on.min;
+    let time_w = ui.calc_text_size(time)[0];
+    text(ui, &dl, x + TIME - time_w, y, LINE, time_w + 1.0, t::DIM, time);
+    let short = short_paths(words);
+    let room = w - TIME - 2.0 * space::WORD;
+    text(ui, &dl, x + TIME + space::WORD, y, LINE, room, ink, &short);
+    if short == words && ui.calc_text_size(words)[0] <= room {
+        tips::withdraw();
+    }
+    on.ring(ui, &dl, false);
+}
+
+/// Each absolute path in `text` as its file name: a line reads
+/// `mappack.iso`, not the whole path.
+pub(crate) fn short_paths(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            let body = word.trim_start_matches(['(', '[', '"', '\'']);
+            let lead = &word[..word.len() - body.len()];
+            let core = body.trim_end_matches([')', ']', '"', '\'', ',', ';', '.']);
+            let tail = &body[core.len()..];
+            if core.starts_with('/') && core.matches('/').count() >= 2 {
+                let name = core.rsplit('/').find(|p| !p.is_empty()).unwrap_or(core);
+                format!("{lead}{name}{tail}")
+            } else {
+                word.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_uses_the_picked_range_in_either_direction_and_clips_short_logs() {
+        let lines = ["one", "two", "three"];
+        let pick = Pick { anchor: Some(2), end: 1, dragging: false };
+        assert_eq!(pick.of(&lines), Some(&lines[1..]));
+        assert_eq!(pick.of(&lines[..2]), Some(&lines[1..2]));
+        assert_eq!(pick.of::<&str>(&[]), None);
+        assert_eq!(Pick::default().of(&lines), None);
+        assert_eq!(pick.copy_words(3, "Copy it all"), "Copy 2 lines");
+        assert_eq!(pick.copy_words(2, "Copy it all"), "Copy the line");
+        assert_eq!(Pick::default().copy_words(3, "Copy it all"), "Copy it all");
+    }
+
+    #[test]
+    fn paths_read_as_file_names() {
+        assert_eq!(short_paths("opened /a/b/mappack.iso (9 maps)"), "opened mappack.iso (9 maps)");
+        assert_eq!(short_paths("log: (/a/b/play.log)"), "log: (play.log)");
+        assert_eq!(short_paths("x/y stays, so does /z"), "x/y stays, so does /z");
+    }
+}

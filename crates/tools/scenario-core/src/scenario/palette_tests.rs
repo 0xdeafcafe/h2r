@@ -129,6 +129,56 @@ fn a_tag_to_come_places_and_saves_in_the_level_but_not_in_a_map() {
     assert!(!s.is_modified() && s.changes().is_empty() && s.playable().unwrap().is_none());
 }
 
+/// What a copy was written without goes back through a level document, in
+/// the rows it had, when a build over the copy adds the tag.
+#[test]
+fn what_a_play_copy_was_written_without_goes_back_in_its_place() {
+    let src = fixture_with_spare_weapon();
+    let mut s = read(&src);
+    let weap = FourCC(*b"weap");
+    let place = |s: &mut Scenario, tag: TagId, at: [f32; 3]| {
+        let slot = s.palette_slot(tag).unwrap();
+        if let Some(new) = slot.add {
+            s.add_palette(slot.kind, new).unwrap();
+        }
+        let mut entry = s.new_entry(slot.kind, None, Some(at)).unwrap();
+        entry[..2].copy_from_slice(&slot.index.to_le_bytes());
+        s.add(slot.kind, entry).unwrap()
+    };
+    let (new, other) = (s.expect_tag(weap, "objects\\test\\new"), s.expect_tag(weap, "objects\\test\\other"));
+    place(&mut s, new, [1.0, 2.0, 3.0]);
+    place(&mut s, other, [2.0, 2.0, 3.0]);
+    place(&mut s, spare().id, [4.0, 5.0, 6.0]);
+    place(&mut s, new, [7.0, 8.0, 9.0]);
+
+    let play = s.playable().unwrap().unwrap();
+    let mut out = Cursor::new(Vec::new());
+    crate::save::write_patched(&mut Map::from_reader(Cursor::new(src.clone())).unwrap(), &play, &mut out).unwrap();
+    let copy = out.into_inner();
+    assert!(s.left_out_doc(&mut read(&copy), "example", &|_| false).unwrap().is_none());
+
+    let doc = s.left_out_doc(&mut read(&copy), "example", &|_| true).unwrap().unwrap();
+    let mut whole = read(&copy);
+    whole.expect_tag(weap, "objects\\test\\new");
+    whole.expect_tag(weap, "objects\\test\\other");
+    whole.load_level(&doc).unwrap();
+    assert_eq!(whole.block(WEAPONS).len(), s.block(WEAPONS).len());
+    let row = |s: &Scenario, i: usize| {
+        let tag = s.object_tag(WEAPONS, i).unwrap();
+        (s.tags[&tag.id].name.clone(), s.get(WEAPONS, i, "position").unwrap())
+    };
+    for i in 0..s.block(WEAPONS).len() {
+        assert_eq!(row(&whole, i), row(&s, i), "row {i}");
+    }
+
+    // With one of the two built, the other's row alone is out.
+    let doc = s.left_out_doc(&mut read(&copy), "example", &|id| id == new).unwrap().unwrap();
+    let mut part = read(&copy);
+    part.expect_tag(weap, "objects\\test\\new");
+    part.load_level(&doc).unwrap();
+    assert_eq!(part.block(WEAPONS).len(), s.block(WEAPONS).len() - 1);
+}
+
 #[test]
 fn a_grown_palette_saves_whole_and_reads_back() {
     let src = fixture_with_spare_weapon();

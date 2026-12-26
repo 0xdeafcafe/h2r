@@ -96,7 +96,7 @@ fn limit(p: &P, default: usize) -> Result<usize, agent_proto::RpcError> {
 
 /// How `e` gets into the open level.
 pub(super) fn route<'a>(app: &App, e: &'a Entry) -> Route<'a> {
-    e.route(|group, path| crate::app::interact::asset_tag(&app.tags, &format!("{group}:{path}")).is_ok())
+    e.route(|group, path| app.placing_tag(&format!("{group}:{path}")).is_ok())
 }
 
 fn entry_json(app: &App, e: &Entry) -> Value {

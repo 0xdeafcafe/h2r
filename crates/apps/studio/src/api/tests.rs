@@ -339,11 +339,6 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
-        // A stroke that waits, to take back (api/tests/place_bring_tests.rs).
-        m::PLACE_UNBRING => {
-            app.set_loaded_map("example");
-            app.place_bring.wait_for_test("stroke-1", "example");
-        }
         // A folder with every map in it, as far as its names go.
         m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).

@@ -161,9 +161,9 @@ figure of the game is in the repository.
 | Step | the biped's step limit | stair risers, kerbs |
 | Jump up, crouch-jump up | the biped's jump velocity and the globals' gravity (**S**; slice 1 measures a jump) | ledges, platforms |
 | Jump across | run speed times the jump's air time (**S**, the same proof) | gaps, river widths |
-| Walkable slope | the biped's slope limit | ramps, terrain |
+| Walkable slope | the biped's slope limit (`+0x2b8`, its cosine; `+0x29c`, the angle in radians) | ramps, terrain |
 | Vehicle width, height, turn | each vehicle's physics bounds; the turn circle is measured once in a game (**S**) | paths, doors, bridges, loops |
-| Vehicle climb | the steepest slope the vehicle drove up from standing, measured once in a game (**S**; `measured.climb`) | the ground brush's verdict (`Gauges::climbers`) |
+| Vehicle climb | the steepest slope the vehicle drove up from standing, measured once in a game (**S**; `measured.climb`); until then, for one with friction points, the slope its grip is gone at (`vehi +0x2c4`, a cosine), which it cannot climb however strong its engine is | the ground brush's verdict (`Gauges::climbers`) |
 | Fall | the height damage starts at (**S**) | drops, perches |
 
 The World draws them three ways: figures standing at the cursor (a

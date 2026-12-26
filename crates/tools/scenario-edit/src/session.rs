@@ -335,6 +335,8 @@ pub struct Session {
     /// The merge key of the gizmo gesture in progress, if any.
     gesture: Option<u64>,
     next_key: u64,
+    /// Why nothing is edited for now ([`Self::hold`]).
+    held: Option<&'static str>,
     /// What numbers the undo steps ([`Self::share_steps`]).
     steps: Arc<AtomicU64>,
     /// Whether adding may grow a block past its source size (appending it
@@ -389,6 +391,7 @@ impl Session {
             drag: None,
             gesture: None,
             next_key: 1,
+            held: None,
             steps: Arc::default(),
             allow_growth: true,
             data_root: content::store::default_data_root(),
@@ -1158,6 +1161,9 @@ impl Session {
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
     pub fn apply(&mut self, mut command: Command) -> Result<()> {
+        if let Some(why) = self.held {
+            return Err(Error::Refused(why));
+        }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         command.ops = doc.scenario.with_flag_rules(command.ops);
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
@@ -1172,6 +1178,13 @@ impl Session {
         }
         self.refresh_markers();
         Ok(())
+    }
+
+    /// Refuse every edit, undo and redo with `why`, until this is given
+    /// `None`: the map is being built again from its saved copy, and an edit
+    /// made meanwhile would be in neither.
+    pub fn hold(&mut self, why: Option<&'static str>) {
+        self.held = why;
     }
 
     /// The map's tag memory and what the edits so far append to it: the
@@ -1238,7 +1251,7 @@ impl Session {
         self.step(false)
     }
     fn step(&mut self, undo: bool) -> bool {
-        let Some(doc) = self.doc.as_mut() else {
+        let Some(doc) = self.doc.as_mut().filter(|_| self.held.is_none()) else {
             return false;
         };
         self.drag = None;

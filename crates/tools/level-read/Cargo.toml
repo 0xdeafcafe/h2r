@@ -17,7 +17,7 @@ anyhow.workspace = true
 assets.workspace = true
 building-chunks = { path = "../building-chunks" }
 building-kit = { path = "../building-kit" }
-# The mark on what comes from the disc.
+# The pack's package, and the mark of what was made from the disc.
 content.workspace = true
 # Names what is kept.
 content-hash.workspace = true
@@ -29,15 +29,15 @@ map.workspace = true
 # Which portals are doorways (`pathfind::interior`).
 pathfind = { path = "../../formats/pathfind" }
 scenario-core = { path = "../scenario-core" }
+# The picture a material is drawn with (`level::shader_picture`).
+structure-import = { path = "../structure-import" }
 # The levels by name, what a material is made of, and the level as a
 # structure is cut from it.
 structure-pack = { path = "../structure-pack" }
-# Each material's picture.
-structure-import = { path = "../structure-import" }
 tags.workspace = true
 
 [dev-dependencies]
-# The cache is tried in a temporary folder.
+# The cache and the pack are written to a temporary folder.
 tempfile.workspace = true
 
 [lints]

@@ -476,29 +476,29 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     // the ids are the panel's own, so any window will do.
     let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
     let kinds: [(BlockKind, &str, &[&str]); 5] = [
-        (NetgameFlags, "flag", &["position-0", "facing-dial", "flag-type", "###team", "identifier-int", "props-group", "props-next-free"]),
-        (StartingLocations, "spawn", &["position-0", "facing-dial", "###team"]),
-        (Weapons, "weapon", &["position-0", "rotation-0", "palette index-palette", "scale-scale"]),
-        (Scenery, "scenery", &["position-0", "rotation-0", "palette index-palette"]),
-        (NetgameEquipment, "item", &["position-0", "orientation-0", "item-tag"]),
+        (NetgameFlags, "flag", &["placed-position-0", "placed-facing", "placed-type", "placed-team", "placed-identifier", "placed-group", "placed-free"]),
+        (StartingLocations, "spawn", &["placed-position-0", "placed-facing", "placed-team"]),
+        (Weapons, "weapon", &["placed-position-0", "placed-rotation-0", "placed-palette-index", "placed-scale"]),
+        (Scenery, "scenery", &["placed-position-0", "placed-rotation-0", "placed-palette-index"]),
+        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-0", "placed-item"]),
     ];
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));
         shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
-        for id in ["props-frame", "props-copy", "props-previous"] {
+        for id in ["placed-go", "placed-delete", "placed-previous"] {
             assert!(has(&h, id), "{name}: the header draws {id}");
         }
-        for id in rows.iter().copied().chain(["props-ground", "props-face"]) {
+        for id in rows.iter().copied().chain(["placed-drop", "placed-face"]) {
             assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
         }
     }
 
-    // Two weapons: the fields they share, Mixed where they differ, and no
+    // Two weapons: the fields they share, "differ" where they do, and no
     // previous or next of one kind.
     app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
     shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
-    assert!(has(&h, "position-0") && has(&h, "props-copy"));
-    assert!(!has(&h, "props-previous"), "a multi-selection has no previous");
+    assert!(has(&h, "placed-position-0") && has(&h, "placed-go"));
+    assert!(!has(&h, "placed-previous"), "a multi-selection has no previous");
 
     // A moved flag: its reset mark puts the map's value back, one click.
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
@@ -507,7 +507,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     app.dispatch(Action::MovePlacement { block: NetgameFlags, index: 0, position: [9.0, 9.0, 9.0], ypr: None });
     shot(&mut h, &mut app, &dir, "11-properties-flag-moved");
     assert_ne!(position(&app), shipped);
-    h.step(&mut app, &Step::Click("##position-reset".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##placed-position-mark".into(), Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert_eq!(position(&app), shipped, "the reset mark puts the shipped position back");
     drop(turn);
