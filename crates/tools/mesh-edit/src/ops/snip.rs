@@ -202,7 +202,7 @@ impl Mesh {
 
     /// Kills the edges of `edges` no face uses and the verts of `verts`
     /// no edge uses.
-    fn drop_loose(&mut self, edges: &BTreeSet<EdgeId>, verts: &BTreeSet<VertId>) {
+    pub(crate) fn drop_loose(&mut self, edges: &BTreeSet<EdgeId>, verts: &BTreeSet<VertId>) {
         for &e in edges {
             self.kill_edge_if_wire(e);
         }
@@ -212,7 +212,7 @@ impl Mesh {
     }
 
     /// One cap face on each cycle.
-    fn caps(&mut self, cycles: Vec<Vec<VertId>>) -> Result<Vec<FaceId>, MeshError> {
+    pub(crate) fn caps(&mut self, cycles: Vec<Vec<VertId>>) -> Result<Vec<FaceId>, MeshError> {
         cycles.into_iter().map(|c| self.add_fill_face(c)).collect()
     }
 
