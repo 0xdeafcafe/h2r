@@ -197,6 +197,26 @@ pub struct FlagRow {
     pub identifier: i16,
 }
 
+impl FlagRow {
+    /// The type of a flag that is not there for a match. No type the game
+    /// or a label names.
+    pub const LEFT_OUT: u16 = u16::MAX;
+
+    /// The row of a flag with these fields. One no setting of its game type
+    /// uses ([`map::scenario_layout::flag_rules::left_out`], which Studio's
+    /// Problems and readiness ask too) keeps its place in the rows, so the
+    /// flags after it keep their index, and has no type: only a document
+    /// can label it.
+    pub fn of(kind: u16, team: u16, identifier: i16, flags: u16) -> FlagRow {
+        let left_out = map::scenario_layout::flag_rules::left_out(kind, team, flags);
+        FlagRow {
+            kind: if left_out { FlagRow::LEFT_OUT } else { kind },
+            team,
+            identifier,
+        }
+    }
+}
+
 /// What a census reads of a map before its Forge document: each block's
 /// count, the netgame flags' type and team, each starting location's team
 /// (`scnr+0x100`, `+0x10`), and the object type of each tag the map names
@@ -577,10 +597,9 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
         CENSUS_FLAG_LIMIT,
     )?
     .iter()
-    .map(|e| FlagRow {
-        kind: u16_at(e, 0x10),
-        team: u16_at(e, 0x12),
-        identifier: u16_at(e, 0x14) as i16,
+    .map(|e| {
+        let flags = u16_at(e, map::scenario_layout::flag_rules::FLAGS as usize);
+        FlagRow::of(u16_at(e, 0x10), u16_at(e, 0x12), u16_at(e, 0x14) as i16, flags)
     })
     .collect();
     rows.starts = read_block(

@@ -65,7 +65,11 @@ its tag paths and the lobby's Forge document, and `Census::of_game` from
 the rows the game reads of the loaded scenario in guest memory
 (`game::rules::census::rows`) and the session's document. Both go
 through `forge_doc::labelled`: a flag takes its own label from the
-document, else its type's built-in one; a starting location or an object
+document, else its type's built-in one. A flag, bomb or goal that no
+setting of its game type uses has no built-in one
+(`map::scenario_layout::flag_rules::left_out`, asked by
+`forge_doc::FlagRow::of` and by Studio's Problems and readiness), so the
+lobby, the starting game and Studio agree. A starting location or an object
 placement is labelled only by the document; the document's placement ops
 are replayed over the flag and starting-location rows. A member's team
 is its placement's team field as a designator, 0 to 7; neutral and none

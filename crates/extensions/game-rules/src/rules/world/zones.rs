@@ -454,6 +454,7 @@ mod tests {
     /// A guest whose scenario holds `flags` (position, type, team).
     fn flag_map(flags: &[([f32; 3], u16, u16)]) -> guest_layout::testing::FakeGuest {
         use engine::objectives::{FLAG_TEAM, FLAG_TYPE, NETGAME_FLAG_STRIDE, NETGAME_FLAGS};
+        use map::scenario_layout::flag_rules;
         let mut m = guest_layout::testing::FakeGuest::new();
         m.put_u32(guest_layout::points::SCENARIO.base, SCNR);
         m.map(SCNR, 0x2000);
@@ -465,7 +466,8 @@ mod tests {
                 .put_f32(f + 4, at[1])
                 .put_f32(f + 8, at[2])
                 .put_u16(f + FLAG_TYPE, *ty)
-                .put_u16(f + FLAG_TEAM, *team);
+                .put_u16(f + FLAG_TEAM, *team)
+                .put_u16(f + flag_rules::FLAGS, flag_rules::needed(*ty, *team));
         }
         m
     }

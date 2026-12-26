@@ -76,6 +76,7 @@ fn lined(n: usize, spacing: f32) -> Vec<Entry> {
 fn a_match_on_a_variants_map_lists_the_capture_plate_with_the_monitor_off() {
     use guest_layout::{points, testing::FakeGuest};
     use game_markers::record::Row;
+    use map::scenario_layout::flag_rules;
 
     const SCNR: u32 = 0x1006_0000;
     const FLAGS_AT: u32 = SCNR + 0x1000;
@@ -91,7 +92,8 @@ fn a_match_on_a_variants_map_lists_the_capture_plate_with_the_monitor_off() {
     m.put_f32(FLAGS_AT, 1.0)
         .put_f32(FLAGS_AT + 4, 2.0)
         .put_f32(FLAGS_AT + 8, 0.5)
-        .put_u16(FLAGS_AT + engine::objectives::FLAG_TYPE, 1);
+        .put_u16(FLAGS_AT + engine::objectives::FLAG_TYPE, 1)
+        .put_u16(FLAGS_AT + flag_rules::FLAGS, flag_rules::needed(1, 0));
     let row = |show| Row {
         index: 0,
         flag_type: 1,

@@ -3,8 +3,9 @@
 //! gate checks, and the labelled things a running script reads.
 //!
 //! [`rows`] reads the loaded scenario in guest memory: each block's count,
-//! the netgame flags' type and team (`scnr+0x118`) and the starting
-//! locations' team (`scnr+0x100`). `forge_doc::labelled` turns them into
+//! the netgame flags' type and team (`scnr+0x118`; a flag no setting of its
+//! game type uses has no type, `FlagRow::of`) and the starting locations'
+//! team (`scnr+0x100`). `forge_doc::labelled` turns them into
 //! labelled things: each flag with its type's built-in label, and what the
 //! session's Forge document labels. At a game's start the session has no
 //! document (a Forge session loads its draft at its first tick,
@@ -62,11 +63,12 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
     check_span(at, n * flags.stride)?;
     for i in 0..n {
         let f = at + i * flags.stride;
-        rows.flags.push(FlagRow {
-            kind: m.u16(f + objs::FLAG_TYPE)?,
-            team: m.u16(f + objs::FLAG_TEAM)?,
-            identifier: m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
-        });
+        rows.flags.push(FlagRow::of(
+            m.u16(f + objs::FLAG_TYPE)?,
+            m.u16(f + objs::FLAG_TEAM)?,
+            m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
+            m.u16(f + map::scenario_layout::flag_rules::FLAGS)?,
+        ));
     }
     let starts = map::scenario_layout::block(BlockKind::StartingLocations);
     let n = count(starts.offset, CENSUS_ENTRY_LIMIT)?;
