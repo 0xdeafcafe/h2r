@@ -9,9 +9,11 @@ use std::sync::Arc;
 
 use map::TagId;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::Piece;
+use scenario_edit::native_view::posed_nodes;
+use scenario_edit::native_view::preview::{Matrix, Piece};
 
 use super::{Posed, project};
+use crate::app::anim::player;
 use crate::app::{App, tag_api};
 
 /// A region and the permutation it is drawn with.
@@ -317,6 +319,25 @@ impl App {
             Some(PartShape::new(w.clone(), &*p.ok()?, posed))
         };
         worn.iter().zip(parts).filter_map(shape).collect()
+    }
+
+    /// One version of a part by itself, at rest: its own picture.
+    pub fn model_part_pose(&mut self, tag: TagId, region: &str, permutation: &str) -> Result<Posed, String> {
+        let worn = [(region.to_owned(), permutation.to_owned())];
+        let piece = self.model_parts(tag, &worn)?.pop().ok_or("not read")??;
+        let nodes = posed_nodes(&piece.skeleton, &player::rest(piece.skeleton.len()), &Matrix::IDENTITY)?;
+        let bounds = piece.bounds().ok_or("this version draws nothing")?;
+        Ok(Posed {
+            parents: piece.skeleton.iter().map(|n| n.parent).collect(),
+            sphere: crate::app::anim::sphere_of(Some(bounds)),
+            piece,
+            nodes,
+            bounds,
+            markers: Vec::new(),
+            entry: None,
+            frame: 0.0,
+            notes: Vec::new(),
+        })
     }
 
     /// The shaders `region` is made of when it shows `permutation`, as
