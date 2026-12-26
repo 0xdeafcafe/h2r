@@ -49,7 +49,6 @@ workspace_library(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:wgpu",
-        "//build/third-party/rust:zstd",
         "//crates/engine/engine:engine",
         "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/game-registry:game-registry",
@@ -95,6 +94,9 @@ workspace_library(
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -118,7 +120,6 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:wgpu",
-        "//build/third-party/rust:zstd",
         "//crates/engine/engine:engine",
         "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/game-registry:game-registry",
@@ -164,4 +165,7 @@ workspace_test(
         "//crates/runtime/timeline:timeline",
         "//crates/runtime/vfs:vfs",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )

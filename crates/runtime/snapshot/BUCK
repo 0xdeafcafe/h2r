@@ -44,11 +44,13 @@ workspace_library(
     deps = [
         "//build/third-party/rust:crc32fast",
         "//build/third-party/rust:thiserror",
-        "//build/third-party/rust:zstd",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -67,12 +69,14 @@ workspace_test(
     deps = [
         "//build/third-party/rust:crc32fast",
         "//build/third-party/rust:thiserror",
-        "//build/third-party/rust:zstd",
         "//crates/extensions/lockstep:lockstep",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )
 
 workspace_test(
@@ -91,11 +95,13 @@ workspace_test(
     deps = [
         "//build/third-party/rust:crc32fast",
         "//build/third-party/rust:thiserror",
-        "//build/third-party/rust:zstd",
         "//crates/extensions/lockstep:lockstep",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
         "//crates/runtime/timeline:timeline",
         ":snapshot",
     ],
+    named_deps = {
+        "zstd": "//crates/formats/zstd-any:zstd-any",
+    },
 )

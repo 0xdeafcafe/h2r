@@ -3357,7 +3357,7 @@ dependencies = [
  "sha2 0.10.9",
  "timeline",
  "url",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -4157,7 +4157,7 @@ dependencies = [
  "vfs",
  "wgpu",
  "xapi",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -6243,7 +6243,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -10491,7 +10491,7 @@ dependencies = [
  "runtime",
  "thiserror 2.0.21",
  "timeline",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -12792,6 +12792,7 @@ dependencies = [
  "xapi",
  "xbe",
  "xiso",
+ "zstd-any",
 ]
 
 [[package]]
@@ -14122,6 +14123,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20cc960326ece64f010d2d2107537f26dc589a6573a316bd5b1dba685fa5fde4"
 dependencies = [
  "zstd-safe",
+]
+
+[[package]]
+name = "zstd-any"
+version = "0.1.0"
+dependencies = [
+ "ruzstd",
+ "zstd",
 ]
 
 [[package]]
