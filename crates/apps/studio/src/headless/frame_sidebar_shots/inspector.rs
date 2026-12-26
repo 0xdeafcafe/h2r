@@ -72,7 +72,7 @@ fn the_outliner_shows_both_plasma_screen_placements() {
         let mut app = world(&t);
         snap(h, &mut app, found, "outliner-names");
         for name in ["plasma_screen_lower", "plasma_screen_upper"] {
-            if !h.scene.items.iter().any(|i| i.label.starts_with(name) && i.label.contains("###Scenery-")) {
+            if !h.scene.items.iter().any(|i| i.label.starts_with(name) && i.label.contains("###place:scenery:")) {
                 found.0.push(format!("missing placement row for {name}"));
             }
         }
@@ -90,14 +90,14 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         // The scenario's own form shares the pane far below the selection.
         // In a pane this narrow its long labels are cut, as they were before
         // the pane at the foot gave room: not what this test is about.
-        below_the_fold(found, h, "outliner-properties");
+        below_the_fold(found, h, "pane-world-properties");
         let min = crate::theme::PANE_HEAD_H + 1.0 + crate::ui::tags::grid::GAP
             + 6.0 * crate::theme::ROW_H_COMPACT + 5.0 * crate::theme::TIGHT;
-        let pane = h.scene.find("win:##outliner-properties");
+        let pane = h.scene.find("win:pane-world-properties");
         if !matches!(pane, Ok((r, _)) if r[3] - r[1] >= min) {
             found.0.push(format!("Properties needs at least {min} pt"));
         }
-        for target in ["win:##placement-hierarchy", "##outliner-filter", "props-copy"] {
+        for target in ["win:pane-world-level", "##find-in-level", "props-copy"] {
             if h.scene.find(target).is_err() {
                 found.0.push(format!("missing {target}"));
             }
@@ -131,7 +131,7 @@ fn transform_keeps_each_axis_clear_of_its_number() {
         let t = crate::play::testing::Temp::new("transform-axes");
         let mut app = world(&t);
         h.frames(&mut app, 6).unwrap();
-        for step in [Step::Move("win:##outliner-properties".into()), Step::Wheel(-3.0), Step::Move("2,2".into())] {
+        for step in [Step::Move("win:pane-world-properties".into()), Step::Wheel(-3.0), Step::Move("2,2".into())] {
             if let Err(e) = h.step(&mut app, &step) {
                 found.0.push(format!("scroll Transform into view: {e}"));
             }

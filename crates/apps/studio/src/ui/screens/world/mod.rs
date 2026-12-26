@@ -1,6 +1,411 @@
 //! The World: a level open for editing, with one tool in hand
-//! (docs/apps/studio/design/world.md).
+//! (docs/apps/studio/design/world.md). The picture is the document; the
+//! strip, the bar over the picture and the pane at the right are those of
+//! the tool in hand ([`hand::Hand`]).
 
-#![allow(dead_code)]
-
+mod arrange;
+mod ground;
 mod hand;
+mod land;
+mod level;
+mod nature;
+mod old;
+mod paint;
+mod parts;
+pub(in crate::ui) mod pieces;
+mod place;
+mod view;
+
+use crate::app::interact::{Payload, Target};
+use crate::app::level_tab::LevelTab;
+use crate::app::shell::Page;
+use crate::app::shortcuts::Command;
+use crate::app::world_tool::WorldTool;
+use crate::app::{Action, App, dock};
+use crate::theme;
+use crate::ui::kit::button::{self, Tool, ToolHit};
+use crate::ui::kit::drag::{self, Cargo};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, feedback, keys};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::{Studio, inspector, interact};
+use crate::viewport::GizmoOp;
+use hand::Hand;
+
+pub(super) use level::Level;
+
+const PROPERTIES: &str = "properties";
+
+/// Whether the World is this screen's: an open level of Halo 2, or none,
+/// with the level or a thing of it in front. A map of another game and the
+/// tools with a bench of their own have the old page.
+pub(in crate::ui) fn shows(app: &App) -> bool {
+    app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
+}
+
+pub(super) struct World {
+    /// Every tool, in the strip's order.
+    hands: Vec<Box<dyn Hand>>,
+    /// The tool that was in hand last frame.
+    held: WorldTool,
+    /// The handles the picture had then. Others mean a menu of the picture
+    /// changed them.
+    op: GizmoOp,
+    /// The pane to bring in front once the tool that has it is in hand.
+    bring: Option<&'static str>,
+    /// The old tool, or the block-out part, that was in front last frame.
+    old: bool,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        let mut hands = hand::all();
+        hands.sort_by_key(|h| h.tool());
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false }
+    }
+}
+
+/// Why the tools rest while the game has the keyboard and the mouse.
+fn playing(app: &App) -> Option<&'static str> {
+    app.pairing.input.captured().then_some("Release the game's keyboard and mouse first")
+}
+
+/// What a thing carried over the picture is, for `App::drop_check`: a tag
+/// of the Library, or a row of the Level pane.
+enum Load {
+    Tag(Payload),
+    Copy(scenario_edit::BlockKind, usize),
+}
+
+fn load(cargo: &Cargo) -> Option<Load> {
+    match cargo {
+        Cargo::Tag { path, class } => Some(Load::Tag(Payload::Tag(format!("tag:{class}:{path}")))),
+        Cargo::Thing(thing) => level::entry_of(thing).map(|(kind, i)| Load::Copy(kind, i)),
+        _ => None,
+    }
+}
+
+impl World {
+    fn at(&self, tool: WorldTool) -> usize {
+        // A tool with no hand yet has Select's.
+        self.hands.iter().position(|h| h.tool() == tool).unwrap_or(0)
+    }
+
+    fn hand(&self, app: &App) -> &dyn Hand {
+        self.hands[self.at(app.world_tool())].as_ref()
+    }
+
+    /// Follow the tool in hand. The keys, the socket and the picture's own
+    /// menus change it too: what they armed or turned to is the tool that
+    /// is taken.
+    fn settle(&mut self, cx: &mut Cx<'_, '_>) {
+        let view = &cx.studio.viewport;
+        if cx.app.world_tool() == self.held && view.modal.is_none() {
+            let placing = view.placing.is_some() || view.placing_label.is_some() || view.placing_tag.is_some();
+            let asked = if view.drawing_volume {
+                Some(WorldTool::Volume)
+            } else if placing {
+                Some(WorldTool::Place)
+            } else if view.op != self.op && self.held.arranges() && cx.app.bsp.whole.is_none() {
+                Some(arrange::tool_of(view.op))
+            } else {
+                None
+            };
+            if let Some(tool) = asked.filter(|tool| *tool != self.held)
+                && let Err(why) = cx.app.take_world_tool(tool)
+            {
+                cx.app.info(why);
+                cx.studio.viewport.disarm();
+            }
+        }
+        let tool = cx.app.world_tool();
+        if tool != self.held {
+            let armed = self.armed(cx);
+            let was = std::mem::replace(&mut self.held, tool);
+            let before = self.at(was);
+            self.hands[before].put_away(cx);
+            armed.put_back(cx);
+            let now = self.at(tool);
+            self.hands[now].taken(cx);
+            // The Sky's and the Light's lists go with their tool. One of the
+            // old panel's tools stays in front.
+            let (left, tab) = (nature::tab_of(was), nature::tab_of(tool));
+            if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
+                cx.app.choose_level_tab(tab);
+            }
+            let first = self.hands[now].panes(cx.app).iter().find(|p| p.place == Place::Right).map(|p| p.id);
+            self.bring = Some(first.unwrap_or(PROPERTIES));
+            crate::perf::keep_drawing("world tool");
+        }
+        self.op = cx.studio.viewport.op;
+        let now = self.at(tool);
+        self.hands[now].frame(cx);
+    }
+
+    /// What the picture was armed with by whoever took this tool, which the
+    /// one put away would disarm.
+    fn armed(&self, cx: &Cx<'_, '_>) -> Armed {
+        let view = &cx.studio.viewport;
+        match cx.app.world_tool() {
+            WorldTool::Place => Armed { placing: view.placing, label: view.placing_label, tag: view.placing_tag.clone() },
+            _ => Armed::default(),
+        }
+    }
+
+    /// The panel's tab says a tool of the old panel is in front, or the
+    /// Sky's and the Light's lists: bring the pane that has it.
+    fn follow_tab(&mut self, cx: &mut Cx<'_, '_>) {
+        Studio::world_lens(cx.app);
+        let tool = match cx.app.level_tab() {
+            Some(LevelTab::Environment) => Some(WorldTool::Sky),
+            Some(LevelTab::Lighting) => Some(WorldTool::Light),
+            _ => None,
+        };
+        if let Some(tool) = tool.filter(|tool| *tool != self.held)
+            && let Err(why) = cx.app.take_world_tool(tool)
+        {
+            cx.app.info(why);
+        }
+        let old = old::holds(cx.app);
+        if old && !self.old {
+            self.bring = Some(old::ID);
+        }
+        self.old = old;
+    }
+
+    /// Something of the window is carried over the picture.
+    fn landing(&self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
+        if !drag::carrying() {
+            return;
+        }
+        let app = &*cx.app;
+        let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
+        let dropped = drag::land(cx.ui, a, b, |carried| {
+            let load = load(&carried.what)?;
+            let Some(at) = at else { return Some(Err("Drop it on the ground or a wall".to_owned())) };
+            Some(match load {
+                Load::Tag(payload) => app.drop_check(&payload, &Target::Viewport { at }),
+                Load::Copy(kind, _) => match app.session.add_refusal(kind) {
+                    Some(why) => Err(why.to_owned()),
+                    None => Ok("Puts a copy here".to_owned()),
+                },
+            })
+        });
+        let (Some(carried), Some(at)) = (dropped, at) else { return };
+        cx.actions.extend(match load(&carried.what) {
+            Some(Load::Tag(payload)) => Some(Action::Drop { payload, target: Target::Viewport { at } }),
+            Some(Load::Copy(kind, i)) => Some(Action::PlaceAt(kind, Some(i), at)),
+            None => None,
+        });
+    }
+
+    fn properties(cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        interact::panel(ui, interact::Panel::TagData);
+        if !inspector::has_scene_pick(cx.app) {
+            let (words, hint) = if cx.app.session.is_open() {
+                ("Nothing is selected", "Click a thing in the picture or in the Level pane")
+            } else {
+                ("No level is open", "Open one to work on it")
+            };
+            feedback::empty(ui, "properties-none", Icon::Select, words, hint, None, room);
+            return;
+        }
+        parts::old(ui, "##world-properties", room, || {
+            if let Some(c) = cx.app.compare() {
+                crate::ui::compare_banner(ui, c);
+            }
+            let studio = &mut *cx.studio;
+            inspector::draw(ui, &studio.fonts, cx.app, &mut studio.inspector);
+            crate::ui::modeling::section(ui, cx.app, &mut studio.modeling, cx.gpu, &mut studio.map_list, cx.actions);
+        });
+    }
+}
+
+/// What the picture was armed with, over a change of tools.
+#[derive(Default)]
+struct Armed {
+    placing: Option<(scenario_edit::BlockKind, Option<usize>)>,
+    label: Option<scenario_edit::LabelKind>,
+    tag: Option<String>,
+}
+
+impl Armed {
+    fn put_back(self, cx: &mut Cx<'_, '_>) {
+        let view = &mut cx.studio.viewport;
+        if self.placing.is_some() || self.label.is_some() || self.tag.is_some() {
+            (view.placing, view.placing_label, view.placing_tag) = (self.placing, self.label, self.tag);
+        }
+    }
+}
+
+impl Screen for World {
+    fn id(&self) -> &'static str {
+        "world"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        page == Page::World && shows(app)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        if let Some(id) = self.bring.take() {
+            cx.show_pane(id);
+        }
+        // Cmd+L is the search of the tags.
+        if cx.app.frame.library.focus {
+            cx.show_pane("library");
+        }
+        if interact::find_requested(interact::Panel::Outliner) {
+            cx.show_pane("level");
+        }
+        if std::mem::take(&mut cx.studio.more_asked.find) {
+            interact::find(interact::Panel::Outliner);
+        }
+        cx.studio.play.prepare_world(cx.app);
+        self.follow_tab(cx);
+        self.settle(cx);
+        // Tab takes the Building tool here, once there is one.
+        if cx.focused && WorldTool::Building.key().is_some() {
+            keys::hold_tab();
+        }
+        cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
+        let shown = cx.studio.take_world_picture(cx.app);
+        cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+        // The status bar says what the tool in hand does. The picture's own
+        // line stands while the game has the keys or a move is typed.
+        if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
+            cx.studio.hint = None;
+        }
+        self.landing(cx, [x, y], [x + w, y + h]);
+        if let Some((name, facts)) = self.hand(cx.app).facts(cx.app) {
+            bar::facts(ui, [x + space::WORD, y + h - space::WORD], w - 2.0 * space::WORD, &name, &facts);
+        }
+        self.bake_ask(cx, [x + space::WORD, y + space::WORD]);
+        theme::settle_cursor(ui);
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = self.hand(app).panes(app);
+        panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+        panes.push(old::pane());
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        (place == Place::Left).then_some("level")
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        let count = parts::count(app);
+        (id == PROPERTIES && count > 1).then(|| count.to_string())
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            PROPERTIES => Self::properties(cx),
+            old::ID => old::draw(cx),
+            _ => {
+                let n = self.at(cx.app.world_tool());
+                self.hands[n].pane(id, cx);
+            }
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: true }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, w) = (cx.ui, cx.room[0]);
+        let n = self.at(cx.app.world_tool());
+        let _rests = theme::off(ui, playing(cx.app));
+        bar::ends(ui, w, view::WIDTH, |end| match end {
+            bar::End::Left => {
+                let room = cx.room;
+                cx.room[0] = (w - view::WIDTH).max(0.0);
+                self.hands[n].options(cx);
+                cx.room = room;
+            }
+            bar::End::Right => view::draw(cx),
+        });
+        // The World's keys go on after a press here.
+        interact::viewport(ui);
+    }
+
+    fn strip(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let now = cx.app.world_tool();
+        let rests = playing(cx.app);
+        let mut group = None;
+        for hand in &mut self.hands {
+            let tool = hand.tool();
+            if group.is_some_and(|g| g != tool.group()) {
+                bar::strip_gap(ui);
+            }
+            group = Some(tool.group());
+            let off = rests.map(str::to_owned).or_else(|| cx.app.world_tool_off(tool));
+            let part = Tool::new(tool.id(), hand.icon(), hand.name(), hand.does()).key(Bound::Shell(Command::Take(tool))).on(tool == now).off(off.as_deref());
+            let hit = if hand.has_others() { part.more().answer(ui) } else { part.answer(ui) };
+            if hit.is_some()
+                && let Err(why) = cx.app.take_world_tool(tool)
+            {
+                cx.app.info(why);
+            }
+            if hand.has_others() {
+                button::fly_out(ui, tool.id(), hit == Some(ToolHit::More), || hand.others(cx));
+            }
+        }
+        interact::viewport(ui);
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hand = self.hand(app).status(app);
+        let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
+        let mut cells = hand.cells;
+        let at = app.session.selected_transform().map(|t| t.position);
+        if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
+            let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
+            cells.push(Cell { id: "world-at", words: format!("X {x:.2}   Y {y:.2}   Z {z:.2}"), does, acts: at.is_some() });
+        }
+        if let Some(fps) = app.picture_fps() {
+            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
+        }
+        Status { hint, cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "world-at" {
+            cx.actions.push(Action::FocusSelected);
+            return;
+        }
+        let n = self.at(cx.app.world_tool());
+        self.hands[n].pressed(id, cx);
+    }
+}
+
+impl World {
+    /// The question a change of the level's shape asks: its baked light is
+    /// out of date.
+    fn bake_ask(&self, cx: &mut Cx<'_, '_>, at: [f32; 2]) {
+        use crate::app::light_bake_auto as auto;
+        if !cx.app.light_bake.auto.ask_up(auto::now_ms()) {
+            return;
+        }
+        let ui = cx.ui;
+        ui.set_cursor_screen_pos(at);
+        match feedback::toast(ui, "world-bake", feedback::Level::Info, auto::ASK_WORDS, "Bake", "Bakes the lighting now") {
+            Some(feedback::ToastHit::Act) => cx.app.light_bake_ask_accept(),
+            Some(feedback::ToastHit::Close) => cx.app.light_bake_ask_dismiss(),
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

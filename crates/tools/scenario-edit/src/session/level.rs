@@ -19,6 +19,14 @@ impl Session {
         Ok(doc.scenario.expect_tag(group, path))
     }
 
+    /// Say what builds the tags to come of the open map's play copies
+    /// ([`Scenario::set_play_tags`]).
+    pub fn set_play_tags(&mut self, tags: Option<crate::scenario::play_tags::PlayTags>) {
+        if let Some(doc) = &mut self.doc {
+            doc.scenario.set_play_tags(tags);
+        }
+    }
+
     /// Give the map just opened the level `level` says. It counts as
     /// saved, and undo stops at it. A document that does not fit the map
     /// is refused and the map stays as it opened.

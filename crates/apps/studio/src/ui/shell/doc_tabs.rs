@@ -238,6 +238,7 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Sound,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
+        Doc::Material(_) => Icon::Paint,
         Doc::Package => Icon::Package,
         Doc::Tag(id) => app.tags.tag(id).map_or(Icon::Warning, |t| class::icon(t.group)),
     }

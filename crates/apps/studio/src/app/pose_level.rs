@@ -15,6 +15,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::HostSky;
 use level_frame::Shared;
 use scenario_edit::geometry::{Ray, Tri};
@@ -110,7 +111,7 @@ pub(crate) fn level_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<
         let sky = constants.and_then(|constants| {
             let mut sky_map = sky_map;
             let sky = *scenario_edit::scene::scenario_skies(&mut sky_map).first().ok_or("its scenario names no sky")?;
-            let host = HostSky::load(sky_map, sky_files, palettes, formats, sky, constants, &device, &queue)?;
+            let host = HostSky::load(sky_map, sky_files, palettes, formats, sky, constants, &device, &queue, SEAMS)?;
             Ok(Arc::new(Mutex::new(SkyLayer::new(host, &device, defaults))))
         });
         let sky = sky.map_err(|why| gaps.push(format!("sky: {why}"))).ok();

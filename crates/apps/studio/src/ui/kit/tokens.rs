@@ -50,12 +50,16 @@ pub(crate) mod ink {
     pub(crate) const PICTURE: [f32; 4] = [0.243, 0.42, 0.604, 1.0];
     pub(crate) const THING: [f32; 4] = [0.42, 0.361, 0.604, 1.0];
     pub(crate) const EVENT: [f32; 4] = [0.518, 0.318, 0.216, 1.0];
+    pub(crate) const PERSON: [f32; 4] = [0.29, 0.478, 0.275, 1.0];
+    pub(crate) const TITLE: [f32; 4] = [0.42, 0.42, 0.451, 1.0];
 }
 
 /// What a node's line carries, by the colour of its dots.
 pub(crate) mod wire {
     pub(crate) const COLOUR: [f32; 4] = [0.851, 0.604, 0.306, 1.0];
     pub(crate) const NUMBER: [f32; 4] = [0.561, 0.714, 0.851, 1.0];
+    pub(crate) const DIRECTION: [f32; 4] = [0.725, 0.541, 0.878, 1.0];
+    pub(crate) const PLACE: [f32; 4] = [0.486, 0.765, 0.431, 1.0];
 }
 
 /// A shadow on the page, a stripe on a bar, and what is under a label

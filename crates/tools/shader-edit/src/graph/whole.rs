@@ -41,7 +41,7 @@ impl Graph {
         }
         let gives = self.node(wire.from.node)?.kind.output(&wire.from.port)?.ty;
         let takes = self.node(to.node)?.kind.input(&to.port)?.ty;
-        let ends = |into: &Port, out: &Out| (into.ty.takes(gives) && takes.takes(out.ty));
+        let ends = |into: &Port, out: &Out| into.ty.takes(gives) && takes.takes(out.ty);
         let exact = |into: &Port, out: &Out| into.ty == gives && out.ty == takes;
         let pairs = || {
             let outs = n.kind.outputs().iter();

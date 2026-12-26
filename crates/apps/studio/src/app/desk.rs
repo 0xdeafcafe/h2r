@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind, Maps};
 
-use super::{App, blockout, package_doc, path_tool, sound_replace};
+use super::{App, blockout, package_doc, patch_store, path_tool, sound_replace};
 use crate::viewport::desk::{Desk, DeskMut, ToolStore};
 
 /// The packages and files on this machine.
@@ -30,6 +30,35 @@ impl ToolStore for HostStore {
         let file = level_packs::water_authored::file_for(map);
         package_doc::put_item_file(&self.data_root, &self.package, Kind::Water, &file, Maps::Names(vec![map.to_owned()]), text)
             .map_err(|e| e.to_string())?;
+        Ok(self.package.clone())
+    }
+
+    fn read_terrain(&self, package: &str, map: &str) -> Result<Option<String>, String> {
+        let dir = match package_doc::loaded_local(&self.data_root, package) {
+            Ok((_, dir)) => dir,
+            // The scratch package is made by the first edit.
+            Err(_) if package == patch_store::SCRATCH => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let file = terrain_file(&dir, map);
+        match std::fs::read_to_string(&file) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", file.display())),
+        }
+    }
+
+    fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {
+        let file = terrain_file(&sound_replace::package_dir_in(&self.data_root, &self.package)?, map);
+        let said = |e: std::io::Error| format!("{}: {e}", file.display());
+        // Written beside it and moved over it: a write that stops halfway
+        // leaves the last one.
+        let beside = file.with_extension("json.new");
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).map_err(said)?;
+        }
+        std::fs::write(&beside, text).map_err(said)?;
+        std::fs::rename(&beside, &file).map_err(said)?;
         Ok(self.package.clone())
     }
 
@@ -59,6 +88,12 @@ impl ToolStore for HostStore {
     }
 }
 
+/// Where a package keeps the ground of `map` (docs/apps/studio/ground.md, "In
+/// the editor").
+fn terrain_file(package: &Path, map: &str) -> PathBuf {
+    package.join("sources").join(map).join("terrain.json")
+}
+
 impl App {
     /// The packages and files the tools keep their documents in.
     pub(crate) fn tool_store(&self) -> HostStore {
@@ -81,6 +116,7 @@ impl App {
             level_tab: self.level_tab(),
             forge_mode: self.forge_mode_on(),
             water: &self.water,
+            terrain: &self.terrain,
             place_tools: &self.place_tools,
             blockout: &self.blockout,
             plan: &self.plan,
@@ -121,6 +157,7 @@ impl App {
             forge_mode,
             loaded_map: self.loaded.as_deref(),
             water: &mut self.water,
+            terrain: &mut self.terrain,
             place_tools: &mut self.place_tools,
             blockout: &mut self.blockout,
             plan: &mut self.plan,

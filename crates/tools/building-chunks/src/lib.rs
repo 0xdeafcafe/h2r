@@ -11,8 +11,10 @@
 //! - [`mass`]: a building as faces, and cutting it in two.
 //! - [`source`]: a structure off a level, squared up and set on the ground.
 //! - [`section`]: what a cut shows, and whether two cuts are the same.
+//! - [`wing`]: a cut through one wing or tower, the rest left as it is.
 //! - [`step`]: what is done to a building, and whether its seams closed.
 //! - [`chunk`]: the bays, storeys and stretches a building has.
+//! - [`stairs`](mod): its flights, their rhythm and where they lead.
 //! - [`judge`]: a building in numbers, the same for the game's and ours.
 //! - [`grow`]: many buildings tried from a style's structures, the best kept.
 //! - [`form`]: a building's own file: names and numbers, no geometry.
@@ -30,7 +32,9 @@ mod luck;
 pub mod mass;
 pub mod section;
 pub mod source;
+pub mod stairs;
 pub mod step;
+pub mod wing;
 
 #[cfg(test)]
 mod fixtures;
@@ -42,7 +46,9 @@ pub use judge::{Band, Judged, judge};
 pub use mass::{Axis, Mass, Palette, Side, Skin};
 pub use section::{Section, sections};
 pub use source::Source;
+pub use stairs::{Stairs, stairs};
 pub use step::{Seam, Step, apply};
+pub use wing::{Cuts, Place, Wing};
 
 /// What can go wrong building from a file.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -51,6 +57,8 @@ pub enum Error {
     Unread(String),
     #[error("The building uses {0}, which is not one of its style's structures.")]
     Missing(String),
+    #[error("One part of the building runs into another.")]
+    Crowded,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

@@ -18,6 +18,8 @@ use crate::recipe::Recipe;
 
 /// The pack's package.
 pub const PACKAGE: &str = "disc-structures";
+/// Where it is in the player's data directory.
+pub const FOLDER: &str = "packages/disc-structures";
 /// The file that lists what is in it.
 pub const INDEX: &str = "structures.h2s";
 /// What the version of a structure's file and of the list is.
@@ -482,6 +484,7 @@ impl Packed {
             },
             things: words.things,
             rims: words.rims,
+            joints: words.joints,
         })
     }
 }

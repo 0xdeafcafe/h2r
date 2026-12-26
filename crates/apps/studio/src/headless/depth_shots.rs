@@ -92,7 +92,7 @@ impl Shots {
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.dispatch(Action::Select(Some((scenario_edit::BlockKind::NetgameFlags, 0))));
         app.dispatch(Action::FocusSelected);
-        self.save(h, &mut app, "world", &["win:viewport", "win:##outliner-properties", "props-copy"]);
+        self.save(h, &mut app, "world", &["win:screen-world", "win:pane-world-properties", "props-copy"]);
         if !h.studio.level_shows_game() || h.studio.viewport.shown().is_none() {
             self.problems.push(format!("{:?}: missing World picture", h.size));
         }

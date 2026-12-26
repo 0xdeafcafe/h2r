@@ -206,7 +206,7 @@ h2 agent render toggle light.skip3 off
 | `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists fade out over the item's blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B; the painted shape has no painting to take its shape from, so the procedural weather draws ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-shape)) |
 
 The switch is `sky_clouds::set_crossfade`, read where the
-sky records its draws (`native_objects_glue/sky.rs`, `faded_parts`); the
+sky records its draws (`level_objects::sky::faded_parts`); the
 toggle is declared in `crates/extensions/game-core/src/hot_glue.rs`
 ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)).
 `render.clouds`'s `painted` says whether a layer crossfades now and over which band.

@@ -331,7 +331,7 @@ fn set(app: &mut App, p: &P) -> Reply {
 
 /// The preview clock's time in seconds: `time`, default 0, finite and 0
 /// to 86400.
-fn clock(p: &P) -> Result<f64, agent_proto::RpcError> {
+pub(super) fn clock(p: &P) -> Result<f64, agent_proto::RpcError> {
     let t = p.opt_f32("time")?.unwrap_or(0.0);
     if (0.0..=86_400.0).contains(&t) {
         Ok(f64::from(t))
@@ -341,7 +341,7 @@ fn clock(p: &P) -> Result<f64, agent_proto::RpcError> {
 }
 
 /// The picture's size: `[w, h]`, each 16 to 2048.
-fn size(p: &P) -> Result<[u32; 2], agent_proto::RpcError> {
+pub(super) fn size(p: &P) -> Result<[u32; 2], agent_proto::RpcError> {
     let Some(v) = p.get("size").filter(|v| !v.is_null()) else {
         return Ok([320, 240]);
     };
@@ -380,7 +380,7 @@ fn rig_of(p: &P) -> Result<Option<(Rig, [u32; 2])>, agent_proto::RpcError> {
 }
 
 /// The shape `shader.preview` names.
-fn shape_of(app: &mut App, p: &P) -> Result<Shape, agent_proto::RpcError> {
+pub(super) fn shape_of(app: &mut App, p: &P) -> Result<Shape, agent_proto::RpcError> {
     match p.opt_str("shape")?.unwrap_or("sphere") {
         "sphere" => Ok(Shape::Sphere),
         "quad" | "square" => Ok(Shape::Quad),

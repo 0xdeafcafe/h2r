@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use assets::ResourceFiles;
 use map::{Map, TagId};
+use native_render::debug_mode::DebugMode;
 use native_render::gpu::Image;
 use native_render::load;
 use native_render::model::{Model, ModelDraw, NodeMatrix};
@@ -1044,7 +1045,8 @@ pub const WELL_BACKGROUND: [f64; 3] = [29.0 / 255.0, 27.0 / 255.0, 26.0 / 255.0]
 /// Draws `pieces`, each placed by its node matrix, seen by `camera`, over
 /// `background` (sRGB-encoded), into a new `size` texture in the format
 /// the viewport's native passes write (`render::UI_FORMAT`, RGBA8),
-/// readable by a copy.
+/// readable by a copy. `lit` false draws base colours alone
+/// ([`DebugMode::Flat`]).
 pub fn render(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1052,6 +1054,7 @@ pub fn render(
     camera: &Camera,
     size: [u32; 2],
     background: [f64; 3],
+    lit: bool,
 ) -> wgpu::Texture {
     let models = models_of(pieces.iter().map(|(p, _)| *p));
     let markers: Vec<Marker> = pieces
@@ -1067,6 +1070,7 @@ pub fn render(
         })
         .collect();
     let mut objects = NativeObjects::new(device, queue, &models);
+    objects.gpu.debug_mode = Some(light_mode(lit));
     objects.place(&models, &markers, &[]);
     draw(device, queue, objects, camera, size, background)
 }
@@ -1082,7 +1086,7 @@ pub struct Posed<'a> {
 
 /// Draws `posed` models with their own node matrices (a sampled pose in
 /// place of the rest pose), as [`render`] draws pieces placed in theirs:
-/// same camera, background, texture format and copy readability.
+/// same camera, background, texture format, copy readability and `lit`.
 pub fn render_posed(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1090,11 +1094,19 @@ pub fn render_posed(
     camera: &Camera,
     size: [u32; 2],
     background: [f64; 3],
+    lit: bool,
 ) -> wgpu::Texture {
     let models = models_of(posed.iter().map(|p| p.piece));
     let mut objects = NativeObjects::new(device, queue, &models);
+    objects.gpu.debug_mode = Some(light_mode(lit));
     objects.place_posed(posed.iter().map(|p| (&p.piece.model.object, p.nodes, p.sphere)));
     draw(device, queue, objects, camera, size, background)
+}
+
+/// How a preview draws its models: with its light, or not lit. Its own, so
+/// the debug view of a frame drawn beside it never reaches it.
+fn light_mode(lit: bool) -> DebugMode {
+    if lit { DebugMode::Lit } else { DebugMode::Flat }
 }
 
 /// The models of `pieces`, each one once, shared.
@@ -1122,7 +1134,7 @@ impl Portrait {
         let models = models_of([piece]);
         let mut objects = NativeObjects::new(device, queue, &models);
         // World debug visualizations must not change Sound's inspection light.
-        objects.gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
+        objects.gpu.debug_mode = Some(DebugMode::Lit);
         objects.gpu.lighting.ambient = [0.53; 3];
         objects.gpu.lighting.diffuse = 0.65;
         let (color, depth) = preview_targets(device, size);
@@ -1136,6 +1148,11 @@ impl Portrait {
 
     pub fn texture(&self) -> &wgpu::Texture {
         &self.color
+    }
+
+    /// Whether the next picture shows light: false is base colours alone.
+    pub fn set_lit(&mut self, lit: bool) {
+        self.objects.gpu.debug_mode = Some(light_mode(lit));
     }
 
     /// The key light follows the camera as the author orbits the face.
@@ -1281,7 +1298,7 @@ impl Shape {
 
     /// The camera's turn and tilt (radians): the square is seen from
     /// above, the others from a little above.
-    fn view(self) -> (f32, f32) {
+    pub fn view(self) -> (f32, f32) {
         match self {
             Self::Quad => (0.6, 1.0),
             _ => (0.8, 0.35),

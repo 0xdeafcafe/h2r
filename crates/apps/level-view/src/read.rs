@@ -4,6 +4,8 @@
 //! ```text
 //!  reader   geometry, lightmap ─> coarse textures ─> objects ─> textures ─> the game's world
 //!               │ Sketch              │ Sketch         │ Objects   │ Sketch      │ World
+//!                                                      ├─> the sky model ─> Sky
+//!                                                      └─> the lit objects ─> Lit
 //!  facts    placements, camera, fog, collision ── Facts
 //! ```
 //!
@@ -21,12 +23,14 @@ use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::sketch::{self, Decoded, Readers, Shape};
 use scenario_edit::native_view::{
-    self, Lighting as View, NativeLoad, NativeModels, NativeObjects, NativeWorld, ScenePalette,
+    self, LevelLights, Lighting as View, NativeLoad, NativeModels, NativeObjects, NativeWorld,
+    ScenePalette,
 };
 use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
 use scenario_edit::session::{BakeRoots, read_map};
 use scenario_edit::{MapSource, Session};
 
+use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
 use crate::wire::OpenParams;
 
@@ -38,6 +42,7 @@ pub struct Facts {
     pub fog: frame_scene::ViewFog,
     /// Toward the sky tag's sun.
     pub sun: Option<[f32; 3]>,
+    sunlight: Option<Light>,
     pub collision: LevelCollision,
     pub gaps: Vec<String>,
     /// The object tags a placement can name.
@@ -57,11 +62,15 @@ pub enum Step {
     Objects(Objects),
     /// The world by its base maps and lightmap, each better than the last.
     Sketch(SharedWorlds),
-    /// The game's own world, the last step of a read.
+    /// The game's own world: nothing better comes after it.
     World {
         worlds: SharedWorlds,
         gaps: Vec<String>,
     },
+    /// The sky model, whenever it is loaded.
+    Sky(Part<Sky>),
+    /// The objects with their lights, whenever they are loaded.
+    Lit(Part<Lit>),
 }
 
 /// A read's steps, or why it stopped.
@@ -196,7 +205,25 @@ impl Job {
         }));
     }
 
-    /// The last steps: our light as it stands on the disk, and the upload.
+    /// `load`, sent as the step `step` makes of it.
+    fn part<T>(
+        &self,
+        what: &str,
+        load: impl FnOnce() -> Result<T, String>,
+        step: impl FnOnce(Part<T>) -> Step,
+    ) -> Part<T> {
+        if !self.is_current() {
+            return Err(SUPERSEDED.into());
+        }
+        background::load_current();
+        let part = self
+            .timed(what, load)
+            .map(|layer| Arc::new(Mutex::new(layer)));
+        self.send(step(part.clone()));
+        part
+    }
+
+    /// The world's steps: our light as it stands on the disk, and the upload.
     fn world(
         &self,
         source: &MapSource,
@@ -231,19 +258,19 @@ impl Job {
 
     fn run(&self) -> Result<(), String> {
         let key = Key::of(&self.open);
-        let source = source(&self.open)?;
+        let source = &source(&self.open)?;
         if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
-            return self.again(&source, &level);
+            return self.again(source, &level);
         }
         std::thread::scope(|threads| {
             let facts = threads.spawn(|| {
                 background::load_current();
-                self.facts(&source)
+                self.facts(source)
             });
-            let tables =
+            let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
             let readers = self.stage("the map", || {
-                Readers::open(&source, cores(), background::load_current)
+                Readers::open(source, cores(), background::load_current)
             })??;
             let (shapes, errors) =
                 self.stage("the geometry and its lightmap", || readers.shapes())?;
@@ -287,6 +314,29 @@ impl Job {
             let models = Arc::new(models);
             self.objects(&models);
 
+            let (palette, tables, missing) = joined(executable);
+            gaps.extend(missing);
+            let sky = {
+                let tables = tables.clone();
+                threads.spawn(move || {
+                    let load = || Sky::load(&self.ctx, source, &tables);
+                    self.part("the sky model", load, Step::Sky)
+                })
+            };
+            let lit = {
+                let (facts, floors) = (Arc::clone(&facts), drawn(&HashMap::new()));
+                threads.spawn(move || {
+                    let load = || {
+                        let lights = LevelLights::of(&floors);
+                        drop(floors);
+                        let (placed, sun) = (&facts.objects, facts.sunlight);
+                        Lit::load(&self.ctx, source, &tables, placed, lights, sun)
+                    };
+                    self.part("the lit objects", load, Step::Lit)
+                })
+            };
+            let layers = || self.stage("the sky and the objects", || (joined(sky), joined(lit)));
+
             let whole = self.stage("the textures", || {
                 readers.images(&[seen.as_slice(), &hidden].concat(), sketch::whole)
             })?;
@@ -297,8 +347,6 @@ impl Job {
                     self.sketch("the whole textures' upload", &loads);
                 });
             }
-            let (palette, missing) = joined(tables);
-            gaps.extend(missing);
             let stages = self.stage("the materials' textures", || {
                 readers.stages(&shapes, palette.as_ref())
             })?;
@@ -310,7 +358,16 @@ impl Job {
                 readers.worlds(shapes, palette.as_ref(), &decoded)
             })?;
             drop(decoded);
-            self.world(&source, &mut loads, gaps.clone())?;
+            // A level read again is shown once, with all that stands in it.
+            // A new one is not kept waiting for that.
+            let (sky, lit) = if self.open.keep {
+                let layers = layers()?;
+                self.world(source, &mut loads, gaps.clone())?;
+                layers
+            } else {
+                self.world(source, &mut loads, gaps.clone())?;
+                layers()?
+            };
             if let Some(key) = key {
                 self.kept.put(
                     key,
@@ -319,6 +376,8 @@ impl Job {
                         models,
                         facts,
                         gaps,
+                        sky,
+                        lit,
                     },
                 );
             }
@@ -334,6 +393,8 @@ impl Job {
         self.sketch("the kept textures' upload", &sketches);
         drop(sketches);
         self.objects(&level.models);
+        self.send(Step::Sky(level.sky.clone()));
+        self.send(Step::Lit(level.lit.clone()));
         self.world(source, &mut loads, level.gaps.clone())
     }
 
@@ -366,7 +427,11 @@ impl Job {
                 .as_ref()
                 .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of)
                 .view_fog,
-            sun: atmosphere.and_then(|a| a.sun).map(|sun| sun.direction),
+            sun: atmosphere
+                .as_ref()
+                .and_then(|a| a.sun)
+                .map(|sun| sun.direction),
+            sunlight: atmosphere.and_then(|a| a.sun).map(|sun| sun.light()),
             collision,
             gaps,
             objects: session.placed_object_tags(),
@@ -423,6 +488,8 @@ struct KeptLevel {
     models: Arc<NativeModels>,
     facts: Arc<Facts>,
     gaps: Vec<String>,
+    sky: Part<Sky>,
+    lit: Part<Lit>,
 }
 
 /// The last levels read, decoded and compiled, so opening one again costs
@@ -452,9 +519,10 @@ impl Kept {
     }
 }
 
-/// The executable's tables the materials are read with, and what is missing
-/// of them. Each is one part of the picture: the rest draws without it.
-fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
+/// The executable's tables the materials, the sky and the objects are read
+/// with, and what is missing of them. Each is one part of the picture: the
+/// rest draws without it.
+fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
     let xbe = read
         .as_ref()
@@ -462,7 +530,10 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
         .and_then(|bytes| xbe::Xbe::parse(bytes).map_err(|e| e.to_string()));
     let xbe = match xbe {
         Ok(xbe) => xbe,
-        Err(why) => return (None, vec![format!("the executable's tables: {why}")]),
+        Err(why) => {
+            let gap = format!("the executable's tables: {why}");
+            return (None, Tables::missing(&why), vec![gap]);
+        }
     };
     let mut gaps = Vec::new();
     if let Err(why) = native_view::install_wave_tables(&xbe) {
@@ -471,7 +542,8 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
     let palette = ScenePalette::read(&xbe)
         .map_err(|why| gaps.push(format!("scene palette: {why}")))
         .ok();
-    (palette, gaps)
+    let tables = Tables::read(&xbe, palette.as_ref());
+    (palette, tables, gaps)
 }
 
 /// Where the level's bytes are read. A store image is taken only when it is
@@ -564,13 +636,15 @@ mod tests {
             Step::Objects(_) => "objects",
             Step::Sketch(_) => "sketch",
             Step::World { .. } => "world",
+            Step::Sky(_) => "sky",
+            Step::Lit(_) => "lit",
         })
         .collect()
     }
 
     /// A picture comes before anything it can do without, the game's world
-    /// is last, an edited copy shows no sketch, and a level opened again is
-    /// not read again.
+    /// is the last of them, an edited copy shows no sketch and comes whole,
+    /// and a level opened again is not read again.
     #[test]
     fn the_pictures_come_in_order() {
         let ctx = match gfx::GfxContext::headless() {
@@ -595,16 +669,25 @@ mod tests {
         // The facts come from a thread of their own.
         let pictures: Vec<_> = first.iter().copied().filter(|s| *s != "facts").collect();
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
+        for layer in ["sky", "lit"] {
+            assert_eq!(
+                first.iter().filter(|s| **s == layer).count(),
+                1,
+                "{first:?}"
+            );
+        }
         assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
         assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
         assert_eq!(first.iter().filter(|s| **s == "facts").count(), 1);
 
         let again = steps(&ctx, &shared, &kept, &open);
-        assert_eq!(again, ["facts", "sketch", "objects", "world"]);
+        assert_eq!(again, ["facts", "sketch", "objects", "sky", "lit", "world"]);
 
         let copy = OpenParams { keep: true, ..open };
-        let edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited, ["facts", "objects", "world"]);
+        let mut edited = steps(&ctx, &shared, &kept, &copy);
+        assert_eq!(edited.len(), 5, "{edited:?}");
+        edited[2..4].sort_unstable();
+        assert_eq!(edited, ["facts", "objects", "lit", "sky", "world"]);
         std::fs::remove_file(&map).unwrap();
     }
 
