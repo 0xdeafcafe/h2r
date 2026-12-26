@@ -183,6 +183,21 @@ fn names_and_groups_are_said_by_name_and_id() {
     assert_eq!(row.set["position_group"], Val::Int(-1));
 }
 
+/// The first of a list is index 0, as a blank row has it: an added row
+/// still says which tag, name and group it means.
+#[test]
+fn an_added_row_names_the_first_of_a_list_too() {
+    let (source, mut now) = (level(), level());
+    let machines = &mut now.blocks[at("machines")];
+    machines.ids.push(RowId::Added(1));
+    machines.elements.push(placed("machines", 0, 9.0));
+    let d = round(&source, &now);
+    let set = &d.blocks[0].changed[0].set;
+    assert_eq!(set["palette_index"], Val::Text(r"mach:doors\door".into()));
+    assert_eq!(set["power_group"], Val::Text("0".into()));
+    assert_eq!(set["position_group"], Val::Text("0".into()));
+}
+
 /// Tag references, string IDs and an inner list are kept by what they
 /// name, and bytes with no field as they are.
 #[test]

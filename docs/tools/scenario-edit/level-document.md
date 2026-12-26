@@ -49,7 +49,7 @@ position = [1.0, 2.0, 3.0]
 | `rows`, `hash` | the map's own rows of the list, counted and hashed: the level the document was made over |
 | `listed`, `palette` | how many entries the map's palette has, and the tags after them |
 | `order` | every row the level has, by id, in order. Left out when no row was added, removed or moved |
-| `row.set` | the fields that differ from the map's row (from zero for an added one), under their names in `map::scenario_layout` |
+| `row.set` | the fields that differ from the map's row (from zero for an added one), under their names in `map::scenario_layout`. An added row always has the fields that name something, so index 0 is said by name too |
 | `row.like` | the map's row whose pathfinding references an added row has |
 | `row.raw` | bytes no field names, by offset |
 

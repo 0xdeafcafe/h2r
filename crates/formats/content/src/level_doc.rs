@@ -526,7 +526,7 @@ impl Names<'_> {
         };
         found
             .map(|i| i as i64)
-            .ok_or_else(|| format!("{}: the level has no {text:?}", key(f)))
+            .ok_or_else(|| format!("{}: the level has no \"{text}\"", key(f)))
     }
 }
 
@@ -555,21 +555,24 @@ fn row_doc(
             }
             continue;
         }
-        if base.bytes[at.clone()] == now.bytes[at.clone()] {
-            continue;
-        }
         let Some(plain) = decode(f, &now.bytes[at.clone()]) else {
             continue;
         };
+        let named = match &plain {
+            Val::Int(n) => names.name(f, *n),
+            _ => None,
+        };
+        // An added row says what it names even at index 0, which its blank
+        // row has already: a reference is never left to a place in a list.
+        let says = matches!(id, RowId::Added(_)) && named.is_some();
+        if base.bytes[at.clone()] == now.bytes[at.clone()] && !says {
+            continue;
+        }
         // A NaN's bits are not a number's to say: they stay raw.
         if encode(f, &plain).as_deref() != Ok(&now.bytes[at.clone()]) {
             continue;
         }
         made.bytes[at.clone()].copy_from_slice(&now.bytes[at]);
-        let named = match &plain {
-            Val::Int(n) => names.name(f, *n),
-            _ => None,
-        };
         out.set.insert(key(f), named.unwrap_or(plain));
     }
     for (at, name) in shape.texts {

@@ -184,8 +184,11 @@ fn device_groups_are_named_by_id() {
     .unwrap();
     // The first group goes: the machine follows the second to its place.
     s.remove(GROUPS, 0).unwrap();
+    let power = |s: &Scenario| s.get(BlockKind::Machines, at, layout::POWER_GROUP_FIELD).unwrap();
+    assert_eq!(power(&s), Value::Int(0));
     let (doc, back) = reopened(&bytes, &mut s);
     assert_same(&s, &back);
+    assert_eq!(power(&back), Value::Int(0));
     assert!(
         doc.to_toml().unwrap().contains("power_group = \"+2\""),
         "{doc:?}"
