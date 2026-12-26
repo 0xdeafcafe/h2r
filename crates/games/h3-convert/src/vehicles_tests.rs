@@ -1684,8 +1684,7 @@ fn a_vehicle_takes_halo_3_s_pieces_over_the_template_s() {
     assert_eq!(key_ref(&r, "suspension_sound").unwrap().path, "halo3\\sound\\suspension");
     assert_eq!(key_ref(&r, "special_effect"), None);
     let flags = match r.at("vehicle_flags") {
-        Some(Val::Int(x)) => *x,
-        Some(Val::Word(x)) => i64::from(*x),
+        Some(Val::Flags(x)) => *x,
         v => panic!("vehicle_flags {v:?}"),
     };
     assert_eq!(flags, 1 << 11, "ai_driver_enable; causes_collision_damage has no Halo 2 bit");
