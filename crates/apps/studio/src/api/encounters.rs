@@ -19,13 +19,13 @@ const LIST: MethodDef = def(
     m::ENCOUNTERS_LIST,
     "The open level's encounters: squad groups, squads with their starting locations (each with its character and weapon, its own or the squad's), zones with their areas and firing positions, orders with the areas they send squads to, the character and weapon palettes, the selection and the armed place tool. search keeps the squads whose name, character or weapon has every word, and the zones whose name or an area's has. error says why the blocks did not read; a multiplayer map has none",
     r#"{"search?":"string"}"#,
-    r#"{"groups":"[{index,name,parent,squads:[integer]}]","squads":"[{index,name,group,team,character,weapon,secondary,normal,legendary,zone,order,starts:[{index,name,position,facing,character,weapon,own_character,own_weapon}]}]","zones":"[{index,name,areas:[{index,name,mean,positions:[integer]}],positions:[{index,position,area}]}]","orders":"[{index,name,primary:[{kind,zone,area}],secondary:[{kind,zone,area}]}]","characters":"[{index,tag}]","weapons":"[{index,tag}]","selected":"target|null","placing":"start|position|null","unsaved":"boolean","error?":"string"}"#,
+    r#"{"groups":"[{index,name,parent,squads:[integer]}]","squads":"[{index,name,group,team,character,weapon,secondary,normal,legendary,zone,order,starts:[{index,name,position,facing,character,weapon,own_character,own_weapon}]}]","zones":"[{index,name,areas:[{index,name,mean,positions:[integer]}],positions:[{index,position,area}]}]","orders":"[{index,name,primary:[{kind,zone,area}],secondary:[{kind,zone,area}]}]","characters":"[{index,tag}]","weapons":"[{index,tag}]","selected":"target|null","placing":"squad|start|position|null","unsaved":"boolean","error?":"string"}"#,
     "{}",
 );
 
 const SELECT: MethodDef = def(
     m::ENCOUNTERS_SELECT,
-    "Select an element in the Encounters editor (the viewport's gizmo and the inspector follow it), or clear the selection with target null, and read its fields: each with its value (angles in radians), whether it sits under More, and whether it is read-only",
+    "Select an element of the squads (the picture's handles and the Squad pane follow it), or clear the selection with target null, and read its fields: each with its value (angles in radians), whether it sits under More, and whether it is read-only",
     r#"{"target":"target|null"}"#,
     r#"{"target":"target|null","fields?":"[{name,label,value,folded,read_only,help}]"}"#,
     r#"{"target":{"kind":"squad","index":0}}"#,
@@ -33,7 +33,7 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::ENCOUNTERS_EDIT,
-    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind character (tag: existing char path on this map, returns its palette index character), start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op order: an order's area sets (order, set? primary|secondary, then add {zone, area, kind? 0 default, 1 search, 2 goal} or remove: the entry's index); a set that outgrows the map's room grows as other blocks do. op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
+    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind character (tag: existing char path on this map, returns its palette index character), start (squad, position, facing?), position (zone, area, position), squad (name?; with a position, its first starting location is there, facing?, and it is of the character tag? or like the selected squad), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op order: an order's area sets (order, set? primary|secondary, then add {zone, area, kind? 0 default, 1 search, 2 goal} or remove: the entry's index); a set that outgrows the map's room grows as other blocks do. op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
     r#"{"op":"set|add|remove|fill|bind|order","order?":"integer","set?":"primary|secondary","add?":"{zone,area,kind?}","remove?":"integer","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area|character","tag?":"string","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
     r#"{"target":"target|null","added?":"[target]","character?":"integer","bound?":"integer","kept?":"integer","missed?":"[target]","unsaved":"boolean"}"#,
     r#"{"op":"set","target":{"kind":"squad","index":0},"fields":{"normal_count":3}}"#,
@@ -41,7 +41,7 @@ const EDIT: MethodDef = def(
 
 const CHECK: MethodDef = def(
     m::ENCOUNTERS_CHECK,
-    "Check the open level's encounters against themselves and its AI pathfinding, as the Encounters tab's Check list does: squads with no spawns, zone or order, spawns with no character or off the pathfinding, zones with no areas, areas with no or few firing positions, firing positions off the pathfinding, not bound to their sector (bindable: encounters.edit op bind fixes it) or on sectors no link joins to their squad's spawns (unreachable; a jump or climb hint may join them in the game), orders with no or missing areas, and a level with no pathfinding. Errors first. severity keeps one level and up (error, warning, info); code keeps one code",
+    "Check the open level's encounters against themselves and its AI pathfinding, as the World's Problems view of its squads does: squads with no spawns, zone or order, spawns with no character or off the pathfinding, zones with no areas, areas with no or few firing positions, firing positions off the pathfinding, not bound to their sector (bindable: encounters.edit op bind fixes it) or on sectors no link joins to their squad's spawns (unreachable; a jump or climb hint may join them in the game), orders with no or missing areas, and a level with no pathfinding. Errors first. severity keeps one level and up (error, warning, info); code keeps one code",
     r#"{"severity?":"error|warning|info","code?":"string"}"#,
     r#"{"findings":"[{code,severity,target:target|null,message,at:[x,y,z]|null,bindable}]","counts":"{error,warning,info}","pathfinding":"{sectors,islands}"}"#,
     "{}",
@@ -49,7 +49,7 @@ const CHECK: MethodDef = def(
 
 const LIVE: MethodDef = def(
     m::ENCOUNTERS_LIVE,
-    "The paired game's AI as the Encounters tab's Live view shows it: each actor's squad (index and name), team, behaviour, combat status, position, the object its attention is on and where that is, and its pathfinding sector, read from the game's world.ai and world.query twice a second on a thread of ick's own. on true starts the reads (REFUSED with no paired game: Play first), on false stops them; with no on it answers the last read. squads counts the living actors of each squad the read names",
+    "The paired game's AI as the World's Squads pane shows it In the game: each actor's squad (index and name), team, behaviour, combat status, position, the object its attention is on and where that is, and its pathfinding sector, read from the game's world.ai and world.query twice a second on a thread of ick's own. on true starts the reads (REFUSED with no paired game: Play first), on false stops them; with no on it answers the last read. squads counts the living actors of each squad the read names",
     r#"{"on?":"boolean"}"#,
     r#"{"on":"boolean","age_ms":"integer|null","at":"object|null","globals":"{on,initialised}|null","error":"string|null","actors":"[{datum,unit,squad,squad_name,team,behavior,combat_status,position,focus,focus_position,sector}]","squads":"[{squad,name,alive}]"}"#,
     "{}",
@@ -289,11 +289,7 @@ fn list(app: &mut App, p: &P) -> Reply {
     out.insert("selected".into(), app.desk().encounter_selected().map_or(Value::Null, target_json));
     out.insert(
         "placing".into(),
-        match app.encounters.placing {
-            Some(crate::app::encounters::Placing::Start) => json!("start"),
-            Some(crate::app::encounters::Placing::Position) => json!("position"),
-            None => Value::Null,
-        },
+        json!(app.encounters.placing.map(crate::app::encounters::Placing::name)),
     );
     out.insert("unsaved".into(), json!(state.is_modified()));
     Ok(Value::Object(out))
@@ -342,7 +338,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
         }
         "add" => match p.str("kind")? {
             "character" => {
-                let index = app.session.add_encounter_character(p.str("tag")?).map_err(|e| refusal(e.into()))?;
+                let index = app.session.add_encounter_character(p.str("tag")?, None).map_err(|e| refusal(e.into()))?;
                 return Ok(json!({"target": null, "character": index, "unsaved": state(app)?.is_modified()}));
             }
             "start" => EncounterAction::AddStart {
@@ -354,6 +350,12 @@ fn edit(app: &mut App, p: &P) -> Reply {
                 zone: p.usize("zone")?,
                 area: p.usize("area")?,
                 at: p.vec3("position")?,
+            },
+            "squad" if p.get("position").is_some() => EncounterAction::PlaceSquad {
+                name: p.opt_str("name")?.map(str::to_owned),
+                character: p.opt_str("tag")?.map(str::to_owned),
+                at: p.vec3("position")?,
+                yaw: p.opt_f32("facing")?.unwrap_or(0.0),
             },
             "squad" => EncounterAction::AddSquad { name: named("squad", &names.0)? },
             "zone" => EncounterAction::AddZone { name: named("zone", &names.1)? },

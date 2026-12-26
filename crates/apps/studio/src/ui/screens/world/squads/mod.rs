@@ -1,0 +1,339 @@
+//! The Squad tool (docs/apps/studio/encounters.md, "The tool"): who fights
+//! in the level, where they can stand and where they are sent. A press on
+//! the level puts down what the bar says, and what is picked has its rows
+//! at the right. Every edit is one of `app::encounters`'s commands.
+
+mod form;
+mod list;
+mod names;
+mod sheet;
+
+use scenario_edit::encounters::{EncounterState, Target};
+
+use super::hand::Hand;
+use super::parts;
+use crate::app::agent_edit::Subject;
+use crate::app::encounters::{Placing, fresh_name};
+use crate::app::encounters_live::paired_endpoint;
+use crate::app::world_tool::WorldTool;
+use crate::app::{Action, App, EncounterAction};
+use crate::ui::console::{AskSubject, ask_about_squad};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, feedback};
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
+use crate::viewport::GizmoOp;
+use crate::viewport::encounters::{area_of, squad_of};
+use dear_imgui_rs::MouseButton;
+use form::{About, Form};
+use list::{List, Shown};
+use names::Names;
+
+/// What a press on the level puts there, as the bar has them.
+const PUTS: [(Placing, &str, Icon, &str, &str); 3] = [
+    (Placing::Squad, "squad-put-squad", Icon::Squad, "New squad", "A press on the ground puts a new squad there with one in it, and the next ones add to that squad"),
+    (Placing::Start, "squad-put-member", Icon::Encounter, "Member", "Each press on the ground adds one to the picked squad"),
+    (Placing::Position, "squad-put-point", Icon::Target, "Firing point", "Each press on the ground adds a point to the picked area"),
+];
+
+#[derive(Default)]
+pub(super) struct Squads {
+    form: Form,
+    list: List,
+    /// Whether the level is a multiplayer one, and the world it was asked of.
+    idle: Option<(u64, bool)>,
+}
+
+/// The level's squads, when they could be read.
+fn readable(app: &App) -> Option<&EncounterState> {
+    app.session.encounters().filter(|state| state.error.is_none())
+}
+
+/// Why nothing can be put there of one kind, beside a full map.
+fn put_off(app: &App, put: Placing) -> Option<&'static str> {
+    let picked = app.desk().encounter_selected();
+    match put {
+        Placing::Squad => None,
+        Placing::Start => squad_of(picked).is_none().then_some("Pick a squad first"),
+        Placing::Position => {
+            let area = readable(app).and_then(|state| area_of(state, picked));
+            area.is_none().then_some("Pick an area first, under Squads: a firing point is part of one")
+        }
+    }
+}
+
+/// The line under the pane that asks an agent about the squad.
+const ASK_H: f32 = size::BUTTON + 2.0 * space::ICON;
+
+impl Hand for Squads {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Squad
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Encounter
+    }
+
+    fn name(&self) -> &'static str {
+        "Squad"
+    }
+
+    fn does(&self) -> &'static str {
+        "Puts characters in the level, and says where they fight"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let full = cx.app.squad_growth_off();
+        let now = cx.app.encounters.placing;
+        for (n, (put, id, icon, name, does)) in PUTS.into_iter().enumerate() {
+            if n > 0 {
+                bar::next(ui);
+            }
+            let off = full.as_deref().or(put_off(cx.app, put));
+            let on = now == Some(put);
+            // Pressed again, a press only picks.
+            if Tool::new(id, icon, name, does).on(on).off(off).show(ui) {
+                cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
+            }
+        }
+        bar::gap(ui);
+        let picked = cx.app.desk().encounter_selected();
+        let turns = matches!(picked, Some(Target::Start(..)));
+        let stands = turns || matches!(picked, Some(Target::Position(..)));
+        let op = &mut cx.studio.viewport.op;
+        let off = (!stands).then_some("Pick a member or a firing point first");
+        if Tool::new("squad-move", Icon::Move, "Move", "Shows arrows on what is picked").on(*op == GizmoOp::Translate).off(off).show(ui) {
+            *op = GizmoOp::Translate;
+        }
+        bar::next(ui);
+        let off = (!turns).then_some("Pick a member first: only they face a way");
+        if Tool::new("squad-turn", Icon::Rotate, "Turn", "Shows a ring round the picked member").on(*op == GizmoOp::Rotate).off(off).show(ui) {
+            *op = GizmoOp::Rotate;
+        }
+        bar::next(ui);
+        let off = (!stands).then_some("Pick a member or a firing point first");
+        let drop = Tool::new("squad-drop", Icon::Drop, "Drop to the ground", "Lowers what is picked onto the ground under it");
+        if let Some(target) = picked.filter(|_| drop.key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround)).off(off).show(ui)) {
+            cx.actions.push(Action::Encounter(EncounterAction::Ground(target)));
+        }
+        bar::gap(ui);
+        parts::snap(cx);
+        bar::gap(ui);
+        let live = cx.app.encounters.live.is_on();
+        let no_game = paired_endpoint(cx.app.pairing.published.as_ref()).err().filter(|_| !live);
+        let does = "Shows who is alive in the running game, where they are and what they do";
+        if Tool::new("squad-live", Icon::Show, "In the game", does).switch(live).off(no_game.as_deref()).show(ui) {
+            cx.actions.push(Action::Encounter(EncounterAction::Live(!live)));
+        }
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new("squad", "Squad", Icon::Squad, Place::Right).size(size::RIGHT.0), Pane::new("squads", "Squads", Icon::Squad, Place::Foot)]
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if let Some(why) = cx.app.session.encounters().and_then(|state| state.error.clone()) {
+            feedback::empty(cx.ui, "squads-unread", Icon::Warning, "The squads could not be read", &why, None, cx.room);
+            return;
+        }
+        if id == "squads" { self.foot(cx) } else { self.right(cx) }
+    }
+
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let state = readable(app)?;
+        let target = app.desk().encounter_selected()?;
+        let (name, what) = names::title(state, &Names::read(app, state), target);
+        let zone = |z: i16| state.now.zones.get(usize::try_from(z).ok()?).map(|z| z.name());
+        let more = match target {
+            Target::Squad(s) => state.now.squads.get(s).and_then(|q| zone(q.zone())),
+            Target::Area(z, _) | Target::Position(z, _) => zone(z as i16),
+            _ => None,
+        };
+        Some((name, more.map_or(what.clone(), |zone| format!("{what}, {zone}"))))
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let mut cells = Vec::new();
+        if let Some(state) = readable(app) {
+            let wrong = names::wrong(&app.encounters.check.findings).count();
+            if wrong > 0 {
+                let does = "Shows what is wrong with the squads and where they go";
+                cells.push(Cell { id: "squad-problems", words: names::count(wrong, "problem"), does, acts: true });
+            }
+            let does = "How many squads the level has";
+            cells.push(Cell { id: "squad-count", words: names::count(state.now.squads.len(), "squad"), does, acts: false });
+        }
+        Status { hint: hint(app), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "squad-problems" {
+            self.list.problems();
+            cx.show_pane("squads");
+        }
+    }
+
+    fn taken(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.disarm();
+        cx.studio.viewport.op = GizmoOp::Translate;
+        cx.show_pane("squad");
+        cx.show_pane("squads");
+        // What is picked already says what goes with it.
+        let put = if put_off(cx.app, Placing::Position).is_none() {
+            Placing::Position
+        } else if put_off(cx.app, Placing::Start).is_none() {
+            Placing::Start
+        } else {
+            Placing::Squad
+        };
+        cx.actions.push(Action::Encounter(EncounterAction::Arm(Some(put))));
+    }
+
+    fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.tools.squad.put_away();
+        cx.studio.viewport.op = GizmoOp::Translate;
+        // The level may have gone, and what was armed with it.
+        if cx.app.session.encounters().is_some() {
+            cx.actions.push(Action::Encounter(EncounterAction::EndGesture));
+            cx.actions.push(Action::Encounter(EncounterAction::Arm(None)));
+        }
+    }
+
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        if readable(cx.app).is_none() {
+            return;
+        }
+        // A number dragged in the pane is one step until it is let go. The
+        // frame of letting go still has its last value.
+        let ui = cx.ui;
+        if cx.app.encounters.in_gesture() && !ui.is_mouse_down(MouseButton::Left) && !ui.is_mouse_released(MouseButton::Left) {
+            cx.actions.push(Action::Encounter(EncounterAction::EndGesture));
+        }
+        cx.app.encounter_findings();
+        let world = cx.app.session.world_rev();
+        if self.idle.is_none_or(|(of, _)| of != world) {
+            let map = cx.app.session.source().and_then(|source| source.open().ok());
+            let idle = map.is_some_and(|map| map.header().cache_type == map::CacheType::Multiplayer);
+            self.idle = Some((world, idle));
+        }
+        if cx.app.encounters.live.is_on() {
+            crate::perf::keep_drawing("live AI");
+        }
+    }
+}
+
+impl Squads {
+    fn right(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [w, h] = cx.room;
+        let full = cx.app.squad_growth_off();
+        let mut fill = cx.app.encounters.fill;
+        let mut acts = Vec::new();
+        let picked = cx.app.desk().encounter_selected();
+        let asks = squad_of(picked).is_some();
+        if let Some(state) = readable(cx.app) {
+            match picked {
+                None => {
+                    let words = if state.now.squads.is_empty() { "The level has no squads" } else { "No squad is picked" };
+                    let act = full.is_none().then_some(("Add a squad", "Adds one with nobody in it, for you to press on the ground where each stands"));
+                    if feedback::empty(ui, "squad-first", Icon::Squad, words, "Press on the ground, and one stands there", act, [w, h]) {
+                        let name = fresh_name("squad", state.now.ai_names());
+                        acts.extend([EncounterAction::AddSquad { name }, EncounterAction::Arm(Some(Placing::Start))]);
+                    }
+                }
+                Some(target) => {
+                    let mut about = About {
+                        ui,
+                        state,
+                        names: &Names::read(cx.app, state),
+                        findings: &cx.app.encounters.check.findings,
+                        placing: cx.app.encounters.placing,
+                        fill: &mut fill,
+                        full: full.as_deref(),
+                        idle: self.idle.is_some_and(|(_, idle)| idle),
+                        focused: cx.focused,
+                        acts: &mut acts,
+                    };
+                    self.form.show(&mut about, target, [w, (h - if asks { ASK_H } else { 0.0 }).max(1.0)]);
+                }
+            }
+        }
+        cx.app.encounters.fill = fill;
+        cx.actions.extend(acts.into_iter().map(Action::Encounter));
+        if asks {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let subject = subject(cx.app);
+            let view = subject.as_ref().and_then(|s| cx.app.agent_view(&s.subject));
+            ask_about_squad(ui, subject, view, cx.actions);
+        }
+    }
+
+    fn foot(&mut self, cx: &mut Cx<'_, '_>) {
+        let full = cx.app.squad_growth_off();
+        let no_game = paired_endpoint(cx.app.pairing.published.as_ref()).err();
+        let live = &cx.app.encounters.live;
+        let game = live.is_shown().then(|| live.snapshot());
+        let mut search = std::mem::take(&mut cx.app.encounters.search);
+        let mut acts = Vec::new();
+        if let Some(state) = readable(cx.app) {
+            let mut shown = Shown {
+                ui: cx.ui,
+                state,
+                names: &Names::read(cx.app, state),
+                findings: &cx.app.encounters.check.findings,
+                selected: cx.app.desk().encounter_selected(),
+                game: game.as_ref(),
+                no_game: no_game.as_deref(),
+                full: full.as_deref(),
+                search: &mut search,
+                focused: cx.focused,
+                acts: &mut acts,
+            };
+            self.list.show(&mut shown, cx.room);
+        }
+        cx.app.encounters.search = search;
+        cx.actions.extend(acts.into_iter().map(Action::Encounter));
+    }
+}
+
+/// What the next press on the level does.
+fn hint(app: &App) -> String {
+    if let Some(why) = app.squad_growth_off() {
+        let mut why: String = why.chars().take(1).flat_map(char::to_uppercase).chain(why.chars().skip(1)).collect();
+        if !why.ends_with('.') {
+            why.push('.');
+        }
+        return why;
+    }
+    let picked = app.desk().encounter_selected();
+    let name = |target| readable(app).map(|state| names::title(state, &Names::read(app, state), target).0).unwrap_or_default();
+    match (app.encounters.placing, squad_of(picked)) {
+        (None, _) => "Click a member or a firing point to pick it, and drag it to move it.".into(),
+        (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}. Drag a member to move it.", name(Target::Squad(s))),
+        (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there. Drag a member to move it.".into(),
+        (Some(Placing::Position), _) => match readable(app).and_then(|state| area_of(state, picked)) {
+            Some((z, a)) => format!("Click the ground to add a firing point to {}.", name(Target::Area(z, a))),
+            None => "Pick an area under Squads first, then click the ground for a firing point.".into(),
+        },
+    }
+}
+
+/// What **Ask Agent** is about: the picked squad, or the picked member's.
+fn subject(app: &mut App) -> Option<AskSubject> {
+    let index = squad_of(app.desk().encounter_selected())?;
+    let context = app.edit_context(None)?;
+    let tag = app.session.scenario()?.tag;
+    if app.tags.tag(tag).is_none() {
+        app.sync_tags();
+    }
+    let scenario = format!("scnr:{}", app.tags.tag(tag)?.name);
+    let name = app.session.encounters()?.now.squads.get(index)?.name();
+    Some(AskSubject { subject: Subject::Squad { scenario, index, name }, context })
+}
+
+#[cfg(test)]
+mod tests;

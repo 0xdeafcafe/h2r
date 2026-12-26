@@ -45,6 +45,10 @@ impl EventInput {
         *self = Self::default();
     }
 
+    pub(super) fn drawing(&self) -> bool {
+        self.press.is_some()
+    }
+
     /// The area being drawn.
     pub(super) fn world(&self, marks: &mut Marks) {
         if let Some(corners) = self.press.and_then(|p| p.area).and_then(|f| f.corners()) {

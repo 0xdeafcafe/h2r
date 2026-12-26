@@ -20,7 +20,7 @@ use crate::viewport::mesh_tool::mesh_target;
 
 pub(super) const ID: &str = "tools";
 
-const TABS: [LevelTab; 5] = [LevelTab::Geometry, LevelTab::Encounters, LevelTab::Firefight, LevelTab::Siege, LevelTab::Playtest];
+const TABS: [LevelTab; 4] = [LevelTab::Geometry, LevelTab::Firefight, LevelTab::Siege, LevelTab::Playtest];
 
 pub(super) fn pane() -> Pane {
     Pane::new(ID, "More tools", Icon::Settings, Place::Right).size(size::RIGHT.0)
