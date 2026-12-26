@@ -270,7 +270,7 @@ pub(crate) fn collect(
     super::place_tools::world(&desk, &mut marks);
     super::water_tool::world(&desk, &mut marks);
     super::path_tool::world(&desk, &mut marks);
-    super::blockout::world(app, &mut marks);
+    super::blockout::world(&desk, &mut marks);
     super::bsp_area::world(app, frame, &mut marks);
     super::mesh_tool::world(app, mesh, &mut marks);
     physics_trail(&app.physics_lab, app.session.map_name(), frame, &mut marks);

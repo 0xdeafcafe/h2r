@@ -699,8 +699,8 @@ impl ViewportView {
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, app, &drawn_by, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
-        let underlay = self.blockout_underlay.sync(gpu, app);
-        blockout::overlay(ui, app, &drawn_by, origin, size, underlay, by_game);
+        let underlay = self.blockout_underlay.sync(gpu, &app.desk());
+        blockout::overlay(ui, &app.desk(), &drawn_by, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         // The Water tool's outlines and handles, and its look dialog.
@@ -843,7 +843,7 @@ impl ViewportView {
         }
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
-        if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && blockout::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // The Encounters tab's picks and place tools (viewport/encounters.rs).

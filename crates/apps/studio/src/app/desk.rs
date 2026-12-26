@@ -56,6 +56,8 @@ impl App {
             forge_mode: self.forge_mode_on(),
             water: &self.water,
             place_tools: &self.place_tools,
+            blockout: &self.blockout,
+            plan: &self.plan,
             path_tool: &self.path_tool,
         }
     }
@@ -83,6 +85,8 @@ impl App {
             loaded_map: self.loaded.as_deref(),
             water: &mut self.water,
             place_tools: &mut self.place_tools,
+            blockout: &mut self.blockout,
+            plan: &mut self.plan,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,

@@ -8,6 +8,8 @@ use std::path::Path;
 use scenario_edit::Session;
 use scenario_edit::layers::Layers;
 
+use crate::app::blockout::Blockout;
+use crate::app::blockout_plan::Plans;
 use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
@@ -46,6 +48,9 @@ pub(crate) struct Desk<'a> {
     pub(crate) water: &'a Water,
     /// Scatter and the launcher.
     pub(crate) place_tools: &'a PlaceTools,
+    pub(crate) blockout: &'a Blockout,
+    /// Block-out's plan layer and its drafts.
+    pub(crate) plan: &'a Plans,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -92,6 +97,9 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) water: &'a mut Water,
     /// Scatter and the launcher.
     pub(crate) place_tools: &'a mut PlaceTools,
+    pub(crate) blockout: &'a mut Blockout,
+    /// Block-out's plan layer and its drafts.
+    pub(crate) plan: &'a mut Plans,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -114,6 +122,8 @@ impl DeskMut<'_> {
             forge_mode: self.forge_mode,
             water: self.water,
             place_tools: self.place_tools,
+            blockout: self.blockout,
+            plan: self.plan,
             path_tool: self.path_tool,
         }
     }

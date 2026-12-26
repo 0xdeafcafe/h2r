@@ -385,7 +385,7 @@ fn the_frame_screens_render_with_one_shape() {
             ("bridge", [-8.0, -1.0], [-4.0, -1.0], "block"),
         ];
         for (tool, from, to, shape) in tools {
-            let (ids, _) = app.blockout_place(tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
+            let (ids, _) = app.blockout.place(tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
             let made = app.blockout.doc().and_then(|d| d.brush(&ids[0])).expect("the brush is in the document");
             assert_eq!(made.shape.name(), shape, "{tool}");
             assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));

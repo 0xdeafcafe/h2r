@@ -283,7 +283,7 @@ impl ViewportView {
             } else if bsp_tab(app) {
                 actions.push(StageAction::LeaveGeometry);
             } else if app.blockout.on {
-                let _ = app.blockout_set_mode(false, None);
+                app.blockout.turn_off();
             } else {
                 self.disarm();
             }

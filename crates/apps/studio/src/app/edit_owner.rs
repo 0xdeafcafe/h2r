@@ -134,7 +134,7 @@ impl App {
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
-                        let draft = self.blockout.map().and_then(|m| self.plan_draft_of(m));
+                        let draft = self.blockout.map().and_then(|m| self.plan.draft_of(m));
                         return draft.map_or((false, false), |d| (!d.undo.is_empty(), !d.redo.is_empty()));
                     }
                     if self.blockout.takes_undo() {
