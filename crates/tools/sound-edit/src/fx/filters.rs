@@ -6,6 +6,7 @@ use std::f64::consts::{PI, TAU};
 use super::run::Processor;
 use super::{Band, BandShape};
 
+#[derive(Clone)]
 pub(crate) struct Gain(pub f64);
 
 impl Processor for Gain {
@@ -16,6 +17,7 @@ impl Processor for Gain {
     }
 }
 
+#[derive(Clone)]
 struct Biquad {
     b: [f64; 3],
     a: [f64; 2],
@@ -47,6 +49,7 @@ fn flush(v: f64) -> f64 {
 }
 
 /// Sections one after another.
+#[derive(Clone)]
 pub(crate) struct Biquads(Vec<Biquad>);
 
 /// The angle of `hz`, kept under half the rate, and `sin / 2q` of it.

@@ -18,6 +18,9 @@ use crate::project::{Clip, Project, Track};
 
 /// Frames mixed at once.
 const BLOCK: usize = 512;
+/// What was playing fades out over this long when the project is edited, as
+/// what it is now fades in (s).
+const OVER_S: f64 = 0.02;
 /// How far before a new place the running effects start, so that filters
 /// have settled and what was ringing there rings (s).
 const WARM_S: f64 = 0.5;
@@ -183,6 +186,7 @@ fn fade(buf: &mut [f32], from: u64, gain_db: f64, line: &Envelope, pan: f64, gai
 }
 
 /// The effects of a track or of the mix, running.
+#[derive(Clone)]
 struct Strip {
     recipe: Recipe,
     /// The input through the effects up to the last that needs all of it.
@@ -233,6 +237,15 @@ impl Strip {
         if end == 0 { 0 } else { end + ring }
     }
 
+    /// As [`Strip::ends`] for a strip that plays on through an edit: what it
+    /// has been fed rings out, even when the edit took it away.
+    fn ends_from_here(&self, end: u64, rate: u32) -> u64 {
+        let at = self.head.saturating_sub(self.late);
+        let ring = tail(&self.recipe.effects[self.recipe.live()..], rate) as u64;
+        let rung = if at == 0 { 0 } else { self.end.min(at + ring) };
+        self.ends(end, rate).max(rung)
+    }
+
     /// Start afresh a little before `to`; how many frames to pull and drop
     /// before the one at `to` comes out.
     fn rewind(&mut self, to: u64, rate: u32, pool: &Pool) -> Result<u64, String> {
@@ -256,12 +269,18 @@ impl Strip {
             }
             None => input(self.head, buf),
         }
-        self.head += (buf.len() / BUS) as u64;
         self.stream.process(buf);
+        // An echo never quite dies. It stops where its tail is said to end,
+        // as it does on a clip.
+        let heard = (self.end + self.late).saturating_sub(self.head) as usize;
+        let from = heard.saturating_mul(BUS).min(buf.len());
+        buf[from..].fill(0.0);
+        self.head += (buf.len() / BUS) as u64;
     }
 }
 
 /// A track that is heard.
+#[derive(Clone)]
 struct Row {
     id: u64,
     /// Its place in the project.
@@ -270,7 +289,7 @@ struct Row {
 }
 
 /// Room to work in, kept from block to block.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Scratch {
     lane: Vec<f32>,
     gains: Vec<f64>,
@@ -327,7 +346,8 @@ fn sum(
     }
 }
 
-/// A project being played.
+/// A project being played. A clone plays on by itself from the same place.
+#[derive(Clone)]
 pub struct Mixer {
     project: Project,
     pool: Pool,
@@ -336,6 +356,13 @@ pub struct Mixer {
     master: Strip,
     /// The next frame out.
     at: u64,
+    /// Whether a frame has been given since it was made or sent somewhere:
+    /// there is a sound to go on from.
+    playing: bool,
+    /// What would have come next before the last edit, still to be faded
+    /// out, and how many frames of it have been.
+    leaving: Vec<f32>,
+    left: usize,
     scratch: Scratch,
 }
 
@@ -356,6 +383,9 @@ impl Mixer {
                 pool,
             )?,
             at: 0,
+            playing: false,
+            leaving: Vec::new(),
+            left: 0,
             scratch: Scratch::default(),
         };
         mixer.update(project, pool)?;
@@ -363,8 +393,10 @@ impl Mixer {
     }
 
     /// Play `project` from here on, from the place it has got to. Only what
-    /// changed is worked out again, and what did not keeps ringing. A
-    /// project that cannot be played leaves the one before playing.
+    /// changed is worked out again, and what did not keeps ringing. The
+    /// sound before the edit fades into the one after it, so nothing
+    /// clicks, not even a tail the edit cuts short. A project that cannot be
+    /// played leaves the one before playing.
     pub fn update(&mut self, project: &Project, pool: &Pool) -> Result<(), String> {
         project.check()?;
         pool.check(project)?;
@@ -430,7 +462,7 @@ impl Mixer {
             let (_, _, old, new, end) = &strips[i];
             match (new, old) {
                 (Some(strip), _) => strip.end,
-                (None, Some(row)) => self.rows[*row].strip.ends(*end, rate),
+                (None, Some(row)) => self.rows[*row].strip.ends_from_here(*end, rate),
                 (None, None) => 0,
             }
         };
@@ -458,7 +490,14 @@ impl Mixer {
             )
         };
 
-        // It all worked.
+        // It all worked. A copy plays on as it was for the length of the fade.
+        if self.playing {
+            let frames = (OVER_S * f64::from(rate)).ceil() as usize;
+            let mut leaving = vec![0.0; frames * BUS];
+            self.clone().render(&mut leaving);
+            self.leaving = leaving;
+            self.left = 0;
+        }
         self.project = project.clone();
         self.pool = pool.clone();
         self.voices = voices;
@@ -470,16 +509,19 @@ impl Mixer {
         for (id, track, old, new, end) in strips {
             let kept = old.and_then(|i| before[i].take()).map(|row| row.strip);
             started.push(new.is_some());
-            if let Some(mut strip) = new.or(kept) {
-                strip.end = strip.ends(end, rate);
+            let kept = kept.map(|mut strip| {
+                strip.end = strip.ends_from_here(end, rate);
+                strip
+            });
+            if let Some(strip) = new.or(kept) {
                 self.rows.push(Row { id, track, strip });
             }
         }
         if let Some(master) = master {
             self.master = master;
-            return self.seek(self.at);
+            return self.go(self.at);
         }
-        self.master.end = self.master.ends(mix_end, rate);
+        self.master.end = self.master.ends_from_here(mix_end, rate);
         // A new track joins where the others have got to.
         let to = self.master.head;
         for (row, new) in self.rows.iter_mut().zip(started) {
@@ -534,6 +576,13 @@ impl Mixer {
 
     /// Go to frame `at`. The effects run up to it from a little before.
     pub fn seek(&mut self, at: u64) -> Result<(), String> {
+        self.go(at)?;
+        self.playing = false;
+        self.leaving.clear();
+        Ok(())
+    }
+
+    fn go(&mut self, at: u64) -> Result<(), String> {
         let rate = self.project.rate;
         let mut left = self.master.rewind(at, rate, &self.pool)?;
         for row in &mut self.rows {
@@ -572,6 +621,33 @@ impl Mixer {
         }
     }
 
+    /// Fade what was playing before the last edit into `block`.
+    fn cross(&mut self, block: &mut [f32]) {
+        if self.leaving.is_empty() {
+            return;
+        }
+        let (old, _) = self.leaving.as_chunks::<BUS>();
+        let old = old.get(self.left..).unwrap_or_default();
+        let frames = (self.leaving.len() / BUS) as f64;
+        for (i, (frame, was)) in block
+            .as_chunks_mut::<BUS>()
+            .0
+            .iter_mut()
+            .zip(old)
+            .enumerate()
+        {
+            let t = ((self.left + i) as f64 + 0.5) / frames;
+            for side in 0..BUS {
+                let (new, was) = (f64::from(frame[side]), f64::from(was[side]));
+                frame[side] = (was + (new - was) * t) as f32;
+            }
+        }
+        self.left += block.len() / BUS;
+        if self.left >= self.leaving.len() / BUS {
+            self.leaving.clear();
+        }
+    }
+
     /// The next frames, interleaved left and right; silence once it has
     /// ended. A part frame at the end of `out` is left silent.
     pub fn render(&mut self, out: &mut [f32]) {
@@ -589,7 +665,9 @@ impl Mixer {
                 0.0,
                 &mut self.scratch.gains,
             );
+            self.cross(block);
             self.at += (whole / BUS) as u64;
+            self.playing |= whole > 0;
         }
     }
 }

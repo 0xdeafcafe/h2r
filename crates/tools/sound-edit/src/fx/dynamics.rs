@@ -24,6 +24,7 @@ fn scale(frame: &mut [f32; 2], k: f64) {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Compressor {
     threshold: f64,
     /// dB out for each dB over, less one.
@@ -84,6 +85,7 @@ impl Processor for Compressor {
 const LOOK_MS: f64 = 5.0;
 
 /// Holds the sound back a moment, so it is down by the time a peak comes.
+#[derive(Clone)]
 pub(crate) struct Limiter {
     ceiling: f64,
     release: f64,
@@ -167,6 +169,7 @@ impl Processor for Limiter {
 }
 
 /// A soft overload that keeps full scale at full scale.
+#[derive(Clone)]
 pub(crate) struct Drive {
     k: f64,
     mix: f64,

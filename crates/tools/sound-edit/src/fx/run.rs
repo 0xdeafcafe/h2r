@@ -11,13 +11,31 @@ use crate::envelope::gain_of;
 use crate::pool::{BUS, Pool};
 
 /// An effect that runs as the sound plays, over interleaved left and right.
-pub(crate) trait Processor: Send {
+pub(crate) trait Processor: Send + Copied {
     /// Blocks are whole frames, of any number.
     fn process(&mut self, buf: &mut [f32]);
 
     /// Frames it holds back: what goes in comes out this much later.
     fn latency(&self) -> usize {
         0
+    }
+}
+
+/// A copy of an effect with all it holds, so that one can play on beside the
+/// other.
+pub(crate) trait Copied {
+    fn copied(&self) -> Box<dyn Processor>;
+}
+
+impl<T: Processor + Clone + 'static> Copied for T {
+    fn copied(&self) -> Box<dyn Processor> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn Processor> {
+    fn clone(&self) -> Self {
+        (**self).copied()
     }
 }
 
@@ -178,7 +196,7 @@ pub(crate) fn levels(buf: &[f32], rate: u32) -> audio::meter::Levels {
 }
 
 /// Effects running one after another as the sound plays.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Stream {
     stages: Vec<Box<dyn Processor>>,
 }

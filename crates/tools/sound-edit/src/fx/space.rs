@@ -4,6 +4,7 @@ use audio::{I3dl2Listener, Reverb};
 
 use super::run::Processor;
 
+#[derive(Clone)]
 pub(crate) struct Echo {
     line: Vec<[f32; 2]>,
     at: usize,
@@ -38,6 +39,7 @@ impl Processor for Echo {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Room {
     reverb: Reverb,
     mix: f32,

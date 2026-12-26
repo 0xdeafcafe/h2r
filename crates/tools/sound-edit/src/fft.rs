@@ -65,6 +65,16 @@ pub(crate) fn hann(size: usize) -> Vec<f64> {
         .collect()
 }
 
+/// The power of both sides in each bin, from the transform of left as the
+/// real part and right as the imaginary one.
+pub(crate) fn powers(re: &[f64], im: &[f64], power: &mut [f64]) {
+    let n = re.len();
+    for (k, p) in power.iter_mut().enumerate() {
+        let m = (n - k) % n;
+        *p = 0.5 * (re[k] * re[k] + im[k] * im[k] + re[m] * re[m] + im[m] * im[m]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

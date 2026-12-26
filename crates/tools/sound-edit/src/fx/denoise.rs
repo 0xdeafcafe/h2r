@@ -1,7 +1,7 @@
 //! Noise removal: the spectrum of a stretch of noise alone is learned, and
 //! wherever the sound's own is no louder than that it is turned down. Ours.
 use super::run::Processor;
-use crate::fft::{Fft, hann};
+use crate::fft::{Fft, hann, powers};
 
 /// Spectra are of about this long (s).
 const WINDOW_S: f64 = 0.04;
@@ -13,6 +13,7 @@ const JUDGED: usize = 2;
 /// How long a bin takes to close after a sound (s).
 const CLOSE_S: f64 = 0.05;
 
+#[derive(Clone)]
 pub(crate) struct Denoise {
     size: usize,
     hop: usize,
@@ -39,16 +40,6 @@ pub(crate) struct Denoise {
 fn spread(v: &[f64], by: usize, i: usize) -> f64 {
     let part = &v[i.saturating_sub(by)..(i + by + 1).min(v.len())];
     part.iter().sum::<f64>() / part.len() as f64
-}
-
-/// The power of both sides in each bin, from the transform of left as the
-/// real part and right as the imaginary one.
-fn powers(re: &[f64], im: &[f64], power: &mut [f64]) {
-    let n = re.len();
-    for (k, p) in power.iter_mut().enumerate() {
-        let m = (n - k) % n;
-        *p = 0.5 * (re[k] * re[k] + im[k] * im[k] + re[m] * re[m] + im[m] * im[m]);
-    }
 }
 
 impl Denoise {

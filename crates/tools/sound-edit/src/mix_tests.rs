@@ -208,6 +208,9 @@ fn a_chain_sounds_the_same_on_a_clip_a_track_and_the_mix() {
     assert!(out != play(&p, &pool, 9000));
     assert!(out == play(&on_track, &pool, 9000));
     assert!(out == play(&on_mix, &pool, 9000));
+    // Past the end of the tail all three are silent: an echo never quite
+    // dies, so a track has to stop it where a clip does.
+    assert!(out[2 * 8000..].iter().all(|s| *s == 0.0));
     // The echo rings on: 10 repeats of 400 frames.
     for q in [&on_clip, &on_track, &on_mix] {
         assert_eq!(Mixer::new(q, &pool).unwrap().frames(), 4000 + 4000);
@@ -257,7 +260,9 @@ fn an_edit_while_playing_is_heard_from_the_next_block() {
     assert_eq!(mixer.position(), 2500);
     mixer.render(&mut out);
     let after = play(&p, &pool, 5000);
-    assert!(near(&out, &after[5000..], 1e-6));
+    // Faded over from what was playing for 20 ms, 160 frames.
+    assert!(!near(&out[..320], &after[5000..5320], 1e-6));
+    assert!(near(&out[320..], &after[5320..], 1e-6));
 }
 
 #[test]
@@ -343,4 +348,143 @@ fn a_whole_signal_effect_on_a_track_follows_its_clips() {
     mixer.render(&mut out);
     assert!(out == play(&p, &pool, 6000));
     assert_eq!(out.iter().fold(0f32, |m, s| m.max(s.abs())), 1.0);
+}
+
+/// A 100 Hz tone of 2000 frames, whole periods, on a track with `effects`.
+fn low_tone(effects: Vec<Effect>) -> (Project, Pool) {
+    let wave = Wave {
+        channels: 1,
+        rate: RATE,
+        pcm: (0..2000)
+            .map(|i| (8000.0 * (std::f64::consts::TAU * f64::from(i) / 80.0).sin()) as i16)
+            .collect(),
+    };
+    let (mut p, pool) = Project::from_sound("a.wav", &wave, &[]).unwrap();
+    p.tracks[0].effects = effects.into();
+    (p, pool)
+}
+
+/// The largest step from one frame to the next on the left.
+fn steepest(buf: &[f32]) -> f32 {
+    let left: Vec<f32> = buf.iter().step_by(2).copied().collect();
+    left.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
+}
+
+fn loudest(buf: &[f32]) -> f32 {
+    buf.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+/// Frames an edit is faded over at `RATE`.
+const OVER: f32 = 160.0;
+
+fn long_echo() -> Effect {
+    Effect::Echo {
+        delay_ms: 50.0,
+        feedback: 0.9,
+        mix: 1.0,
+    }
+}
+
+#[test]
+fn a_tail_cut_short_by_an_edit_does_not_click() {
+    let room = |decay_s| Effect::Reverb {
+        decay_s,
+        pre_delay_ms: 0.0,
+        damping: 0.5,
+        mix: 1.0,
+    };
+    for (long, short) in [
+        (vec![long_echo()], vec![]),
+        (vec![long_echo()], vec![echo()]),
+        (vec![room(5.0)], vec![room(0.1)]),
+        (vec![room(5.0)], vec![]),
+    ] {
+        let (p, pool) = low_tone(long.clone());
+        let (q, _) = low_tone(short.clone());
+        let (before, after) = (play(&p, &pool, 6000), play(&q, &pool, 6000));
+        // Edit at the height of a wave of the tail, where a cut is worst.
+        let at = (2400..2800)
+            .max_by(|&a, &b| before[a * 2].abs().total_cmp(&before[b * 2].abs()))
+            .unwrap();
+        let own = steepest(&before).max(steepest(&after));
+        // The fade itself moves by a little each frame.
+        let most = own + (loudest(&before) + loudest(&after)) / OVER;
+        let tail = steepest(&before[(at - 160) * 2..(at + 160) * 2]);
+        let cut = (before[at * 2] - after[at * 2 + 2]).abs();
+        assert!(
+            cut > 3.0 * tail,
+            "a bare cut would not click: {cut}, {tail}"
+        );
+
+        let mut out = vec![0.0; 2 * 6000];
+        let (head, rest) = out.split_at_mut(at * 2);
+        let mut mixer = Mixer::new(&p, &pool).unwrap();
+        mixer.render(head);
+        mixer.update(&q, &pool).unwrap();
+        // In small blocks: the fade carries on from one to the next.
+        rest.chunks_mut(2 * 64).for_each(|b| mixer.render(b));
+        assert!(
+            steepest(&out) <= most * 1.001,
+            "{} over {most}",
+            steepest(&out)
+        );
+        // And then it is the edited project alone.
+        let over = (at + OVER as usize) * 2;
+        assert!(near(&out[over..], &after[over..], 1e-5));
+    }
+}
+
+#[test]
+fn a_knob_dragged_as_it_plays_does_not_click() {
+    let turned = |feedback| {
+        vec![Effect::Echo {
+            delay_ms: 50.0,
+            feedback,
+            mix: 1.0,
+        }]
+    };
+    let feedbacks: Vec<f64> = (0..20).map(|i| 0.9 - 0.04 * f64::from(i)).collect();
+    let (p, pool) = low_tone(turned(0.9));
+    let (mut own, mut loud) = (0f32, 0f32);
+    for &f in &feedbacks {
+        let all = play(&low_tone(turned(f)).0, &pool, 4000);
+        own = own.max(steepest(&all));
+        loud = loud.max(loudest(&all));
+    }
+    let mut mixer = Mixer::new(&p, &pool).unwrap();
+    let mut out = vec![0.0; 2 * 4000];
+    let (head, rest) = out.split_at_mut(2 * 1900);
+    mixer.render(head);
+    // Each edit comes before the last one's fade is over.
+    let mut knob = feedbacks.iter();
+    for block in rest.chunks_mut(2 * 50) {
+        if let Some(&f) = knob.next() {
+            mixer.update(&low_tone(turned(f)).0, &pool).unwrap();
+        }
+        mixer.render(block);
+    }
+    let most = own + 2.0 * loud / OVER;
+    assert!(
+        steepest(&out) <= most * 1.001,
+        "{} over {most}",
+        steepest(&out)
+    );
+}
+
+#[test]
+fn an_edit_before_it_plays_or_after_a_jump_is_not_faded() {
+    let (p, pool, tracks, _) = setup();
+    let mut q = p.clone();
+    q.track_mut(tracks[0]).unwrap().mute = true;
+    let want = play(&q, &pool, 3000);
+    let mut mixer = Mixer::new(&p, &pool).unwrap();
+    mixer.update(&q, &pool).unwrap();
+    let mut out = vec![0.0; 6000];
+    mixer.render(&mut out);
+    assert!(out == want);
+    mixer.update(&p, &pool).unwrap();
+    mixer.seek(0).unwrap();
+    mixer.update(&q, &pool).unwrap();
+    mixer.render(&mut out);
+    assert!(out == want);
 }
