@@ -17,6 +17,8 @@ pub(crate) enum TabHit {
     Show,
     Close,
     Pin,
+    /// A right click, or the menu key: its menu is asked for.
+    Menu,
 }
 
 /// An open document's tab.
@@ -51,7 +53,8 @@ impl DocTab<'_> {
         (2.0 * space::TAB + icon + ui.calc_text_size(self.shown())[0] + self.tools()).ceil()
     }
 
-    /// Draw it `width` wide. A middle click closes it.
+    /// Draw it `width` wide. A middle click closes it, and a double click
+    /// pins it.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<TabHit> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
@@ -78,6 +81,12 @@ impl DocTab<'_> {
         let mut hit = on.clicked.then_some(TabHit::Show);
         if self.closes && on.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
             hit = Some(TabHit::Close);
+        }
+        if self.pinned == Some(false) && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            hit = Some(TabHit::Pin);
+        }
+        if on.hovered && ui.is_mouse_clicked(MouseButton::Right) || on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
+            hit = Some(TabHit::Menu);
         }
         // The pin and the cross show on the tab in front and under the pointer.
         if self.on || hot {
@@ -190,17 +199,18 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
 }
 
 /// The panes put away along the window's foot (Error List, Output), each
-/// over a bar. Pressing one slides it out; `on` is the one that is.
-pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[&str], on: Option<usize>) -> Option<usize> {
+/// over a bar, as its id and its words. Pressing one slides it out; `on`
+/// is the one that is.
+pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<usize>) -> Option<usize> {
     const BAR: f32 = 5.0;
     let mut hit = None;
-    for (n, word) in words.iter().enumerate() {
+    for (n, (key, word)) in words.iter().enumerate() {
         if n > 0 {
             ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);
         }
         let w = ui.calc_text_size(word)[0].ceil();
         let h = size::BUTTON + BAR;
-        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, h], &Tip::new(word, "Slides the pane out, and puts it away again")));
+        let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{key}")), [w, h], &Tip::new(word, "Slides the pane out, and puts it away again")));
         let dl = theme::paint();
         let up = on == Some(n);
         let ink = if up { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
