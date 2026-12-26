@@ -24,42 +24,44 @@ made for it in `<data>/maps` (scenario-editor.md §5,
 
 ### Properties
 
-The selected placement's fields, under **Properties** in the Scenario
-lens and in a placement's Place lens. Every kind draws its rows with one
-set of controls (`ui/props.rs`); the panel is `ui/inspector/placement.rs`,
-its words and titles `app/props.rs`.
+The selected placements' fields are in the World's **Properties** pane
+([screens.md](screens.md)): `ui/screens/world/properties/placed.rs`, with
+`area.rs` for a flag's area and `volume.rs` for a trigger volume. Every kind
+draws its rows with the kit ([component-kit.md](component-kit.md)); names,
+units and titles are `app/props.rs`'s.
 
 ```
- [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
- Blue team · Netgame flags #14
- Transform
- ■ Position  wu   |X [ 2.00] |Y [-17.54] |Z [22.64]
-   Facing    deg  (dial) [▓▓▓░░░░░░]
-   Snap to ground   Face camera
-   Type           [hill] Hill 2 marker      v
-   Team           [■] Blue                  v
-   Corner set     3           3 of 5 flags
-                  Select all 5   Next free: 4
+ v Hill 2, corner 3 of 5   Netgame flags 14   < >
+        Type [ Hill 2 marker           v] [ ]
+        Team [ Blue                    v] [ ]
+  Corner set [ 3                        ] [ ]
+             [Select all 5][Take number 4]
+             [Go to it    ][Delete       ]
+ v Place
+    Position [|2.00][|-17.54][|22.64]     [#]
+       Faces [ 90.0                    °] [ ]
+             [Drop        ][Face me      ]
 ```
 
 | Part | What it does |
 |---|---|
-| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The title and caption wrap rather than cut; when the title does not fit beside the tools, the tools take their own line under it. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
-| Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square. The column is 104 pt, or 45 % of a narrow panel while the value keeps 120 pt; a label that does not fit it, or a row too narrow for both, puts its value on the line under it, never cutting the label (`props::place`) |
-| Position | Position and rotation reserve an 18 pt gutter for each axis stripe and letter. Each number has its own well with the fill along the foot, below the digits. The three bars share a span centred on zero that widens fourfold as needed, starting at 60 half nudge steps each side. Double-click to type a value within the span |
-| Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
-| Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
-| A decal's yaw and pitch | A bar in degrees each, over the half turn either way the map's signed byte holds. The value moves in the byte's steps (about 1.4°), and the tooltip gives the byte. Opening a value and leaving it writes nothing |
-| Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
-| Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
-| Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
-| Transform commands | **Snap to ground** (End) rests every selected placement on the surface straight below it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); **Face camera** turns each to face the camera across the level's plane. One undo step each |
-| Right-click a row | Copy or paste the vector (`x, y, z`), Level it, quick facings (0, 90, 180, -90) and turns by the angular nudge, Snap to ground, Face camera, and **Reset to the map's value** |
-| Mixed | With several selected, a row whose values differ reads **Mixed**; an edit sets every selected placement, one undo step |
-| Area | A hill corner shows **Corner k of n** and **Convert to area** on one line; an area's shape, sizes (wu) and path points use the same rows |
+| Band | What the thing is and its place in its block; **<** and **>** go to the one before and after it. Several say how many and of what kind |
+| Name | The field's plain name for this kind (a flag's number reads Channel, Territory or Corner set by its type). Its tooltip says what it does |
+| Mark | Filled when the value is not the map's own. A press puts the map's value back, one undo step for them all; dragged to another row it copies the value. A placement added since has none |
+| Position | An axis to a number. A value goes to that axis of every selected placement |
+| Turn | Roll, pitch, yaw in degrees, as the rings in the picture turn it |
+| Faces, a cone's angle, a decal's yaw and pitch | Degrees. A decal's are kept in steps of about 1.4° |
+| Lists | Type, team, piece, item and machine group. A long one has a search. The folder beside a piece or an item opens its tag. One the level does not have is red |
+| Flags | A tick to each named bit; the bits with no name are folded |
+| Several | A row whose values are not the same says **differ**. A value typed, picked or ticked goes to them all, one undo step; a flag's tick changes that bit alone |
+| **Select all n**, **Take number n** | The flags of its type and number; the first number no flag of its type has |
+| **Drop** (End), **Face me** | Rests each on the surface under it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); turns each to where the camera is |
+| In a match | How long until it comes back, and a tick to each game type. Capture the Flag and Assault go together, and an item names four at most |
+| Area | A flag's shape, its size, how far below and above it goes, and an outline's corners. The mark of **Shape** puts the usual area back. A hill's corner offers **Make it one area** |
+| In the game | What the running game says of it: health, shield, speed, who holds it |
+| A warning under a row | The running game refused the value or has another: **Take the game's**, **Send it again** |
+| A volume | Its middle, size and turn (one that leans is turned by its handles), what uses it, and **Change structure here** in a level of several |
 
-Rows keep their place: a field's row never moves when its value
-changes, and field issues are listed under the row they belong to.
 A netgame flag's **Plays with** row picks the flag or bomb settings that
 use it (one each, single, neutral). It follows the type and team until you
 choose it. A flag spawn, bomb spawn or goal with none is left out of every
@@ -69,7 +71,7 @@ Checks), and **Fix all flags** there puts them in play in one undo step
 
 The agent API covers the same commands: `tool.drop` (Snap to ground),
 `tool.face` (Face camera), `scenario.group` (Select all, Next free) and
-`scenario.get`'s `shipped` (the map's values the reset square restores).
+`scenario.get`'s `shipped` (the map's values the mark puts back).
 `headless::frame_shots::the_properties_panel_draws_every_kind_with_one_set_of_controls`
 draws each kind (`11-properties-*.png`).
 
@@ -101,12 +103,9 @@ side panel (300 pt)                  narrow (170 pt)
 
 ### Geometry picks
 
-A trigger volume, a collision surface or a pathfinding pick picked in the
-World shows on the data-view kit under **Properties** (`ui/inspector.rs`):
+A collision surface or a pathfinding pick picked in the World shows on the data-view kit under **Properties** (`ui/inspector.rs`):
 a page header with its name, kind and **Frame**, then folds of fact rows.
-A volume's header adds **Delete**, its centre and size are X, Y, Z bars
-and its facing a bar, as the Properties panel's. A surface or a navigation
-pick is read only: its write chip says so.
+Both are read only: the write chip says so.
 
 Something worth saying of the selected geometry is a notice under the
 header: what is wrong, why it matters, where it is (BSP, surface or
