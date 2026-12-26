@@ -51,7 +51,7 @@ Outside a change the same place says what a run's numbers are (`min, max`).
 
 The [row cursor](tag-editing.md#keys) puts the description, storage,
 range, default and Disc and Saved values of the current row in the page's
-status bar (`Cx::help_body`, `row::baseline`, `ui/tags/status.rs`): a row a
+status bar (`Cx::help_body`, `row::baseline`): a row a
 key moved to, or one clicked. Pointing at a name shows the same in its
 tooltip. Saved includes the enabled packages. Disc reads the map as
 shipped.
