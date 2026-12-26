@@ -144,7 +144,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `games/h3-map` | advisory | files 5 |
 | `games/h3-render` | advisory | files 1 |
 | `hooking/guest-layout` | required | files 1 |
-| `live/bots` | required | files 30, clock 1, threads 5 |
+| `live/bots` | required | files 30, threads 3 |
 | `live/cloud-saves` | required | files 23 |
 | `live/coop` | required | threads 1, sockets 4 |
 | `live/film` | required | files 16 |

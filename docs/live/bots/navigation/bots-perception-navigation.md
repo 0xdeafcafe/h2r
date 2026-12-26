@@ -128,7 +128,10 @@ the nav mesh, and shared read-only by every bot in the process.
   scalar proof (`visibility_build_matches_legacy_grid_bytes`).
 - **Progress.** A grid is built in about 64 chunks of rows of pairs
   (`vis::fill`). The workers take rows from the current chunk and
-  reuse their scratch space for the whole grid. After a chunk the
+  reuse their scratch space for the whole grid. A build of one worker,
+  which every build in the browser is (`vis::Threads::workers`), runs on
+  its caller and starts no thread, with the same bytes
+  (`a_build_on_the_callers_thread_matches_a_threaded_one`). After a chunk the
   build saves the grid so far and the
   first row not done to `<map>.<bsp>.vis.part` (magic `H2VP`) at most
   every `vis::SAVE_EVERY` (10 s), and the next build of that BSP carries
