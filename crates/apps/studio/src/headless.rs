@@ -1519,6 +1519,8 @@ mod tests {
             "##world-properties",
             "##world-properties-level",
             "##world-properties-piece",
+            "##world-properties-placed",
+            "##world-properties-volume",
             "##water-pane",
             "##old-path",
             "##old-tools",
@@ -2970,8 +2972,8 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-frame")),
-            "the inspector shows the volume"
+                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-go")),
+            "Properties shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.
         let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] * 0.5);
@@ -2989,13 +2991,13 @@ mod tests {
         app.dispatch(Action::OpenSource(dir.map("example")));
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("pane-world-properties>##position-0").is_err());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_err());
         let row = "pane-world-level>###place:scenery:0";
         h.step(&mut app, &Step::Click(row.into(), Button::Double)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
         assert_eq!(app.session.camera().target, app.session.selection_sphere().unwrap().0);
-        assert!(h.scene.find("pane-world-properties>##position-0").is_ok());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_ok());
         assert!(h.scene.find("win:screen-world").is_ok());
     }
 

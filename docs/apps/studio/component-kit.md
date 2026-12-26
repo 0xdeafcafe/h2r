@@ -204,7 +204,7 @@ short shows its whole name.
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
-| Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back |
+| Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |

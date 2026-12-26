@@ -1,8 +1,12 @@
 //! Properties: what is selected, or the level itself while nothing is
 //! (docs/apps/studio/design/world.md, "Properties"). A piece of the level
 //! picked in the picture says what it is, what it is made of and what can
-//! be done with it. A placement and what else has an inspector of its own
-//! keep that one.
+//! be done with it. So does a placement, or several, and a volume. What
+//! else has an inspector of its own keeps that one.
+
+mod area;
+mod placed;
+mod volume;
 
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
 
@@ -33,7 +37,11 @@ pub(super) enum About {
     Level,
     /// A piece of the level picked in the picture.
     Piece,
-    /// A placement, and what else the old inspector is for.
+    /// The placements that are selected.
+    Placed,
+    /// A trigger volume.
+    Volume(usize),
+    /// What the old inspector is for.
     Old,
 }
 
@@ -46,12 +54,22 @@ pub(super) fn about(app: &App) -> About {
         return About::Old;
     }
     let session = &app.session;
-    let own = app.pairing.environment.picked.is_some() || session.selected_volume().is_some() || session.selected_surface().is_some() || session.selected_nav().is_some();
-    if !own && app.world_picked().is_some() {
+    let own = app.pairing.environment.picked.is_some() || session.selected_surface().is_some() || session.selected_nav().is_some();
+    if own {
+        return About::Old;
+    }
+    if let Some(index) = session.selected_volume() {
+        return About::Volume(index);
+    }
+    if app.world_picked().is_some() {
         return About::Piece;
     }
-    let tag = matches!(app.nav_location().selection(), Some(Selection::Tag(_)));
-    if tag || inspector::has_scene_pick(app) { About::Old } else { About::Level }
+    match app.nav_location().selection() {
+        Some(Selection::Tag(_)) => About::Old,
+        Some(Selection::Placement(..)) if !session.selection().is_empty() => About::Placed,
+        _ if inspector::has_scene_pick(app) => About::Old,
+        _ => About::Level,
+    }
 }
 
 /// What a picked thing is, in one or two words, and what that means.
@@ -117,16 +135,34 @@ fn made_by(source: &str) -> &str {
     }
 }
 
-fn shown(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, words: &str) {
-    land::property(cx.ui, id, tip, None, |w| {
-        Shown::new(id, tip, words, w).show(cx.ui);
+fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
+    land::property(ui, id, tip, None, |w| {
+        Shown::new(id, tip, words, w).show(ui);
     });
+}
+
+/// The step of Undo a value being dragged or typed is part of: it ends when
+/// the value is let go.
+#[derive(Default)]
+struct Steps {
+    under_way: bool,
+}
+
+impl Steps {
+    fn settle(&mut self, cx: &mut Cx<'_, '_>, edited: bool) {
+        if edited {
+            self.under_way = true;
+        } else if self.under_way && !cx.ui.is_any_item_active() {
+            self.under_way = false;
+            cx.actions.push(Action::SealEdit);
+        }
+    }
 }
 
 /// A value of the level that may not be read yet: it is dim, and says why.
 fn fact(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, value: Result<String, &str>) {
     match value {
-        Ok(words) => shown(cx, id, tip, &words),
+        Ok(words) => shown(cx.ui, id, tip, &words),
         Err(why) => {
             land::property(cx.ui, id, tip, None, |w| {
                 Shown { ink: DIM, ..Shown::new(id, tip.note(why), "Not read", w) }.show(cx.ui);
@@ -139,11 +175,13 @@ pub(super) struct Properties {
     open: [bool; 4],
     /// The open map's header, for the level and the revision it was read at.
     facts: Option<(String, u64, Option<MapFacts>)>,
+    placed: placed::Placed,
+    volume: volume::Volume,
 }
 
 impl Default for Properties {
     fn default() -> Self {
-        Self { open: [true, true, true, false], facts: None }
+        Self { open: [true, true, true, false], facts: None, placed: placed::Placed::default(), volume: volume::Volume::default() }
     }
 }
 
@@ -161,6 +199,8 @@ impl Properties {
                     self.piece(cx, &picked);
                 }
             }),
+            About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
+            About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
             About::Old => parts::old(ui, "##world-properties", room, || {
                 if let Some(c) = cx.app.compare() {
                     crate::ui::compare_banner(ui, c);
@@ -209,7 +249,7 @@ impl Properties {
         let ui = cx.ui;
         let (r, source) = (&picked.record, &picked.source);
         let (kind, means) = kind_words(r);
-        shown(cx, "piece-kind", Tip::new("What it is", means), kind);
+        shown(cx.ui, "piece-kind", Tip::new("What it is", means), kind);
         if let Some((name, does, path, class)) = tag_of(r) {
             let mut hit = None;
             let tip = Tip::new(name, does).note(path);
@@ -238,16 +278,16 @@ impl Properties {
             );
         }
         if let Some(by) = &r.source {
-            shown(cx, "piece-made-by", Tip::new("Lit by", "What the light comes from"), made_by(by));
+            shown(cx.ui, "piece-made-by", Tip::new("Lit by", "What the light comes from"), made_by(by));
         }
         if let Some(on) = &r.owner {
-            shown(cx, "piece-owner", Tip::new("On", "The object it is on, as the running game counts them"), on);
+            shown(cx.ui, "piece-owner", Tip::new("On", "The object it is on, as the running game counts them"), on);
         }
         if r.transparent {
-            shown(cx, "piece-drawn", Tip::new("Drawn", "It is drawn after what is solid, so what is behind it shows"), "See-through");
+            shown(cx.ui, "piece-drawn", Tip::new("Drawn", "It is drawn after what is solid, so what is behind it shows"), "See-through");
         }
         let [x, y, z] = r.point;
-        shown(cx, "piece-at", Tip::new("Pressed at", "Where on it the press landed, in world units"), &format!("{x:.2}, {y:.2}, {z:.2}"));
+        shown(cx.ui, "piece-at", Tip::new("Pressed at", "Where on it the press landed, in world units"), &format!("{x:.2}, {y:.2}, {z:.2}"));
         self.piece_acts(cx, picked);
     }
 
@@ -372,8 +412,8 @@ impl Properties {
             return;
         };
         let (size, sum, path) = (format!("{} MB", facts.megabytes()), facts.checksum_hex(), facts.scenario_path.clone());
-        shown(cx, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
-        shown(cx, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
+        shown(cx.ui, "level-file-size", Tip::new("Size", "How big the map file says it is"), &size);
+        shown(cx.ui, "level-file-sum", Tip::new("Checksum", "The number the map file carries to say it is whole"), &sum);
         let tip = Tip::new("Scenario", "The tag that everything placed in the level is in").note(&path);
         let mut open = false;
         land::property(ui, "level-scenario", tip, None, |width| {

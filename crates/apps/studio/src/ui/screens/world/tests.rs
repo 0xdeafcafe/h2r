@@ -270,3 +270,69 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
         assert!(h.scene.find("win:pane-world-water").is_err(), "the pane goes with its tool");
     });
 }
+
+const PROPERTIES: &str = "pane-world-properties";
+
+/// Types `words` into the number `id` of Properties.
+fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
+    h.step(app, &Step::Click(format!("{PROPERTIES}>{id}"), Button::Double)).unwrap();
+    h.step(app, &Step::Type(words.into())).unwrap();
+    h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+fn position(app: &App, kind: BlockKind, index: usize) -> [f32; 3] {
+    app.session.scenario().unwrap().get(kind, index, "position").unwrap().as_vec3().unwrap()
+}
+
+#[test]
+fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
+    world("world-placed", |h, app| {
+        app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
+        frames(h, app, 3);
+        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("win:##world-properties").is_err(), "the old inspector is not for a placement");
+        let was = position(app, BlockKind::NetgameFlags, 0);
+        type_in(h, app, "##placed-position-2", "7.5");
+        assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
+        press(h, app, &format!("{PROPERTIES}>##placed-position-mark"));
+        assert_eq!(position(app, BlockKind::NetgameFlags, 0), was);
+    });
+}
+
+#[test]
+fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
+    world("world-placed-many", |h, app| {
+        let two = [(BlockKind::Weapons, 0), (BlockKind::Weapons, 1)];
+        app.dispatch(Action::SelectMany(two.to_vec()));
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>##placed-next")).is_err(), "several have no next one");
+        let before = two.map(|(k, i)| position(app, k, i));
+        type_in(h, app, "##placed-position-2", "4");
+        let after = two.map(|(k, i)| position(app, k, i));
+        for (was, now) in before.iter().zip(&after) {
+            assert_eq!(*now, [was[0], was[1], 4.0], "the one axis, of each");
+        }
+        app.dispatch(Action::Undo);
+        assert_eq!(two.map(|(k, i)| position(app, k, i)), before, "one step of Undo");
+    });
+}
+
+#[test]
+fn a_volume_is_worked_on_in_the_same_pane() {
+    world("world-volume", |h, app| {
+        app.dispatch(Action::SelectVolume(Some(0)));
+        frames(h, app, 3);
+        assert_eq!(app.session.selected_volume(), Some(0));
+        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-uses"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        let size = |app: &App| app.session.volumes().unwrap().triggers[0].frame.size;
+        let was = size(app);
+        type_in(h, app, "##volume-size-2", "3");
+        let now = size(app);
+        assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
+    });
+}

@@ -424,6 +424,9 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
     changed
 }
 
+/// What a field says that stands for several things with values of their own.
+pub(crate) const DIFFER: &str = "differ";
+
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit
 /// stands inside the box, and one with ends is filled as far as it goes.
@@ -436,13 +439,14 @@ pub(crate) struct Number<'a> {
     decimals: usize,
     unit: &'a str,
     ends: Option<[f32; 2]>,
+    differs: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> Number<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32) -> Self {
-        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", ends: None, change: Change::None, off: None }
+        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", ends: None, differs: false, change: Change::None, off: None }
     }
 
     /// What a point of drag adds, and the places it shows.
@@ -475,6 +479,13 @@ impl<'a> Number<'a> {
         self
     }
 
+    /// It stands for several things that do not have the same number: it
+    /// says so until one is typed or dragged, which is then for them all.
+    pub(crate) fn differs(mut self, on: bool) -> Self {
+        self.differs = on;
+        self
+    }
+
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         let _off = theme::off(ui, self.off);
         let _size = theme::density(ui, theme::Density::Compact);
@@ -482,12 +493,19 @@ impl<'a> Number<'a> {
         let max = [x + self.width, y + size::FIELD];
         let dl = theme::paint();
         fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-        if let Some([lo, hi]) = self.ends {
+        if let Some([lo, hi]) = self.ends.filter(|_| !self.differs) {
             let end = x + self.width * theme::bar_fraction(*value, lo, hi);
             fill(&dl, [x, y], [end, max[1]], t::VALUE);
             fill(&dl, [end - 1.0, y], [end, max[1]], t::ACCENT);
         }
-        let mut moved = bare(|| theme::number_f32(ui, &format!("##{}", self.id), value, self.width, self.speed, self.decimals));
+        // A hair off the first one's own, so that typing that very number is
+        // a change too: it is one for the others.
+        let mut now = if self.differs { value.next_up() } else { *value };
+        let says = self.differs.then_some(DIFFER);
+        let mut moved = bare(|| theme::number_f32_shown(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says));
+        if moved {
+            *value = now;
+        }
         if let Some([lo, hi]) = self.ends.filter(|_| moved) {
             *value = value.clamp(lo, hi);
             moved = true;
