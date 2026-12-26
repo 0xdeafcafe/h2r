@@ -146,6 +146,9 @@ func discoveryEdges(dir string, inv *Inventory) error {
 				return bad("unknown caller")
 			}
 			if from != owner {
+				if kind == "held" || kind == "table" {
+					method.References = append(method.References, at)
+				}
 				method.Callees = append(method.Callees, owner)
 				callers[owner] = append(callers[owner], from)
 			}

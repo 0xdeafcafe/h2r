@@ -310,6 +310,8 @@ The generated family uses the standard boot callback installation and
 replacement plan. A body with interior entries, an unsupported register
 signature or an unknown return contract stays lifted. Discovery lists
 synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
+The `hooked.tsv` list covers hook chains and replacements in every desktop
+profile. Direct calls must preserve those entry points.
 The generator follows linked Rust callees and joins `bridges.tsv` against
 that list. An indirect or unresolved host call retains the entire caller.
 The runtime checks each target and cleanup pair before dispatch.
@@ -326,3 +328,4 @@ For an inner entry that returns ESP as the final tuple field, the
 converter supplies the post-return stack pointer. The binding subtracts
 the return word and the agreed cleanup size before the runtime reads the
 return target. An ambiguous cleanup still excludes the entry.
+

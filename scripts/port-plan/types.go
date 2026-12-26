@@ -7,6 +7,7 @@ type Method struct {
 	Callers, Slots, Interior, Rust       []string
 	Status, Reason, Blocker, File, Line  string
 	Callees                              []string
+	References                           []string // Address-taken callbacks and tables, excluding ordinary calls.
 	Shared                               []string
 }
 

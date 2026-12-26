@@ -22,6 +22,15 @@ pub fn replaced_entries(entries: &BTreeSet<u32>) -> BTreeMap<u32, &'static Point
     hooks::replaced_in_every(&profile_plans(), entries)
 }
 
+/// Addresses where a direct generated call could bypass a hook or a guest
+/// replacement in the windowed game, Theater playback or the headless host.
+pub fn hooked_entries() -> BTreeSet<u32> {
+    profile_plans()
+        .iter()
+        .flat_map(|plan| plan.chains.keys().chain(plan.replaced_at.keys()).copied())
+        .collect()
+}
+
 /// Declared replacement candidates with each entry's replacing feature,
 /// and the guest functions the on features' Rust calls in any profile.
 /// The builder filters candidates against discovered function entries.

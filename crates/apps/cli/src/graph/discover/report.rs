@@ -16,6 +16,14 @@ pub(super) fn addresses(entries: &Entries) -> String {
         .join(",")
 }
 
+fn entry_table(entries: &Entries) -> Result<String> {
+    let mut rows = String::from("entry\n");
+    for entry in entries {
+        writeln!(rows, "{entry:08x}")?;
+    }
+    Ok(rows)
+}
+
 fn functions(d: &Desktop<'_>, inv: &Inventory) -> Result<String> {
     let mut rows = String::from(
         "entry\tmodule\tname\tbytes\tsection\tsource\twhy\tcallers\tslots\tinterior\trust\tgap_words\tgap_branches\tshape\tlabels\n",
@@ -149,11 +157,11 @@ pub(super) fn write(
     let save = |name: &str, body: &str| out.write(&[name.to_owned()], body.as_bytes());
     save("functions.tsv", &functions(d, inv)?)?;
     save("returns.tsv", &returns(d, inv)?)?;
-    let mut hosts = String::from("entry\n");
-    for target in boot::registration::synchronous_export_targets() {
-        writeln!(hosts, "{target:08x}")?;
-    }
-    save("native-hosts.tsv", &hosts)?;
+    save("hooked.tsv", &entry_table(&boot::registration::hooked_entries())?)?;
+    save(
+        "native-hosts.tsv",
+        &entry_table(&boot::registration::synchronous_export_targets())?,
+    )?;
     let mut edges = String::from("from\tkind\ttarget\towner\n");
     for &(from, kind, at, to) in &inv.links.edges {
         writeln!(edges, "{from:08x}\t{kind}\t{at:08x}\t{to:08x}")?;
@@ -257,6 +265,15 @@ fn return_cleanup(entry: u32, bytes: &[u8]) -> Option<u16> {
         }
     }
     cleanup.filter(|_| terminal && targets.iter().all(|t| starts.contains(t)))
+}
+
+#[test]
+fn entry_table_uses_sorted_lowercase_addresses() {
+    let entries = Entries::from([0xfedc_ba98, 0xab, 0x1234, 0xab]);
+    assert_eq!(
+        entry_table(&entries).unwrap(),
+        "entry\n000000ab\n00001234\nfedcba98\n"
+    );
 }
 
 #[test]
