@@ -44,13 +44,35 @@ fn crumb_separator(ui: &Ui) {
     ui.same_line_with_spacing(0.0, 4.0);
 }
 
-/// The most Studio holds for one map: the bytes the disc worker's load
-/// read (the header, tag index, strings and metadata; never the map's raw
-/// data). The module's memory is one fixed 256 MiB `WebAssembly.Memory`
-/// shared with the Dear ImGui provider (Rust and the provider's own data
-/// take the first 64 MiB); an open map holds these bytes and its metadata
-/// once more in its document.
-pub const MAX_HELD_BYTES: u64 = 80 << 20;
+/// The most Studio holds for one map's tags: the bytes the disc worker's
+/// load read (the header, tag index, strings and metadata; never the map's
+/// raw data). An open map holds these bytes and its metadata once more in
+/// its document. The largest map measured sends under 10 MiB
+/// (docs/apps/studio-web/notes/document-memory.md).
+pub const MAX_HELD_BYTES: u64 = 32 << 20;
+
+/// The module's memory below the Dear ImGui provider's `GLOBAL_BASE`: Rust's
+/// data and stack, and nothing a map can have.
+const RESERVED: u64 = 64 << 20;
+
+/// The most the files of a level's scenario document may take in a module
+/// of `memory` bytes. While it opens, Studio holds them twice (the page's
+/// buffer and the files), the document is about three times their size, and
+/// the last sixth is Dear ImGui's and the tags'. 256 MiB gives 32 MiB,
+/// which a multiplayer level fits; 512 MiB gives 74 MiB, for a campaign
+/// level (docs/apps/studio-web/studio-crates.md, "Memory").
+pub fn max_level_bytes(memory: u64) -> u64 {
+    memory.saturating_sub(RESERVED) / 6
+}
+
+/// The module's memory, which `scripts/studio-web.sh` sets and which does
+/// not grow. A native test has no such limit.
+pub fn memory() -> u64 {
+    #[cfg(target_arch = "wasm32")]
+    return std::arch::wasm32::memory_size::<0>() as u64 * 65536;
+    #[cfg(not(target_arch = "wasm32"))]
+    return u64::MAX;
+}
 
 /// One map of the open disc image or game folder, as the disc worker
 /// reported it (`web/src/halo2/report.ts`, `MapReport`).
@@ -122,9 +144,22 @@ pub enum Request {
 pub fn too_big(file: &str, held: u64) -> Option<String> {
     (held > MAX_HELD_BYTES).then(|| {
         format!(
-            "{file}: its tags take {} MiB; ick in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
-            held >> 20,
+            "{file} is too big to open in the browser: its tags take {} MiB, and the most is {} MiB. h2studio opens it.",
+            held.div_ceil(1 << 20),
             MAX_HELD_BYTES >> 20
+        )
+    })
+}
+
+/// Why a level's files are not opened in a module of `memory` bytes: more
+/// than [`max_level_bytes`].
+pub fn level_too_big(file: &str, held: u64, memory: u64) -> Option<String> {
+    let most = max_level_bytes(memory);
+    (held > most).then(|| {
+        format!(
+            "The level {file} is too big to read in the browser: it takes {} MiB, and the most is {} MiB. Its tags stay open, and h2studio opens the level.",
+            held.div_ceil(1 << 20),
+            most >> 20
         )
     })
 }
@@ -379,6 +414,10 @@ impl WebStudio {
         self.reading = None;
         // Another map was opened, or this one closed, while it was read.
         if self.file() != Some(file.as_str()) {
+            return;
+        }
+        if let Some(why) = level_too_big(&file, sent.len() as u64, memory()) {
+            self.say(Tone::Bad, why);
             return;
         }
         let decoded = scenario::decode(&sent);
