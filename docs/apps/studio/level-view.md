@@ -1,7 +1,7 @@
 # The level without the game
 
-Status: Partly built. The renderer process is built; Studio does not start it yet. What is not built is marked **Design** in [the slices](#slices).
-Code: `crates/apps/level-view` (`level.rs` draws, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol). Tests: the same files, `crates/apps/level-view/tests/process.rs`.
+Status: Partly built. Slices 1 and 2 are built; what is not is marked **Design** in [the slices](#slices).
+Code: `crates/apps/level-view` (`level.rs` draws, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -42,10 +42,16 @@ frame's tools, overlays and picks work on both.
 | A level is opening | the last level's frame is gone; the footer has the read's progress | starting, low priority |
 | The level is read | `level-view` | starting, low priority |
 | The game has drawn the level | the game | at rest, normal priority |
-| Play before the game is up | `level-view`, and one line of progress under it | normal priority |
+| Play before the game is up | `level-view`, and one line of progress with **Cancel** under it | normal priority |
 | Playing | the game | running |
-| The game stops or crashes | `level-view`, and the reason with **Restart game** under it | gone |
+| The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
+| The game is on another level | `level-view`, and `The game is on <map>: edits stay here` with **Open in ick** | left alone |
 | `level-view` is missing or dead | the game when it is up, else its waiting line | as without this feature |
+
+**Details** opens the game's
+[status screen](game-view.md#the-worlds-loading-and-recovery-screen) over
+the picture; Escape closes it. The Cinematics stage and a popped-out Game
+window show the game's picture only.
 
 The game's picture takes over at rest because it has what the renderer
 alone lacks: [the gaps](#what-the-renderer-alone-does-not-draw) and tag
@@ -71,7 +77,16 @@ until Play and comes back on Edit (**Design**).
 | `play` | starts nothing | starts `h2` |
 | `never` | starts nothing | refused, naming the setting |
 
-`game.settings {live_world}` is the same choice as `background` or `play`.
+The choice is **Start the game** in the Game menu. Changing it leaves a
+running game alone. `game.settings {live_world}` is the same choice as
+`background` or `play`.
+
+With the level on show and no game ready, Play and Walk here are kept
+(`Bridge::play_due`, `game.status` `play_waits`) and made when the game
+shows the level at rest. Stop, another start, another level or a start
+that fails drops them. **Launch** and **Simulate** do not wait: a launch
+starts a game of its own.
+
 Low priority is macOS's background state for the process (`setpriority`,
 `PRIO_DARWIN_BG`). Studio takes it off when Play is asked for, when the
 game is about to show the level, or when `level-view` is not drawing and
@@ -162,7 +177,7 @@ and answers one JSON-RPC line per request.
 | | What | State |
 |---|---|---|
 | 1 | The process: opens a level, draws it, publishes the picture | Built |
-| 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Design |
+| 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Built |
 | 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
 | 4 | Tag, bitmap and geometry edits reach the process | Design |
 | 5 | The process draws in Edit whether or not a game is at rest; the comparison | Design |
@@ -173,8 +188,13 @@ and answers one JSON-RPC line per request.
 - `level-view` never depends on `game-core`, `game-render`, `agent` or `boot`.
   The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
 - `level-view` is found beside Studio's binary, then beside the `h2` in use.
+- A process that ends is started again after 1 s. After three ends in a row
+  it is left alone until another level opens. `game.status` `level_view`
+  has its state, reason, pid and log.
+- Its socket is `<cache>/level-view/<pid>-<n>.sock`, apart from the games'
+  sockets, which `launch::discover` lists.
 - A level whose map is only in Studio's memory (a new map, a package) is
-  written to a file in the process's scratch folder for it to read.
+  written to a file in a temporary folder that goes with the process.
 - A Halo 1 map read from its source has no Halo 2 map for the process and
   keeps its card.
 
