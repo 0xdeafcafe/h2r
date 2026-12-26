@@ -48,7 +48,8 @@ A retail evaluator with no Rust body is a named gap: it logs once and answers ze
 
 | Builtins | Evaluator | Body |
 |---|---|---|
-| `object_set_facing`, `unit_suspended`, `unit_set_emotion`, `object_pvs_set_camera`, `hud_clear_messages` | `0x2a2530`, `0x2a4570`, `0x2a3b70`, `0x2a8e30`, `0x2aae20` | `hand_calls`: one guest call each (`0x29ffb0`, `0x11a770`, `0x10e9f0`, `0x138a40`, `0x24cdaf`) |
+| `object_set_facing`, `unit_suspended`, `unit_set_emotion`, `object_pvs_set_camera` | `0x2a2530`, `0x2a4570`, `0x2a3b70`, `0x2a8e30` | `hand_calls`: one guest call each (`0x29ffb0`, `0x11a770`, `0x10e9f0`, `0x138a40`) |
+| `hud_clear_messages` | `0x2aae20` | `sim_players::scripted_hud_messages` |
 | `vehicle_riders` | `0x2a4230` | `hand_calls` uses the typed rider-list function. It walks the vehicle’s child chain and prepends seated units to an object list. [Original-image differential test](../../../crates/engine/engine/src/hs_runtime/host/hand_calls/tests.rs) |
 | `cinematic_set_near_clip_distance` | `0x2ab3b0` | `camera`: settings `+0x190`, as the far clip's `+0x194` |
 | `cinematic_suppress_bsp_object_creation`, `breakable_surfaces_enable`, `breakable_surfaces_reset` | `0x2a9910`, `0x2a2c70`, `0x2a2cb0` | `world`: byte stores |

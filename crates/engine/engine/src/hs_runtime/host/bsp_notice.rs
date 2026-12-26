@@ -7,16 +7,13 @@
 //! finds nothing (docs/formats/hs/hs_vm.md, "Builtins in Rust").
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_players::scripted_hud_messages::{
+    LOCAL_USER_COUNT, MessageLists, SLOT_SIZE as SLOT_LEN, SLOTS_PER_USER as SLOTS,
+    USED_OFFSET as USED, USER_SIZE as HUD_LEN, clear_scripted_messages,
+};
 
 /// The users' HUD states (`[0x005023f4]`), `0x4e0` a user.
 const HUDS: u32 = 0x0050_23f4;
-const HUD_LEN: u32 = 0x4e0;
-/// Message slots: four of `0x88` from the user's `+0`; a slot's tick at
-/// `+0`, text at `+4` (63 units), used byte `+0x82`, order `+0x83`, `+0x84`
-/// and `+0x85`.
-const SLOTS: u32 = 4;
-const SLOT_LEN: u32 = 0x88;
-const USED: u32 = 0x82;
 /// The order byte, from the first user's state, that notices share with the
 /// timed line.
 const ORDER: u32 = 0x1385;
@@ -51,26 +48,29 @@ pub(super) fn send(m: &mut dyn GuestMemory, pending: u8) -> Result<(), MemFault>
     insert(m, user, &text)
 }
 
-/// `0x0024cdaf`: every message slot of every user is free.
-fn clear_messages(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
-    let huds = m.u32(HUDS)?;
-    for user in 0..SLOTS {
-        for slot in 0..SLOTS {
-            m.set_u8(slot_at(huds, user, slot) + USED, 0)?;
-        }
-    }
-    Ok(())
+pub(super) fn clear_messages(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let base = m.u32(HUDS)?;
+    clear_scripted_messages(&mut ScriptedMessages { mem: m, base })
 }
 
-fn slot_at(huds: u32, user: u32, slot: u32) -> u32 {
-    huds.wrapping_add(user * HUD_LEN).wrapping_add(slot * SLOT_LEN)
+struct ScriptedMessages<'a> {
+    mem: &'a mut dyn GuestMemory,
+    base: u32,
+}
+
+impl MessageLists for ScriptedMessages<'_> {
+    type Error = MemFault;
+
+    fn mark_free(&mut self, offset: u32) -> Result<(), Self::Error> {
+        self.mem.set_u8(self.base.wrapping_add(offset), 0)
+    }
 }
 
 /// `0x0012b8b4`..`0x0012b8d0`: the first user whose control dword is not
 /// -1, or -1.
 fn first_user(m: &dyn GuestMemory) -> Result<u32, MemFault> {
     let controls = m.u32(CONTROLS)?.wrapping_add(0xc);
-    for user in 0..SLOTS {
+    for user in 0..LOCAL_USER_COUNT {
         if m.u32(controls.wrapping_add(user * 4))? != u32::MAX {
             return Ok(user);
         }

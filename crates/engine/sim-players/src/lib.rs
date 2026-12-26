@@ -15,6 +15,7 @@
 #![deny(clippy::disallowed_methods)]
 
 mod records;
+pub mod scripted_hud_messages;
 pub mod aircraft_controls;
 pub mod gamepad;
 pub mod gamepad_preferences;

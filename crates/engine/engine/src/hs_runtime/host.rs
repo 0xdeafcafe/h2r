@@ -352,6 +352,9 @@ impl GameHost for GuestHost<'_> {
             m.set_u8(BSP_PENDING, pending)
         })
     }
+    fn clear_scripted_hud_messages(&mut self) -> HostResult<()> {
+        self.at(|m| bsp_notice::clear_messages(m))
+    }
     fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
         let _ = bsp;
         self.at(|m| bsp_notice::send(m, pending))

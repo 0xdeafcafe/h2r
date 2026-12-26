@@ -156,7 +156,8 @@ fn pvs_set_camera(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2aae20`: `0x24cdaf()` frees the HUD messages; no arguments.
 fn hud_clear_messages(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
-    run(h, void(0x0024_cdaf))
+    h.clear_scripted_hud_messages()?;
+    Ok(VOID)
 }
 
 /// `0x2a1cc0`: neither handle is none and the second's parent word is the
@@ -416,5 +417,4 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0010_e9f0,
     0x0011_a770,
     0x0013_8a40,
-    0x0024_cdaf,
 ];

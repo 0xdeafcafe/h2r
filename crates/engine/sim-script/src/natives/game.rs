@@ -64,6 +64,8 @@ pub trait GameHost {
     fn bsp_switch_pending(&mut self) -> HostResult<u8>;
     /// The requested BSP (`0x00547f78`) then the pending byte (`0x00547f73`).
     fn set_bsp_switch(&mut self, bsp: u16, pending: u8) -> HostResult<()>;
+    /// Free the scripted message slots for every local user.
+    fn clear_scripted_hud_messages(&mut self) -> HostResult<()>;
     /// What `0x0012b850` does in the campaign after it records a request:
     /// the player notice (`0x0024cdaf`, `0x001a0180`, `0x0024cbee`).
     fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()>;

@@ -230,9 +230,15 @@ fn cinematic_shadow_reads_the_enable_byte_and_preserves_scale_bits() {
 }
 
 #[test]
-fn the_pvs_camera_is_the_word_in_ax_and_the_hud_clear_takes_nothing() {
+fn the_pvs_camera_is_the_word_in_ax() {
     let c = one(0x002a_8e30, &[0xabcd_ffff]);
     assert_eq!((c.entry, c.eax), (0x138a40, 0xffff));
-    let c = one(0x002a_ae20, &[]);
-    assert_eq!((c.entry, c.stack.len(), c.then), (0x24cdaf, 0, SoundThen::Void));
+}
+
+#[test]
+fn hud_clear_uses_the_typed_host_operation() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_ae20, &[]), 0);
+    assert_eq!(m.log, ["clear scripted HUD messages"]);
+    assert!(calls(&m).is_empty());
 }

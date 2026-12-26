@@ -177,6 +177,10 @@ impl game::GameHost for Mock {
         self.note(format!("bsp switch {bsp} {pending}"));
         Ok(())
     }
+    fn clear_scripted_hud_messages(&mut self) -> HostResult<()> {
+        self.note("clear scripted HUD messages");
+        Ok(())
+    }
     fn bsp_switch_notice(&mut self, bsp: u16, pending: u8) -> HostResult<()> {
         self.note(format!("bsp notice {bsp} {pending}"));
         Ok(())
