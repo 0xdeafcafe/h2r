@@ -8,6 +8,7 @@ pub mod choice;
 pub mod hud;
 pub mod damage;
 pub mod data;
+pub mod drop_ships;
 pub mod loadout;
 pub mod machines;
 pub mod objects;

@@ -350,6 +350,7 @@ outline and folding. A name is the declaration's number, a `const`.
 | `reset_time_of_day` | | `sky.time` | now | named (back to the game type's hour, or the map's light) |
 | `say` | object, line | `audio.play` | queued | named (an AI unit speaks a line of its own voice on every machine: `say(o, "seefoe")`; the line is written in the call, and a map with no such line refuses the script) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named |
+| `drop_squad` | squad, Class, int, label | `ai.squads` | queued | named (`place_squad` by the class's drop ship: a Phantom or a Pelican the map's Firefight kit parks; about 8 seconds in, and a squad waits while the ship is out) |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
 | `hunt`, `erase_squad` | squad | `ai.squads` | queued | named |
 | `fly` | object, path label, time | `vehicles.drive` | queued | not built (a vehicle flown along a `path` label in the stated ticks, facing its tangent; the host refuses it, by name) |

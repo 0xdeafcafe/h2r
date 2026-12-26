@@ -14,13 +14,13 @@ use crate::rules::world::squads as host;
 
 const AI: u32 = 0x100a_0000;
 const SQUADS: u32 = 0x100a_1000;
-const STARTS: u32 = 0x100a_2000;
+pub(super) const STARTS: u32 = 0x100a_2000;
 const PALETTE: u32 = 0x100a_3000;
 const GROUND: u32 = 0x100a_4000;
 const ACTORS: u32 = 0x100b_0000;
-const AI_BODIES: u32 = 0x100c_0000;
+pub(super) const AI_BODIES: u32 = 0x100c_0000;
 /// A squad no actor of the script's is in.
-const NOBODY: u32 = 0xffff;
+pub(super) const NOBODY: u32 = 0xffff;
 
 const WAVE: &str = r#"
 rules "Wave" 1
@@ -39,13 +39,13 @@ on kill(v, k) { erase_squad(squad(1)) }
 on tick { alive = squad_alive(squad(1)) }
 "#;
 
-fn pair(m: &mut FakeGuest, at: u32, count: u32, address: u32) {
+pub(super) fn pair(m: &mut FakeGuest, at: u32, count: u32, address: u32) {
     m.put_u32(at, count).put_u32(at + 4, address);
 }
 
 /// The scenario's kit: `ff_slot_00`, `ff_slot_01` and the Elite's class
 /// record, on the Covenant's team.
-fn put_kit(m: &mut FakeGuest) {
+pub(super) fn put_kit(m: &mut FakeGuest) {
     pair(m, SCNR + 0x160, 3, SQUADS);
     m.map(SQUADS, 3 * 0x74);
     for (i, name) in ["ff_slot_00", "ff_slot_01", "ff_class_elite"].into_iter().enumerate() {
@@ -62,7 +62,7 @@ fn put_kit(m: &mut FakeGuest) {
 }
 
 /// Two AI units in no squad: the ones a placement "makes".
-fn put_actors(m: &mut FakeGuest) -> [Actor; 2] {
+pub(super) fn put_actors(m: &mut FakeGuest) -> [Actor; 2] {
     let pool = fake::datums::<Actor>(m, ACTORS, 8);
     m.put_u32(guest_layout::global::ACTORS.base, pool.array.addr)
         .put_u32(guest_layout::global::OBJECTS.base, OBJECTS);
@@ -97,10 +97,35 @@ fn started(src: &str) -> (FakeGuest, Arc<Shared>, [Actor; 2]) {
     (m, s, actors)
 }
 
-/// One whole tick `n`: the boundary's calls over an engine whose placement
-/// puts the actors in the squad, whose erase takes them out and whose ground
-/// is at 0, then the tick's end. Returns the calls it made.
+/// What the engine of [`tick_over`] answers.
+#[derive(Clone, Copy)]
+pub(super) struct Engine {
+    pub authority: bool,
+    /// There is ground at 0, else none anywhere.
+    pub ground: bool,
+}
+
+/// One whole tick `n` over the host's engine, with ground everywhere.
 fn whole_tick(s: &Arc<Shared>, m: &mut FakeGuest, actors: [Actor; 2], n: u32) -> Vec<GuestCall> {
+    tick_over(s, m, actors, n, Engine { authority: true, ground: true })
+}
+
+/// Attaches the actor's unit `i` to `ship`, or to nothing.
+fn seat(m: &mut dyn GuestMemory, i: usize, ship: u32) {
+    Object::at(AI_BODIES + i as u32 * 0x1000).set(m, Object::PARENT, Datum(ship)).unwrap();
+}
+
+/// One whole tick `n`: the boundary's calls over an engine whose placement
+/// puts idle actors in the squad, whose erase takes them out, whose load
+/// seats the squad and whose put moves the object, then the tick's end.
+/// Returns the calls it made.
+pub(super) fn tick_over(
+    s: &Arc<Shared>,
+    m: &mut FakeGuest,
+    actors: [Actor; 2],
+    n: u32,
+    engine: Engine,
+) -> Vec<GuestCall> {
     m.put_u32(GAME_TIME + 8, TICK + n - 1);
     let work = s.lock().pre_tick(m);
     let mut calls = Vec::new();
@@ -110,18 +135,39 @@ fn whole_tick(s: &Arc<Shared>, m: &mut FakeGuest, actors: [Actor; 2], n: u32) ->
             move |cx: Cx| -> EntryFuture { Box::pin(run_work(cx, Arc::clone(&shared), work.clone(), 0)) };
         let guest = std::mem::replace(m, FakeGuest::new());
         let run = testing::run(&entry, guest, Regs::default(), |c, m| {
-            let mut eax = u32::from(c.target == points::GAME_ENGINE_AUTHORITATIVE.base);
+            let mut eax = u32::from(engine.authority && c.target == points::GAME_ENGINE_AUTHORITATIVE.base);
             if c.target == points::AI_SQUAD_PLACE.base {
-                for a in actors.iter().take(c.eax.unwrap_or(0) as usize) {
+                let idle: Vec<&Actor> = actors.iter().filter(|a| a.squad(&*m).unwrap() == NOBODY).collect();
+                for a in idle.into_iter().take(c.eax.unwrap_or(0) as usize) {
                     a.set_squad(&mut *m, c.args[0]).unwrap();
                 }
-            } else if c.target == points::AI_ERASE.base {
-                for a in actors {
-                    if a.squad(&*m).unwrap() == c.args[0] {
-                        a.set_squad(&mut *m, NOBODY).unwrap();
+            } else if c.target == points::OBJECT_LIST_FROM_AI.base {
+                // The list is the squad's own number here.
+                eax = c.args[0];
+            } else if c.target == points::VEHICLE_LOAD.base {
+                for (i, a) in actors.iter().enumerate() {
+                    if a.squad(&*m).unwrap() == c.args[1] {
+                        seat(&mut *m, i, c.edx.unwrap());
+                        eax += 1;
                     }
                 }
-            } else if c.target == points::SIM_COLLISION_QUERY.base {
+            } else if c.target == points::VEHICLE_UNLOAD.base {
+                for i in 0..actors.len() {
+                    seat(&mut *m, i, u32::MAX);
+                }
+            } else if c.target == points::OBJECT_SET_TRANSFORM.base {
+                let handle = guest_layout::DatumHandle::from_raw(c.args[0]).unwrap();
+                let (_, body) = guest_layout::view::objects::get(&*m, handle).unwrap().unwrap();
+                body.set_position(&mut *m, put_at(c)).unwrap();
+                eax = 1;
+            } else if c.target == points::AI_ERASE.base {
+                for (i, a) in actors.iter().enumerate() {
+                    if a.squad(&*m).unwrap() == c.args[0] {
+                        a.set_squad(&mut *m, NOBODY).unwrap();
+                        seat(&mut *m, i, u32::MAX);
+                    }
+                }
+            } else if c.target == points::SIM_COLLISION_QUERY.base && engine.ground {
                 let (start, record) = (c.args[1], c.args[5]);
                 let [x, y, _] = m.vec3(start).unwrap();
                 for (k, v) in [x, y, 0.0].into_iter().enumerate() {
@@ -140,8 +186,13 @@ fn whole_tick(s: &Arc<Shared>, m: &mut FakeGuest, actors: [Actor; 2], n: u32) ->
     calls
 }
 
-fn made(calls: &[GuestCall], target: u32) -> Vec<GuestCall> {
+pub(super) fn made(calls: &[GuestCall], target: u32) -> Vec<GuestCall> {
     calls.iter().filter(|c| c.target == target).cloned().collect()
+}
+
+/// Where a put puts its object: the pose rides under the nine arguments.
+pub(super) fn put_at(put: &GuestCall) -> [f32; 3] {
+    [9, 10, 11].map(|i| f32::from_bits(put.args[i]))
 }
 
 #[test]

@@ -250,6 +250,10 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
                         thing(&s.at);
                     }
                 }
+                Action::DropShip { squad } => {
+                    thing(&squad.squad);
+                    thing(&squad.at);
+                }
                 _ => {}
             }
         }
@@ -716,11 +720,6 @@ fn row(line: &str, names: &Names) -> Option<Action> {
     let thing = |word: &str| names.thing_at(word).map(|t| t.name.clone());
     if let Some(rest) = line.strip_prefix(NOT_YET) {
         return match tokens(rest)[..] {
-            ["drop_ship", squad, class, count, at] => {
-                let count = count.parse().ok()?;
-                let squad = Placing { squad: string(squad)?, class: string(class)?, count, at: string(at)? };
-                Some(Action::DropShip { squad })
-            }
             ["cinematic", name] => Some(Action::Cinematic { name: string(name)? }),
             _ => None,
         };
@@ -741,9 +740,11 @@ fn row(line: &str, names: &Names) -> Option<Action> {
             Some(Action::Move { object: thing(object)?, to: thing(to)?, over: ticks(over)? })
         }
         ["place_squad", ..] => {
-            let squads = toks.split(|t| *t == ";").map(|one| placed(one, names)).collect::<Option<Vec<_>>>()?;
+            let one = |toks: &[&str]| placed("place_squad", toks, names);
+            let squads = toks.split(|t| *t == ";").map(one).collect::<Option<Vec<_>>>()?;
             Some(Action::Spawn { squads })
         }
+        ["drop_squad", ..] => Some(Action::DropShip { squad: placed("drop_squad", &toks, names)? }),
         ["music", "(", track, ")"] => Some(Action::PlayMusic { track: string(track)? }),
         ["music_stop", "(", ")"] => Some(Action::StopMusic),
         ["sound_to_all", "(", sound, ")"] => Some(Action::PlaySound { sound: string(sound)?, at: None }),
@@ -785,10 +786,14 @@ fn percent_of(part: &str) -> Option<u8> {
     u8::try_from((raw * 100 + one / 2) / one).ok()
 }
 
-fn placed(toks: &[&str], names: &Names) -> Option<Placing> {
-    let ["place_squad", "(", "squad", "(", squad, ")", ",", class, ",", count, ",", at, ")"] = toks else {
+/// The squad a `call` places, `place_squad` or `drop_squad`.
+fn placed(call: &str, toks: &[&str], names: &Names) -> Option<Placing> {
+    let [made, "(", "squad", "(", squad, ")", ",", class, ",", count, ",", at, ")"] = toks else {
         return None;
     };
+    if *made != call {
+        return None;
+    }
     Some(Placing {
         squad: names.thing_at(squad)?.name.clone(),
         class: string(class)?,

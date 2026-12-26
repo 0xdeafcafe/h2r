@@ -34,6 +34,8 @@ mod level;
 mod doors;
 /// A script's own squads.
 mod squads;
+/// The drop ships that bring them.
+mod drop_ships;
 /// Tag reads: the gate's tag check and the host's read of a tag's data.
 mod tag_reads;
 /// A script game on the script index and its engine object.

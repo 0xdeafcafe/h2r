@@ -392,6 +392,7 @@ pub mod id {
     pub const DAMAGE: u16 = 162;
     pub const SET_LOCKED: u16 = 163;
     pub const SET_POSITION: u16 = 164;
+    pub const DROP_SQUAD: u16 = 165;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -830,6 +831,10 @@ pub const ENTRIES: &[Entry] = &[
     // `set_position(o, part)`: a machine of the map (a lift) sent to a part
     // of the way along its own travel, 0 to 1.
     act(id::SET_POSITION, "set_position", &[Object, Fixed], Some("objects.move"), Now, Named),
+    // `drop_squad(s, class, n, at)`: `place_squad` by the class's drop ship.
+    // It flies in, unloads at the place and leaves; a squad for a ship that
+    // is out waits for it (`game::rules::world::drop_ships`).
+    act(id::DROP_SQUAD, "drop_squad", &[Squad, Class, Int, Label], Some("ai.squads"), Queued, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.

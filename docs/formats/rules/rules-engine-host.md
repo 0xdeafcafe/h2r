@@ -55,7 +55,7 @@ not do yet (`runtime::host_refusal`): an event other than `init`,
 kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `is_objective`, `carrier_of`, the label reads (`label_number`,
 `label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and
-`time_of_day`; an action other than `place_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
+`time_of_day`; an action other than `place_squad`, `drop_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
 `sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to`, `stop`, `set_open`, `set_locked` and `set_position`; a variant field other than `team_play`, `score_limit`,
 `time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
@@ -162,6 +162,35 @@ map's Firefight kit through Firefight's own routines
 Clients run no script. Each has every actor from the actor channel, and
 one that joins in the middle has the whole set in its first key
 (`crate::actor_net::host`).
+
+**Drop ships.** `drop_squad` brings a squad in the ship the map's Firefight
+kit parks (`ff_ship_phantom`, `ff_ship_pelican`), with Firefight's own ship
+routines (`firefight::ship`) and the script's own trip
+(`rules/world/drop_ships.rs`).
+
+```text
+ drop_squad   flies in     unloads    flies out    parked again
+  |---------- 8 s --------|- 2 s -|---- 8 s ----|
+  the squad is aboard     the squad, and those the ship had no seat for,
+                          are on the ground
+```
+
+| Moment | What the host does |
+|---|---|
+| start, reload | a class whose kind of ship the map's kit does not park blocks the start, and refuses the reload, by name |
+| `drop_squad(s, class, n, label)` | the ship is put 8 seconds out on the line to the label's thing, held in the air, and the squad seated in it. No ground under the thing, or nobody seated, is an error in `rules.state` and the ship is parked |
+| each tick | the ship is put at its place on the way (`OBJECT_SET_TRANSFORM` with notify) |
+| the ship is out | a squad for the same kind waits, up to 16, first come first served. `erase_squad` forgets one that waits |
+| a new round, the script stops | a ship that is out is parked, and those that wait are forgotten |
+| a reload | the trip goes on when the new program places squads, else the ship is parked |
+| a snapshot of the match | refused while a ship is out |
+
+A client flies nothing. It is sent the ship by the vehicle's entity and the
+riders by theirs, so one that joins in the middle has the ship where it is.
+Not run in a game: a second machine seeing the ship move (R3), the ship's
+physics with riders aboard (R7), and the host leaving with a ship out, which
+stays where it was. A film moved to a point where a ship was out leaves the
+ship there until its next trip.
 
 **Presses.** `on press` comes from `CONTROL_PRESS` (`0x107840`), which the
 host runs for its own players' presses and for the device event a client

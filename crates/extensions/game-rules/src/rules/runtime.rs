@@ -78,6 +78,7 @@ use super::guest;
 use super::world::data;
 use super::world::machines;
 use super::world::map_tags::{self, TagIndex};
+use super::world::drop_ships::DropShips;
 use super::world::squads::{self, Squads};
 use super::world::zones::{self, Change, Seen, Zones};
 use sim_state::SimEvent;
@@ -295,6 +296,8 @@ pub const ACTIONS: &[u16] = &[
     id::PLACE_SQUAD,
     id::HUNT,
     id::ERASE_SQUAD,
+    // By the kit's ship (`super::world::drop_ships`).
+    id::DROP_SQUAD,
 ];
 
 /// Where the `RULES` record lives: the process's `SimExt` blob in the
@@ -489,6 +492,11 @@ pub enum Call {
     /// `place_squad`: a kit class placed around a thing of the map
     /// (`super::world::squads::place`).
     PlaceSquad(super::world::squads::Place),
+    /// `drop_squad`: the same squad, brought by its faction's drop ship. The
+    /// boundary makes a trip of it (`super::world::drop_ships`).
+    DropSquad(super::world::squads::Place),
+    /// What a drop ship's trip does at this boundary.
+    Ship(super::world::drop_ships::Act),
     /// `hunt`: the squad in a slot sent at the players.
     Hunt(u8),
     /// `erase_squad`, or a script's squads going with its round or itself:
@@ -540,6 +548,8 @@ impl Call {
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
             Call::PlaceSquad(_) => "place_squad",
+            Call::DropSquad(_) => "drop_squad",
+            Call::Ship(act) => act.name(),
             Call::Hunt(_) => "hunt",
             Call::EraseSquad(_) => "erase_squad",
         }
@@ -734,6 +744,8 @@ pub struct Running {
     wants_damage: bool,
     /// The map's kit and the squads the script has out.
     squads: Squads,
+    /// The drop ships that bring them, out and waited for.
+    ships: DropShips,
 }
 
 impl Running {
@@ -937,6 +949,7 @@ fn sync(r: &mut Running, store: &dyn Store) -> Result<(), String> {
     r.vm = Vm::resume(r.vm.ir().clone(), r.options, ext)
         .map_err(|e| format!("resuming from the RULES record: {e}"))?;
     r.squads.reverted();
+    r.ships.reverted();
     r.written = now;
     Ok(())
 }
@@ -1543,6 +1556,7 @@ impl Runtime {
             carried,
             wants_damage: damage,
             squads,
+            ships: DropShips::default(),
         };
         if let Err(why) = save(&mut running, &mut *self.store) {
             return self.refuse(full, why);
@@ -1582,6 +1596,7 @@ impl Runtime {
             && r.authority == Some(true)
         {
             self.left = r.squads.take_out();
+            self.left.extend(r.ships.take_out());
             if machines::works(r.vm.ir()) {
                 self.left.push(Call::FreeMachines { doors: true });
             }
@@ -1737,6 +1752,10 @@ impl Runtime {
         }
         r.pending = held;
         r.squads.boundary(&calls);
+        let unsent = {
+            let Running { squads, ships, .. } = &mut **r;
+            ships.boundary(m, squads.kit(), tick, &mut calls)
+        };
         let sight: Vec<_> = if r.vm.ext().stopped.is_none() {
             r.vm.sight()
                 .iter()
@@ -1745,6 +1764,9 @@ impl Runtime {
         } else {
             Vec::new()
         };
+        for why in unsent {
+            self.error(tick, "drop_squad", why);
+        }
         (ask_authority || !calls.is_empty() || !sight.is_empty()).then_some(Work {
             tick,
             ask_authority,
@@ -1822,8 +1844,11 @@ impl Runtime {
         // handlers ask for theirs.
         if let Status::Running(r) = &mut self.status {
             let old = r.squads.take_out();
-            r.pending.retain(|c| !matches!(c, Call::PlaceSquad(_) | Call::Hunt(_) | Call::Machine(..)));
+            r.pending.retain(|c| {
+                !matches!(c, Call::PlaceSquad(_) | Call::DropSquad(_) | Call::Hunt(_) | Call::Machine(..))
+            });
             r.pending.extend(old);
+            r.pending.extend(r.ships.take_out());
             if machines::works(r.vm.ir()) {
                 r.pending.push(Call::FreeMachines { doors: true });
             }
@@ -2153,6 +2178,7 @@ impl Runtime {
         if !keeps {
             let left = r.squads.take_out();
             r.pending.extend(left);
+            r.pending.extend(r.ships.take_out());
         }
         // So do the locks and the doors held open, which a script that has no
         // word for them could never let go.
@@ -2177,9 +2203,12 @@ impl Runtime {
     }
 
     /// Why a snapshot can't be taken now: calls wait for the tick boundary
-    /// outside guest memory.
+    /// outside guest memory, or a drop ship is on its way there.
     pub fn snapshot_blocker(&self) -> Option<String> {
         let r = self.running()?;
+        if r.ships.busy() {
+            return Some("a drop ship is on its way outside guest memory".into());
+        }
         (!r.pending.is_empty()).then(|| {
             format!(
                 "{} rules calls wait for the next tick boundary outside guest memory",

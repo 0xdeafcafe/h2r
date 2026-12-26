@@ -1,6 +1,6 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and two actions have no words in the language.
+Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and one action has no words in the language.
 Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`). Tests: `rules::events::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
 Switch: none.
 
@@ -58,7 +58,7 @@ test" is `h2 rules run`; "in a game" is the host in
 | remove an object | yes | yes | `delete` |
 | spawn a squad or a wave, remove a squad | yes | yes, on a map with a Firefight kit | `place_squad`, `erase_squad` |
 | script lines | yes | what they call | themselves |
-| drop ship | no | no: only Firefight's director flies them | `// not yet: drop_ship` |
+| a squad by drop ship | yes | yes, on a map whose Firefight kit parks the class's ship | `drop_squad` |
 | title | yes | yes | `title` |
 | checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
 | damage an object | yes | yes | `damage` |
@@ -181,6 +181,7 @@ host alone, so it ends when the host leaves:
 | Doors, lifts | stay as they stand | are sent as they stand | stay as they stand | go back to where the map starts them |
 | Locks | come off | hold: only the host opens a door | hold when the script still locks, else come off | come off |
 | Squads | end with the script | are sent | stay when the script still uses squads | are removed |
+| Drop ship | one that is out stays where it was | is sent where it is | finishes its trip when the script still uses squads, else is parked | is parked, and the squads that wait for it are forgotten |
 | Objective | ends with the script | is sent | carries on | is cleared |
 | Title | ends with the script | one that is over is not shown | has nothing to keep | has nothing to keep |
 | Checkpoint | ends with the script | the player starts near a team-mate's place | carries on | ends |
@@ -204,6 +205,11 @@ host alone, so it ends when the host leaves:
   map with no kit, or without a class the list names, does not start the
   script and says which. A match holds 32 actors at once, so a wave is at
   most 32 and one past what is alive is refused in the game's log.
+- A drop ship is a Phantom for the Covenant's classes and a Pelican for the
+  marines'. The Flood has none. A class with no ship on the map does not start
+  the script. The trip in takes 8 seconds, and those the ship has no seat for
+  land on foot as it unloads. The ship is gone 10 seconds later, and a squad
+  sent for while it is out waits its turn.
 - A spawned squad guards where it stands and fights what it sees. A script
   line `hunt(squad(w))` sends it at the players.
 

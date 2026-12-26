@@ -156,6 +156,7 @@ fn every_action() -> Vec<Action> {
         Action::GoTo { machine: "Lift".into(), percent: 75 },
         Action::Spawn { squads: vec![placing(3)] },
         Action::Spawn { squads: vec![placing(3), placing(1)] },
+        Action::DropShip { squad: placing(4) },
         Action::StopMusic,
         message("The \"gate\" is open"),
         Action::Message { to: Audience::Team(1), text: "Hold on".into() },
@@ -243,14 +244,13 @@ fn sounds_and_a_players_message_go_to_source_and_back() {
 #[test]
 fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
     let missing = vec![
-        Action::DropShip { squad: placing(4) },
         Action::Cinematic { name: "c01_intro".into() },
     ];
     let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
     let src = round_trips(&events);
     assert!(src.contains("    // not yet: cinematic \"c01_intro\"\n"), "{src}");
     let found = errors(BASE, &events);
-    assert_eq!(found.len(), 2, "{}", shown(&found));
+    assert_eq!(found.len(), 1, "{}", shown(&found));
     for (i, f) in found.iter().enumerate() {
         assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
         assert!(matches!(f.problem, Problem::Missing(_)), "{f}");

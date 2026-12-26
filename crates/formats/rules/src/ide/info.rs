@@ -399,6 +399,12 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              The match is not saved and nothing is put back: scores, squads and doors stay as they are. \
              It holds until the next one, a `spawn_areas` or `spawn_near` for the team, or the round's end."
         }
+        caps::id::DROP_SQUAD => {
+            "Places a squad as `place_squad` does, by the drop ship of its class: a Phantom or a Pelican \
+             the map's Firefight kit parks. It flies in for 8 seconds and unloads, and those it has no seat for \
+             land on foot. A squad sent for while the ship is out waits for it. \
+             A map with no such ship refuses the script."
+        }
         caps::id::DAMAGE => {
             "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
              A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \

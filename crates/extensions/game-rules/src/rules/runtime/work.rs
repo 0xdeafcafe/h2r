@@ -100,6 +100,10 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::OfferPick(ref ask) => crate::rules::world::pick::open(cx, ask).await,
             Call::OfferChoice(ref ask) => crate::rules::world::choice::open(cx, ask).await,
             Call::PlaceSquad(ref squad) => crate::rules::world::squads::place(cx, squad).await,
+            // Made a trip of at the boundary by `Runtime::pre_tick`
+            // (`crate::rules::world::drop_ships`), whose acts come here.
+            Call::DropSquad(_) => Ok(()),
+            Call::Ship(ref act) => crate::rules::world::drop_ships::apply(cx, act).await,
             Call::Hunt(slot) => crate::rules::world::squads::hunt(cx, slot).await,
             Call::EraseSquad(slot) => crate::rules::world::squads::erase(cx, slot).await,
         };

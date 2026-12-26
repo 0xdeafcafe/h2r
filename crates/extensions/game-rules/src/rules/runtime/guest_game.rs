@@ -375,7 +375,7 @@ impl Game for GuestGame<'_> {
             // queries from it): no engine call.
             id::ROLE_TRAITS => None,
             id::HOVER | id::UNLOAD => crate::rules::world::vehicles::plan(self.m, self.table, call),
-            id::PLACE_SQUAD | id::HUNT | id::ERASE_SQUAD => {
+            id::PLACE_SQUAD | id::DROP_SQUAD | id::HUNT | id::ERASE_SQUAD => {
                 crate::rules::world::squads::plan(self.m, self.table, call)
             }
             id::RESET_OBJECTIVE => match found.args.first() {

@@ -1,6 +1,6 @@
 //! A script's own squads on the host: `place_squad`, `hunt`, `erase_squad`,
 //! `squad_alive` and `on squad_dead` (docs/formats/rules/rules-engine-host.md,
-//! "Squads").
+//! "Squads"). `drop_squad` brings one by ship ([`super::drop_ships`]).
 //!
 //! The map's Firefight kit holds what a match places a squad from: the 16
 //! slots (`ff_slot_NN`), the classes and their characters, the zones and the
@@ -92,7 +92,7 @@ impl Squads {
     pub fn boundary(&mut self, calls: &[Call]) {
         for call in calls {
             match call {
-                Call::PlaceSquad(p) if p.slot < 16 => self.placed |= 1 << p.slot,
+                Call::PlaceSquad(p) | Call::DropSquad(p) if p.slot < 16 => self.placed |= 1 << p.slot,
                 Call::EraseSquad(slot) if *slot < 16 => {
                     self.placed &= !(1 << slot);
                     if let Some(seen) = &mut self.seen {
@@ -136,16 +136,16 @@ impl Squads {
 
 /// Whether the script places, orders, counts or hears of squads.
 pub fn uses(ir: &Ir) -> bool {
-    let entries = [id::PLACE_SQUAD, id::HUNT, id::ERASE_SQUAD, id::SQUAD_ALIVE];
+    let entries = [id::PLACE_SQUAD, id::DROP_SQUAD, id::HUNT, id::ERASE_SQUAD, id::SQUAD_ALIVE];
     ir.handlers.iter().any(|h| {
         h.event == Event::SquadDead
             || h.code.iter().any(|op| matches!(op, Op::Call { entry, .. } if entries.contains(entry)))
     })
 }
 
-/// What the map lacks of the script's squads: a kit, and each class it
-/// names by its text. A class that comes from a table is looked up when it
-/// is placed, and refused there by its name.
+/// What the map lacks of the script's squads: a kit, each class it names by
+/// its text, and the ship of each it drops. A class that comes from a table
+/// is looked up when it is placed, and refused there by its name.
 pub fn problems(ir: &Ir, kit: Option<&KitLayout>) -> Vec<String> {
     if !uses(ir) {
         return Vec::new();
@@ -153,21 +153,27 @@ pub fn problems(ir: &Ir, kit: Option<&KitLayout>) -> Vec<String> {
     let Some(kit) = kit else {
         return vec![NO_KIT.into()];
     };
-    let mut lacking: Vec<&str> = ir.handlers.iter().flat_map(|h| classes(ir, h)).collect();
-    lacking.sort_unstable();
-    lacking.dedup();
-    lacking
+    let named = |entries: &[u16]| {
+        let mut classes: Vec<&str> = ir.handlers.iter().flat_map(|h| classes(ir, h, entries)).collect();
+        classes.sort_unstable();
+        classes.dedup();
+        classes
+    };
+    let lacking = named(&[id::PLACE_SQUAD, id::DROP_SQUAD])
         .into_iter()
         .filter(|c| row(kit, c).is_none())
-        .map(|c| format!("{}; the script places \"{c}\"", has(kit)))
-        .collect()
+        .map(|c| format!("{}; the script places \"{c}\"", has(kit)));
+    lacking.chain(super::drop_ships::problems(&named(&[id::DROP_SQUAD]), kit)).collect()
 }
 
-/// The classes a handler's `place_squad` calls name by their text.
-fn classes<'a>(ir: &'a Ir, h: &'a Handler) -> Vec<&'a str> {
+/// The classes a handler's calls of `entries` name by their text.
+fn classes<'a>(ir: &'a Ir, h: &'a Handler, entries: &[u16]) -> Vec<&'a str> {
     let mut out = Vec::new();
     for (at, op) in h.code.iter().enumerate() {
-        let Op::Call { entry: id::PLACE_SQUAD, args, .. } = op else { continue };
+        let Op::Call { entry, args, .. } = op else { continue };
+        if !entries.contains(entry) {
+            continue;
+        }
         let Some(class) = args.get(1) else { continue };
         let set = h.code[..at].iter().rev().find(|op| match op {
             Op::Const { dst, .. } | Op::Move { dst, .. } | Op::TableRead { dst, .. } | Op::Load { dst, .. } => {
@@ -184,11 +190,11 @@ fn classes<'a>(ir: &'a Ir, h: &'a Handler) -> Vec<&'a str> {
     out
 }
 
-fn row(kit: &KitLayout, class: &str) -> Option<u16> {
+pub(super) fn row(kit: &KitLayout, class: &str) -> Option<u16> {
     kit.classes.iter().find(|(name, _)| name == class).map(|&(_, row)| row)
 }
 
-fn has(kit: &KitLayout) -> String {
+pub(super) fn has(kit: &KitLayout) -> String {
     let names: Vec<&str> = kit.classes.iter().map(|(name, _)| name.as_str()).collect();
     format!("this map's squads are {}", names.join(", "))
 }
@@ -199,18 +205,19 @@ fn has(kit: &KitLayout) -> String {
 pub fn plan(m: &dyn GuestMemory, table: Option<&Table>, call: &VmCall) -> Option<Call> {
     match (call.entry.id, call.args.as_slice()) {
         (
-            id::PLACE_SQUAD,
+            entry @ (id::PLACE_SQUAD | id::DROP_SQUAD),
             [Arg::Squad(slot), Arg::Class(Some(class)), Arg::Int(count), Arg::Label(label)],
         ) => {
             let things = table.map_or_else(Vec::new, |t| t.labelled(label));
             let thing = (!things.is_empty()).then(|| things[usize::from(*slot) % things.len()].object);
-            Some(Call::PlaceSquad(Place {
+            let place = Place {
                 slot: *slot,
                 class: class.clone(),
                 count: *count,
                 at: thing.and_then(|o| super::objects::position(m, table, o)),
                 facing: thing.and_then(|o| super::objects::yaw(m, o)),
-            }))
+            };
+            Some(if entry == id::DROP_SQUAD { Call::DropSquad(place) } else { Call::PlaceSquad(place) })
         }
         (id::HUNT, [Arg::Squad(slot)]) => Some(Call::Hunt(*slot)),
         (id::ERASE_SQUAD, [Arg::Squad(slot)]) => Some(Call::EraseSquad(*slot)),
@@ -235,8 +242,24 @@ fn zone_at(kit: &KitLayout, at: [f32; 3]) -> u8 {
         .unwrap_or(::firefight::NO_ZONE)
 }
 
+/// A squad the match can hold, as the kit's calls take it.
+pub(super) struct Ready {
+    pub kit: KitLayout,
+    pub placement: Placement,
+    pub spot: ::firefight::Spot,
+    /// The guest block its ground casts use.
+    pub scratch: u32,
+}
+
 /// Places a squad on foot around its place, on a team no player holds.
 pub async fn place(cx: &Cx, p: &Place) -> anyhow::Result<()> {
+    let r = ready(cx, p)?;
+    kit::place_squad_around(cx, &r.kit, r.placement, r.spot, r.scratch).await
+}
+
+/// Checks a squad against the map and the match, on a team no player holds,
+/// and switches the match's AI on for it.
+pub(super) fn ready(cx: &Cx, p: &Place) -> anyhow::Result<Ready> {
     let scratch = Some(SCRATCH.load(Ordering::SeqCst))
         .filter(|&a| a != 0)
         .ok_or_else(|| anyhow::anyhow!("the squads' scratch memory is not set"))?;
@@ -273,7 +296,7 @@ pub async fn place(cx: &Cx, p: &Place) -> anyhow::Result<()> {
     // Retail leaves a match's AI off: a kit map has it ready, and the first
     // squad switches it on.
     cx.write(|m| kit::switch_ai_on(m)).map_err(kit::guest)?;
-    kit::place_squad_around(cx, &kit, placement, spot, scratch).await
+    Ok(Ready { kit, placement, spot, scratch })
 }
 
 /// Sends a squad at the players.

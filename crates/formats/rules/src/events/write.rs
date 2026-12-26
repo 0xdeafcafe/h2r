@@ -313,11 +313,13 @@ impl Book {
                         wanted.push((part, &s.at, Wants::SquadPlace));
                     }
                 }
+                Action::DropShip { squad: s } => {
+                    wanted.push((part, &s.squad, Wants::Squad));
+                    wanted.push((part, &s.at, Wants::SquadPlace));
+                }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
                 Action::Damage { object, .. } => wanted.push((part, object, Wants::Object)),
-                // A drop ship names things too, but is a comment for now:
-                // the level need not have them.
                 _ => {}
             }
         }
@@ -581,11 +583,7 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
             squads.iter().try_for_each(placing)?;
             range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
-        Action::DropShip { squad } => {
-            one_line(&squad.squad)?;
-            one_line(&squad.at)?;
-            placing(squad)
-        }
+        Action::DropShip { squad } => placing(squad),
         Action::PlayMusic { track } => path(track),
         Action::PlaySound { sound, .. } => path(sound),
         Action::Message { to, text: t } => {
@@ -966,9 +964,10 @@ fn test(c: &Condition, names: &Names) -> String {
     }
 }
 
-fn placed(p: &Placing, names: &Names) -> String {
+/// A squad placed by `call`, `place_squad` or `drop_squad`.
+fn placed(call: &str, p: &Placing, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
-    format!("place_squad(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
+    format!("{call}(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
 }
 
 /// So many in a hundred, as the language's part of one.
@@ -992,10 +991,10 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
         }
         Action::GoTo { machine, percent } => format!("set_position({}, {})", word(machine), part_of(*percent)),
         Action::Move { object, to, over } => format!("move_to({}, {}, {})", word(object), word(to), time(*over)),
-        Action::Spawn { squads } => squads.iter().map(|p| placed(p, names)).collect::<Vec<_>>().join("; "),
-        Action::DropShip { squad: p } => {
-            format!("{NOT_YET} drop_ship {} {} {} {}", quote(&p.squad), quote(&p.class), p.count, quote(&p.at))
+        Action::Spawn { squads } => {
+            squads.iter().map(|p| placed("place_squad", p, names)).collect::<Vec<_>>().join("; ")
         }
+        Action::DropShip { squad } => placed("drop_squad", squad, names),
         Action::PlayMusic { track } => format!("music({})", quote(track)),
         Action::StopMusic => "music_stop()".into(),
         Action::PlaySound { sound, at: None } => format!("sound_to_all({})", quote(sound)),

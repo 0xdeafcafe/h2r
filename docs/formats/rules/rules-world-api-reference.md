@@ -97,8 +97,8 @@ refuses scripts using them at start. [Retail traces for R6 and R7](../../extensi
 
 | Entry | Held back by |
 |---|---|
-| `fly` in the rules runtime | the mover's `Flights` state lives in Firefight's match; a plain script's host has none, and the pose after physics steps with riders and contacts is R7 |
-| `place_squad_in` in the rules runtime | the squad entry is Firefight's; the plain rules host has no squad placement |
+| `fly` in the rules runtime | `drop_squad` flies the kit's ship; a script's own path and vehicle have no such call on the plain rules host, and the pose after physics steps with riders and contacts is R7 |
+| `place_squad_in` in the rules runtime | `drop_squad` seats a squad in the kit's ship; a script's own vehicle has no such call on the plain rules host |
 | `seat`, `eject`, `vehicle_riders`, `vehicle_driver` | host seat selection, player actions and synchronous seat reads |
 | the kit's ship and paths in the plain rules host | the kit's ships are `ff_ship_<kind>` and its paths are the point sets `ff_path_NN`, which the Firefight guest reads (`firefight::guest::read_kit`); a plain script has no label for them. R8 settles headroom per map |
 
@@ -163,6 +163,7 @@ and bounces").
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
 | `place_squad`, `place_squad_at`, `hunt`, `erase_squad`, `squad_alive` | exist | `actor_net::squads::SquadEntry` | named | the host log; bodies by unit entities |
+| `drop_squad` | exists | Firefight's ship routines, flown by the plain rules host (`rules/world/drop_ships.rs`) | named; R3 and R7 pending | the vehicle entity (type 12); bodies by unit entities |
 | `go_to(s, zone)`, `hold(s, zone)` | `squad_go`, `squad_hold` | `AI_SET_ORDERS` (`0x275cb0`) with an order the kit authors for each drop zone and each labelled zone, as it authors `ff_hunt` (firefight.md "Guest boundary") | named point; the kit's orders not built | the host decides; bodies replicate |
 | `follow(s, p)` | `squad_follow` | an order's follow target, a field the kit writes empty; how the engine resolves it is not read | untraced | as above |
 | `attack(s, o)` | `squad_attack` | no entry; `AI_TARGET_SCORE` (`0x265d30`) is the point a preference would answer | traced | as above |

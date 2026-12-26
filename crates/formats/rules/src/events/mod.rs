@@ -226,6 +226,8 @@ pub enum Action {
     Move { object: String, to: String, over: Ticks },
     /// One squad, or the squads of a wave at once.
     Spawn { squads: Vec<Placing> },
+    /// One squad, brought by the drop ship of its kind: it flies in, unloads
+    /// at the place and leaves.
     DropShip { squad: Placing },
     PlayMusic { track: String },
     StopMusic,
@@ -321,9 +323,6 @@ impl Action {
 
     pub fn support(&self) -> Support {
         match self {
-            Action::DropShip { .. } => {
-                Support::Missing("drop ships fly for Firefight's director alone, and a script has no call for one")
-            }
             Action::Cinematic { .. } => Support::Missing("a script cannot play a cinematic"),
             _ => Support::Runs,
         }
