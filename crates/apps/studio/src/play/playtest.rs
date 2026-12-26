@@ -369,6 +369,7 @@ impl Play {
         if self.waiting != Waiting::Idle {
             return Err("a playtest is already in progress".into());
         }
+        self.reload_at_rest = false;
         self.refresh_pending(app, false);
         self.remember_place(app);
         self.play_world = app.session.world_rev();
@@ -490,7 +491,9 @@ impl Play {
         // Finishing the automatic boot must not start a round. A subsequent
         // Play, including one waiting on a pending edit, must release it
         // even when the session itself was never paused.
-        if held && self.own_game() && app.pairing.play_state != PlayState::Booting {
+        // Nor may a reload that an edit at rest asked for.
+        let edited = std::mem::take(&mut self.reload_at_rest);
+        if held && self.own_game() && !edited && app.pairing.play_state != PlayState::Booting {
             app.pairing.view.choose(camera::Mode::Player, None);
             app.world_release();
         } else if self.controller && !held {

@@ -98,6 +98,8 @@ mod reload_tests;
 #[cfg(all(test, unix))]
 mod warm_tests;
 #[cfg(all(test, unix))]
+mod stress_tests;
+#[cfg(all(test, unix))]
 mod grip_tests;
 #[cfg(all(test, unix))]
 mod vr_tests;
@@ -464,6 +466,9 @@ pub struct Play {
     /// (`play::rebuild::moment`).
     own_copy: Option<PathBuf>,
     own_reloaded: bool,
+    /// The reload under way is for an edit made at rest: it ends at rest
+    /// (`finish_playtest`), where one asked for by Play releases the game.
+    reload_at_rest: bool,
     /// The game has the store's sandbox image and a different tag index.
     sandbox_preview: bool,
     pub log_path: Option<PathBuf>,
@@ -586,6 +591,7 @@ impl Play {
             launched_copy: None,
             own_copy: None,
             own_reloaded: false,
+            reload_at_rest: false,
             sandbox_preview: false,
             log_path: None,
             pending_spawn: None,
@@ -1276,7 +1282,7 @@ impl Play {
         let spawn = if placed && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         let log = launch::new_log(&l.data, self.launches).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if placed && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if placed && !l.hold && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -3215,11 +3221,11 @@ impl Play {
             self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
             return;
         }
-        let at_rest = app.pairing.held;
+        let at_rest = app.pairing.held || self.sim_paused;
         let Some(s) = &self.status else { return };
-        // A game at rest (the simulation unmounted) ticks no more: the tick
-        // gates would wait for a count that never comes. The move needs the
-        // local player, which the gates below check.
+        // A game at rest or paused in place (the simulation unmounted) ticks
+        // no more: the tick gates would wait for a count that never comes.
+        // The move needs the local player, which the gates below check.
         let ticked = at_rest || (s.at.map_ticks >= SPAWN_AFTER_TICKS && s.at.ticks >= self.spawn_after_tick);
         if s.at.phase != Phase::Gameplay
             || !ticked

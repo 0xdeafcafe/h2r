@@ -27,7 +27,7 @@ const FLAG_AT: [f32; 3] = [5.0, 6.0, 7.0];
 pub(super) const STARTS: u32 = 8;
 
 /// An invented game with a picture of one shade, and what it was sent.
-pub(super) struct Shown {
+pub(in crate::play) struct Shown {
     pub game: Game,
     _ring: Ring,
     ring: PathBuf,
@@ -37,8 +37,8 @@ pub(super) struct Shown {
 }
 
 impl Shown {
-    fn start(t: &Temp, tag: &str, shade: u8) -> Shown {
-        let game = Game::start(tag, "example", SessionKind::Local);
+    pub fn start(t: &Temp, tag: &str, map: &str, shade: u8) -> Shown {
+        let game = Game::start(tag, map, SessionKind::Local);
         game.agent.add_method("render.view", Access::Act, |_| Ok(json!({})));
         let params: Arc<Mutex<Vec<Value>>> = Arc::default();
         let sent = Arc::clone(&params);
@@ -58,7 +58,7 @@ impl Shown {
 
     /// Studio's picture of it. The invented game answers
     /// `render.picture.open` with a refusal: it presents nothing.
-    fn picture(&self) -> Picture {
+    pub fn picture(&self) -> Picture {
         let opened = Opened {
             id: 1,
             transport: Transport::Ring,
@@ -85,7 +85,7 @@ impl Shown {
     }
 }
 
-pub(super) fn script(path: &Path, body: &str) {
+pub(in crate::play) fn script(path: &Path, body: &str) {
     let _ = std::fs::remove_file(path);
     std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -107,6 +107,7 @@ impl Drop for Rig {
         for n in self.first..self.first + STARTS {
             let _ = std::fs::remove_file(launch::socket_for_launch(n));
         }
+        let _ = std::fs::remove_dir_all(launch::scratch());
     }
 }
 
@@ -125,8 +126,8 @@ impl Rig {
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
         std::fs::write(root.join("crates/apps/cli/Cargo.toml"), "").unwrap();
 
-        let old = Shown::start(&t, &format!("{tag}-old"), 40);
-        let new = Shown::start(&t, &format!("{tag}-new"), 80);
+        let old = Shown::start(&t, &format!("{tag}-old"), "example", 40);
+        let new = Shown::start(&t, &format!("{tag}-new"), "example", 80);
         script(&root.join("target/release/h2"), &old.h2(&t));
         script(&root.join("new-h2"), &new.h2(&t));
 

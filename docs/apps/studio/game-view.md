@@ -640,7 +640,9 @@ frames past the level's first at most. Playing as the Spartan, the
 level's first frame shows. The selection and the editor camera are
 Studio's, and a reload leaves both as they were. Tests:
 `studio::play::world_cut::tests::a_reload_is_first_seen_from_the_editor_camera`,
-`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`.
+`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`,
+`studio::play::stress_tests::an_edit_that_loads_the_level_again_does_not_start_play`,
+`studio::play::stress_tests::a_refused_load_at_rest_starts_the_level_again_at_rest`.
 
 ### Menu work at launch
 
@@ -672,7 +674,10 @@ Studio pairs the game after installing the document (`Play::drive_rest`, `Reques
 
 After Stop, an unmounted game keeps receiving live edits. Changes that
 require a layout reload wait for Play. A game with only session pause
-also waits for Play to receive edits.
+also waits for Play to receive edits. In a game at rest since its start,
+an edit that needs a layout reload reloads the level at once and ends at
+rest (`Play::reload_at_rest`): only Play mounts the simulation. When the
+game refuses the reload, the one started in its place is at rest too.
 
 | Step | What happens |
 |---|---|
@@ -857,7 +862,7 @@ A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_res
 
 `game.status`' `recovery` is the same state:
 `{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
-with `starting {level, step, steps, elapsed_ms, slow, load, reload}` (`reload`: what a reload is for, `null` for a first start), `retrying {why,
+with `starting {level, step, steps, elapsed_ms, slow, load, reload, after}` (`reload`: what a reload is for, `null` for a first start; `after`: why the last game stopped, on the start after it), `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
 due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
@@ -870,6 +875,25 @@ max_restarts, gave_up, log, tail, report}`. Tests:
 `studio::play::warm_tests::stop_ends_a_game_whose_level_failed_to_load`,
 `studio::api::tests::game_tests::status_reports_the_worlds_recovery_screen`,
 `studio::play::feedback::tests::link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting`.
+
+### The stress tests
+
+`studio::play::stress_tests` goes through a level as a person does, by the
+methods an agent calls, on invented games behind an `h2` that is a shell
+script. No disc or game is needed. After every frame `game.status` is
+read: the World may be loading or reconnecting, and never says a game
+exited, was lost or is being started again. After every step the open
+level's picture shows with nothing over it, and its game holds every edit.
+
+| Test | The steps |
+|---|---|
+| `rounds_of_editing_and_playing_keep_the_one_game` | camera, delete, add, move, undo, redo, lighting, Play, pause, resume, Edit, a dropped link, twice: one process throughout |
+| `switching_levels_runs_one_game_on_the_open_one` | three levels in turn and back, then three opened over each other, `game.stop`, `game.start`: one process at a time, the open level's |
+| `an_edit_that_loads_the_level_again_does_not_start_play` | an edit at rest that needs a layout reload |
+| `a_refused_load_at_rest_starts_the_level_again_at_rest` | the same, on a game that refuses `map.reload` |
+
+They do not cover what only a real game shows: its load times, its
+picture and its snapshots.
 
 ### An h2 older than Studio
 
