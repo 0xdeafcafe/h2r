@@ -150,7 +150,7 @@ fn an_entry_round_trips_with_its_map_variant() {
     app.packages_changed();
     let listed = call(&mut api, &mut app, m::FORGE_VARIANT_LIST, json!({}));
     let asset = listed["rows"][0]["asset"].as_str().unwrap().to_owned();
-    let id = content::MapId::forge(doc.base.sha256, doc.id().unwrap()).to_string();
+    let id = ::content::MapId::forge(doc.base.sha256, doc.id().unwrap()).to_string();
 
     let give = json!({"playlist": playlist, "op": "map_variant", "entry": entry, "map_variant": asset});
     call(&mut api, &mut app, m::PLAYLIST_ENTRY, give);
