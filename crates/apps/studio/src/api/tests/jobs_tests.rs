@@ -835,6 +835,7 @@ fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_mis
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn device_build_apple_data_needs_an_external_app_and_reports_staged_files() {
     use std::time::{Duration, Instant};
