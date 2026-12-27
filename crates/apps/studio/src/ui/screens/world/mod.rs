@@ -16,7 +16,6 @@ mod building;
 mod events;
 #[cfg(feature = "native")]
 mod geometry;
-#[cfg(feature = "native")]
 mod ground;
 mod hand;
 pub(super) mod land;
@@ -25,11 +24,9 @@ mod lay;
 #[cfg(feature = "native")]
 mod light;
 pub(super) mod level;
-#[cfg(feature = "native")]
 mod materials;
 #[cfg(feature = "native")]
 pub(super) mod mode;
-#[cfg(feature = "native")]
 mod paint;
 pub(super) mod parts;
 #[cfg(feature = "native")]
@@ -557,7 +554,8 @@ impl World {
         let scale = ui.io().display_framebuffer_scale();
         let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
         let level = cx.app.level;
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &camera, size) else {
+        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &dug, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;
         };

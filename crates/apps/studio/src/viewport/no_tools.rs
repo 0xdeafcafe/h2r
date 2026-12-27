@@ -1,6 +1,6 @@
-//! The viewport of a build without the tools that have documents of their
-//! own: every call of `viewport/level_tools.rs`, answering that no tool is
-//! in hand. A tool that moves to the browser build leaves this file
+//! The viewport's tools in the browser build: every call of
+//! `viewport/level_tools.rs`, for the tools it has. A tool that moves here
+//! gets its lines in that file's order; with the last of them this file goes
 //! (docs/apps/studio-web/viewport-desk.md, "The tools").
 use std::collections::BTreeSet;
 
@@ -12,7 +12,7 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, picture_marks};
+use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, picture_marks, terrain_tool};
 
 /// What the tools keep between frames.
 #[derive(Default)]
@@ -31,7 +31,10 @@ impl ToolView {
         false
     }
 
-    pub(super) fn world(&self, _desk: &Desk<'_>, _frame: usize, _marks: &mut Marks) {}
+    /// Every tool's marks in world space.
+    pub(super) fn world(&self, desk: &Desk<'_>, _frame: usize, marks: &mut Marks) {
+        terrain_tool::world(desk, marks);
+    }
 }
 
 pub(super) fn objects(_desk: &Desk<'_>) -> bool {
@@ -67,13 +70,15 @@ pub(super) fn after_pick(_stage: &mut dyn Stage, _pointer: &Pointer, _skip: usiz
 impl ViewportView {
     pub(super) fn run_tools(
         &mut self,
-        _ui: &Ui,
-        _stage: &mut dyn Stage,
+        ui: &Ui,
+        stage: &mut dyn Stage,
         _gpu: &mut Gpu<'_>,
-        _over: &Over<'_>,
+        over: &Over<'_>,
         _free: bool,
         _actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
+        // Ground's and Paint's ring, and the last hill's arrow.
+        terrain_tool::overlay(ui, &stage.desk(), over.camera, over.origin, over.size, over.by_game);
         (false, false)
     }
 
@@ -89,8 +94,10 @@ impl ViewportView {
 
     pub(super) fn hover_marks(&self, _ui: &Ui, _stage: &mut dyn Stage, _over: &Over<'_>, _uv: [f32; 2], _live: bool) {}
 
-    pub(super) fn tool_takes(&mut self, _ui: &Ui, _stage: &mut dyn Stage, _pointer: &Pointer, _press: Press, _free: bool, _size: [f32; 2]) -> bool {
-        false
+    pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
+        // Ground and Paint draw on the level's height sheet
+        // (viewport/terrain_tool.rs).
+        terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size)
     }
 
     pub(super) fn geometry_takes(

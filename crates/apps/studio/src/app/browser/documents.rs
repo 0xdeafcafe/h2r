@@ -59,11 +59,21 @@ impl App {
 
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
+        self.put_tool_away();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.highlighted.clear();
         self.sync_tags();
         self.drop_level();
+    }
+
+    /// Select, in place of a tool that works on the level that goes. What it
+    /// had under way is kept first.
+    fn put_tool_away(&mut self) {
+        if let Err(why) = self.take_world_tool(super::world_tool::WorldTool::Select) {
+            self.error(why);
+        }
+        self.desk_mut().terrain_forget();
     }
 
     /// What a copy of the open level named `name` writes, its tags' edits
@@ -75,6 +85,7 @@ impl App {
 
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
+        self.put_tool_away();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();

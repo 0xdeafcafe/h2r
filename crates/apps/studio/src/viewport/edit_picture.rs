@@ -9,17 +9,21 @@
 //! ```
 //!
 //! A session that builds no scenes has no native worlds, and the level is
-//! its grey triangles.
+//! its grey triangles. The ground's sheet lies over either
+//! ([`super::ground_picture`]).
+
+use std::collections::BTreeSet;
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
+use ground_edit::sheet::BlockId;
 use level_picture::{Level, LevelLook, LevelPicture};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{HostedBase, Viewport};
 
 use super::desk::Desk;
-use super::{Gpu, nav, upload_collision, upload_overlays};
+use super::{Gpu, ground_picture, nav, upload_collision, upload_overlays};
 
 /// What was uploaded last: the level, its placements and its marks, as the
 /// session counts them, and the layers shown.
@@ -37,6 +41,8 @@ struct Open {
     vp: Viewport,
     picture: LevelPicture,
     shown: Option<Shown>,
+    /// How many cells a square of the ground is across, once it is uploaded.
+    ground: Option<usize>,
 }
 
 /// The picture of the level that is open, and its texture.
@@ -50,9 +56,18 @@ pub(crate) struct EditPicture {
 
 impl EditPicture {
     /// Draws the level of `desk` from `camera` at `size` pixels. `level` is
-    /// a number each level opened has of its own. `None` when the texture
+    /// a number each level opened has of its own, and `dug` the blocks of the
+    /// ground that changed since it was drawn last. `None` when the texture
     /// could not be made.
-    pub(crate) fn draw(&mut self, gpu: &mut Gpu<'_>, desk: &Desk<'_>, level: u64, camera: &Camera, size: [u32; 2]) -> Option<TextureId> {
+    pub(crate) fn draw(
+        &mut self,
+        gpu: &mut Gpu<'_>,
+        desk: &Desk<'_>,
+        level: u64,
+        dug: &BTreeSet<BlockId>,
+        camera: &Camera,
+        size: [u32; 2],
+    ) -> Option<TextureId> {
         let key = (level, desk.session.world_rev());
         if self.open.as_ref().is_none_or(|o| o.level != key) {
             // The level before goes first: two do not fit beside each other.
@@ -61,6 +76,7 @@ impl EditPicture {
         }
         let open = self.open.as_mut()?;
         open.follow(gpu, desk);
+        open.follow_ground(gpu, desk, dug);
         let resized = open.draw(gpu, desk, camera, size, &mut self.gaps);
         let view = open.vp.ui_view()?;
         let id = match self.texture {
@@ -105,7 +121,7 @@ impl Open {
             vp.set_native_models(gpu.device, gpu.queue, session.native_models().cloned().unwrap_or_default());
         }
         vp.set_overlays(true);
-        Self { level, vp, picture: LevelPicture::default(), shown: None }
+        Self { level, vp, picture: LevelPicture::default(), shown: None, ground: None }
     }
 
     /// Uploads what changed since the last frame.
@@ -124,6 +140,30 @@ impl Open {
             self.vp.set_linked_models(gpu.device, scene, &shown, &session.selection(), &Default::default());
         }
         self.shown = Some(now);
+    }
+
+    /// Uploads the blocks of the ground's sheet that changed, and all of it
+    /// when none of it is there.
+    fn follow_ground(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, dug: &BTreeSet<BlockId>) {
+        let Some(sheet) = desk.terrain.sheet() else {
+            if self.ground.take().is_some() {
+                self.vp.keep_ground(&BTreeSet::new());
+            }
+            return;
+        };
+        let ground = sheet.ground();
+        let step = if ground.block_ids().count() <= ground_picture::FINE { 1 } else { 2 };
+        let whole = self.ground.replace(step) != Some(step);
+        if !whole && dug.is_empty() {
+            return;
+        }
+        for id in ground.block_ids().filter(|id| whole || dug.contains(id)) {
+            if let Some(patch) = ground.patch(id) {
+                self.vp.set_ground(gpu.device, patch.at, &ground_picture::vertices(&patch, step));
+            }
+        }
+        let at = ground.at();
+        self.vp.keep_ground(&ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect());
     }
 
     /// Whether the target was made again, so its texture is another.

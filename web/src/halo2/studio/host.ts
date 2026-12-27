@@ -15,6 +15,7 @@ import { ask, open, type Opened } from "../disc";
 import type { DocOpened, DocSaved, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
+import { keep, kept as keptFiles } from "./kept";
 import { fileName, hostEvents, levelFiles, routeDrop, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
@@ -139,6 +140,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
       break;
+    case "keep":
+      await keep(text, bytes ?? new Uint8Array());
+      break;
+    case "drop":
+      await keep(text, null);
+      break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
       break;
@@ -182,4 +189,5 @@ export function install(canvas: HTMLElement) {
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
   remember().catch(() => {});
+  keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

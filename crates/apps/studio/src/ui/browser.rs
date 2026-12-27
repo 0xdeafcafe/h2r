@@ -89,6 +89,7 @@ impl Studio {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         app.sync_chain();
+        app.desk_mut().terrain_tick();
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
             interact::set_system_text(ui, &text);
@@ -229,6 +230,15 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
+                    // Ground and Paint: the stroke, then the weather that runs,
+                    // then the tool.
+                    let ended = {
+                        let mut desk = app.desk_mut();
+                        desk.terrain_drop() || desk.terrain_stop()
+                    };
+                    if ended {
+                        continue;
+                    }
                     if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else {

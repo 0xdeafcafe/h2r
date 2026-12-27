@@ -86,6 +86,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         "saved" => Incoming::Saved { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
         "file" => Incoming::File { name: string(e, "name"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
+        "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
     })
@@ -112,6 +113,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
+        Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
+        Request::Keep { path, bytes: None } => host_request("drop", &path, None),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())

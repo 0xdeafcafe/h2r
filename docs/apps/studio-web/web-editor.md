@@ -1,7 +1,7 @@
 # The editor in the browser
 
 Status: Partly built; the disc path is not yet run in a browser ("Not verified"). live.forbes.red/couch/halo2/edit/ is Studio itself, built for `wasm32-unknown-unknown`, over the visitor's disc image or game folder, which the site's worker reads where it is: Home with the disc's maps, the Library, the tag screen, the level with its tools, undo, and a patched copy to download. The native-only tools are gated (see "Limits").
-Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `editor.rs`, `start.rs`, `files.rs`, `gated.rs`, `page.rs`, `run.rs`), `src/app/browser.rs` and `src/ui/browser.rs`, `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
+Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `editor.rs`, `start.rs`, `files.rs`, `kept.rs`, `gated.rs`, `page.rs`, `run.rs`), `src/app/browser.rs` and `src/ui/browser.rs`, `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `kept.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../../runtime/switches.md)).
 
 Studio is one crate with two builds. The `native` feature (the default) is `h2studio`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles the native build's own files of the shell, the kit, the tag screen and the level's viewport ([viewport-desk.md](viewport-desk.md#the-shell)); every native dependency is optional and belongs to `native`. Its tag document is Studio's `TagDoc`. The worker's is the web editor's `WebDoc`, with `h2_web::api`'s methods: Studio's agent API methods by the same names, params and value forms.
@@ -99,8 +99,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -119,6 +119,26 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
+## What is kept
+
+The World's tools write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`web/files.rs`). A package is **Unsorted**, made by the first edit. The page keeps those files from one visit to the next:
+
+```text
+ tool ─> /data (MemFs) ─> web/kept.rs ─ keep, drop ─> kept.ts ─> IndexedDB "h2studio"
+              ^                                            │
+              └────────────── kept {path, bytes} <─────────┘  when the page opens
+```
+
+- `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
+- A file that comes back does not cover one written since the page opened.
+- Two pages open at once keep the files of whichever wrote last.
+- The disc, its maps and their edits are not kept. File > Save patched copy is what keeps an edit of the map. The ground is no part of that copy.
+- A browser that cannot keep a file says so in the Log.
+
+| Tool | File |
+|---|---|
+| Ground, Paint | `packages/scratch/sources/<map>/terrain.json` |
+
 ## The window
 
 | Part | What it has |
@@ -129,11 +149,11 @@ A material of the visitor's own is a file, not a part of the map. File > New mat
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
-| The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground and Paint, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
-Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; a material of your own in front has a timeline of its own. The panes start in the same places every visit.
+Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, and a material of your own in front has one too. The panes start in the same places every visit.
 
 ## One command set
 
@@ -158,7 +178,8 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
+| Water, sky, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place, Volume, Ground and Paint |
+| Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
 | A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |
 | HUD editor | its picture needs the game's textures, which the page is not sent; `hud-edit` itself builds for wasm32 | the HUD's tags |

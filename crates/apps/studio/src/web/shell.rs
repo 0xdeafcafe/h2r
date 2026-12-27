@@ -10,13 +10,14 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
 
 use super::editor::{Editor, Gpu};
 use super::files::Files;
 use super::gated;
+use super::kept::Kept;
 use super::start::{Ask, Disc};
 use crate::theme::{self, icon};
 
@@ -92,6 +93,8 @@ pub enum Incoming {
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
+    /// A file of the tools' own that the page kept from the last visit.
+    Kept { path: String, bytes: Vec<u8> },
     /// Something could not be read or written.
     Failed(String),
 }
@@ -120,6 +123,9 @@ pub enum Request {
     PickMaterial,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
+    /// Keep a file of the tools' own for the next visit, or drop it when it
+    /// is gone (`crate::web::kept`).
+    Keep { path: String, bytes: Option<Vec<u8>> },
     /// Go to another page of the site.
     Navigate(String),
 }
@@ -171,6 +177,7 @@ pub struct WebStudio {
     switch_to: Option<String>,
     /// The files a document opens: the open map, over what the tools wrote.
     files: Files,
+    kept: Kept,
     requests: Vec<Request>,
 }
 
@@ -182,7 +189,9 @@ impl Default for WebStudio {
 
 impl WebStudio {
     pub fn new() -> Self {
-        Self { editor: Editor::new(), switch_to: None, files: Files::new(), requests: Vec::new() }
+        let files = Files::new();
+        files.install();
+        Self { editor: Editor::new(), switch_to: None, files, kept: Kept::default(), requests: Vec::new() }
     }
 
     /// What the page should do, in order; taken once.
@@ -204,6 +213,10 @@ impl WebStudio {
             }
             Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
+            Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
+                Ok(()) => self.editor.files_came_back(),
+                Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
+            },
             Incoming::Failed(why) => {
                 self.read();
                 self.say(Tone::Bad, why);
@@ -406,6 +419,10 @@ impl WebStudio {
         self.menu_bar(ui);
         let area = ui.main_viewport();
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
+        // A drag writes its file when it is let go of.
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.requests.extend(self.kept.changed(&self.files).into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
+        }
         for ask in self.editor.start_mut().take() {
             match ask {
                 Ask::Disc => self.requests.push(Request::PickDisc),

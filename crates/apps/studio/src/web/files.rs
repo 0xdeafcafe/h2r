@@ -15,10 +15,13 @@ use h2_web::ranges::SentMap;
 use h2_web::scenario::maps_path;
 use hostfs::{Fs, MemFs, Overlay};
 
+/// The folder of what the tools write: their packages.
+pub const DATA: &str = "/data";
+
 /// Studio's file system with at most one map open in it.
 pub struct Files {
     /// What the tools write, kept from one map to the next.
-    written: Arc<dyn Fs>,
+    written: Arc<MemFs>,
     all: Arc<dyn Fs>,
 }
 
@@ -31,8 +34,8 @@ impl Default for Files {
 impl Files {
     /// No map yet.
     pub fn new() -> Self {
-        let written: Arc<dyn Fs> = Arc::new(MemFs::new());
-        Self { all: Arc::clone(&written), written }
+        let written = Arc::new(MemFs::new());
+        Self { all: written.clone(), written }
     }
 
     /// These files with `map` as the one map, at the path returned.
@@ -43,7 +46,7 @@ impl Files {
     /// These files with a level's own and its shared caches', by name, and
     /// no other map.
     pub fn with_files(&self, files: Vec<(String, SentMap)>) -> io::Result<Self> {
-        let mut all = Overlay::new(Arc::clone(&self.written));
+        let mut all = Overlay::new(self.written.clone());
         for (name, map) in files {
             all.add(&maps_path(&name), Arc::new(map))?;
         }
@@ -57,7 +60,17 @@ impl Files {
 
     /// These files with no map.
     pub fn without_map(&self) -> Self {
-        Self { all: Arc::clone(&self.written), written: Arc::clone(&self.written) }
+        Self { all: self.written.clone(), written: Arc::clone(&self.written) }
+    }
+
+    /// Goes up with every change to what the tools wrote.
+    pub fn changes(&self) -> u64 {
+        self.written.changes()
+    }
+
+    /// Run `f` with `hostfs::portable` on what the tools wrote alone.
+    pub fn in_written<R>(&self, f: impl FnOnce() -> R) -> R {
+        hostfs::portable::scoped(self.written.clone(), f)
     }
 
     /// Run `f` with `hostfs::portable` on these files, installed or not.

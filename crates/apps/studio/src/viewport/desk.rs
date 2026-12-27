@@ -18,8 +18,9 @@ use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
     building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, water::Water,
 };
+use crate::app::terrain::TerrainTool;
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
 
@@ -60,7 +61,6 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) water: &'a Water,
     /// Ground and Paint.
-    #[cfg(feature = "native")]
     pub(crate) terrain: &'a TerrainTool,
     #[cfg(feature = "native")]
     pub(crate) building: &'a BuildingTool,
@@ -151,9 +151,8 @@ impl<'a> Desk<'a> {
 }
 
 /// Where a tool keeps its document: the edited package and the files beside
-/// the open map. A build with neither answers that there is nothing, and
-/// the document stays in memory.
-#[cfg(feature = "native")]
+/// the open map. In the browser they are the page's own
+/// (`app::desk::HostStore`).
 pub(crate) trait ToolStore {
     /// The package an edit goes to.
     fn package(&self) -> String;
@@ -173,15 +172,20 @@ pub(crate) trait ToolStore {
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
+    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
     /// The text of the recipe file `file`; `None` when there is none.
+    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
+    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String>;
     /// The bytes of a package file a block-out step writes; `None` when
     /// there is none.
+    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String>;
     /// Makes it hold `bytes`, or removes it for `None`.
+    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String>;
 }
 
@@ -213,12 +217,10 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
-    #[cfg(feature = "native")]
     pub(crate) loaded_map: Option<&'a str>,
     #[cfg(feature = "native")]
     pub(crate) water: &'a mut Water,
     /// Ground and Paint.
-    #[cfg(feature = "native")]
     pub(crate) terrain: &'a mut TerrainTool,
     #[cfg(feature = "native")]
     pub(crate) building: &'a mut BuildingTool,
@@ -258,7 +260,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) path_tool: &'a mut PathTool,
     #[cfg(feature = "native")]
     pub(crate) standing: &'a Standing,
-    #[cfg(feature = "native")]
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
 }
@@ -290,7 +291,6 @@ impl DeskMut<'_> {
             forge_mode: self.forge_mode,
             #[cfg(feature = "native")]
             water: self.water,
-            #[cfg(feature = "native")]
             terrain: self.terrain,
             #[cfg(feature = "native")]
             building: self.building,

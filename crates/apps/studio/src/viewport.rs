@@ -14,6 +14,8 @@ pub(crate) mod edit_picture;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
+#[cfg(not(feature = "native"))]
+mod ground_picture;
 pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
@@ -25,6 +27,7 @@ pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
 pub(crate) mod stage;
+pub(crate) mod terrain_tool;
 pub(crate) mod tools;
 pub(crate) mod world_marks;
 
@@ -97,8 +100,6 @@ pub(crate) mod sculpt;
 mod spots_overlay;
 #[cfg(feature = "native")]
 pub(crate) mod status_rows;
-#[cfg(feature = "native")]
-pub(crate) mod terrain_tool;
 #[cfg(feature = "native")]
 mod pool_tool;
 #[cfg(feature = "native")]

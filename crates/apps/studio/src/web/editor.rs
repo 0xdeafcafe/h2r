@@ -163,6 +163,14 @@ impl Editor {
         }
     }
 
+    /// Files of the last visit came back: the ground is read again, unless
+    /// there is one already.
+    pub fn files_came_back(&mut self) {
+        if self.app.terrain.sheet().is_none() {
+            self.app.desk_mut().terrain_forget();
+        }
+    }
+
     /// Whether a material of the visitor's own is in front.
     pub fn material_in_front(&self) -> bool {
         self.app.front_material().is_some()

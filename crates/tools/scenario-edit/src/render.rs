@@ -873,6 +873,8 @@ pub struct Viewport {
     uniforms: wgpu::Buffer,
     bind: wgpu::BindGroup,
     world: Option<(wgpu::Buffer, u32)>,
+    /// The blocks of a ground sheet, each by its cell ([`Self::set_ground`]).
+    ground: BTreeMap<[i32; 2], (wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
     construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
@@ -1247,6 +1249,7 @@ impl Viewport {
             uniforms,
             bind,
             world: None,
+            ground: BTreeMap::new(),
             markers: None,
             construction_grid: None,
             overlays: BTreeMap::new(),
@@ -1452,6 +1455,19 @@ impl Viewport {
         self.world = Self::upload(device, vertices);
         self.scene = None;
         self.atmosphere = AtmosphereUniforms::NONE;
+    }
+    /// One block of the ground sheet that lies over the level, in vertices
+    /// that carry their own colour, in place of the one that was at `at`. An
+    /// empty list takes it away.
+    pub fn set_ground(&mut self, device: &wgpu::Device, at: [i32; 2], vertices: &[Vertex]) {
+        match Self::upload(device, vertices) {
+            Some(block) => self.ground.insert(at, block),
+            None => self.ground.remove(&at),
+        };
+    }
+    /// Takes away the blocks of the ground sheet that are not in `cells`.
+    pub fn keep_ground(&mut self, cells: &BTreeSet<[i32; 2]>) {
+        self.ground.retain(|at, _| cells.contains(at));
     }
     pub fn set_markers(&mut self, device: &wgpu::Device, v: &[Vertex]) {
         self.markers = Self::upload(device, v);
@@ -1947,6 +1963,12 @@ impl Viewport {
                 // a block-out piece, a marker sheet's floor), then the glyphs.
                 for (id, geometry) in [(LayerId::Structure, &self.world), (LayerId::Markers, &self.markers)] {
                     if let Some((buffer, count)) = geometry.as_ref().filter(|_| self.layers.visible(id)) {
+                        pass.set_vertex_buffer(0, buffer.slice(..));
+                        pass.draw(0..*count, 0..1);
+                    }
+                }
+                if self.layers.visible(LayerId::Structure) {
+                    for (buffer, count) in self.ground.values() {
                         pass.set_vertex_buffer(0, buffer.slice(..));
                         pass.draw(0..*count, 0..1);
                     }

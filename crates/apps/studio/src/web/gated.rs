@@ -39,9 +39,14 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Water, sky, ground, paint, building and geometry in a level",
+        name: "Water, sky, building and geometry in a level",
         why: "each works on the level's art or on files beside the map",
-        instead: "the World's Select, Move, Rotate, Size, Place and Volume",
+        instead: "the World's Select, Move, Rotate, Size, Place, Volume, Ground and Paint",
+    },
+    Gated {
+        name: "Painting with things, and building the ground into the map",
+        why: "both read every map of the disc",
+        instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
     },
     Gated {
         name: "A material of the disc drawn on something",

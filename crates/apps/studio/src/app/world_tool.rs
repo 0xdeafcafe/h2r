@@ -17,7 +17,6 @@ use super::bsp_edit::BspAction;
 #[cfg(feature = "native")]
 use super::bsp_whole::WholeAction;
 use super::shortcuts::{self, Command, Run};
-#[cfg(feature = "native")]
 use super::terrain::Holding;
 #[cfg(feature = "native")]
 use super::Action;
@@ -282,16 +281,28 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint => (!self.session.is_open()).then(|| "Open a level first".into()),
             _ => Some("This tool is not in the browser yet".into()),
         }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
+        let before = self.world.hand;
+        if before == tool {
+            return Ok(());
+        }
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
-        self.world.pieces_asked |= tool == WorldTool::Place && self.world.hand != tool;
+        if matches!(before, WorldTool::Ground | WorldTool::Paint) {
+            self.terrain_let_go()?;
+        }
+        match tool {
+            WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
+            WorldTool::Paint => self.paint_hold(None)?,
+            WorldTool::Place => self.world.pieces_asked = true,
+            _ => {}
+        }
         self.world.hand = tool;
         Ok(())
     }

@@ -99,6 +99,8 @@ impl Editor {
         }
     }
 
+    pub fn files_came_back(&mut self) {}
+
     pub fn material_in_front(&self) -> bool {
         false
     }

@@ -57,6 +57,8 @@ web = [
     "dep:native-render", "dep:assets",
     # The changes of a tag: their records and the sums of their payloads.
     "dep:serde", "dep:content-hash",
+    # The ground, and the packages the World's tools keep it in.
+    "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",

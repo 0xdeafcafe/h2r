@@ -14,6 +14,7 @@ export type HostEvent =
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
+  | { kind: "kept"; path: string; bytes: Uint8Array }
   | { kind: "failed"; why: string };
 
 /** The events an opened disc gives Studio: its maps, then a line for what

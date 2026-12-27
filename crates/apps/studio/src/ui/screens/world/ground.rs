@@ -20,6 +20,8 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
+#[cfg(not(feature = "native"))]
+use crate::web::start::Ask;
 
 /// The pane's id.
 const PANE: &str = "ground";
@@ -243,6 +245,8 @@ fn checks(ui: &Ui, app: &App) {
         0 => land::say(ui, Level::Done, "The ground has no holes to fall through"),
         _ => land::say(ui, Level::Warning, "The ground has holes someone could fall through"),
     }
+    #[cfg(not(feature = "native"))]
+    land::say(ui, Level::Info, "Not in the browser: who climbs it. That is read from the map the level is built on");
     for (name, part) in &tally.steep {
         let (level, words) = land::climbs(name, *part);
         land::say(ui, level, &words);
@@ -253,6 +257,7 @@ fn checks(ui: &Ui, app: &App) {
 
 /// What the built map has of the ground, what puts the rest in, and the
 /// floor plate it can take the place of.
+#[cfg(feature = "native")]
 fn built(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut asked = Ok(());
@@ -287,6 +292,23 @@ fn built(cx: &mut Cx<'_, '_>) {
     if let Err(why) = asked {
         cx.app.info(why);
     }
+}
+
+#[cfg(not(feature = "native"))]
+fn built(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    land::say(ui, Level::Info, "Not in the browser: a map is built where the whole disc is read");
+    land::acts(ui, |_| {
+        let does = "Saves the ground as a file, for h2studio to build into a map";
+        if !Button::new("ground-download", "Download the ground", does).show(ui) {
+            return;
+        }
+        match cx.app.terrain.sheet().map(|s| s.recipe().text()) {
+            Some(Ok(text)) => cx.app.start.ask(Ask::Download { name: ground_edit::recipe::FILE.to_owned(), bytes: text.into_bytes() }),
+            Some(Err(why)) => cx.app.error(why),
+            None => {}
+        }
+    });
 }
 
 impl Ground {

@@ -10,8 +10,11 @@ use ground_edit::materials::{Biome, SOURCES, source};
 use ground_edit::{Look, Op, Paint, Repaint, Rule};
 
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::brush_tool::BrushTool;
+#[cfg(feature = "native")]
 use crate::app::place_tools::Item;
+#[cfg(feature = "native")]
 use crate::viewport::brush::Piece;
 
 /// The most layers a ground has.
@@ -189,6 +192,10 @@ impl App {
         Ok(dress.missing.into_iter().map(ground_edit::Kind::words).collect())
     }
 
+}
+
+#[cfg(feature = "native")]
+impl App {
     /// Picks `id` of the palettes for the brush, or takes it out. A thing
     /// of another map comes in with what it needs (`App::bring_named`); a
     /// rock is cut from its level when it is built in (`app::rocks`).

@@ -29,6 +29,7 @@ pub(crate) mod art_reads;
 pub mod byte_map;
 pub mod byte_place;
 pub mod crumbs;
+mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
@@ -55,9 +56,19 @@ mod map_undo;
 pub mod material;
 pub mod mesh_tool;
 pub mod navigation;
+/// The packages the World's tools keep their documents in.
+pub mod package_doc {
+    mod files;
+    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, put_item_file};
+}
 pub mod package_journal;
 pub mod panes;
+pub mod patch_store {
+    mod unsorted;
+    pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
+}
 pub mod props;
+pub mod rays;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -79,6 +90,7 @@ pub mod tags_side {
     mod folder;
     pub use folder::{SideView, TagsSide};
 }
+pub mod terrain;
 pub(crate) mod word_match;
 pub mod world_tool;
 
@@ -228,6 +240,8 @@ pub struct App {
     pub tool_options: ToolOptions,
     /// The tool in hand over the level.
     pub world: world_tool::WorldState,
+    /// Ground and Paint.
+    pub terrain: terrain::TerrainTool,
     /// Where the panes round the level are.
     pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
@@ -270,6 +284,7 @@ impl App {
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
+            terrain: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
             log: Log::default(),
@@ -318,13 +333,20 @@ impl App {
         self.log.error_seen();
     }
 
-    /// Whether the material of our own in front, or else the map, its level
-    /// or its tags, can undo and redo.
+    /// Whether the material of our own in front, the ground while its tool is
+    /// in hand, or else the map, its level or its tags, can undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
-        self.map_can()
+        let (undo, redo) = self.map_can();
+        (undo || self.ground_steps(true), redo || self.ground_steps(false))
+    }
+
+    /// Whether the next step is one of the ground: Ground or Paint is in hand
+    /// over the level, and has one.
+    fn ground_steps(&self, undo: bool) -> bool {
+        self.front_page() == shell::Page::World && self.terrain.takes_undo() && if undo { self.terrain.can_undo() } else { self.terrain.can_redo() }
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -396,6 +418,9 @@ impl App {
                 if let Some(id) = self.front_material() {
                     self.step_material(id, action == Action::Undo);
                 }
+            }
+            Action::Undo | Action::Redo if self.ground_steps(action == Action::Undo) => {
+                self.desk_mut().terrain_undo_redo(action == Action::Undo);
             }
             Action::Undo => {
                 if !self.map_step(true) {
@@ -536,17 +561,33 @@ impl App {
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
-        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options, filter: &self.filter }
+        Desk {
+            session: &self.session,
+            highlighted: &self.highlighted,
+            layers: &self.layers,
+            filter: &self.filter,
+            terrain: &self.terrain,
+            tool_options: &self.tool_options,
+        }
+    }
+
+    /// Where the tools keep their documents: Unsorted, of the page's files.
+    fn tool_store(&self) -> desk::HostStore {
+        desk::HostStore { data_root: crate::web::files::DATA.into(), package: patch_store::SCRATCH.to_owned(), opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
+        let store = self.tool_store();
         DeskMut {
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
+            loaded_map: self.map.as_deref(),
+            terrain: &mut self.terrain,
             tool_options: &mut self.tool_options,
+            store: Box::new(store),
             log: &mut self.log,
         }
     }
