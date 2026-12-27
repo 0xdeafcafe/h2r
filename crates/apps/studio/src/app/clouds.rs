@@ -39,6 +39,9 @@ pub use weather::{Weather, weather};
 /// 0 clear to 1 overcast.
 pub const COVERAGE: &str = sky_light::environment::COVERAGE;
 
+/// Why a level cannot have them: the page's build has a reason.
+pub const OFF: Option<&str> = None;
+
 /// The `clds` group's tag word.
 pub const GROUP: map::FourCC = map::FourCC(sky_clouds::tag::GROUP);
 

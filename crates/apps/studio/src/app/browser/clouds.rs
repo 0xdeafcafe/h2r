@@ -10,6 +10,14 @@ pub use weather::Weather;
 
 use super::App;
 
+/// Why the page has none.
+pub const NOT_HERE: &str = "Not in the browser: the clouds with depth are a tag that h2studio puts in the map. The painted clouds are here";
+pub const OFF: Option<&str> = Some(NOT_HERE);
+
+pub fn open_editor(_app: &mut App) -> Result<(), String> {
+    Err(NOT_HERE.to_owned())
+}
+
 pub fn hidden(_app: &App) -> bool {
     false
 }
@@ -55,7 +63,7 @@ pub mod hands {
         }
 
         pub fn clouds_hold(&mut self, _grip: CloudGrip, _eye: [f32; 3], _way: [f32; 3], _middle: [f32; 3]) -> Result<(), String> {
-            Err("The browser has no clouds with depth".to_owned())
+            Err(super::NOT_HERE.to_owned())
         }
 
         pub fn clouds_held(&self) -> Option<CloudGrip> {

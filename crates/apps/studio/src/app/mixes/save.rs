@@ -210,7 +210,7 @@ impl App {
         let package = self.save_package(package)?;
         self.mouths_leave(&package, &target.tag)?;
         let data = self.data_root();
-        let path = package_doc::put_sound(&data, &package, "", Some(&target.tag), wav).map_err(|e| e.to_string())?;
+        let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), wav).map_err(|e| e.to_string())?;
         let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
         let rel = path.strip_prefix(&dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
         let doc = SoundDoc { class: placing.class, distance: placing.distance, pitch_cents: placing.pitch_cents, mouth, ..SoundDoc::default() };

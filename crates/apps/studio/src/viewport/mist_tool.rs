@@ -60,7 +60,7 @@ const RING: usize = 48;
 
 /// The keys while the pointer is over the level: the letter, whether with
 /// Shift, and what they do. `app::shortcuts` lists them.
-const KEYS: [(Key, bool, Does); 16] = [
+const KEYS: [(Key, bool, Does); 18] = [
     (Key::Key1, false, Does::Take(Way::Air)),
     (Key::Key2, false, Does::Take(Way::Box)),
     (Key::Key3, false, Does::Take(Way::Round)),
@@ -75,6 +75,8 @@ const KEYS: [(Key, bool, Does); 16] = [
     (Key::UpArrow, true, Does::Lift(LEAP)),
     (Key::DownArrow, true, Does::Lift(-LEAP)),
     (Key::K, false, Does::Key),
+    (Key::Comma, false, Does::Hour(-1.0)),
+    (Key::Period, false, Does::Hour(1.0)),
     (Key::H, false, Does::Only),
     (Key::Enter, false, Does::Close),
 ];
@@ -86,8 +88,14 @@ enum Does {
     Size(bool),
     Lift(f32),
     Key,
+    Hour(f32),
     Only,
     Close,
+}
+
+/// How far one sees in the mist at an hour, which is further with less of it.
+fn sight(place: &Place, hour: f32) -> f32 {
+    sky_edit::day::at(&place.sight, hour) / sky_edit::day::at(&place.amount, hour).max(0.01)
 }
 
 fn step(v: f32, by: f32) -> f32 {
@@ -244,7 +252,9 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if press.cancel || !inside {
         return false;
     }
-    if !io.want_text_input() && !io.key_ctrl() && !io.key_super() && !io.key_alt() {
+    // The day's pane answers its own.
+    let free = !io.want_text_input() && !mists.placing().day_has_keys(ui.frame_count());
+    if free && !io.key_ctrl() && !io.key_super() && !io.key_alt() {
         keys(ui, mists, io.key_shift());
     }
     if !press.pressed {
@@ -294,7 +304,7 @@ fn take(mists: &mut dyn Mists, grip: Grip, pixel: [f32; 2], was: Option<Place>) 
 
 fn keys(ui: &Ui, mists: &mut dyn Mists, shift: bool) {
     for (key, shifted, does) in KEYS {
-        let repeat = matches!(does, Does::Lift(_) | Does::Size(_));
+        let repeat = matches!(does, Does::Lift(_) | Does::Size(_) | Does::Hour(_));
         if shifted != shift || !ui.is_key_pressed_with_repeat(key, repeat) {
             continue;
         }
@@ -304,6 +314,7 @@ fn keys(ui: &Ui, mists: &mut dyn Mists, shift: bool) {
             Does::Size(up) => mists.placing_mut().resize(up),
             Does::Lift(by) => mists.lift(by),
             Does::Key => mists.key_here(),
+            Does::Hour(by) => mists.hour_by(by),
             Does::Only => mists.only(),
             Does::Close if mists.placing().outline.is_empty() => {}
             Does::Close => mists.close(),
@@ -466,6 +477,9 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let colour = if place.keeps_out { KEEPS_OUT } else { OTHERS };
         let on = tool.over.as_ref() == Some(&place.id);
         ring(&round(place, &place.shape.rim(), place.heights(hour)[0]), colour, if on { 2.5 } else { 1.0 });
+        if on && let Some(at) = tool.cursor.and_then(|p| s.at(p)) {
+            say(at, &words(&place.id));
+        }
     }
     let place = mists.picked();
     if let Some(place) = place {
@@ -516,9 +530,12 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
                 list.add_line([x, y - way * long], [x, y - way * 6.0], RISES).thickness(2.0).build();
                 list.add_triangle([x, y + way * 6.0], [x + 6.0, y - way * 6.0], [x - 6.0, y - way * 6.0], RISES).filled(true).build();
                 controls::record_overlay_block(id, [x - 7.0, y - 7.0], [14.0; 2]);
-                if held == Some(name == "Floor") {
+                // The ceiling says what it is all the time, and the floor
+                // while it is held.
+                if held == Some(name == "Floor") || held.is_none() && name == "Ceiling" {
                     let over = if place.ground.is_some() { " over the ground" } else { "" };
-                    say([x, y], &format!("{name} {z:.2}{over}"));
+                    let see = if place.keeps_out || held.is_some() { String::new() } else { format!(", one sees {:.0} in it", sight(place, hour)) };
+                    say([x, y], &format!("{name} {z:.2}{over}{see}"));
                 }
             }
         }

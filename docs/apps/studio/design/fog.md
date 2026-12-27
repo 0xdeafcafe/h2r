@@ -1,25 +1,32 @@
 # Fog and mist
 
 Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. A native game draws no volumes on a map of the disc: the boot does not hand its packages' fog over ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)). None of it has been seen in a running game.
-Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
+Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `app/fog_day.rs`, `app/fog_shore.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/screens/world/fog/day.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
 **Fog** in the World's strip (M) sets how thick the air of a level is, and lays
 mist on its ground. It shows no control that the chosen lighting ignores.
 
 ```text
- [To start from v] | One sees [  62 units ] | [Mist]
+ [To start from v] | You see [  62 units ] | [Mist]
  +----------------------------------------------+  +--------------------------+
- |                                              |  | To start from            |
- |            ___---- the ring ----___          |  |  [pic] [pic] [pic]       |
- |        .--'    One sees 62 units   '--.      |  | The air                  |
- |       (              |\                )     |  |  One sees  62            |
- |        '--.          | the arrow    .--'     |  |  how thick |   __o--     |
- |            '--  [ ] mist up to 3.20          |  |            |_o/   |      |
- |                                              |  |  colours   |##o####o#    |
- +----------------------------------------------+  | Mist on the ground       |
+ |                                              |  | v Ready-made             |
+ |            ___---- the ring ----___          |  |   [pic] [pic] [pic]      |
+ |        .--'    You see 62 units    '--.      |  | v The air                |
+ |       (              ^                 )     |  |   how thick |   __:o--   |
+ |        '--.          | the arrow    .--'     |  |             |_o/  :      |
+ |     ~~~~~~ '--  [ ] Ceiling 3.20             |  |   colours   |##o####o#  |
+ |      the line where its top meets the ground |  | v Mist  2              + |
+ +----------------------------------------------+  |   [#] Over the level  eye|
+ | > key  06:30  |0 . . 6 . . 12 . . 18 . . 24| |  |   [#] Over the pit    eye|
+ |  Air          |------o--------o------------| |  | v Over the pit           |
+ |  Over the pit |---o-----o------------------| |  | v Torn and moving        |
+ +----------------------------------------------+  | v Light in it            |
                                                    +--------------------------+
 ```
+
+The mists are rows under **Fog and mist** in the Level pane too, each with its
+colour. A press on one takes the tool with that mist picked.
 
 ## Where it is kept
 
@@ -57,8 +64,10 @@ game puts a sky tag's `fog_a` and `fog_b` together
 | Part | Does |
 |---|---|
 | The curve | how much is hidden, by distance, over the colour it is hidden in. A handle at the foot is where a fog starts. One on the curve is where it is full: along for the distance, up and down for how much it hides |
+| Its dashed line, "you see 62" | the same distance as **You see**. A drag takes the whole curve with it |
+| The pointer on it | a faint ring in the picture, as far off as the pointer is along the curve |
 | Its colours | a stop for each fog, where it is full. A second stop is a second fog, and one taken out is a fog less. A third is not taken |
-| **One sees** | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
+| **You see** | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
 | The numbers | the same as fields. On a map made here each has a key for the hour, as the Sky tool's do |
 
 Colours are shown as a screen has them, and end at white: the game has no fog
@@ -70,27 +79,30 @@ Everything lower than one height is in it, over the whole level.
 
 | Number | Is |
 |---|---|
-| Lies up to | its height. The arrow in the picture |
+| Ceiling | its height. The arrow in the picture |
 | Colour | what one sees in it |
-| One sees | how far, for one who stands in it |
-| How much | 0 is none of it, 1 all of it. A volume's own |
-| Thins over | how far under its height it is whole. More is a softer top |
+| See in it | how far, for one who stands in it |
+| Amount | 0 is none of it, 1 all of it. A volume's own |
+| Thins upwards | how far under its ceiling it is whole. More is a softer top |
 | Hides | the most it hides. Retail's own |
 | Sheets | torn sheets that drift by, with the look of a drifting fog the level came with. Off with none |
 
 ## Mist in one place
 
 ```text
- [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | One sees [ 62 ] | [Mist]
+ [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist]
 
-              o   ^ ceiling                      Over the level   whole level       (eye)
-            #-----#-----#    # shapes it         Over the pit     box, 4.4 by 5.1   (eye)
-            : ......... :    . the soft edge     Keep dry         keeps out, 3 by 2 (eye)
-            # : moves : #    o turns it          ------------------------------------------
-            : ......... :                        the numbers of the picked one
-            #-----#-----#
+              o   ^ ceiling                      Mist  3                               +
+            #-----#-----#    # shapes it         [#] Over the level  up to 0.80      (eye)
+            : ......... :    . the soft edge     [#] Over the pit    box, 4.4 by 5.1 (eye)
+            # : moves : #    o turns it              Keep dry        keeps out, 3 by 2 (eye)
+            : ...===> . :    => its drift        ------------------------------------------
+            #-----#-----#                        the bands of the picked one
                   v floor
 ```
+
+The list's **+** has the whole level, a box, a round, an outline and a hollow:
+the first lays mist, the others take their tool in hand.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**
@@ -114,12 +126,15 @@ round it, and a hilltop is refused.
 | Handle | Drag |
 |---|---|
 | Inside it | moves it along the ground |
-| A corner, or the middle of a side | shapes it. A press on a side of an outline adds a corner |
+| A corner, or the middle of a side | shapes it. A double click on a side of an outline adds a corner |
 | The knob | turns it. Shift goes by 15 degrees |
+| The dashed line inside its sides | its soft edge |
 | The arrow up, the arrow down | its ceiling, its floor |
+| The gold arrow | its [drift](#handles-in-the-picture), where it has patches |
 
 | Key over the level | Does |
 |---|---|
+| `,` `.` | the hour back and on by a quarter |
 | `[` `]` | a smaller brush, a larger one |
 | Up, Down | the ceiling by 0.05, with Shift by 0.5 |
 | K | keys all of it at this hour |
@@ -139,10 +154,18 @@ pastes in another level too.
 | Lies on the ground | it goes up and down with the ground, and its floor and ceiling are over it. Else they are heights of the world |
 | Is clear of mist | it is no mist: it keeps the others out, as of a room |
 | Floor, Ceiling | where it begins and ends |
-| Thins over | how far under its ceiling it is whole |
+| Thins upwards | how far under its ceiling it is whole |
 | Soft edge | how far inside its sides it comes in. Paint has its own |
-| Colour, One sees, How much | as of the level's mist |
-| Glow, Takes the light, Towards the light, Torn, A patch is, Drifts at, Drifts towards | [the volume's own](#in-a-game) |
+| Colour, See in it, Amount | as of the level's mist |
+
+What only a volume shows is in bands of its own, for the mist over the whole
+level as well:
+
+| Band | Holds |
+|---|---|
+| Torn and moving | Patches: how torn it is. With any, the size of a patch, its drift and the way it drifts |
+| Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow |
+| Painted | what the brush did, seen from over it. **Clear** takes the paint off a shape. **Fill** fills the box of mist that is all paint |
 
 A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole
 level, where that has no mist yet.
@@ -156,6 +179,24 @@ one hour, so while they are what is drawn the picture and the pane have the
 mist as it is at that hour, without the keys: the hour there is most of it, or
 the one a map made here is built at (`App::mist_hour`, **Test**
 `mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it`).
+
+**The day** is the pane under the picture (`ui/screens/world/fog/day.rs`,
+`app/fog_day.rs`). It has a row for the air and one for each mist, from
+midnight to midnight, in the colours they have then.
+
+| In the pane | Does |
+|---|---|
+| The play button, or Space | lets the day run, or stand still |
+| The key button, or K | keys all of the picked row at this hour |
+| A press or a drag on the ruler | takes the picture to that hour |
+| A press on a row's name | picks that mist, or the air |
+| A key dragged along | takes all that is keyed there to another hour |
+| A key dragged up or down | the row's amount at that hour |
+| Delete | takes the picked keys out |
+
+A key of a row is of everything in it that has keys at that hour. The air of a
+map of the disc is the same all day, so its row has colours and no keys. The
+bar and the pane say when a running day keeps keys from being changed.
 
 | Preset | Is |
 |---|---|
@@ -176,12 +217,21 @@ the ground players start on, as one step of Undo.
 | Handle | Drag |
 |---|---|
 | The ring round the eye, held straight ahead | nearer or further: how far one sees. It lies on the ground the camera looks at |
-| The arrow before the eye, on a square at the mist's height | up or down |
+| The arrow before the eye, on a square at the mist's height | up or down. Its label has the ceiling, and how far over the ground that is |
+| The gold arrow | the way the mist drifts, and by its length how fast. It is there while the mist has patches, which are what shows a drift |
 
 A drag is one step of Undo (**Test** `the_handles_move_the_sight_and_the_mist`).
-Escape lets go of a handle, then puts the tool away. The two stand down while
-another tool of the bar is in hand or a placed mist is picked, which has
-[handles of its own](#mist-in-one-place).
+Escape lets go of a handle, then puts the tool away. The ring and the first
+arrow stand down while another tool of the bar is in hand or a placed mist is
+picked, which has [handles of its own](#mist-in-one-place).
+
+A blue line in the picture is where the top of the mist in hand meets the
+level (`app/fog_shore.rs`, `content::fog_doc::Floors::crossings`). What is
+lower is in it. The line is no handle.
+
+The picture has a ready-made fog while the pointer is on its card: its air, and
+its mist in place of the level's own (`App::level_haze`). The document stays as
+it is until the card is pressed.
 
 ## In the picture
 
@@ -210,7 +260,7 @@ browser's has no shadows in it either: its light is the hour's.
 | Mist: the most it hides | the `fog ` tag | not read by the volume | tags |
 | Mist: sheets | `patchy_fog` with one of the level's `fpch` | not read by the volume | tags |
 | Mist: how much, by the hour | the one hour | the volume | document |
-| Mist: glow, how it takes the light, patches, drift | none | the volume | document |
+| Mist: glow, how it takes the light, shadows in it, patches, drift | none | the volume | document |
 | Air: shafts | none | the volume | document |
 | Mist in one place: box, round, outline, painted, on the ground | none | the volume | document |
 
@@ -222,6 +272,13 @@ Under Retail the pane, the bar and the calls offer the Retail rows alone and
 say why the others are off (`App::volumes_off`, **Test**
 `what_only_volumes_show_is_offered_where_they_are_drawn`). The document keeps
 all of it under either.
+
+On a map of the disc a native game draws no volumes yet. There the whole
+level's mist is its flat plane under Evolve too, and a placed mist is not in
+the game at all. The pane, each row of the list and `fog.state` say so, and the
+tools stay in hand (`App::game_skips_volumes`, **Test**
+`a_map_of_the_disc_is_told_that_its_game_draws_no_volumes`). One constant,
+`GAME_SKIPS_THE_DISCS`, takes all of that away when the boot makes its call.
 
 `level-mist` turns the document into the renderer's volumes, for the game and
 for Studio's picture alike ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)).
@@ -247,8 +304,8 @@ made here by itself).
 
 ## Not built
 
-- Handles on a mist's drift and on its soft edge, and rows for the hours of
-  each mist. They are numbers in the pane.
+- Dragging a mist to another place in the list, and a look at the level without
+  any of its fog.
 - `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
   and of the mist. Only the volumes go by keys.
 

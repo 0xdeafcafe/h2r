@@ -48,6 +48,9 @@ pub(crate) struct RowHit {
     pub at: Touch,
 }
 
+/// How wide a row's box of a colour is.
+const SWATCH_W: f32 = 18.0;
+
 /// A row of a tree or a list.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
@@ -56,6 +59,7 @@ pub(crate) struct Row<'a> {
     icon: Option<Icon>,
     picture: Option<TextureId>,
     tick: Option<bool>,
+    swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -92,6 +96,12 @@ impl<'a> Row<'a> {
     /// click, which is the caller's to flip it with.
     pub(crate) fn tick(mut self, on: bool) -> Self {
         self.tick = Some(on);
+        self
+    }
+
+    /// A box of a colour, as the screen shows it, before its name.
+    pub(crate) fn swatch(mut self, ink: [f32; 3]) -> Self {
+        self.swatch = Some([ink[0], ink[1], ink[2], 1.0]);
         self
     }
 
@@ -200,6 +210,13 @@ impl<'a> Row<'a> {
         if let Some(ticked) = self.tick {
             super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
             at += size::CHECK + space::ICON;
+        }
+        if let Some(ink) = self.swatch {
+            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
+            let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + size::ROW - 5.0]);
+            fill(&dl, a, b, theme::faded(ink, faint));
+            line(&dl, a, b, t::LINE);
+            at += SWATCH_W + space::ICON;
         }
         if let Some(picture) = self.picture {
             let faint = if self.dim && !lit { 0.4 } else { 1.0 };

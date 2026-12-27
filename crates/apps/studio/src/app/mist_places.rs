@@ -20,6 +20,7 @@ use scenario_edit::geometry::{Ray, Vec3};
 use sky_edit::day;
 
 use super::App;
+use super::fog_day::Line;
 use super::pools::words;
 use super::rays::ground_hit;
 use super::shortcuts::Command;
@@ -41,7 +42,7 @@ const NO_PICK: &str = "Pick a mist first";
 const NO_HOLLOW: &str = "The ground runs off here, so there is nothing to fill. Press in a low place with higher ground all round it";
 const NO_MIST: &str = "There is no mist here to thin";
 const HAS_ONE: &str = "The level has a mist over all of it already";
-const RUNS: &str = "The day runs: let it stand still to change what has keys";
+pub(super) const RUNS: &str = "The day runs: let it stand still to change what has keys";
 
 /// What a press on the ground makes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +115,10 @@ pub struct Placing {
     /// Where the pointer is on the ground, and the mist it is on.
     pub cursor: Option<Vec3>,
     pub over: Option<String>,
+    /// The picked keys of the day's rows, for Delete.
+    pub keys: Vec<(Line, f64)>,
+    /// The frame in which the day's pane last had the keyboard.
+    pub day_at: Option<i32>,
     /// The level's ground, kept while something is held.
     floors: Option<Arc<Floors>>,
 }
@@ -130,6 +135,8 @@ impl Default for Placing {
             outline: Vec::new(),
             cursor: None,
             over: None,
+            keys: Vec::new(),
+            day_at: None,
             floors: None,
         }
     }
@@ -143,6 +150,12 @@ impl Placing {
 
     pub fn pick(&mut self, id: Option<String>) {
         (self.picked, self.corner) = (id, None);
+        self.keys.clear();
+    }
+
+    /// The day's pane has the keyboard, by the window's count of frames.
+    pub fn day_has_keys(&self, frame: i32) -> bool {
+        self.day_at.is_some_and(|at| (0..=1).contains(&(frame - at)))
     }
 
     /// Takes the brush in hand, or puts it down when it is there.
@@ -197,7 +210,7 @@ fn raised(number: &Number, by: f32) -> Number {
 }
 
 /// `number` with a key at an hour, as it is then.
-fn key_there<V: Value>(number: &mut Keyed<V>, hour: f32) {
+pub(super) fn key_there<V: Value>(number: &mut Keyed<V>, hour: f32) {
     if day::key_at(number, hour).is_none()
         && let Some(next) = day::flipped(number, hour)
     {
@@ -366,12 +379,16 @@ impl App {
         self.mist_new(Shape::Outline { points }, low).map(drop)
     }
 
-    /// Takes the picked corner out, or the picked mist when none is or the
-    /// shape could not do without it. An outline that is being drawn loses
-    /// its last corner.
+    /// Takes the picked keys of the day out. With none of those it is the
+    /// picked corner, or the picked mist when no corner is or the shape could
+    /// not do without it. An outline that is being drawn loses its last corner.
     pub fn mist_remove(&mut self) -> Result<(), String> {
         if self.fog.placing.outline.pop().is_some() {
             return Ok(());
+        }
+        let keys = std::mem::take(&mut self.fog.placing.keys);
+        if !keys.is_empty() {
+            return self.fog_day_unkey(&keys);
         }
         let Some(place) = self.placed_mist().cloned() else { return Err(NO_PICK.into()) };
         let corner = self.fog.placing.corner.take();
@@ -615,6 +632,8 @@ impl App {
         let placing = &mut self.fog.placing;
         if !placing.outline.is_empty() {
             placing.outline.clear();
+        } else if !placing.keys.is_empty() {
+            placing.keys.clear();
         } else if placing.brush.is_some() {
             placing.brush = None;
         } else if placing.picked.is_some() {
@@ -630,7 +649,13 @@ impl App {
     /// What the key for `command` does to mist, while the Fog tool is in hand
     /// and there is something for it. `system` is the clipboard's text.
     pub fn fog_key(&self, command: Command, system: impl FnOnce() -> Option<String>) -> Option<FogAction> {
-        if self.world_tool() != WorldTool::Fog || self.mist_off().is_some() {
+        if self.world_tool() != WorldTool::Fog {
+            return None;
+        }
+        if command == Command::Delete && !self.fog.placing.keys.is_empty() {
+            return Some(FogAction::Remove);
+        }
+        if self.mist_off().is_some() {
             return None;
         }
         if command == Command::Paste {
@@ -769,6 +794,11 @@ impl Mists for App {
     fn only(&mut self) {
         let id = self.fog.placing.picked.clone();
         let done = self.mist_only(id.as_deref());
+        self.fog_said(done);
+    }
+
+    fn hour_by(&mut self, quarters: f32) {
+        let done = self.fog_day_step(quarters);
         self.fog_said(done);
     }
 

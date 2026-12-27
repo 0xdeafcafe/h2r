@@ -1,14 +1,18 @@
 //! The bar over the picture: what a drag does, where the sky is seen from,
 //! the clock, and at its right the World's own looks and the build.
 
+#[cfg(feature = "native")]
 use serde_json::json;
+#[cfg(feature = "native")]
 use studio_proto::method as m;
 
 use super::told;
+#[cfg(feature = "native")]
+use crate::app::Action;
 use crate::app::environment as env;
+#[cfg(feature = "native")]
 use crate::app::environment::level_sky::Built;
 use crate::app::sky_screen::{From, Hand};
-use crate::app::{Action, App};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
@@ -90,7 +94,15 @@ fn left(cx: &mut Cx<'_, '_>) {
     bar::word(ui, "Run the day");
 }
 
+/// The page builds no map.
+#[cfg(not(feature = "native"))]
+fn build(cx: &mut Cx<'_, '_>) {
+    let why = "Not in the browser: a map is built where the whole disc is read. The sky is kept in Unsorted, for h2studio to build";
+    Button::new("skybox-build", "Build", "Puts the sky in the level").tone(Tone::Primary).width(BUILD_W).beside_field().off(Some(why)).show(cx.ui);
+}
+
 /// Puts the sky in the map of the package.
+#[cfg(feature = "native")]
 fn build(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let package = cx.app.opened_package().map(str::to_owned).or_else(|| cx.app.edit_target());

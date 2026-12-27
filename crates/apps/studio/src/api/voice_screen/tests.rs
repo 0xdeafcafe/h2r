@@ -372,6 +372,11 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     assert_eq!(r["tag"], FIRST);
     let instead = settings(&app, "example", r["file"].as_str().unwrap());
     assert_eq!((instead.replace, instead.subtitle), (true, None));
+    // On the levels that have it: a build stops at one with none to replace.
+    let now = ::workspace::Loaded::from_dir(&app.data_root().join("packages/example")).unwrap();
+    let maps = |tag: &str| now.package.manifest.items.iter().find(|i| i.tag.as_deref() == Some(tag)).expect("the item").maps.clone();
+    assert_eq!(maps(FIRST), content::package::Maps::Names(vec!["test_a".into()]));
+    assert_eq!(maps(&tag), content::package::Maps::default(), "a new line is on every level");
 
     // What was read of the game stays out of the package.
     for file in loaded.files.keys() {

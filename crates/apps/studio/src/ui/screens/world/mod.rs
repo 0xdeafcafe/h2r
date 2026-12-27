@@ -598,6 +598,23 @@ impl Screen for World {
     }
 }
 
+/// The level as the page draws it, seen by its own camera, as an item of
+/// `room`. The Skybox has the same one.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result<(), &'static str> {
+    let ui = cx.ui;
+    let camera = *cx.app.session.camera();
+    let scale = ui.io().display_framebuffer_scale();
+    let size = [room[0] * scale[0], room[1] * scale[1]].map(|v| v.max(1.0) as u32);
+    let level = cx.app.level;
+    let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+    let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+    let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_haze(), day };
+    let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
+    ui.image(drawn.ok_or("The browser would not make its picture")?, room);
+    Ok(())
+}
+
 #[cfg(not(feature = "native"))]
 impl World {
     /// The level drawn by the page, and the viewport over it. False when
@@ -607,17 +624,11 @@ impl World {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
         let camera = *cx.app.session.camera();
-        let scale = ui.io().display_framebuffer_scale();
-        let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
-        let level = cx.app.level;
-        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_haze(), day };
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
-            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
+        let room = cx.room;
+        if let Err(why) = page_picture(cx, room) {
+            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, cx.room);
             return false;
-        };
-        ui.image(picture, cx.room);
+        }
         self.gaps = cx.studio.picture.gaps.len();
         let world = crate::viewport::World::of_item(ui, camera);
         let mut asked = Vec::new();

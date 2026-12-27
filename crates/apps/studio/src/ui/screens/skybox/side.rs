@@ -143,7 +143,11 @@ impl Side {
             }
             (_, _, Some(Item::Volume)) => scroll(ui, "##skybox-volume", room, || self.clouds(cx)),
             _ => {
-                let hint = if sky.is_some() { "Press something in the picture or in the list" } else { "Make the level's sky yours to change what is in it" };
+                let hint = match sky {
+                    Some(_) => "Press something in the picture or in the list",
+                    None if cfg!(feature = "native") => "Make the level's sky yours to change what is in it",
+                    None => "Pick a sky at the left to change what is in it",
+                };
                 feedback::empty(ui, "skybox-unpicked", Icon::Select, "Nothing is picked", hint, None, room);
             }
         }
@@ -383,7 +387,7 @@ fn links(cx: &mut Cx<'_, '_>) {
     let (mut to_clouds, mut to_fog) = (false, false);
     land::acts(ui, |w| {
         let half = land::half(w);
-        to_clouds = Button::new("skybox-clouds", "Clouds", "Opens the tool for the clouds with depth").width(half).show(ui);
+        to_clouds = Button::new("skybox-clouds", "Clouds", "Opens the tool for the clouds with depth").width(half).off(clouds::OFF).show(ui);
         ui.same_line_with_spacing(0.0, space::WORD);
         to_fog = Button::new("skybox-fog", "Fog", "Opens the level's fog in the World").width(half).show(ui);
     });

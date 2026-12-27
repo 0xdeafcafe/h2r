@@ -14,9 +14,9 @@ use studio_proto::{code, method as m};
 use super::level_sky::{level, refused, written};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::level_fog::shown;
+use crate::app::level_fog::{NOT_ON_THE_DISCS, shown};
 
-const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null","places_in_game":"string|null"}"#;
 
 const STATE: MethodDef = def(
     m::FOG_STATE,
@@ -147,6 +147,7 @@ fn state(app: &App) -> Value {
         "mist_waits_for_build": app.mist_waits_for_build(),
         "mist_refused": app.fog_refusal(),
         "volumes_refused": app.volumes_off(),
+        "places_in_game": if app.game_skips_volumes() { json!(NOT_ON_THE_DISCS) } else { Value::Null },
     })
 }
 

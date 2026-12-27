@@ -31,6 +31,7 @@ pub(super) struct Offscreen {
 }
 
 /// A picture read back.
+#[derive(Debug)]
 pub(crate) struct Still {
     /// Opaque, a row after another from the top.
     pub rgba: Vec<u8>,

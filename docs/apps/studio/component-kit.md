@@ -245,7 +245,7 @@ short shows its whole name.
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
-| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a line at how far one sees | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides | The arrows move the handle in hand; Shift is finer |
+| Fog as a curve (`haze::HazeLine`): how much is hidden by distance, over its colour, with a dashed line at how far you see | On a handle, takes it | Moves where a fog starts, or where it is full and how much it hides; the dashed line moves all of it | The arrows move the handle in hand; Shift is finer |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
@@ -419,6 +419,9 @@ through every track. Picked clips have a white edge.
 | Hover a name | Mute, only this, lock |
 | Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
 | Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+A timeline of a day (`Clock::Hours`) counts from 0 to 24 and has the hour at the
+right of the names.
 
 A `Span::sweeping` timeline is for sound. A clip there has its waveform
 (`Clip::wave`) under a strip with its name.

@@ -1,4 +1,8 @@
+use std::sync::mpsc::channel;
+
+use super::read::{Ask, Told, work};
 use super::*;
+use crate::app::sky_scene::Skies;
 
 fn cut(shader: &str) -> GameCut {
     GameCut { map: "yard".into(), model: "sky".into(), section: 0, part: 0, bit: None, shader: shader.into() }
@@ -8,7 +12,7 @@ fn cut(shader: &str) -> GameCut {
 fn what_was_read_is_on_the_shelf_and_what_was_not_is_said() {
     let (tell, told) = channel();
     let mut app = App::new();
-    app.sky_shelf.told = Some(told);
+    app.sky_shelf.reader.told = Some(told);
     (app.sky_shelf.shelving, app.sky_shelf.read) = (true, [0, 2]);
     let entry = Entry {
         cut: cut("far_hills"),

@@ -188,7 +188,8 @@ fn paint_has_what_wears_the_picture_beside_it() {
 
     // Tab goes round the three while the pointer is on either of them.
     for next in [Sides::Model, Sides::Flat, Sides::Both] {
-        step(&mut h, &mut app, &Step::Move(if h.scene.find(WORN).is_ok() { WORN } else { SHEET }.into()));
+        let over = if h.scene.find(WORN).is_ok() { WORN } else { SHEET };
+        step(&mut h, &mut app, &Step::Move(over.into()));
         step(&mut h, &mut app, &Step::Key(Key::Tab, 1));
         frames(&mut h, &mut app, 2);
         assert_eq!(app.pixels.page.sides(), next);

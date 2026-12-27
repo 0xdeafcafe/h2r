@@ -577,7 +577,11 @@ impl Timeline<'_> {
             Clock::Millis => format!("{:.2} of {:.2} ms", span.head * 1000.0, self.length * 1000.0),
             Clock::Hours => said(Clock::Hours, span.head, 0.25),
         };
-        if names > 0.0 {
+        if names > 0.0 && self.clock == Clock::Hours {
+            // At the ruler, for what a screen has at the left of it.
+            let w = ui.calc_text_size(&now)[0].ceil();
+            text(ui, &dl, x + names - w - space::EDGE, y, size::RULER, w + 1.0, t::TEXT, &now);
+        } else if names > 0.0 {
             text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
         }
         on.ring(ui, &dl, false);
@@ -1579,12 +1583,16 @@ mod tests {
         assert_eq!(steps(Clock::Seconds, 600.0).0, 0.1);
         assert_eq!([(0.5, 0.1), (0.25, 0.05), (90.0, 30.0)].map(|(at, step)| said(Clock::Seconds, at, step)), ["0.5 s", "0.25 s", "1:30"]);
         assert_eq!(said(Clock::Frames(30.0), 0.5, 0.1), "15");
-        // A day across 800 points.
-        assert_eq!(steps(Clock::Hours, 33.0), (2.0, 4));
-        assert_eq!([0.0, 21.7, 24.0].map(|at| said(Clock::Hours, at, 3.0)), ["00:00", "21:42", "24:00"]);
         // A 60th of a second across 800 points.
         assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);
         assert_eq!([(0.012, 0.002), (0.0125, 0.000_5), (0.000_25, 0.000_05)].map(|(at, step)| said(Clock::Millis, at, step)), ["12 ms", "12.5 ms", "0.25 ms"]);
+    }
+
+    #[test]
+    fn a_day_is_told_in_hours_and_quarters() {
+        assert_eq!([0.0, 9.0, 21.7, 24.0].map(|at| said(Clock::Hours, at, 3.0)), ["00:00", "09:00", "21:42", "24:00"]);
+        // Across 800 points, across fewer, and close in.
+        assert_eq!([33.0, 24.0, 400.0].map(|per| steps(Clock::Hours, per)), [(2.0, 4), (3.0, 3), (0.25, 3)]);
     }
 
     /// A moment's name goes up to the next bar, whichever order the bars

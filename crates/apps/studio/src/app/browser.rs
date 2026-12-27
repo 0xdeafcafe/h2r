@@ -79,6 +79,8 @@ pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
+pub mod fog_day;
+mod fog_shore;
 pub mod level_fog;
 pub mod mist_places;
 pub mod level_tab;
@@ -156,9 +158,12 @@ mod stage {
     mod sky;
 }
 pub mod sky_list;
+pub mod sky_outside;
 pub mod sky_pick;
 pub mod sky_place;
 pub mod sky_scene;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
@@ -367,6 +372,9 @@ pub struct App {
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
     sky_scene: sky_scene::State,
+    /// The Skybox screen, and its shelf of the game's skies.
+    pub sky_screen: sky_screen::State,
+    pub sky_shelf: sky_shelf::State,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
@@ -453,6 +461,8 @@ impl App {
             fog: Default::default(),
             sky_list: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
@@ -552,8 +562,10 @@ impl App {
     /// Whose the next step is while a tool of the World that has edits of its
     /// own is in hand; `None` for the level's.
     fn tool_steps(&self, undo: bool) -> Option<Steps> {
-        if self.front_page() != shell::Page::World {
-            return None;
+        match self.front_page() {
+            shell::Page::World => {}
+            shell::Page::Sky => return self.environment_can_undo(undo).then_some(Steps::Environment),
+            _ => return None,
         }
         let mut chain = Vec::new();
         if self.water.takes_undo() {

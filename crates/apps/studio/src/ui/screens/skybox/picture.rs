@@ -11,18 +11,20 @@ use sky_edit::{Cut, Kind, angles, apart, way};
 use skybox::Camera;
 
 use super::library::Library;
-use super::{LOOKED, OWN, SHELF, act, arrange, told};
-use crate::app::cinematics::authored::look_at;
-use crate::app::cinematics::camera_at;
+use super::{LOOKED, OWN, SHELF, arrange, told};
+#[cfg(feature = "native")]
+use super::act;
 use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment as env;
-use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
+#[cfg(feature = "native")]
+use crate::app::sky_list::SkyAction;
+use crate::app::sky_list::{Arrange, Item, Press};
 use crate::app::sky_outside::{from_the_eye, onto};
 use crate::app::sky_scene::{Goes, New};
 use crate::app::sky_screen::{From, Hand, Pull};
 use crate::app::sky_shelf::Looked;
 use crate::app::{App, pools};
-use crate::camera::Controller;
+use crate::camera::{Controller, camera_at};
 use crate::ui::kit::card::cover;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level, ToastHit};
@@ -511,21 +513,11 @@ impl Picture {
     /// The level with its sky, as the game draws it; the sky alone while
     /// there is no picture of the level.
     fn level(&mut self, cx: &mut Cx<'_, '_>, origin: [f32; 2], room: [f32; 2]) -> (Option<View>, bool) {
-        let ui = cx.ui;
         self.aim(cx, room[0] / room[1].max(1.0));
-        cx.studio.viewport.tools.no_daylight = true;
         cx.studio.viewport.bare = true;
         cx.studio.viewport.bare_by = None;
-        cx.studio.play.prepare_world(cx.app);
-        let shown = cx.studio.take_world_picture(cx.app);
-        let any = shown.engine || shown.level;
-        let alone = !any && cx.app.level_sky().is_some();
-        if !alone {
-            cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
-        }
-        cx.studio.viewport.tools.no_daylight = false;
+        let alone = !world(cx, room);
         cx.studio.viewport.bare = false;
-        cx.studio.hint = None;
         if let Some(by) = cx.studio.viewport.bare_by.take() {
             let aspect = by.size[0] / by.size[1].max(1.0);
             let across = 2.0 * ((by.camera.fov_y * 0.5).tan() * aspect).atan().to_degrees();
@@ -603,7 +595,7 @@ impl Picture {
             |[x, y, z]| [x, y, z + EYES],
         );
         let [round, up] = app.sky_screen.look;
-        let Some(mut camera) = camera_at(at, look_at([0.0; 3], way(round, up))) else { return };
+        let Some(mut camera) = camera_at(at, [round.to_radians(), up.to_radians(), 0.0]) else { return };
         camera.fov_y = 2.0 * ((app.sky_screen.across * 0.5).to_radians().tan() / aspect).atan();
         FREE.with_borrow_mut(|free| {
             let map = app.session.map_name();
@@ -856,7 +848,7 @@ impl Picture {
         }
         if let Cut::Game(cut) = &from {
             let words = format!("The sky of {}", cx.app.name_of_map(&cut.map));
-            if MenuRow::new("skybox-its-sky", &words).does("Opens the sky it is from, to see what else is in it").icon(Icon::Open).show(ui) {
+            if MenuRow::new("skybox-its-sky", &words).does("Opens the sky it is from, to see what else is in it").icon(Icon::Open).off(super::open::OFF).show(ui) {
                 cx.app.sky_shelf.open = Some(cut.map.clone());
             }
         }
@@ -930,9 +922,25 @@ impl Picture {
     fn made_with(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2]) {
         let ui = cx.ui;
         ui.set_cursor_screen_pos([x + space::WORD, y + space::WORD]);
-        let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
-        if let Some(ToastHit::Act) = feedback::toast(ui, "skybox-mine", Level::Info, "This is the sky the level was made with", "Change this sky", does) {
-            act(cx.app, &SkyAction::Take { map: None, path: None });
+        #[cfg(feature = "native")]
+        {
+            let words = "This is the sky the level was made with";
+            let does = "Takes the sky the level was made with apart: each part of it is a piece to move, hide, tint or take out. The game's own stays on your disc";
+            if let Some(ToastHit::Act) = feedback::toast(ui, "skybox-mine", Level::Info, words, "Change this sky", does) {
+                act(cx.app, &SkyAction::Take { map: None, path: None });
+            }
+        }
+        // The level's own models, its sky among them, are not drawn here.
+        #[cfg(not(feature = "native"))]
+        if let Some(ToastHit::Act) = feedback::toast(
+            ui,
+            "skybox-mine",
+            Level::Info,
+            "The browser does not draw the sky the level was made with",
+            "Start another",
+            "The skies to start from are at the left. All of one can be changed after",
+        ) {
+            cx.show_pane(super::LAYERS);
         }
     }
 
@@ -965,6 +973,41 @@ impl Picture {
             None => {}
         }
     }
+}
+
+/// The level with its sky as the game draws it, at the cursor. False, with
+/// nothing drawn, when there is no such picture and the sky is drawn alone.
+#[cfg(feature = "native")]
+fn world(cx: &mut Cx<'_, '_>, _room: [f32; 2]) -> bool {
+    cx.studio.play.prepare_world(cx.app);
+    let shown = cx.studio.take_world_picture(cx.app);
+    if !shown.engine && !shown.level && cx.app.level_sky().is_some() {
+        return false;
+    }
+    cx.studio.viewport.tools.no_daylight = true;
+    cx.studio.draw_world_picture(cx.ui, cx.app, cx.gpu, shown, cx.actions);
+    cx.studio.viewport.tools.no_daylight = false;
+    cx.studio.hint = None;
+    true
+}
+
+/// The same drawn by the page: its level has no textures and no baked light,
+/// and its sky is the one the build draws.
+#[cfg(not(feature = "native"))]
+fn world(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> bool {
+    let ui = cx.ui;
+    if let Err(why) = crate::ui::screens::world::page_picture(cx, room) {
+        if cx.app.level_sky().is_none() {
+            feedback::empty(ui, "skybox-no-picture", Icon::Warning, "The level could not be drawn", why, None, room);
+        }
+        return cx.app.level_sky().is_none();
+    }
+    let camera = *cx.app.session.camera();
+    let by = crate::viewport::World::of_item(ui, camera);
+    let mut asked = Vec::new();
+    cx.studio.viewport.draw(ui, cx.app, cx.gpu, &by, &mut asked);
+    cx.actions.extend(crate::viewport::action::queued(asked));
+    true
 }
 
 /// How large a picture Studio draws for `room`, in pixels.

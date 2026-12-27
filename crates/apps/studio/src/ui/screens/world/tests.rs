@@ -529,6 +529,13 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
+        assert!(h.scene.find("pane-world-fog>##fog-add-mist").is_ok(), "the list's +");
+        app.fog.placing.pick(None);
+        press(h, app, "pane-world-level>###level-mist-mist-1");
+        assert_eq!(app.placed_mist().map(|p| p.id.as_str()), Some("mist-1"), "its row in the level's tree picks it");
+        press(h, app, "pane-world-fog-day>##fog-day-key");
+        assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
+        app.dispatch(Action::Undo);
         press(h, app, "pane-world-fog>###fog-remove");
         assert!(app.placed_mists().is_empty());
         app.dispatch(Action::Undo);
@@ -564,6 +571,10 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
             assert!(there(h, part), "{part}");
         }
         assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
+        press(h, app, "pane-world-sky>###sky-skybox");
+        assert_eq!(app.front_page(), crate::app::shell::Page::Sky, "the whole sky has a page of its own");
+        app.open_world().unwrap();
+        frames(h, app, 3);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
         assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
         assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");

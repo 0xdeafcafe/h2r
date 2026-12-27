@@ -1,8 +1,9 @@
 # Skybox
 
 Status: Partly built. The document, the pieces, the build, the list, the calls
-and the screen in the native window are written. The browser has none of it,
-and [what the screen lacks](#what-the-screen-lacks) is listed.
+and the screen are written. The browser has the screen without the game's own
+pieces ([In the browser](#in-the-browser)), and
+[what the screen lacks](#what-the-screen-lacks) is listed.
 Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`; the screen `crates/apps/studio/src/ui/screens/skybox/`, `crates/apps/studio/src/app/sky_screen.rs`, `sky_outside.rs` and `sky_shelf.rs`.
 Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`, `crates/apps/studio/src/ui/screens/skybox/tests.rs`, `crates/apps/studio/src/app/sky_screen_tests.rs`.
 Switch: none.
@@ -41,8 +42,8 @@ and its hour are the same ones: a layer added there is in the list here.
 | In this sky: the list, and the colours behind it all | `left.rs` |
 | Picked and Sky: the numbers | `side.rs` |
 | The day | `day.rs` |
-| Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs` |
-| The window that opens a sky | `open.rs` |
+| Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; the thread that reads them `app/sky_shelf/read.rs`, native only |
+| The window that opens a sky | `open.rs`; in the browser `no_open.rs`, which says why there is none |
 
 | Size | Points |
 |---|---|
@@ -114,6 +115,8 @@ says **left out** until the level's package has them.
 | The command pane, Level > Skybox, ⌥⌘K | This screen (`App::open_skybox`) |
 | A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
 | The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
+| The Sky tool's **Open the Skybox** | This screen |
+| In the browser, Tools > Skybox | This screen, as a tab after the level's |
 
 ## The Library
 
@@ -347,6 +350,23 @@ and `level_sky.do` for each edit.
 its pane and its window, which `shell.capture` has from the next frame.
 `skybox.render` gives the picture alone, from anywhere.
 
+## In the browser
+
+The same files draw it, and the page keeps the sky document in Unsorted, so
+closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk.md#the-shell)).
+
+| Part | In the browser |
+|---|---|
+| Colours, stars, moons, planets, hills and painted clouds, the day and its keys, the list, the numbers, the marks | As in the native window |
+| A piece that is a mesh of the open package | Drawn. **Add a mesh** is off: h2studio checks one as it comes in |
+| A piece cut from the game's skies | Its row stays, with **left out** and why: the page is never sent a level of the disc whole |
+| The pieces of the game's skies, the window that opens one | Off, with the same reason. **Mine** works |
+| A level with no sky document | Its own sky is not drawn, which the picture says. The painted skies to start from are in the left pane |
+| **Standing at** | The level's starts |
+| The level in the picture | The page's grey one |
+| The clouds with depth | None: **Clouds** is off and says so |
+| **Build** | Off: h2studio builds the package |
+
 ## What the screen lacks
 
 | It has no | Because |
@@ -357,11 +377,12 @@ its pane and its window, which `shell.capture` has from the next frame.
 | A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
 | Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
-| A place in the browser | The page has no package to keep the sky document in, no build to put it in a map, and none of the models the pieces are cut from ([what each waits for](../../studio-web/viewport-desk.md#the-shell)) |
+| The game's pieces in the browser | The worker sends no sky's models ([what each waits for](../../studio-web/viewport-desk.md#the-shell)) |
 
 ## Not verified
 
-The screen in a real window. Any of it on a real disc: how a built sky looks in a running game, and a disc level's baked light once
+The screen in a real window, and in a browser. Any of it on a real disc: how a
+built sky looks in a running game, and a disc level's baked light once
 changed. The painted dome is a compressed picture of 2,048 by 1,024, so a dark
 gradient may show bands. The library's kinds are guessed from the names of
 shaders and the shape of a piece.

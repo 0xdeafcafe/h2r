@@ -11,6 +11,7 @@ use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
+use crate::app::sky_list::SkyAction;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction, NavAction};
 use crate::theme;
@@ -106,6 +107,10 @@ impl Studio {
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
+        // The Skybox stands in the level to look at its sky.
+        if page != Page::Sky {
+            screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         self.card.draw(ui, app, gpu, &mut self.map_list);
@@ -159,11 +164,13 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
-        let mist = world && self.viewport.hovered() && app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
+        let in_fog = world && app.world_tool() == WorldTool::Fog;
+        let mist = in_fog && (app.fog.placing.day_has_keys(ui.frame_count()) || self.viewport.hovered() && app.mist_off().is_none());
         let context = match app.front_page() {
             Page::World if mist => Context::Fog,
             Page::World => Context::Viewport,
-            // The Sound screen answers its own keys.
+            // The Skybox and the Sound screen answer their own keys.
+            Page::Sky => Context::Skybox,
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             Page::Doc(_) => Context::TagData,
             _ => Context::Global,
@@ -196,7 +203,11 @@ impl Studio {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Find => {
-                    let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
+                    let first = match context {
+                        _ if world => interact::Panel::Outliner,
+                        Context::Skybox => interact::Panel::Page,
+                        _ => interact::Panel::TagData,
+                    };
                     interact::find(interact::find_target(first));
                 }
                 Command::NextPage => app.step_page(true),
@@ -204,13 +215,15 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
+                    Page::Sky => app.close_level_page(Page::Sky),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
+                Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

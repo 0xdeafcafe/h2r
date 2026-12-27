@@ -37,7 +37,7 @@ fn titled(name: &str) -> String {
     words
 }
 
-pub(super) struct Skies {
+pub(in crate::ui::screens) struct Skies {
     all: Vec<(&'static str, Sky)>,
     made: swatch::Made<()>,
 }
@@ -55,7 +55,7 @@ impl Skies {
     }
 
     /// The one that was pressed.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
         // A picture has every star and cloud looked at: one a frame.
         let mut drawn = false;
         let mut shown = Vec::new();

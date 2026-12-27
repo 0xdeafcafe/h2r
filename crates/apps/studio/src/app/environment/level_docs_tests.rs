@@ -79,6 +79,31 @@ fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
 }
 
 #[test]
+fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
+    use crate::app::fog_day::{Line, Move};
+    let t = Temp::new("air-day");
+    let mut app = app(&t);
+    made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    app.level_sky_start(Some("clear day")).unwrap();
+    app.fog_preset("marsh").unwrap();
+    app.fog_day_key(&Line::Air, 6.0).unwrap();
+    app.fog_day_key(&Line::Air, 18.0).unwrap();
+    let hours = |app: &App| app.fog_day_rows()[0].hours.clone();
+    let was = hours(&app);
+    assert!([6.0, 18.0].iter().all(|at| was.contains(at)), "{was:?}");
+    let kept = app.fog_day_kept(&Line::Air).unwrap();
+    for to in [7.0, 8.0] {
+        app.fog_day_put(vec![kept.moved(&[Move { from: 6.0, to, amount: None }]).unwrap()]).unwrap();
+    }
+    app.fog_let_go();
+    assert!(hours(&app).contains(&8.0) && !hours(&app).contains(&6.0));
+    app.dispatch(Action::Undo);
+    assert_eq!(hours(&app), was, "a drag is one step");
+    assert_eq!(app.fog_air_colours(5).len(), 5);
+}
+
+#[test]
 fn the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step() {
     let t = Temp::new("mist");
     let mut app = app(&t);

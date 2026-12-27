@@ -231,10 +231,12 @@ pub const NO_DISC: &str = "Open your Halo 2 disc first: the pieces of a sky are 
 pub const NO_DISC: &str = "Not in the browser: h2studio cuts the pieces of a sky from your disc's levels";
 
 impl App {
-    /// The skies of the open disc. The page cuts none.
+    /// The meshes of the level's own package alone: the page has no level of
+    /// the disc whole, so each piece of one is left out with [`NO_DISC`].
     #[cfg(not(feature = "native"))]
     pub fn skies(&mut self) -> Option<Arc<Skies>> {
-        self.sky_scene.skies.clone()
+        let none = || Arc::new(Skies::new(Box::new(|_: &str| Err(NO_DISC.to_owned()))));
+        Some(Arc::clone(self.sky_scene.skies.get_or_insert_with(none)))
     }
 
     /// The skies of the open disc.

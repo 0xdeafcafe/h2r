@@ -403,15 +403,15 @@ fn a_carried_geometry_edit_is_a_patch_of_its_own() {
     assert!(made == wants && edited == wants, "the patch makes the edited map");
     let why = carry::lay_patch(made.clone(), sum, &patch).unwrap_err().to_string();
     assert!(why.contains("has it already"), "{why}");
-    let mut other = src.clone();
-    other.push(0);
-    let why = carry::lay_patch(other.clone(), sum, &patch).unwrap_err().to_string();
+    let mut grown = src.clone();
+    grown.push(0);
+    let why = carry::lay_patch(grown.clone(), sum, &patch).unwrap_err().to_string();
     assert!(why.contains("another copy of the map"), "{why}");
     // One that makes the map longer is of the other format.
     let long = [&made[..], &[7; 4096]].concat();
     let (sum, patch) = carry::patch_between(&src, &long, "geometry");
     assert!(carry::lay_patch(src.clone(), sum, &patch).unwrap() == long);
-    let why = [long, other].map(|map| carry::lay_patch(map, sum, &patch).unwrap_err().to_string());
+    let why = [long, grown].map(|map| carry::lay_patch(map, sum, &patch).unwrap_err().to_string());
     assert!(why[0].contains("has it already") && why[1].contains("another copy"), "{why:?}");
     let mut kept = map::Map::from_reader(Cursor::new(wants)).unwrap();
     assert_eq!(kept.read_tag_bytes(other.id).unwrap()[..4], new);
