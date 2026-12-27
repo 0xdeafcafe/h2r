@@ -3248,6 +3248,38 @@ mod tests {
         assert_eq!(app.world_tool(), WorldTool::Select);
     }
 
+    /// Each press with a decal in hand puts one down where it meets the
+    /// level, and it stays in hand. Each is a step of Undo.
+    #[cfg(unix)]
+    #[test]
+    fn each_press_with_a_decal_in_hand_puts_one_down() {
+        use crate::app::world_tool::WorldTool;
+        use scenario_edit::geometry::Tri;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, dir, _world) = over_the_world(&mut h, "world-decals", None);
+        let map = dir.0.join("marked.map");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_decals().0).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.5, distance: 20.0, ..*app.session.camera() };
+        let laid = |app: &App| app.session.scenario().unwrap().block(BlockKind::Decals).len();
+        let before = laid(&app);
+        app.take_world_tool(WorldTool::Decal).unwrap();
+        app.world.piece = Some(r"tag:deca:invented\mark".into());
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
+        for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(30), at(0.6, 0.6), Step::Down, Step::Up, Step::Wait(3)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_eq!(laid(&app), before + 2);
+        assert_eq!(app.world_tool(), WorldTool::Decal, "it stays in hand");
+        app.dispatch(Action::Undo);
+        assert_eq!(laid(&app), before + 1);
+    }
+
     /// With the Sky tool in hand a drag over the open sky turns what its bar
     /// says, and Escape puts a drag back.
     #[cfg(unix)]

@@ -2,9 +2,8 @@
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
 Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
-Squad, Event, Creature, Sound, Decal, Camera and Measure are in. Sound and
-Decal are not in the browser. [What each tool adds](../screens.md#the-worlds-tools)
-is where the next one goes.
+Squad, Event, Creature, Sound, Decal, Camera and Measure are in.
+[What each tool adds](../screens.md#the-worlds-tools) is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
 
@@ -174,6 +173,11 @@ With nothing selected the pane is about the level
 The pane lists the level's own with a search, then those of other levels. One
 is taken in hand by a press, and each press in the picture puts one down until
 Escape. **Rest on the ground** and the snap are in the options bar.
+
+In the browser the pane has the level's own, with no pictures, and says that
+those of other levels come in with a package. A decal put down there is a mark
+in the picture until the level is
+[saved and opened again](../../studio-web/viewport-desk.md#the-levels-sky-decals-and-plants).
 
 ### Camera
 

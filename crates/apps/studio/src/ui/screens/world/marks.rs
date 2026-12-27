@@ -1,13 +1,17 @@
 //! Sound and Decal: a sound with a place of its own, and a mark on a wall or
 //! the ground. Each is picked from the pane at the right, the level's own
 //! first and then those of the other levels on the player's disc, and goes
-//! down where the picture is pressed, as Place puts any piece down.
+//! down where the picture is pressed, as Place puts any piece down. The
+//! browser has the level's own: another level's comes in with a package.
 
+#[cfg(feature = "native")]
 use level_palettes::Source;
 use scenario_edit::BlockKind;
 
 use super::hand::Hand;
-use super::{parts, pieces};
+use super::parts;
+#[cfg(feature = "native")]
+use super::pieces;
 use crate::app::App;
 use crate::app::creatures::plain;
 use crate::app::world_tool::WorldTool;
@@ -72,9 +76,13 @@ struct Offer {
     here: bool,
 }
 
-/// What the list was made from: the open map, how much came into it, and
-/// how many pieces of the disc are known.
-type From = (u64, usize, usize);
+/// What the browser has not got of another level's.
+#[cfg(not(feature = "native"))]
+const NOT_HERE: &str = "Not in the browser: those of other levels, which a package brings in. h2studio puts them down";
+
+/// What the list was made from: the open map, how many tags it has, how
+/// much came into it, and how many pieces of the disc are known.
+type From = (u64, [usize; 3]);
 
 pub(super) struct Marks {
     is: &'static Is,
@@ -83,6 +91,7 @@ pub(super) struct Marks {
     armed: Option<String>,
     offers: Option<(From, Vec<Offer>)>,
     /// Why the other levels were not read, until it is tried again.
+    #[cfg(feature = "native")]
     why: Option<String>,
 }
 
@@ -96,7 +105,14 @@ impl Marks {
     }
 
     fn new(is: &'static Is) -> Self {
-        Self { is, find: String::new(), armed: None, offers: None, why: None }
+        Self {
+            is,
+            find: String::new(),
+            armed: None,
+            offers: None,
+            #[cfg(feature = "native")]
+            why: None,
+        }
     }
 
     /// The one in hand, when what is in hand is one of these.
@@ -106,15 +122,26 @@ impl Marks {
 
     /// What there is to pick: the level's own first, each once.
     fn list(&mut self, app: &App) -> &[Offer] {
-        let known = app.palettes.known().map_or(&[][..], |c| c.entries.as_slice());
-        let from = (app.session.world_rev(), app.brought().count(), known.len());
+        #[cfg(feature = "native")]
+        let others = [app.brought().count(), app.palettes.known().map_or(0, |c| c.entries.len())];
+        #[cfg(not(feature = "native"))]
+        let others = [0; 2];
+        let from = (app.session.world_rev(), [app.tags.tags().len(), others[0], others[1]]);
         if self.offers.as_ref().is_none_or(|(of, _)| *of != from) {
             self.offers = Some((from, offers(app, self.is.class)));
         }
         self.offers.as_ref().map_or(&[], |(_, all)| all)
     }
 
+    /// Where the other levels' would be.
+    #[cfg(not(feature = "native"))]
+    fn others(&mut self, cx: &mut Cx<'_, '_>, room: f32) {
+        row::group(cx.ui, "From other levels");
+        feedback::message(cx.ui, feedback::Level::Info, NOT_HERE, room);
+    }
+
     /// The other levels' being read off the disc, or why they are not.
+    #[cfg(feature = "native")]
     fn others(&mut self, cx: &mut Cx<'_, '_>, room: f32) {
         if cx.app.palettes.known().is_some() {
             return;
@@ -142,8 +169,11 @@ impl Marks {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
-        let shown = ui.is_rect_visible([w, PICTURE_ROW]);
-        let picture = if shown { pieces::picture(cx, &offer.id) } else { None };
+        #[cfg(feature = "native")]
+        let picture = if ui.is_rect_visible([w, PICTURE_ROW]) { pieces::picture(cx, &offer.id) } else { None };
+        // It draws no picture of a piece: the row has the tool's.
+        #[cfg(not(feature = "native"))]
+        let picture = None;
         let does = if offer.here { "Each press in the picture puts one down" } else { "Brings it into this level. Each press in the picture puts one down" };
         let note = if offer.here { "In this level" } else { &offer.from };
         let path = offer.id.strip_prefix(self.is.class).unwrap_or(&offer.id);
@@ -154,15 +184,22 @@ impl Marks {
     }
 }
 
-/// Every one of `class` the level has, then those of other levels.
+/// Every one of `class` the level has.
+#[cfg(not(feature = "native"))]
 fn offers(app: &App, class: &str) -> Vec<Offer> {
-    let known = app.palettes.known();
-    let group = class.trim_start_matches("tag:").trim_end_matches(':');
-    let named = |id: &str| known.and_then(|c| c.get(id)).map(|e| e.own_name().to_owned());
-    let own = app.tags.tags().iter().filter(|t| t.group.0 == *group.as_bytes()).map(|t| t.name.clone());
-    let came = app.brought().filter(|c| c.key.group.0 == *group.as_bytes()).map(|c| c.key.path.clone());
-    let mut out: Vec<Offer> = own
-        .chain(came)
+    own(class, paths(app, class), |_| None)
+}
+
+/// The path of each tag of `class` the open map has.
+fn paths<'a>(app: &'a App, class: &'a str) -> impl Iterator<Item = String> + 'a {
+    let group = class.trim_start_matches("tag:").trim_end_matches(':').as_bytes();
+    app.tags.tags().iter().filter(move |t| t.group.0 == *group).map(|t| t.name.clone())
+}
+
+/// Those at `paths` as the level's own, each once, by the name `named` has
+/// for it or the one its path says.
+fn own(class: &str, paths: impl Iterator<Item = String>, named: impl Fn(&str) -> Option<String>) -> Vec<Offer> {
+    let mut out: Vec<Offer> = paths
         .map(|path| {
             let id = format!("{class}{path}");
             Offer { name: named(&id).unwrap_or_else(|| plain(&path)), from: String::new(), here: true, id }
@@ -170,6 +207,17 @@ fn offers(app: &App, class: &str) -> Vec<Offer> {
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
     out.dedup_by(|a, b| a.id == b.id);
+    out
+}
+
+/// Every one of `class` the level has, then those of other levels.
+#[cfg(feature = "native")]
+fn offers(app: &App, class: &str) -> Vec<Offer> {
+    let known = app.palettes.known();
+    let group = class.trim_start_matches("tag:").trim_end_matches(':');
+    let named = |id: &str| known.and_then(|c| c.get(id)).map(|e| e.own_name().to_owned());
+    let came = app.brought().filter(|c| c.key.group.0 == *group.as_bytes()).map(|c| c.key.path.clone());
+    let mut out = own(class, paths(app, class).chain(came), named);
     let here: std::collections::BTreeSet<String> = out.iter().map(|o| o.id.clone()).collect();
     for e in known.into_iter().flat_map(|c| &c.entries) {
         let of = matches!(&e.source, Source::Tag { group: g, .. } if g == group);
@@ -218,7 +266,8 @@ impl Hand for Marks {
         let [w, h] = cx.room;
         let [x, y] = ui.cursor_screen_pos();
         let words = format!("Find {}", self.is.one);
-        field::search(ui, "mark-find", Tip::new(&words, "By its name or the level it is in"), &words, &mut self.find, w);
+        let by = if cfg!(feature = "native") { "By its name or the level it is in" } else { "By its name" };
+        field::search(ui, "mark-find", Tip::new(&words, by), &words, &mut self.find, w);
         ui.set_cursor_screen_pos([x, y + size::SEARCH]);
         let typed = self.find.trim().to_owned();
         let fits = |o: &&Offer| typed.is_empty() || find::fits(&format!("{} {} {}", o.name, o.id, o.from), &typed).is_some();
@@ -240,7 +289,8 @@ impl Hand for Marks {
                 }
             }
             if found.is_empty() && !typed.is_empty() {
-                feedback::empty(ui, "mark-none", Icon::Search, "Nothing by that name", "Try the level it is in, or its tag", None, [w, 5.0 * size::ROW]);
+                let hint = if cfg!(feature = "native") { "Try the level it is in, or its tag" } else { "Try its tag" };
+                feedback::empty(ui, "mark-none", Icon::Search, "Nothing by that name", hint, None, [w, 5.0 * size::ROW]);
             }
             self.others(cx, w);
         });

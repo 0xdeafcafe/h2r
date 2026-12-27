@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: paint, decals, Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: paint, the marks of the shown decal (`viewport/decals.rs`), Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -433,7 +433,7 @@ The page draws placed objects by the layer the renderer's process draws them by:
 
 - **What does not load** is a line in the log and one of the picture's gaps, with its reason. A read of more than the page keeps of the disc is one: the decals and the plants read every structure.
 - **Decals are laid on the level's collision**, which is walked. `DiscBytes::lacks` stops a run that would walk zeroes.
-- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. The sets of `level.plants` are not drawn: their tool is native.
+- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. A decal put down with World's Decal tool has its mark, and is drawn once the level is saved and opened again. The sets of `level.plants` are not drawn: their tool is native.
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 

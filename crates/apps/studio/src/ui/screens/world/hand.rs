@@ -116,11 +116,8 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(building::Building::default()));
     all.push(Box::new(creatures::Creatures::default()));
     all.push(Box::new(events::Events::default()));
-    #[cfg(feature = "native")]
-    {
-        all.push(Box::new(super::marks::Marks::sound()));
-        all.push(Box::new(super::marks::Marks::decal()));
-    }
+    all.push(Box::new(super::marks::Marks::sound()));
+    all.push(Box::new(super::marks::Marks::decal()));
     all.push(Box::new(super::camera::Camera::default()));
     all.push(Box::new(super::measure::Measure::default()));
     all
