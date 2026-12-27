@@ -502,7 +502,7 @@ impl App {
                 mix.head = view["head"]
                     .as_u64()
                     .unwrap_or_default()
-                    .min(mix.project().length());
+                    .min(mix.end());
                 mix.repeat = view["repeat"] == true;
                 mix.picked = view["picked"]
                     .as_array()

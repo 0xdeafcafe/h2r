@@ -33,6 +33,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::parts::{objects, texels};
 use crate::ui::shell::Cx;
+use crate::ui::tags::restart::OrbitRecord;
 use crate::viewport::Gpu;
 
 /// The most objects that have the material in the list of what it goes on.
@@ -700,8 +701,7 @@ mod tests {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 struct Restart {
-    turn: Option<[f32; 2]>,
-    near: f32,
+    orbit: OrbitRecord,
     typed: String,
     shape: String,
     object: Option<String>,
@@ -728,12 +728,10 @@ impl Preview {
                 _ => None,
             };
             if let Some(on) = on
-                && record.turn.is_none_or(|[yaw, pitch]| yaw.is_finite() && (-1.5..=1.5).contains(&pitch))
-                && (NEAR[0]..=NEAR[1]).contains(&record.near)
+                && let Some(orbit) = record.orbit.clone().orbit()
             {
                 self.stand_on(on);
-                self.turn = record.turn;
-                self.near = record.near;
+                self.orbit = orbit;
                 self.typed = record.typed;
                 self.chosen = true;
             } else {
@@ -749,8 +747,7 @@ impl Preview {
                 _ => None,
             };
             cx.studio.tags.keep_preview(RESTART, &Restart {
-                turn: self.turn,
-                near: self.near,
+                orbit: self.orbit.into(),
                 typed: self.typed.clone(),
                 shape: self.on.id().to_owned(),
                 object,

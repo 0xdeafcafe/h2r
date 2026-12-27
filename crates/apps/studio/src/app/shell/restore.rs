@@ -135,7 +135,7 @@ macro_rules! page_records {
     ($($kind:ident $fields:tt version $version:literal
         save($read:ident, $page:pat) $capture:block
         open($write:ident, $key:ident, $saved:pat) $reopen:block
-        $(key $id:pat => $stable:expr;)*
+        $(@key $id:pat => $stable:expr;)*
     )+) => {
         page_records!(@enum [] $($kind $fields)+);
 
@@ -564,7 +564,7 @@ page_records! {
         });
         Doc::Rules
     }
-    key Self::Rules { .. } => "rules".into();
+    @key Self::Rules { .. } => "rules".into();
 
     Voice {
         id: String,
@@ -855,7 +855,7 @@ page_records! {
     open(app, key, Self::SourceAsset { package, asset, source, }) {
         open_source(app, &package, &asset, source.as_deref())?
     }
-    key Self::SourceAsset { package, asset, source } => format!("source:{package}:{}", source.as_deref().unwrap_or(asset));
+    @key Self::SourceAsset { package, asset, source } => format!("source:{package}:{}", source.as_deref().unwrap_or(asset));
 
     Material {
         path: Option<PathBuf>,
@@ -878,8 +878,8 @@ page_records! {
         };
         Doc::Material(id)
     }
-    key Self::Material { path: Some(path), .. } => format!("material:{}", path.display());
-    key Self::Material { graph: Some(graph), .. } => format!("material:untitled:{}", text_mark(graph));
+    @key Self::Material { path: Some(path), .. } => format!("material:{}", path.display());
+    @key Self::Material { graph: Some(graph), .. } => format!("material:untitled:{}", text_mark(graph));
 
     Sound {
         path: Option<PathBuf>,
@@ -928,10 +928,10 @@ page_records! {
         }
         Doc::Sound(id)
     }
-    key Self::Sound { path: Some(path), .. } => format!("mix:{}", path.display());
-    key Self::Sound { input: Some(MixInput::File(path)), .. } => format!("mix-file:{}", path.display());
-    key Self::Sound { input: Some(MixInput::Package { id, path }), .. } => format!("mix-package:{id}:{path}");
-    key Self::Sound { empty: true, .. } => "mix:untitled".to_owned();
+    @key Self::Sound { path: Some(path), .. } => format!("mix:{}", path.display());
+    @key Self::Sound { input: Some(MixInput::File(path)), .. } => format!("mix-file:{}", path.display());
+    @key Self::Sound { input: Some(MixInput::Package { id, path }), .. } => format!("mix-package:{id}:{path}");
+    @key Self::Sound { empty: true, .. } => "mix:untitled".to_owned();
 
 }
 

@@ -999,6 +999,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
     }
     let inside = app.frame.library.inside;
     let mut asked = Asked::default();
+    let mut on_it = None;
     scroll(ui, "##library-results-here", [0.0, height], || {
         if tags.is_empty() {
             row::group(ui, "No tags match");
@@ -1019,8 +1020,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let row = Row::new(&id, &name).list().icon(class::icon(group)).note(shipped.unwrap_or(&folder)).selected(on, inside);
             let hit = row.changed(mark.is_some()).dim(dim).show(ui);
             if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked {
-                st.copy_from = Some(tag.address.clone());
-                st.selected = st.copy_from.clone();
+                on_it = Some(tag.address.clone());
             }
             if let Some(ask) = row_menu::show(ui, app, &hit.at, &tag.address, st.level_tags.get(&tag.address).copied()) {
                 asked.menu = Some((tag.address.clone(), ask));
@@ -1041,6 +1041,10 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             }
         }
     });
+    if on_it.is_some() {
+        st.selected.clone_from(&on_it);
+        st.copy_from = on_it;
+    }
     if keyed && ui.is_key_pressed(Key::Enter) {
         asked.opened = asked.opened.or_else(|| cursor.or((!tags.is_empty()).then_some(0)).map(|i| tags[i].address.clone()));
     }
@@ -1121,6 +1125,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
             st.copy_from = st.selected.clone();
         }
     }
+    let mut on_it = None;
     scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
             tag_explorer::scroll_to(ui, at);
@@ -1166,8 +1171,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                         if folder_on.take().is_some() {
                             app.frame.side.clear_folder();
                         }
-                        st.copy_from = Some(address.clone());
-                        st.selected = st.copy_from.clone();
+                        on_it = Some(address.clone());
                     }
                     if let Some(ask) = row_menu::show(ui, app, &hit.at, address, st.level_tags.get(address).copied()) {
                         asked.menu = Some((address.clone(), ask));
@@ -1183,6 +1187,10 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
             }
         }
     });
+    if on_it.is_some() {
+        st.selected.clone_from(&on_it);
+        st.copy_from = on_it;
+    }
     if let Some(path) = toggle {
         st.copy_from = None;
         st.folds.toggle(&path);

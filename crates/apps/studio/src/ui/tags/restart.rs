@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use scenario_edit::geometry::Camera;
 use serde::{Deserialize, Serialize};
 
 use super::TagsUi;
@@ -55,6 +56,41 @@ pub(in crate::ui) struct OrbitRecord {
     zoom: f32,
     on: Option<([f32; 3], [f32; 3])>,
     moved: [f32; 3],
+    /// The view as it was moved by hand.
+    #[serde(default)]
+    held: Option<HeldRecord>,
+    #[serde(default)]
+    distance: Option<f32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+struct HeldRecord {
+    target: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    fov_y: f32,
+}
+
+impl From<Camera> for HeldRecord {
+    fn from(c: Camera) -> Self {
+        Self { target: c.target, yaw: c.yaw, pitch: c.pitch, distance: c.distance, fov_y: c.fov_y }
+    }
+}
+
+impl HeldRecord {
+    fn camera(self) -> Option<Camera> {
+        let whole = self.target.iter().all(|v| v.is_finite()) && self.yaw.is_finite() && self.pitch.is_finite();
+        let far = self.distance.is_finite() && self.distance > 0.0 && self.fov_y > 0.0 && self.fov_y < std::f32::consts::PI;
+        (whole && far).then(|| Camera {
+            target: self.target,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            distance: self.distance,
+            fov_y: self.fov_y,
+            ..Camera::default()
+        })
+    }
 }
 
 impl From<Orbit> for OrbitRecord {
@@ -65,6 +101,8 @@ impl From<Orbit> for OrbitRecord {
             zoom: orbit.zoom,
             on: orbit.on,
             moved: orbit.moved,
+            held: orbit.held.map(Into::into),
+            distance: None,
         }
     }
 }
@@ -86,6 +124,7 @@ impl OrbitRecord {
             zoom: self.zoom,
             on: self.on,
             moved: self.moved,
+            held: self.held.and_then(HeldRecord::camera),
         })
     }
 }
@@ -423,12 +462,15 @@ impl From<crate::app::pose::View> for OrbitRecord {
             zoom: view.zoom,
             on: view.bounds,
             moved: view.pan,
+            held: None,
+            distance: view.distance,
         }
     }
 }
 
 impl OrbitRecord {
     pub(in crate::ui) fn pose(self) -> Option<crate::app::pose::View> {
+        let distance = self.distance.filter(|d| d.is_finite() && *d > 0.0);
         let o = self.orbit()?;
         Some(crate::app::pose::View {
             yaw: o.yaw,
@@ -436,6 +478,7 @@ impl OrbitRecord {
             zoom: o.zoom,
             bounds: o.on,
             pan: o.moved,
+            distance,
         })
     }
 }
