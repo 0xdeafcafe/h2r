@@ -39,6 +39,7 @@ mod games;
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod glyphs;
 mod guide;
+pub(in crate::ui) mod history;
 pub(in crate::ui) mod home;
 mod colour;
 mod lit_by;
@@ -117,6 +118,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
+        Box::new(history::History::default()),
         Box::new(versions::Versions::default()),
         Box::new(maker::Maker::default()),
         Box::new(captures::Captures::default()),
@@ -159,6 +161,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(cinematic::Cinematic::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
+        Box::new(history::History::default()),
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
         Box::new(tag::Tag::default()),

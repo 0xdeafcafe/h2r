@@ -680,6 +680,9 @@ mod tag_fixes_shots;
 mod history_shots;
 
 #[cfg(all(test, unix))]
+mod past_shots;
+
+#[cfg(all(test, unix))]
 mod tag_types_shots;
 
 #[cfg(all(test, unix))]

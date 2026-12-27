@@ -912,7 +912,7 @@ pub const TOOLTIP_R: f32 = 0.0;
 /// A chip's and a badge's radius: a pill, half its 18 pt height.
 pub const BADGE_R: f32 = 0.0;
 /// The scrollbar is a pill, half its width.
-const SCROLLBAR_W: f32 = 10.0;
+pub(crate) const SCROLLBAR_W: f32 = 10.0;
 pub const SCROLLBAR_R: f32 = 0.0;
 
 /// The radius of a chip, a badge, a meter and a scrollbar of `height`:

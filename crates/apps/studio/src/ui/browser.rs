@@ -234,6 +234,7 @@ impl Studio {
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
+            Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         };
         interact::set_context(context);

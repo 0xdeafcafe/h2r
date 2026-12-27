@@ -189,6 +189,7 @@ pub mod package_doc {
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod past;
 pub mod package_set;
 pub mod package_stack;
 /// What a state of the window's panels offers. The states are h2studio's.
@@ -541,6 +542,8 @@ pub enum Action {
     Save,
     /// Save every open edit.
     SaveAll,
+    /// Do what the History page, or an entry shown elsewhere, asks for.
+    Past(past::Ask),
     /// The answer to the package picker.
     ChooseEditTarget(EditChoice),
     /// Open a tag, a package or an item of one where it is edited, on `map`.
@@ -767,6 +770,8 @@ pub struct App {
     pub(crate) patch_state: patch_store::PatchState,
     /// What the Changes page shows and has picked.
     pub(crate) changes_page: changes_view::ChangesPage,
+    /// Everything that was done, and what the History page shows of it.
+    pub past: past::Past,
     /// The package on the Package page.
     pub(crate) package_document: package_doc::Document,
 }
@@ -838,6 +843,7 @@ impl App {
             edit_target_seen: Default::default(),
             patch_state: Default::default(),
             changes_page: Default::default(),
+            past: Default::default(),
             package_document: Default::default(),
 
             mixes: Default::default(),
@@ -1324,6 +1330,7 @@ impl App {
                 }
             }
             Action::SaveAll => self.save_all(),
+            Action::Past(ask) => self.run_past(ask),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::OpenAsset { asset, map } => {
                 if let Err(why) = self.open_asset(&asset, map.as_deref()) {

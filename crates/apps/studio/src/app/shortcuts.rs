@@ -56,6 +56,8 @@ pub enum Context {
     Changes,
     /// The Versions screen: a project's folder in Git.
     Versions,
+    /// The History screen: everything that was done.
+    History,
     /// The Make page: pictures like another, and from code.
     Maker,
     /// The Captures screen: its library, and a screenshot of it.
@@ -92,7 +94,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 33] = [
+    pub const ALL: [Context; 34] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -111,6 +113,7 @@ impl Context {
         Context::Package,
         Context::Changes,
         Context::Versions,
+        Context::History,
         Context::Maker,
         Context::Captures,
         Context::Film,
@@ -146,6 +149,7 @@ impl Context {
             | Context::Package
             | Context::Changes
             | Context::Versions
+            | Context::History
             | Context::Maker
             | Context::Captures
             | Context::Film
@@ -205,6 +209,7 @@ impl Context {
             Context::Package => "package",
             Context::Changes => "changes",
             Context::Versions => "versions",
+            Context::History => "history",
             Context::Maker => "make",
             Context::Captures => "captures",
             Context::Film => "film",
@@ -244,6 +249,7 @@ impl Context {
             Context::Package => "Package",
             Context::Changes => "Changes",
             Context::Versions => "Versions",
+            Context::History => "History",
             Context::Maker => "Make",
             Context::Captures => "Captures",
             Context::Film => "Film",
@@ -854,6 +860,21 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Delete"), X::Versions, "Put the file back as it was"),
     panel(key("B"), X::Versions, "Make a branch"),
     panel(key("R"), X::Versions, "Read the project's folder again"),
+    // The History screen (`ui::screens::history`).
+    panel(key("Up"), X::History, "The entry above"),
+    panel(key("Down"), X::History, "The entry below"),
+    panel(key("Left"), X::History, "See more of how it is"),
+    panel(key("Right"), X::History, "See more of how it was"),
+    panel(key("1"), X::History, "Before and after, with a line to drag"),
+    panel(key("2"), X::History, "Before and after, side by side"),
+    panel(key("3"), X::History, "Before and after, one after the other"),
+    panel(key("K"), X::History, "Keep what waits, or save what is not saved"),
+    panel(key("Delete"), X::History, "Undo the entry, or discard what waits"),
+    panel(key("T"), X::History, "Look at everything as it was then, or as it is"),
+    panel(key("Escape"), X::History, "Back to now"),
+    panel(key("S"), X::History, "Make a save point"),
+    panel(key("F2"), X::History, "Give the entry other words"),
+    panel(key("/"), X::History, "Find in History"),
     // The Make page (`ui::screens::maker`).
     panel(key("1"), X::Maker, "Pictures like another"),
     panel(key("2"), X::Maker, "A picture or a sound from code"),
