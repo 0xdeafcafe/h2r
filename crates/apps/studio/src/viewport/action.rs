@@ -50,8 +50,6 @@ pub enum StageAction {
     #[cfg(feature = "native")]
     PlaceMapTextAt([f32; 3]),
     #[cfg(feature = "native")]
-    StandTag { asset: String, at: [f32; 3], ypr: [f32; 3] },
-    #[cfg(feature = "native")]
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
@@ -98,8 +96,6 @@ impl From<StageAction> for Action {
             S::PlaceLabelAt { kind, at, facing, team, phase } => Self::PlaceLabelAt { kind, at, facing, team, phase },
             #[cfg(feature = "native")]
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
-            #[cfg(feature = "native")]
-            S::StandTag { asset, at, ypr } => Self::StandTag { asset, at, ypr },
             #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
             #[cfg(feature = "native")]
@@ -171,7 +167,6 @@ mod tests {
             StageAction::PlaceAt(BlockKind::Weapons, Some(1), at),
             StageAction::PlaceLabelAt { kind: label, at, facing: 0.5, team: 2, phase: 3 },
             StageAction::PlaceMapTextAt(at),
-            StageAction::StandTag { asset: "tag:scen:rock".into(), at, ypr: [0.1, 0.2, 0.3] },
             StageAction::Model(ModelAction::Seal),
             StageAction::Bsp(BspAction::Whole(crate::app::bsp_whole::WholeAction::PaintEnd)),
             StageAction::Area(AreaAction::Mode(AreaMode::Geometry)),

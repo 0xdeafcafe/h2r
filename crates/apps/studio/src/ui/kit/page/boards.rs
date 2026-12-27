@@ -7,7 +7,7 @@ use crate::ui::kit::curve::CurveField;
 use crate::ui::kit::field::Change;
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::marks::{Health, Over};
+use crate::ui::kit::marks::{Health, Joint, Over};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
@@ -136,6 +136,11 @@ impl Boards {
         let over = Over::new(from, size);
         over.outline(&[vec![[0.62, 0.3], [0.78, 0.36], [0.8, 0.62], [0.66, 0.7]]], false);
         over.bones(&[([0.2, 0.3], [0.32, 0.5])], &[[0.2, 0.3], [0.32, 0.5]]);
+        let joint = |at, parent, moved| Joint { at: Some(at), parent, moved };
+        let arm = [joint([0.08, 0.3], None, false), joint([0.12, 0.52], Some(0), true), joint([0.09, 0.74], Some(1), false)];
+        over.skeleton(&arm, Some(1), None);
+        over.handle([0.12, 0.52], [0.18, 0.56], false);
+        over.held([0.09, 0.74]);
         over.points(ui, &[("turret".to_owned(), [0.45, 0.24]), ("driver".to_owned(), [0.5, 0.75])], Some("turret"));
         over.health(ui, &[
             Health { name: "hull", left: 0.8, points: "100", at: [0.5, 0.45], picked: false },

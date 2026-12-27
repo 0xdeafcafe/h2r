@@ -233,7 +233,8 @@ impl Properties {
         for (n, under) in picked.under.iter().enumerate() {
             let note = under.shader.as_deref().or(under.definition.as_deref()).map(short_tag_name).unwrap_or_default();
             let does = if under.hidden { "Behind what is seen there. Press to select it" } else { "Press to select it" };
-            let row = Row::new(&format!("piece-under-{n}"), &piece_words(under)).icon(icon_of(under)).note(note).list().dim(under.hidden).does(does);
+            let (id, words) = (format!("piece-under-{n}"), piece_words(under));
+            let row = Row::new(&id, &words).icon(icon_of(under)).note(note).list().dim(under.hidden).does(does);
             if row.show(ui).clicked {
                 chosen = Some(n);
             }
@@ -272,7 +273,7 @@ impl Properties {
             let words = if times == 1 { "Once".to_owned() } else { format!("{times} times") };
             let note = format!("Shape {n} of this part of the level");
             shown(
-                cx,
+                cx.ui,
                 "piece-uses",
                 Tip::new("Stands", "How often this piece stands in this part of the level. A change of its shape changes them all").note(&note),
                 &words,

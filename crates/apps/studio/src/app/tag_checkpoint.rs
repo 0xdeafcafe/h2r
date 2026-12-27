@@ -91,6 +91,17 @@ impl App {
         differ(&c.fields, &changed(&self.tags, tag))
     }
 
+    /// The `len` bytes at `address` of `tag` as its checkpoint `name` has
+    /// them.
+    pub fn checkpoint_bytes(&self, tag: TagId, name: &str, address: u32, len: u32) -> Option<Vec<u8>> {
+        let c = self.checkpoints().iter().find(|c| c.tag == tag && c.name == name)?;
+        let mut out = self.tags.read_source(tag, address, len)?.to_vec();
+        for (at, byte) in c.snap.bytes.range(address..address.checked_add(len)?) {
+            out[(at - address) as usize] = *byte;
+        }
+        Some(out)
+    }
+
     /// Take a checkpoint of `tag`'s draft named `name` (a name taken
     /// already is that checkpoint taken again).
     pub fn checkpoint_add(&mut self, tag: TagId, name: &str) -> Result<Checkpoint, String> {

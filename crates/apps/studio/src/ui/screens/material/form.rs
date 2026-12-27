@@ -21,6 +21,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::parts::row;
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -55,10 +56,6 @@ struct Of {
     tag: TagId,
     off: Option<&'static str>,
     wide: bool,
-}
-
-fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)) -> RowHit {
-    if wide { p.form(ui, |w, _| field(w)) } else { p.show(ui, |w, _| field(w)) }
 }
 
 /// Where a slot's part is, as `tag.set` names it.

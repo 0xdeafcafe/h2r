@@ -34,7 +34,7 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Part | Points |
 |---|---|
 | Title, menu, toolbar | 28, 24, 28 |
-| Document tab | 22 and a 2 line under the row |
+| Document tab | 22 and a 2 line under the row; as wide as its name, the one in front with its pin and cross after it |
 | Options bar, pane tools | 28 |
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |
@@ -195,10 +195,12 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
+| Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
@@ -206,16 +208,23 @@ short shows its whole name.
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
-| Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
+| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes (`Property::fixed`) has no mark | Return edits |
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
+| Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
+| Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
+| [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
+| Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
+| Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
@@ -249,16 +258,35 @@ changes nothing.
 | Tab | One stop, the cursor's cell. Up from the first row is the headings |
 | Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
 
+## The bytes
+
+The bytes of anything, each in an ink its page gives. Code:
+`crates/apps/studio/src/ui/kit/hex.rs`. The page keeps a `Caret` (the byte it
+is on, the range picked, which digit is next) and gives a `HexGrid` a way to
+read bytes and to say how one looks; the grid answers one `HexHit` and
+writes nothing.
+
+| Part | Rule |
+|---|---|
+| Row | An offset of six digits or more, 16 bytes or 8, then their letters |
+| Ground | Picked, then found (gold), then changed (blue) |
+| Caret | The outlined byte. The line under it is the digit typed next |
+| Tab | Goes by field while there is one, then on to the next part of the window |
+| `hex::width` | How wide it is, for a page that shares its room out |
+| `hex::colours` | What each ink is, two to a row |
+
 ## Over a picture
 
 `marks::Over` (`crates/apps/studio/src/ui/kit/marks.rs`) draws on a stage's
 picture, in places from 0 to 1. None of it takes a click: the stage says where
-that was.
+that was, and `bones_at` and `on_handle` say what is there.
 
 | Mark | Is |
 |---|---|
 | `outline` | 2 points of accent round what is picked, 1 of grey round what the pointer is over |
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
+| `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
+| `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 

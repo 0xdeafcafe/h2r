@@ -5,7 +5,7 @@
 //! the structure sealed or refuse whole; a refusal's edges stay for the
 //! World to draw (`viewport/mesh_tool.rs`).
 //!
-//! The window (`ui::bsp_edit`, Alt-drag on the gizmo) and the agent API
+//! The window (`ui::screens::world::geometry`, Alt-drag on the gizmo) and the agent API
 //! (`bsp.mesh.select_connected`, `snip`, `transform`, `sealed`) both go
 //! through [`SurgeryAction`].
 
@@ -16,39 +16,19 @@ use geometry_edit::whole::Whole;
 use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
 use super::App;
-use super::bsp_whole::SelectTool;
 use super::modeling::Modeling;
 
 /// The Geometry tool's surgery settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surgery {
     /// Where Select connected stops.
     pub connected: Connected,
-    /// What a left drag in the World draws round the piece: a box or a
-    /// lasso (`viewport/mesh_tool.rs`). The two of the whole BSP's tools
-    /// one area has.
-    pub drag: SelectTool,
-    /// Draw the structure's open and non-manifold edges in the World.
-    pub show_open_edges: bool,
     /// The numeric move and turn (degrees about up) Move and Copy use.
     pub translate: [f32; 3],
     pub rotate: f32,
     /// The snipped instance placement the move fields act on, when one is
     /// picked: (definition, placement).
     pub instance: Option<(usize, usize)>,
-}
-
-impl Default for Surgery {
-    fn default() -> Self {
-        Surgery {
-            connected: Connected::default(),
-            drag: SelectTool::Box,
-            show_open_edges: false,
-            translate: [0.0; 3],
-            rotate: 0.0,
-            instance: None,
-        }
-    }
 }
 
 /// One surgery command.
@@ -71,9 +51,6 @@ pub enum SurgeryAction {
     /// Pick the snipped placement the move fields act on, or none (the
     /// selection).
     PickInstance(Option<(usize, usize)>),
-    ShowOpenEdges(bool),
-    /// What a left drag in the World draws ([`Surgery::drag`]).
-    Drag(SelectTool),
 }
 
 /// The structure's seal for the tool and `bsp.mesh.sealed`.
@@ -155,14 +132,6 @@ impl App {
             }
             SurgeryAction::PickInstance(pick) => {
                 self.surgery.instance = pick;
-                Ok(())
-            }
-            SurgeryAction::ShowOpenEdges(on) => {
-                self.surgery.show_open_edges = on;
-                Ok(())
-            }
-            SurgeryAction::Drag(tool) => {
-                self.surgery.drag = tool;
                 Ok(())
             }
         }

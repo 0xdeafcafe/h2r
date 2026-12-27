@@ -5,8 +5,8 @@
 //! The picker asks for the rows it shows ([`App::pose_thumb`]). A few wait
 //! at once, so a scroll past a thousand rows draws those it stops on. The
 //! worker keeps the map it read last open, since the rows go map by map,
-//! and a graphics device of its own. The pictures of the pieces Place puts
-//! down are drawn the same way ([`super::piece_pictures`]).
+//! and a graphics device of its own. The models of the pieces Place puts
+//! down are read the same way ([`super::piece_models`]).
 
 use std::cell::RefCell;
 use std::fs::File;
@@ -112,7 +112,7 @@ impl App {
         let files = self.source_map_raw_files(map)?;
         Ok(Box::new(move || {
             let checksum = in_map(home, files, |map| Ok(map.header().checksum))?;
-            Ok(Located { key: ThumbKey { checksum, tag: object.0 }, render: Box::new(move || draw(object, [EDGE; 2])) })
+            Ok(Located { key: ThumbKey { checksum, tag: object.0 }, render: Box::new(move || draw(object)) })
         }))
     }
 }
@@ -189,9 +189,8 @@ pub(super) fn model(object: TagId) -> Result<Piece, String> {
     })
 }
 
-/// Object `object` of the map open on this thread, at rest, in a picture
-/// `size` large.
-pub(super) fn draw(object: TagId, size: [u32; 2]) -> Result<Picture, String> {
+/// Character `object` of the map open on this thread, at rest.
+fn draw(object: TagId) -> Result<Picture, String> {
     let piece = model(object)?;
     let bounds = piece.bounds().ok_or("its model has no vertices")?;
     GPU.with(|gpu| {
@@ -201,7 +200,7 @@ pub(super) fn draw(object: TagId, size: [u32; 2]) -> Result<Picture, String> {
         });
         let (_, ctx) = made.as_ref().map_err(Clone::clone)?;
         // Drawn at twice the side and averaged down.
-        let size = size.map(|side| side * 2);
+        let size = [EDGE * 2; 2];
         let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
         let camera = preview::framing_fill(bounds, yaw, pitch, size, FILL);
         let clear = STAGE.map(f64::from);

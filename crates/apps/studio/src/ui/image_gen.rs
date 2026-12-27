@@ -49,7 +49,7 @@ pub fn page(
     super::reference::style_aside(ui, app, "image-editor", &[], true);
 }
 
-pub(super) fn body(
+fn body(
     ui: &Ui,
     app: &mut App,
     dialogs: bool,

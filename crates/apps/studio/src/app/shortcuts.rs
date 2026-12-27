@@ -35,6 +35,8 @@ pub enum Context {
     TagData,
     /// The Browser has the focus.
     Browser,
+    /// The Cinematic screen, its timeline and its picture.
+    Cinematic,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -51,7 +53,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 13] = [
+    pub const ALL: [Context; 14] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -60,6 +62,7 @@ impl Context {
         Context::TagData,
         Context::Browser,
         Context::Form,
+        Context::Cinematic,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -75,6 +78,7 @@ impl Context {
             Context::Scene
             | Context::TagData
             | Context::Browser
+            | Context::Cinematic
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -114,6 +118,7 @@ impl Context {
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
+            Context::Cinematic => "cinematic",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -133,6 +138,7 @@ impl Context {
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
+            Context::Cinematic => "Cinematic",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -367,7 +373,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
-    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel or Pose's right column to its rail, or show it"),
+    shell(alt_cmd("0"), X::Global, C::ToggleAside, "Fold the tag page's side panel to its rail, or show it"),
     shell(alt_cmd("1"), X::Global, C::TagTab(1), "The tag page's first tab (its kind tab, else Tag data)"),
     shell(alt_cmd("2"), X::Global, C::TagTab(2), "The tag page's second tab"),
     shell(alt_cmd("3"), X::Global, C::TagTab(3), "The tag page's third tab"),
@@ -406,6 +412,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
@@ -459,7 +466,13 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
     shell(key("Enter"), X::Outliner, C::Frame, "Frame the selection"),
     // Edit mode: the keymap's own rows follow in `all`.
-    panel(key("Tab"), X::MeshEdit, "Leave edit mode"),
+    over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
+    // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    panel(key("4"), X::MeshEdit, "Select whole pieces"),
+    over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
+    over(panel(key("B"), X::MeshEdit, "Select with a box")),
+    over(panel(key("C"), X::MeshEdit, "Select by painting over it")),
+    over(panel(key("P"), X::MeshEdit, "Paint the texture under the pointer")),
     // A field panel.
     shell(cmd("C"), X::TagData, C::Copy, "Copy the selected field's value (a list: its elements), or the fields picked with Cmd-click and Shift-click"),
     shell(cmd("X"), X::TagData, C::Cut, "Cut the shown element of the selected list"),
@@ -500,6 +513,32 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("V"), X::Form, "Paste text"),
     panel(cmd("A"), X::Form, "Select all the text"),
     over(panel(cmd("Z"), X::Form, "Undo the typing")),
+    // The Cinematic screen (`ui::screens::cinematic`). The kit's timeline
+    // answers its own while it has the focus.
+    over(panel(key("Space"), X::Cinematic, "Play it here, or stop")),
+    over(panel(cmd("Enter"), X::Cinematic, "Play it in the game from here")),
+    panel(key("C"), X::Cinematic, "A shot from here"),
+    panel(key("T"), X::Cinematic, "A title here"),
+    panel(key("1"), X::Cinematic, "See the shot"),
+    panel(key("2"), X::Cinematic, "See the level"),
+    panel(key("3"), X::Cinematic, "See both"),
+    panel(key("PageUp"), X::Cinematic, "The shot before"),
+    panel(key("PageDown"), X::Cinematic, "The shot after"),
+    panel(key("Home"), X::Cinematic, "To the start"),
+    panel(key("End"), X::Cinematic, "To the end"),
+    panel(key("J"), X::Cinematic, "The key or edge before"),
+    panel(key("L"), X::Cinematic, "The key or edge after"),
+    panel(key("K"), X::Cinematic, "A key here on the picked track"),
+    panel(cmd("B"), X::Cinematic, "Split what is picked here"),
+    panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
+    panel(shift("M"), X::Cinematic, "A mark here"),
+    panel(key("I"), X::Cinematic, "The part that repeats starts here"),
+    panel(key("O"), X::Cinematic, "The part that repeats ends here"),
+    panel(key("F"), X::Cinematic, "Show what is picked, or all of it"),
+    panel(key("G"), X::Cinematic, "Draw the thirds and the safe areas, or not"),
+    panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
+    panel(key("Delete"), X::Cinematic, "Delete what is picked"),
+    panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

@@ -85,18 +85,8 @@ pub struct Drawn {
     pub field: Option<String>,
 }
 
-/// A chip a row of a list drew, with the type its group stands for.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Chip {
-    pub chip: String,
-    /// The type every row of the group shares ("" when it mixes types).
-    pub group: String,
-    pub window: String,
-}
-
 thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
-    static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
 }
 
 /// Duplicate IDs Dear ImGui counted (`Headless::id_conflicts`): two visible
@@ -121,41 +111,16 @@ pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<
         .collect()
 }
 
-/// Start recording this frame's controls and chips (the headless frames,
+/// Start recording this frame's controls (the headless frames,
 /// beside `probe::begin`); the real window never records.
 pub fn begin() {
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
-    CHIPS.with(|d| *d.borrow_mut() = Some(Vec::new()));
     overlay::begin();
 }
 
 /// The controls drawn since [`begin`].
 pub fn drawn() -> Vec<Drawn> {
     DRAWN.with(|d| d.borrow().clone().unwrap_or_default())
-}
-
-/// The row chips drawn since [`begin`].
-pub fn chips() -> Vec<Chip> {
-    CHIPS.with(|d| d.borrow().clone().unwrap_or_default())
-}
-
-/// Record a chip a row draws by hand.
-pub fn record_chip(chip: &str, group: &str) {
-    CHIPS.with(|d| {
-        if let Some(v) = d.borrow_mut().as_mut() {
-            v.push(Chip { chip: chip.to_owned(), group: group.to_owned(), window: crate::probe::current_window() });
-        }
-    });
-}
-
-/// The chips that repeat their group's type.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn check_chips(chips: &[Chip]) -> Vec<String> {
-    chips
-        .iter()
-        .filter(|c| !c.group.is_empty() && c.chip.trim().eq_ignore_ascii_case(c.group.trim()))
-        .map(|c| format!("the chip {:?} in {} repeats its group's type", c.chip, c.window))
-        .collect()
 }
 
 pub(super) fn record(kind: Kind, label: &str) {
@@ -1329,13 +1294,6 @@ mod tests {
         assert!(!has_choice(0));
         assert!(!has_choice(1));
         assert!(has_choice(2));
-    }
-
-    #[test]
-    fn a_chip_equal_to_its_groups_type_is_found() {
-        let c = |chip: &str, group: &str| Chip { chip: chip.into(), group: group.into(), window: "w".into() };
-        assert_eq!(check_chips(&[c("eqip", ""), c("weap", "eqip")]), Vec::<String>::new());
-        assert_eq!(check_chips(&[c("eqip", "eqip")]).len(), 1);
     }
 
     #[test]

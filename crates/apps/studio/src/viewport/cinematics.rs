@@ -371,7 +371,7 @@ pub fn shown(desk: &Desk<'_>) -> Option<Shown> {
     let tool = desk.cinematics;
     if let Some(i) = desk.cinematics.shown_authored() {
         let doc = &tool.authored.docs[i];
-        let (point, flag) = match tool.authored.picked {
+        let (point, flag) = match tool.authored.picked.map(|p| authored::standing(doc, p)) {
             Some(Pick::Point(p)) => (Some(p), None),
             Some(Pick::Flag(f)) => (None, Some(f)),
             _ => (None, None),
@@ -402,7 +402,7 @@ impl AuthoredKey {
         let (name, position, orientation) = match pick {
             Pick::Point(i) => doc.points.get(i).map(|p| (p.name.clone(), p.position, p.orientation))?,
             Pick::Flag(i) => doc.flags.get(i).map(|f| (f.name.clone(), f.position, [f.facing[0], f.facing[1], 0.0]))?,
-            Pick::Title(_) | Pick::Shot(_) => return None,
+            Pick::Title(_) | Pick::Shot(_) | Pick::Clip(_) | Pick::Track(_) => return None,
         };
         Some(Self { pick, name, position, orientation, op })
     }
@@ -420,7 +420,7 @@ impl CameraKeys for AuthoredKey {
             Pick::Flag(index) => {
                 Edit::FlagSet { index, position: Some(position), facing: Some([orientation[0], orientation[1]]) }
             }
-            Pick::Title(_) | Pick::Shot(_) => return,
+            Pick::Title(_) | Pick::Shot(_) | Pick::Clip(_) | Pick::Track(_) => return,
         };
         stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorDrag(edit)));
     }
@@ -460,7 +460,7 @@ impl ViewportView {
         }
         let i = stage.desk().cinematics.shown_authored()?;
         let doc = stage.desk().cinematics.authored.docs[i].clone();
-        let picked = stage.desk().cinematics.authored.picked;
+        let picked = stage.desk().cinematics.authored.picked.map(|p| authored::standing(&doc, p));
         let aspect = size[0] / size[1].max(1.0);
         let mouse = ui.io().mouse_pos();
         let inside = mouse[0] >= origin[0] && mouse[1] >= origin[1] && mouse[0] < origin[0] + size[0] && mouse[1] < origin[1] + size[1];
@@ -499,6 +499,70 @@ impl ViewportView {
         let over = r.0 || over_handle;
         (key.is_some() || over).then_some((over, r.1))
     }
+}
+
+/// How far the ground of [`framing`] goes each way, world units.
+const GROUND: i32 = 8;
+/// How high somebody is drawn in it.
+const PERSON: f32 = 0.7;
+
+/// The middle of [`framing`]'s ground: under the people, or ahead of a
+/// camera that sees none.
+fn ground(at: Vec3, turn: Vec3, stands: &[Vec3]) -> Vec3 {
+    if stands.is_empty() {
+        let ahead = geometry::add(at, geometry::scale(geometry::rotation(turn)[0], 4.0));
+        return [ahead[0], ahead[1], at[2] - PERSON];
+    }
+    let share = 1.0 / stands.len() as f32;
+    stands.iter().fold([0.0; 3], |sum, p| geometry::add(sum, geometry::scale(*p, share)))
+}
+
+/// What a camera at `at`, turned `turn` with a lens of `lens` degrees sees
+/// in `rect`, schematic: the ground, and a post for each of `stands`.
+pub(crate) fn framing(ui: &Ui, rect: [f32; 4], at: Vec3, turn: Vec3, lens: f32, stands: &[Vec3]) {
+    /// Nearer than this is behind the camera.
+    const NEAR: f32 = 0.05;
+    let [f, l, u] = geometry::rotation(turn);
+    let aspect = rect[2] / rect[3].max(1.0);
+    let tan = (crate::camera::drawn_vertical(crate::camera::vertical_of(lens), aspect) * 0.5).tan().max(1e-3);
+    // How far to the left, how far up and how far in front of the camera.
+    let seen = |p: Vec3| {
+        let d = geometry::sub(p, at);
+        [geometry::dot(d, l), geometry::dot(d, u), geometry::dot(d, f)]
+    };
+    let put = |[x, y, z]: [f32; 3]| [rect[0] + (1.0 - x / z / (tan * aspect)) * 0.5 * rect[2], rect[1] + (1.0 - y / z / tan) * 0.5 * rect[3]];
+    let dl = ui.get_window_draw_list();
+    let (lo, hi) = ([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]);
+    dl.add_rect(lo, hi, theme::INPUT).filled(true).build();
+    {
+        let _clip = dl.push_clip_rect(lo, hi, true);
+        // A line that goes behind the camera is cut where it does.
+        let line = |a: Vec3, b: Vec3, colour: [f32; 4], width: f32| {
+            let (mut a, mut b) = (seen(a), seen(b));
+            if a[2] < b[2] {
+                std::mem::swap(&mut a, &mut b);
+            }
+            if a[2] <= NEAR {
+                return;
+            }
+            if b[2] < NEAR {
+                let t = (a[2] - NEAR) / (a[2] - b[2]);
+                b = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+            }
+            dl.add_line(put(a), put(b), colour).thickness(width).build();
+        };
+        let c = ground(at, turn, stands);
+        let far = GROUND as f32;
+        for k in -GROUND..=GROUND {
+            let k = k as f32;
+            line([c[0] + k, c[1] - far, c[2]], [c[0] + k, c[1] + far, c[2]], theme::DIM, 1.0);
+            line([c[0] - far, c[1] + k, c[2]], [c[0] + far, c[1] + k, c[2]], theme::DIM, 1.0);
+        }
+        for p in stands {
+            line(*p, [p[0], p[1], p[2] + PERSON], theme::WARN, 3.0);
+        }
+    }
+    dl.add_rect(lo, hi, theme::DIM).build();
 }
 
 /// Draw the points over the viewport image at `rect` (origin and size).

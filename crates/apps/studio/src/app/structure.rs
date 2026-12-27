@@ -376,7 +376,7 @@ impl App {
 
     /// The report and the kind of package `name`, which New map made.
     /// `does` is what can only be done to such a map.
-    fn made_by_new_map(
+    pub(super) fn made_by_new_map(
         &self,
         name: &str,
         does: &str,

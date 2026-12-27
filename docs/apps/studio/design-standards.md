@@ -321,7 +321,8 @@ same height on each page.
 
 ## Drawer panels
 
-Console, Problems, Output, Changes and Review use `ui/controls/drawer.rs`
+Pages that are not made from the [component kit](component-kit.md) yet
+(Changes, Imports, Extract, Games, Devices) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
@@ -331,7 +332,7 @@ under neighbouring heads and leave 8 pt before the body. The Imports
 page and [Level pane](frame.md#the-level-pane) share these rows.
 
 ```text
-⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
+⚠ Changes (3)  3 errors           [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
 ──────────────────────────────────────────────────────────────────────────────────────────
  Checks 1 ─────────────────────────────────────────────────────────────────────────────
 ▌⚠  Image missing                                                        UI · screen/0
@@ -363,18 +364,32 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 
 | Pattern | Rule | Examples |
 |---|---|---|
-| Two panes side by side | Both heads share a height, so their rules line up. A pane that shows one of several views heads them as its title (`drawer::head_tabs`): the glyph, then the views, the current one Medium with the accent underline, its first word where a title starts | Console's Log and Terminal |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Review and Jobs; Devices and Imports |
-| One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
-| Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
+| Two panes side by side | Both heads share a height, so their rules line up | Imports |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Devices and Imports |
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
-| A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
-A panel's tab and its word at the window's edge end in the head's count. Code:
-`ui/shell/window_panes.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
-`ui/console/jobs.rs`, `ui/console/log.rs`,
-`ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
-(`log_window`).
+Code: `ui/controls/drawer.rs`, `ui/imports_page.rs`, `ui/changes_page.rs`.
+
+## Foot panes
+
+Problems, Output, Changes, Review, Console and Chat
+([what each holds](frame-content.md#the-panes-at-the-foot)) are made from
+the [component kit](component-kit.md). The dock draws the title and the tabs;
+a pane never repeats its name.
+
+| Part | Call | Rule |
+|---|---|---|
+| Tools | `bar::pane_tools` | One row, `PANE_TOOLS` high. What narrows the list and what acts on the picked row at the left, what acts on all of it at the right |
+| List | `Row::list`, `findings::Finding` | One row a line, its icon first. What it is about is at its right end |
+| A list and its item | two `touch::scroll`s, a 1 pt line between | The list at the left, a third of the pane at most. The item beside it scrolls alone |
+| Log | `lines::list`, `lines::line` | Lines touch, so a picked run is one band. The time has a column of its own. One Copy: **Copy 3 lines** while lines are picked, else **Copy all**. A click on the one line picked, or Escape, lets the pick go |
+| Empty | `states::pane`, `feedback::empty` | One state for the pane, in its middle: icon, words, what fills it and at most one button |
+| A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
+
+A pane's tab and its word at the window's edge end in its count
+(`drawer::mark`). Code: `ui/shell/window_panes.rs`, `ui/problems.rs`,
+`ui/review.rs`, `ui/console.rs`, `ui/console/output.rs`,
+`ui/console/log.rs`, `ui/console/events.rs`, `ui/play/waiting.rs`.
 
 ## Toolbar controls
 

@@ -76,6 +76,14 @@ on show:
   makes picture 6. That includes compiling every program of the game's world
   (`NativeWorld::compile`, "the world's programs" in the log): a first draw
   would wait for each of them in turn with the picture standing still.
+- The programs compile on as many threads as read the level, at a load's
+  priority (`background::load_process`), and the draw loop runs above them.
+  Metal keeps what it compiled on the disk for every process of the user, by
+  a program's source, so a level opened before, in this renderer or in the
+  game, takes only the translation of its programs. Nothing of ours is kept
+  beside that ([level-view-programs.md](notes/2026-12-26-level-view-programs.md)).
+- The lit objects' models are read on as many threads, and their programs
+  parsed beside them (`HostObjects::load_ahead`).
 - Picture 6 is then drawn out of sight until nothing of it has waited to
   compile for 200 ms, or for 20 s (`Level::warm`). The sketch stays until
   then, so no frame has holes. Its first frame there holds the draw loop

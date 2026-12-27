@@ -16,13 +16,14 @@ pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
 pub mod pose_clip;
+pub mod pose_hand;
 pub use anim_edit::ik as pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
-pub(crate) mod piece_pictures;
+pub(crate) mod piece_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -49,6 +50,7 @@ mod favourites;
 mod kept;
 pub(crate) mod palettes;
 pub(crate) mod structure_shelf;
+pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -138,6 +140,7 @@ pub mod place_bring;
 pub(crate) mod place_piece;
 pub mod place_tools;
 pub mod plants;
+pub mod rocks;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_damage;
@@ -706,9 +709,6 @@ pub enum Action {
     /// A screenshot in the viewer.
     OpenShot(PathBuf),
     PlaceMapTextAt([f32; 3]),
-    /// Place's press with a tag of another map (`tag:<group>:<path>`): it is
-    /// brought in, and stands there once the level is opened again.
-    StandTag { asset: String, at: [f32; 3], ypr: [f32; 3] },
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
     /// brought forward.
@@ -882,6 +882,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Effect screen (`app::effect_edit`).
+    Effect(effect_edit::EffectAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -1129,13 +1131,14 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// Strokes of other maps' things, until the level holds them.
+    /// What the open level has from other maps.
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
-    /// What the pieces look like before they are placed.
-    pub(crate) piece_pictures: piece_pictures::PiecePictures,
+    /// The models of the pieces Place shows in the level.
+    pub(crate) piece_models: piece_models::PieceModels,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1188,6 +1191,9 @@ pub struct App {
     pub(crate) tag_run: Option<tag_record::Run>,
     /// Items of an effect, copied (`app/effect_edit.rs`).
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// Where the items of the last edit of an effect are, for its screen to
+    /// pick them.
+    pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// Pictures and models the art screens are waiting for.
@@ -1494,8 +1500,9 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
-            piece_pictures: Default::default(),
+            piece_models: Default::default(),
             structure_shelf: Default::default(),
+            thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1520,6 +1527,7 @@ impl App {
             string_drafts: string_drafts::StringDrafts::default(),
             tag_run: None,
             effect_clip: None,
+            effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
@@ -1603,7 +1611,6 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
-        self.place_bring = place_bring::PlaceBring::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
@@ -2335,7 +2342,6 @@ impl App {
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
-            Action::StandTag { asset, at, ypr } => self.run_stand(&asset, at, ypr),
             Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
             Action::OpenPage(key) => {
                 if let Err(why) = self.open_page(&key) {
@@ -2470,6 +2476,7 @@ impl App {
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);
@@ -3186,6 +3193,16 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        // What the level places of other maps goes in before the level,
+        // which names it.
+        let brought = if self.level_goes_to_package() {
+            self.save_brought(id).unwrap_or_else(|e| {
+                missed.push(format!("other maps' things ({e})"));
+                None
+            })
+        } else {
+            None
+        };
         let level = if self.level_goes_to_package() {
             self.save_level(id).unwrap_or_else(|e| {
                 missed.push(e);
@@ -3207,6 +3224,7 @@ impl App {
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
+        said.extend(brought);
         said.extend(level);
         said.extend(plants);
         said.extend(elsewhere);

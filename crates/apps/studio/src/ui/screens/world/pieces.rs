@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::TextureId;
 use level_palettes::{Entry, Filter, Kind, Palette, Place as Spot, Source, Within};
 
-use crate::app::tags_side::Thumb;
 use crate::app::world_tool::{self, WorldTool};
 use crate::theme;
 use crate::ui::interact;
@@ -39,7 +38,12 @@ pub(in crate::ui) struct Pieces {
     /// What the last search found: the words, how many entries there were,
     /// and which of them each palette has.
     found: Option<(String, usize, Vec<Vec<usize>>)>,
+    /// The turn of the pictures' store that was uploaded.
+    turn: u32,
 }
+
+/// Before the key of an uploaded picture.
+const PICTURES: &str = "piece:";
 
 /// What a press on a piece, or its menu, asks.
 enum Did {
@@ -51,12 +55,47 @@ enum Did {
 fn icon(palette: Palette) -> Icon {
     match palette {
         Palette::Rocks => Icon::Rock,
+        Palette::Plants | Palette::Cover => Icon::Scenery,
+        Palette::Animals => Icon::Bone,
         Palette::Vehicles => Icon::Vehicle,
         Palette::Weapons => Icon::Weapon,
         Palette::Lights => Icon::Light,
-        Palette::Plants | Palette::Animals => Icon::Scenery,
+        Palette::Game => Icon::Flag,
+        Palette::Decals => Icon::Decal,
+        Palette::Human | Palette::Covenant | Palette::Forerunner | Palette::Flood | Palette::Wreckage => Icon::Crate,
+    }
+}
+
+/// The icon of `entry`'s palette.
+pub(super) fn icon_of(entry: &Entry) -> Icon {
+    match entry.place {
+        Spot::Palette(palette) => icon(palette),
         _ => Icon::Crate,
     }
+}
+
+/// The picture of piece `id`, once it is drawn.
+pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
+    let picture = cx.app.thing_picture(id);
+    let turn = cx.app.thing_pictures.turn();
+    if std::mem::replace(&mut cx.studio.pieces.turn, turn) != turn {
+        cx.studio.map_list.forget(cx.gpu, PICTURES);
+    }
+    if cx.app.thing_pictures.waiting() {
+        crate::perf::keep_drawing("piece pictures");
+    }
+    cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
+}
+
+/// What a tip says of `entry`: its tag, or what a level's own thing is, how
+/// large it is and the maps it is in.
+pub(super) fn does(entry: &Entry) -> String {
+    let path = match &entry.source {
+        Source::Tag { path, .. } => path.as_str(),
+        Source::Level(_) => entry.why.as_str(),
+    };
+    let size = entry.extents.map_or_else(String::new, |[x, y, z]| format!(" {x:.1} \u{d7} {y:.1} \u{d7} {z:.1} units."));
+    format!("{path}.{size} In {}", entry.maps.join(", "))
 }
 
 /// Why `entry` cannot be put down, if it cannot.
@@ -68,33 +107,12 @@ fn off(entry: &Entry) -> Option<&'static str> {
     }
 }
 
-/// What shows a piece that has no picture yet, or none at all.
-pub(super) fn icon_of(entry: &Entry) -> Icon {
-    match entry.place {
-        Spot::Palette(palette) => icon(palette),
-        _ => Icon::Crate,
-    }
-}
-
-/// The picture of piece `id`, once it is drawn.
-pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
-    let Thumb::Ready(picture) = cx.app.piece_picture(id) else { return None };
-    let picture = picture.clone();
-    cx.studio.map_list.picture(cx.gpu, &format!("piece:{id}"), &picture)
-}
-
-/// How large it is: across, deep and high.
-pub(super) fn note(entry: &Entry) -> String {
-    match entry.extents {
-        Some([x, y, z]) => format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}"),
-        None => String::new(),
-    }
-}
-
 /// Draw the pieces that fit `find`, one row under another.
 pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     let find = find.trim();
     let mut state = std::mem::take(&mut cx.studio.pieces);
+    // The rows' pictures keep it in the studio's.
+    cx.studio.pieces.turn = state.turn;
     let mut did = Vec::new();
     plain(cx, &mut state, find, &mut did);
     super::structures::draw(cx, &mut state, find);
@@ -103,10 +121,8 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     } else {
         palettes(cx, &mut state, find, &mut did);
     }
+    state.turn = cx.studio.pieces.turn;
     cx.studio.pieces = state;
-    if cx.app.piece_pictures_waiting() {
-        crate::perf::keep_drawing("piece pictures");
-    }
     for asked in did {
         match asked {
             Did::Take(piece) => match cx.app.take_world_tool(WorldTool::Place) {
@@ -211,7 +227,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
             let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
             if group(cx, state, key, words, icon, kept.len(), false) {
                 for entry in kept {
-                    row(cx, entry, key, did);
+                    row(cx, entry, &catalogue.from(entry), key, did);
                 }
             }
         }
@@ -226,7 +242,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         }
         let whole = found.len() <= FEW || state.whole.contains(palette.key());
         for n in found.iter().take(if whole { found.len() } else { FEW }) {
-            row(cx, &entries[*n], palette.key(), did);
+            row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
         }
         let all = format!("Show all {}", theme::thousands(found.len()));
         if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
@@ -239,8 +255,8 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
     }
 }
 
-/// One piece, in the group `of`.
-fn row(cx: &mut Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+/// One piece, in the group `of`, from the level `from`.
+fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<Did>) {
     let ui = cx.ui;
     let id = entry.id();
     let [x, y] = ui.cursor_screen_pos();
@@ -248,16 +264,16 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
     let shown = ui.is_rect_visible([w, PICTURE_ROW]);
     let picture = if shown { picture(cx, &id) } else { None };
     let kept = cx.app.palettes.shelf().is_favourite(&id);
-    let path = match &entry.source {
-        Source::Tag { path, .. } => path.as_str(),
-        Source::Level(_) => entry.why.as_str(),
-    };
-    let does = format!("{path}. In {}. Right click to keep it as a favourite", entry.maps.join(", "));
-    let (line, large, icon, off) = (format!("{of}-{id}"), note(entry), icon_of(entry), off(entry));
+    let does = format!("{}. Right click to keep it as a favourite", does(entry));
+    let (line, icon, off) = (format!("{of}-{id}"), icon_of(entry), off(entry));
     let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
-    let hit = Card { id: &line, tip: Tip::new(&entry.name, &does), note: &large, picture, icon, selected, off }.row(ui, w);
-    let takes = off.is_none() && matches!(entry.source, Source::Tag { .. });
-    if let (Source::Tag { group, path }, true) = (&entry.source, takes) {
+    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.row(ui, w);
+    let tag = match &entry.source {
+        Source::Tag { group, path } => Some((group, path)),
+        Source::Level(_) => None,
+    };
+    let takes = off.is_none() && tag.is_some();
+    if let Some((group, path)) = tag.filter(|_| takes) {
         drag::carry(ui, &hit, || Carried {
             what: Cargo::Tag { path: path.clone(), class: group.clone() },
             name: entry.name.clone(),
@@ -274,7 +290,9 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
         if MenuRow::new("piece-favourite", "Favourite").does(does).check(kept).show(ui) {
             did.push(Did::Star(id.clone(), !kept));
         }
-        if MenuRow::new("piece-path", "Copy path").does("Copies the tag's path").icon(Icon::Copy).show(ui) {
+        if let Some((_, path)) = tag
+            && MenuRow::new("piece-path", "Copy path").does("Copies the tag's path").icon(Icon::Copy).show(ui)
+        {
             interact::set_system_text(ui, path);
         }
     }

@@ -1,13 +1,14 @@
 //! Place, Path and Volume: the tools that put a thing where the picture is
 //! pressed.
 
+use map::TagId;
 use scenario_edit::BlockKind;
 
 use super::hand::Hand;
 use super::lay::{self, Lay};
 use super::parts;
 use crate::app::App;
-use crate::app::piece_pictures::Model;
+use crate::app::piece_models::{HELD, Model};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
 use crate::ui::kit::bar;
@@ -23,9 +24,9 @@ use crate::viewport::ghost::{Next, Stand, Way as Comes};
 use crate::viewport::tools::PLACEABLE;
 
 const PANE: &str = "place";
-/// The most kinds of thing that wait to be shown at once: a model is held
-/// for each.
-const WAITING: usize = 8;
+/// The most kinds of thing from other maps shown at once: a model is held
+/// for each, and some for what is in hand.
+const BROUGHT: usize = HELD - 8;
 
 /// Place: the piece in hand goes down at each press, or all over an area.
 #[derive(Default)]
@@ -237,25 +238,28 @@ impl Hand for Place {
     }
 }
 
-/// What stands or lands in the picture whatever the tool: the things that
-/// wait for the level to be opened again, and the piece `carried` over it.
+/// What the picture shows whatever the tool: the things placed from other
+/// maps, whose models the game does not have, and the piece `carried` over it.
 pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     let ghost = &mut cx.studio.viewport.tools.ghost;
     ghost.next = None;
     ghost.standing.clear();
-    let mut waiting: Vec<(String, Vec<Stand>)> = Vec::new();
-    for stroke in cx.app.waiting() {
-        for (n, tag) in stroke.tags.iter().enumerate() {
-            let points = stroke.points.iter().filter(|p| p.tag == n).map(|p| Stand { at: p.at, ypr: p.ypr, scale: p.scale });
-            let id = format!("tag:{tag}");
-            match waiting.iter_mut().find(|(of, _)| *of == id) {
-                Some((_, stands)) => stands.extend(points),
-                None => waiting.push((id, points.collect())),
+    let mut brought: Vec<(TagId, Vec<Stand>)> = Vec::new();
+    if cx.app.brought().next().is_some() {
+        let app = &*cx.app;
+        for m in app.session.markers().iter().filter(|m| app.layers.placement(m.block)) {
+            let Some(tag) = m.object.filter(|tag| app.brought_piece(*tag).is_some()) else { continue };
+            let stand = Stand { at: m.position, axes: m.axes, scale: m.scale };
+            match brought.iter_mut().find(|(of, _)| *of == tag) {
+                Some((_, stands)) => stands.push(stand),
+                None => brought.push((tag, vec![stand])),
             }
         }
     }
-    for (id, stands) in waiting.into_iter().take(WAITING) {
-        if let Some(piece) = model(cx, &id) {
+    for (tag, stands) in brought.into_iter().take(BROUGHT) {
+        if let Some(id) = cx.app.brought_piece(tag)
+            && let Some(piece) = model(cx, &id)
+        {
             cx.studio.viewport.tools.ghost.standing.push((piece, stands));
         }
     }
@@ -277,7 +281,7 @@ impl Place {
         }
         let scales = cx.app.piece_scales();
         let (Some(piece), Some(made)) = (piece, cx.app.place_points()) else { return };
-        let stands = made.points.iter().map(|p| Stand { at: p.at, ypr: p.ypr, scale: if scales { p.scale } else { 1.0 } }).collect();
+        let stands = made.points.iter().map(|p| Stand::turned(p.at, p.ypr, if scales { p.scale } else { 1.0 })).collect();
         cx.studio.viewport.tools.ghost.standing.push((piece, stands));
     }
 }

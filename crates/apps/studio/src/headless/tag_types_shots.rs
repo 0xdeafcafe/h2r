@@ -126,7 +126,6 @@ fn snap(h: &mut Headless, app: &mut App, name: &str, size: [f32; 2], missing: &m
     }
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut found = crate::ui::controls::check(&items, &h.controls);
-    found.extend(crate::ui::controls::check_chips(&h.chips));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(

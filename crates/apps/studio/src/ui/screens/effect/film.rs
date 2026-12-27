@@ -1,0 +1,637 @@
+//! The picture over the Timeline (docs/apps/studio/design/effect.md, "The
+//! picture"): the effect at the clock's time, its particles drawn by the
+//! game's own draw (`app::fx::render`) where the thing it is fired from
+//! would have them. A decal, a flare and a light are drawn as they are
+//! laid out. It draws again only when something it shows is another one.
+
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use dear_imgui_rs::{FocusedFlags, Key, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
+use effect_edit::{ItemId, List};
+use map::TagId;
+use native_render::particle_system::Spawn;
+
+use super::lines::{self, Seg, View};
+use super::{Open, value::number};
+use crate::app::art_reads::{Got, MapKey, Thing};
+use crate::app::fx::preview::{self, Dot, MAX_PARTICLES};
+use crate::app::fx::render::{self, picture};
+use crate::app::fx::{self, Effect, Particle};
+use crate::app::{App, TagDoc};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::stage::{Over, Stage};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::mid;
+use crate::ui::screens::parts::{leaf, objects, on_glass};
+use crate::ui::shell::Cx;
+use crate::viewport::Gpu;
+
+pub(super) const SPEEDS: [(&str, f32); 5] = [("0.1\u{d7}", 0.1), ("0.25\u{d7}", 0.25), ("0.5\u{d7}", 0.5), ("1\u{d7}", 1.0), ("2\u{d7}", 2.0)];
+/// How it is looked at to start.
+const TURN: [f32; 2] = [picture::YAW, picture::PITCH];
+const STEEP: f32 = 1.5;
+/// How near and how far it is looked at from.
+const AWAY: [f32; 2] = [0.05, 10_000.0];
+/// The times a picture is made to fit all of.
+const LOOKS: usize = 12;
+/// The most a frame moves the clock, in seconds.
+const FRAME: f32 = 0.05;
+
+/// What is drawn over the picture, a bit each.
+const SHOW: [(&str, &str); 5] = [
+    ("Where they start", "The shape each source sends its particles from"),
+    ("Paths", "A line from where each particle started"),
+    ("Its box", "The least box all of its particles are in"),
+    ("The ground", "Squares half a unit wide"),
+    ("A figure", "Someone standing there, for its size"),
+];
+const STARTS: u32 = 1;
+const PATHS: u32 = 1 << 1;
+const BOX: u32 = 1 << 2;
+const GROUND: u32 = 1 << 3;
+const FIGURE: u32 = 1 << 4;
+
+/// What there is to draw.
+#[derive(Clone, Copy)]
+pub(super) enum Of<'a> {
+    Effect { open: &'a Open, muted: &'a BTreeSet<ItemId>, picked: &'a [ItemId] },
+    /// A particle across one life.
+    Particle(TagId, &'a Particle),
+    /// A particle in an effect that has it.
+    Within(&'a Effect),
+    Decal(&'a fx::Decal),
+    Lens(&'a fx::Lens),
+    Light(&'a fx::Light),
+}
+
+/// The picture on the device.
+struct Face {
+    stage: render::Stage,
+    id: ExternalTextureId,
+}
+
+/// A bitmap that is drawn flat.
+struct Flat {
+    path: String,
+    id: Option<ExternalTextureId>,
+    _view: Option<wgpu::TextureView>,
+}
+
+pub(super) struct Film {
+    pub time: f32,
+    pub playing: bool,
+    pub repeat: bool,
+    pub speed: usize,
+    turn: [f32; 2],
+    /// None fits all of it.
+    away: Option<f32>,
+    light: bool,
+    show: u32,
+    /// The object it is fired from.
+    pub from: Option<TagId>,
+    thing: Option<(TagId, Got<Thing>)>,
+    typed: String,
+    face: Option<Face>,
+    /// The particles as the game's draw takes them, by what their bytes were.
+    systems: HashMap<TagId, (u64, Got<render::System>)>,
+    prints: (u64, HashMap<TagId, u64>),
+    drawn: Option<Vec<u32>>,
+    flat: Option<Flat>,
+    of: Option<(MapKey, TagId)>,
+    /// When the first of it is seen.
+    first: Option<f32>,
+    pub count: usize,
+}
+
+impl Default for Film {
+    fn default() -> Self {
+        Self {
+            time: 0.0,
+            playing: false,
+            repeat: true,
+            speed: 3,
+            turn: TURN,
+            away: None,
+            light: false,
+            show: GROUND,
+            from: None,
+            thing: None,
+            typed: String::new(),
+            face: None,
+            systems: HashMap::new(),
+            prints: (u64::MAX, HashMap::new()),
+            drawn: None,
+            flat: None,
+            of: None,
+            first: None,
+            count: 0,
+        }
+    }
+}
+
+/// The picture's texels for `room` points: what the screen has, in steps of
+/// 16 so that a drag of an edge does not make a new one at each point.
+fn texels(scale: [f32; 2], room: [f32; 2]) -> [u32; 2] {
+    [0, 1].map(|i| (((room[i] * scale[i].max(1.0)).max(16.0) as u32).div_ceil(16) * 16).min(4096))
+}
+
+/// What a tag's bytes are, in a number: another one when any of them is.
+fn print(doc: &TagDoc, tag: TagId) -> u64 {
+    let mut hash = DefaultHasher::new();
+    if let Some(entry) = doc.tag(tag) {
+        doc.read(tag, entry.address, entry.size).hash(&mut hash);
+    }
+    hash.finish()
+}
+
+/// An item's name for one system of an effect.
+pub(super) fn item_of(event: usize, system: usize) -> ItemId {
+    ItemId { event, list: List::Particles, index: system }
+}
+
+/// The particles of `read` at `t`, without those that are off.
+fn dots(read: &Effect, t: f32, muted: &BTreeSet<ItemId>) -> Vec<Dot> {
+    let mut out = Vec::new();
+    for (n, (event, window)) in read.events.iter().zip(read.timeline()).enumerate() {
+        for system in &event.systems {
+            if !muted.contains(&item_of(n, system.index as usize)) {
+                preview::system(system, window, t, n, &mut out);
+            }
+        }
+    }
+    out
+}
+
+impl Film {
+    /// Starts over for another tag, or another map: at the first of it that
+    /// is seen.
+    pub(super) fn follow(&mut self, app: &App, tag: TagId, read: Option<&Effect>) {
+        let now = (app.art_map(), tag);
+        if self.of.as_ref() == Some(&now) {
+            return;
+        }
+        if self.of.as_ref().is_some_and(|(map, _)| *map != now.0) {
+            (self.from, self.thing) = (None, None);
+            self.systems.clear();
+            self.prints = (u64::MAX, HashMap::new());
+            // Its path may be another picture's there.
+            self.flat = None;
+        }
+        self.of = Some(now);
+        self.first = read.and_then(picture::first_burst);
+        (self.time, self.playing, self.away, self.turn) = (self.first.unwrap_or(0.0), false, None, TURN);
+    }
+
+    /// The effect changed, so the first of it may be seen at another time.
+    pub(super) fn changed(&mut self, read: &Effect) {
+        self.first = picture::first_burst(read);
+    }
+
+    pub(super) fn play(&mut self, length: f32) {
+        self.playing = !self.playing;
+        if self.playing && self.time >= length {
+            self.time = 0.0;
+        }
+    }
+
+    /// Looks at all of it again.
+    pub(super) fn fit(&mut self) {
+        (self.away, self.turn) = (None, TURN);
+    }
+
+    pub(super) fn again(&mut self) {
+        (self.time, self.playing) = (0.0, true);
+    }
+
+    /// Goes to a time and stays there.
+    pub(super) fn go(&mut self, at: f32) {
+        (self.time, self.playing) = (at.max(0.0), false);
+    }
+
+    /// Moves the clock. Once a frame.
+    pub(super) fn step(&mut self, seconds: f32, length: f32) {
+        if !self.playing {
+            return;
+        }
+        self.time += seconds.clamp(0.0, FRAME) * SPEEDS[self.speed.min(SPEEDS.len() - 1)].1;
+        if self.time >= length {
+            if self.repeat && length > 0.0 {
+                self.time %= length;
+            } else {
+                (self.time, self.playing) = (length, false);
+            }
+        }
+        crate::perf::keep_drawing("effect plays");
+    }
+
+    /// The object it is fired from, once it is read.
+    fn thing(&mut self, app: &mut App) -> Option<&Got<Thing>> {
+        let from = self.from?;
+        if self.thing.as_ref().is_none_or(|(of, _)| *of != from) {
+            // The last one stays until this one is in.
+            if let Some(got) = app.art_thing(from) {
+                self.thing = Some((from, got));
+            }
+        }
+        self.thing.as_ref().filter(|(of, _)| *of == from).map(|(_, got)| got)
+    }
+
+    /// The markers of the object it is fired from.
+    pub(super) fn markers(&self) -> Vec<String> {
+        match (&self.thing, self.from) {
+            (Some((of, Ok(thing))), Some(from)) if *of == from => {
+                let mut names: Vec<String> = thing.markers.iter().map(|(name, _)| name.clone()).collect();
+                names.sort();
+                names.dedup();
+                names
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Puts `dots` where the object has their markers.
+    fn place(&self, read: &Effect, dots: &mut [Dot]) {
+        for dot in dots {
+            let system = read.events.get(dot.event).and_then(|e| e.systems.iter().find(|s| s.index as usize == dot.system));
+            if let Some(frame) = system.and_then(|s| self.frame(read, s)) {
+                (dot.position, dot.velocity) = (frame.point(dot.position), frame.vector(dot.velocity));
+            }
+        }
+    }
+
+    /// Where `system` is on the object.
+    fn frame(&self, read: &Effect, system: &fx::System) -> Option<scenario_edit::native_view::preview::Matrix> {
+        let name = read.locations.get(usize::try_from(system.location).ok()?)?;
+        let (of, got) = self.thing.as_ref()?;
+        let thing = got.as_ref().ok().filter(|_| Some(*of) == self.from)?;
+        thing.markers.iter().find(|(marker, _)| marker == name).map(|(_, frame)| *frame)
+    }
+
+    /// Asks for the particles in `draws`. Whether any is not in yet, and why
+    /// the game would not draw one.
+    fn fetch(&mut self, app: &mut App, draws: &[(TagId, Vec<Spawn>)]) -> (bool, Option<(TagId, String)>) {
+        let rev = app.shown_tags().rev();
+        if self.prints.0 != rev {
+            self.prints = (rev, HashMap::new());
+        }
+        let (mut busy, mut refused) = (false, None);
+        for (tag, _) in draws {
+            let now = *self.prints.1.entry(*tag).or_insert_with(|| print(app.shown_tags(), *tag));
+            if self.systems.get(tag).is_none_or(|(was, _)| *was != now) {
+                match app.art_system(&(*tag, now)) {
+                    Some(got) => {
+                        self.systems.insert(*tag, (now, got));
+                    }
+                    None => busy = true,
+                }
+            }
+            if let Some((_, Err(why))) = self.systems.get(tag) {
+                refused.get_or_insert_with(|| (*tag, why.clone()));
+            }
+        }
+        (busy, refused)
+    }
+
+    /// The picture, `size` in texels.
+    fn paint(&mut self, gpu: &mut Gpu<'_>, camera: &frame_scene::RenderCamera, draws: &[(TagId, Vec<Spawn>)], size: [u32; 2]) {
+        let mut key = vec![u32::from(self.light), size[0], size[1]];
+        key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
+        for (tag, births) in draws {
+            let print = self.systems.get(tag).map_or(0, |(print, _)| *print);
+            key.extend([tag.0, print as u32, (print >> 32) as u32, births.len() as u32]);
+            key.extend(births.iter().flat_map(|b| [b.age.to_bits(), b.position[0].to_bits(), b.position[1].to_bits(), b.position[2].to_bits()]));
+        }
+        if self.face.as_ref().is_none_or(|f| f.stage.size() != size) {
+            let stage = render::Stage::new(gpu.device, size);
+            let kept = self.face.take().map(|f| f.id);
+            let kept = kept.filter(|id| gpu.renderer.update_external_texture(*id, stage.colour_view()).is_ok());
+            let id = kept.or_else(|| gpu.renderer.register_external_texture(stage.colour_view()).ok());
+            self.face = id.map(|id| Face { stage, id });
+            self.drawn = None;
+        }
+        let Some(face) = &mut self.face else { return };
+        if self.drawn.as_ref() == Some(&key) {
+            return;
+        }
+        for (tag, _) in draws {
+            if let Some((print, Ok(system))) = self.systems.get(tag)
+                && let Err(why) = face.stage.prepare(gpu.device, gpu.queue, *print, system)
+            {
+                self.systems.insert(*tag, (*print, Err(why)));
+            }
+        }
+        let ground = if self.light { picture::LIGHT } else { picture::DARK };
+        face.stage.draw(gpu.device, gpu.queue, camera, ground, draws);
+        self.drawn = Some(key);
+    }
+
+    /// The bitmap `tag` as a texture to lay flat, once it is in.
+    fn flat(&mut self, app: &mut App, gpu: &mut Gpu<'_>, tag: TagId) -> Option<ExternalTextureId> {
+        let path = app.shown_tags().tag(tag)?.name.clone();
+        if self.flat.as_ref().is_none_or(|f| f.path != path) {
+            let got = app.art_image(&path)?;
+            if let Some(id) = self.flat.take().and_then(|f| f.id) {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            let view = got.ok().map(|image| native_render::gpu::texture(gpu.device, gpu.queue, &image, "studio effect bitmap"));
+            let id = view.as_ref().and_then(|v| gpu.renderer.register_external_texture(v).ok());
+            self.flat = Some(Flat { path, id, _view: view });
+        }
+        self.flat.as_ref().and_then(|f| f.id)
+    }
+
+    /// How far off all of `read` is seen from, over its whole length.
+    fn fitted(&self, read: &Effect, muted: &BTreeSet<ItemId>) -> f32 {
+        let length = read.length().min(picture::SEARCH);
+        let mut all = Vec::new();
+        for n in 0..=LOOKS {
+            let at = length * n as f32 / LOOKS as f32;
+            let mut some = dots(read, at, muted);
+            self.place(read, &mut some);
+            all.extend(render::births_by_particle(read, &some, at));
+        }
+        if let Some(first) = self.first {
+            let mut some = dots(read, first, muted);
+            self.place(read, &mut some);
+            all.extend(render::births_by_particle(read, &some, first));
+        }
+        picture::fit_distance(&all)
+    }
+
+    /// The picture in the room there is, with what is drawn over it.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, of: Of<'_>, length: f32) {
+        let ui = cx.ui;
+        let room = cx.room;
+        let corner = ui.cursor_screen_pos();
+        let size = texels(ui.io().display_framebuffer_scale(), room);
+        let aspect = room[0] / room[1].max(1.0);
+        let missing = self.thing(cx.app).and_then(|got| got.as_ref().err().cloned());
+        let none = BTreeSet::new();
+        let read = match of {
+            Of::Effect { open, muted, .. } => Some((&open.read, muted)),
+            Of::Within(read) => Some((read, &none)),
+            _ => None,
+        };
+        let mut over: Vec<Seg> = Vec::new();
+        let mut faces: Vec<Over> = Vec::new();
+        let mut draws = Vec::new();
+        let mut strip = None;
+        let away = match (self.away, read, of) {
+            (Some(away), ..) => away,
+            (None, Some((read, muted)), _) => self.fitted(read, muted),
+            (None, None, Of::Decal(d)) => lines::decal_radius(d) * 3.4,
+            (None, None, Of::Light(l)) => lines::light_reach(l) * 2.6,
+            _ => picture::DISTANCE,
+        };
+        self.away = Some(away);
+        let view = View { turn: self.turn, away, aspect };
+        let mut camera = render::orbit_camera(self.turn[0], self.turn[1], away, size);
+        self.count = 0;
+        if let Some((read, muted)) = read {
+            let mut some = dots(read, self.time, muted);
+            self.place(read, &mut some);
+            self.count = some.len();
+            draws = render::births_by_particle(read, &some, self.time);
+            if self.show & PATHS != 0 {
+                over.extend(some.iter().map(lines::path));
+            }
+            if self.show & BOX != 0 {
+                over.extend(lines::boxed(some.iter().map(|d| d.position), t::GOLD));
+            }
+            if self.show & STARTS != 0 {
+                let picked = if let Of::Effect { picked, .. } = of { picked } else { &[] };
+                self.starts(read, picked, &mut over);
+            }
+        }
+        match of {
+            Of::Particle(tag, p) => {
+                let spacing = picture::alone_spacing(p);
+                draws = vec![(tag, render::strip(picture::ALONE, picture::ALONE_LIFE, spacing))];
+                camera = render::strip_camera(picture::ALONE, spacing, size);
+                self.count = picture::ALONE;
+                strip = Some(lines::strip_at(self.time, spacing, aspect));
+            }
+            Of::Decal(d) => {
+                let id = self.flat(cx.app, cx.gpu, d.bitmap);
+                let ink = lines::between(d.colour_lower, d.colour_upper, d.opacity(self.time));
+                if let (Some(id), Some(corners)) = (id, lines::flat(&view, lines::decal_radius(d))) {
+                    faces.push(Over::Face { picture: id.texture_id(), corners, ink });
+                }
+                over.extend(lines::square(lines::decal_radius(d), t::DIM));
+            }
+            Of::Lens(l) => {
+                let id = self.flat(cx.app, cx.gpu, l.bitmap);
+                lines::flare(l, aspect, id.map(|id| id.texture_id()), &mut faces);
+            }
+            Of::Light(l) => over.extend(lines::light(l)),
+            _ => {}
+        }
+        if self.show & GROUND != 0 && !matches!(of, Of::Particle(..) | Of::Lens(_) | Of::Decal(_)) {
+            over.extend(lines::ground());
+        }
+        if self.show & FIGURE != 0 && !matches!(of, Of::Particle(..) | Of::Lens(_)) {
+            over.extend(lines::figure());
+        }
+        if let Some((_, Ok(thing))) = self.thing.as_ref().filter(|(of, _)| Some(*of) == self.from)
+            && let Some((min, max)) = thing.bounds
+        {
+            over.extend(lines::boxed([min, max].into_iter(), t::DIM));
+        }
+
+        let (busy, refused) = self.fetch(cx.app, &draws);
+        self.paint(cx.gpu, &camera, &draws, size);
+        faces.extend(over.iter().filter_map(|seg| view.line(seg)));
+        faces.extend(strip);
+        let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
+        let picture = self.face.as_ref().map(|f| f.id.texture_id());
+        let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words: "", busy };
+        let hit = stage.show_with(ui, room, &faces);
+        if hit.moved() {
+            self.turn = [self.turn[0] - hit.turn[0], (self.turn[1] + hit.turn[1]).clamp(-STEEP, STEEP)];
+            self.away = Some((away / hit.nearer).clamp(AWAY[0], AWAY[1]));
+        }
+        self.keys(ui, length);
+        ui.set_cursor_screen_pos(corner);
+        self.said(cx, corner, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        ui.set_cursor_screen_pos([corner[0], corner[1] + room[1]]);
+    }
+
+    /// The shape each source sends its particles from; those picked are
+    /// brighter.
+    fn starts(&self, read: &Effect, picked: &[ItemId], over: &mut Vec<Seg>) {
+        for (n, event) in read.events.iter().enumerate() {
+            for system in &event.systems {
+                let ink = if picked.contains(&item_of(n, system.index as usize)) { t::LINK } else { t::DIM };
+                let frame = self.frame(read, system);
+                for emitter in &system.emitters {
+                    over.extend(lines::shape(emitter).into_iter().map(|ends| {
+                        let [from, to] = ends.map(|p| frame.map_or(p, |f| f.point(p)));
+                        Seg { from, to, ink }
+                    }));
+                }
+            }
+        }
+    }
+
+    /// The keys over the picture; the Timeline has its own.
+    fn keys(&mut self, ui: &Ui, length: f32) {
+        if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) || ui.io().want_text_input() {
+            return;
+        }
+        if ui.is_key_pressed(Key::Space) {
+            self.play(length);
+        }
+        if ui.is_key_pressed(Key::Home) {
+            self.go(0.0);
+        }
+        if ui.is_key_pressed(Key::F) {
+            self.fit();
+        }
+    }
+
+    /// The time, the count and how far off it is, on glass at the foot; over
+    /// them what keeps something from being seen.
+    fn said(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
+        let ui = cx.ui;
+        let foot = y + cx.room[1] - space::EDGE - size::TOOL;
+        let left = x + space::EDGE;
+        let time = format!("{:.3} s", self.time);
+        let count = if self.count == 1 { "1 particle".to_owned() } else { format!("{} particles", self.count) };
+        let from = format!("Seen from {} units", number(f64::from(self.away.unwrap_or(0.0))));
+        let ink = if self.count >= MAX_PARTICLES { t::GOLD } else { t::DIM };
+        let mut parts = vec![(time.as_str(), t::TEXT)];
+        if counts {
+            parts.extend([(count.as_str(), ink), (from.as_str(), t::DIM)]);
+        }
+        on_glass(ui, "effect-facts", [left, foot], None, &parts);
+        let mut above = foot - size::TOOL - space::ICON;
+        let first = self.first.filter(|first| counts && self.count == 0 && !self.playing && self.time < *first);
+        if let Some(first) = first {
+            let words = format!("Starts after {first:.2} s");
+            on_glass(ui, "effect-starts", [left, above], Some(Level::Info), &[(&words, t::TEXT)]);
+            let w = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::ICON + 2.0 * space::EDGE + space::WORD;
+            ui.set_cursor_screen_pos([left + w, mid(above, size::TOOL, size::BUTTON)]);
+            if Button::new("effect-go", "Go there", "Puts the clock where the first of it is seen").show(ui) {
+                self.go(first);
+            }
+            above -= size::TOOL + space::ICON;
+        }
+        if let Some((tag, why)) = refused {
+            let doc = cx.app.shown_tags();
+            let name = doc.tag(tag).map_or_else(String::new, |t| leaf(&t.name).to_owned());
+            on_glass(ui, "effect-refused", [left, above], Some(Level::Warning), &[(&format!("{name} is not drawn"), t::TEXT), (&why, t::DIM)]);
+            above -= size::TOOL + space::ICON;
+        }
+        if let Some(why) = missing {
+            on_glass(ui, "effect-no-thing", [left, above], Some(Level::Warning), &[("What it is fired from does not open", t::TEXT), (why, t::DIM)]);
+        }
+    }
+
+    // ------------------------------------------------------------- the bars
+
+    /// To the start, play and repeat, at the cursor. `on` names whose.
+    pub(super) fn transport(&mut self, ui: &Ui, on: &str, length: f32, off: Option<&str>) {
+        use crate::ui::kit::bar;
+        if Tool::new(&format!("{on}-start"), Icon::ToStart, "To the start", "Puts the clock back at nought").key(Bound::Own("Home")).off(off).show(ui) {
+            self.go(0.0);
+        }
+        bar::next(ui);
+        let (icon, name) = if self.playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+        if Tool::new(&format!("{on}-play"), icon, name, "Runs it from here").key(Bound::Own("Space")).off(off).show(ui) {
+            self.play(length);
+        }
+        bar::next(ui);
+        if Tool::new(&format!("{on}-repeat"), Icon::Repeat, "Repeat", "Starts it again at the end").switch(self.repeat).off(off).show(ui) {
+            self.repeat = !self.repeat;
+        }
+    }
+
+    /// What it is fired from, `width` wide at the cursor.
+    pub(super) fn fired_from(&mut self, ui: &Ui, app: &App, width: f32) {
+        let doc = app.shown_tags();
+        let shown = self.from.and_then(|id| doc.tag(id)).map_or("Nothing", |t| leaf(&t.name)).to_owned();
+        let tip = Tip::new("Fired from", "The object it plays on: each part of it starts where the object has its marker");
+        let (from, typed) = (&mut self.from, &mut self.typed);
+        let mut to = None;
+        Combo::new("effect-from", tip, &shown, width).bar().icon(Icon::Crate).list(ui, || {
+            if MenuRow::new("effect-from-none", "Nothing").does("It plays in an empty place").check(from.is_none()).show(ui) {
+                to = Some(None);
+                ui.close_current_popup();
+            }
+            menu::group(ui, "An object of the level");
+            to = objects(ui, app, typed, *from).map(Some).or(to);
+        });
+        if let Some(to) = to {
+            (*from, self.away) = (to, None);
+        }
+    }
+
+    /// What is drawn over it.
+    pub(super) fn shows(&mut self, ui: &Ui, width: f32) {
+        let tip = Tip::new("Show", "What is drawn over the picture to help you see it");
+        let show = &mut self.show;
+        Combo::new("effect-show", tip, "Show", width).bar().list(ui, || {
+            for (n, (words, does)) in SHOW.into_iter().enumerate() {
+                if MenuRow::new(&format!("effect-show-{n}"), words).does(does).check(*show & (1 << n) != 0).show(ui) {
+                    *show ^= 1 << n;
+                }
+            }
+        });
+    }
+
+    /// What is behind it. The game lights no particle here.
+    pub(super) fn ground(&mut self, ui: &Ui, width: f32) {
+        let tip = Tip::new("Behind it", "How light it is behind the effect. The level's own light is not in this picture");
+        let names = ["Dark", "Light"];
+        if let Some(n) = Combo::new("effect-ground", tip, names[usize::from(self.light)], width).bar().icon(Icon::Light).choose(ui, &names, usize::from(self.light)) {
+            self.light = n == 1;
+        }
+    }
+
+    pub(super) fn speeds(&mut self, ui: &Ui, width: f32) {
+        let names = SPEEDS.map(|(name, _)| name);
+        let tip = Tip::new("Speed", "How fast the clock runs here. The game keeps its own");
+        if let Some(n) = Combo::new("effect-speed", tip, names[self.speed.min(names.len() - 1)], width).bar().choose(ui, &names, self.speed) {
+            self.speed = n;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_keeps_its_size_while_an_edge_moves_a_point() {
+        assert_eq!(texels([2.0; 2], [300.0, 240.0]), [608, 480]);
+        assert_eq!(texels([2.0; 2], [300.4, 240.0]), texels([2.0; 2], [303.0, 240.0]));
+        assert_eq!(texels([2.0; 2], [0.0, 3000.0]), [16, 4096]);
+        assert_eq!(texels([0.0; 2], [320.0, 16.0]), [320, 16], "a screen that says nothing has one to a point");
+    }
+
+    #[test]
+    fn the_clock_stops_or_starts_again_at_the_end() {
+        let mut film = Film { repeat: false, ..Film::default() };
+        film.play(1.0);
+        for _ in 0..30 {
+            film.step(0.05, 1.0);
+        }
+        assert_eq!((film.time, film.playing), (1.0, false));
+        film.play(1.0);
+        assert_eq!((film.time, film.playing), (0.0, true), "from the end it plays from the start");
+        film.repeat = true;
+        for _ in 0..30 {
+            film.step(0.05, 1.0);
+        }
+        assert!(film.playing && film.time < 1.0);
+        film.go(-1.0);
+        assert_eq!((film.time, film.playing), (0.0, false));
+    }
+}

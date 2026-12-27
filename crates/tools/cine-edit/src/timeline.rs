@@ -351,6 +351,14 @@ pub enum Stand {
     },
     /// Along a path, looking ahead.
     Path(Travel),
+    /// The same way off from somebody, wherever they go. `offset` is from
+    /// where they stand, along the world's axes. `turn` is yaw, pitch and
+    /// roll, radians.
+    With {
+        actor: String,
+        offset: Vec3,
+        turn: Vec3,
+    },
     /// As it was recorded, a key a tick, in the flag's frame when `anchor`
     /// names one. `source` is where it came from.
     Recorded {
@@ -649,7 +657,7 @@ macro_rules! props {
                         all.push(("turn", $prop::Three(turn)));
                     }
                     Stand::Path(t) => all.push(("along", $prop::Number($($as)+ t.along))),
-                    Stand::Point { .. } | Stand::Recorded { .. } => {}
+                    Stand::Point { .. } | Stand::With { .. } | Stand::Recorded { .. } => {}
                 }
                 if let Some(Look::Place { position }) = $($as)+ c.look {
                     all.push(("look_at", $prop::Three(position)));

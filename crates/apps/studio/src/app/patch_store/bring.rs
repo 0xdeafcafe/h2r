@@ -344,12 +344,19 @@ impl App {
             return Err(why);
         }
         let patch = preview.patch.clone();
-        self.patches_edit(&preview.package, |list| {
+        let written = self.patches_edit(&preview.package, |list| {
             if list.iter().any(|p| p.id == patch.id) {
                 return Err(format!("patch {} was written meanwhile: ask again", patch.id));
             }
             list.push(patch);
             Ok(())
-        })
+        })?;
+        // One the level can place is placed from here on, with no reopening.
+        if self.kept_in_package()
+            && let Some(map) = self.session.map_name().map(str::to_owned)
+        {
+            self.expect_package_takes(&map);
+        }
+        Ok(written)
     }
 }

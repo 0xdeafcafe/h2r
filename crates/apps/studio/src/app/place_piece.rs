@@ -2,13 +2,10 @@
 //! how it goes down as a scatter over an area, and along a path. One at a
 //! press is `viewport::placing`.
 
-use ::tags::repo::TagKey;
-use scenario_edit::Role;
+use scenario_edit::{BlockKind, Role};
 use scenario_edit::edit::Command;
 
 use super::App;
-use super::interact::asset_tag;
-use super::place_bring::Thing;
 use super::place_tools::{AreaKind, Item};
 use super::world_tool::{WorldTool, piece_block};
 use crate::viewport::scatter::{self, Scatter};
@@ -18,8 +15,8 @@ use crate::viewport::scatter::{self, Scatter};
 pub(crate) enum InHand {
     /// The open level holds it.
     Here(Item),
-    /// Another map does: what is laid waits until the level holds it.
-    Away(TagKey),
+    /// Another map does: it comes in when the first is laid.
+    Away(BlockKind),
 }
 
 impl App {
@@ -29,25 +26,34 @@ impl App {
         if piece_block(id).is_some() {
             return Err("A new entry goes down one at a time: pick a piece in the Library".into());
         }
-        if let Ok(tag) = asset_tag(&self.tags, id) {
-            let item = self.brush_item(tag.id)?;
+        if let Ok(tag) = self.placing_tag(id) {
+            let item = self.brush_item(tag)?;
             return self.scatter_item_refusal(&item).map_or(Ok(InHand::Here(item)), Err);
         }
         let (key, _) = self.foreign_tag(id).ok_or("No level at hand holds this piece")?;
-        match self.placing_block(key.group) {
-            Some(_) => Ok(InHand::Away(key)),
-            None => Err("No level places this".into()),
-        }
+        let block = self.placing_block(key.group).ok_or("No level places this")?;
+        self.bring_refusal().or_else(|| self.session.add_refusal(block).map(str::to_owned)).map_or(Ok(InHand::Away(block)), Err)
     }
 
     /// Whether the piece in hand is of a kind that can be larger or smaller.
     pub(crate) fn piece_scales(&self) -> bool {
         let block = match self.piece_in_hand() {
-            Ok(InHand::Here(item)) => Some(item.block),
-            Ok(InHand::Away(key)) => self.placing_block(key.group),
-            Err(_) => None,
+            Ok(InHand::Here(item)) => item.block,
+            Ok(InHand::Away(block)) => block,
+            Err(_) => return false,
         };
-        block.is_some_and(|b| scenario_edit::layout::block(b).role(Role::Scale).is_some())
+        scenario_edit::layout::block(block).role(Role::Scale).is_some()
+    }
+
+    /// The item that lays the piece in hand, brought in from the map that
+    /// has it if the level does not.
+    fn piece_item(&mut self) -> Result<Item, String> {
+        if let InHand::Here(item) = self.piece_in_hand()? {
+            return Ok(item);
+        }
+        let id = self.world.piece.clone().unwrap_or_default();
+        let tag = self.bring_named(&id)?;
+        self.brush_item(tag)
     }
 
     /// Place scatters: a drag draws the area. Paint's brush is not that.
@@ -86,17 +92,8 @@ impl App {
         if made.points.is_empty() {
             return Err("There is no ground in the area".into());
         }
-        match self.piece_in_hand()? {
-            InHand::Here(item) => {
-                self.scatter_commit(&item, &made.points)?;
-            }
-            InHand::Away(key) => {
-                let previews = self.takes_preview(std::slice::from_ref(&key))?;
-                let one = Scatter { pieces: vec![0; made.points.len()], ..made };
-                let stroke = self.stroke_wait(&[Thing::Foreign(key)], &one, &previews)?;
-                self.info(format!("{} wait here until the level is opened again with {}", stroke.points.len(), stroke.package));
-            }
-        }
+        let item = self.piece_item()?;
+        self.scatter_commit(&item, &made.points)?;
         self.place_tools.scatter.region = None;
         self.place_reroll();
         Ok(())
@@ -108,9 +105,7 @@ impl App {
         if self.world.piece.as_deref().is_none_or(|id| piece_block(id).is_some()) {
             return self.take_world_tool(WorldTool::Path);
         }
-        let InHand::Here(item) = self.piece_in_hand()? else {
-            return Err(AWAY.into());
-        };
+        let item = self.piece_item()?;
         let mut palette = item.palette;
         if let Some(slot) = item.tag.and_then(|id| self.palette_slot(id)) {
             if let Some(why) = self.session.palette_growth_refusal(&slot) {
@@ -129,19 +124,13 @@ impl App {
 
     /// Why the piece in hand cannot go along a path, if it cannot.
     pub(crate) fn place_along_off(&self) -> Option<String> {
-        let id = self.world.piece.as_deref().filter(|id| piece_block(id).is_none())?;
-        if asset_tag(&self.tags, id).is_ok() {
-            return self.piece_in_hand().err();
-        }
-        Some(AWAY.into())
+        self.world.piece.as_deref().filter(|id| piece_block(id).is_none())?;
+        self.piece_in_hand().err()
     }
 }
 
-const AWAY: &str = "The level does not hold this piece yet: place one, then open the level again";
-
 #[cfg(test)]
 mod tests {
-    use scenario_edit::BlockKind;
     use scenario_edit::geometry::Tri;
 
     use super::*;

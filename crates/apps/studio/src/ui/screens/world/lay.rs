@@ -8,7 +8,7 @@ use super::land;
 use super::pieces;
 use super::place::{Way, piece_words};
 use super::properties::shown;
-use crate::app::piece_pictures::Model;
+use crate::app::piece_models::Model;
 use crate::app::place_piece::InHand;
 use crate::app::place_tools::AreaKind;
 use crate::app::world_tool;
@@ -89,7 +89,6 @@ fn switch(cx: &Cx<'_, '_>, id: &str, name: &str, words: &str, does: &str, on: &m
 impl Lay {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, way: Way) {
         let ui = cx.ui;
-        waits(cx);
         let Some(id) = cx.app.world.piece.clone() else {
             let area = [ui.content_region_avail()[0], 6.0 * size::ROW + size::BUTTON];
             let act = Some(("Show the pieces", "Opens the Library at its pieces"));
@@ -129,12 +128,12 @@ impl Lay {
         let entry = cx.app.palettes.held().and_then(|c| c.get(id).cloned());
         let picture = pieces::picture(cx, id);
         let name = entry.as_ref().map_or_else(|| piece_words(id), |e| e.name.clone());
-        let size = entry.as_ref().map(pieces::note).unwrap_or_default();
+        let from = cx.app.palettes.held().zip(entry.as_ref()).map(|(c, e)| c.from(e)).unwrap_or_default();
         let icon = entry.as_ref().map_or(Icon::Crate, pieces::icon_of);
         let tip = Tip::new(&name, "What the next press puts down. Press to pick another in the Library");
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y + space::ICON]);
-        let card = Card { id: "place-piece", tip, note: &size, picture, icon, selected: false, off: None };
+        let card = Card { id: "place-piece", tip, note: &from, picture, icon, selected: false, off: None };
         if card.row(ui, ui.content_region_avail()[0]).clicked {
             cx.app.world.pieces_asked = true;
         }
@@ -150,8 +149,9 @@ impl Lay {
             Model::None(why) => format!("No model: {why}"),
         };
         shown(ui, "place-triangles", Tip::new("Triangles", "How much there is to draw, at its finest"), &words);
-        if let Some(entry) = entry {
-            shown(ui, "place-from", Tip::new("From", "The levels that have it"), &entry.maps.join(", "));
+        if let Some([x, y, z]) = entry.and_then(|e| e.extents) {
+            let words = format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}");
+            shown(ui, "place-extents", Tip::new("Size", "How deep, wide and high it is, in world units"), &words);
         }
     }
 
@@ -287,7 +287,7 @@ fn scatters(cx: &mut Cx<'_, '_>) {
         }
     }
     if matches!(hand, Ok(InHand::Away(_))) && count > 0 {
-        land::say(ui, Level::Info, "They wait until the level is opened again: this piece comes from another one");
+        land::say(ui, Level::Info, "This piece comes from another level. Save puts it in this level's package");
     }
     let off = match (&hand, count) {
         (Err(why), _) => Some(why.as_str()),
@@ -322,39 +322,5 @@ fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
     shown(ui, "place-have", Tip::new(def.label, "How many the level has, and the most the game holds"), &words);
     if let Some(why) = cx.app.session.add_refusal(kind) {
         land::say(ui, Level::Warning, why);
-    }
-}
-
-/// What was put down and is still to come, with the ways on from there.
-fn waits(cx: &mut Cx<'_, '_>) {
-    let count = cx.app.waiting_things();
-    if count == 0 {
-        return;
-    }
-    let ui = cx.ui;
-    let last = cx.app.waiting().last().map(|w| w.id.clone());
-    let words = if count == 1 {
-        "One thing from another level waits: it stands here once this one is opened again".to_owned()
-    } else {
-        format!("{} things from other levels wait: they stand here once this one is opened again", thousands(count))
-    };
-    land::say(ui, Level::Info, &words);
-    let again = cx.app.open_again();
-    let off = again.is_none().then_some("This level is not of a package or a disc");
-    let (mut open, mut back) = (false, false);
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
-        open = Button::new("place-open", "Open again", "Opens this level again with them in it").width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        back = Button::new("place-back", "Take back", "Forgets the last of them, and what was brought in for it").width(half).show(ui);
-    });
-    if open {
-        cx.actions.extend(again);
-    }
-    if back
-        && let Some(id) = last
-        && let Err(why) = cx.app.unbring(&id)
-    {
-        cx.app.error(why);
     }
 }

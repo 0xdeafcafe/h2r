@@ -5,21 +5,22 @@
 
 mod arrange;
 mod events;
+mod geometry;
 mod ground;
 mod hand;
-mod land;
+pub(super) mod land;
 mod lay;
-mod level;
+pub(super) mod level;
 mod nature;
 mod old;
 mod paint;
-mod parts;
+pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
 mod squads;
 mod structures;
-mod view;
+pub(super) mod view;
 mod water;
 
 use crate::app::interact::{Payload, Target};
@@ -161,13 +162,6 @@ impl World {
             crate::perf::keep_drawing("world tool");
         }
         self.op = cx.studio.viewport.op;
-        let settled = cx.app.settle_ready();
-        if settled > 0 {
-            cx.app.info(match settled {
-                1 => "Placed the thing that waited for this level".to_owned(),
-                n => format!("Placed the {n} things that waited for this level"),
-            });
-        }
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
@@ -191,12 +185,15 @@ impl World {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
             Some(LevelTab::Encounters) => Some(WorldTool::Squad),
+            Some(LevelTab::Geometry) => Some(WorldTool::Geometry),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)
             && let Err(why) = cx.app.take_world_tool(tool)
         {
             cx.app.info(why);
+            // Said once: the tab does not ask for it again.
+            cx.app.choose_level_tab(LevelTab::Outliner);
         }
         let old = old::holds(cx.app);
         if old && !self.old {
@@ -296,8 +293,8 @@ impl Screen for World {
         cx.studio.play.prepare_world(cx.app);
         self.follow_tab(cx);
         self.settle(cx);
-        // Tab takes the Building tool here, once there is one.
-        if cx.focused && WorldTool::Building.key().is_some() {
+        // Tab takes the Geometry tool here, and puts it away.
+        if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
         cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));

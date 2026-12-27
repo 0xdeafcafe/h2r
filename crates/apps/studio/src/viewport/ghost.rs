@@ -1,8 +1,8 @@
 //! Things in the level before they are placed
 //! (docs/apps/studio/editor-scenario.md, "The ghost"): the piece Place has
 //! in hand where the next press puts it, one carried in from the Library
-//! where it would land, and those that wait for the level to hold them. Each
-//! is its own model, drawn over the game's picture from the camera that
+//! where it would land, and those placed from another map, whose models the
+//! game does not have. Each is its own model, drawn over the game's picture from the camera that
 //! picture was drawn from. What is nearer in the level does not hide it.
 //!
 //! The screen says what there is each frame ([`Ghosts::next`],
@@ -53,7 +53,8 @@ pub(crate) struct Next {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Stand {
     pub at: Vec3,
-    pub ypr: Vec3,
+    /// Forward, left, up.
+    pub axes: [Vec3; 3],
     pub scale: f32,
 }
 
@@ -76,8 +77,12 @@ struct Shown {
 }
 
 impl Stand {
+    pub(crate) fn turned(at: Vec3, ypr: Vec3, scale: f32) -> Self {
+        Self { at, axes: geometry::rotation(ypr), scale }
+    }
+
     fn matrix(&self) -> Matrix {
-        let [forward, left, up] = geometry::rotation(self.ypr);
+        let [forward, left, up] = self.axes;
         Matrix { scale: self.scale, forward, left, up, position: self.at }
     }
 }
@@ -160,7 +165,7 @@ impl ViewportView {
             return self.tools.ghost.put_away(gpu);
         }
         if let (Some(Next { piece: Some(piece), .. }), Some(to)) = (&next, self.tools.ghost.landing) {
-            groups.insert(0, (piece.clone(), vec![Stand { at: to.at, ypr: to.ypr, scale: 1.0 }]));
+            groups.insert(0, (piece.clone(), vec![Stand::turned(to.at, to.ypr, 1.0)]));
         }
         let scale = ui.io().display_framebuffer_scale();
         let size = std::array::from_fn(|k| (over.size[k] * scale[k]).round().clamp(1.0, 8192.0) as u32);
@@ -213,7 +218,7 @@ mod tests {
     #[test]
     fn each_piece_is_held_once_however_many_stand() {
         let (a, b) = (piece(), piece());
-        let stand = |x: f32| Stand { at: [x, 0.0, 0.0], ypr: [0.0; 3], scale: 1.0 };
+        let stand = |x: f32| Stand::turned([x, 0.0, 0.0], [0.0; 3], 1.0);
         let (pieces, standing) = sorted(&[(a.clone(), vec![stand(1.0), stand(2.0)]), (b.clone(), Vec::new()), (b, vec![stand(3.0)]), (a, vec![stand(4.0)])]);
         assert_eq!(pieces.len(), 2, "one with nowhere to stand is not held for nothing");
         let at: Vec<(usize, f32)> = standing.iter().map(|(n, m)| (*n, m.position[0])).collect();

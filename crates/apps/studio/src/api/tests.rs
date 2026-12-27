@@ -339,11 +339,6 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
-        // A stroke that waits, to take back (api/tests/place_bring_tests.rs).
-        m::PLACE_UNBRING => {
-            app.set_loaded_map("example");
-            app.place_bring.wait_for_test("stroke-1", "example");
-        }
         // A folder with every map in it, as far as its names go.
         m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
@@ -884,6 +879,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::CINE_NEW
         | m::CINE_SAVE
         | m::CINE_SHOT_IMPORT
+        | m::CINE_TIMELINE
+        | m::CINE_EDIT
+        | m::CINE_ABOUT
+        | m::CINE_FILL
+        | m::CINE_PICK
+        | m::CINE_MINE
+        | m::CINE_SHOT_HERE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD
@@ -1226,6 +1228,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_PRESETS
         | m::POSE_PRESET_SAVE
         | m::POSE_PRESET_APPLY
+        | m::POSE_PRESET_DELETE
+        | m::POSE_CLIPS
+        | m::POSE_CLIP_APPLY
         | m::POSE_MOUTH
         | m::POSE_LIPSYNC
         | m::POSE_CHARACTERS
@@ -1243,10 +1248,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::POSE_OPEN {
                 call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
             }
-            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
             }
-            if name == m::POSE_PRESET_APPLY {
+            if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
             }
         }
@@ -2426,6 +2431,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // A tag is tried in a game (play/try_it/tests.rs has one).
+                        | m::PREVIEW_TRY
+                        | m::PREVIEW_DO
                         // Live tag edits go to a paired game (api/tune/tests.rs pairs one).
                         | m::TUNE_PLAN
                         | m::TUNE_APPLY

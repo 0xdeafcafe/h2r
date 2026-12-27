@@ -13,8 +13,10 @@ use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
 use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
+use super::findings::{self, Finding};
 use super::form::{self, Property};
 use super::icon::{self, Icon};
+use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
@@ -30,6 +32,7 @@ use crate::theme::{self, Fonts, Pose};
 use crate::ui::controls::popup_anchor;
 
 mod boards;
+mod bytes;
 pub(super) mod cells;
 
 /// The page's parts, in the order of its tabs.
@@ -115,6 +118,8 @@ struct Sample {
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
+    lines: lines::Pick,
+    bytes: bytes::Bytes,
     command: CommandPane,
     said: String,
 }
@@ -146,6 +151,8 @@ impl Default for Sample {
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
+            lines: lines::Pick::default(),
+            bytes: bytes::Bytes::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -166,6 +173,12 @@ pub(crate) fn show_part(n: usize) {
 #[cfg(test)]
 pub(super) fn sample_cells<T>(on: impl FnOnce(&mut cells::Table) -> T) -> T {
     SAMPLE.with(|s| on(&mut s.borrow_mut().cells))
+}
+
+/// What the page's bytes hold.
+#[cfg(test)]
+pub(super) fn sample_bytes<T>(on: impl FnOnce(&bytes::Bytes) -> T) -> T {
+    SAMPLE.with(|s| on(&s.borrow().bytes))
 }
 
 /// The page's body.
@@ -694,8 +707,24 @@ fn rows(ui: &Ui, s: &mut Sample) {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    heading(ui, "What is wrong");
+    findings::levels(ui, "kit-levels", &[(Level::Error, 1, true), (Level::Warning, 2, true), (Level::Info, 14, false)]);
+    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+        findings::head(ui, "kit-findings-head", None);
+        Finding::new("kit-finding-0", Level::Error, "Player start 14 is inside a wall", "coagulation, red_base").fix("Move it out", "Moves it to the nearest clear ground").selected(true, true).show(ui);
+        Finding::new("kit-finding-1", Level::Warning, "warthog is changed and not in a package", "2 places").fold(true).show(ui);
+        Finding::new("kit-finding-2", Level::Warning, "warthog is changed and not in a package", "warthog.vehicle").fix("Add to Canyon night", "Puts the change in the package").inside(true).show(ui);
+    });
+    heading(ui, "A log");
+    let log = [("0:00", "opened /Volumes/Games/mappack.iso (9 maps)", t::TEXT), ("0:04", "no shader for objects/decal_4", t::WARN), ("0:09", "the build failed: 1 error", t::ERROR)];
+    lines::list(ui, "##kit-log", [700.0, 50.0], log.len(), false, None, |n| {
+        let (time, words, ink) = log[n];
+        lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
+    });
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
+    ui.dummy([1.0, space::EDGE]);
+    bytes::draw(ui, &mut s.bytes);
 }
 
 fn panes(ui: &Ui, s: &mut Sample) {

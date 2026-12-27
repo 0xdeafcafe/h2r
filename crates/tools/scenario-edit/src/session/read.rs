@@ -337,6 +337,8 @@ impl Session {
         self.volume = None;
         self.surface = None;
         self.nav = None;
+        self.stood.clear();
+        self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
         self.world_rev += 1;
