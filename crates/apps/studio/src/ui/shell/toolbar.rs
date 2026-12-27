@@ -235,6 +235,7 @@ impl Studio {
                 setup_rows(ui, app, play, saved, doc);
             }
         });
+        crate::ui::play_setup::popup(ui, app);
         if !open {
             *saved = None;
         }
@@ -395,6 +396,10 @@ fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, saved: &mut Option<Vec<(S
             }
         }
     });
+    menu::rule(ui);
+    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
+        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+    }
 }
 
 #[cfg(test)]
