@@ -585,7 +585,7 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
         (sun, 1.0)
     };
     let dressing = app.pairing.environment.own.dressing();
-    let air = app.level_veils();
+    let air = app.level_haze();
     Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
 }
 

@@ -179,7 +179,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 |---|---|
 | apps | `h2-web` |
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
-| extensions | `debug-menu`, `hot-tags`, `lockstep` |
+| extensions | `debug-menu`, `hot-tags`, `level-mist`, `lockstep` |
 | formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `surface-materials`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
 | games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |

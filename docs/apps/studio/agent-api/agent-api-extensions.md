@@ -1007,7 +1007,7 @@ The air of the open level and the mist over it ([design/fog.md](../design/fog.md
 
 Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky.
 
-No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body`, `fog.place`, `fog.fill` and `fog.brush` while the game draws no volumes are `REFUSED`.
+No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body`, `fog.place`, `fog.fill` and `fog.brush` under Retail's lighting, which draws no volumes are `REFUSED`.
 
 ### Skybox
 

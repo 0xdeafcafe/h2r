@@ -11,17 +11,14 @@
 //!
 //! A map with none there, a disc map, has the one [`install_packaged`] was given
 //! for it: `levels/<map>.fog.toml`, a `fog` item of a package that is on.
-mod drawn;
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use ::level_mist::{LevelMists, lamp_of};
 use content::fog_doc::{FogDoc, LevelFog};
 use native_render::lighting::Lighting;
 use native_render::mist;
 use render_bridge::native_map_work;
-
-use drawn::{LevelMists, lamp_of};
 
 /// The hour with no clock set, as a map with no sky of its own is built at
 /// (`starter_map::fog::NOON`).

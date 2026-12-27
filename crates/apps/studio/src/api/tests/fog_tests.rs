@@ -15,6 +15,7 @@ fn open(name: &str) -> (Temp, Api, App) {
     let t = Temp::new(name);
     let mut app = app(&t);
     app.edits_to_target();
+    app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
     (t, Api::new(), app)
 }
 
@@ -170,7 +171,7 @@ fn what_cannot_be_kept_or_drawn_is_refused() {
         assert_eq!(code_of(api.call(&mut app, method, bad.clone())), code::INVALID_PARAMS, "{method} {bad}");
     }
     let glow = api.call(&mut app, m::FOG_MIST, json!({"body": {"glow": 1.0}}));
-    assert_eq!(code_of(glow), code::REFUSED, "nothing draws it");
+    assert_eq!(code_of(glow), code::REFUSED, "Retail draws none");
     let shape = json!({"rectangle": {"at": [0, 0], "size": [4, 4]}});
     let place = api.call(&mut app, m::FOG_PLACE, json!({"name": "new", "shape": shape}));
     assert_eq!(code_of(place), code::REFUSED, "nothing draws that either");

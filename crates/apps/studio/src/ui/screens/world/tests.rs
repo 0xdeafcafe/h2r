@@ -479,6 +479,7 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
     world_of([1440.0, 2600.0], "world-fog", |h, app| {
         app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         // The Sky pane shows the way to it.
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-fog-open");
@@ -491,7 +492,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "the game draws none");
+        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "Retail draws none");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
@@ -507,6 +508,7 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
     use crate::app::mist_places::{Brush, Way, tests::pit};
     world_of([1440.0, 2600.0], "world-mist", |h, app| {
         app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         app.take_world_tool(WorldTool::Fog).unwrap();
         frames(h, app, 3);
         assert!(h.scene.find("tools-world>##fog-box").is_err(), "none is drawn, so none is offered");

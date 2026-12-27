@@ -19,13 +19,14 @@
 use std::sync::Arc;
 
 use ::content::fog_doc::{
-    self, AirFog, Body, DRAWS_VOLUMES, Drift, DriftSheets, FogDoc, LevelAir, LevelFog, LevelMist, MistNow, Patches,
+    self, AirFog, Body, Drift, DriftSheets, FogDoc, LevelAir, LevelFog, LevelMist, MistNow, Patches,
 };
 #[cfg(feature = "native")]
 use ::content::package::{Kind, Maps};
 use scenario_edit::edit::Op;
 use scenario_edit::{BlockKind, Command};
 use key_curves::{Curve, Key, Keyed};
+use level_mist::Shown;
 use sky_edit::fogs::{self, Ground};
 use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils, day};
 use timeline::host_clock::Instant;
@@ -74,12 +75,31 @@ pub struct FogTool {
     /// What is being dragged and the key its steps join by.
     run: Option<(String, u64)>,
     /// What Studio's picture draws, kept while it is the same.
-    veils: Option<Arc<Veils>>,
+    haze: Haze,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
-    /// For a test, volumes of mist are drawn whatever the lighting.
-    #[cfg(test)]
-    pub(crate) as_drawn: bool,
+}
+
+/// What Studio's picture draws of a level's own air and mist.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Haze {
+    /// Its two fogs in place of the ones it came with, and its mist as
+    /// Retail has it; `None` for a level as it came.
+    pub veils: Option<Arc<Veils>>,
+    /// Its mists as the volumes Evolve draws.
+    pub mist: Option<Arc<Shown>>,
+}
+
+impl Haze {
+    /// Whether the next picture is another though nothing was changed.
+    pub fn moves(&self) -> bool {
+        self.veils.as_ref().is_some_and(|v| v.moves()) || self.mist.as_ref().is_some_and(|m| m.moves())
+    }
+}
+
+/// `now` in the memory `had` is in, while it is the same.
+fn same<T: PartialEq>(had: Option<Arc<T>>, now: Option<T>) -> Option<Arc<T>> {
+    if had.as_deref() == now.as_ref() { had } else { now.map(Arc::new) }
 }
 
 /// Whose the air of a level is.
@@ -181,23 +201,13 @@ fn laid(mist: fogs::Daily, like: Option<String>) -> LevelMist {
 /// Why what only a volume of mist shows is not offered under a lighting;
 /// `None` where it is.
 fn no_volumes(lighting: Lighting) -> Option<&'static str> {
-    if !DRAWS_VOLUMES {
-        Some("The game draws no volumes of mist yet")
-    } else if lighting != Lighting::Dynamic {
-        Some("Evolve's lighting shows it, and the level is lit as Retail")
-    } else {
-        None
-    }
+    (lighting != Lighting::Dynamic).then_some("Evolve's lighting shows it, and the level is lit as Retail")
 }
 
 impl App {
     /// Why what only a volume of mist shows is not offered; `None` where it
     /// is.
     pub fn volumes_off(&self) -> Option<&'static str> {
-        #[cfg(test)]
-        if self.fog.as_drawn {
-            return None;
-        }
         no_volumes(self.pairing.engine.lighting_shown())
     }
 
@@ -497,17 +507,26 @@ impl App {
     }
 
     /// What Studio's picture draws in place of the level's own air, and the
-    /// mist over it; `None` for a level as it came.
-    pub(crate) fn level_veils(&mut self) -> Option<Arc<Veils>> {
-        let now = self.veils_now();
-        if self.fog.veils.as_deref() != now.as_ref() {
-            self.fog.veils = now.map(Arc::new);
+    /// mist over it: as volumes where the game draws those, or as the plane
+    /// its own fog has.
+    pub(crate) fn level_haze(&mut self) -> Haze {
+        let (veils, mist) = (self.veils_now(), self.volumes_now());
+        let had = std::mem::take(&mut self.fog.haze);
+        self.fog.haze = Haze { veils: same(had.veils, veils), mist: same(had.mist, mist) };
+        self.fog.haze.clone()
+    }
+
+    fn volumes_now(&self) -> Option<Shown> {
+        if self.volumes_off().is_some() {
+            return None;
         }
-        self.fog.veils.clone()
+        let fog = self.session.fog().filter(|f| f.mist.is_some() || !f.places.is_empty())?;
+        Some(Shown { fog: LevelFog { air: None, ..fog.clone() }, hour: self.mist_hour() })
     }
 
     fn veils_now(&self) -> Option<Veils> {
-        let mists: Vec<_> = self.mist_now().map(|m| plane(&m).veil()).into_iter().collect();
+        let plane = self.mist_now().filter(|_| self.volumes_off().is_some()).map(|m| plane(&m).veil());
+        let mists: Vec<_> = plane.into_iter().collect();
         if let Some(built) = self.pairing.environment.own.built_air().filter(|_| self.fog_in_sky()) {
             return Some(Veils { mists, ..built.clone() });
         }

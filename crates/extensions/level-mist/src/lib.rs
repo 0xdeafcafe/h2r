@@ -1,11 +1,13 @@
 //! A level's mist as the renderer draws it (docs/engine/native-render/post/mist.md,
 //! "From the fog document"): each [`FogVolume`] of the document's at an hour
-//! as a [`mist::Volume`].
+//! as a [`mist::Volume`]. The game draws with it, and an editor's picture
+//! through [`Shown`].
 use std::sync::Arc;
 
 use content::fog_doc::{self, FogVolume, LevelFog, Plan, Under, Volumes};
 use native_render::cluster_light::PlacedLight;
 use native_render::mist::{self, Lamp, Level, Volume};
+use serde::{Deserialize, Serialize};
 
 const _: () = assert!(fog_doc::place::SIDE == mist::SIDE && fog_doc::place::WHOLE as f32 == mist::WHOLE);
 
@@ -39,28 +41,72 @@ impl Sent {
     }
 }
 
+/// The mist of a level at an hour, as an editor gives it to its picture.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shown {
+    /// Its mists. An air in it is not drawn by this.
+    pub fog: LevelFog,
+    pub hour: f32,
+}
+
+impl Shown {
+    /// Why it cannot be drawn.
+    pub fn problem(&self) -> Option<String> {
+        if !self.hour.is_finite() {
+            return Some("the hour is no number".into());
+        }
+        self.fog.problem()
+    }
+
+    /// Whether it is another picture from one moment to the next: its patches
+    /// drift, or its shafts are gathered over a few frames.
+    pub fn moves(&self) -> bool {
+        let whole = self.fog.mist.iter().filter(|m| !m.hidden).map(|m| &m.body);
+        let placed = self.fog.places.iter().filter(|p| !p.hidden && !p.keeps_out).map(|p| &p.body);
+        whole.chain(placed).any(|b| b.shafts || b.patches.torn > 0.0 && b.drift.speed != 0.0)
+    }
+}
+
 /// The mists of a level's fog document. It keeps what it gave last, so a plan
 /// that has not changed goes to the GPU once and not every hour.
 #[derive(Clone, Debug, Default)]
-pub(super) struct LevelMists {
+pub struct LevelMists {
+    /// The document `volumes` are of, for a caller that gives it each frame
+    /// ([`Self::shown`]).
+    fog: Option<LevelFog>,
     volumes: Volumes,
     sent: Vec<Sent>,
 }
 
 impl LevelMists {
-    pub(super) fn of(fog: &LevelFog) -> Self {
-        Self { volumes: Volumes::of(fog), sent: Vec::new() }
+    pub fn of(fog: &LevelFog) -> Self {
+        Self { fog: None, volumes: Volumes::of(fog), sent: Vec::new() }
+    }
+
+    /// The mists of `shown`, which may be another document than the last.
+    pub fn shown(&mut self, shown: &Shown) -> Vec<Volume> {
+        if self.fog.as_ref() != Some(&shown.fog) {
+            self.volumes.follow(&shown.fog);
+            self.fog = Some(shown.fog.clone());
+        }
+        self.volumes(shown.hour)
     }
 
     /// Whether it has a mist over the whole level, which the build writes as
     /// the game's plane of fog too: a renderer that draws these leaves that
     /// one out.
-    pub(super) fn has_level_mist(&self) -> bool {
+    pub fn has_level_mist(&self) -> bool {
         self.volumes.has_level_mist()
     }
 
     /// Its mists at an hour of the day, lit by `lamps`.
-    pub(super) fn at(&mut self, hour: f32, lamps: impl IntoIterator<Item = Lamp>) -> Level {
+    pub fn at(&mut self, hour: f32, lamps: impl IntoIterator<Item = Lamp>) -> Level {
+        Level::new(self.volumes(hour), lamps)
+    }
+
+    /// Its mists at an hour of the day.
+    pub fn volumes(&mut self, hour: f32) -> Vec<Volume> {
         let now = self.volumes.at(hour);
         let mut sent: Vec<Sent> = Vec::new();
         for over in now.iter().filter_map(|v| v.over.as_ref()) {
@@ -70,7 +116,7 @@ impl LevelMists {
             }
         }
         self.sent = sent;
-        Level::new(now.iter().map(|v| self.volume(v)), lamps)
+        now.iter().map(|v| self.volume(v)).collect()
     }
 
     fn volume(&self, v: &FogVolume) -> Volume {
@@ -105,7 +151,7 @@ impl LevelMists {
 
 /// A level's own light as a lamp in its mist. It shines all round: the
 /// cluster lights have no cone.
-pub(super) fn lamp_of(light: &PlacedLight) -> Lamp {
+pub fn lamp_of(light: &PlacedLight) -> Lamp {
     Lamp { at: light.position, reach: light.range, colour: light.colour, cone: None }
 }
 
@@ -149,6 +195,39 @@ mod tests {
         let later = plans(&mists.at(NOON + 1.0, []));
         assert_eq!((first.len(), later.len()), (2, 2));
         assert!(first.iter().zip(&later).all(|(a, b)| Arc::ptr_eq(a, b)));
+    }
+
+    #[test]
+    fn an_editor_s_mist_follows_its_document_and_keeps_the_plans_that_stay() {
+        let mut shown = Shown { fog: fog(vec![place("a", 5.0), place("b", 50.0)]), hour: NOON };
+        let text = serde_json::to_string(&shown).unwrap();
+        assert_eq!(serde_json::from_str::<Shown>(&text).unwrap(), shown, "as another process reads it");
+        assert_eq!(shown.problem(), None);
+        let mut mists = LevelMists::default();
+        let first = mists.shown(&shown);
+        let given = LevelMists::of(&shown.fog).volumes(NOON);
+        assert_eq!(first, given);
+        shown.fog.places[1].ceiling = 4.0f32.into();
+        let next = mists.shown(&shown);
+        let plan = |v: &Volume| v.over.as_ref().unwrap().plan.clone();
+        assert!(Arc::ptr_eq(&plan(&first[0]), &plan(&next[0])), "it did not change");
+        assert!(next[1].ceiling > first[1].ceiling);
+        shown.fog.places.clear();
+        assert!(mists.shown(&shown).is_empty());
+        shown.hour = f32::NAN;
+        assert!(shown.problem().is_some());
+    }
+
+    #[test]
+    fn mist_moves_where_its_patches_drift_or_it_has_shafts() {
+        let mut shown = Shown { fog: fog(vec![place("a", 0.0)]), hour: NOON };
+        let body = &mut shown.fog.places[0].body;
+        (body.shafts, body.patches.torn, body.drift.speed) = (false, 0.5, 0.0);
+        assert!(!shown.moves());
+        shown.fog.places[0].body.drift.speed = 0.2;
+        assert!(shown.moves());
+        shown.fog.places[0].hidden = true;
+        assert!(!shown.moves(), "none of it is seen");
     }
 
     #[test]

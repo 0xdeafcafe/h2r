@@ -591,7 +591,7 @@ impl World {
         let level = cx.app.level;
         let dug = std::mem::take(&mut cx.app.terrain.undrawn);
         let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_veils(), day };
+        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_haze(), day };
         let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;

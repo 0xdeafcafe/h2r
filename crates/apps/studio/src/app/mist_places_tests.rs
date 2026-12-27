@@ -4,6 +4,7 @@ use scenario_edit::geometry::Tri;
 use super::super::Action;
 use super::super::level_file::tests::Temp;
 use super::*;
+use crate::play::engine::Lighting;
 
 /// A pit 2 deep whose sides rise 1 over the level ground round it.
 fn height(x: f32, y: f32) -> f32 {
@@ -13,7 +14,8 @@ fn height(x: f32, y: f32) -> f32 {
     }
 }
 
-/// Gives the open level the pit for its ground, and mist that is drawn.
+/// Gives the open level the pit for its ground, and the lighting that draws
+/// mist in one place.
 pub(crate) fn pit(app: &mut App) {
     let at = |x: i32, y: i32| [x as f32, y as f32, height(x as f32, y as f32)];
     let cells = (-40..40).flat_map(|x| (-40..40).map(move |y| (x, y)));
@@ -23,7 +25,7 @@ pub(crate) fn pit(app: &mut App) {
     });
     let tris = tris.collect();
     app.session.set_world_for_tests(tris);
-    app.fog.as_drawn = true;
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
 }
 
 fn open(name: &str) -> (Temp, App) {
@@ -288,10 +290,8 @@ fn where_none_is_drawn_none_can_be_put() {
     let (_t, mut app) = open("mist-none");
     assert!(Stage::mists(&mut app).is_some());
     app.mist_new(square([0.0; 2], 4.0), 0.0).unwrap();
-    app.fog.as_drawn = false;
-    if !::content::fog_doc::DRAWS_VOLUMES {
-        assert!(app.mist_off().is_some() && Stage::mists(&mut app).is_none());
-        assert_eq!(app.fog_key(Command::Delete, || None), None);
-        assert_eq!(app.placed_mists().len(), 1, "what is there is kept");
-    }
+    app.pairing.engine.lighting = Some(Lighting::Retail);
+    assert!(app.mist_off().is_some() && Stage::mists(&mut app).is_none());
+    assert_eq!(app.fog_key(Command::Delete, || None), None);
+    assert_eq!(app.placed_mists().len(), 1, "what is there is kept");
 }

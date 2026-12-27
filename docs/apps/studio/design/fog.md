@@ -1,6 +1,6 @@
 # Fog and mist
 
-Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. Mist in one place, glow and drift are built and stay off until [Evolve's volumes](#in-a-game) draw them. None of it has been seen in a running game.
+Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. A native game draws no volumes on a map of the disc: the boot does not hand its packages' fog over ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)). None of it has been seen in a running game.
 Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
@@ -92,10 +92,10 @@ Everything lower than one height is in it, over the whole level.
                   v floor
 ```
 
-The bar's tools, the handles and the numbers are there while volumes are drawn
-(`App::mist_off`, **Test**
-`mist_in_one_place_has_its_tools_its_row_and_its_numbers`). Where they are not,
-the list dims the level's placed mists and says why.
+The bar's tools, the handles and the numbers are there while the level is lit
+as Evolve (`App::mist_off`, **Test**
+`mist_in_one_place_has_its_tools_its_row_and_its_numbers`). Under Retail the
+list dims the level's placed mists and says why.
 
 | Tool | Key | Makes |
 |---|---|---|
@@ -185,21 +185,28 @@ another tool of the bar is in hand or a placed mist is picked, which has
 
 ## In the picture
 
-`App::level_veils` is what Studio's picture draws: a level's two fogs by the
-view's depth, and mist by its sum along the way to each pixel
-(`Plane::veil`). The World's own view and Studio's pictures of a level both
-have it (`level.air`, [level-view.md](../level-view.md)). A level that has its
-own air draws that itself, and only the mist is added.
+`App::level_haze` is what Studio's picture draws (**Test**
+`the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve`).
+The World's own view, Studio's pictures of a level (`level.air`,
+[level-view.md](../level-view.md)) and the browser all have it. A level that
+has its own air draws that itself, and only the mist is added.
 
-Mist is close to what the game draws of a plane, and not the same: the game
-multiplies a ramp by distance with one by depth.
+| Lighting | The air | Mist |
+|---|---|---|
+| Retail | the two fogs by the view's depth (`level_picture::air`) | the whole level's, by its sum along the way to each pixel (`Plane::veil`) |
+| Evolve | the same | every mist as a volume, by [the game's own pass](../../../engine/native-render/post/mist.md) (`level_picture::mist`) |
+
+Under Retail mist is close to what the game draws of a plane, and not the
+same: the game multiplies a ramp by distance with one by depth. Under Evolve
+the level's lamps light the mist in the game and not in Studio's picture. The
+browser's has no shadows in it either: its light is the hour's.
 
 ## In a game
 
 | Control | Retail | Evolve | Kept in |
 |---|---|---|---|
 | The air's two fogs: distances, colours, how much they hide | `sky ` `fog_a`, `fog_b` | the same | tags |
-| Mist: height, colour, how far one sees, how it thins | a `fog ` tag on a plane of each BSP | the volume, or that plane while there is none | tags and document |
+| Mist: height, colour, how far one sees, how it thins | a `fog ` tag on a plane of each BSP | the volume, which stands in for that plane | tags and document |
 | Mist: the most it hides | the `fog ` tag | not read by the volume | tags |
 | Mist: sheets | `patchy_fog` with one of the level's `fpch` | not read by the volume | tags |
 | Mist: how much, by the hour | the one hour | the volume | document |
@@ -211,20 +218,13 @@ A colour over white, which glow needs, is in no fog tag. A `fog ` plane has no
 sides and covers all lower ground. Drifting sheets need a `fpch` tag, which
 only some levels have.
 
-`fog_doc::DRAWS_VOLUMES` says whether Evolve draws `Volumes`. It is false, so
-the pane, the bar and the calls offer the Retail rows alone and say why the
-others are off (`App::volumes_off`, **Test**
-`what_only_volumes_show_is_offered_where_they_are_drawn`). The document reads,
-keeps and builds the rest already, and presets fill in the mist's glow and drift.
+Under Retail the pane, the bar and the calls offer the Retail rows alone and
+say why the others are off (`App::volumes_off`, **Test**
+`what_only_volumes_show_is_offered_where_they_are_drawn`). The document keeps
+all of it under either.
 
-What the renderer must do:
-
-| Part | Needs |
-|---|---|
-| The document in a running game | a map's `fog` item read where the renderer loads the map, and `fog_doc::Volumes::of` on it |
-| Drawing | `Volumes::at(hour)`: each volume's place, height, soft top, thickness, colour, glow, shafts, patches and drift |
-| No mist twice | the plane whose tag's path ends in `fog_doc::MIST_TAG` left out while the volume is drawn |
-| Turning it on | `DRAWS_VOLUMES` set once it has been seen running |
+`level-mist` turns the document into the renderer's volumes, for the game and
+for Studio's picture alike ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)).
 
 A soft particle effect placed for the author would be another way to have
 mist in one place under Retail. Nothing here makes one, and it is not verified
@@ -247,12 +247,10 @@ made here by itself).
 
 ## Not built
 
-- Studio's picture of a volume. The outline and the handles of a placed mist
-  are drawn, and the mist in it is not.
 - Handles on a mist's drift and on its soft edge, and rows for the hours of
   each mist. They are numbers in the pane.
 - `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
-  and of the mist. The game reads no keys.
+  and of the mist. Only the volumes go by keys.
 
 ## Not verified
 
