@@ -487,6 +487,23 @@ group weap 0x10
     })
 }
 
+/// **Put in the package** saves the tag it is asked of, and has nothing to
+/// do once that is saved.
+#[test]
+fn a_tag_is_put_in_the_package_on_its_own() {
+    let t = Temp::new("edit-put");
+    let mut app = open(&t, true);
+    assert_eq!(app.put_refusal(weap_id()), Some("The tag has no unsaved change"));
+    app.put_in_package(weap_id());
+    assert!(!edits_path(&app).exists(), "nothing was written");
+    api_set_speed(&mut app, 4.0).unwrap();
+    assert_eq!(app.put_refusal(weap_id()), None);
+    app.put_in_package(weap_id());
+    assert!(read(&edits_path(&app)).contains("speed"));
+    assert_eq!(app.save_receipt().map(|r| (r.package.as_str(), r.applied, r.clean())), Some(("mine", 1, true)));
+    assert_eq!(unsaved(&mut app), 0);
+}
+
 /// The API's account and Save of one tag: tag.changes counts what the
 /// write chip counts, tag.save answers the verified receipt, and the
 /// change is then a saved row held by the package's patch.

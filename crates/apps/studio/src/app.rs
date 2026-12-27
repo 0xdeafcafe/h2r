@@ -41,6 +41,7 @@ pub(crate) mod disc_mark;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod byte_place;
 pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
@@ -845,8 +846,6 @@ pub enum Action {
     /// shared cache), or (`None`) the open map again.
     BrowseTags(Option<String>),
     Disc(disc::DiscAction),
-    /// Decode a bitmap tag of the map the Tags tool shows for its preview.
-    TagPreview(map::TagId),
     /// Write tags of the map the Tags tool shows as a tag bundle: to
     /// `out`, else under the data root's `tag-bundles/`.
     TagExport {
@@ -1329,9 +1328,6 @@ pub struct App {
     nav: NavHistory,
     /// The documents brought to the front, for the header's Back and Forward.
     doc_trail: navigation::DocTrail,
-    /// The bitmap preview of the open map's document (the browsed map's
-    /// is its own): the tag and the picture, or why there is none.
-    tag_preview: Option<(map::TagId, Result<std::sync::Arc<map_pack::Picture>, String>)>,
     /// The levels last opened, for the Tags home's Continue (`app::tags_side`).
     recent_levels: tags_side::RecentLevels,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
@@ -1567,7 +1563,6 @@ impl App {
             interact: Default::default(),
             nav: NavHistory::default(),
             doc_trail: Default::default(),
-            tag_preview: None,
             recent_levels: Default::default(),
             recent_nested: false,
             last_tag_export: None,
@@ -2481,7 +2476,6 @@ impl App {
                     self.error(why);
                 }
             }
-            Action::TagPreview(id) => self.preview_tag(id),
             Action::TagExport { tags, out, options } => {
                 self.last_tag_export = None;
                 match self.export_tags(&tags, out.as_deref(), &options) {
@@ -2672,7 +2666,6 @@ impl App {
                 self.error(format!("tags: {e}"));
             }
         }
-        self.tag_preview = None;
     }
 
     /// Hand the tag editor's changed runs to the session, which saves them
