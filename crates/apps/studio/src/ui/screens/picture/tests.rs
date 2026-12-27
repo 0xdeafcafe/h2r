@@ -197,6 +197,27 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(app.pixels_undo(false).unwrap());
     assert!(!painted(&app), "the stroke is one step");
 
+    // A line is painted when it is let go, and nothing turns.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    click(&mut h, &mut app, "strip-picture>##picture-line");
+    step(&mut h, &mut app, &Step::Move(on(0.48, 0.5)));
+    step(&mut h, &mut app, &Step::Down);
+    step(&mut h, &mut app, &Step::Move(on(0.52, 0.5)));
+    assert!(!painted(&app));
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert!(painted(&app));
+    assert_eq!(app.bitmap_preview.orbit.yaw, yaw);
+    assert!(app.pixels_undo(false).unwrap());
+    assert!(!painted(&app), "the line is one step");
+
+    // The copy brush paints nothing until it is told where from.
+    click(&mut h, &mut app, "strip-picture>##picture-copy");
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert!(!app.pixels.doc.as_ref().unwrap().picture().stroke_active());
+    assert!(!painted(&app));
+    click(&mut h, &mut app, "strip-picture>##picture-brush");
+
     // Beside it a drag turns it, and paints nothing.
     let yaw = app.bitmap_preview.orbit.yaw;
     drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.2, 0.05));

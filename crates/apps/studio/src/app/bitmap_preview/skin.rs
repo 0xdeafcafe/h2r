@@ -239,9 +239,19 @@ impl Skin {
     /// Where the point `at` (0 to 1 from the top left) of the picture drawn
     /// from `orbit` meets it, when what is nearest there shows the picture.
     pub(crate) fn met(&self, orbit: &Orbit, size: [u32; 2], at: [f32; 2]) -> Option<Met> {
+        self.met_along(orbit, size, &[at]).pop().flatten()
+    }
+
+    /// Where each of `points` meets it, as [`Skin::met`] says.
+    pub(crate) fn met_along(
+        &self,
+        orbit: &Orbit,
+        size: [u32; 2],
+        points: &[[f32; 2]],
+    ) -> Vec<Option<Met>> {
         let camera = self.camera(orbit, size);
         let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
-        let mut best: Option<(f32, &Face, [f32; 3])> = None;
+        let mut best: Vec<Option<(f32, &Face, [f32; 3])>> = vec![None; points.len()];
         for face in &self.faces {
             let mut p = [[0.0; 3]; 3];
             let mut whole = true;
@@ -254,13 +264,34 @@ impl Skin {
             if !whole {
                 continue;
             }
-            if let Some((share, far)) = within(p, at)
-                && best.is_none_or(|(b, ..)| far < b)
-            {
-                best = Some((far, face, share));
+            let ends = |i: usize| {
+                let v = p.map(|q| q[i]);
+                (
+                    v[0].min(v[1]).min(v[2]) - 1e-6,
+                    v[0].max(v[1]).max(v[2]) + 1e-6,
+                )
+            };
+            let ((left, right), (top, bottom)) = (ends(0), ends(1));
+            for (at, best) in points.iter().zip(&mut best) {
+                if at[0] >= left
+                    && at[0] <= right
+                    && at[1] >= top
+                    && at[1] <= bottom
+                    && let Some((share, far)) = within(p, *at)
+                    && best.is_none_or(|(b, ..)| far < b)
+                {
+                    *best = Some((far, face, share));
+                }
             }
         }
-        let (_, face, bary) = best?;
+        let found = best.into_iter();
+        found
+            .map(|b| b.and_then(|(_, f, bary)| self.on(f, bary)))
+            .collect()
+    }
+
+    /// The place `bary` of `face`, when that shows the picture.
+    fn on(&self, face: &Face, bary: [f32; 3]) -> Option<Met> {
         let [a, b, c] = face.corners;
         let uv = mix(face.uv, bary);
         let size = [self.map.width() as f32, self.map.height() as f32];
@@ -275,6 +306,12 @@ impl Skin {
             facing,
             pixel: [0, 1].map(|i| (uv[i] - uv[i].floor()) * size[i]),
         })
+    }
+
+    /// Where `hit` is.
+    pub(crate) fn place(&self, hit: &MeshHit) -> Option<Met> {
+        let face = self.faces.iter().find(|f| f.ours == Some(hit.face))?;
+        self.on(face, hit.bary)
     }
 
     /// A ring of `across` round `met`, flat on what it is on, in the picture
@@ -391,6 +428,9 @@ mod tests {
             "it looks along the way it is seen: {met:?}"
         );
         assert_eq!(skin.met(&orbit, SIZE, [0.01; 2]), None);
+        let along = skin.met_along(&orbit, SIZE, &[[0.01; 2], [0.5; 2]]);
+        assert_eq!(along, [None, Some(met)]);
+        assert_eq!(skin.place(&met.hit), Some(met));
 
         let ring = skin.ring(&orbit, SIZE, &met, 0.5);
         let wide = ring.iter().map(|p| p[0]).fold(0.0, f32::max)

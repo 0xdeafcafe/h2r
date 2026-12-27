@@ -22,7 +22,7 @@ use crate::gradient::Gradient;
 use crate::heal::{Cell, membrane};
 use crate::mask::Mask;
 use crate::masking::{kept, locked};
-use crate::mesh::{MeshHit, MeshMap};
+use crate::mesh::{Carry, MeshHit, MeshMap, Taken};
 use crate::rect::Rect;
 use crate::selection::wand;
 use crate::text::{GlyphSource, Text};
@@ -62,6 +62,14 @@ pub enum Ink {
         #[serde(default)]
         from: CopyFrom,
         at: [f32; 2],
+    },
+    /// As `Clone`, along a model: the surface at `at` when the stroke
+    /// begins, and what is beside it there as it goes on, over seams too.
+    /// The stroke is painted with [`Document::stroke_on`].
+    CloneOn {
+        #[serde(default)]
+        from: CopyFrom,
+        at: MeshHit,
     },
     /// The pixels as they were, each the mean of those up to `radius` from
     /// it: what the stroke goes over is softer.
@@ -147,6 +155,13 @@ enum Put {
         offset: Option<(i64, i64)>,
         heal: bool,
     },
+    Along {
+        source: Canvas,
+        at: MeshHit,
+        /// From the stroke to the source; set by its first place.
+        carry: Option<Carry>,
+        taken: Taken,
+    },
 }
 
 /// A stroke in progress.
@@ -219,6 +234,10 @@ impl Painting {
                     let src = fractions(Painting::copied(source, *offset, at.0, at.1));
                     self.over(old, src, k, at)
                 }
+                Put::Along { taken, .. } => match taken.get(&at) {
+                    Some(Some(src)) => self.over(old, *src, k, at),
+                    _ => old,
+                },
             };
             p.copy_from_slice(&bytes(new));
         }
@@ -241,6 +260,11 @@ impl Painting {
 
     /// Goes on to `s`, writing what it covers into `state`. Returns where.
     fn go(&mut self, state: &mut State, s: Sample) -> Result<Rect, Error> {
+        if matches!(self.put, Put::Along { .. }) {
+            return Err(Error::Params(
+                "a copy along a model is painted on the model".to_owned(),
+            ));
+        }
         let parts = self.stroke.to(s)?;
         if let Put::Copy { at, offset, .. } = &mut self.put
             && offset.is_none()
@@ -259,13 +283,34 @@ impl Painting {
     ) -> Result<Rect, Error> {
         if matches!(self.put, Put::Copy { .. }) {
             // The source is a way off in the picture, which is another way
-            // on each island.
+            // on each island: `Ink::CloneOn` goes along the model.
             return Err(Error::Params(
                 "the clone stamp and the healing brush work on the flat picture".to_owned(),
             ));
         }
-        let parts = self.stroke.to_model(map, hit)?;
+        let parts = match &mut self.put {
+            Put::Along {
+                source,
+                at,
+                carry,
+                taken,
+            } => {
+                let by = match *carry {
+                    Some(by) => by,
+                    None => map.carry(hit, at)?,
+                };
+                let see = &mut |s: &_| map.copy(&by, source, s, taken);
+                let parts = self.stroke.over_model(map, hit, see)?;
+                *carry = Some(by);
+                parts
+            }
+            _ => self.stroke.to_model(map, hit)?,
+        };
         self.write(state, parts)
+    }
+
+    pub fn lift(&mut self) {
+        self.stroke.lift();
     }
 
     /// Writes the pixels of `parts` (each inside one tile) as the stroke has
@@ -404,6 +449,7 @@ impl Document {
             Ink::Erase => Put::Erase,
             Ink::Clone { from, at } => self.copy_from(paint, from, at, false)?,
             Ink::Heal { from, at } => self.copy_from(paint, from, at, true)?,
+            Ink::CloneOn { from, at } => self.copy_along(paint, from, at)?,
             Ink::Soften { from, radius } => self.softer(paint, from, radius)?,
         };
         self.active = Some(Box::new(Painting {
@@ -461,6 +507,20 @@ impl Document {
             at,
             offset: None,
             heal,
+        })
+    }
+
+    fn copy_along(&self, paint: &Paint, from: CopyFrom, at: MeshHit) -> Result<Put, Error> {
+        if paint.target == Target::Mask {
+            return Err(Error::Params(
+                "a mask takes a colour, not a copy".to_owned(),
+            ));
+        }
+        Ok(Put::Along {
+            source: self.source(paint, from)?,
+            at,
+            carry: None,
+            taken: Taken::new(),
         })
     }
 

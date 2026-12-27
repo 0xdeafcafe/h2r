@@ -5,8 +5,8 @@
 use std::mem;
 
 use bitmap_edit::{
-    Bucket, Canvas, Combine, Document, Error, Gradient, GradientKind, LayerId, Mask, MaskStart, MeshMap, NodeId, Place, Rect, Sample, Select, Stop, Target,
-    Text, Warp,
+    Bucket, Canvas, Combine, CopyFrom, Document, Error, Gradient, GradientKind, Ink, LayerId, Mask, MaskStart, MeshHit, MeshMap, NodeId, Place, Rect, Sample,
+    Select, Stop, Target, Text, Warp,
 };
 use dear_imgui_rs::{Key, Ui};
 
@@ -26,7 +26,7 @@ use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
 /// A press let go within this many points of where it went down is no drag.
-const STILL: f32 = 3.0;
+pub(super) const STILL: f32 = 3.0;
 /// With more edges than this only the box round what is selected is drawn.
 const EDGES: usize = 20_000;
 /// How near a line of text a press takes hold of it, in pixels.
@@ -180,22 +180,26 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
 }
 
 /// Starts a stroke of the tool in hand on what wears the picture, whose
-/// skin is `map`. A brush there is round, whatever its picture.
-pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap) -> Result<(), String> {
+/// skin is `map`. A brush there is round, whatever its picture. `from` is
+/// the place on it that the copy brush begins to read.
+pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap, from: Option<MeshHit>) -> Result<(), String> {
     let (id, target) = aim(app, hand.hold, how)?;
     let mut paint = hand.paint(doc(app).ok_or("No picture is open")?, id, target, None);
     let brush = &mut paint.brush;
     brush.size = hand.size / map.pixels_per_unit().max(1e-6);
     (brush.tip, brush.roundness) = (None, 1.0);
+    if let Some(at) = from {
+        paint.ink = Ink::CloneOn { from: CopyFrom::Picture, at };
+    }
     app.picture_begin(&paint)?;
-    if !matches!(hand.hold, Hold::Eraser | Hold::Smooth) {
+    if !matches!(hand.hold, Hold::Eraser | Hold::Copy | Hold::Smooth) {
         app.textures.remember(hand.colour());
     }
     Ok(())
 }
 
 /// `to`, brought level with `from`, upright over it or half way between.
-fn level(from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+pub(super) fn level(from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
     let by = [0, 1].map(|i| to[i] - from[i]);
     let long = by[0].hypot(by[1]);
     let step = std::f32::consts::FRAC_PI_4;

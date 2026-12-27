@@ -89,6 +89,8 @@ name: see-through, shine, or team colour.
 |---|---|
 | Says where the pointer is | The face under it is lit on the other side |
 | Picks a face | **Pick faces**, then a press on either. Again on the picture goes to the next face there: many can share a place. A press on nothing lets go |
+| Paints | The brush, eraser, smooth and copy brush along a drag, the line and the fill. ⇧ goes straight, as it looks from here: only on what is seen, over a gap and not in it |
+| Copies | ⌥ press says where from, on either side. It goes on along the surface: over the seams of the picture, turned as the thing turns, and stops where the thing ends. A second ring says where it reads |
 | Takes the whole piece | **The whole piece**: all that hangs together with the face |
 | Goes there | **Look at it** brings what is picked near on both sides, and back |
 | Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
