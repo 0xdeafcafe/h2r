@@ -75,6 +75,24 @@ every disc picture and can't be painted: **Put back** shows it through.
 the picture over squares. When the fourth channel means something it has that
 name: see-through, shine, or team colour.
 
+## Frames
+
+A picture of many has runs: what plays it asks for a run by its name. A run
+has **parts**, each a box cut out of one of the pictures. The **Frames** pane,
+beside Layers and Colour, lists them (`ui/screens/picture/frames.rs`).
+
+| To | Do |
+|---|---|
+| Add to it | **New picture**, an empty one like the one in front, after the last. **New run**, of the picture in front. **New part**, in the picked part's run or else the first |
+| Say what a run plays | **Name**, and **Plays**: its first picture and how many |
+| Place a part | Click it: its picture comes in front with a dashed line round the box. With the Move tool drag the box or a corner, or type **From** and **To**, in pixels |
+| Cut it from another picture | **Picture** |
+| Say what stays put as the parts change | **Middle**, in shares of the part |
+| Take a part out | **Delete** |
+
+Each is one undo step. When the tag's records can't be moved, nothing is added
+or changed, and the pane says why.
+
 ## Both sides
 
 ```text

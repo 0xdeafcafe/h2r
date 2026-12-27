@@ -1,8 +1,8 @@
 //! A picture that a package adds itself
-//! (docs/apps/studio/design/picture.md, "New"): a `bitmap` item with a PNG
-//! for its source, open as a document of its own with no map. It is painted
-//! as any other picture is (`super::pixels`), and its save writes the PNG
-//! the item names, with its layers beside it.
+//! (docs/apps/studio/design/picture.md, "A picture of a package"): a
+//! `bitmap` item with a PNG for its source, open as a document of its own
+//! with no map. It is painted as any other picture is (`super::pixels`), and
+//! its save writes the PNG the item names, with its layers beside it.
 
 use std::path::Path;
 

@@ -1,7 +1,7 @@
 //! A package's journal as the Changes page shows it
-//! (docs/apps/studio/design/changes.md, "History"): each change with when it
-//! was made and the levels it reaches, and what it did, row by row, with the
-//! text of a file line against line.
+//! (docs/apps/studio/design/changes.md, "History of a package"): each
+//! change with when it was made and the levels it reaches, and what it did, row
+//! by row, with the text of a file line against line.
 
 use std::collections::BTreeSet;
 use std::path::Path;
