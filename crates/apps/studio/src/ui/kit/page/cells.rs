@@ -26,10 +26,10 @@ fn share(value: f32) -> String {
 
 /// What it holds: a share for each part, and a choice for each look.
 pub(in crate::ui::kit) struct Table {
-    pub(super) cells: Cells,
-    pub(super) shares: Vec<f32>,
-    pub(super) looks: Vec<(String, Vec<usize>)>,
-    pub(super) wide: f32,
+    pub(in crate::ui::kit) cells: Cells,
+    pub(in crate::ui::kit) shares: Vec<f32>,
+    pub(in crate::ui::kit) looks: Vec<(String, Vec<usize>)>,
+    pub(in crate::ui::kit) wide: f32,
     worn: usize,
     copied: usize,
 }
