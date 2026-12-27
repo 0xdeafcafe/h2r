@@ -1,7 +1,7 @@
 # Shader documents
 
 Status: Partly built. The documents, the compiler, Studio's calls and its Material screen over them ([material.md](../../apps/studio/design/material.md)) are built. The game draws no compiled graph; Studio's preview does.
-Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `canvas.rs`, `graph/canvas.rs` (`Shape`, `Hit`), `graph/find.rs` (`find`); `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`); `crates/apps/studio/src/app/shader_edit.rs`, `api/shader_graph.rs` (`shader.view`, `shader.edit`, `shader.graph.*`).
+Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/names.rs` (`Names`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `canvas.rs`, `graph/canvas.rs` (`Shape`, `Hit`), `graph/find.rs` (`find`); `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`); `crates/apps/studio/src/app/shader_edit.rs`, `api/shader_graph.rs` (`shader.view`, `shader.edit`, `shader.graph.*`).
 Tests: `crates/tools/shader-edit/tests/instance.rs`, `tests/graph.rs`; `api/shader_graph/tests.rs` in Studio.
 Switch: none.
 
@@ -29,13 +29,31 @@ holds nothing of its own. Every field in it has the path `tag.set` takes.
 
 | Slot | Name | Reads as |
 |---|---|---|
-| Bitmap | `Base map`, `Self-illumination map`, `Alpha test map` or `Specular map` when the shader's own parameters name it, else `Bitmap 2` | picture, image, mip softness |
-| Colour | `Colour 0` | `0xaarrggbb` |
-| Vector | `Vector 0` | four numbers |
+| Bitmap | `Base map`, `Bump map`, `Reflection map`, ... | picture, image, mip softness |
+| Colour | `Highlight, head on`, `Reflection tint, at the edges`, ... | `0xaarrggbb` |
+| Vector | `Detail tiling`, `Highlight from lights, head on`, ... | four numbers |
 
-A template's own names for its slots are not on the disc, so the name of
-any other slot is its kind and number, and the wire says what reads it:
-`texture stage 1`, `final combiner c0`, `vertex constant c22`.
+The wire says what reads a slot: `texture stage 1`, `final combiner c0`,
+`vertex constant c22`.
+
+### What a slot is called
+
+A template's own names for its slots are not on the disc: the lists that
+hold them are empty in every template. `ShaderTag::names` works each one
+out from what reads it (`instance/names.rs`):
+
+| Slot | Named by |
+|---|---|
+| Bitmap | the shader's own parameter for it when it has one, else the pass and the texture stage that samples it |
+| Colour | the pass and the combiner constant it goes to |
+| Vector, a tiling | what the pass's vertex program does with the register: the stage whose picture it places |
+| Vector, a colour | the register the program reads as the colour head on (`v10`) or at the edges (`v11`), and the pass |
+
+`Named` also says whether a slot's numbers are a colour, and what each
+number the template reads does: `Across`, `Down`, `Shift across`. A slot
+the tables do not know, or that nothing reads, keeps its kind and number
+(`Vector 3`) with `known` off. How each table was read is in the
+[slot names note](notes/2026-12-26-slot-names.md).
 
 ### Edits
 

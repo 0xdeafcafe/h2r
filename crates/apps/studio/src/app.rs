@@ -48,6 +48,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 mod kept;
+pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
@@ -1137,6 +1138,7 @@ pub struct App {
     pub(crate) palettes: palettes::Palettes,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
+    pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
@@ -1501,6 +1503,7 @@ impl App {
             place_bring: Default::default(),
             palettes: Default::default(),
             piece_models: Default::default(),
+            building: Default::default(),
             structure_shelf: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),

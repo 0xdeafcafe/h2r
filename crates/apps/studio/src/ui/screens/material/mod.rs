@@ -332,7 +332,8 @@ impl Screen for Material {
                 if self.curve {
                     panes.push(Pane::new("curve", "Curve", Icon::Curve, Place::Below));
                 }
-                panes.push(Pane::new("code", "Code", Icon::Text, Place::Foot));
+                // Behind the preview: few read it, so it takes no room.
+                panes.push(Pane::new("code", "Code", Icon::Text, Place::Right).size(PREVIEW_H));
             }
         }
         panes

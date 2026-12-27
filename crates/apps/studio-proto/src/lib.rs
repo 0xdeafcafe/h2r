@@ -964,6 +964,17 @@ pub mod method {
     pub const STRUCTURE_PACK: &str = "structure.pack";
     pub const STRUCTURE_PLACED: &str = "structure.placed";
     pub const STRUCTURE_PLACE: &str = "structure.place";
+    // Buildings made of whole structures (docs/apps/studio/building-tool.md, "In Studio").
+    pub const BUILDING_STYLES: &str = "building.styles";
+    pub const BUILDING_OFFER: &str = "building.offer";
+    pub const BUILDING_OPEN: &str = "building.open";
+    pub const BUILDING_HANDLES: &str = "building.handles";
+    pub const BUILDING_STEP: &str = "building.step";
+    pub const BUILDING_FITS: &str = "building.fits";
+    pub const BUILDING_CHECKS: &str = "building.checks";
+    pub const BUILDING_PLACE: &str = "building.place";
+    pub const BUILDING_SAVE: &str = "building.save";
+    pub const BUILDING_GET: &str = "building.get";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";
