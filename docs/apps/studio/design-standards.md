@@ -281,8 +281,8 @@ and right edges.
 ## Page head
 
 [Home](design/start.md) has a head of its own. The other full-width link
-pages (Session, Rendering, Objects, Games, Imports, Pose,
-Extract and the tool pages) share the standard `controls::page_head`
+pages that are not made from the component kit yet (Games, Imports, Pose
+and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and
@@ -308,7 +308,7 @@ row below the first.
 
 The head holds only what stays put while the page is open: its title,
 subtitle and actions. A count, a share or a state that changes (Imports'
-converted counts, Extract's tags and picks, Pose's last result) is the body's stat line (`controls::stat_line`) at the top of
+converted counts, Pose's last result) is the body's stat line (`controls::stat_line`) at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
@@ -320,7 +320,7 @@ same height on each page.
 ## Drawer panels
 
 Pages that are not made from the [component kit](component-kit.md) yet
-(Imports, Extract, Games) use `ui/controls/drawer.rs`
+(Imports, Games) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.

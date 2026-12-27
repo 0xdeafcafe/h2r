@@ -1,0 +1,335 @@
+//! Tag > Extract (docs/apps/studio/extract.md): the tags of the map in
+//! front written out as files other tools read. They are picked in the
+//! pane at the left ([`list`]), the document says what each will write and
+//! what it wrote ([`files`]), and Properties has the folder and the
+//! options of the kinds that are picked ([`options`]).
+//!
+//! The picks, the options and the run are the app's (`app::extract`), so a
+//! run goes on whatever page is in front.
+
+mod files;
+mod list;
+mod options;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+
+use dear_imgui_rs::Key;
+
+use super::model::free;
+use crate::app::extract::Kind;
+use crate::app::frame::{Drawer, plural};
+use crate::app::panel_state::Fix;
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, App};
+use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{bar, tabs};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const TAGS: &str = "tags";
+const OPTIONS: &str = "options";
+
+const VIEWS: [(&str, &str); 2] = [
+    ("Picked", "What each tag that is picked will write (1)"),
+    ("Written", "What the last run wrote, and what it could not (2)"),
+];
+
+const RUN: &str = "Writes the picked tags into the folder";
+const ALL: &str = "Picks every tag the list shows, with those picked before";
+const NONE: &str = "Lets go of every picked tag, shown or not";
+const CHOOSE: &str = "Picks the folder on this Mac that the files go in";
+const REVEAL: &str = "Opens the folder in the Finder, and makes it when there is none";
+const NO_DIALOGS: &str = "File pickers open in the window only";
+
+/// A key of the screen and what it does. Its tools and its tooltips name
+/// the same ones.
+const KEYS: [(Key, Does); 9] = [
+    (Key::Key1, Does::View(View::Picked)),
+    (Key::Key2, Does::View(View::Written)),
+    (Key::F, Does::Find),
+    (Key::K, Does::Kind),
+    (Key::A, Does::All),
+    (Key::X, Does::Nothing),
+    (Key::E, Does::Extract),
+    (Key::O, Does::Choose),
+    (Key::R, Does::Reveal),
+];
+
+/// What the document lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Picked,
+    Written,
+}
+
+/// Something the screen does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    View(View),
+    Find,
+    /// The list shows the next kind alone, and after the last all of them.
+    Kind,
+    /// Pick all that is shown.
+    All,
+    /// Pick nothing.
+    Nothing,
+    Extract,
+    Choose,
+    Reveal,
+}
+
+/// Why nothing can be written now.
+fn off(app: &App) -> Option<&'static str> {
+    if app.extract.job.is_some() {
+        Some("An extraction is running")
+    } else if app.extract.picked.is_empty() {
+        Some("Pick tags at the left first")
+    } else {
+        None
+    }
+}
+
+fn reveal(app: &mut App, path: PathBuf) {
+    app.dispatch(Action::RevealPath(path.display().to_string()));
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Extract {
+    list: list::List,
+    files: files::Files,
+    options: options::Options,
+    view: View,
+    /// The search is to have the keyboard.
+    find: bool,
+}
+
+impl Extract {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let io = ui.io();
+        if !cx.focused || !free(ui) || io.key_ctrl() || io.key_super() || io.key_alt() {
+            return;
+        }
+        for (key, does) in KEYS {
+            if ui.is_key_pressed_with_repeat(key, false) {
+                self.run(cx, does);
+            }
+        }
+    }
+
+    fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
+        let app = &mut *cx.app;
+        match does {
+            Does::View(view) => self.view = view,
+            Does::Find => {
+                self.find = true;
+                cx.show_pane(TAGS);
+            }
+            Does::Kind => {
+                app.extract.kinds = match app.extract.kinds.as_slice() {
+                    [k] => Kind::ALL.iter().position(|x| x == k).and_then(|n| Kind::ALL.get(n + 1).copied()),
+                    _ => Some(Kind::ALL[0]),
+                }
+                .into_iter()
+                .collect();
+            }
+            Does::All => self.list.pick_shown(app),
+            Does::Nothing => app.extract.picked.clear(),
+            Does::Extract => match off(app) {
+                Some(why) => app.info(why),
+                None => {
+                    let picked = app.extract.picked.clone();
+                    let (out, options) = (app.extract_out(), app.extract.options.clone());
+                    match app.extract_start(&picked, out, options) {
+                        Ok(_) => self.view = View::Written,
+                        Err(why) => app.extract.note = Some(why),
+                    }
+                }
+            },
+            Does::Choose if !cx.studio.dialogs => app.info(NO_DIALOGS),
+            Does::Choose => {
+                let ask = crate::ui::file_dialog::FileDialog::new().set_title("Choose the folder for the files");
+                if let Some(dir) = ask.pick_folder() {
+                    app.extract.out = dir.display().to_string();
+                }
+            }
+            Does::Reveal => {
+                let out = app.extract_out();
+                match std::fs::create_dir_all(&out) {
+                    Ok(()) => reveal(app, out),
+                    Err(why) => app.error(format!("{}: {why}", out.display())),
+                }
+            }
+        }
+    }
+}
+
+impl Screen for Extract {
+    fn id(&self) -> &'static str {
+        "extract"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::Extract)
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![
+            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left),
+            Pane::new(OPTIONS, "Properties", Icon::Settings, Place::Right),
+        ]
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some(TAGS),
+            Place::Right => Some(OPTIONS),
+            _ => None,
+        }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        let n = app.extract.picked.len();
+        (id == TAGS && n > 0).then(|| format!("{n} picked"))
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        self.list.read(cx.app);
+        self.keys(cx);
+        if id == TAGS {
+            let find = std::mem::take(&mut self.find);
+            self.list.draw(cx, find);
+        } else if let Some(does) = self.options.draw(cx, &self.list) {
+            self.run(cx, does);
+        }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        self.list.read(cx.app);
+        let ui = cx.ui;
+        let mut asked = None;
+        bar::tools(ui, "extract-more", cx.room[0], 0.0, |end, _| {
+            if end == bar::End::Right {
+                return;
+            }
+            if let Some(n) = tabs::switch(ui, "extract-view", &VIEWS, self.view as usize) {
+                asked = Some(Does::View([View::Picked, View::Written][n]));
+            }
+            bar::gap(ui);
+            let run = Button::new("extract-run", "Extract", RUN)
+                .tone(Tone::Primary)
+                .icon(Icon::Download)
+                .key(Bound::Own("E"))
+                .off(off(cx.app));
+            if bar::centred(ui, size::BUTTON, || run.show(ui)) {
+                asked = Some(Does::Extract);
+            }
+            bar::gap(ui);
+            let none = self.list.shown().is_empty().then_some("No tag is shown");
+            if Tool::new("extract-all", Icon::Done, "Pick what is shown", ALL).key(Bound::Own("A")).off(none).show(ui) {
+                asked = Some(Does::All);
+            }
+            bar::next(ui);
+            let none = cx.app.extract.picked.is_empty().then_some("Nothing is picked");
+            if Tool::new("extract-none", Icon::Remove, "Pick nothing", NONE).key(Bound::Own("X")).off(none).show(ui) {
+                asked = Some(Does::Nothing);
+            }
+            bar::gap(ui);
+            let none = (!cx.studio.dialogs).then_some(NO_DIALOGS);
+            if Tool::new("extract-choose", Icon::Folder, "Choose the folder", CHOOSE)
+                .key(Bound::Own("O"))
+                .off(none)
+                .show(ui)
+            {
+                asked = Some(Does::Choose);
+            }
+            bar::next(ui);
+            if Tool::new("extract-reveal", Icon::FolderOpen, "Show the folder", REVEAL).key(Bound::Own("R")).show(ui) {
+                asked = Some(Does::Reveal);
+            }
+        });
+        if let Some(does) = asked {
+            self.run(cx, does);
+        }
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        interact::panel(ui, interact::Panel::Page);
+        self.list.read(cx.app);
+        self.keys(cx);
+        if self.view == View::Written {
+            if let Some(does) = self.files.written(cx) {
+                self.run(cx, does);
+            }
+            return;
+        }
+        if self.list.all().is_empty() {
+            let act = Some(("Choose a level", "Goes to Home, which lists the levels"));
+            let hint = "Open one, or browse a map in the Library: its sounds, models and pictures list here";
+            if feedback::empty(ui, "extract-no-map", Icon::Package, "No map is open", hint, act, cx.room) {
+                cx.studio.run_fix(ui, Fix::ShowLevels, cx.actions);
+            }
+            return;
+        }
+        if cx.app.extract.picked.is_empty() {
+            let shown = !self.list.shown().is_empty();
+            let act = shown.then_some(("Pick what is shown", ALL));
+            let hint = "Press a tag at the left. What it will write shows here first";
+            if feedback::empty(ui, "extract-no-pick", Icon::Crate, "Nothing is picked", hint, act, cx.room) {
+                self.run(cx, Does::All);
+            }
+            return;
+        }
+        self.files.planned(cx, &self.list);
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let mut cells = Vec::new();
+        if let Some((done, of, _)) = app.extract_progress() {
+            cells.push(Cell {
+                id: "run",
+                words: format!("Writing {} of {of}", (done + 1).min(of)),
+                does: "The run that is under way. Press to see it in Output",
+                acts: true,
+            });
+        }
+        let n = app.extract.picked.len();
+        if n > 0 {
+            cells.push(Cell {
+                id: "picked",
+                words: format!("{} picked", plural(n, "tag", "tags")),
+                does: "Press to see what they will write",
+                acts: true,
+            });
+        }
+        let hint = if n == 0 {
+            "Press a tag to pick it, Shift for all up to it. F finds, K shows one kind."
+        } else {
+            "E writes them, X lets go of them. Properties has the folder and the options."
+        };
+        Status { hint: hint.into(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "run" => {
+                cx.app.frame.drawer = Some(Drawer::Jobs);
+                cx.app.jobs.focus = Some("extract".into());
+            }
+            "picked" => self.view = View::Picked,
+            _ => {}
+        }
+    }
+}

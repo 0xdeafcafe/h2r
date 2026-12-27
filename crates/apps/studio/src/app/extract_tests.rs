@@ -57,6 +57,18 @@ fn typed_name_lists_split_on_commas() {
 }
 
 #[test]
+fn the_typed_lists_become_the_options() {
+    let mut e = Extract { lists: ["a, b", "", " * ", "idle"].map(str::to_owned), ..Extract::default() };
+    e.read_lists();
+    assert_eq!(e.options.variants, Some(vec!["a".to_owned(), "b".to_owned()]));
+    assert_eq!((e.options.regions.clone(), e.options.permutations.clone()), (None, Some(Vec::new())));
+    assert_eq!(e.options.animations, None, "no clip is written while animations are off");
+    e.options.animations = Some(Vec::new());
+    e.read_lists();
+    assert_eq!(e.options.animations, Some(vec!["idle".to_owned()]));
+}
+
+#[test]
 fn a_cube_cross_puts_each_face_in_its_cell() {
     // Six 1x1 faces, face k coloured k.
     let faces: Vec<Vec<u8>> = (0..6u8).map(|k| vec![k, k, k, 255]).collect();

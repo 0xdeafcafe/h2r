@@ -38,7 +38,7 @@ mod string_ids;
 mod games_page;
 mod imports_page;
 mod tool_pages;
-mod extract_page;
+
 mod light_dialog;
 mod rebuild;
 mod pose;

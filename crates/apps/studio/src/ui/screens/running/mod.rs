@@ -353,6 +353,14 @@ impl Screen for Running {
         panes
     }
 
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some(SESSION),
+            Place::Right => Some(PROPERTIES),
+            _ => None,
+        }
+    }
+
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.keys(cx, false);
         let asked = match id {

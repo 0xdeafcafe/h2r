@@ -17,6 +17,9 @@ pub(in crate::ui) mod clip;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod devices;
 mod effect;
+/// The browser build writes no files of a map's tags.
+#[cfg(feature = "native")]
+mod extract;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
 mod hud;
@@ -101,6 +104,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(camera_track::CameraTrack::default()),
         Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
+        Box::new(extract::Extract::default()),
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),

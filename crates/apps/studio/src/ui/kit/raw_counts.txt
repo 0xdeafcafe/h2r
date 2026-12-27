@@ -20,7 +20,6 @@
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
 1 ui/destination.rs
-2 ui/extract_page.rs
 18 ui/font_edit.rs
 2 ui/forge_palette.rs
 1 ui/forge_variant.rs

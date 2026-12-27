@@ -514,7 +514,7 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: Games, Imports and Extract
+    /// the dock holds or hides: Games and Imports
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
     /// nothing to show and says what to do.
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
@@ -530,8 +530,6 @@ impl Studio {
                 let _usual = theme::popup_padding(ui);
                 super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
             }
-
-            LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
         });

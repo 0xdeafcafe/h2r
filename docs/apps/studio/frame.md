@@ -289,7 +289,7 @@ of each page; opening one that is open brings it forward.
 | Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
-| Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |
+| Tag > Extract | `extract` | no map in front: the page says so and has the button that goes to Home |
 | Tag > Library | `tags` | shows the [Library](#the-library) beside the page in front and focuses its search. Indexing or empty, the Library says so |
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
 | Game > Game types > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also under Tools > Live account) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
