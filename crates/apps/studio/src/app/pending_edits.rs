@@ -575,7 +575,7 @@ impl App {
     /// The list `action` would be held on: none when it drops nothing, or
     /// when one dirty tool is all and its own question can save it.
     pub(super) fn pending_list_for(&self, action: &Action) -> Option<PendingList> {
-        let edits = self.pending_edits(scope_of(self, action)?);
+        let edits = self.pending_edits_for(action, scope_of(self, action)?);
         match edits.as_slice() {
             [] => None,
             // A UI screen's, the bitmaps' or the browsed maps' own question
@@ -583,6 +583,14 @@ impl App {
             [PendingEdit::Tool(tool)] if !matches!(tool, ToolKind::UiScreens | ToolKind::Textures | ToolKind::Tags) => None,
             _ => Some(PendingList { edits, ..PendingList::default() }),
         }
+    }
+
+    fn pending_edits_for(&self, action: &Action, scope: Scope) -> Vec<PendingEdit> {
+        let mut edits = self.pending_edits(scope);
+        if matches!(action, Action::RestartStudio) && self.string_drafts.carry_on_restart {
+            edits.retain(|edit| !matches!(edit, PendingEdit::Strings { .. }));
+        }
+        edits
     }
 
     /// The list the held action shows, when it is held on one.
@@ -600,7 +608,7 @@ impl App {
         match answer {
             Answer::Cancel | Answer::SaveAs(_) => {}
             Answer::Discard => {
-                if self.pending_edits(scope) == list.edits {
+                if self.pending_edits_for(&action, scope) == list.edits {
                     for edit in &list.edits {
                         self.discard_pending(edit);
                     }
@@ -663,7 +671,7 @@ impl App {
     /// else it waits on the list again, each row that did not save with
     /// why.
     fn hold_after_save(&mut self, action: Action, scope: Scope, failed: Vec<(PendingEdit, String)>, saved: Vec<String>) {
-        let edits = self.pending_edits(scope);
+        let edits = self.pending_edits_for(&action, scope);
         if edits.is_empty() {
             for receipt in &saved {
                 self.info(receipt.clone());
@@ -1088,7 +1096,7 @@ impl App {
             return Vec::new();
         };
         let rows: Vec<PendingEdit> =
-            self.pending_edits(scope).into_iter().filter(|e| !e.is_tool()).collect();
+            self.pending_edits_for(action, scope).into_iter().filter(|e| !e.is_tool()).collect();
         if discard {
             for edit in &rows {
                 self.discard_pending(edit);

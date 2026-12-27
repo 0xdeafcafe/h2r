@@ -17,9 +17,12 @@ use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
 
+mod restart;
+pub(super) use restart::KeptDrafts;
+
 /// One drafted string: the map and language it is for, the id in the
 /// canonical hex `strings.list` gives, and the package a save writes to.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
 pub struct DraftKey {
     pub map: String,
     pub language: String,
@@ -75,7 +78,7 @@ impl DraftGroup {
 const STEPS: usize = 200;
 
 /// What one draft was before a step.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 struct Change {
     key: DraftKey,
     /// `None` is no draft: the game shows what the map or the package has.
@@ -86,7 +89,7 @@ struct Change {
 }
 
 /// One undo step: its name ("Edit flag_taken") and what it changed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 struct Step {
     name: String,
     changes: Vec<Change>,
@@ -114,6 +117,13 @@ pub struct StringDrafts {
     /// or dropped: Home's recovery list (`draft_journal`).
     #[cfg(feature = "native")]
     pub(crate) recovered: Vec<super::draft_journal::Recovered>,
+    /// What the previous window's journal held when it was set aside.
+    #[cfg(feature = "native")]
+    pub(super) previous_journal: super::draft_journal::Previous,
+    /// The window can hold the process open if the restart checkpoint
+    /// cannot be written.
+    #[cfg(feature = "native")]
+    pub(super) carry_on_restart: bool,
     /// Bumped by each string write (`strings.set`, `strings.reset`,
     /// `strings.draft.save`): the Strings page lists again when it moves,
     /// so a save from the menu or the agent API never leaves the old text
