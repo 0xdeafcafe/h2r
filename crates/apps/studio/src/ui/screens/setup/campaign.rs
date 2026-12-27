@@ -358,9 +358,9 @@ impl Screen for Campaigns {
             if self.levels().is_empty() {
                 return missions::no_levels(cx);
             }
-            let act = Some(("Add a mission", "Opens the list of levels a mission can be played in"));
+            let act = Some(("Add a mission", "Opens the list of levels a mission can be played in", Bound::Panel("Add a mission")));
             let hint = "A campaign plays levels of Halo 1, 2 and 3 in the order you put them";
-            self.add |= feedback::empty(cx.ui, "campaign-empty", Icon::Flag, "No mission yet", hint, act, cx.room);
+            self.add |= feedback::empty_keyed(cx.ui, "campaign-empty", Icon::Flag, "No mission yet", hint, act, cx.room);
             return;
         }
         let Self { missions, levels, .. } = self;

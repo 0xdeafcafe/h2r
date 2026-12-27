@@ -17,12 +17,13 @@ use dear_imgui_rs::{Condition, Ui, WindowFlags};
 
 use super::Studio;
 use super::game_view::{self, GameViewUi};
+use super::play::PAUSE;
 use crate::app::App;
 use crate::app::game_window::{Placement, Surface};
 use crate::play::camera::Mode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::Gpu;
 
 /// The Game window's UI state: its own texture of the picture.
@@ -46,8 +47,8 @@ impl GameWindowUi {
                 bar(ui, app, studio);
                 self.show(ui, app, gpu, &studio.play.play);
             });
-        // F5 plays and Shift+F5 stops from here too, unless the game holds
-        // the keys.
+        // F5, Shift+F5 and F6 run from here too, unless the game holds the
+        // keys.
         if !app.pairing.input.captured() {
             studio.play.shortcuts(ui, app);
         }
@@ -145,11 +146,43 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     }
     if view.paired {
         ui.same_line();
-        let paused = view.paused;
-        let why = if paused { view.controls.resume } else { view.controls.pause };
+        let ask = studio.play.pause_ask(app, &view, false);
+        let why = match &ask {
+            Some(request) => request.refusal(&view),
+            None if view.paused => view.controls.resume,
+            None => view.controls.pause,
+        };
         let _off = crate::theme::off(ui, why);
-        if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }), "Stops the game's time, or lets it run on from where it stopped") {
-            studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
+        let (words, does) = pause_words(ask.as_ref(), view.paused);
+        let button = crate::theme::ButtonKind::Secondary.draw(ui, format!("{words}##game-window-pause"));
+        if tips::told_key(ui, button, does, Bound::Panel(PAUSE)) {
+            studio.play.pause_or_resume(app, false);
         }
+    }
+}
+
+/// The name of the button that makes `ask`, and what it does. A game held
+/// at rest is not paused: it plays from where the camera is.
+fn pause_words(ask: Option<&Request>, paused: bool) -> (&'static str, &'static str) {
+    match ask {
+        _ if paused => ("Resume", "Lets the game run on from where it stopped"),
+        Some(Request::Mode { play: true, .. }) => ("Play", "Puts your character where the camera is and starts the game"),
+        _ => ("Pause", "Stops the game's time where it is"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_button_says_what_it_asks_for() {
+        let mode = |play| Request::Mode { play, here: false };
+        assert_eq!(pause_words(Some(&mode(false)), false).0, "Pause");
+        assert_eq!(pause_words(Some(&mode(true)), true).0, "Resume");
+        assert_eq!(pause_words(Some(&mode(true)), false).0, "Play");
+        assert_eq!(pause_words(Some(&Request::Pause), false).0, "Pause");
+        assert_eq!(pause_words(Some(&Request::Resume), true).0, "Resume");
+        assert_eq!(pause_words(None, false).0, "Pause", "off, with why");
     }
 }

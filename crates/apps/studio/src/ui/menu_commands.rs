@@ -40,11 +40,13 @@ impl Studio {
             Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
             Pause | Resume => {
                 let view = self.play.play.displayed_link(app);
-                match (item == Pause, view.paused) {
-                    (true, true) => Some("The game is already paused"),
-                    (false, false) => Some("The game is not paused"),
-                    (true, false) => Request::Pause.refusal(&view),
-                    (false, true) => Request::Resume.refusal(&view),
+                // The two ask for what F6 does: one of them is on.
+                match (item == Pause, self.play.pause_ask(app, &view, false)) {
+                    (true, Some(Request::Resume | Request::Mode { play: true, .. })) => Some("The game is already paused"),
+                    (false, Some(Request::Pause | Request::Mode { play: false, .. })) => Some("The game is not paused"),
+                    (_, Some(ask)) => ask.refusal(&view),
+                    (true, None) => view.controls.pause,
+                    (false, None) => view.controls.resume,
                 }
             }
             // The held editor game can step without a session pause.
@@ -137,8 +139,7 @@ impl Studio {
                     app.error(why);
                 }
             }
-            Pause => self.play.play.request(Request::Pause),
-            Resume => self.play.play.request(Request::Resume),
+            Pause | Resume => self.play.pause_or_resume(app, false),
             Step => self.play.step_by(app.pairing.inspect.step_ticks()),
             Edit => self
                 .play

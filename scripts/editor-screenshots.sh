@@ -17,6 +17,8 @@
 # (--crop) and numbered callouts (--callout) are h2studio's own flags;
 # crates/apps/studio/src/script.rs describes the targets. Run a shot by hand
 # with H2_EDITOR_PROBE=1 to list the windows and widgets it can aim at.
+# A shot that fails (a target no longer drawn) is named and skipped, its old
+# picture left as it is, and the script exits 1 at its end.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -94,6 +96,13 @@ wanted() {
   [[ -z "$only" || ",$only," == *",$1,"* ]]
 }
 
+# The shots that did not render.
+failed=()
+miss() {
+  echo "failed: $1" >&2
+  failed+=("$1")
+}
+
 # shot <name> <h2studio flags...>: the whole window, or a crop of the 3D
 # view, as a JPEG at most 1600 wide.
 shot() {
@@ -101,7 +110,10 @@ shot() {
   shift
   wanted "$name" || return 0
   local png="$scratch/$name.png"
-  render "$png" "$@"
+  render "$png" "$@" || {
+    miss "$name"
+    return 0
+  }
   sips -s format jpeg -s formatOptions 82 -Z 1600 "$png" --out "$out/$name.jpg" >/dev/null
   echo "wrote $out/$name.jpg"
 }
@@ -112,24 +124,36 @@ detail() {
   local name="$1"
   shift
   wanted "$name" || return 0
-  render "$out/$name.png" "$@"
+  render "$scratch/$name.png" "$@" || {
+    miss "$name"
+    return 0
+  }
+  mv "$scratch/$name.png" "$out/$name.png"
   echo "wrote $out/$name.png"
 }
 
 # The layout's regions, numbered.
 regions=(
-  --callout 'win:##MainMenuBar=1' --callout 'win:##studio-bar=2' --callout 'win:###outliner=3'
-  --callout 'win:###viewport=4' --callout 'win:###inspector=5' --callout 'win:###pane-window-console=6'
-  --callout 'win:##status-bar=7'
+  --callout 'win:##menu-row=1' --callout 'win:##studio-bar=2' --callout 'win:###pane-world-level=3'
+  --callout 'win:###screen-world=4' --callout 'win:###pane-world-properties=5' --callout 'win:###pane-window-console=6'
+  --callout 'win:##status-row=7'
 )
+# The Console starts put away: its tab at the foot slides it out, and its pin
+# docks it.
+console='click ##edge-row>###edge-console; click ##console-Pin'
 # Ascension with a weapon spawn selected and in view.
 asc=(--pick ascension --select netgameequipment:0 --focus --camera 40,35,25)
-# A menu and its title.
-menu() { echo "--crop" "$1" "--crop" "win:##Menu"; }
+# A menu and its title, as the menu row writes it (FILE).
+menu() { echo "--crop" "##menu-row>$1" "--crop" "win:##Popup"; }
 
 # The window: a multiplayer map framed, nothing selected.
 shot window --pick ascension
 # The window's regions, numbered.
-shot layout-regions "${asc[@]}" "${regions[@]}"
+shot layout-regions "${asc[@]}" --do "$console" "${regions[@]}"
 # A menu, cropped to it.
-detail menu-view "${asc[@]}" --do 'click View; hover Rotate gizmo' $(menu View)
+detail menu-view "${asc[@]}" --do 'click ##menu-row>VIEW; hover ###menu-frame-all' $(menu VIEW)
+
+if ((${#failed[@]} > 0)); then
+  echo "${#failed[@]} not rendered: ${failed[*]}" >&2
+  exit 1
+fi

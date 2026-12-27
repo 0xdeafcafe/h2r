@@ -379,6 +379,7 @@ impl Request {
                 Self::StartOwn.refusal(link)
             }
             Self::EndGame if link.start_due => None,
+            Self::Stop if link.stop_ends => None,
             Self::Stop | Self::EndGame if !link.can_stop => Some("the editor has no game of its own to stop"),
             Self::Vr(super::vr::VrOp::CheckQuest) => link.over_lab.then_some(
                 "Quest app checks use local USB. Disconnect the lab session first",

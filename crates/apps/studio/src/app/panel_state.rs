@@ -12,6 +12,7 @@
 use serde_json::{Value, json};
 
 use super::shell::Scope;
+use super::shortcuts::Command;
 use super::{App, Doc, Surface};
 
 /// The kind of a state, as `shell.state` names it.
@@ -114,13 +115,22 @@ impl Fix {
             Fix::ShowLog => "Opens the log, with what went wrong in full",
         }
     }
+
+    /// The command of the shortcut table that does the same.
+    pub fn command(self) -> Option<Command> {
+        match self {
+            Fix::OpenSource => Some(Command::OpenSource),
+            Fix::ShowLevels => Some(Command::Home),
+            _ => None,
+        }
+    }
 }
 
-/// What the button `label` of an empty or failed state does: its fix's
-/// words, or `otherwise`, the state's own.
-pub fn action_does<'a>(label: &str, otherwise: &'a str) -> &'a str {
+/// What the button `label` of an empty or failed state does and the command
+/// that does the same: its fix's, or `otherwise`, the state's own words.
+pub fn action_does<'a>(label: &str, otherwise: &'a str) -> (&'a str, Option<Command>) {
     let words = label.split("##").next().unwrap_or(label);
-    Fix::ALL.into_iter().find(|f| f.label() == words).map_or(otherwise, |f| f.does())
+    Fix::ALL.into_iter().find(|f| f.label() == words).map_or((otherwise, None), |f| (f.does(), f.command()))
 }
 
 /// Work in progress: the step it is on, how far along when that is known,

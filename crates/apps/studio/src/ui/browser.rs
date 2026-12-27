@@ -19,6 +19,7 @@ use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
+use screens::world::arrange;
 
 pub mod kit;
 /// What can be made and the first steps, for Home.
@@ -268,17 +269,11 @@ impl Studio {
                     actions.push(Action::Clipboard(if command == Command::Copy { ClipAction::Copy(what) } else { ClipAction::Cut(what) }));
                 }
                 Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
-                Command::Take(tool) => app.press_world_tool(tool, ui.time()),
+                Command::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 Command::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 Command::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(Kind::Grab),
-                        WorldTool::Rotate => Some(Kind::Rotate),
-                        WorldTool::Scale => Some(Kind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)])),
                         None if axis == 2 && app.level_art_off().is_none() => actions.push(app.other_light()),
                         None => {}

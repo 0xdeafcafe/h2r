@@ -4457,7 +4457,13 @@ pub(crate) fn empty_state_in(ui: &Ui, icon: &str, title: &str, hint: &str, heigh
 /// [`empty_state`] with one secondary button under it. Whether it was
 /// pressed.
 pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str) -> bool {
-    empty_block(ui, icon, title, hint, Some(action), Some(ui.content_region_avail()[1]), None)
+    empty_state_keyed(ui, icon, title, hint, action, tips::Bound::None)
+}
+
+/// [`empty_state_action`] whose button `key` presses too. A
+/// `panel_state::Fix` names its own.
+pub(crate) fn empty_state_keyed(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str, key: tips::Bound) -> bool {
+    empty_block(ui, icon, title, hint, Some((action, key)), Some(ui.content_region_avail()[1]), None)
 }
 
 /// [`empty_state_action`] with several commands side by side under it,
@@ -4487,7 +4493,8 @@ pub(crate) fn empty_state_actions(
             if button(ui, a, ButtonKind::Secondary) {
                 pressed = Some(i);
             }
-            tips::says(ui, crate::app::panel_state::action_does(a, if hint.is_empty() { title } else { hint }));
+            let (does, command) = crate::app::panel_state::action_does(a, if hint.is_empty() { title } else { hint });
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     };
     empty_block(ui, icon, title, hint, None, centre_height, Some(Box::new(contents)));
@@ -4497,7 +4504,7 @@ pub(crate) fn empty_state_actions(
 /// An empty state drawn where the cursor is (centred
 /// across, not down), for a state inside a list or a form.
 pub(crate) fn empty_inline(ui: &Ui, icon: &str, title: &str, hint: &str, action: Option<&str>) -> bool {
-    empty_block(ui, icon, title, hint, action, None, None)
+    empty_block(ui, icon, title, hint, action.map(|a| (a, tips::Bound::None)), None, None)
 }
 
 type Contents<'a> = Box<dyn FnOnce() + 'a>;
@@ -4507,7 +4514,7 @@ fn empty_block(
     icon: &str,
     title: &str,
     hint: &str,
-    action: Option<&str>,
+    action: Option<(&str, tips::Bound)>,
     centre_height: Option<f32>,
     contents: Option<Contents<'_>>,
 ) -> bool {
@@ -4554,12 +4561,13 @@ fn empty_block(
         }
     }
     let mut pressed = false;
-    if let Some(action) = action {
+    if let Some((action, key)) = action {
         at += 12.0;
         let bw = ui.calc_text_size(shown(action))[0] + 20.0;
         ui.set_cursor_screen_pos([(cx - bw * 0.5).round(), at]);
         pressed = button(ui, action, ButtonKind::Secondary);
-        tips::says(ui, crate::app::panel_state::action_does(action, if hint.is_empty() { title } else { hint }));
+        let (does, command) = crate::app::panel_state::action_does(action, if hint.is_empty() { title } else { hint });
+        tips::says_key(ui, does, command.map_or(key, tips::Bound::Shell));
         at += control_h();
     } else if let Some(contents) = contents {
         at += 12.0;

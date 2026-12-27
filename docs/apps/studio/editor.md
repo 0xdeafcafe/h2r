@@ -191,7 +191,7 @@ no menu bar of its own: the menus are the system's
   it with no button held, and its bumpers set the same speed. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
   selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): G moves, R rotates (facing-only
-  placements turn about z), S scales (objects with a scale field); Alt+X or the axes button on the bar over the picture switches the axes. X, Y or Z after one of them works along that axis from the keys, Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
+  placements turn about z), S scales (objects with a scale field); Alt+X or the axes button on the bar over the picture switches the axes. Each starts at the pointer, and X, Y or Z keeps it to an axis. Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
   hover. Grid and angle snapping each have a toggle and an adjacent
   step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
   Other selected placements ride along with the
