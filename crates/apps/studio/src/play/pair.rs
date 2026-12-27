@@ -627,6 +627,8 @@ pub struct Bridge {
     /// and Objects (`play::engine::live`).
     pub engine_live: super::engine::live::Live,
     pub(crate) possession: super::possession::State,
+    /// Where Drive, Fire and Damage start by default.
+    pub try_place: super::try_it::Place,
     /// The tag tried in the game (`play::try_it`).
     pub trying: super::try_it::View,
     /// Inspect's pick, speed and step (`play::inspect`).
@@ -727,6 +729,7 @@ impl Default for Bridge {
             engine: Default::default(),
             engine_live: Default::default(),
             possession: Default::default(),
+            try_place: Default::default(),
             trying: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),

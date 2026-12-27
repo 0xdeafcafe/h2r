@@ -1030,31 +1030,51 @@ The tests are `api/preview/tests.rs` on the invented game.
 
 ## Trying a tag in the game
 
-`preview.try` drives a vehicle, fires a weapon or shoots at a thing, on a
-stage over the open level in Studio's own game (`play/try_it.rs`,
-`api/try_it.rs`; what is laid, and what comes back, is in
-[tags.md](../design/tags.md#trying-it-in-the-game)).
+`preview.try` drives a vehicle, fires a weapon or shoots at a thing in
+Studio's own game (`play/try_it.rs`, `api/try_it.rs`). The **Range** is a
+temporary grid map built with the open level's edited tag and its
+dependencies. **Level** tries the tag in the open level itself.
+[The tag pane](../design/tags.md#trying-it-in-the-game) uses the same calls.
 
 | Call | Does |
 |---|---|
-| `preview.try {tag, as?, seat?}` | Starts it. `as` is `drive`, `fire` or `damage`; the default is the first the tag's kind has. Another one being tried is put away first |
-| `preview.do {do, seat?, weapon?}` | `start_over`; for `drive` `upright`, `seat`, `start`, `ramp`, `slope`, `drop`; for the others `hold` with a `weapon` |
-| `preview.stop` | Puts the level back |
-| `preview.state` | `on`, `as`, `tag`, `ready`, `busy`, `stage`, `thing`, `seats`, `seat`, `holds`, `keys`, `why` |
+| `preview.try {tag, as?, seat?, place?}` | Starts a try. `as` is `drive`, `fire` or `damage` and defaults to the first the tag's kind supports. `seat` selects a vehicle seat by label and defaults to the first |
+| `preview.do {do, seat?, weapon?}` | `start_over` makes a new subject at the start. For `drive`, use `upright`, `seat`, `start`, `ramp`, `slope` or `drop`. For the others, `hold` hands over the named `weapon` |
+| `preview.stop` | Cancels a try that is waiting or still starting, or ends a running try and restores the level and player |
+| `preview.state` | Reads the state without changing the try |
 
-Each answers at once with the state. A call is done when `ready` is true, or
-when `on` is false and `why` says what stopped it. Started by a call, it stays
-until `preview.stop`; started in the pane, or once the pane has shown it, it
-ends when the pane goes. The calls take no keys: `input.pad` on the game's own
-socket drives.
+`place` takes `"range"` or `"level"`. Studio remembers the choice between
+sessions when it accepts the request. Omit `place` to use that choice.
+The initial choice is `"range"`. An invalid or refused call keeps the
+remembered choice.
+
+All four methods answer immediately with state. Read `preview.state`
+until `ready` is true before using `preview.do`. Read `why` for an
+explanation if a try returns to `still` before it is ready.
+
+| State field | Meaning |
+|---|---|
+| `place` | The active try's place, or the remembered choice when no try is active |
+| `phase` | `still` when idle, `starting` during the wait and setup, `running` once the subject is live, or `stopping` while it is being put away |
+| `ready` | Setup or the requested action is complete. If the pane is showing the try, its first frame must also be ready |
+| `on`, `as`, `tag` | Whether a try is active, its operation and its tag |
+| `busy`, `starting` | What the try is waiting for, where applicable |
+| `restart`, `why` | The reason a restart is needed, and the reason a try ended or an action failed. Each is text or `null` |
+| `stage`, `thing`, `seats`, `seat`, `holds`, `keys` | Whether the stage is available, the game object, seat labels, current seat, the held weapon and whether the pane has keyboard control |
+| `body`, `shield` | Remaining body and shield fractions in the game, or `null` |
+
+A try started by the API stays until stopped. Once the pane has shown
+it, leaving the pane also ends it. Use `input.pad` on the game's own
+socket to drive it.
 
 ```sh
-h2 studio preview.try '{"tag": "vehi:objects\vehicles\warthog\warthog"}'
-h2 studio preview.do '{"do": "ramp"}'
+h2 studio preview.try '{"tag":"vehi:objects\\vehicles\\warthog\\warthog","place":"range"}'
+h2 studio preview.state
+h2 studio preview.do '{"do":"ramp"}'
 h2 studio preview.stop
 ```
 
-The tests are `play/try_it/tests.rs` on the invented game.
+The tests are in `api/try_it.rs` and `play/try_it/tests.rs`.
 
 ## Previewing content in the session's game
 
