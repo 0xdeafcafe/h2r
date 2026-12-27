@@ -42,8 +42,9 @@ jobs:
             trusted-users = root runner
       - name: Install devenv
         run: &install-devenv |
-          rev=$(jq -er '.nodes["nixpkgs-src"].locked.rev' devenv.lock)
-          nix profile install "github:NixOS/nixpkgs/$rev#devenv"
+          version=$(awk -F'"' '/^require_version:/ {print $2}' devenv.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          nix profile install "github:cachix/devenv/v$version#devenv"
       - name: Install buck2
         run: scripts/ci/install-buck2.sh
       # Regenerates every BUCK file and the Reindeer output, lists the files
