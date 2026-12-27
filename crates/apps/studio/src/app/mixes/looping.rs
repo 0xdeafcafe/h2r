@@ -192,7 +192,8 @@ impl App {
             return Ok(wave.clone());
         }
         let there = self.loop_take(part, sound, take)?;
-        let wave = Arc::new(wave_of(&self.sound_clip(sound, 0, there).map_err(|e| e.to_string())?));
+        let clip = self.sound_clip(sound, 0, there).map_err(|e| e.to_string())?;
+        let wave = Arc::new(wave_of(&clip));
         self.mixes.pieces.push((key, wave.clone()));
         Ok(wave)
     }
