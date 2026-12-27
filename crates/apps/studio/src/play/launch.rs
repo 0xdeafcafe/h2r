@@ -191,6 +191,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
             }
         }
     }
+    // The lab host's copy, which only a Mac has.
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let path = home.join("Library/Caches/h2recomp/lab/bin/h2");
     usable(&path, &mut skipped).then_some(H2Found { path, skipped })

@@ -302,8 +302,9 @@ pub fn salted(key: u32, salt: u32) -> u32 {
     key.rotate_left(7) ^ salt.wrapping_mul(0x9E37_79B9)
 }
 
-/// The system's Reduce Motion, read at most once a second.
-#[cfg(target_os = "macos")]
+/// The system's Reduce Motion (Windows' Animation effects), read at most
+/// once a second.
+#[cfg(any(target_os = "macos", all(windows, feature = "native")))]
 pub fn system_reduced() -> bool {
     use std::cell::Cell;
     use std::time::{Duration, Instant};
@@ -339,7 +340,12 @@ fn read_reduce_motion() -> bool {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(windows, feature = "native"))]
+fn read_reduce_motion() -> bool {
+    crate::os::animations_off()
+}
+
+#[cfg(not(any(target_os = "macos", all(windows, feature = "native"))))]
 pub fn system_reduced() -> bool {
     false
 }

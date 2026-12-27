@@ -186,13 +186,29 @@ impl Vault for Keychain {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows Credential Manager, the credential `h2-studio-live`.
+#[cfg(windows)]
+impl Vault for Keychain {
+    fn get(&self) -> Option<String> {
+        crate::os::Secrets::get(SERVICE).ok()?
+    }
+    fn set(&self, value: &str) -> Result<(), String> {
+        crate::os::Secrets::set(SERVICE, value)
+            .map_err(|e| format!("Could not keep the sign-in in Windows Credential Manager: {e}"))
+    }
+    fn clear(&self) -> Result<(), String> {
+        crate::os::Secrets::clear(SERVICE)
+            .map_err(|e| format!("Could not remove the sign-in from Windows Credential Manager: {e}"))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 impl Vault for Keychain {
     fn get(&self) -> Option<String> {
         None
     }
     fn set(&self, _: &str) -> Result<(), String> {
-        Err("The sign-in is kept in the macOS Keychain, which this machine lacks".into())
+        Err("ick keeps the sign-in in the macOS Keychain or Windows Credential Manager, and this machine has neither".into())
     }
     fn clear(&self) -> Result<(), String> {
         Ok(())

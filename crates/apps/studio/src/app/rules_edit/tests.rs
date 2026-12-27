@@ -484,9 +484,10 @@ fn open_in_editor_tries_an_editor_with_the_extension_then_the_users_editors() {
 
     assert!(is_terminal_editor("/usr/bin/nvim") && is_terminal_editor("nano"));
     assert!(!is_terminal_editor("code") && !is_terminal_editor("/usr/local/bin/zed"));
-    let dirs = program_dirs(Some("/a:/usr/local/bin::/b"));
+    let dirs = program_dirs(Some(&"/a:/usr/local/bin::/b".replace(':', if cfg!(windows) { ";" } else { ":" })));
     assert_eq!(dirs, ["/a", "/usr/local/bin", "/b", "/opt/homebrew/bin"].map(PathBuf::from));
-    assert_eq!(find_program("zed", &dirs, |p| p == Path::new("/b/zed")), Some(PathBuf::from("/b/zed")));
+    let zed = Path::new("/b").join(&crate::os::program_files("zed")[0]);
+    assert_eq!(find_program("zed", &dirs, |p| p == zed), Some(zed.clone()));
 }
 
 #[test]

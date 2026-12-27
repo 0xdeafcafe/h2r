@@ -522,7 +522,7 @@ above keep their own jobs and keys until they move onto it.
 | Piece | File | What it does |
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
-| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio`, read when a request is sent. A key prints as `[key]` and is in no error, log or record |
+| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio` (generic credentials of those names in Windows Credential Manager), read when a request is sent. A key prints as `[key]` and is in no error, log or record |
 | Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused, except that a request with a `brief` takes no input of origin `disc` at all |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |

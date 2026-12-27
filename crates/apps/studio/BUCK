@@ -61,6 +61,7 @@ workspace_library(
         "//build/third-party/rust:dear-imgui-winit",
         "//build/third-party/rust:dear-imguizmo",
         "//build/third-party/rust:image",
+        "//build/third-party/rust:libc",
         "//build/third-party/rust:png",
         "//build/third-party/rust:pollster",
         "//build/third-party/rust:portable-pty",
@@ -194,14 +195,13 @@ workspace_library(
         "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
         "config//os:macos": [
-            "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),
@@ -232,6 +232,7 @@ workspace_test(
         "//build/third-party/rust:dear-imgui-winit",
         "//build/third-party/rust:dear-imguizmo",
         "//build/third-party/rust:image",
+        "//build/third-party/rust:libc",
         "//build/third-party/rust:png",
         "//build/third-party/rust:pollster",
         "//build/third-party/rust:portable-pty",
@@ -368,14 +369,13 @@ workspace_test(
         "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
         "config//os:macos": [
-            "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),
@@ -406,6 +406,7 @@ workspace_binary(
         "//build/third-party/rust:dear-imgui-winit",
         "//build/third-party/rust:dear-imguizmo",
         "//build/third-party/rust:image",
+        "//build/third-party/rust:libc",
         "//build/third-party/rust:png",
         "//build/third-party/rust:pollster",
         "//build/third-party/rust:portable-pty",
@@ -540,14 +541,13 @@ workspace_binary(
         "//crates/tools/workspace:workspace",
         ":studio",
     ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
         "config//os:macos": [
-            "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
             "//build/third-party/rust:term-keys",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows-sys",
         ],
         "DEFAULT": [],
     }),

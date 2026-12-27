@@ -474,6 +474,16 @@ pub fn find_beside(exe: Option<&Path>, h2: Option<&Path>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// What the World and the footer say when [`find_beside`] finds none.
+fn missing() -> String {
+    format!(
+        "{}{} is not in ick's folder, so a level has no picture until the game is up. Put it back beside ick, \
+         from the same download or build",
+        ::level_view::BIN,
+        std::env::consts::EXE_SUFFIX
+    )
+}
+
 impl Process {
     fn start(program: &Path, data: &Path, n: u32) -> Result<Self, String> {
         let pid = std::process::id();
@@ -609,6 +619,9 @@ pub struct LevelView {
     placed: Option<Instant>,
     /// Why the last process ended on its own, since [`Self::restart`].
     last_end: Option<String>,
+    /// The footer said that the program is not there ([`missing`]): once a
+    /// run, whatever levels open.
+    missing_said: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
 }
@@ -629,6 +642,7 @@ impl Default for LevelView {
             unwatched: false,
             placed: None,
             last_end: None,
+            missing_said: false,
             compare: Comparison::default(),
         }
     }
@@ -851,15 +865,16 @@ impl LevelView {
             }
             let exe = std::env::current_exe().ok();
             let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
-            let started = rebuilt
-                .or_else(|| find_beside(exe.as_deref(), h2().as_deref()))
-                .ok_or_else(|| format!("no {} beside ick or the h2 in use", ::level_view::BIN))
-                .and_then(|program| {
-                    self.starts += 1;
-                    app.rebuild.launched_from(Part::Renderer, &program);
-                    Process::start(&program, &app.data_root(), self.starts)
-                });
-            match started {
+            let Some(program) = rebuilt.or_else(|| find_beside(exe.as_deref(), h2().as_deref())) else {
+                if !std::mem::replace(&mut self.missing_said, true) {
+                    app.notice(missing());
+                }
+                self.gave_up = Some((world, missing()));
+                return;
+            };
+            self.starts += 1;
+            app.rebuild.launched_from(Part::Renderer, &program);
+            match Process::start(&program, &app.data_root(), self.starts) {
                 Ok(process) => self.process = Some(process),
                 Err(why) => {
                     app.log_only(format!("The level's picture without the game: {why}"));

@@ -406,9 +406,14 @@ term-keys = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
-[target.'cfg(unix)'.dependencies]
-# Check the lifetime of a discovered game after a deliberate Unpair.
+[target.'cfg(any(unix, windows))'.dependencies]
+# The local time (src/app/dates.rs); on Unix also a child's process group
+# (src/os.rs) and whether a process is alive (src/app/restore.rs).
 libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# What stands in for the Mac's Keychain and system settings (src/os.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # The UI screens' tests read the checkout's `ui` package docs

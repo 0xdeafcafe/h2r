@@ -25,6 +25,7 @@ use sim_bench::spatial::{self, Trace};
 
 use super::playtest::{Batch, Built, Died, Finished, JobId, SUPERBOUNCE, Source, Versions};
 use crate::App;
+use crate::os::Tree;
 
 /// Most matches at once however many cores there are: each is a whole
 /// game.
@@ -39,6 +40,7 @@ struct Prepared {
 struct Running {
     batch: Batch,
     child: Child,
+    tree: Tree,
     seen: BTreeSet<JobId>,
     started: Instant,
     log: PathBuf,
@@ -79,7 +81,8 @@ impl SimSource {
 
     fn stop(&mut self) {
         if let Some(mut r) = self.running.take() {
-            kill_group(&mut r.child);
+            // The child and the matches it started.
+            r.tree.stop(&mut r.child);
             let _ = r.child.wait();
         }
     }
@@ -89,19 +92,6 @@ impl Drop for SimSource {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-/// Ends the child and the matches it started.
-fn kill_group(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // The child leads its own process group (`start`).
-        // SAFETY: a signal to a process group this source made.
-        unsafe {
-            libc::kill(-(child.id() as i32), libc::SIGTERM);
-        }
-    }
-    let _ = child.kill();
 }
 
 /// The directory a sim run is written to: `<map>[-<game type>]-s<seed>`,
@@ -264,17 +254,12 @@ impl Source for SimSource {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let child = cmd
-            .spawn()
+        let (child, tree) = Tree::spawn(&mut cmd)
             .map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.running = Some(Running {
             batch: batch.clone(),
             child,
+            tree,
             seen: BTreeSet::new(),
             started: Instant::now(),
             log,

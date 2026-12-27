@@ -112,7 +112,11 @@ pub fn memory_pressure() -> bool {
             .filter(|o| o.status.success())
             .is_some_and(|o| pressure_level_is_high(&String::from_utf8_lossy(&o.stdout)))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        crate::os::memory_is_short()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         false
     }

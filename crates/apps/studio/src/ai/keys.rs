@@ -1,8 +1,10 @@
-//! Keys, read from the macOS Keychain when a request is sent. A key is
+//! Keys, read from the macOS Keychain or Windows Credential Manager when a
+//! request is sent. A key is
 //! held in a [`Secret`] that prints as `[key]`, is never cached to disk
 //! and never goes into an error, a log or a provenance record.
 
 use std::collections::BTreeMap;
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
@@ -24,14 +26,34 @@ pub trait KeyStore: Send + Sync {
 
 /// What a missing key says.
 pub fn missing(service: &str) -> AiError {
-    AiError::Unauthenticated(format!(
-        "no key in the Keychain (service {service}): add one with `security add-generic-password -s {service} -a \"$USER\" -w`"
-    ))
+    AiError::Unauthenticated(if cfg!(windows) {
+        format!("no key in Windows Credential Manager ({service}): add one with `cmdkey /generic:{service} /user:me /pass`")
+    } else {
+        format!(
+            "no key in the Keychain (service {service}): add one with `security add-generic-password -s {service} -a \"$USER\" -w`"
+        )
+    })
 }
 
-/// The login Keychain, through `/usr/bin/security`.
+/// The login Keychain, through `/usr/bin/security`; on Windows the
+/// Credential Manager.
 pub struct Keychain;
 
+#[cfg(windows)]
+impl KeyStore for Keychain {
+    fn present(&self, service: &str) -> bool {
+        crate::os::Secrets::get(service).is_ok_and(|k| k.is_some())
+    }
+
+    fn get(&self, service: &str) -> Result<Secret, AiError> {
+        match crate::os::Secrets::get(service) {
+            Ok(Some(value)) if value.bytes().all(|b| b.is_ascii_graphic()) => Ok(Secret::new(value)),
+            _ => Err(missing(service)),
+        }
+    }
+}
+
+#[cfg(not(windows))]
 fn security(service: &str) -> Command {
     let mut c = Command::new("/usr/bin/security");
     c.args(["find-generic-password", "-s", service])
@@ -40,6 +62,7 @@ fn security(service: &str) -> Command {
     c
 }
 
+#[cfg(not(windows))]
 impl KeyStore for Keychain {
     fn present(&self, service: &str) -> bool {
         cfg!(target_os = "macos")

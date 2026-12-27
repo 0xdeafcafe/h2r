@@ -290,6 +290,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         cmd.env(agent_proto::editor::PARENT_ENV, std::process::id().to_string());
     }
+    // The player it starts watches this process, and ends when it has.
+    #[cfg(all(windows, feature = "desktop"))]
+    if opts.editor {
+        crate::play_cmd::editor::watch_parent(|| std::process::exit(0));
+        cmd.env(agent_proto::editor::PARENT_ENV, std::process::id().to_string());
+    }
     let status = cmd.status().context("starting film playback")?;
     ensure!(status.success(), "film playback exited with {status}");
     Ok(())
@@ -454,6 +460,12 @@ fn child_with_start(
             if let Some(parent) = crate::play_cmd::editor::Parent::from_env() {
                 crate::play_cmd::editor::watch_parent(parent);
             }
+            #[cfg(windows)]
+            crate::play_cmd::editor::watch_parent({
+                let closer = app::Closer::new();
+                config.closer = Some(closer.clone());
+                move || closer.close()
+            });
         }
         let exit = app::run(config, move |mut window| {
             if let Some(input) = window.take_input() {

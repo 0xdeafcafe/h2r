@@ -283,7 +283,7 @@ of that one.
 | Playing | the game | running |
 | The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
 | The game is on another level | `level-view`, and `The game is on <map>: edits stay here` with **Open in ick** | left alone |
-| `level-view` is missing or dead | the game when it is up, else its waiting line | as without this feature |
+| `level-view` is missing or dead | the game when it is up, else its waiting line, or why there is no picture when no game starts. The footer says once that it is missing | as without this feature |
 
 **Details** opens the game's
 [status screen](game-view.md#the-worlds-loading-and-recovery-screen) over
@@ -498,6 +498,11 @@ and answers one JSON-RPC line per request.
 - `level-view` never depends on `game-core`, `game-render`, `agent` or `boot`.
   The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
 - `level-view` is found beside Studio's binary, then beside the `h2` in use.
+  `h2 update`, `just install-studio` and the Windows zip put it there;
+  `ick.app` runs the installed Studio and finds that one. No Linux package
+  has Studio.
+- It ends with the Studio that started it: on Unix once its parent is
+  another process, on Windows once Studio's process has ended.
 - A process that ends is started again after 1 s. After three ends in a row
   it is left alone until another level opens. `game.status` `level_view`
   has its state, reason, pid and log.

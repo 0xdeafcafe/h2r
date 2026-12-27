@@ -665,7 +665,7 @@ Studio signs in to the h2 Live service with a gamertag and its sign-in code,
 the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
 "Sign in with a code"), and uploads the open Forge map variant to the
 account's list. The code makes this Mac a device of the account: its key is
-kept in the macOS Keychain (service `h2-studio-live`) and is in no file, log,
+kept in the macOS Keychain or Windows Credential Manager (`h2-studio-live`) and is in no file, log,
 error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 `ui/shell/account.rs` (Tools > Live account), `ui/forge_variant.rs`. Live's routes are
 [Map variants](../../../live/live-server/api/live-api-rules.md#map-variants).

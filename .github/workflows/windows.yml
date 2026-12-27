@@ -73,6 +73,16 @@ jobs:
           H2_REQUIRE_GPU: "1"
           H2_SMOKE_PNG: ${{ runner.temp }}\frame.png
         run: cargo test --locked -p gfx --test headless_frame -- --nocapture
+      # The World's picture, from the game's process to Studio's.
+      - name: Share a Direct3D 12 texture between two processes
+        if: ${{ !cancelled() }}
+        env:
+          WGPU_BACKEND: dx12
+          H2_REQUIRE_GPU: "1"
+        run: cargo test --locked -p gfx --lib surface -- --nocapture
+      - name: Watch and end other processes
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p agent-proto --lib process::
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
@@ -95,9 +105,9 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  # The packaged build, kept as a run artifact and not published: release-profile h2.exe and h2studio.exe, and
-  # the lld-link that links the fast tier's module. Starts with no LLVM on
-  # PATH.
+  # The packaged build, kept as a run artifact and not published: release-profile h2.exe, h2studio.exe and
+  # level-view.exe, and the lld-link that links the fast tier's module. Starts
+  # with no LLVM on PATH.
   package:
     runs-on: windows-latest
     timeout-minutes: 120
@@ -111,13 +121,13 @@ jobs:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Build the release executables
-        run: cargo build --locked --release -p cli -p studio
+        run: cargo build --locked --release -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
       - name: Assemble the zip
         shell: pwsh
         run: |
           $dir = 'h2recomp-windows-x64'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target\release\h2.exe, target\release\h2studio.exe $dir
+          Copy-Item target\release\h2.exe, target\release\h2studio.exe, target\release\level-view.exe $dir
           Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $dir
           Copy-Item LICENSE, THIRD_PARTIES.md $dir
           Copy-Item ship\platform\windows\README.txt $dir
@@ -134,6 +144,9 @@ jobs:
           & $h2 settings list | Select-Object -First 5
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $h2 help play | Select-Object -First 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # What Studio draws a level with, from its own folder.
+          & (Join-Path $out 'h2recomp-windows-x64\level-view.exe') --help
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

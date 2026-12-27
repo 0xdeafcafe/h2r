@@ -628,7 +628,7 @@ pub fn read_texture(
 /// `shell.capture`) take turns.
 pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod gate;
 
 #[cfg(all(test, unix))]
@@ -721,7 +721,7 @@ mod cine_shots;
 #[cfg(all(test, unix))]
 mod glyph_shots;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) mod package_shots;
 
 #[cfg(all(test, unix))]

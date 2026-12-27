@@ -58,6 +58,11 @@ Leaving the key off after `-w` makes `security` ask for it, which keeps it
 out of the shell history. A Keychain that cannot be read (access denied, no
 `security` on the host) is `REFUSED` with the reason.
 
+On Windows the key is a generic credential of that name in Credential
+Manager, read by `os::Secrets`; the command shown is
+`cmdkey /generic:fish-audio /user:me /pass:<your-fish-audio-key>`, and
+`/pass` alone asks for it.
+
 ## A line, step by step
 
 1. **Ask.** The request is the text, voice, model and speed. Its SHA-256
@@ -109,6 +114,6 @@ commit are the user's.
 
 - `voice.say` waits while the voice is asked. The Voice screen's takes are
   said away from the window and can be stopped.
-- Only Fish Audio among services, only the Keychain, only macOS. The other
+- Only Fish Audio among services, only macOS and Windows. The other
   engine is local ([voice-cloning.md](voice-cloning.md)).
 - No per-line voice settings beyond `speed` and `model`.

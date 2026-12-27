@@ -180,10 +180,7 @@ pub fn path() -> PathBuf {
             return set.unwrap_or_default();
         }
     }
-    std::env::var_os("HOME").map_or_else(
-        || PathBuf::from(".android").join("debug.keystore"),
-        |home| PathBuf::from(home).join(".android").join("debug.keystore"),
-    )
+    std::env::home_dir().unwrap_or_default().join(".android").join("debug.keystore")
 }
 
 /// Makes [`path`] answer `key` until the returned guard is dropped. Tests

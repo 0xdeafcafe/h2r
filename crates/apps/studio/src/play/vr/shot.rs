@@ -141,19 +141,6 @@ impl WideSettings {
     }
 }
 
-/// The program and arguments that show `path` in the system's file
-/// manager, selected where it can be.
-pub fn reveal_command(path: &Path) -> (&'static str, Vec<String>) {
-    let shown = path.display().to_string();
-    if cfg!(target_os = "macos") {
-        ("open", vec!["-R".into(), shown])
-    } else if cfg!(target_os = "windows") {
-        ("explorer", vec![format!("/select,{shown}")])
-    } else {
-        ("xdg-open", vec![path.parent().map_or_else(|| ".".into(), |d| d.display().to_string())])
-    }
-}
-
 /// The program and arguments that put the PNG at `path` on the clipboard as
 /// a picture; `None` where the system has no command for it.
 pub fn copy_command(path: &Path) -> Option<(&'static str, Vec<String>)> {
@@ -207,8 +194,7 @@ impl State {
     /// Shows the shot on screen in the file manager.
     pub fn reveal_shot(&mut self) {
         let Some(path) = self.shot.as_ref().map(|s| s.path.clone()) else { return };
-        let (program, args) = reveal_command(&path);
-        match run(program, args) {
+        match crate::os::reveal(&path) {
             Ok(()) => self.say(format!("Showing {}", path.display()), false),
             Err(why) => self.say(format!("Could not show the capture: {why}"), true),
         }
@@ -217,11 +203,19 @@ impl State {
     /// Puts the shot on the clipboard as a picture.
     pub fn copy_shot(&mut self) {
         let Some(path) = self.shot.as_ref().map(|s| s.path.clone()) else { return };
-        let Some((program, args)) = copy_command(&path) else {
-            self.say("Copy puts a picture on the clipboard on macOS only; Reveal shows the file", true);
-            return;
+        let copied = match copy_command(&path) {
+            Some((program, args)) => run(program, args),
+            #[cfg(windows)]
+            None => std::fs::read(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))
+                .and_then(|png| crate::os::pasteboard::put(&png).map(|_| ()).ok_or("another app has the clipboard".into())),
+            #[cfg(not(windows))]
+            None => {
+                self.say("Copy puts a picture on the clipboard on macOS and Windows only; Reveal shows the file", true);
+                return;
+            }
         };
-        match run(program, args) {
+        match copied {
             Ok(()) => self.say("Copied the capture", false),
             Err(why) => self.say(format!("Could not copy the capture: {why}"), true),
         }
@@ -304,13 +298,9 @@ mod tests {
     }
 
     #[test]
-    fn reveal_and_copy_take_the_path_as_an_argument() {
+    fn copy_takes_the_path_as_an_argument() {
         let path = Path::new("/tmp/a b/wide.png");
-        let (program, args) = reveal_command(path);
-        assert!(!program.is_empty());
-        assert!(args.iter().any(|a| a.contains("a b")), "{args:?}");
         if cfg!(target_os = "macos") {
-            assert_eq!((program, args[0].as_str()), ("open", "-R"));
             let (program, args) = copy_command(path).unwrap();
             assert_eq!(program, "osascript");
             assert_eq!(args.last().unwrap(), "/tmp/a b/wide.png");
