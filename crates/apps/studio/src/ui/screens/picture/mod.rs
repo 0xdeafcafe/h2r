@@ -3,6 +3,7 @@
 //! ([`hand`], [`tools`]).
 
 mod bring;
+mod frames;
 mod hand;
 mod inter;
 mod laid;
@@ -17,6 +18,7 @@ use std::path::Path;
 use bitmap_edit::LayerId;
 use map::{FourCC, TagId};
 
+use self::frames::Frames;
 use self::hand::Hand;
 use self::layers::{Layers, is_disc};
 use self::see::See;
@@ -87,6 +89,7 @@ pub(in crate::ui) struct Picture {
     hand: Hand,
     sheet: Sheet,
     layers: Layers,
+    frames: Frames,
     said: Said,
     run: Run,
     see: See,
@@ -130,7 +133,9 @@ impl Picture {
         if self.of != Some(of) {
             self.of = Some(of);
             self.at = LayerId::default();
+            self.frames.other(cx);
         }
+        self.at = self.frames.follow(cx.app, tag, self.at);
         self.state = self.open(cx.app, tag);
         if self.state == State::Open && self.seen != Some((tag, self.at)) {
             self.seen = Some((tag, self.at));
@@ -192,10 +197,21 @@ impl Picture {
         }
     }
 
-    /// The picture over the page, with the tool in hand at work on it.
-    fn paint(&mut self, cx: &mut Cx<'_, '_>) {
+    /// The picture over the page, with the tool in hand at work on it, under
+    /// the row of all of them when there are many.
+    fn paint(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
+        let mut room = cx.room;
+        let many = cx.app.textures.open.get(&tag).is_some_and(|o| frames::all(o).len() > 1);
+        if many && let Some(to) = self.frames.row(cx, tag, self.at, room[0]) {
+            self.at = to;
+        }
+        let y = if many { y + frames::ROW } else { y };
+        ui.set_cursor_screen_pos([x, y]);
+        if many {
+            room[1] = (room[1] - frames::ROW).max(1.0);
+        }
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
                 self.bring(cx.app, &path);
@@ -208,18 +224,22 @@ impl Picture {
             grid: self.grid,
             mask: self.layers.mask,
             disc: is_disc(cx.app),
+            cut: self.frames.cut(cx.app, tag, self.at),
             off: self.off.as_deref(),
         };
         if !self.sheet.busy() {
             tools::keys(cx, &mut self.hand, &mut self.sheet, &how, &mut self.run);
         }
-        let hit = self.sheet.draw(cx, &mut self.hand, &how, &mut self.run);
+        let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
         if hit.touch.asks_menu(ui) && how.off.is_none() {
             tools::ask_menu(ui);
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
-        self.sheet.glass(ui, cx.app, [x, y + cx.room[1]]);
-        ui.set_cursor_screen_pos([x, y + cx.room[1]]);
+        self.sheet.glass(ui, cx.app, [x, y + room[1]]);
+        ui.set_cursor_screen_pos([x, y + room[1]]);
+        if let Some(to) = self.sheet.cut.take() {
+            cx.actions.extend(self.frames.cut_to(cx.app, tag, self.at, to));
+        }
     }
 }
 
@@ -236,7 +256,7 @@ impl Screen for Picture {
         if front(app, app.front_page()).and_then(Front::tag).is_none() {
             return Vec::new();
         }
-        let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below)];
+        let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below), Pane::new("frames", "Frames", Icon::Film, Place::Below)];
         for pane in tag::side::panes(BITM, false) {
             if pane.id == "preview" {
                 panes.insert(0, Pane { size: PREVIEW_H, ..pane });
@@ -271,7 +291,12 @@ impl Screen for Picture {
                     self.bring(cx.app, &path);
                 }
             }
-            "layers" => super::parts::words_in(cx.ui, "There is no picture yet"),
+            "frames" if self.state == State::Open => {
+                if let Some(to) = self.frames.pane(cx, tag, self.at) {
+                    self.at = to;
+                }
+            }
+            "layers" | "frames" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
                     self.beside.draw(pane, cx, &entry);
@@ -328,7 +353,11 @@ impl Screen for Picture {
             return tag::missing(cx);
         }
         match self.state.clone() {
-            State::Open => self.paint(cx),
+            State::Open => {
+                if let Some(tag) = at.tag() {
+                    self.paint(cx, tag);
+                }
+            }
             State::Loading => {
                 feedback::empty(cx.ui, "picture-loading", Icon::Picture, "Reading the picture", "", None, cx.room);
                 crate::perf::keep_drawing("picture");
@@ -350,6 +379,9 @@ impl Screen for Picture {
         }
         if let Some(d) = &app.pixels.doc {
             let words = format!("{} \u{d7} {}", d.width(), d.height());
+            if let Some(words) = frames::said(app, tag, self.at) {
+                cells.insert(0, Cell { id: "frame", words, does: "Which of the tag's pictures is in front", acts: false });
+            }
             cells.insert(0, Cell { id: "size", words, does: "How large the picture is, in pixels", acts: false });
         }
         let hint = match &self.off {

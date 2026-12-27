@@ -517,7 +517,7 @@ fn place(ids: &[NodeId], id: NodeId, slot: usize) -> Option<Place> {
 }
 
 /// Blends a small picture over squares.
-fn over_squares(rgba: &mut [u8], w: u32) {
+pub(super) fn over_squares(rgba: &mut [u8], w: u32) {
     for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
         let i = i as u32;
         let under: u32 = if (i % w / 8 + i / w / 8).is_multiple_of(2) { 0x50 } else { 0x78 };

@@ -46,6 +46,9 @@ pub(super) struct How<'a> {
     pub mask: bool,
     /// The lowest layer is the disc's.
     pub disc: bool,
+    /// The part of the picture that is picked among its frames, by its near
+    /// corner and its far one.
+    pub cut: Option<Cut>,
     /// Why nothing can be painted.
     pub off: Option<&'a str>,
 }
@@ -64,13 +67,25 @@ enum Drag {
     Loop { points: Vec<[f32; 2]>, how: Combine },
     Pick,
     Move { from: [f32; 2], by: [f32; 2] },
+    /// The part that is picked: by a corner, which is one of its two across
+    /// and one of its two down, or all of it.
+    Cut { corner: Option<[usize; 2]>, from: [f32; 2], was: Cut, at: Cut },
     /// Words that are moved, or that are not there yet.
     Words { id: Option<NodeId>, from: [f32; 2], was: [f32; 2], at: [f32; 2] },
+}
+
+/// The near corner of a box and the far one, in pixels.
+type Cut = [[f32; 2]; 2];
+
+fn corners([a, b]: Cut) -> [[f32; 2]; 4] {
+    [a, [b[0], a[1]], b, [a[0], b[1]]]
 }
 
 #[derive(Default)]
 pub(super) struct Sheet {
     pub view: View,
+    /// Where the picked part was dragged to, for the page to take.
+    pub cut: Option<Cut>,
     shown: Shown,
     /// How large what is shown is.
     size: [u32; 2],
@@ -300,7 +315,7 @@ impl Sheet {
     }
 
     /// Draws it over the page, and works on it with the tool in hand.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, hand: &mut Hand, how: &How<'_>, run: &mut Run) -> EaselHit {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, how: &How<'_>, run: &mut Run) -> EaselHit {
         let ui = cx.ui;
         self.follow_laid(cx.app, hand, run);
         let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.copy);
@@ -318,6 +333,11 @@ impl Sheet {
             }
             _ => Vec::new(),
         };
+        let cut = if let Drag::Cut { at, .. } = &self.drag { Some(*at) } else { how.cut };
+        let cut_sides = cut.map(|c| {
+            let c = corners(c);
+            [0, 1, 2, 3].map(|n| [c[n], c[(n + 1) % 4]])
+        });
         let (drag, edges, tag) = (&self.drag, if how.copy == 0 { &self.edges[..] } else { &[] }, (cx.app.pixels.tag.as_deref(), cx.app.pixels.at));
         let straight = ui.io().key_shift();
         let laid = self.laid.as_ref().map(|(l, _)| l);
@@ -329,6 +349,12 @@ impl Sheet {
             }
             if !rough.is_empty() {
                 marks.push(Mark::Dashes(&rough));
+            }
+            if let (Some(cut), Some(sides)) = (cut, &cut_sides) {
+                marks.push(Mark::Dashes(sides));
+                if hand.hold == Hold::Move {
+                    marks.extend(corners(cut).map(|at| Mark::Corner { at, held: false }));
+                }
             }
             if let Some(laid) = laid {
                 marks.push(Mark::Dashes(&sides));
@@ -347,7 +373,7 @@ impl Sheet {
             around: how.around,
             grid: how.grid.then_some(GRID),
         };
-        let hit = easel.show(ui, cx.room, &mut self.view, marks);
+        let hit = easel.show(ui, room, &mut self.view, marks);
         self.lies = hit.lies;
         let on = |i: usize| hit.at[i] >= 0.0 && hit.at[i] < size[i] as f32;
         self.over = (hit.touch.hovered && on(0) && on(1)).then(|| hit.at.map(|v| v as u32));
@@ -437,7 +463,13 @@ impl Sheet {
             Hold::Fill => self.fill(app, hand, how, at)?,
             Hold::Box => self.drag = Drag::Box { from: at, how: mode },
             Hold::Loop => self.drag = Drag::Loop { points: vec![at], how: mode },
-            Hold::Move => self.drag = Drag::Move { from: at, by: [0.0; 2] },
+            Hold::Move => {
+                let held = how.cut.and_then(|cut| Some((cut, self.hold_cut(cut, at)?)));
+                self.drag = match held {
+                    Some((was, corner)) => Drag::Cut { corner, from: at, was, at: was },
+                    None => Drag::Move { from: at, by: [0.0; 2] },
+                };
+            }
             Hold::Text => self.words(app, hand, run, at)?,
             _ => {}
         }
@@ -468,6 +500,17 @@ impl Sheet {
                 }
                 if mem::replace(by, to) != to {
                     shift_layer(app, how, run.dragged(false), to)?;
+                }
+            }
+            Drag::Cut { corner, from, was, at: now } => {
+                let by = [0, 1].map(|i| (at[i] - from[i]).round());
+                *now = *was;
+                for (n, p) in now.iter_mut().enumerate() {
+                    for i in 0..2 {
+                        if corner.is_none_or(|c| c[i] == n) {
+                            p[i] += by[i];
+                        }
+                    }
                 }
             }
             Drag::Words { id, from, was, at: now } => {
@@ -522,11 +565,23 @@ impl Sheet {
                 let select = (points.len() > 3).then_some(Select::Lasso { points, smooth: true });
                 choose(app, select, how)?;
             }
+            Drag::Cut { was, at, .. } => self.cut = (was != at).then_some(at),
             Drag::Move { .. } | Drag::Words { .. } => {
                 run.dragged(true);
             }
         }
         Ok(())
+    }
+
+    /// What a press at `at` takes of the picked part: a corner, all of it, or
+    /// nothing.
+    fn hold_cut(&self, cut: Cut, at: [f32; 2]) -> Option<Option<[usize; 2]>> {
+        const ENDS: [[usize; 2]; 4] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        if let Some(n) = corners(cut).iter().position(|c| self.lies.on_corner(*c, at)) {
+            return Some(Some(ENDS[n]));
+        }
+        let [a, b] = cut;
+        (0..2).all(|i| at[i] >= a[i] && at[i] < b[i]).then_some(None)
     }
 
     /// Leaves what is dragged as it was.

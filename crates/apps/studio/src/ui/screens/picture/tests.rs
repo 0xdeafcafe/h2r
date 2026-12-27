@@ -7,6 +7,7 @@ use dear_imgui_rs::Key;
 use scenario_edit::fixture;
 
 use super::hand::Hold;
+use crate::app::Action;
 use super::*;
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
@@ -221,12 +222,37 @@ fn a_size_is_asked_for_and_put_back() {
     let tag = app.pixels.live.unwrap().0;
     assert!(h.scene.find("pane-picture-layers>###picture-across").is_ok(), "the band is open");
     let size = BitmapAction::Reshape { tag, image: 0, width: Some(8), height: Some(8), format: None };
-    app.dispatch(crate::app::Action::Bitmap(size));
+    app.dispatch(Action::Bitmap(size));
     frames(&mut h, &mut app, 2);
     let asked = app.textures.reshape[&(tag, 0)];
     assert_eq!((asked.width, asked.height), (8, 8));
     assert!(app.bitmap_save_cost(tag, 0, None).unwrap().asked > app.bitmap_save_cost(tag, 0, None).unwrap().stored);
     assert_eq!(shown(&app, [0, 0]), WAS, "it is painted at the size it has");
+}
+
+#[test]
+fn a_part_of_a_run_is_dragged_by_its_corner() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("part");
+    let (mut app, mut h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    let run = BitmapAction::AddSequence { tag, first: 0, count: 1, label: "burn".to_owned() };
+    app.dispatch(Action::Bitmap(run));
+    if app.textures.open[&tag].sequences().is_empty() {
+        // The invented tag cannot grow: the pane says why.
+        assert!(app.textures.open[&tag].parts.is_err());
+        return;
+    }
+    app.dispatch(Action::Bitmap(BitmapAction::SetSprite { tag, sequence: 0, sprite: None, image: None, bounds: Some([0.0, 0.5, 0.0, 0.5]), registration: None }));
+    click(&mut h, &mut app, "###picture-below-1");
+    frames(&mut h, &mut app, 3);
+    click(&mut h, &mut app, "pane-picture-frames>###frames-part-0-0");
+    click(&mut h, &mut app, "strip-picture>##picture-move");
+    let (from, to) = (pixel(&h, 1.5, 1.5), pixel(&h, 2.5, 3.5));
+    drag(&mut h, &mut app, &from, &to);
+    let v = app.textures.open[&tag].sprite(0, 0).unwrap();
+    assert_eq!([v.left, v.right, v.top, v.bottom], [0.0, 0.75, 0.0, 1.0]);
+    assert_eq!(names(&app).len(), 1, "no pixel went with it");
 }
 
 #[test]
