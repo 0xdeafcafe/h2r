@@ -39,9 +39,9 @@ pub const GATED: &[Gated] = &[
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Building, geometry and events in a level",
-        why: "a building is made of pieces of every level on the disc, the page reads only the shape of the level's own surface, and an event is a line of a game type's script",
-        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light and Squad",
+        name: "Building and geometry in a level",
+        why: "a building is made of pieces of every level on the disc, and the page reads only the shape of the level's own surface",
+        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad and Event",
     },
     Gated {
         name: "A light with a look of its own",
@@ -69,9 +69,9 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "Game types",
-        why: "the script editor reads and watches files on the computer",
-        instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
+        name: "A game type's presets and map setup",
+        why: "the presets as forms, and Firefight's and Siege's places on a map, are kept with the packages of h2studio",
+        instead: "the script holds its presets as text, and its options, its check and its scenarios are beside it",
     },
     Gated {
         name: "Every map's tags at once",

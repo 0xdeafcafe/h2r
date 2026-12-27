@@ -4,8 +4,8 @@
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD, a package), and each keeps a dock layout. Here
-//! a tab is the level or a tag, and what is in front is read from the chain
-//! first, as there: [`App::front_page`].
+//! a tab is the level, a tag, a material of our own or the script, and what is
+//! in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -89,6 +89,18 @@ impl App {
         }
     }
 
+    /// The script's tab is there while one is open. `focus_new` brings it to
+    /// the front.
+    pub(crate) fn sync_tool_tabs(&mut self, focus_new: bool) {
+        if !self.rules.opened {
+            return;
+        }
+        self.add_tag(Doc::Rules, false);
+        if focus_new {
+            self.focus_doc(Doc::Rules);
+        }
+    }
+
     /// [`Self::open_doc`], by the native build's name.
     pub(super) fn open_tab(&mut self, doc: Doc) {
         self.open_doc(doc);
@@ -145,6 +157,7 @@ impl App {
                 None => "Missing tag".to_owned(),
             },
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
+            Doc::Rules => self.rules.display_name(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -171,6 +184,7 @@ impl App {
                 None => format!("tag:{:#010x}", id.0),
             },
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
+            Page::Doc(Doc::Rules) => "rules".to_owned(),
             other => format!("{other:?}"),
         }
     }
@@ -181,6 +195,7 @@ impl App {
             Doc::Tag(id) => self.tags.is_changed(id),
             Doc::Map => self.session.is_dirty(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
+            Doc::Rules => self.rules.dirty(),
             _ => false,
         }
     }
@@ -226,11 +241,11 @@ impl App {
         }
     }
 
-    /// No map is open: its tabs go with it, and the materials of our own
-    /// stay.
+    /// No map is open: its tabs go with it, and the materials of our own and
+    /// the script stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules));
         self.tabs = Tabs { open, ..Tabs::default() };
         self.frame.chain = Default::default();
     }
@@ -262,6 +277,11 @@ impl App {
             }
             Doc::Tag(_) => self.add_tag(doc, preview),
             Doc::Material(id) if self.shader_graphs.get(id).is_ok() => self.add_tag(doc, false),
+            // With no script opened yet it is a blank one.
+            Doc::Rules => {
+                self.rules.opened = true;
+                self.add_tag(doc, false);
+            }
             _ => return self.error("that document is not in the browser: open it in h2studio"),
         }
         self.focus_doc(doc);
@@ -362,8 +382,8 @@ impl App {
         self.tabs.asked = None;
     }
 
-    /// A material of our own goes with its tab, so one with changes nobody
-    /// saved is closed on the second ask in a row.
+    /// A material of our own and the script go with their tab, so one with
+    /// changes nobody saved is closed on the second ask in a row.
     pub(super) fn close_doc(&mut self, doc: Doc) {
         if let Doc::Material(id) = doc {
             if self.doc_dirty(doc) && self.tabs.asked.replace(doc) != Some(doc) {
@@ -371,6 +391,15 @@ impl App {
                 return self.error(format!("{name} has changes that are not saved. Close it again to drop them, or File > Save the material first"));
             }
             let _ = self.shader_graphs.close(id, true);
+        }
+        if doc == Doc::Rules {
+            if self.rules.dirty() && self.tabs.asked.replace(doc) != Some(doc) {
+                let name = self.doc_title(doc);
+                return self.error(format!("{name} has changes that are not saved. Close it again to drop them, or save it first"));
+            }
+            self.rules.revert();
+            self.rules.replacing = None;
+            self.rules.opened = false;
         }
         self.tabs.asked = None;
         // The level closes with its map (File > Close map).
@@ -483,6 +512,10 @@ impl App {
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
+            return Ok(());
+        }
+        if key == "rules" {
+            self.open_doc(Doc::Rules);
             return Ok(());
         }
         if let Some(page) = LinkPage::from_key(key) {

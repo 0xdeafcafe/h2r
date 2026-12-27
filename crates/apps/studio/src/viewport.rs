@@ -66,7 +66,6 @@ pub(crate) mod cinematics;
 #[cfg(feature = "native")]
 mod decals;
 pub(crate) mod encounters;
-#[cfg(feature = "native")]
 pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;

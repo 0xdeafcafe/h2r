@@ -21,6 +21,9 @@
 //! and where the cursor goes. The text widget owns its buffer while it
 //! has the keyboard, so the window hands the edit to the widget's
 //! callback rather than writing `text` under it.
+//!
+//! Its files go through `hostfs`, so the browser's Studio opens and saves a
+//! script by the same code. The outside editors are the native build's.
 
 pub mod cases;
 pub mod form;
@@ -663,14 +666,6 @@ impl RulesEditor {
         self.menu = None;
     }
 
-    /// Writes the script's own variant ([`game_variant_file`]) to `to`, a
-    /// file path.
-    pub fn save_game_variant(&self, to: &Path) -> Result<PathBuf, String> {
-        let (_, text) = game_variant_file(&self.text)?;
-        std::fs::write(to, text).map_err(|e| format!("{}: {e}", to.display()))?;
-        Ok(to.to_path_buf())
-    }
-
     /// Replaces the whole text (`rules.set`), keeping the cursor where it
     /// can. The widget takes it only while it has the keyboard: otherwise
     /// it reads `text` when it next draws, and the keyboard stays where it
@@ -739,7 +734,7 @@ impl RulesEditor {
 
     /// Opens a `.rules` file.
     pub fn open_path(&mut self, path: &Path) -> Result<(), String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let title = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -756,7 +751,7 @@ impl RulesEditor {
                 .clone()
                 .ok_or("the script has no file yet: save it as one")?,
         };
-        std::fs::write(&path, &self.text).map_err(|e| format!("{}: {e}", path.display()))?;
+        hostfs::write(&path, &self.text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.mark_saved(&path);
         Ok(path)
     }

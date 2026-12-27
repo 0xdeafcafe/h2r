@@ -1127,7 +1127,6 @@ pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
 
 /// A semantic token's colour in the script editor.
-#[cfg(feature = "native")]
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {
     use rules::ide::TokenKind as K;
     match kind {

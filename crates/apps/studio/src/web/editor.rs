@@ -190,6 +190,30 @@ impl Editor {
         self.app.open_material(name, bytes);
     }
 
+    /// Whether the game type script is in front.
+    pub fn script_in_front(&self) -> bool {
+        self.app.script_in_front()
+    }
+
+    /// The game type script, in front: a blank one when none is open.
+    pub fn show_script(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Rules));
+    }
+
+    /// Open the script whose file is `name` and holds `bytes`.
+    pub fn open_script(&mut self, name: &str, bytes: &[u8]) {
+        self.app.open_script(name, bytes);
+    }
+
+    /// Save the script in front. Whether it is.
+    pub fn save_script(&mut self) -> bool {
+        let front = self.script_in_front();
+        if front {
+            self.app.dispatch(Action::SaveRules);
+        }
+        front
+    }
+
     /// A picture was picked, for what asked for one.
     pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
         self.app.picture_came(name, bytes);

@@ -1,28 +1,37 @@
 //! Map setup: what the level that is open has for this game type. Firefight
 //! and Siege have the pane they have in the World (`world::mode`); the rest
-//! place nothing of their own.
+//! place nothing of their own. The browser places neither.
 
+#[cfg(feature = "native")]
 use crate::app::game_setup::{MapMode, SetupAction};
+#[cfg(feature = "native")]
 use crate::app::{Action, App};
+#[cfg(feature = "native")]
 use crate::ui::content_rows::Row as Go;
+#[cfg(feature = "native")]
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+#[cfg(feature = "native")]
 use crate::ui::kit::tokens::{size, space};
+#[cfg(feature = "native")]
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::Cx;
 
 /// The mode whose places can be shown in the World as they are.
+#[cfg(feature = "native")]
 fn shown(app: &mut App) -> Option<MapMode> {
     let mode = app.game_type_info().map_mode;
     mode.filter(|_| app.map_mode_blocker().is_none())
 }
 
 /// What the button of a game type with no map setup says and does.
+#[cfg(feature = "native")]
 fn way_out(open: bool) -> (&'static str, &'static str) {
     if open { ("Open Forge", "Sets the spawns of the level that is open") } else { ("Open a level", "Lists the levels there are") }
 }
 
+#[cfg(feature = "native")]
 pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     let Some(mode) = shown(cx.app) else { return };
     let does = "Goes to the level, with these places in the picture and this beside it";
@@ -31,6 +40,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     }
 }
 
+#[cfg(feature = "native")]
 pub(super) fn draw(cx: &mut Cx<'_, '_>, setup: &mut Setup) {
     let (ui, room) = (cx.ui, cx.room);
     if let Some(mode) = cx.app.game_type_info().map_mode {
@@ -49,6 +59,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, setup: &mut Setup) {
     if feedback::empty(ui, "rules-map-none", Icon::Level, &words, hint, Some(way_out(open)), room) {
         cx.actions.push(if open { Action::OpenForge } else { Action::Row(Go::Maps) });
     }
+}
+
+#[cfg(not(feature = "native"))]
+pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+    let (words, hint) = match cx.app.game_type_info().map_mode {
+        Some(mode) => (format!("Not in the browser: the places of {} on a map", mode.label()), "h2studio sets them, and saves them with the map"),
+        None => (format!("{} needs nothing of its own on a map", cx.app.rules.display_name()), "It plays on the map's own spawns"),
+    };
+    feedback::empty(cx.ui, "rules-map-none", Icon::Level, &words, hint, None, cx.room);
 }
 
 #[cfg(test)]

@@ -13,7 +13,6 @@ mod effect;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
 mod hud;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
 mod library;
 mod material;
@@ -69,6 +68,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 

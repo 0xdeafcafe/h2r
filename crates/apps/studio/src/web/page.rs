@@ -113,6 +113,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
         Request::PickPicture => host_request("pickPicture", "", None),
+        Request::PickScript => host_request("pickScript", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

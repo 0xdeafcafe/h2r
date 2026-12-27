@@ -64,6 +64,7 @@ impl App {
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();
+        self.events = Default::default();
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
@@ -78,6 +79,7 @@ impl App {
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();
+        self.events = Default::default();
         self.sync_tags();
         self.drop_level();
     }
@@ -109,6 +111,7 @@ impl App {
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.encounters = Default::default();
+        self.events = Default::default();
         self.recent.clear();
         self.edits = Edits::default();
         self.nav = Default::default();

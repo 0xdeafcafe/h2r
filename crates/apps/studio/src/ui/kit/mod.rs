@@ -8,7 +8,6 @@ pub(crate) mod bar;
 pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod chart;
-#[cfg(feature = "native")]
 pub(crate) mod code;
 pub(crate) mod curve;
 pub(crate) mod day;

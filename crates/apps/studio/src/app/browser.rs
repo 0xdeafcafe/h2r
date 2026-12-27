@@ -42,11 +42,20 @@ pub mod encounters;
 pub mod encounters_live;
 pub mod environment;
 pub mod environment_undo;
+pub mod events;
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
 pub mod field_units;
 pub mod frame;
+/// The game type page: its lenses, and where its script is saved.
+pub mod game_setup {
+    pub mod game_type;
+    mod map_mode;
+    pub mod steps;
+    pub use super::script_page::{GameSetup, SetupAction};
+    pub use map_mode::MapMode;
+}
 pub mod graph;
 pub mod graph_picture;
 pub mod index_links;
@@ -89,6 +98,7 @@ pub mod patch_store {
 pub mod pools;
 pub mod props;
 pub mod rays;
+pub mod rules_edit;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -146,6 +156,8 @@ mod materials;
 pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/game_type.rs"]
+mod script_page;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
 
@@ -161,6 +173,7 @@ pub mod map_pack {
 }
 
 pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
@@ -216,6 +229,9 @@ pub enum Action {
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
     Encounter(EncounterAction),
+    Event(EventAction),
+    GameSetup(game_setup::SetupAction),
+    SaveRules,
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -288,6 +304,11 @@ pub struct App {
     pub path_tool: path_tool::PathTool,
     /// Squad.
     pub encounters: EncountersTool,
+    /// Event.
+    pub events: EventsTool,
+    /// The game type script, which holds the events.
+    pub rules: rules_edit::RulesEditor,
+    pub game_setup: game_setup::GameSetup,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -340,6 +361,9 @@ impl App {
             lighting_tool: Default::default(),
             path_tool: Default::default(),
             encounters: Default::default(),
+            events: Default::default(),
+            rules: Default::default(),
+            game_setup: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -391,11 +415,15 @@ impl App {
         self.log.error_seen();
     }
 
-    /// Whether the material of our own in front, what a tool of the World in
-    /// hand changes, or else the map, its level or its tags, can undo and redo.
+    /// Whether the material of our own or the script in front, what a tool of
+    /// the World in hand changes, or else the map, its level or its tags, can
+    /// undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
+        }
+        if self.script_in_front() {
+            return self.rules.form.can(&self.rules.text);
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
@@ -506,6 +534,7 @@ impl App {
                     self.step_material(id, action == Action::Undo);
                 }
             }
+            Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
             Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
                 if let Some(steps) = self.tool_steps(action == Action::Undo) {
                     self.tool_step(steps, action == Action::Undo);
@@ -595,6 +624,9 @@ impl App {
             }
             Action::Material(action) => self.run_material(action),
             Action::Encounter(action) => self.run_encounter(action),
+            Action::Event(action) => self.run_event(action),
+            Action::GameSetup(action) => self.run_game_setup(action),
+            Action::SaveRules => self.save_rules(),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -618,6 +650,9 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if doc == Doc::Rules {
+            return self.step_rules(undo);
+        }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
         }

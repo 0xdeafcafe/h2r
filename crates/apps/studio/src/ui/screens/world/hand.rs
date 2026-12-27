@@ -87,9 +87,9 @@ pub(crate) trait Hand {
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
-    use super::{arrange, place};
     #[cfg(feature = "native")]
-    use super::{building, events};
+    use super::building;
+    use super::{arrange, events, place};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
@@ -107,8 +107,8 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     {
         all.push(Box::new(building::Building::default()));
         all.push(Box::new(super::geometry::Geometry::default()));
-        all.push(Box::new(events::Events::default()));
     }
+    all.push(Box::new(events::Events::default()));
     #[cfg(not(feature = "native"))]
     for away in AWAY {
         all.push(Box::new(away));
@@ -128,15 +128,9 @@ pub(super) struct Away {
 
 /// The words are the native tools' own (`tests::the_browser_names_the_tools_it_lacks`).
 #[cfg(any(test, not(feature = "native")))]
-pub(super) const AWAY: [Away; 3] = [
+pub(super) const AWAY: [Away; 2] = [
     Away { tool: WorldTool::Geometry, icon: Icon::Mesh, name: "Geometry", does: "Reshapes the level's own surface, and what players walk into with it" },
     Away { tool: WorldTool::Building, icon: Icon::Building, name: "Building", does: "Makes whole buildings, pulls them into shape and stands them in the level" },
-    Away {
-        tool: WorldTool::Event,
-        icon: Icon::Event,
-        name: "Event",
-        does: "Makes something happen in a match: when a player enters an area, a squad spawns",
-    },
 ];
 
 #[cfg(any(test, not(feature = "native")))]

@@ -12,7 +12,6 @@ mod aside;
 mod blockout;
 #[cfg(feature = "native")]
 mod building;
-#[cfg(feature = "native")]
 mod events;
 #[cfg(feature = "native")]
 mod geometry;

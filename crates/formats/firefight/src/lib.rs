@@ -11,6 +11,7 @@
 pub mod builtin;
 mod def;
 pub mod director;
+pub mod keep;
 pub mod scoring;
 pub mod script;
 pub mod spot;

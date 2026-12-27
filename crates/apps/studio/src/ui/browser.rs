@@ -65,6 +65,8 @@ pub(crate) struct Studio {
     chrome: shell::chrome::Chrome,
     /// The tags' form and its panes.
     pub(crate) tags: tags::TagsUi,
+    /// The page has pickers of its own, so a button that opens one is live.
+    pub(crate) dialogs: bool,
     /// The card of the tag under the pointer.
     card: tags::preview::Card,
     /// A menu or a dialog was open in the frame before.
@@ -81,6 +83,7 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
+            dialogs: true,
             card: Default::default(),
             popup: false,
         }
@@ -236,6 +239,10 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
+                    // The picture puts back what is being dragged.
+                    if self.viewport.tools.under_way() {
+                        continue;
+                    }
                     if app.path_tool.on {
                         app.desk_mut().path_step_out();
                         continue;

@@ -27,6 +27,8 @@ pub enum Ask {
     Map(String),
     /// The picker for a picture.
     Picture,
+    /// The picker for a game type script.
+    Script,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }

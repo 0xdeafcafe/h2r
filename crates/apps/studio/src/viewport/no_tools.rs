@@ -12,12 +12,14 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, light_tool, path_tool, picture_marks, pool_tool, terrain_tool, water_tool};
+use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, event_tool, light_tool, path_tool, picture_marks, pool_tool, terrain_tool, water_tool};
 
 /// What the tools keep between frames.
 #[derive(Default)]
 pub(crate) struct ToolView {
     daylight: daylight::Daylight,
+    /// The Event tool's press ([`event_tool`]).
+    pub(crate) event: event_tool::EventInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
 }
@@ -31,8 +33,14 @@ impl ToolView {
         false
     }
 
+    /// A tool drags something, which Escape puts back.
+    pub(crate) fn under_way(&self) -> bool {
+        self.event.drawing() || self.squad.dragging()
+    }
+
+    /// The tool in hand works on the trigger volumes: none is left out.
     pub(super) fn on_volumes(&self) -> bool {
-        false
+        self.event.on
     }
 
     /// Every tool's marks in world space.
@@ -41,6 +49,7 @@ impl ToolView {
         terrain_tool::world(desk, marks);
         path_tool::world(desk, marks);
         encounters::world(desk, marks);
+        self.event.world(desk, marks);
     }
 }
 
@@ -134,6 +143,10 @@ impl ViewportView {
         // Ground and Paint draw on the level's height sheet
         // (viewport/terrain_tool.rs).
         if terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/event_tool.rs)
+        if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // The Squad tool (viewport/encounters.rs).

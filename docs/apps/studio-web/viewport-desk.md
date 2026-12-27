@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads and the paths build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads, the events and the paths build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the paths (`viewport/path_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -88,8 +88,8 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 
 | Module | Native | Browser |
 |---|---|---|
-| `app` | `app.rs` | `app/browser.rs`: the native files of the level's edits, the tags (`tag_doc`, `tag_api`, `tag_run`), the log, the panes and the chain, and an `App` of one `Session` and one `TagDoc`. It is the `Stage`. `app/browser/` has what differs: the open map (`documents.rs`), the tabs and pages (`pages.rs`) |
-| `app::Action` | every command | the level's, the tags' and the tabs' |
+| `app` | `app.rs` | `app/browser.rs`: the native files of the level's edits, the tags (`tag_doc`, `tag_api`, `tag_run`), the log, the panes and the chain, and an `App` of one `Session` and one `TagDoc`. It is the `Stage`. `app/browser/` has what differs: the open map (`documents.rs`), the tabs and pages (`pages.rs`), the script's files (`game_type.rs`) |
+| `app::Action` | every command | the level's, the tags', the script's and the tabs' |
 | `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `tags`, `library`, `interact` and what they use, and a `Studio` of the viewport, the picture, the Library, the tag form and the shell |
 | Home | `ui/workspace.rs` | `ui/screens/browser_start.rs`: what to open, and the disc's maps |
 | the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Console | `ui/shell/browser_panes.rs`: Log, Not in the browser |
@@ -103,12 +103,13 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Light and Squad. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Light, Squad and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `browser_start` |
 | Tag | the native one: the form, Bytes, Changes, History and Links. A part that needs a picture, a sound, the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems and its preview, which the page's own device draws (`app::graph_picture`). The preview of a disc material, a picture's thumbnail and an object to stand on say "Not in the browser", and Code has no Override |
+| Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
 | the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
@@ -121,7 +122,8 @@ What each waits for:
 | Path: a piece's own length, a path changed after its map was closed | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it. The recipes are kept beside a map, and the page keeps no level |
 | World: building | a building stands only in a map made in h2studio, and its pieces are read off every map of the disc |
 | World: geometry | the raw data of the level's geometry, which the worker does not send, and a package to keep the edit in |
-| World: events | the script editor: an event is a line of the open game type's script |
+| Event: **Try this event**, a cinematic to play | a running game, and the level's scripts, which the page does not read |
+| Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
