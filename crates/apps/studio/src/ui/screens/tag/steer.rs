@@ -193,7 +193,7 @@ fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
 /// The controller, asked for while the dialog is up.
 fn controller(ui: &Ui) -> (Has, Pad) {
     let has = want();
-    (has, if has == Has::Studio { steer::pad(ui) } else { Pad::default() })
+    (has, if has == Has::Studio { steer::pad(ui, FLY) } else { Pad::default() })
 }
 
 /// What steers it, at the left of the foot.
