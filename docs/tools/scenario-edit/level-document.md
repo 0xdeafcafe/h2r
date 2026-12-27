@@ -77,9 +77,10 @@ area = "radius 3 below 0.5 above 1.5"
 
 `flag` is the flag's row id, and `area` is the area as
 `game_markers::Area` writes itself: `radius r`, `box x,y` (half lengths) or
-`path x,y x,y ...`, each with `below` and `above`, or `sphere r`. The list
-is every area the level has. It is left out when they are the map's own,
-and empty when the last of those was taken off.
+`path x,y x,y ...`, each with `below` and `above`, or `sphere r`; `none`
+for a flag whose area was taken off. The list has only the flags whose area
+is not the one the map was opened with: the others keep theirs, and one that
+moved takes it along.
 
 ### Marks for the AI ground
 
@@ -155,7 +156,10 @@ package adds.
 The areas follow the map in the file the build makes, as the record the game
 reads them from
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md#areas-saved-with-a-map),
-`Report::tail`). A record the base has is not carried over.
+`Report::tail`). Every build, with a level item or without, keeps the areas
+and the Forge record the map it is made over has, each with the row it is of
+(`workspace`'s `map_tail.rs`), and lays the document's areas over them. A
+record that does not read is left out and noted.
 
 A decal the document adds, takes off or moves is changed in the structures
 too, which is where the game reads it

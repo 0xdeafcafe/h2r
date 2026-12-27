@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
 use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, Shape, shapes};
-use forge_doc::game_markers::{self, record};
+use forge_doc::game_markers::Area;
 use map::TagId;
 use map::build::{Block, Fixup, FixupKind, TagSet};
 use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
@@ -19,6 +19,7 @@ use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edits::{key_text, parse_key};
+use crate::map_tail::{LISTS, Laid};
 use crate::structures::structures;
 use tags::decal_rows::{self, Row, StructureDecals};
 use tags::repo::TagKey;
@@ -84,7 +85,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(now) => now,
         Err(why) => return Err(cx.refuse(why).into()),
     };
-    let areas = match area_rows(&doc, &now) {
+    let areas = match areas_of(&doc, &now) {
         Ok(areas) => areas,
         Err(why) => return Err(cx.refuse(why).into()),
     };
@@ -122,9 +123,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Err(why) => return Err(cx.refuse(why).into()),
     }
     cx.write_block(id, &key, block)?;
-    if !areas.is_empty() {
-        cx.set_tail(record::encode(&areas));
-    }
+    cx.lay_tail(Laid { from: moved_rows(&now), areas });
     let package = cx.package.to_owned();
     cx.state.levels.insert(key, package);
     Ok(())
@@ -132,33 +131,27 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 
 // -------------------------------------------------------------- areas
 
-/// The rows of the areas record for the flags `doc` gives an area, over the
-/// level it makes. A flag has no bytes for one, so the game finds each by
-/// the flag's type, identifier and position
-/// (docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
-fn area_rows(doc: &LevelDoc, now: &Level) -> Result<Vec<record::Row>, String> {
-    let kind = BlockKind::NetgameFlags;
-    let Some(areas) = doc.flag_areas(now)? else {
-        return Ok(Vec::new());
+/// The areas `doc` changes, by flag of the level it makes. A flag has no
+/// bytes for one: they follow the map in its file ([`crate::map_tail`]).
+fn areas_of(doc: &LevelDoc, now: &Level) -> Result<Vec<(usize, Option<Area>)>, String> {
+    let area = |(flag, text): (usize, Option<&str>)| {
+        let area = text.map(str::parse::<Area>).transpose();
+        Ok((flag, area.map_err(|e| format!("the area of flag {flag}: {e}"))?))
     };
-    let flags = shapes().iter().position(|s| s.kind == Some(kind)).ok_or("a level has no flags")?;
-    let word = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
-    let float = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let mut out = Vec::with_capacity(areas.len());
-    for (index, text) in areas {
-        let area = text.parse::<game_markers::Area>().map_err(|e| format!("the area of flag {index}: {e}"))?;
-        let flag = &now.blocks[flags].elements[index].bytes;
-        out.push(record::Row {
-            index: index as u32,
-            flag_type: word(flag, 0x10),
-            identifier: word(flag, 0x14),
-            at: [float(flag, 0), float(flag, 4), float(flag, 8)],
-            area: Some(area),
-            show: false,
-        });
-    }
-    out.sort_by_key(|r| r.index);
-    Ok(out)
+    doc.flag_areas(now)?.into_iter().map(area).collect()
+}
+
+/// Where each row of the lists the tail names rows of was in the map.
+fn moved_rows(now: &Level) -> BTreeMap<BlockKind, Vec<Option<u32>>> {
+    let was = |id: &RowId| match id {
+        RowId::Source(at) => Some(*at),
+        RowId::Added(_) => None,
+    };
+    let lists = shapes().iter().zip(&now.blocks);
+    lists
+        .filter_map(|(shape, rows)| Some((shape.kind.filter(|k| LISTS.contains(k))?, rows)))
+        .map(|(kind, rows)| (kind, rows.ids.iter().map(was).collect()))
+        .collect()
 }
 
 // ------------------------------------------------------------- decals

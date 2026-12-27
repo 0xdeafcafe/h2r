@@ -581,6 +581,8 @@ pub struct Scenario {
     /// when it had none): a save writes the areas again, and
     /// [`Changes::areas`] holds the record only when it differs from this.
     areas_loaded: Vec<u8>,
+    /// The areas the map was opened with, by placement.
+    areas_opened: std::collections::BTreeMap<PlacementId, game_markers::Area>,
     /// The ground label of each netgame flag that has one, by placement
     /// ([`ground`]).
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
@@ -846,6 +848,7 @@ impl Scenario {
             index_slots: 0,
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
+            areas_opened: std::collections::BTreeMap::new(),
             labels: std::collections::BTreeMap::new(),
             level_ids: std::collections::BTreeMap::new(),
             level_next: 1,
@@ -922,6 +925,7 @@ impl Scenario {
             let _ = self.write_area(index, Some(area));
         }
         self.areas_loaded = self.area_record().unwrap_or_default();
+        self.areas_opened = self.areas.clone();
         lost.len()
     }
 

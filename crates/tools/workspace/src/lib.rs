@@ -118,6 +118,7 @@ mod layer;
 pub mod level;
 mod load;
 pub mod loop_file;
+mod map_tail;
 mod map_variants;
 mod maps;
 mod model;

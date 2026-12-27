@@ -74,7 +74,7 @@ fn kept(doc: &LevelDoc) -> String {
     let placed = doc.names.is_some() || !doc.named.is_empty() || !doc.blocks.is_empty();
     let parts = [
         (placed, "placements"),
-        (doc.areas.is_some(), "areas"),
+        (!doc.areas.is_empty(), "areas"),
         (!doc.labels.is_empty(), "AI marks"),
         (doc.encounters.is_some(), "squads"),
     ];

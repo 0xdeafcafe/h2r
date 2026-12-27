@@ -190,9 +190,12 @@ pub struct Report {
     /// Items that did nothing, each with its package, place and why
     /// (`bitmap-images` with no art yet).
     pub skipped: Vec<String>,
-    /// What follows the map in its file: the record of its flags' areas
-    /// (`game_markers::record`), when a `level` item gives them.
+    /// What follows the map in its file ([`crate::map_tail`]): the areas of
+    /// its flags and what Forge says of its spawners, the base's own with a
+    /// `level` item's over them.
     pub tail: Vec<u8>,
+    /// What a `level` item changes of the tail.
+    pub(crate) laid: Option<crate::map_tail::Laid>,
 }
 
 /// An asset a package overrides whole, and its hash as that package leaves
@@ -297,9 +300,9 @@ impl Cx<'_> {
         self.state.snapshot_unpin = Some(unpin);
     }
 
-    /// Give the built map the record `tail` after its end.
-    pub(crate) fn set_tail(&mut self, tail: Vec<u8>) {
-        self.state.report.tail = tail;
+    /// Lay `laid` over what follows the map.
+    pub(crate) fn lay_tail(&mut self, laid: crate::map_tail::Laid) {
+        self.state.report.laid = Some(laid);
     }
 
     pub fn find(&self, key: &TagKey) -> Option<TagId> {

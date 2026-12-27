@@ -295,10 +295,12 @@ trailer = length:u32le "H2AE"           ; the file's last 8 bytes
   form (`crates/tools/forge-build/src/areas.rs`), so the game that loads
   the variant reads them as it reads a Studio map's, and a retail map and
   a document that shows and shapes nothing carry no record.
-- **From a package.** A level's document lists the areas of its flags
+- **From a package.** A level's document lists the areas that differ from
+  the map's
   ([level-document.md](../../tools/scenario-edit/level-document.md#areas-of-the-flags)),
   and the package build writes the record at the end of the map
-  (`workspace`'s `level_item.rs`), so a map served with the package has it.
+  (`workspace`'s `map_tail.rs`): the areas the map had, with the document's
+  over them. A map served with the package has it.
 - **Same area as the document's.** The distances are the exact `f32`
   bits `forge_doc::Area` spells in hex, and every row passes
   `Area::validate` on read, so a record and a document name one area one

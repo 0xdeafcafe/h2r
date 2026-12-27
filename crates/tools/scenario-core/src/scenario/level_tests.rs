@@ -291,7 +291,7 @@ fn the_areas_of_the_flags_come_back() {
     let new = s.block(flags).len() - 1;
     run(&mut h, &mut s, vec![Op::Area { index: new, area: Some(Area::boxed([2.0, 1.5])) }]);
     let (doc, mut back) = reopened(&bytes, &mut s);
-    let areas = doc.areas.as_ref().unwrap();
+    let areas = &doc.areas;
     assert_eq!(areas.len(), 1);
     assert!(areas[0].flag.starts_with('+'), "{areas:?}");
     assert_eq!(back.area(new), Some(&Area::boxed([2.0, 1.5])));
@@ -316,11 +316,23 @@ fn the_areas_of_the_flags_come_back() {
     assert_eq!(s.level_doc("example").unwrap(), None);
     run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
     let doc = s.level_doc("example").unwrap().unwrap();
-    assert_eq!(doc.areas.as_deref(), Some(&[][..]));
+    assert_eq!(doc.areas.len(), 1);
+    assert_eq!(doc.areas[0].area, "none");
     let mut back = read(&bytes);
     back.load_areas(&rows);
     back.load_level(&doc).unwrap();
     assert_eq!(back.area(0), None);
+
+    // A flag that only moved takes its area along, which is not said.
+    let mut s = read(&bytes);
+    s.load_areas(&rows);
+    run(&mut h, &mut s, vec![Op::Set(SetField { block: flags, index: 0, field: "position", value: Value::Vec3([1.0, 2.0, 3.0]) })]);
+    let doc = s.level_doc("example").unwrap().unwrap();
+    assert!(doc.areas.is_empty(), "{:?}", doc.areas);
+    let mut back = read(&bytes);
+    back.load_areas(&rows);
+    back.load_level(&doc).unwrap();
+    assert_eq!(back.area_record(), s.area_record());
 }
 
 #[test]

@@ -428,9 +428,10 @@ pub struct LevelDoc {
     pub named: Vec<NameLine>,
     #[serde(default, rename = "block", skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<BlockDoc>,
-    /// Every area the level's flags have, when they are not the map's own.
-    #[serde(default, rename = "area", skip_serializing_if = "Option::is_none")]
-    pub areas: Option<Vec<AreaDoc>>,
+    /// The flags whose area is not the one the map's file gives them. A
+    /// flag it does not name keeps that one.
+    #[serde(default, rename = "area", skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaDoc>,
     /// The labels of the flags that mark ground for the AI. A map has none
     /// of its own.
     #[serde(default, rename = "label", skip_serializing_if = "Vec::is_empty")]
@@ -447,9 +448,12 @@ pub struct AreaDoc {
     /// The flag's row id.
     pub flag: String,
     /// The area as `game_markers::Area` writes itself: `radius 3 below 0.5
-    /// above 1.5`.
+    /// above 1.5`; [`NO_AREA`] for a flag whose area was taken off.
     pub area: String,
 }
+
+/// The area of a flag that has none.
+pub const NO_AREA: &str = "none";
 
 /// What one netgame flag marks for the AI ground, which the map has no bytes
 /// for.
@@ -900,7 +904,7 @@ impl LevelDoc {
         self.names.is_none()
             && self.named.is_empty()
             && self.blocks.is_empty()
-            && self.areas.is_none()
+            && self.areas.is_empty()
             && self.labels.is_empty()
             && self.encounters.is_none()
     }
@@ -913,15 +917,12 @@ impl LevelDoc {
     }
 
     /// The areas by the flag each is of, as its place in `level`, the level
-    /// the document makes. `None` when they are the map's own.
-    pub fn flag_areas(&self, level: &Level) -> Result<Option<Vec<(usize, &str)>>, String> {
-        let Some(areas) = &self.areas else {
-            return Ok(None);
-        };
-        let out = areas
+    /// the document makes; none for a flag whose area was taken off.
+    pub fn flag_areas(&self, level: &Level) -> Result<Vec<(usize, Option<&str>)>, String> {
+        self.areas
             .iter()
-            .map(|a| Ok((Self::flag_at(level, &a.flag)?, a.area.as_str())));
-        out.collect::<Result<_, _>>().map(Some)
+            .map(|a| Ok((Self::flag_at(level, &a.flag)?, (a.area != NO_AREA).then_some(a.area.as_str()))))
+            .collect()
     }
 
     /// What of `source`, the map's own, `now` changed; `None` when it
@@ -1185,7 +1186,7 @@ impl LevelDoc {
                 }
             }
         }
-        let areas = doc.areas.iter().flatten().map(|a| ("areas", &a.flag));
+        let areas = doc.areas.iter().map(|a| ("areas", &a.flag));
         let labels = doc.labels.iter().map(|l| ("labels", &l.flag));
         let mut flags = BTreeSet::new();
         for (what, flag) in areas.chain(labels) {

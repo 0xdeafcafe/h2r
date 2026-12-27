@@ -4,6 +4,8 @@ use super::*;
 use crate::tests::{base, cc, pkg, target};
 use crate::{Loaded, build, check_package};
 use content::level_doc::file;
+use forge_doc::game_markers::record;
+use forge_doc::record::ForgeRecord;
 use map::build::TagPayload;
 
 const SCENARIO: &str = "invented\\scenarios\\tiny";
@@ -578,7 +580,7 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
 
     let mut doc = LevelDoc::blank("tiny", &format!("scnr:{SCENARIO}"), 1);
     let area = |flag: &str, area: &str| AreaDoc { flag: flag.into(), area: area.into() };
-    doc.areas = Some(vec![area("1", "radius 3 below 0.5 above 1.5"), area("0", "sphere 2")]);
+    doc.areas = vec![area("1", "radius 3 below 0.5 above 1.5"), area("0", "sphere 2")];
     let of = |doc: &LevelDoc| {
         let text = doc.to_toml().unwrap();
         pkg("mine", &[], &[("level", &file("tiny"), None, "[\"tiny\"]")], &[(&file("tiny"), text.as_bytes())])
@@ -589,7 +591,7 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     assert!(built.ends_with(&report.tail));
     let rows = record::read_tail(&mut std::io::Cursor::new(&built)).unwrap().unwrap();
     assert_eq!(rows.len(), 2);
-    assert_eq!((rows[0].index, &rows[0].area), (0, &Some(game_markers::Area::sphere(2.0))));
+    assert_eq!((rows[0].index, &rows[0].area), (0, &Some(Area::sphere(2.0))));
     assert_eq!((rows[1].flag_type, rows[1].identifier, rows[1].at), (11, 2, [4.5, 0.0, 0.0]));
 
     let again = crate::build_map(&original, &packages, &target()).unwrap().0;
@@ -605,9 +607,33 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     assert!(e.contains("netgame_flags:+9"), "{e}");
     doc.labels.clear();
 
+    // Over a map that has areas of its own, and what Forge says of its
+    // spawners: they stay, the level's lie over them, and an area it takes
+    // off goes.
+    let mut own = built.clone();
+    let forge = ForgeRecord { spare_clips: [(4, 2)].into(), ..ForgeRecord::default() };
+    own.truncate(built.len() - report.tail.len());
+    own.extend(forge.encode());
+    own.extend(&report.tail);
+    let read = |built: &[u8]| record::read_tail(&mut std::io::Cursor::new(built)).unwrap().unwrap_or_default();
+    let radii = |built: &[u8]| read(built).into_iter().map(|r| (r.index, r.area.unwrap())).collect::<Vec<_>>();
+    let untouched = crate::build_map(&own, &[pkg("bare", &[], &[], &[])], &target()).unwrap().0;
+    assert_eq!(read(&untouched), read(&built));
+    assert_eq!(ForgeRecord::read_tail(&mut std::io::Cursor::new(&untouched)).unwrap(), Some(forge.clone()));
+    doc.areas = vec![area("0", "sphere 5")];
+    let (over, _) = crate::build_map(&own, &[of(&doc)], &target()).unwrap();
+    assert_eq!(radii(&over), [(0, Area::sphere(5.0)), (1, rows[1].area.clone().unwrap())]);
+    assert_eq!(ForgeRecord::read_tail(&mut std::io::Cursor::new(&over)).unwrap(), Some(forge));
+    assert!(crate::build_map(&own, &[of(&doc)], &target()).unwrap().0 == over, "built twice, the same");
+    let streamed = crate::build_map_streamed((&own).into(), &[of(&doc)], &target(), None, None).unwrap();
+    assert!(streamed.overlay.materialise(own.clone()) == over, "and read by offset");
+    doc.areas = vec![area("0", "none")];
+    let (off, _) = crate::build_map(&own, &[of(&doc)], &target()).unwrap();
+    assert_eq!(read(&off).iter().map(|r| r.index).collect::<Vec<_>>(), [1]);
+
     // An area of a flag the level lacks, and one that is none.
     for (flag, text, why) in [("5", "sphere 2", "no netgame_flags:5"), ("0", "cone 2", "not an area")] {
-        doc.areas = Some(vec![area(flag, text)]);
+        doc.areas = vec![area(flag, text)];
         let e = crate::build_map(&original, &[of(&doc)], &target()).unwrap_err();
         assert!(e.contains(why), "{e}");
     }

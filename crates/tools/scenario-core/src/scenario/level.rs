@@ -269,15 +269,19 @@ impl Scenario {
             .map_or(&[][..], |(_, rows)| rows.ids.as_slice())
     }
 
-    /// The areas of the flags, whose row ids are `flags`: none when they are
-    /// the ones the map was opened with.
-    fn areas_doc(&self, flags: &[RowId]) -> Option<Vec<AreaDoc>> {
-        let area = |(i, area): (usize, &game_markers::Area)| AreaDoc {
-            flag: flags[i].to_string(),
-            area: area.to_string(),
-        };
-        self.areas_modified()
-            .then(|| self.flag_areas().into_iter().map(area).collect())
+    /// The flags whose area is not the one the map was opened with; their
+    /// row ids are `flags`.
+    fn areas_doc(&self, flags: &[RowId]) -> Vec<AreaDoc> {
+        let block = self.block(BlockKind::NetgameFlags);
+        let changed = flags.iter().enumerate().filter_map(|(i, flag)| {
+            let id = block.placement_id(i)?;
+            let (was, now) = (self.areas_opened.get(&id), self.areas.get(&id));
+            (was != now).then(|| AreaDoc {
+                flag: flag.to_string(),
+                area: now.map_or_else(|| level_doc::NO_AREA.to_owned(), ToString::to_string),
+            })
+        });
+        changed.collect()
     }
 
     /// What the flags mark for the AI ground.
@@ -304,14 +308,12 @@ impl Scenario {
         self.area_record().unwrap_or_default() != self.areas_loaded
     }
 
-    /// Give the flags the areas `areas` says, and no others.
-    fn take_areas(&mut self, areas: Vec<(usize, &str)>) -> Result<()> {
-        self.areas.clear();
+    /// Give the flags the areas `areas` says.
+    fn take_areas(&mut self, areas: Vec<(usize, Option<&str>)>) -> Result<()> {
         for (index, text) in areas {
-            let area = text
-                .parse::<game_markers::Area>()
-                .map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
-            self.set_area(index, Some(area))?;
+            let area = text.map(str::parse::<game_markers::Area>).transpose();
+            let area = area.map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
+            self.set_area(index, area)?;
         }
         Ok(())
     }
@@ -364,9 +366,7 @@ impl Scenario {
             })
         };
         next.take_level(&source, level, &find)?;
-        if let Some(areas) = areas {
-            next.take_areas(areas)?;
-        }
+        next.take_areas(areas)?;
         next.take_labels(labels)?;
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
