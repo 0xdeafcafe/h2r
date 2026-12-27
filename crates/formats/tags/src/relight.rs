@@ -267,9 +267,13 @@ mod tests {
     fn the_open_ground_is_what_is_bright_and_no_lamp() {
         let mut palette = [0xff40_4040u32; 256];
         palette[..30].fill(0xffc0_a080);
-        palette[30..32].fill(0xff00_00ff);
-        let [r, g, b] = read(&palette, &[]).0.open_ground().unwrap();
-        assert!(r > g && g > b && r > 0.6, "{r} {g} {b}");
+        // Four lamps, brighter than the ground: with them in the mean its
+        // red would be 0.79.
+        palette[30..34].fill(0xffff_ffff);
+        let found = read(&palette, &[]).0.open_ground().unwrap();
+        for (is, ground) in found.into_iter().zip([0xc0u8, 0xa0, 0x80]) {
+            assert!((is - f32::from(ground) / 255.0).abs() < 1e-3, "{found:?}");
+        }
         assert_eq!(read(&[], &[]).0.open_ground(), None);
     }
 }
