@@ -1449,6 +1449,7 @@ def root_exports():
             "web/src/halo2/siteBlobs.ts",
             "web/src/halo2/stepStats.ts",
             "web/src/halo2/studio/host.ts",
+            "web/src/halo2/studio/kept.ts",
             "web/src/halo2/studio/main.ts",
             "web/src/halo2/studio/model.ts",
             "web/src/halo2/styles.css",

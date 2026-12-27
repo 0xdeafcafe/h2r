@@ -161,7 +161,7 @@ and the file of the same name.
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
 | Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
-| Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
+| Library | `library/*`, `tag_explorer.rs`, `tag_tree.rs`, `tag_preview.rs` |
 | Model | `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `vr_grip.rs` |
@@ -169,10 +169,12 @@ and the file of the same name.
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
-| Script | `scripts.rs`, `script_ai.rs` |
+| Script | built: `screens/script/` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
-| Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
+| Game content | built: `screens/game_content/` |
+| Game type: the rest | `game_presets.rs`, `game_setup.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
+| UI screens | built: `screens/ui_screens/` |
 | Text | `text.rs` |
 | Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |

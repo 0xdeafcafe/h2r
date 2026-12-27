@@ -2230,6 +2230,7 @@ impl Play {
         self.drive_pane_size(app);
         self.drive_level_view(app, now);
         self.drive_input(app);
+        self.drive_hands(app, now);
         self.engine_pump(app, now);
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
@@ -3018,6 +3019,14 @@ impl Play {
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
                 app.info(custom_maps_line(&v));
             }
+            (Purpose::Control("controller"), Err(e)) => {
+                // Asked again within the second. A game that does not let go
+                // of it keeps it, or both would go by the same stick.
+                if !Self::quiet_refusal(&e) {
+                    app.pairing.hands.refused();
+                    self.feedback.problem(app, format!("The game keeps the controller: {e}"));
+                }
+            }
             (Purpose::Control("camera"), Err(e)) => {
                 // Sent again once the game can place it (`drive_camera`).
                 app.pairing.view.forget();
@@ -3540,7 +3549,7 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 /// with one every few milliseconds. Capture and release say so once
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
-    matches!(what, "overlays" | "input" | "size" | "live" | "fill" | "environment" | "shading")
+    matches!(what, "overlays" | "input" | "controller" | "size" | "live" | "fill" | "environment" | "shading")
 }
 
 /// The World's one quiet line until the game's first frame of the level.

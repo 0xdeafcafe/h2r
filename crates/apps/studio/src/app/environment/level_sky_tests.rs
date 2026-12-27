@@ -148,3 +148,19 @@ fn a_file_s_name_becomes_one_a_document_can_have() {
         assert!(built::picture_file(Path::new("."), &name).is_ok(), "{name}");
     }
 }
+
+#[test]
+fn the_pages_picture_is_lit_by_the_sky_the_level_has() {
+    let mut app = App::new();
+    assert_eq!(super::super::picture_light(&mut app, timeline::host_clock::Instant::now()), None, "no level");
+    let sky = presets::named("clear day").expect("a preset");
+    let env = &mut app.pairing.environment;
+    env.hour = sky.day.hour(0.0);
+    env.draft = Light::of(&own(sky.clone(), None)).over(&env.draft);
+    env.own = own(sky, None);
+    let day = super::super::picture_light(&mut app, timeline::host_clock::Instant::now()).expect("a light");
+    assert!(day.to_light[2] > 0.3, "a clear day's sun is up: {day:?}");
+    let ground = scenario_edit::render::day_live(&day, [0.0, 0.0, 1.0])[1];
+    let wall = scenario_edit::render::day_live(&day, [-day.to_light[0], -day.to_light[1], 0.0])[1];
+    assert!(ground > 1.2 * wall && wall > 0.0, "{ground} {wall}");
+}

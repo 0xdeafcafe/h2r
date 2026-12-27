@@ -93,6 +93,12 @@ pub(crate) fn fitted(ui: &Ui, picture: TextureId, [pw, ph]: [f32; 2], [w, h]: [f
     ui.get_window_draw_list().add_image(picture, at, [at[0] + pw, at[1] + ph], [0.0; 2], [1.0; 2], crate::theme::IMAGE);
 }
 
+/// The part of `picture` from `from` to `to`, each a share of it, over
+/// `a`..`b`.
+pub(crate) fn part(ui: &Ui, picture: TextureId, a: [f32; 2], b: [f32; 2], from: [f32; 2], to: [f32; 2]) {
+    ui.get_window_draw_list().add_image(picture, a, b, from, to, crate::theme::IMAGE);
+}
+
 /// The part of the sheet `icon` takes at `s` pixels a point.
 fn uv(icon: Icon, s: u32) -> ([f32; 2], [f32; 2]) {
     let n = Icon::ALL.iter().position(|i| *i == icon).unwrap_or(0);

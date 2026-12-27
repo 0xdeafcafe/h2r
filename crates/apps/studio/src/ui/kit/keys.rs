@@ -36,6 +36,8 @@ struct Keys {
     typed: (String, f64),
     /// Tab was a form's last frame ([`hold_tab`]).
     tab_held: bool,
+    /// Tab, and the arrows, were an open window's own last frame ([`own`]).
+    own: [bool; 2],
     /// The part that has the ring and is not drawn, and for how many frames.
     lost: (sys::ImGuiID, u8),
 }
@@ -91,6 +93,12 @@ pub(crate) fn hold_tab() {
     KEYS.with(|k| k.borrow_mut().tab_held = true);
 }
 
+/// A popup has a use of its own for Tab, or for the arrows: they do not
+/// begin steering. Said each frame it is drawn.
+pub(crate) fn own(tab: bool, arrows: bool) {
+    KEYS.with(|k| k.borrow_mut().own = [tab, arrows]);
+}
+
 /// Take the keyboard's ring as the window begins, before its parts draw.
 pub(super) fn begin(ui: &Ui) {
     // Control and Tab go to the next document (`app::shortcuts`), not
@@ -104,12 +112,13 @@ pub(super) fn begin(ui: &Ui) {
     let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     let mods = io.key_ctrl() || io.key_super() || io.key_alt();
-    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup;
+    let [own_tab, own_arrows] = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().own));
+    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup || own_tab;
     if steering() {
         if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
             steer(false);
         }
-    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup, tab_held) {
+    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup && !own_arrows, tab_held) {
         steer(true);
         // Dear ImGui read this press before it was steering: the press is
         // sent again, so the first Tab already lands on a part.
@@ -127,7 +136,7 @@ pub(super) fn begin(ui: &Ui) {
     // Dear ImGui sends Tab to the next text field of the window even while
     // nobody steers. A page's own Tab is the page's, so it goes there only
     // from a field or in a menu.
-    if !steering() && !popup && !ui.io().want_text_input() {
+    if !steering() && (!popup || own_tab) && !ui.io().want_text_input() {
         // SAFETY: names the key's owner on the UI thread's context; it holds
         // until the key is let go.
         unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, ui.get_id("##keys-tab").raw(), 0) };

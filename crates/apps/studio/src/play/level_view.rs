@@ -40,7 +40,7 @@ use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
 use crate::app::rebuild::Part;
-use crate::viewport::level::Worn;
+use crate::viewport::worn::Worn;
 
 /// How long the process has to open its socket.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
@@ -663,6 +663,11 @@ impl LevelView {
         self.process.is_some()
             && self.failure().is_none()
             && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
+    }
+
+    /// The picture is of the level at `world` with every edit there is.
+    pub fn rests(&self, world: u64) -> bool {
+        self.shows(world) && !self.edits.waiting() && !self.catching_up(world)
     }
 
     /// Whether the picture is read here. The process draws for a reader

@@ -212,7 +212,7 @@ impl Water {
             .surfaces
             .iter()
             .filter_map(|s| {
-                let at = super::blockout::ground_hit(ray, s.height)?;
+                let at = super::rays::ground_hit(ray, s.height)?;
                 s.covers([at[0], at[1]]).then(|| {
                     let d = [at[0] - ray.origin[0], at[1] - ray.origin[1], at[2] - ray.origin[2]];
                     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], s.id.clone())
@@ -324,6 +324,25 @@ impl App {
             && let Err(why) = self.desk_mut().water_follow()
         {
             self.info(why);
+        }
+    }
+
+    /// The package has other files than it had: the document is read again,
+    /// unless there is one already.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn water_read_again(&mut self) {
+        if self.water.doc == Doc::default() {
+            (self.water.key, self.water.kept_up) = (None, None);
+        }
+    }
+
+    /// Escape while the Water tool is in hand: what is under way ends, then
+    /// what is picked is let go, then the tool.
+    pub(crate) fn water_step_out(&mut self) {
+        if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
+            self.water.picker = false;
+        } else if !self.water.deselect() {
+            let _ = self.desk_mut().water_set_tool(false);
         }
     }
 

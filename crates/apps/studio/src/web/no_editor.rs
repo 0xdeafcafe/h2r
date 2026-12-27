@@ -99,6 +99,16 @@ impl Editor {
         }
     }
 
+    pub fn files_came_back(&mut self) {}
+
+    pub fn geometry_patched(&mut self, _file: &str, _got: Result<(String, Vec<u8>), String>) {}
+
+    pub fn unverified_geometry(&self) -> bool {
+        false
+    }
+
+    pub fn allow_unverified_geometry(&mut self, _allow: bool) {}
+
     pub fn material_in_front(&self) -> bool {
         false
     }
@@ -107,7 +117,37 @@ impl Editor {
 
     pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
 
+    pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
+
     pub fn save_material(&mut self) -> bool {
+        false
+    }
+
+    pub fn script_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn show_script(&mut self) {}
+
+    pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_script(&mut self) -> bool {
+        false
+    }
+
+    pub fn sound_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn new_sound(&mut self) {}
+
+    pub fn pick_sound(&mut self) {}
+
+    pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_sound(&mut self) -> bool {
         false
     }
 

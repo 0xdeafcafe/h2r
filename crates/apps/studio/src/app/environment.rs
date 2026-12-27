@@ -16,15 +16,19 @@
 //! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
 //! the game advances on its own ticks; a dragged sun as the Sun strip's
 //! yaw and pitch; a scripted map leaves the sun to its script.
+#[cfg(feature = "native")]
 pub mod clusters;
 pub(crate) mod level_docs;
 pub(crate) mod level_sky;
 pub(crate) mod level_water;
+#[cfg(feature = "native")]
 pub mod shadows;
 pub mod night;
 
 use std::path::PathBuf;
 
+use hostfs as fs;
+#[cfg(feature = "native")]
 use level_frame::Sun;
 use native_render::day_cycle::{self, Night, World};
 use native_render::sun_cycle::{self, Pose};
@@ -36,6 +40,7 @@ use timeline::host_clock::Instant;
 use crate::app::App;
 use crate::app::light_sets;
 use crate::play::engine::Lighting;
+#[cfg(feature = "native")]
 use crate::viewport::level::Inputs;
 
 /// The renderer's cycle params (`native_render::hot_params`), written in
@@ -165,11 +170,21 @@ pub struct FileStore {
 
 impl EnvironmentStore for FileStore {
     fn load(&self, map: &str) -> Result<Option<EnvDoc>, String> {
-        sky_light::environment::load(&self.root, map)
+        let file = sky_light::environment::path(&self.root, map);
+        let said = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
+        match fs::read_to_string(&file) {
+            // A sky that does not read costs the map no time of day.
+            Ok(text) => EnvDoc::parse_repairing(&text).map(|(doc, _)| Some(doc)).map_err(|e| said(&e)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(said(&e)),
+        }
     }
 
     fn save(&self, map: &str, doc: &EnvDoc) -> Result<(), String> {
-        sky_light::environment::save(&self.root, map, &EnvDoc { clouds: Default::default(), ..doc.clone() })
+        let doc = EnvDoc { clouds: Default::default(), ..doc.clone() };
+        doc.check()?;
+        let file = sky_light::environment::path(&self.root, map);
+        content::store::write_atomic(&file, doc.to_text().as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
     }
 
     fn place(&self, map: &str) -> String {
@@ -185,8 +200,10 @@ pub fn store(app: &App) -> Box<dyn EnvironmentStore> {
 /// What the section holds between frames (on `Bridge::environment`).
 #[derive(Debug, Default)]
 pub struct EnvState {
+    #[cfg(feature = "native")]
     pub shadows: shadows::Shadows,
     /// Cluster light on the paired game (docs/apps/studio/cluster-light.md).
+    #[cfg(feature = "native")]
     pub clusters: clusters::Clusters,
     /// The map the draft is of.
     pub map: Option<String>,
@@ -205,13 +222,16 @@ pub struct EnvState {
     pub world: Option<((String, u64), World)>,
     /// The cloud layer before each cloud edit, newest last
     /// (`app::clouds::undo`).
+    #[cfg(feature = "native")]
     pub cloud_undo: Vec<sky_clouds::SkyClouds>,
     /// The tool's edits in the order made, for Cmd+Z
     /// (`app::environment_undo`).
     pub history: crate::app::environment_undo::History,
     /// The map's `clds` tag as `app::clouds::find` last read it.
+    #[cfg(feature = "native")]
     pub clouds_tag: Option<crate::app::clouds::CloudTag>,
     /// The map's `wrld` tag as `app::world_tag::find` last read it.
+    #[cfg(feature = "native")]
     pub world_tag: Option<crate::app::world_tag::WorldTag>,
     /// The world set over the source while the open map holds no `wrld`
     /// tag (`app::world_tag::set`).
@@ -223,6 +243,7 @@ pub struct EnvState {
     /// `app::clouds::open_editor`).
     pub clouds_editor: bool,
     /// The kept skies a level's bodies can be from (`app::sky_presets`).
+    #[cfg(feature = "native")]
     pub sky_picker: crate::app::sky_presets::Picker,
     /// The `clouds.<field>` overrides Studio wrote to the renderer's cloud state for
     /// edits kept in the draft (`app::clouds::mirror`), reset when the map
@@ -277,6 +298,7 @@ pub const SCRIPT_CALLS: [&str; 9] = [
 /// The first of the map's scripts (as the Scripts tool read them) that
 /// calls one of [`SCRIPT_CALLS`], by name; read again when the map or its
 /// definitions change.
+#[cfg(feature = "native")]
 pub fn scripted_by(app: &mut App) -> Option<String> {
     let (map, count, found) = {
         let Ok(l) = app.scripts_loaded() else { return None };
@@ -324,6 +346,7 @@ impl EnvState {
     /// Counted apart from the time of day ([`EnvState::dirty`]): the
     /// unsaved-edits list (`app::pending_edits`) and the tool's header ask
     /// about it on its own.
+    #[cfg(feature = "native")]
     pub fn cloud_draft(&self) -> Option<&crate::app::sky_tags::Item> {
         let t = self.clouds_tag.as_ref().filter(|t| t.doc.is_none() && self.map.as_ref() == Some(&t.map))?;
         t.item.as_ref().filter(|_| !self.draft.clouds.is_empty())
@@ -332,6 +355,7 @@ impl EnvState {
     /// The world's draft over its source while the open map holds no
     /// `wrld` tag (`app::world_tag::set`): the item whose source it saves
     /// into, as [`EnvState::cloud_draft`] is for the clouds.
+    #[cfg(feature = "native")]
     pub fn world_source_draft(&self) -> Option<&crate::app::sky_tags::Item> {
         self.world_draft?;
         let t = self.world_tag.as_ref().filter(|t| t.doc.is_none() && self.map.as_ref() == Some(&t.map))?;
@@ -341,7 +365,12 @@ impl EnvState {
     /// Whether anything of the map's environment is unsaved: the time of
     /// day, or a cloud or world draft over its source.
     pub fn any_unsaved(&self) -> bool {
-        self.dirty() || self.cloud_draft().is_some() || self.world_source_draft().is_some()
+        // The browser edits no cloud tag and no world tag.
+        #[cfg(not(feature = "native"))]
+        let drafts = false;
+        #[cfg(feature = "native")]
+        let drafts = self.cloud_draft().is_some() || self.world_source_draft().is_some();
+        self.dirty() || drafts
     }
 
     /// Whether the environment is saved, from the real comparison: a live
@@ -432,6 +461,7 @@ pub fn degrees_between(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// load puts in force (`game_core::sky_tag_store`): else a planet whose
 /// noon sun is the sky tag's. With a session, [`world`] reads the tag as
 /// Studio edits it.
+#[cfg(feature = "native")]
 pub fn world_of_map(map: &str) -> World {
     crate::app::world_tag::of_package(map).map_or_else(World::default, |w| world_of(&w))
 }
@@ -467,6 +497,9 @@ pub fn world(app: &mut App) -> World {
     {
         return *w;
     }
+    #[cfg(not(feature = "native"))]
+    let w = World::default();
+    #[cfg(feature = "native")]
     let w = crate::app::world_tag::world_now(app).map_or_else(World::default, |s| world_of(&s));
     app.pairing.environment.world = Some((key, w));
     w
@@ -519,6 +552,7 @@ pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
 /// The time of day (the Environment's draft, which the bar drives), the
 /// sky tag's sun, the map's cloud layer and the Lighting the game would
 /// start under.
+#[cfg(feature = "native")]
 pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
     let sun = match app.pairing.environment.sun_at(now) {
         SunAt::Own => Sun::Own,
@@ -695,8 +729,33 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     let w = world(app);
     let env = &app.pairing.environment;
     let (at, strength) = (env.sun_at(now), env.draft.strength);
+    #[cfg(not(feature = "native"))]
+    let cover = None;
+    #[cfg(feature = "native")]
     let cover = crate::app::clouds::cover_over_built(app).filter(|(c, built)| (c - built).abs() > 1e-6);
     preview(&w, &day_cycle::night(), tag, at, strength, cover)
+}
+
+/// The light the page's own picture shows the level in now: the sky's the
+/// level has of its own, else the time of day over the map's. `None` for the
+/// light the level is modelled in.
+#[cfg(any(test, not(feature = "native")))]
+pub(crate) fn picture_light(app: &mut App, now: Instant) -> Option<scenario_edit::render::DayLight> {
+    use scenario_edit::render::{AMBIENT_SHARE, DayLight, SUN_SHARE};
+    let hour = app.pairing.environment.hour_now(now).rem_euclid(24.0);
+    if let Some(sky) = app.level_sky_now(Some(hour)) {
+        let light = sky.light();
+        let lamp = light.casts();
+        return Some(DayLight {
+            to_light: lamp.map_or([0.0, 0.0, 1.0], |l| l.way),
+            light: lamp.map_or([0.0; 3], |l| l.colour.map(|c| c / SUN_SHARE)),
+            tag_to_sun: [0.0, 0.0, 1.0],
+            ambient: light.above.map(|c| c / AMBIENT_SHARE),
+            sky: [1.0; 3],
+        });
+    }
+    let p = preview_now(app, now)?;
+    Some(DayLight { to_light: p.to_light, light: p.light, tag_to_sun: p.tag, ambient: p.ambient, sky: p.sky })
 }
 
 /// The map the environment is kept for (the open level, else the paired
@@ -707,17 +766,21 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
     let map = light_sets::map_of(app).ok_or("no level open and no game paired: the environment is kept per map")?;
     if app.pairing.environment.map.as_deref() != Some(map.as_str()) {
         // The draft's cloud overrides were for the last map.
+        #[cfg(feature = "native")]
         crate::app::clouds::reset_live(app);
         // The cloud layer is the map's `clds` tag (`app::clouds`), not the
         // file's: a file's cloud fields are dropped.
         let saved = store(app).load(&map).map(|s| s.map(|d| EnvDoc { clouds: Default::default(), ..d }));
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
-        env.cloud_undo.clear();
+        #[cfg(feature = "native")]
+        {
+            env.cloud_undo.clear();
+            env.clouds_tag = None;
+            env.world_tag = None;
+        }
         env.cloud_removed = false;
         env.history.clear();
-        env.clouds_tag = None;
-        env.world_tag = None;
         env.world_draft = None;
         env.world = None;
         env.picked = None;
@@ -733,10 +796,14 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
                 env.said = Some(why);
             }
         }
-        seed(app, &map);
+        #[cfg(feature = "native")]
+        seed_look(&map);
+        put(app);
+        sync_world(app);
         // A sky saved as a pick and edits is made into bodies from the open
         // level's sky (a view of the selection: no undo step). With no level
         // survey yet, the bodies stay as the map's load put them.
+        #[cfg(feature = "native")]
         let _ = super::sky3d::materialize(app);
     }
     // The level's own sky decides its light; a level with no document open
@@ -745,10 +812,10 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
     Ok(map)
 }
 
-/// Puts a newly opened map's own values in force in the renderer: the
-/// sky-light item that takes it (`level_light::sky_light_package`), its
-/// draft's time of day and its world.
-fn seed(app: &mut App, map: &str) {
+/// Puts a newly opened map's sky light in force in the renderer: the item
+/// that takes it (`level_light::sky_light_package`).
+#[cfg(feature = "native")]
+fn seed_look(map: &str) {
     static LOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     if let Some(dir) = crate::play::look::sky_dir_here() {
         let generation = LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -758,8 +825,6 @@ fn seed(app: &mut App, map: &str) {
         // override Studio's panels do not show.
         level_light::sky_light_package::drop_start_clouds();
     }
-    put(app);
-    sync_world(app);
 }
 
 /// What [`apply`] sent: the params and the sun call, by name.
@@ -860,8 +925,11 @@ fn put(app: &mut App) -> Sent {
     }
     // The map's sky: the original, or the 3D sky and its bodies.
     night::put(e, &mut sent, &doc.night);
-    super::sky3d::put(&doc);
-    super::sky3d::sync_air(app);
+    #[cfg(feature = "native")]
+    {
+        super::sky3d::put(&doc);
+        super::sky3d::sync_air(app);
+    }
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
     sent
@@ -895,6 +963,7 @@ fn any_dial_set() -> bool {
 /// lighting choice are cleared, and each reset is sent to the game as the
 /// change it is. A fresh game then looks as the game does.
 pub fn reset_to_game(app: &mut App) {
+    #[cfg(feature = "native")]
     crate::app::clouds::clear_overrides(app);
     app.pairing.engine.reset_to_game();
     let env = &mut app.pairing.environment;
@@ -1196,8 +1265,11 @@ pub fn save(app: &mut App) -> Result<String, String> {
 pub fn save_for_target(app: &mut App) -> Result<Saved, String> {
     let map = ensure(app)?;
     let package = save_target(app)?;
-    super::sky3d::check_draft(app)?;
-    super::sky3d::acquire_for_save(app)?;
+    #[cfg(feature = "native")]
+    {
+        super::sky3d::check_draft(app)?;
+        super::sky3d::acquire_for_save(app)?;
+    }
     let s = store(app);
     let env = &app.pairing.environment;
     let doc = EnvDoc { package: Some(package.clone()), ..level_sky::for_game(&env.own, env.draft.clone()) };
@@ -1214,15 +1286,17 @@ pub fn save_for_target(app: &mut App) -> Result<Saved, String> {
 /// first part that does not save stops it, named in the refusal.
 pub fn save_all(app: &mut App) -> Result<Vec<String>, String> {
     // Read the tags again, so a draft is seen whichever tab is in front.
-    let _ = super::clouds::find(app);
-    let _ = super::world_tag::find(app);
+    #[cfg(feature = "native")]
+    let _ = (super::clouds::find(app), super::world_tag::find(app));
     let mut wrote = Vec::new();
     if app.pairing.environment.dirty() {
         wrote.push(save(app).map_err(|e| format!("time of day: {e}"))?);
     }
+    #[cfg(feature = "native")]
     if app.pairing.environment.cloud_draft().is_some() {
         wrote.push(super::clouds::save(app).map_err(|e| format!("clouds: {e}"))?);
     }
+    #[cfg(feature = "native")]
     if app.pairing.environment.world_source_draft().is_some() {
         wrote.push(super::world_tag::save(app).map_err(|e| format!("world: {e}"))?);
     }
@@ -1239,8 +1313,11 @@ pub fn revert_all(app: &mut App) -> Result<(), String> {
         revert(app);
         said = apply(app).map(|_| ());
     }
-    super::clouds::discard_draft(app).map_err(|e| format!("clouds: {e}"))?;
-    super::world_tag::discard_draft(app).map_err(|e| format!("world: {e}"))?;
+    #[cfg(feature = "native")]
+    {
+        super::clouds::discard_draft(app).map_err(|e| format!("clouds: {e}"))?;
+        super::world_tag::discard_draft(app).map_err(|e| format!("world: {e}"))?;
+    }
     said
 }
 
@@ -1250,6 +1327,7 @@ pub fn revert(app: &mut App) {
     let env = &mut app.pairing.environment;
     let doc = EnvDoc { clouds: env.draft.clouds.clone(), ..env.saved.clone().unwrap_or_default() };
     env.take(doc);
+    #[cfg(feature = "native")]
     let _ = super::sky3d::materialize(app);
     // The level's own sky is saved by itself, and its light is still this.
     level_sky::settle(app, false);
@@ -1263,6 +1341,7 @@ pub fn compare(app: &mut App, retail: bool) {
 }
 
 /// `env.get`'s answer.
+#[cfg(feature = "native")]
 pub fn json(app: &mut App, now: Instant) -> Value {
     let map = ensure(app).ok();
     let place = map.as_deref().map(|m| store(app).place(m));

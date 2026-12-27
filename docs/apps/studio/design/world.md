@@ -47,7 +47,10 @@ click does. Everything else stays put. The frame round it is
   mouse.
 - Holding a tool's key uses it and gives the last one back on letting go.
 - Letters are tools until the right button is held; then W A S D Q E fly and
-  the wheel sets the speed. A controller flies at any time.
+  the wheel sets the speed. A [controller](../component-kit.md#a-controller)
+  flies at any time.
+- **Steer in 3D** in Properties flies the thing instead, with the camera
+  ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 

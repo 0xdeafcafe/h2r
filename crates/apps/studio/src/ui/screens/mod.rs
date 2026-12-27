@@ -14,12 +14,13 @@ mod effect;
 #[cfg(feature = "native")]
 mod hud;
 #[cfg(feature = "native")]
+mod game_content;
 pub(in crate::ui) mod game_type;
+mod colour;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
 mod material;
-#[cfg(feature = "native")]
 mod model;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod package;
@@ -33,14 +34,19 @@ pub(in crate::ui) mod picture;
 mod profiler;
 #[cfg(feature = "native")]
 mod rig;
-mod shortcuts;
 #[cfg(feature = "native")]
+mod script;
+mod shortcuts;
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
 mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
+/// The screens of ours are drawn by the game's own code, which the
+/// browser's build leaves out.
+#[cfg(feature = "native")]
+mod ui_screens;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 pub(super) mod world;
@@ -62,6 +68,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(playlists::Playlists::default()),
@@ -69,7 +76,9 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(script::Scripts::default()),
         Box::new(training::Training::default()),
     ]
 }
@@ -82,7 +91,10 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(browser_start::BrowserStart::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
+        Box::new(model::Model::default()),
+        Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 
@@ -95,5 +107,5 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
+    vec![Box::new(world::Level::default()), Box::new(library::Library::default()), Box::new(colour::Colour)]
 }

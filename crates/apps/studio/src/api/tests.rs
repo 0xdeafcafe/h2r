@@ -81,6 +81,7 @@ mod playlists_tests;
 mod mods_tests;
 mod camera_track_tests;
 mod cinematic_authoring_tests;
+mod cinematic_people_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod changes_tests;
@@ -792,7 +793,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT | m::COLOUR_PICTURES => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");
@@ -940,6 +941,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINE_PICK
         | m::CINE_MINE
         | m::CINE_SHOT_HERE
+        | m::CINE_MOUTH
+        | m::CINE_PEOPLE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD
@@ -1092,6 +1095,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::BITMAP_TURN
         | m::BITMAP_MOVE
         | m::BITMAP_ADJUST_PREVIEW
+        | m::BITMAP_RECOLOUR
         | m::BITMAP_SAVE => {
             // The invented textured map: its floor bitmap is 4 by 4,
             // one `A8R8G8B8` colour.
@@ -1345,9 +1349,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_START
+        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
-            std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            let bytes = match name {
+                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
+                _ => super::anim::tests::anim_map_with(true, true),
+            };
+            std::fs::write(&map, bytes).unwrap();
             if name == m::MODEL_LOOK_OWN_HEALTH {
                 app.edits_to_target();
             }
@@ -1358,6 +1367,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 app.tags.allow_growth = true;
             }
         }
+        m::MODEL_FILE_READ | m::MODEL_FILE_TAKE => super::model_file_tests::ready(app, &t.0),
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {

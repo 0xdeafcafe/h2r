@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use frame_scene::ViewFog;
 use frame_types::RenderCamera;
+pub use level_frame::Attached;
 use level_frame::{LevelFrame, Look, Shared, SharedScene, share};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::collision_view::LevelCollision;

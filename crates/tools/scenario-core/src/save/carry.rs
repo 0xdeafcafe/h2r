@@ -4,11 +4,12 @@
 //! (docs/apps/studio-web/web-editor.md, "Saving").
 
 use map::{AddressSpace, Map, RawPointer, TagId};
-use std::io::{Read, Seek, Write};
+use content_hash::Sha256;
+use std::io::{Cursor, Read, Seek, Write};
 use tags::decal_rows::Row;
 
 use super::{PreviewSnapshot, write_snapshot};
-use crate::scenario::{BspPatch, Changes, GeometryGrown, MovedRaw, RawAppend, RawPatch, Scenario, TagGrown, TagMove, TreeGrown};
+use crate::scenario::{BspPatch, Changes, GeometryChanges, GeometryGrown, MovedRaw, RawAppend, RawPatch, Scenario, TagGrown, TagMove, TreeGrown};
 use crate::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"H2SC";
@@ -31,6 +32,34 @@ pub fn carry(scenario: &Scenario) -> Result<Vec<u8>> {
 /// not open.
 pub fn carry_changes(tag: TagId, address: u32, size: u32, changes: Changes) -> Result<Vec<u8>> {
     encode(&PreviewSnapshot { tag, address, size, changes, decals: Default::default(), area_record: None, tags: None })
+}
+
+/// The geometry writes `c` and no other edit of `scenario`, for
+/// [`patch_carried`].
+pub fn carry_geometry(scenario: &Scenario, c: GeometryChanges) -> Result<Vec<u8>> {
+    if !c.moved.is_empty() {
+        return Err(Error::Declined("a texture edit moved a tag: save the textures with the map first".into()));
+    }
+    let changes = Changes {
+        patches: c.patches,
+        bsp_patches: c.bsp_patches,
+        raw_patches: c.raw_patches,
+        raw_appends: c.raw_appends,
+        geometry_grown: c.grown,
+        geometry_refusal: c.refusal,
+        ..Changes::default()
+    };
+    carry_changes(scenario.tag, scenario.address, scenario.size, changes)
+}
+
+/// The patch that turns the map `base` into itself with the changes in
+/// `bytes`, as a package keeps it (`content::patch`, with `what` in its
+/// description), and the SHA-256 of `base`.
+pub fn patch_carried(base: &[u8], bytes: &[u8], what: &str) -> Result<(Sha256, Vec<u8>)> {
+    let mut map = Map::from_reader(Cursor::new(base))?;
+    let mut edited = Cursor::new(Vec::new());
+    write_carried(&mut map, bytes, &mut edited)?;
+    Ok((Sha256::of(base), content::patch::diff(base, edited.get_ref(), what).bytes))
 }
 
 /// Stream `map` with the changes [`carry`] put in `bytes` into `out`: the

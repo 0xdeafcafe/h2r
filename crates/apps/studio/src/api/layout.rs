@@ -1,6 +1,6 @@
 //! `layout.*` (docs/apps/studio/agent-api/agent-api-workspace.md, "Layout"):
 //! the panes round the page in front (`app::panes`) and the World's fixed
-//! regions (library, main, side panel), read and set. The panes' titles and
+//! regions (main, side panel), read and set. The panes' titles and
 //! menus, View → Layout and Panels, a drag of a splitter and these calls all
 //! change the same state, so a layout an agent sets is the one the window
 //! draws.
@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::app::dock::{Area, Panel, Region, Side};
 use crate::app::frame::Drawer;
 use crate::app::level_tab::LevelTab;
-use crate::app::panes::{Place, Seen, WINDOW};
+use crate::app::panes::{LIBRARY, Place, Seen, WINDOW};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
@@ -50,7 +50,7 @@ pub(super) fn drawn(app: &App) -> Vec<(Panel, Area)> {
     for pane in &app.frame.panes.seen {
         let panel = match pane.home {
             None => Some(Panel::of_drawer(Drawer::parse(pane.id).unwrap_or(Drawer::Console))),
-            Some(_) => (pane.id == "library").then_some(Panel::Library),
+            Some(_) => (pane.id == LIBRARY).then_some(Panel::Library),
         };
         if let (Some([x, y, w, h]), Some(panel)) = (pane.rect, panel) {
             out.push((panel, Area::new(x, y, w, h)));
@@ -344,14 +344,12 @@ fn set(app: &mut App, p: &P) -> Reply {
         app.choose_level_tab(tab);
         app.frame.dock.side_hidden = false;
     }
-    match library_width {
-        Some(Some(w)) => app.frame.library.set_width(w),
-        Some(None) => app.frame.library.width = None,
-        None => {}
+    if let Some(w) = library_width {
+        app.set_library_width(w);
     }
     match library_open {
-        Some(true) => app.frame.library.show_beside(app.library_beside()),
-        Some(false) => app.frame.library.fold(),
+        Some(true) => app.open_library(),
+        Some(false) => app.close_library(),
         None => {}
     }
     Ok(get(app))

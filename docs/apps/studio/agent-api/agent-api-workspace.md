@@ -346,8 +346,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
-tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
+(`here_by`), the Library of the page in front (`library`: `{open, width, scope}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
+tool for the open level (`level_tab`) and the open map's tags (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `tab`, `selection` and `scope`; chips
@@ -361,12 +361,12 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 for no such link or if the close would remove Home).
 
 `chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows, folds, sizes or scopes the tag library sidebar, docks a pane at the foot or puts it away, or picks the World's tool
-([frame.md](../frame.md#the-tag-library-sidebar)).
+opens, closes, sizes or scopes the Library, docks a pane at the foot or puts it away, or picks the World's tool
+([frame.md](../frame.md#the-library)).
 
 | Field | Values |
 |---|---|
-| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the tag library is the sidebar |
+| `library` | `{open?, width?, scope?}`: `open` opens or closes the pane on the page in front, `width` is a positive number of points (`null` gives its usual one), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the Library is a pane |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
 | `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: Imports is a page (`imports.view`) |
 
@@ -374,31 +374,28 @@ Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
 `environment`, `playtest`, `scripts` or `cinematics` shows that tool.
 
-`tags` sets the Scenario tags list's filters ([frame.md](../frame.md#map-tags)),
-applied whether or not the list is shown:
+`tags` narrows the open map's tags in the answer ([frame.md](../frame.md#map-tags)):
 
 | Field | Meaning |
 |---|---|
-| `types` | The classes on in the filter's menu, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
-| `text` | Path words or type names. `h1` or `h3` opens converted results in the panel. Use `tag.search` for those results |
-| `view` | `type`, `path`, `related` or `similar`. The last two share a focus tag |
-| `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
-| `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
+| `types` | The classes kept, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
+| `text` | Path words or type names. Use `tag.search` for converted stores |
+| `uses` | A tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The same `tags` object sets how the tag library arranges and narrows its tags
+The same `tags` object sets how the Library arranges and narrows its tags
 ([frame.md](../frame.md#content)), the state its controls use:
 
 | Field | Meaning |
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders` or `type`: how the tag library groups its rows |
+| `group_by` | `folders` or `type`: how the Library groups its rows |
 | `results` | `list` (default) or `tree`: how a search shows its matches, flat and ranked or in the folder tree |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
 
-The answer's `tags` is `{types, text, uses, view, anchor, groups, shown, total, maps, mode, group_by, results}`
+The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by, results}`
 (`maps`, `mode`, `group_by` and `results` always present). With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
@@ -435,7 +432,7 @@ Panes stand round the page in front at four places, `left`, `right`, `below`
 and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
 `layout.set` moves, sizes, closes and puts them away, as their titles, the
 gaps and the Window menu do. A page with no screen of its own also has fixed
-regions: the tag library sidebar, the main page and the side panel (the
+regions: the main page and the side panel (the
 Inspector or a World tool) at the left or right. Nothing floats and there are
 no presets. Both methods are `api/layout.rs`.
 
@@ -455,11 +452,11 @@ no presets. Both methods are `api/layout.rs`.
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
-| `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario`, `all`, `changed` or `favourites`, and whether the sidebar covers the page |
+| `library` | `{open, width, scope}` of the Library beside the page in front: whether it shows, the width it was given in points (null for its usual one), and `scenario`, `all`, `changed` or `favourites` |
 | `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
+The panel ids are `world`, `library` (the Library pane; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
 `environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
@@ -471,8 +468,8 @@ changes the layout and answers `layout.get`:
 | `panes: {id: to}` | Each pane of the page in front to a place (`"left"`, `"right"`, `"below"`, `"foot"`), or `"open"` or `"closed"`. `INVALID_PARAMS` for a pane the page has not, naming those it has; `REFUSED` to move one of the window's own |
 | `pane_sizes: {place: points}` | How wide a place is, how tall for `below` and `foot`; null gives its usual size back |
 | `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
-| `library_open` | `true` shows the sidebar, over the page below 1200 pt. `false` folds it to the strip |
-| `library_width` | Positive width in points, clamped to 220 through 420. `null` restores 280 |
+| `library_open` | `true` opens the Library beside the page in front, `false` closes it there |
+| `library_width` | Positive width in points, the same as `pane_sizes` of the place it is at. `null` gives the usual one back |
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
@@ -579,7 +576,7 @@ The picture document and its 3D preview ([pixels.md](../pixels.md)). Code: `api/
 | `pixels.layer {op?, layer?, image?, ...}` | the layers whole: `read` them, `set` a layer's name, opacity, mix, lock or whether it paints the alpha, `move`, `duplicate`, `join` (into the one under it), `mask`, `unmask`, `clear`; `apart` says whether the picture's alpha is a channel of its own. `image` picks another image of the bitmap |
 | `pixels.mips {size?, format?, level?}` | the composite's mip chain; `size` and `format` resize or reformat first (the patch reloads the map) |
 | `pixels.save {package?, maps?}` | the flattened PNG, the layers and one `raw` patch into a local package. For a picture the package itself adds, its item is written instead: `patch` is null and `source` is the item's own |
-| `bitmap.preview {tag?, subject?, mode?, from?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **In use** picture: the document, edits included, on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first). `from` (a tag or a list, `group:path`, nearest first) stands in for the frame chain: an object, its render model or one of its shaders picks that user. `mode`: `mapping` (the default: the draft's colour, lit from the eye) or `shaded` (the draft in its slot, lit by a key light). The pick and the mode are the bench's. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `why` (how an unpicked subject was chosen), `from`, `mode`, `renderer` (`cpu-mapping`, `cpu-shaded`), `slot` (`{role: base\|detail\|bump\|other, usage, applied, how}`), `rendered` (`{available: false, why}`), `limits`, `users` (`{tag, group, name, model, materials, shaders}`, at most 64), `shapes`, `width`, `height`, `triangles`, `painted` (triangles of the materials that name the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, a mode other than the two, a `from` that is not tags, or a size out of range |
+| `bitmap.preview {tag?, subject?, mode?, look?, from?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **In use** picture: the document, edits included, on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first). `from` (a tag or a list, `group:path`, nearest first) stands in for the frame chain: an object, its render model or one of its shaders picks that user. `mode`: `mapping` (the default: the draft's colour, lit from the eye) or `shaded` (the draft in its slot, lit by a key light). `look`, for one call: `own`, `checker` (squares in its place) or `stretch` (each face red where the bitmap's pixels are wider than usual on it, blue where narrower). The pick and the mode are the bench's. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `why` (how an unpicked subject was chosen), `from`, `mode`, `look`, `lies` (`{faces, pieces, widest, narrowest}`: the faces that show it, the pieces they hang together in, and how wide its pixels get against the usual 1), `renderer` (`cpu-mapping`, `cpu-shaded`), `slot` (`{role: base\|detail\|bump\|other, usage, applied, how}`), `rendered` (`{available: false, why}`), `limits`, `users` (`{tag, group, name, model, materials, shaders, surface}`, the first 64; a surface of the level is the BSP's tag with its shader's path behind a `#`), `users_total`, `shapes`, `width`, `height`, `triangles`, `painted` (triangles of the materials that name the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, a mode or a look it does not have, a `from` that is not tags, or a size out of range |
 
 ## Forge variants and items
 

@@ -8,10 +8,10 @@ use scenario_edit::geometry::{Camera, Vec3, cross, normalize};
 
 use super::stage::Stage;
 use super::{GizmoOp, Pointer, Press, ViewportView, gizmo_snap};
-use crate::app::blockout::ground_hit;
 use crate::app::level_tab::LevelTab;
 use crate::app::light_hand::{Grab, placement};
 use crate::app::lighting::Row;
+use crate::app::rays::ground_hit;
 use crate::theme::{ACCENT, faded};
 use crate::ui::controls;
 

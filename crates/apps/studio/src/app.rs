@@ -164,6 +164,7 @@ pub mod mesh_tool;
 pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
+pub(crate) mod mesh_model;
 pub mod modeling;
 pub mod playlist_live;
 pub mod playlist_table;
@@ -202,6 +203,8 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod flat_picture;
+pub(crate) mod object_light;
 pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
@@ -213,6 +216,8 @@ pub mod shell;
 pub mod shortcuts;
 pub mod subject;
 pub mod tag_api;
+pub(crate) mod attach;
+pub(crate) mod tag_raw;
 pub mod tag_browse;
 pub(crate) mod edited_map;
 pub mod slug;
@@ -227,6 +232,7 @@ pub mod tag_structure;
 pub mod index_links;
 pub mod tag_rows;
 pub mod string_ids;
+pub mod steer;
 pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
@@ -240,6 +246,7 @@ pub mod patch_store;
 pub mod picture_files;
 pub mod pixels;
 pub mod bitmap_preview;
+pub mod recolour;
 pub mod mods;
 pub mod package_doc;
 pub mod package_share;
@@ -275,6 +282,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod tags_side;
+pub mod rays;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
@@ -466,6 +474,10 @@ pub enum Action {
     /// each BSP's lightmap among it
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
+    /// Level > Change colours together: the open level's sky, water, fog,
+    /// lights and pictures (docs/apps/studio/design/colour.md, "Change
+    /// many").
+    LevelColours,
     /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -482,6 +494,9 @@ pub enum Action {
     /// Builds the game from its source and carries on where it was
     /// (`app::rebuild`), or stops the build under way.
     RebuildGame,
+    /// Hand the controller to the game that is played under the Free cam, or
+    /// back to the camera (`crate::pads::Hands`).
+    HandOverController,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -757,6 +772,9 @@ pub enum Action {
     /// Copy, cut, paste, duplicate: the one clipboard (`app::interact`,
     /// docs/apps/studio/studio-redesign.md, "Interaction").
     Clipboard(interact::ClipAction),
+    /// Open the window that lists the map's names, or the one that renames
+    /// one (`app::string_ids`).
+    StringIds(string_ids::Ask),
     /// Something dragged and let go on a target (`app::interact`).
     Drop { payload: interact::Payload, target: interact::Target },
     /// Esc: leave edit mode, else clear the selection
@@ -1297,6 +1315,8 @@ pub struct App {
     pub lighting_tool: lighting::Editor,
     /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
     pub mesh_ask: Option<structure::MeshAsk>,
+    /// What a field asked of the names' window, until it takes it.
+    pub(crate) string_ids_asked: Option<string_ids::Ask>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
@@ -1352,6 +1372,8 @@ pub struct App {
     /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
+    /// The level's own pictures in other colours (`app::recolour`).
+    pub recolours: recolour::Recolours,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
     /// The link to the user's Codex CLI and its account: install, sign-in
@@ -1513,6 +1535,7 @@ impl App {
             light_bake: Default::default(),
             lighting_tool: Default::default(),
             mesh_ask: None,
+            string_ids_asked: None,
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
@@ -1654,6 +1677,7 @@ impl App {
             textures: Default::default(),
             pixels: Default::default(),
             bitmap_preview: Default::default(),
+            recolours: Default::default(),
             ai: Default::default(),
             director: Default::default(),
             expedition: Default::default(),
@@ -1792,7 +1816,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved(),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2159,7 +2183,20 @@ impl App {
                         Err(e) => self.error(e),
                     }
                 }
-                if !browsed || self.tool_dirty(ToolKind::Scenario) {
+                // The mouths given to its lines go to the package: with
+                // nothing else changed they are all there is to save.
+                let given = match self.mouths_keep() {
+                    Ok((0, _)) => false,
+                    Ok((n, package)) => {
+                        self.info(format!("saved the mouth of {} in {package}", frame::plural(n, "line", "lines")));
+                        true
+                    }
+                    Err(why) => {
+                        self.error(format!("not every line's mouth was saved: {why}"));
+                        true
+                    }
+                };
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.
@@ -2211,6 +2248,11 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::LevelColours => {
+                if let Err(why) = self.colours_many(crate::ui::kit::colour::swatches::Source::Level) {
+                    self.error(why);
+                }
+            }
             Action::OpenSky => {
                 if self.level_tab().is_some() {
                     let _ = self.env_tab_show("sky");
@@ -2245,6 +2287,7 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::HandOverController => self.pairing.hands.hand_over(),
             Action::RebuildGame => {
                 let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
                 if let Err(why) = done {
@@ -2279,6 +2322,7 @@ impl App {
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),
             Action::Clipboard(action) => self.run_clip(action),
+            Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::StepOut => self.step_out(),
             Action::LeaveGeometry => self.leave_geometry(),
@@ -2513,6 +2557,7 @@ impl App {
                     self.ui_settle_text();
                     self.ui_screens.edit.last_error = None;
                 }
+                self.leave_screen(Some(&pick));
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
@@ -2524,6 +2569,14 @@ impl App {
             }
             Action::UiBrowse(at) => {
                 self.sync_ui_disc();
+                if at.is_some() {
+                    self.leave_screen(None);
+                    if self.front_doc() != Some(Doc::Ui)
+                        && let Err(why) = self.open_page("ui")
+                    {
+                        self.error(why);
+                    }
+                }
                 self.ui_screens.browse_to(at);
             }
             Action::UiPress(input) => {
@@ -2798,6 +2851,8 @@ impl App {
         }
         self.tags.close();
         self.tags.for_rev = rev;
+        // The file that was looked at was for a tag of the map before.
+        self.model_view.mesh = None;
         let Some(source) = self.session.source().cloned() else {
             return;
         };

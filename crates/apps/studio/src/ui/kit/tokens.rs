@@ -103,6 +103,9 @@ pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
 /// that is picked.
 pub(crate) const MESH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.28];
 pub(crate) const MESH_FACE: [f32; 4] = [ACCENT[0], ACCENT[1], ACCENT[2], 0.32];
+/// Over a picture: the shapes a thing moves by, and the skin shots hit.
+pub(crate) const BUMP_BODY: [f32; 4] = [0.349, 0.769, 0.706, 1.0];
+pub(crate) const BUMP_SKIN: [f32; 4] = [0.925, 0.545, 0.318, 0.7];
 /// Under the pointer, and pressed, on a bar of any colour.
 pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];

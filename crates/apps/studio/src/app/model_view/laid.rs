@@ -1,0 +1,399 @@
+//! How the pictures of a model's materials lie on it: which pictures a
+//! material has and how often each repeats, the faces that show one laid
+//! over it, and the same faces on the posed model
+//! (docs/apps/studio/design/model.md, "Wrap"). The laying out is
+//! `bitmap_edit::unwrap`'s. A model's corners have one place on a picture
+//! each, so every picture of a material lies the same way but for how often
+//! it repeats.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Look, Unwrap};
+use map::TagId;
+use scenario_edit::geometry::Camera;
+use scenario_edit::native_view::preview::{Matrix, Piece};
+use scenario_edit::scene::{BitmapRole, bitmap_role, shader_bitmaps};
+use shader_edit::instance::{Lane, ShaderTag, Slot, SlotKind, SlotValue};
+
+use super::{BACKGROUND, Posed, pick, project, raster};
+use crate::app::map_pack::Picture;
+use crate::app::{App, tag_api};
+
+/// The one material an [`Unwrap`] of [`Laid`] has.
+const OURS: u32 = 0;
+/// A corner farther from the picture than this many copies of it is a fault
+/// of the model's.
+const FAR: f32 = 1024.0;
+/// What the numbers of a tiling do, in their order.
+const WAYS: [&str; 4] = ["Across", "Down", "Shift across", "Shift down"];
+/// What is not of the material that is looked at, beside its squares and its
+/// colours (sRGB).
+const BESIDE: [u8; 3] = [96, 96, 96];
+
+/// How often a picture repeats over the model's own places, and where it
+/// starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tile {
+    pub times: [f32; 2],
+    pub from: [f32; 2],
+}
+
+impl Default for Tile {
+    fn default() -> Self {
+        Self { times: [1.0; 2], from: [0.0; 2] }
+    }
+}
+
+impl Tile {
+    fn at(&self, uv: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| uv[i] * self.times[i] + self.from[i])
+    }
+
+    /// The tiling the four numbers of a slot are, when they are one.
+    fn of(lanes: &[Lane], v: [f32; 4]) -> Option<Self> {
+        let whole = lanes.len() == WAYS.len() && lanes.iter().enumerate().all(|(n, l)| l.at == n && l.name == WAYS[n]);
+        (whole && v.iter().all(|v| v.is_finite())).then_some(Self { times: [v[0], v[1]], from: [v[2], v[3]] })
+    }
+}
+
+/// A picture of a material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sheet {
+    /// What the material uses it for: `Base map`.
+    pub name: String,
+    pub bitmap: TagId,
+    /// Which of the bitmap's pictures.
+    pub image: usize,
+    /// Nothing while the material doesn't say.
+    pub tile: Option<Tile>,
+}
+
+/// A material the model is drawn with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Made {
+    /// Its element in the render model.
+    pub material: u16,
+    /// Its shader, as `group:name`.
+    pub shader: String,
+    /// Its pictures that lie on the faces, the base map first.
+    pub sheets: Vec<Sheet>,
+}
+
+/// The triangles `piece` draws, each once: its number, its corners and its
+/// material.
+fn triangles(piece: &Piece) -> Vec<(u32, [u32; 3], u16)> {
+    let model = &piece.model.model;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for d in model.draws.iter().chain(&model.transparents) {
+        let first = d.first_index / 3;
+        for n in first..first + d.index_count / 3 {
+            let at = n as usize * 3;
+            let Some(&[a, b, c]) = model.indices.get(at..at + 3) else { break };
+            if seen.insert(n) {
+                out.push((n, [a, b, c], d.material));
+            }
+        }
+    }
+    out
+}
+
+/// The materials `piece` draws with, in the render model's order.
+pub fn materials(piece: &Piece) -> Vec<u16> {
+    let model = &piece.model.model;
+    let mut used: Vec<u16> = model.draws.iter().chain(&model.transparents).map(|d| d.material).collect();
+    used.sort_unstable();
+    used.dedup();
+    used
+}
+
+/// The pictures of `shader` by their names, each with its tiling. One that
+/// shows what is round the model does not lie on it.
+fn named_sheets(shader: &ShaderTag, find: impl Fn(&str) -> Option<TagId>) -> Vec<Sheet> {
+    let names = shader.names();
+    let each = |kind| (0..shader.slots(kind)).map(move |n| Slot::new(kind, n));
+    let tiles: Vec<(String, Option<Tile>)> = each(SlotKind::Vector)
+        .filter_map(|slot| {
+            let named = names.of(slot)?;
+            let of = named.name.strip_suffix(" tiling")?.to_owned();
+            let Some(SlotValue::Vector(v)) = shader.value(slot) else { return None };
+            Some((of, Tile::of(&named.lanes, v)))
+        })
+        .collect();
+    let mut out: Vec<Sheet> = each(SlotKind::Bitmap)
+        .filter_map(|slot| {
+            let Some(SlotValue::Bitmap { path: Some(path), image, .. }) = shader.value(slot) else { return None };
+            let name = names.of(slot).map_or_else(|| "Picture".to_owned(), |n| n.name.clone());
+            if name.starts_with("Reflection map") || stand_in(&path) {
+                return None;
+            }
+            let short = name.strip_suffix(" map").unwrap_or(&name);
+            let tile = tiles.iter().find(|(of, _)| of == short).and_then(|(_, t)| *t);
+            Some(Sheet { bitmap: find(&path)?, image: usize::try_from(image).unwrap_or(0), tile, name })
+        })
+        .collect();
+    out.sort_by_key(|s| s.name != "Base map");
+    out
+}
+
+/// Whether `path` is one of the plain pictures the game puts where a
+/// material names none.
+fn stand_in(path: &str) -> bool {
+    path.split('\\').any(|p| p == "default_bitmaps")
+}
+
+/// The faces of one material laid over one of its pictures. A face goes by
+/// the number of its triangle in the piece.
+pub struct Laid {
+    pub material: u16,
+    /// The picture's, in pixels.
+    pub size: [u32; 2],
+    pub tile: Tile,
+    unwrap: Unwrap,
+    /// The lines round each face and round each piece, in pixels.
+    pub faces_round: Vec<Line>,
+    pub pieces_round: Vec<Line>,
+    /// Each face in the colour of how far it stretches the picture.
+    pub stretched: Vec<([[f32; 2]; 3], [u8; 3])>,
+    /// How wide its pixels are where they are narrowest and widest, 1 being
+    /// usual.
+    pub spread: [f32; 2],
+    colours: HashMap<u32, [u8; 3]>,
+}
+
+impl Laid {
+    pub fn new(piece: &Piece, material: u16, tile: Tile, size: [u32; 2]) -> Self {
+        let vertices = &piece.model.model.vertices;
+        let face = |(n, t, _): (u32, [u32; 3], u16)| {
+            let corner = |i: u32| vertices.get(i as usize);
+            let [a, b, c] = [corner(t[0])?, corner(t[1])?, corner(t[2])?];
+            let uv = [a.uv, b.uv, c.uv].map(|uv| tile.at(uv));
+            let near = uv.iter().flatten().all(|v| v.abs() <= FAR * tile.times.iter().fold(1.0, |m, t| t.abs().max(m)));
+            let name = FaceName { section: 0, face: n };
+            near.then_some(unwrap::Face { name, material: OURS, at: [a.position, b.position, c.position], uv })
+        };
+        let of = triangles(piece).into_iter().filter(|t| t.2 == material);
+        let unwrap = Unwrap::new(of.filter_map(face).collect());
+        let round = |lines| unwrap::in_pixels(&unwrap.outline(OURS, lines, Lay::OnPicture), size);
+        let (faces_round, pieces_round) = (round(Lines::Faces), round(Lines::Pieces));
+        let (mut spread, mut stretched, mut colours) = ([1.0f32; 2], Vec::new(), HashMap::new());
+        for (n, stretch) in unwrap.stretches(OURS, size) {
+            let colour = unwrap::stretch_colour(stretch);
+            spread = [spread[0].min(stretch), spread[1].max(stretch)];
+            colours.insert(unwrap.faces()[n].name.face, colour);
+            if let Some(uv) = unwrap.on_picture(n) {
+                stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
+            }
+        }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours }
+    }
+
+    pub fn faces(&self) -> usize {
+        self.unwrap.faces().len()
+    }
+
+    /// How many pieces its faces hang together in.
+    pub fn pieces(&self) -> usize {
+        self.unwrap.pieces() as usize
+    }
+
+    fn index(&self, face: u32) -> Option<usize> {
+        self.unwrap.index_of(FaceName { section: 0, face })
+    }
+
+    /// Whether `face` is of this material.
+    pub fn has(&self, face: u32) -> bool {
+        self.index(face).is_some()
+    }
+
+    /// The face at `pixel` of the picture, and with `last` the next one that
+    /// lies there.
+    pub fn next_at(&self, pixel: [f32; 2], last: Option<u32>) -> Option<u32> {
+        let uv = [0, 1].map(|i| pixel[i] / self.size[i].max(1) as f32);
+        let last = last.and_then(|n| self.index(n));
+        self.unwrap.next_at(uv, OURS, last).map(|n| self.unwrap.faces()[n].name.face)
+    }
+
+    /// The first `most` faces that lie at `uv` of the picture, 0 to 1.
+    pub fn all_at(&self, uv: [f32; 2], most: usize) -> Vec<u32> {
+        let there = self.unwrap.all_at(uv, OURS).take(most);
+        there.map(|n| self.unwrap.faces()[n].name.face).collect()
+    }
+
+    /// `face` alone, or with `whole` every face of the piece it is in.
+    pub fn with(&self, face: u32, whole: bool) -> Vec<u32> {
+        let piece = self.index(face).and_then(|n| self.unwrap.piece_of(n)).filter(|_| whole);
+        match piece {
+            Some(piece) => self.unwrap.piece(piece).map(|n| self.unwrap.faces()[n].name.face).collect(),
+            None => vec![face],
+        }
+    }
+
+    /// The lines round `face`, or round its piece, on the picture in pixels.
+    pub fn round(&self, face: u32, whole: bool) -> Vec<Line> {
+        let Some(n) = self.index(face) else { return Vec::new() };
+        let lines = match self.unwrap.piece_of(n).filter(|_| whole) {
+            Some(piece) => self.unwrap.piece_outline(piece, Lay::OnPicture),
+            None => self.unwrap.face_outline(n, Lay::OnPicture),
+        };
+        unwrap::in_pixels(&lines, self.size)
+    }
+}
+
+/// The faces of a posed model where they are, to find one under the pointer
+/// and to draw round it.
+pub struct Skinned {
+    points: Vec<[f32; 3]>,
+    rest: Vec<[f32; 3]>,
+    faces: Vec<[u32; 3]>,
+    /// The number and the material of each of them.
+    of: Vec<(u32, u16)>,
+    by: HashMap<u32, usize>,
+}
+
+impl Skinned {
+    pub fn new(piece: &Piece, nodes: &[Matrix]) -> Self {
+        let model = &piece.model.model;
+        let points = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
+        Self::of(points, model.vertices.iter().map(|v| v.position).collect(), triangles(piece))
+    }
+
+    fn of(points: Vec<[f32; 3]>, rest: Vec<[f32; 3]>, triangles: Vec<(u32, [u32; 3], u16)>) -> Self {
+        let held = points.len().min(rest.len()) as u32;
+        let (of, faces): (Vec<_>, Vec<_>) = triangles.into_iter().filter(|(_, t, _)| t.iter().all(|i| *i < held)).map(|(n, t, m)| ((n, m), t)).unzip();
+        let by = of.iter().enumerate().map(|(i, (n, _))| (*n, i)).collect();
+        Self { points, rest, faces, of, by }
+    }
+
+    /// The face nearest the eye under `at` (0 to 1 from the top left), its
+    /// material and how far off it is there.
+    pub fn at(&self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<(u32, u16, f32)> {
+        let (n, far) = pick::nearest(&self.points, &self.faces, camera, aspect, at)?;
+        let (face, material) = self.of[n];
+        Some((face, material, far))
+    }
+
+    /// The sides of `faces` that only one of them has, by their corners.
+    /// Corners in one place at rest are one, whatever their pictures do.
+    pub fn rim(&self, faces: &[u32]) -> Vec<[u32; 2]> {
+        let key = |i: u32| self.rest[i as usize].map(|v| (v + 0.0).to_bits());
+        let mut seen: HashMap<[[u32; 3]; 2], (usize, u32)> = HashMap::new();
+        let mut sides = Vec::new();
+        for t in faces.iter().filter_map(|n| self.faces.get(*self.by.get(n)?)) {
+            for k in 0..3 {
+                let side = [t[k], t[(k + 1) % 3]];
+                let (a, b) = (key(side[0]), key(side[1]));
+                let of = seen.entry(if a <= b { [a, b] } else { [b, a] }).or_insert_with(|| {
+                    sides.push(side);
+                    (sides.len() - 1, 0)
+                });
+                of.1 += 1;
+            }
+        }
+        let mut alone: Vec<usize> = seen.into_values().filter_map(|(at, times)| (times == 1).then_some(at)).collect();
+        alone.sort_unstable();
+        alone.into_iter().map(|at| sides[at]).collect()
+    }
+
+    /// `rim` as `camera` sees it, 0 to 1 from the top left.
+    pub fn seen(&self, rim: &[[u32; 2]], camera: &Camera, aspect: f32) -> Vec<[[f32; 2]; 2]> {
+        let at = |i: u32| project(camera, aspect, self.points[i as usize]).map(|(uv, _)| uv);
+        rim.iter().filter_map(|[a, b]| Some([at(*a)?, at(*b)?])).collect()
+    }
+
+    /// The box round `faces`, with some room round it.
+    pub fn bounds(&self, faces: &[u32]) -> Option<([f32; 3], [f32; 3])> {
+        const ROUND: f32 = 0.15;
+        let corners = faces.iter().filter_map(|n| self.faces.get(*self.by.get(n)?)).flatten();
+        let mut points = corners.map(|i| self.points[*i as usize]);
+        let first = points.next()?;
+        let (lo, hi) = points.fold((first, first), |(lo, hi), p| (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k]))));
+        let by = (0..3).map(|k: usize| hi[k] - lo[k]).fold(1e-3, f32::max) * ROUND;
+        Some((lo.map(|v| v - by), hi.map(|v| v + by)))
+    }
+}
+
+/// How the model is drawn while the way a picture lies is looked at: the
+/// squares or the colours of `laid` on its faces, the rest of it grey.
+#[derive(Clone)]
+pub struct Shown {
+    pub laid: Arc<Laid>,
+    pub look: Look,
+    pub squares: Arc<Picture>,
+}
+
+impl Shown {
+    pub fn draw(&self, posed: &Posed, camera: &Camera, size: [u32; 2]) -> raster::Canvas {
+        let vertices = &posed.piece.model.model.vertices;
+        let ours: HashMap<u32, [[f32; 2]; 3]> = triangles(&posed.piece)
+            .into_iter()
+            .filter(|t| t.2 == self.laid.material)
+            .filter_map(|(n, t, _)| Some((n, [vertices.get(t[0] as usize)?.uv, vertices.get(t[1] as usize)?.uv, vertices.get(t[2] as usize)?.uv])))
+            .collect();
+        let mut canvas = raster::Canvas::new(size, BACKGROUND);
+        raster::painted(&mut canvas, &posed.piece, &posed.nodes, camera, |n, share| match (self.look, ours.get(&n)) {
+            (Look::Stretch, Some(_)) => self.laid.colours.get(&n).copied().unwrap_or(BESIDE),
+            (Look::Checker, Some(uv)) => {
+                let at = [0, 1].map(|i| (0..3).map(|c| uv[c][i] * share[c]).sum::<f32>());
+                texel(&self.squares, self.laid.tile.at(at))
+            }
+            _ => BESIDE,
+        });
+        for thing in &posed.things {
+            raster::surface(&mut canvas, &thing.piece, &thing.nodes, camera, false);
+        }
+        canvas
+    }
+}
+
+/// The pixel of `picture` at `uv`, which goes round.
+fn texel(picture: &Picture, uv: [f32; 2]) -> [u8; 3] {
+    let at = |v: f32, side: u32| ((v - v.floor()) * side as f32) as u32 % side.max(1);
+    let (x, y) = (at(uv[0], picture.width), at(uv[1], picture.height));
+    let i = (y * picture.width + x) as usize * 4;
+    picture.rgba.get(i..i + 3).map_or(BESIDE, |c| [c[0], c[1], c[2]])
+}
+
+impl App {
+    /// The materials `piece` is drawn with, and the pictures of each.
+    pub fn model_materials(&self, piece: &Piece) -> Vec<Made> {
+        let read = tag_api::read_tag(self.shown_tags(), piece.mode).unwrap_or_default();
+        let made = |material: u16| {
+            let shader = read["fields"]["materials"][usize::from(material)]["shader"].as_str().unwrap_or_default().to_owned();
+            let sheets = tag_api::lookup(self.shown_tags(), &serde_json::json!(shader)).map(|id| self.shader_sheets(id)).unwrap_or_default();
+            Made { material, shader, sheets }
+        };
+        materials(piece).into_iter().map(made).collect()
+    }
+
+    /// The pictures of `shader` that lie on what wears it. One whose
+    /// template does not read still has the pictures it names, with nothing
+    /// known of how they repeat.
+    fn shader_sheets(&self, shader: TagId) -> Vec<Sheet> {
+        let find = |path: &str| tag_api::lookup(self.shown_tags(), &serde_json::json!(format!("bitm:{path}"))).ok();
+        if let Ok(open) = self.shader_doc(shader) {
+            let sheets = named_sheets(&open.shader, find);
+            if !sheets.is_empty() {
+                return sheets;
+            }
+        }
+        let Ok(mut map) = self.open_shown_map_edited() else { return Vec::new() };
+        let Ok((_, bitmaps)) = shader_bitmaps(&mut map, shader) else { return Vec::new() };
+        let named = bitmaps.into_iter().filter_map(|id| Some((id, self.shown_tags().tag(id)?.name.clone())));
+        let mut out: Vec<(bool, Sheet)> = named
+            .filter(|(_, name)| !stand_in(name))
+            .map(|(bitmap, name)| {
+                let base = bitmap_role(&name) == BitmapRole::Diffuse;
+                let name = if base { "Base map" } else { "Picture" }.to_owned();
+                (!base, Sheet { name, bitmap, image: 0, tile: None })
+            })
+            .collect();
+        out.sort_by_key(|(last, _)| *last);
+        out.into_iter().map(|(_, s)| s).collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "laid_tests.rs"]
+mod tests;

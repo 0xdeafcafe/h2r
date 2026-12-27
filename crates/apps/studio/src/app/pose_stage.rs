@@ -50,7 +50,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::anim::PoseModel;
 use super::pose::{Character, RigBench};
-use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene};
+use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene, stage_view};
 use super::pose_background::{self as bg, Background, Kind};
 use super::pose_level::{LEVEL_FAR, PoseLevel, cut_near, level_load, level_point, level_view};
 use super::pose_spots::{Spot, SpotKind};
@@ -1003,13 +1003,6 @@ pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn
     let forward = [c * yaw.cos(), c * yaw.sin(), s];
     let up = [-s * yaw.cos(), -s * yaw.sin(), c];
     frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, forward, up, projection_xy: None, ..view }
-}
-
-/// The game's view of `camera` on a `size` stage, as the stage draws it.
-pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::RenderCamera {
-    let mut view = scenario_edit::native_view::render_camera(camera, size);
-    view.viewport = [0, 0, 480, 640];
-    view
 }
 
 /// What the backdrop pass needs of a picture of `model` at `camera` lit by

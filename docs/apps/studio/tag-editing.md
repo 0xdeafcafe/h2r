@@ -369,7 +369,6 @@ fails on any outside `theme.rs`):
 
 | Panel | Built | Rule |
 |---|---|---|
-| UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
 | The Tag screen, `ui/screens/tag/` | the notices, then the form (`##tag-form`) and, while searching, the results at its left (`##tag-found`), each its own scroll; its panes are the shell's | 1, 3 |

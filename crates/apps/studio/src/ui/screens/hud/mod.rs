@@ -494,7 +494,6 @@ impl Screen for Hud {
             Ok(f) => {
                 self.keys(cx, f);
                 self.canvas.draw(cx, f, &mut self.desk);
-                tag::renames(cx.ui, cx.app, &mut cx.studio.tags);
             }
             Err(why) => self.unread(cx, why),
         }

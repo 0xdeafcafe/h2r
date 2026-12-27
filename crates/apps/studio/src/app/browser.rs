@@ -25,28 +25,77 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+/// The clips a model plays. The Clip screen's documents are h2studio's.
+pub mod anim {
+    mod loaded;
+    pub mod player;
+    mod transport;
+    mod tree;
+    pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
+    pub use loaded::{AnimError, AnimSummary, ModelUser};
+    pub use transport::{HZ, Transport};
+}
 pub(crate) mod art_reads;
+pub(crate) mod attach;
+pub mod audition;
 pub mod byte_map;
+pub mod bsp_areas;
+pub mod bsp_build;
+pub mod bsp_edit;
+pub mod bsp_surgery;
+pub mod bsp_whole;
 pub mod byte_place;
+/// What a cloud cover does to the light.
+pub mod clouds {
+    mod weather;
+    pub use weather::Weather;
+}
 pub mod crumbs;
+mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod encounters;
+pub mod encounters_live;
+pub mod env_tab;
+pub mod environment;
+pub mod environment_undo;
+pub mod events;
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
 pub mod field_units;
+pub(crate) mod flat_picture;
 pub mod frame;
+/// The game type page: its lenses, and where its script is saved.
+pub mod game_setup {
+    pub mod game_type;
+    mod map_mode;
+    pub mod steps;
+    pub use super::script_page::{GameSetup, SetupAction};
+    pub use map_mode::MapMode;
+}
+pub mod geometry_kind;
 pub mod graph;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
+pub mod level_fog;
+pub mod mist_places;
 pub mod level_tab;
 pub mod level_values {
     mod words;
     pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
 }
+/// Which map a level's light is kept for.
+pub mod light_sets {
+    mod of_map;
+    pub use of_map::{bare, map_of};
+}
+pub mod light_hand;
+pub mod light_inspect;
+pub mod lighting;
 pub mod live;
 pub mod log;
 mod map_facts;
@@ -54,10 +103,35 @@ pub mod map_tags;
 mod map_undo;
 pub mod material;
 pub mod mesh_tool;
+pub mod mixes;
+pub mod model_damage;
+pub mod model_view;
+pub mod modeling;
 pub mod navigation;
+pub mod new_light;
+/// The packages the World's tools keep their documents in.
+pub mod package_doc {
+    mod files;
+    pub(super) use files::keep_item;
+    mod map_patch;
+    pub use map_patch::put_map_patch;
+    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
+}
+pub(crate) mod object_light;
+pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
+pub mod path_tool;
+pub mod patch_store {
+    mod unsorted;
+    pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
+}
+pub mod pools;
+pub mod pose_backdrop_gpu;
+pub mod pose_background;
 pub mod props;
+pub mod rays;
+pub mod rules_edit;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -68,6 +142,7 @@ pub mod string_ids;
 pub mod tag_api;
 pub mod tag_changes;
 pub mod tag_doc;
+pub(crate) mod tag_raw;
 pub mod tag_record;
 pub mod tag_run;
 pub mod tag_shared;
@@ -79,6 +154,16 @@ pub mod tags_side {
     mod folder;
     pub use folder::{SideView, TagsSide};
 }
+/// What the viewport asks of the level.
+mod stage {
+    mod sky;
+}
+pub mod sky_list;
+pub mod sky_pick;
+pub mod sky_place;
+pub mod sky_scene;
+pub mod terrain;
+pub mod water;
 pub(crate) mod word_match;
 pub mod world_tool;
 
@@ -98,18 +183,28 @@ pub mod shell {
 pub(crate) mod art;
 #[path = "browser/disc.rs"]
 pub mod disc;
+#[path = "browser/disc_reads.rs"]
+pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/geometry.rs"]
+mod geometry_page;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
-#[path = "browser/object_picture.rs"]
-pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/game_type.rs"]
+mod script_page;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
+#[path = "browser/played.rs"]
+mod played;
+#[path = "browser/side_reads.rs"]
+pub mod side_reads;
+#[path = "browser/tables.rs"]
+mod tables;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -122,6 +217,8 @@ pub mod map_pack {
     }
 }
 
+pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
@@ -161,6 +258,8 @@ pub enum Action {
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
     SetAllowGrowth(bool),
+    /// See `App::set_allow_unverified_geometry`.
+    SetAllowUnverifiedGeometry(bool),
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -171,14 +270,32 @@ pub enum Action {
     DuplicateEntry(BlockKind, usize),
     SetFlySpeed(f32),
     SetCameraFov(f32),
+    /// See `App::light_action`.
+    SetLit(bool),
     SetLayers(Layers),
     Tag(TagAction),
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
+    /// The level's geometry.
+    Bsp(bsp_edit::BspAction),
+    Model(modeling::ModelAction),
+    Area(bsp_areas::AreaAction),
+    LeaveGeometry,
+    Encounter(EncounterAction),
+    Event(EventAction),
+    GameSetup(game_setup::SetupAction),
+    SaveRules,
+    /// What is done to the level's own sky.
+    Sky(sky_list::SkyAction),
+    /// What is done to the picked mist.
+    Fog(mist_places::FogAction),
+    Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
+    /// The window of every string, or the rename of one.
+    StringIds(string_ids::Ask),
     Go(shell::Dest),
     /// Bring a tag's tab to the front, opening it.
     OpenDoc(Doc),
@@ -210,6 +327,16 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// The documents the World's tools change, each with steps of its own.
+#[derive(Clone, Copy, Debug)]
+enum Steps {
+    /// The rectangles of `app::water`.
+    Water,
+    Ground,
+    /// The level's own sky, light and water.
+    Environment,
+}
+
 /// The number the next level opened gets.
 static LEVELS: AtomicU64 = AtomicU64::new(1);
 
@@ -228,12 +355,44 @@ pub struct App {
     pub tool_options: ToolOptions,
     /// The tool in hand over the level.
     pub world: world_tool::WorldState,
+    /// Ground and Paint.
+    pub terrain: terrain::TerrainTool,
+    /// Water.
+    pub water: water::Water,
+    /// Light.
+    pub lighting_tool: lighting::Editor,
+    /// Fog.
+    pub fog: level_fog::FogTool,
+    /// What is in the level's sky, and which of it is picked.
+    pub sky_list: sky_list::State,
+    sky_scene: sky_scene::State,
+    /// Path.
+    pub path_tool: path_tool::PathTool,
+    /// Geometry: the areas of the level, what is open of them and its edits.
+    pub areas: bsp_areas::BspAreas,
+    pub bsp: bsp_edit::BspEdit,
+    pub modeling: modeling::Modeling,
+    pub surgery: bsp_surgery::Surgery,
+    /// What Geometry reads of the disc.
+    pub reads: side_reads::SideReads,
+    /// The part of the sky or of the light that is asked for.
+    pub env_tab: env_tab::EnvTab,
+    /// Squad.
+    pub encounters: EncountersTool,
+    /// Event.
+    pub events: EventsTool,
+    /// The game type script, which holds the events.
+    pub rules: rules_edit::RulesEditor,
+    pub game_setup: game_setup::GameSetup,
+    /// The level's light, air and water of its own.
+    pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
     pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
     camera_fov: f32,
+    unlit: bool,
     /// What the Level pane finds rows by.
     pub filter: String,
     /// The open map's tags and their edits.
@@ -246,9 +405,21 @@ pub struct App {
     pub(crate) edits: documents::Edits,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
+    /// A window of the strings asked for, until it opens.
+    pub(crate) string_ids_asked: Option<string_ids::Ask>,
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds that are open on the Sound screen.
+    pub mixes: mixes::Mixes,
+    /// The sound read last, and what plays.
+    pub audition: audition::Audition,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// The reads of the disc that a screen makes in its own frame.
+    disc_waits: disc_reads::Waits,
+    /// What the Preview pane and the Model screen show of a model.
+    pub(crate) model_view: model_view::ModelView,
+    /// The game's own tables, of the open disc.
+    tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     pub nav: NavHistory,
     doc_trail: navigation::DocTrail,
@@ -259,6 +430,9 @@ pub struct App {
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
     pub(crate) start: crate::web::start::Start,
+    pub(crate) pictures: documents::Pictures,
+    /// The time of day that could not be kept, so it is not tried each frame.
+    unkept: Option<environment::EnvDoc>,
 }
 
 impl App {
@@ -270,11 +444,30 @@ impl App {
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
+            terrain: Default::default(),
+            water: Default::default(),
+            lighting_tool: Default::default(),
+            fog: Default::default(),
+            sky_list: Default::default(),
+            sky_scene: Default::default(),
+            path_tool: Default::default(),
+            areas: Default::default(),
+            bsp: Default::default(),
+            modeling: Default::default(),
+            surgery: Default::default(),
+            reads: Default::default(),
+            env_tab: Default::default(),
+            encounters: Default::default(),
+            events: Default::default(),
+            rules: Default::default(),
+            game_setup: Default::default(),
+            pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
+            unlit: false,
             filter: String::new(),
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
@@ -282,8 +475,16 @@ impl App {
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
+            string_ids_asked: None,
             shader_graphs: Default::default(),
+            pictures: Default::default(),
+            unkept: None,
+            mixes: Default::default(),
+            audition: Default::default(),
             art_reads: Default::default(),
+            disc_waits: Default::default(),
+            model_view: Default::default(),
+            tables: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -318,13 +519,65 @@ impl App {
         self.log.error_seen();
     }
 
-    /// Whether the material of our own in front, or else the map, its level
-    /// or its tags, can undo and redo.
+    /// Whether the material of our own or the script in front, what a tool of
+    /// the World in hand changes, or else the map, its level or its tags, can
+    /// undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
-        self.map_can()
+        if self.script_in_front() {
+            return self.rules.form.can(&self.rules.text);
+        }
+        if let Some(id) = self.front_sound() {
+            return self.mixes.get(id).map_or((false, false), |m| m.can());
+        }
+        if self.geometry_takes_undo() {
+            return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
+        }
+        let (undo, redo) = self.map_can();
+        (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// Whether Undo is the level geometry's: while an area or the whole of it
+    /// is open and the World in front.
+    fn geometry_takes_undo(&self) -> bool {
+        self.front_page() == shell::Page::World && (self.modeling.session.active.is_some() || self.bsp.whole.is_some())
+    }
+
+    /// Whose the next step is while a tool of the World that has edits of its
+    /// own is in hand; `None` for the level's.
+    fn tool_steps(&self, undo: bool) -> Option<Steps> {
+        if self.front_page() != shell::Page::World {
+            return None;
+        }
+        let mut chain = Vec::new();
+        if self.water.takes_undo() {
+            chain.extend(self.water.pools.last.first(Steps::Environment, Steps::Water, Steps::Ground));
+        }
+        if self.terrain.takes_undo() {
+            chain.push(Steps::Ground);
+        }
+        if self.environment_takes_undo() {
+            chain.push(Steps::Environment);
+        }
+        chain.into_iter().find(|steps| match steps {
+            Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
+            Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
+            Steps::Environment => self.environment_can_undo(undo),
+        })
+    }
+
+    fn tool_step(&mut self, steps: Steps, undo: bool) {
+        match steps {
+            Steps::Water => {
+                self.desk_mut().water_undo_redo(undo);
+            }
+            Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
+            Steps::Environment => {
+                self.environment_undo_redo(undo);
+            }
+        }
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -364,9 +617,19 @@ impl App {
         }
     }
 
-    /// The page's pictures are drawn in light: nothing turns it off.
+    /// Whether models and materials are drawn in light. The level always is.
     pub(crate) fn lit(&self) -> bool {
-        true
+        !self.unlit
+    }
+
+    /// What lights them, or shows their plain colours.
+    pub(crate) fn light_action(lit: bool) -> Action {
+        Action::SetLit(lit)
+    }
+
+    /// The light button, and Z.
+    pub(crate) fn other_light(&self) -> Action {
+        Self::light_action(self.unlit)
     }
 
     /// The camera's lens: horizontal degrees across 4:3.
@@ -397,6 +660,19 @@ impl App {
                     self.step_material(id, action == Action::Undo);
                 }
             }
+            Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
+                if let Some(steps) = self.tool_steps(action == Action::Undo) {
+                    self.tool_step(steps, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.front_sound().is_some() => {
+                if let Some(id) = self.front_sound() {
+                    self.step_sound(id, action == Action::Undo);
+                }
+            }
+            Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),
+            Action::Redo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Redo),
             Action::Undo => {
                 if !self.map_step(true) {
                     self.edit_nothing(true);
@@ -450,6 +726,7 @@ impl App {
                 self.session.set_allow_growth(allow);
                 self.tags.allow_growth = allow;
             }
+            Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
@@ -464,6 +741,7 @@ impl App {
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetCameraFov(fov) => self.set_camera_fov(fov),
+            Action::SetLit(lit) => self.unlit = !lit,
             Action::SetLayers(layers) => self.layers = layers,
             Action::Tag(action) => self.run_map_tag(action),
             Action::Structure(command) => self.run_structure(command),
@@ -479,7 +757,26 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Material(action) => self.run_material(action),
+            Action::Bsp(action) => self.run_bsp(action),
+            Action::Model(action) => self.run_model(action),
+            Action::Area(action) => self.run_area(action),
+            Action::LeaveGeometry => self.leave_geometry(),
+            Action::Encounter(action) => self.run_encounter(action),
+            Action::Event(action) => self.run_event(action),
+            Action::GameSetup(action) => self.run_game_setup(action),
+            Action::SaveRules => self.save_rules(),
+            Action::Sky(action) => {
+                if let Err(why) = self.sky_act(&action) {
+                    self.error(why);
+                }
+            }
+            Action::Fog(action) => {
+                let done = self.fog_act(&action);
+                self.fog_said(done);
+            }
+            Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -503,8 +800,14 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if doc == Doc::Rules {
+            return self.step_rules(undo);
+        }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
+        }
+        if let Doc::Sound(id) = doc {
+            return self.step_sound(id, undo);
         }
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });
@@ -536,17 +839,52 @@ impl App {
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
-        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options, filter: &self.filter }
+        Desk {
+            session: &self.session,
+            highlighted: &self.highlighted,
+            layers: &self.layers,
+            filter: &self.filter,
+            terrain: &self.terrain,
+            water: &self.water,
+            areas: &self.areas,
+            bsp: &self.bsp,
+            modeling: &self.modeling,
+            surgery: &self.surgery,
+            lighting_tool: &self.lighting_tool,
+            path_tool: &self.path_tool,
+            encounters: &self.encounters,
+            level_tab: self.level_tab(),
+            tool_options: &self.tool_options,
+        }
+    }
+
+    /// Where the tools keep their documents: Unsorted, of the page's files.
+    fn tool_store(&self) -> desk::HostStore {
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
+        let store = self.tool_store();
+        let level_tab = self.level_tab();
         DeskMut {
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
+            loaded_map: self.map.as_deref(),
+            terrain: &mut self.terrain,
+            water: &mut self.water,
+            areas: &mut self.areas,
+            bsp: &mut self.bsp,
+            modeling: &self.modeling,
+            surgery: &self.surgery,
+            lighting_tool: &mut self.lighting_tool,
+            path_tool: &mut self.path_tool,
+            encounters: &self.encounters,
             tool_options: &mut self.tool_options,
+            level_tab,
+            store: Box::new(store),
             log: &mut self.log,
         }
     }
@@ -575,5 +913,42 @@ impl Stage for App {
 
     fn set_fly_speed(&mut self, speed: f32) {
         App::set_fly_speed(self, speed);
+    }
+
+    fn sky(&self) -> Option<&dyn crate::viewport::stage::Sky> {
+        Some(self)
+    }
+
+    fn sky_mut(&mut self) -> Option<&mut dyn crate::viewport::stage::Sky> {
+        Some(self)
+    }
+
+    fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
+        Some(self)
+    }
+
+    fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
+        (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
+    }
+
+    fn mists(&mut self) -> Option<&mut dyn crate::viewport::stage::Mists> {
+        let there = self.world_tool() == world_tool::WorldTool::Fog && self.mist_off().is_none();
+        there.then_some(self as &mut dyn crate::viewport::stage::Mists)
+    }
+
+    fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {
+        lighting::find(self, id)?.position
+    }
+
+    fn move_light(&mut self, id: &str, to: geometry::Vec3) -> Result<(), String> {
+        lighting::edit(self, id, &lighting::Edit { position: Some(to), ..Default::default() }, false).map(drop)
+    }
+
+    fn pick_light(&mut self, id: Option<String>) {
+        self.light_pick(id);
+    }
+
+    fn lay_light(&mut self, at: geometry::Vec3, ray: geometry::Vec3) -> Result<(), String> {
+        self.light_lay(at, ray)
     }
 }

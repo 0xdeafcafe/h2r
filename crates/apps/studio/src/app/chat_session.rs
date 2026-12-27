@@ -292,7 +292,7 @@ Make the change through Studio's agent API, not by writing files:\n\
 2. Check your replacement with `{compile}` {{\"source\":\"<the complete definition>\",\"name\":\"{name}\"}} (no `apply`): \
 it compiles and changes nothing. Fix its `errors` and check again.\n\
 3. When it is ok, land it with the same call and `\"apply\":true`: the open editor shows it as one undo step \
-(`{undo}` takes it back, as does Undo compile).\n\
+(`{undo}` takes it back, as does Edit > Undo).\n\
 Keep the definition's name, kind and declared type, and the map's symbols and call syntax. Change only \
 what I asked. Then say in one or two lines what you changed and what the check reported.",
         source = m::SCRIPT_SOURCE,

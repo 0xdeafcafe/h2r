@@ -31,7 +31,7 @@ pub(crate) enum Menu {
     View,
     /// The open level: which one, its light, and what is made on it.
     Level,
-    /// The tag library, and the game's words, fonts and screens.
+    /// The Library, and the game's words, fonts and screens.
     Tag,
     /// Running the game, and what it is played as.
     Game,
@@ -299,6 +299,10 @@ fn lightmaps(_: &App) -> Action {
     Action::OpenLightmaps
 }
 
+fn level_colours(_: &App) -> Action {
+    Action::LevelColours
+}
+
 fn skybox(_: &App) -> Action {
     Action::Sky(crate::app::sky_list::SkyAction::Open)
 }
@@ -361,6 +365,15 @@ fn preview_in_game(app: &App) -> Action {
 /// A Halo 2 level's own page, by its word.
 fn level_page(app: &App) -> Option<String> {
     (!app.level_tools()).then(|| "Open a Halo 2 level first".to_owned())
+}
+
+fn hand_over_controller(_: &App) -> Action {
+    Action::HandOverController
+}
+
+/// Why the controller cannot be handed over: nothing takes it in turns.
+fn controller_stays(app: &App) -> Option<String> {
+    crate::pads::shared(app).is_none().then(|| "Play the level in ick and choose the Free cam first".to_owned())
 }
 
 fn rebuild(_: &App) -> Action {
@@ -470,6 +483,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("scripts", M::Level, "Level", i::TERMINAL, "Scripts", "The open level's HaloScript, in a tab", R::Page("scripts")).key(K::Row("scripts")).when(level_page),
     def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
     def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
+    def("level-colours", M::Level, "Level", i::PALETTE, "Change colours together", "The level's sky, water, lights and pictures in other colours, as one step", R::Act(level_colours)).key(K::Row("level-colours")).when(scenario),
     def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
     def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
     def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
@@ -493,8 +507,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
-    def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
-    def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
+    def("tags", M::Tag, "Library", i::TREE, "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
+    def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
@@ -506,6 +520,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("pause", M::Game, "Run", i::STOP, "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
     def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
     def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("hand-controller", M::Game, "Run", i::GAMEPAD, "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
@@ -801,7 +816,7 @@ mod tests {
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
-        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge", "block-out"]);
+        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.
         for tool in WorldTool::ALL.into_iter().filter(|t| t.key().is_some()) {

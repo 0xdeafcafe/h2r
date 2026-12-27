@@ -1,4 +1,5 @@
-//! A person's own sets of colours, in the package edits go to:
+//! A person's own sets of colours, and the gradients they keep, in the
+//! package edits go to:
 //! `sources/colours.json`, so whoever has the package has its colours.
 //!
 //! A colour is its three numbers as the screen shows them, so it comes back
@@ -8,14 +9,19 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use key_curves::Ease;
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, package_doc, sound_replace};
-use crate::ui::kit::colour::Colour;
-use crate::ui::kit::colour::swatches::{Set, Source, Swatch};
+use crate::ui::kit::colour::swatches::{KeptGradient, Set, Source, Swatch};
+use crate::ui::kit::colour::{Clip, ClipStop, Colour, Kept as Numbers};
 
-/// Colours in one set, at most.
+/// Colours in one set, at most, and gradients.
 const MOST: usize = 256;
+/// Stops a gradient can have.
+const STOPS: usize = 64;
+/// The first set of one's own.
+const YOURS: &str = "Yours";
 
 fn one() -> f32 {
     1.0
@@ -61,11 +67,56 @@ struct OwnSet {
     colours: Vec<Kept>,
 }
 
+/// A gradient as a file has it: its stops along 0 to 1, in the numbers they
+/// were kept in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct OwnGradient {
+    id: String,
+    name: String,
+    /// The numbers are linear light, not what the screen shows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    linear: bool,
+    stops: Vec<OwnStop>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct OwnStop {
+    at: f64,
+    colour: [f32; 4],
+    #[serde(default)]
+    ease: Ease,
+    /// Where half way to the next stop is, when it was pulled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    half: Option<f64>,
+}
+
+impl OwnGradient {
+    /// `None` for one with no stops. A file can be written by hand: every
+    /// number is brought to its range.
+    fn kept(&self) -> Option<KeptGradient> {
+        let share = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        let number = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let stop = |s: &OwnStop| ClipStop { at: share(s.at), colour: s.colour.map(number), ease: s.ease, half: s.half.map(share) };
+        let mut stops: Vec<ClipStop> = self.stops.iter().take(STOPS).map(stop).collect();
+        stops.sort_by(|a, b| a.at.total_cmp(&b.at));
+        stops.dedup_by(|b, a| b.at == a.at);
+        let kept = if self.linear { Numbers::Light } else { Numbers::Screen };
+        (!stops.is_empty()).then(|| KeptGradient { key: self.id.clone(), name: self.name.clone(), clip: Clip { kept, stops } })
+    }
+}
+
+/// `base`, or with a number after it when it is taken.
+fn free(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if taken(base) { (2..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).unwrap_or_default() } else { base.to_owned() }
+}
+
 /// The file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Book {
     #[serde(default)]
     sets: Vec<OwnSet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gradients: Vec<OwnGradient>,
 }
 
 impl Book {
@@ -90,13 +141,59 @@ impl Book {
 
     /// A new set. Answers its id. A name that is taken gets a number.
     pub fn make(&mut self, name: &str, swatches: &[Swatch]) -> String {
-        let free = |base: &str, taken: &dyn Fn(&str) -> bool| {
-            if taken(base) { (2..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).unwrap_or_default() } else { base.to_owned() }
-        };
-        let name = free(if name.trim().is_empty() { "Colours" } else { name.trim() }, &|n| self.sets.iter().any(|s| s.name == n));
+        let name = free(if name.trim().is_empty() { "Colours" } else { name.trim() }, |n| self.sets.iter().any(|s| s.name == n));
         let id = (1..).map(|n| format!("set-{n}")).find(|id| self.sets.iter().all(|s| s.id != *id)).unwrap_or_default();
         self.sets.push(OwnSet { id: id.clone(), name, colours: swatches.iter().take(MOST).map(Kept::from).collect() });
         id
+    }
+
+    /// Puts a colour in the first set, which is made if there is none.
+    pub fn keep(&mut self, swatch: &Swatch) -> Result<(), String> {
+        match self.sets.first().map(|s| s.id.clone()) {
+            Some(id) => self.put(&id, swatch),
+            None => {
+                self.make(YOURS, std::slice::from_ref(swatch));
+                Ok(())
+            }
+        }
+    }
+
+    pub fn gradients(&self) -> Vec<KeptGradient> {
+        self.gradients.iter().filter_map(OwnGradient::kept).collect()
+    }
+
+    /// Keeps a gradient and answers its id.
+    pub fn keep_gradient(&mut self, name: &str, clip: &Clip) -> Result<String, String> {
+        if self.gradients.len() >= MOST {
+            return Err(format!("there are {MOST} gradients: delete one first"));
+        }
+        if clip.stops.len() > STOPS {
+            return Err(format!("it has {} stops, and one that is kept has {STOPS} at most", clip.stops.len()));
+        }
+        let name = free(if name.trim().is_empty() { "Gradient" } else { name.trim() }, |n| self.gradients.iter().any(|g| g.name == n));
+        let id = (1..).map(|n| format!("gradient-{n}")).find(|id| self.gradients.iter().all(|g| g.id != *id)).unwrap_or_default();
+        let stops = clip.stops.iter().map(|s| OwnStop { at: s.at, colour: s.colour, ease: s.ease, half: s.half }).collect();
+        self.gradients.push(OwnGradient { id: id.clone(), name, linear: clip.kept == Numbers::Light, stops });
+        Ok(id)
+    }
+
+    pub fn rename_gradient(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("a gradient has to have a name".into());
+        }
+        if self.gradients.iter().any(|g| g.id != id && g.name == name) {
+            return Err(format!("another gradient is called {name}"));
+        }
+        let to = self.gradients.iter_mut().find(|g| g.id == id).ok_or_else(|| format!("there is no gradient {id:?}"))?;
+        name.clone_into(&mut to.name);
+        Ok(())
+    }
+
+    pub fn drop_gradient(&mut self, id: &str) -> Result<(), String> {
+        let before = self.gradients.len();
+        self.gradients.retain(|g| g.id != id);
+        if self.gradients.len() == before { Err(format!("there is no gradient {id:?}")) } else { Ok(()) }
     }
 
     /// Puts a colour at the end of a set, once.
@@ -223,6 +320,14 @@ impl App {
         }
     }
 
+    /// The gradients the open package keeps. A file that does not read has
+    /// been told of with its sets.
+    pub(crate) fn own_gradients(&mut self) -> Vec<KeptGradient> {
+        let Some(file) = file(self) else { return Vec::new() };
+        self.colours.own.look(file);
+        self.colours.own.book.gradients()
+    }
+
     /// Changes them. The first change makes the package that edits go to,
     /// as any first edit does.
     fn own_colours_change<R>(&mut self, change: impl FnOnce(&mut Book) -> Result<R, String>) -> Result<R, String> {
@@ -237,6 +342,24 @@ impl App {
     /// Makes a set and answers its id.
     pub(crate) fn colours_make(&mut self, name: &str, swatches: &[Swatch]) -> Result<String, String> {
         self.own_colours_change(|book| Ok(book.make(name, swatches)))
+    }
+
+    /// Puts a colour with one's own, in the first set there is.
+    pub(crate) fn colours_keep(&mut self, colour: Colour) -> Result<(), String> {
+        self.own_colours_change(|book| book.keep(&Swatch { colour, name: String::new() }))
+    }
+
+    /// Keeps a gradient and answers its id.
+    pub(crate) fn gradient_keep(&mut self, name: &str, clip: &Clip) -> Result<String, String> {
+        self.own_colours_change(|book| book.keep_gradient(name, clip))
+    }
+
+    pub(crate) fn gradient_rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        self.own_colours_change(|book| book.rename_gradient(id, name))
+    }
+
+    pub(crate) fn gradient_drop(&mut self, id: &str) -> Result<(), String> {
+        self.own_colours_change(|book| book.drop_gradient(id))
     }
 
     pub(crate) fn colours_put(&mut self, set: &str, swatch: &Swatch) -> Result<(), String> {
@@ -294,6 +417,38 @@ mod tests {
         book.remove(&a).unwrap();
         assert!(book.put(&a, &swatch([0.0; 3], 1.0, "")).is_err());
         assert_eq!(book.make("New", &[]), "set-1", "an id is used again once it is free");
+    }
+
+    #[test]
+    fn a_colour_kept_goes_in_the_first_set_or_makes_it() {
+        let mut book = Book::default();
+        book.keep(&swatch([1.0, 0.0, 0.0], 1.0, "")).unwrap();
+        book.make("Dusk", &[]);
+        book.keep(&swatch([0.0, 1.0, 0.0], 1.0, "")).unwrap();
+        let sets: Vec<_> = book.sets().iter().map(|s| (s.name.clone(), s.swatches.len())).collect();
+        assert_eq!(sets, [("Yours".to_owned(), 2), ("Dusk".to_owned(), 0)]);
+    }
+
+    #[test]
+    fn a_gradient_comes_back_to_the_bit_and_one_by_hand_is_mended() {
+        let stop = |at, v: f32, half| ClipStop { at, colour: [v, v * 0.5, 7.5, 0.25], ease: Ease::EaseIn, half };
+        let clip = Clip { kept: Numbers::Light, stops: vec![stop(0.0, 0.123_456_79, Some(0.31)), stop(1.0 / 3.0, 1.5, None)] };
+        let mut book = Book::default();
+        let id = book.keep_gradient("Dawn", &clip).unwrap();
+        assert_eq!(book.keep_gradient("Dawn", &clip).unwrap(), "gradient-2");
+        let again: Book = serde_json::from_slice(&serde_json::to_vec(&book).unwrap()).unwrap();
+        assert_eq!(again, book);
+        assert_eq!(again.gradients()[0], KeptGradient { key: id.clone(), name: "Dawn".into(), clip });
+        assert_eq!(again.gradients()[1].name, "Dawn 2");
+        assert!(book.rename_gradient(&id, "Dawn 2").is_err());
+        book.drop_gradient(&id).unwrap();
+        assert!(book.drop_gradient(&id).is_err());
+
+        let by_hand = r#"{"gradients":[{"id":"a","name":"A","stops":[{"at":4,"colour":[1,1,1,1]},{"at":0,"colour":[-1,0,0,1]}]},{"id":"b","name":"B","stops":[]}]}"#;
+        let book: Book = serde_json::from_str(by_hand).unwrap();
+        let all = book.gradients();
+        assert_eq!((all.len(), all[0].clip.stops[0].colour, all[0].clip.stops[1].at), (1, [0.0, 0.0, 0.0, 1.0], 1.0));
+        assert_eq!(all[0].clip.kept, Numbers::Screen);
     }
 
     #[test]

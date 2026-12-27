@@ -404,6 +404,18 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
     hit
 }
 
+/// A checkbox alone, whose words stand elsewhere: they are its tooltip's.
+/// Whether it was flipped.
+pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
+    let _off = theme::off(ui, off);
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let dl = theme::paint();
+    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    at.ring(ui, &dl, false);
+    *on ^= at.clicked;
+    at.clicked
+}
+
 /// One choice of a few that are all in view. Whether it was picked.
 pub(crate) fn radio(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>) -> bool {
     boxed(ui, id, tip, on, changed, off, Mark::Dot) && !on

@@ -8,14 +8,16 @@
 // the game plays from), opens it in the site's worker (disc.ts, which
 // reads a few kilobytes at a time with FileReaderSync), and hands Studio
 // the disc's maps and, for the map picked, the byte ranges the worker's
-// load read. A save goes back to the worker as patches and comes out as a
-// download.
+// load read. The bytes of a picture, a model or a sound follow when Studio
+// shows one and asks for them. A save goes back to the worker as patches
+// and comes out as a download.
 
 import { ask, open, type Opened } from "../disc";
-import type { DocOpened, DocSaved, ScenarioOpened } from "../protocol";
+import type { DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
-import { fileName, hostEvents, levelFiles, routeDrop, type HostEvent } from "./model";
+import { keep, kept as keptFiles } from "./kept";
+import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -71,11 +73,40 @@ async function openScenario() {
   push({ kind: "scenario", file, files: new Uint8Array(r.files) });
 }
 
+/** Read the parts of the open map's files that Studio asks for. Every ask is
+ * answered, so what waits for it can say why it has nothing. */
+async function readBytes(q: BytesAsk) {
+  try {
+    const disc = opened;
+    if (!disc || !current) throw new Error("The disc this map came from is not open any more.");
+    const files: LevelFile[] = levelFiles(maps, current).map(({ name, map }) => ({ name, ...disc.where(map) }));
+    if (disc.executable) files.push({ name: EXECUTABLE, handle: disc.executable.handle, inside: disc.executable.inside });
+    const r = await ask<FilesRead>({ op: "files.read", files: askedFiles(files, q) });
+    push({ kind: "bytes", id: q.id, files: new Uint8Array(r.files) });
+  } catch (e) {
+    push({ kind: "bytes", id: q.id, why: (e as Error).message ?? String(e) });
+  }
+}
+
 async function save(name: string, patches: Uint8Array) {
   if (!opened || !current) throw new Error("No map is open.");
   const r = await ask<DocSaved>({ op: "doc.save", ...opened.where(current), patches: patches.slice().buffer });
   download(r.blob, name);
   push({ kind: "saved", name, bytes: r.bytes });
+}
+
+/** Make the patch that a package keeps of the open map's geometry. The
+ * answer names the map, so Studio knows whose it is. */
+async function patch(text: string, changes: Uint8Array) {
+  const m = current;
+  if (!opened || !m) throw new Error("No map is open.");
+  const file = fileName(m.path);
+  try {
+    const r = await ask<DocPatched>({ op: "doc.patch", ...opened.where(m), text, changes: changes.slice().buffer });
+    push({ kind: "patched", file, sha256: r.sha256, patch: new Uint8Array(r.patch) });
+  } catch (e) {
+    push({ kind: "patched", file, why: (e as Error).message ?? String(e) });
+  }
 }
 
 function download(blob: Blob, name: string) {
@@ -133,21 +164,47 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "openScenario":
       await openScenario();
       break;
+    case "readBytes":
+      await readBytes(JSON.parse(text) as BytesAsk);
+      break;
     case "pickMaterial":
       for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickScript":
+      for (const file of (await input(".rules", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickPicture":
+      for (const file of (await input(".png,.jpg,.jpeg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickSound":
+      for (const file of await input(".wav,.flac", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
       break;
+    case "keep":
+      await keep(text, bytes ?? new Uint8Array());
+      break;
+    case "drop":
+      await keep(text, null);
+      break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
+      break;
+    case "patch":
+      await patch(text, bytes ?? new Uint8Array());
       break;
     default:
       throw new Error(`Studio asked for ${kind}, which this page does not do.`);
   }
 }
 
-/** Drops on the window: a disc image or .map files. */
+/** Hand Studio the sounds that were dropped. */
+async function dropSounds(files: File[]) {
+  for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+}
+
+/** Drops on the window: a disc image, .map files or sounds. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -156,6 +213,11 @@ function listenForDrops(target: EventTarget) {
   target.addEventListener("drop", (e) => {
     e.preventDefault();
     const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
+    const sounds = droppedSounds(files);
+    if (sounds.length > 0) {
+      dropSounds(sounds).catch(fail);
+      return;
+    }
     const r = routeDrop(files);
     if ("why" in r) push({ kind: "failed", why: r.why });
     else openFiles(r.files, nameOf(r.files)).catch(fail);
@@ -182,4 +244,5 @@ export function install(canvas: HTMLElement) {
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
   remember().catch(() => {});
+  keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

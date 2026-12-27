@@ -20,8 +20,8 @@ use scenario_edit::geometry::{Ray, Vec3};
 use sky_edit::day;
 
 use super::App;
-use super::blockout::ground_hit;
 use super::pools::words;
+use super::rays::ground_hit;
 use super::shortcuts::Command;
 use super::world_tool::WorldTool;
 use crate::viewport::stage::Mists;
@@ -607,7 +607,7 @@ impl App {
 
     /// Escape: lets go of what is held, then of the outline, the brush, the
     /// pick and the way. Whether there was any of them.
-    pub(super) fn mist_step_out(&mut self) -> bool {
+    pub(crate) fn mist_step_out(&mut self) -> bool {
         if self.fog.placing.hold.is_some() {
             Mists::hold(self, None);
             return true;

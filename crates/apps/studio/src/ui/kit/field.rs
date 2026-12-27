@@ -1,6 +1,6 @@
 //! Values: a combo, a text box, a search box, a number, a vector, a
-//! colour, a slider, a reference to a tag and a string id. Each is
-//! [`size::FIELD`] tall and fills the width it is given.
+//! colour, a slider and a reference to a tag. Each is [`size::FIELD`] tall
+//! and fills the width it is given.
 
 use std::cell::Cell;
 
@@ -145,6 +145,11 @@ pub(crate) struct Combo<'a> {
 /// A list longer than this has a search at its top.
 const LONG: usize = 14;
 
+thread_local! {
+    /// What is typed in the open list's search.
+    static TYPED: Cell<Option<String>> = const { Cell::new(None) };
+}
+
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
         Self { id, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
@@ -274,7 +279,7 @@ impl<'a> Combo<'a> {
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize) -> Option<usize> {
         let _list = menu::popup(ui, list)?;
         let w = self.width.max(200.0);
-        let (mut typed, _) = TYPED.take().unwrap_or_default();
+        let mut typed = TYPED.take().unwrap_or_default();
         let opening = ui.is_window_appearing();
         if opening {
             ui.set_keyboard_focus_here();
@@ -302,7 +307,7 @@ impl<'a> Combo<'a> {
         if picked.is_some() {
             ui.close_current_popup();
         }
-        TYPED.set(Some((typed, false)));
+        TYPED.set(Some(typed));
         picked
     }
 }
@@ -559,12 +564,17 @@ impl<'a> Number<'a> {
     }
 }
 
+/// The button that opens **Steer in 3D** ([`super::steer`]), at the right of
+/// a position's numbers or a marker's name.
+pub(crate) fn steer_button<'a>(id: &'a str, off: Option<&'a str>) -> Button<'a> {
+    Button::new(id, "Steer in 3D", "Places it and turns it over the model: Return keeps it, Escape goes back").icon(Icon::Steer).beside_field().off(off)
+}
+
 /// What was done to a [`Vector`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VectorHit {
     pub changed: bool,
-    /// Steer was pressed: the 3D view takes the pointer and turns it,
-    /// Return keeps it and Escape puts it back ([`super::bar::steer_note`]).
+    /// **Steer in 3D** was pressed ([`super::steer`]).
     pub steer: bool,
 }
 
@@ -588,10 +598,7 @@ impl Vector<'_> {
         const GAP: f32 = 4.0;
         const AXIS: [&str; 4] = ["X", "Y", "Z", "W"];
         let id = format!("{}-steer", self.id);
-        let steer = Button::new(&id, "Steer in 3D", "Takes over the 3D view to turn it there: Return keeps it, Escape goes back")
-            .icon(Icon::Steer)
-            .beside_field()
-            .off(self.off);
+        let steer = steer_button(&id, self.off);
         let steer_w = if self.steers { steer.natural(ui) + GAP } else { 0.0 };
         let n = value.len().max(1) as f32;
         let each = ((self.width - steer_w - GAP * (n - 1.0)) / n).max(1.0);
@@ -791,122 +798,6 @@ impl TagField<'_> {
             Err(format!("It takes {}, not {class}", self.takes.join(" or ")))
         })
     }
-}
-
-/// What was asked of a [`string_id`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum StringHit {
-    /// Use this string.
-    Set(String),
-    /// Make this string, and use it.
-    New(String),
-    /// Rename the one in use, wherever it is used.
-    Rename(String),
-    /// Show what uses it.
-    UsedBy,
-}
-
-/// A string the level knows, and how many places use it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Known {
-    pub name: String,
-    pub used: usize,
-}
-
-thread_local! {
-    /// What is typed in the open string id's list, and whether it renames.
-    static TYPED: Cell<Option<(String, bool)>> = const { Cell::new(None) };
-}
-
-/// A string id: the string, and a list that finds another, makes one,
-/// renames it or shows what uses it. `find` answers the strings that fit
-/// what is typed, best first.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn string_id(
-    ui: &Ui,
-    id: &str,
-    tip: Tip<'_>,
-    value: &str,
-    used: usize,
-    width: f32,
-    change: Change,
-    off: Option<&str>,
-    find: impl Fn(&str) -> Vec<Known>,
-) -> Option<StringHit> {
-    let shown = if value.is_empty() { "None" } else { value };
-    let mut opened = false;
-    let on = {
-        let on = Combo::new(id, tip, shown, width - size::FIELD).icon(Icon::Label).change(change).off(off).face(ui);
-        let words = format!("used by {used}");
-        let w = ui.calc_text_size(&words)[0];
-        if !value.is_empty() && width > w + 150.0 {
-            text(ui, &theme::paint(), on.max[0] - 20.0 - w, on.min[1], size::FIELD, w + 1.0, t::DIM, &words);
-        }
-        controls::popup_anchor::keep_last_item(|| {
-            ui.same_line_with_spacing(0.0, 0.0);
-            let why = off.or(value.is_empty().then_some("The field has no string"));
-            opened = Tool::new(&format!("{id}-open"), Icon::FolderOpen, "Open", "Shows the string and everything that uses it").side(size::FIELD).off(why).show(ui);
-        });
-        on
-    };
-    if opened {
-        return Some(StringHit::UsedBy);
-    }
-    let list = format!("##{id}-strings");
-    if on.clicked && off.is_none() {
-        TYPED.set(Some((String::new(), false)));
-        menu::open_below(ui, &list, false);
-    }
-    let _list = menu::popup(ui, &list)?;
-    const W: f32 = 280.0;
-    let (mut typed, mut renames) = TYPED.take().unwrap_or_default();
-    if ui.is_window_appearing() {
-        ui.set_keyboard_focus_here();
-    }
-    let (hint, does) = if renames { ("The new name", "Type the string's new name") } else { ("Find or make a string", "Type to find a string") };
-    search(ui, &format!("{id}-find"), Tip::new(hint, does), hint, &mut typed, W);
-    let name = typed.trim().to_lowercase().replace(' ', "_");
-    let enter = ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter);
-    let mut hit = None;
-    if renames {
-        let empty = name.is_empty().then_some("Type the new name first");
-        let words = format!("Rename in {used} places");
-        if MenuRow::new("string-rename-go", &words).does("Renames the string wherever it is used").icon(Icon::Done).off(empty).show(ui)
-            || (enter && empty.is_none())
-        {
-            hit = Some(StringHit::Rename(name));
-        }
-    } else {
-        let found = find(&name);
-        for (n, known) in found.iter().take(10).enumerate() {
-            let does = format!("Used in {} places", known.used);
-            let row = MenuRow::new(&known.name, &known.name).does(&does).radio(known.name == value).show(ui);
-            if row || (enter && n == 0 && !name.is_empty()) {
-                hit = Some(StringHit::Set(known.name.clone()));
-            }
-        }
-        menu::rule(ui);
-        let exists = found.iter().any(|k| k.name == name);
-        let why = if name.is_empty() { Some("Type its name first") } else { exists.then_some("There is one by that name") };
-        let words = if name.is_empty() { "New string".to_owned() } else { format!("New string {name}") };
-        if MenuRow::new("string-new", &words).does("Makes the string and uses it").icon(Icon::New).off(why).show(ui) {
-            hit = Some(StringHit::New(name));
-        }
-        let none = value.is_empty().then_some("The field has no string");
-        if MenuRow::new("string-rename", "Rename").does("Renames the string wherever it is used").check(false).off(none).show(ui) {
-            (typed, renames) = (value.to_owned(), true);
-        }
-        let words = format!("Used by {used}");
-        if MenuRow::new("string-used", &words).does("Shows what uses the string").icon(Icon::Link).off(none).show(ui) {
-            hit = Some(StringHit::UsedBy);
-        }
-    }
-    if hit.is_some() {
-        ui.close_current_popup();
-    } else {
-        TYPED.set(Some((typed, renames)));
-    }
-    hit
 }
 
 /// A value that is only shown, or that opens what holds it: raw bytes, a

@@ -3,16 +3,20 @@
 //! [`scenario_edit::Session`], the tag edits of the open map's
 //! [`super::TagDoc`], the edits of the level's events
 //! ([`super::events`]), the moves of its ready-made structures
-//! ([`super::standing`]) and the level's colours changed together
-//! ([`super::colours`]), newest first wherever each was made. All number
+//! ([`super::standing`]), and the level's colours and its pictures changed
+//! together ([`super::colours`]), newest first wherever each was made. All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
 //!
 //! Redo takes the oldest undone step, unless a newer one was made after it
 //! was undone: that step made it wrong. A tag's tab still steps its own
-//! edits alone (`App::undo_redo_doc`).
+//! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
+//! with the meshes' steps in their place in it ([`App::model_step`]): the
+//! geometry session numbers its steps on the same counter.
 use super::App;
+#[cfg(feature = "native")]
+use super::modeling::ModelAction;
 
 /// Which stack a step of the map is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,15 +26,17 @@ enum Stack {
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
-    #[cfg(feature = "native")]
     Events,
     /// Where the ready-made structures stand ([`super::standing`]).
     #[cfg(feature = "native")]
     Structures,
     /// Many colours of the level's sky, water and lights, in the
-    /// Environment tool's history ([`super::environment_undo`]).
-    #[cfg(feature = "native")]
+    /// Environment tool's history ([`super::environment_undo`]), or its air
+    /// and its mist together.
     Colours,
+    /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
+    #[cfg(feature = "native")]
+    Pictures,
 }
 
 impl App {
@@ -39,12 +45,12 @@ impl App {
         [
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
-            #[cfg(feature = "native")]
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
-            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(true)),
+            #[cfg(feature = "native")]
+            (Stack::Pictures, self.pictures_newest()),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
@@ -53,21 +59,31 @@ impl App {
 
     /// The map's step Redo takes next, and its number.
     fn map_redo(&self) -> Option<(Stack, u64)> {
-        let floor = self.map_top().map_or(0, |(_, serial)| serial);
+        self.map_redo_over(self.map_top().map_or(0, |(_, serial)| serial))
+    }
+
+    /// The map's oldest undone step newer than `floor`.
+    fn map_redo_over(&self, floor: u64) -> Option<(Stack, u64)> {
         let placements = self.session.redo_serial().filter(|serial| *serial > floor);
         [
             (Stack::Placements, placements),
             (Stack::Tags, self.tags.oldest_undone(floor)),
-            #[cfg(feature = "native")]
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
-            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
+            #[cfg(feature = "native")]
+            (Stack::Pictures, self.pictures_undone(floor)),
         ]
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
         .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// The number of the step Undo takes next.
+    #[cfg(feature = "native")]
+    pub(super) fn map_newest(&self) -> Option<u64> {
+        self.map_top().map(|(_, serial)| serial)
     }
 
     /// Whether the map can undo, and redo.
@@ -75,15 +91,79 @@ impl App {
         (self.map_top().is_some(), self.map_redo().is_some())
     }
 
+    /// The step Undo (`undo`) or Redo takes next on a model's page: a
+    /// mesh's (`None`), or one of the map's.
+    #[cfg(feature = "native")]
+    fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
+        let mesh = &self.modeling.session;
+        let (top, mesh_top) = (self.map_top(), mesh.step_serial());
+        let number = |step: Option<(Stack, u64)>| step.map(|(_, serial)| serial);
+        if undo {
+            return if mesh_top > number(top) { Some(None) } else { top.map(Some) };
+        }
+        let floor = number(top).max(mesh_top).unwrap_or(0);
+        let (redo, mesh_redo) = (self.map_redo_over(floor), mesh.redo_serial().filter(|serial| *serial > floor));
+        match (redo, mesh_redo) {
+            (Some((_, map)), Some(mesh)) if mesh < map => Some(None),
+            (Some(step), _) => Some(Some(step)),
+            (None, Some(_)) => Some(None),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether a model's page can undo, and redo.
+    #[cfg(feature = "native")]
+    pub(super) fn model_can(&self) -> (bool, bool) {
+        (self.model_next(true).is_some(), self.model_next(false).is_some())
+    }
+
+    /// One step of the model in front back (`undo`) or again: the newest of
+    /// the map's and the open meshes'. `false` with none to take.
+    #[cfg(feature = "native")]
+    pub(super) fn model_step(&mut self, undo: bool) -> bool {
+        self.sync_tags();
+        match self.model_next(undo) {
+            None => false,
+            Some(Some(step)) => self.take_map_step(step, undo),
+            Some(None) => {
+                self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });
+                true
+            }
+        }
+    }
+
     /// One step of the map back (`undo`) or again, said in the log.
     /// `false` with none to take. One a compiled script stands on is not
-    /// taken, and the log says why.
+    /// taken, and the log says why. Colours and pictures of the level that
+    /// were changed together are two stacks' and one step.
     pub(super) fn map_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
-        let next = if undo { self.map_top() } else { self.map_redo() };
-        let Some((stack, serial)) = next else {
-            return false;
-        };
+        self.map_next(undo).is_some_and(|step| self.take_map_step(step, undo))
+    }
+
+    /// Step `serial` of `stack` back (`undo`) or again.
+    #[cfg(not(feature = "native"))]
+    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+        self.map_step_of(stack, serial, undo)
+    }
+
+    /// Step `serial` of `stack` back (`undo`) or again, with the pictures
+    /// that were changed with it.
+    #[cfg(feature = "native")]
+    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+        let with = self.pictures_go_with(undo, serial);
+        let done = self.map_step_of(stack, serial, undo);
+        match self.map_next(undo) {
+            Some((stack, next)) if with == Some(next) => self.map_step_of(stack, next, undo) || done,
+            _ => done,
+        }
+    }
+
+    fn map_next(&self, undo: bool) -> Option<(Stack, u64)> {
+        if undo { self.map_top() } else { self.map_redo() }
+    }
+
+    fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
                 if let Some(why) = self.session.step_refusal(undo) {
@@ -96,7 +176,6 @@ impl App {
                 }
                 done
             }
-            #[cfg(feature = "native")]
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {
@@ -112,8 +191,15 @@ impl App {
                 }
                 label.is_some()
             }
-            #[cfg(feature = "native")]
             Stack::Colours => self.environment_undo_redo(undo),
+            #[cfg(feature = "native")]
+            Stack::Pictures => {
+                match self.pictures_step(undo) {
+                    Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
+                    Err(why) => self.error(why),
+                }
+                true
+            }
             Stack::Tags => {
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();

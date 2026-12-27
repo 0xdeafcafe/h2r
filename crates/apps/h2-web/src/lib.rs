@@ -20,7 +20,9 @@
 //! with Studio's edits.
 //!
 //! For a level's scenario document `h2w_scenario_open` does the same with
-//! the map and the shared caches beside it ([`scenario`]).
+//! the map and the shared caches beside it ([`scenario`]). What a picture,
+//! a model or a sound needs beside those comes by `h2w_files_read` when a
+//! screen shows it ([`on_demand`]).
 //!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
@@ -38,6 +40,8 @@ pub mod doc;
 pub mod movie;
 #[cfg(feature = "module")]
 pub mod music;
+#[cfg(feature = "scenario")]
+pub mod on_demand;
 pub mod ranges;
 pub mod report;
 #[cfg(feature = "scenario")]
@@ -302,6 +306,40 @@ mod editor {
         })())
     }
 
+    /// Parts of a level's files for Studio: `files` is a JSON list of
+    /// `{name, handle, inside?, runs}`, each run an offset and a length.
+    /// Their bytes go in the binary result (`on_demand::read_parts`);
+    /// answers how many the buffer has. Nothing is kept here.
+    ///
+    /// # Safety
+    /// `files_ptr..+files_len` is from `h2w_alloc`.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_files_read(files_ptr: *const u8, files_len: u32) -> u32 {
+        #[derive(serde::Deserialize)]
+        struct Part {
+            #[serde(flatten)]
+            file: LevelFile,
+            runs: Vec<(u64, u64)>,
+        }
+        // SAFETY: the caller's contract.
+        let files = unsafe { path_arg(files_ptr, files_len) };
+        answer((|| -> Result<usize, String> {
+            let files: Vec<Part> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
+            let mut open = Vec::new();
+            for Part { file: f, runs } in files {
+                let (base, len) = region(f.handle, &f.inside)?;
+                let file: std::sync::Arc<dyn hostfs::ReadOnly> =
+                    std::sync::Arc::new(PageRegion { handle: f.handle, base, len });
+                open.push((f.name, file, runs));
+            }
+            let bytes = on_demand::read_parts(open)?;
+            let held = bytes.len();
+            SAVED.with_borrow_mut(|s| *s = bytes);
+            Ok(held)
+        })())
+    }
+
     /// Read the retail ASF for one cue into the binary result buffer. The
     /// handle is either mainmenu.map itself or the ISO containing it.
     #[unsafe(no_mangle)]
@@ -354,6 +392,44 @@ mod editor {
             };
             SAVED.with_borrow_mut(|s| *s = out.into_inner());
             Ok(serde_json::json!({ "bytes": n }))
+        })())
+    }
+
+    /// The patch from the map `h2w_doc_open` named to itself with Studio's
+    /// changes in it (`scenario::patch`), into the binary result. `text` is
+    /// its description. Answers `{sha256, bytes}`. The map is read whole
+    /// here, and given up with the answer.
+    ///
+    /// # Safety
+    /// Each pointer and length is from `h2w_alloc`, or the length is 0.
+    #[cfg(feature = "scenario")]
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_doc_patch(
+        handle: u32,
+        path_ptr: *const u8,
+        path_len: u32,
+        text_ptr: *const u8,
+        text_len: u32,
+        changes_ptr: *const u8,
+        changes_len: u32,
+    ) -> u32 {
+        // SAFETY: the caller's contract.
+        let (path, text) = unsafe { (path_arg(path_ptr, path_len), path_arg(text_ptr, text_len)) };
+        // SAFETY: the caller's contract.
+        let changes = unsafe { std::slice::from_raw_parts(changes_ptr, changes_len as usize) };
+        answer((|| -> Result<scenario::Patched, String> {
+            let (base, len) = region(handle, &path)?;
+            let mut map = vec![0; len as usize];
+            let mut at = 0;
+            while at < map.len() {
+                match page_read(handle, base + at as u64, &mut map[at..]).map_err(|e| e.to_string())? {
+                    0 => return Err("the map is cut short".into()),
+                    n => at += n as usize,
+                }
+            }
+            let (patched, patch) = scenario::patch(&map, changes, &text)?;
+            SAVED.with_borrow_mut(|s| *s = patch);
+            Ok(patched)
         })())
     }
 

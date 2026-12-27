@@ -90,6 +90,7 @@ pub(crate) fn register_games() {
 mod animation;
 pub mod assets;
 pub mod base;
+pub mod brought;
 pub mod authored;
 mod bitmap;
 mod bitmap_images;
@@ -155,6 +156,8 @@ mod sandbox_weapon_icon;
 pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
+pub mod colours;
+pub mod stored_colours;
 mod fog_item;
 mod baked_light;
 mod skybox_item;

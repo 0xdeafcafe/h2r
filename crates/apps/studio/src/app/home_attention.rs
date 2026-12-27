@@ -140,7 +140,7 @@ impl App {
         rows
     }
 
-    /// Whether there is no tag tree to index. The tag library stands beside
+    /// Whether there is no tag tree to index. The Library stands beside
     /// the document's pages, not beside the Start Page, so that page says it
     /// itself, under Needs you.
     /// [`App::index`] also starts the Index's build when a tree exists, as

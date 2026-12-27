@@ -1,0 +1,90 @@
+# Scripts
+
+Status: Built in the native Studio. The browser has no Scripts page.
+Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler).
+Switch: none.
+
+```text
+ New | Back | Check Revert | Insert Ask AI | Open in  Put it in the test             [Save to the level]
++-------------------+  +------------------------------------------+  +-------------------------------+
+| [ Search        ] |  |  1  (script startup void main            |  | Properties | Functions        |
+| v Globals       1 |  |  2    (begin                             |  | [] main                       |
+|     count   short |  |  3      (helper)                         |  | Runs once, when the level     |
+| v Scripts       2 |  |  4      (sleep_until                     |  | starts                        |
+|   | helper static |  |  5        (volume_test_objects zone      |  | v Script                      |
+|     main  startup |  |                    +------------------+  |  |  Kind              startup    |
+|                   |  |                    | zone      volume |  |  |  Nodes                  15    |
+|                   |  |                    +------------------+  |  | v Refers to                 3 |
+|                   |  |                                          |  |  [] helper           script   |
+|                   |  |                                          |  | v Used by                   0 |
+| 1 to save         |  |                                          |  |                               |
++-------------------+  +------------------------------------------+  +-------------------------------+
+| Problems 1 | In the game | Recordings 3 | Working copy                                              |
+|  ! It goes nowhere: no object is named "door"                       | 12:9                          |
++----------------------------------------------------------------------------------------------------+
+ (sleep_until <boolean>)            Ln 4, Col 9   1 problem   Not in the level yet   204 nodes free
+```
+
+A level's scripts and globals, read out of the level by the game's own
+executable. **Level > Scripts** opens them in a tab of the level's. Comments,
+layout and the source's file names are not in a level, so none are shown. What
+the data is and how it is read, compiled and linked is in
+[rich-editors.md](../rich-editors.md#scripts).
+
+## The list
+
+| Part | Does |
+|---|---|
+| Search | Names first, then lines of the text, each hit with the line that has it. **Up**, **Down** and **Return** move through them |
+| Scripts, Globals | Each with its kind, or a global's type. A press shows its text |
+| A mark on a row | It has changes that are not in the level |
+| Not in the level | Changes to something this version of the level does not have. A press copies the text, the bin lets it go |
+
+## The text
+
+It is typed in where it stands: there is no other mode to go into. What is typed
+stays here, script by script, until it is saved to the level, and while other
+scripts are shown.
+
+| In the text | Does |
+|---|---|
+| A `(`, a name or **Ctrl+Space** | The list of what can stand there |
+| The pointer over a name | What it is, what is wrong with it, and where a press with **Cmd** held goes |
+| **Cmd** and a press | Shows the script or global, selects the object or volume in the level, or opens the tag |
+| **Cmd+Return** | Check |
+
+When the level's own text of a script changes under changes made here, a band
+over the text asks: **Keep mine** or **Take the level's**.
+
+## The bar
+
+| Tool | Does | Off when |
+|---|---|---|
+| New | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
+| Back | Shows the one before | It is the first |
+| Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |
+| Revert | Lets the changes go | There are none |
+| Insert | Finds a script, a global, a function or a name of the level and puts it in at the cursor, a call with its first argument selected | Nothing is shown |
+| Ask AI | Sends the script and what to change to the Chat ([studio-chat.md](../studio-chat.md#ask-ai)) | Nothing is shown |
+| Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
+| Put it in the test | Saves, and loads the level again in the running test | No test of this level runs |
+| Save to the level | Compiles it into the open level as one step of **Undo**. Saving the level writes the file | There are no changes |
+
+## The panes
+
+| Pane | Has |
+|---|---|
+| Properties | What it is and when it runs, the nodes it takes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
+| Functions | Every function of the game: what it takes and answers, and where its name comes from. A press puts it in at the cursor. **Names** picks a script listing that names more of them |
+| Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
+| In the game | An expression for the running game, and its answer |
+| Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
+| Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
+
+## With nothing to show
+
+| When | The page |
+|---|---|
+| The game's executable is not beside the level | Says what is missing and every place it looked, with **Look again** |
+| The level has no scripts | Says so, with **New script** |
+| Nothing has the words searched for | The list says so, with **Clear the search** |

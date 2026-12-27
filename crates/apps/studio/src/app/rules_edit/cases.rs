@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+use hostfs::{self as fs, PathExt};
 use rules::builtin;
 use rules::expect::{self, Expect, Miss};
 use rules::scenario::Scenario;
@@ -118,7 +119,7 @@ fn stem(path: &Path) -> Option<&str> {
 }
 
 fn files_in(dir: &Path, extension: &str) -> Vec<PathBuf> {
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(read) = fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<PathBuf> =
         read.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == extension)).collect();
     out.sort();
@@ -147,8 +148,8 @@ fn run(src: &str, case: &Case) -> CaseRun {
     let of = hash(src);
     let (json, printed) = match &case.from {
         Origin::Builtin(json) => ((*json).to_owned(), None),
-        Origin::File(path) => match std::fs::read_to_string(path) {
-            Ok(json) => (json, std::fs::read_to_string(path.with_extension("expected")).ok()),
+        Origin::File(path) => match fs::read_to_string(path) {
+            Ok(json) => (json, fs::read_to_string(path.with_extension("expected")).ok()),
             Err(e) => return CaseRun::refused(format!("{}: {e}", path.display()), of),
         },
     };
@@ -269,7 +270,7 @@ impl RulesEditor {
         };
         let folder = dir.join(FOLDER);
         let file = folder.join(format!("{own}_{word}.json"));
-        if file.exists() {
+        if file.fs_exists() {
             return Err(format!("{} is there already: give it another name", file.display()));
         }
         let setup = sim::Setup { seed, length: Some(KEPT_SECONDS), ..sim::Setup::default() };
@@ -281,8 +282,8 @@ impl RulesEditor {
         }
         scenario.expect = Some(Expect::of(&tested.run));
         let json = serde_json::to_string(&scenario).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        std::fs::write(&file, json + "\n").map_err(|e| format!("{}: {e}", file.display()))?;
+        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        fs::write(&file, json + "\n").map_err(|e| format!("{}: {e}", file.display()))?;
         self.cases_read();
         let kept = format!("{own}_{word}");
         if self.cases.list.iter().any(|c| c.name == kept) {

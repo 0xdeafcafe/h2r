@@ -414,8 +414,7 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    let want = [Kind::Face, Kind::Light];
-    assert_eq!(lost, want.into());
+    assert_eq!(lost, [Kind::Light].into());
     let text = out.limits_text();
     assert!(
         text.starts_with("Lights: not played: ") || text.contains("\nLights: not played: "),

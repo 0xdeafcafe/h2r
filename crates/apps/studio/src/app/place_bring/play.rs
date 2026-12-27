@@ -4,11 +4,13 @@
 //! build over it then lays the tags in from the tag tree, as the package's
 //! own build does, and puts the placements back where they were
 //! (`Scenario::left_out_doc`). The document's own copies of the map's tags
-//! (`TagDoc::copy_tag`) come the same way, each whole as it stands. The
+//! (`TagDoc::copy_tag`) come the same way, each whole as it stands, and a
+//! model brought in is made of its file again with its edits after it. The
 //! level's own fog goes in after them, as its package's item has it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use ::content::fog_doc::{FogDoc, LevelFog};
 use ::content::{creatures_doc, level_doc};
@@ -23,6 +25,7 @@ use map::{Map, TagId};
 use scenario_edit::Scenario;
 use scenario_edit::marker_view::game_markers::record::tail_len;
 
+use super::super::tag_doc::Brought;
 use super::super::{App, creatures, edit_lines};
 
 /// A tag the build over a play copy adds.
@@ -37,6 +40,8 @@ enum What {
     Taken(String),
     /// All of it, in lines.
     Whole(TagEdit),
+    /// The model of a mesh file, and what is changed in its tags.
+    Mesh(Arc<[u8]>, Vec<TagEdit>),
 }
 
 /// The package the build over the copy is of. It is written nowhere.
@@ -86,28 +91,35 @@ fn package(map: &str, adds: &[Add], docs: Vec<(Kind, String)>) -> Result<Loaded,
         let source = format!("{n}/added.{}.yaml", add.group);
         let path = Some(add.path.clone());
         match &add.what {
-            What::Taken(from) => items.push((Kind::Tag, source, path, format!("take: '{from}'\n"))),
+            What::Taken(from) => items.push((Kind::Tag, source, path, format!("take: '{from}'\n").into_bytes())),
+            What::Mesh(glb, edits) => {
+                items.push((Kind::Model, format!("{n}/added.glb"), path, glb.to_vec()));
+                for (k, edit) in edits.iter().enumerate() {
+                    let lines = edits_text(std::slice::from_ref(edit))?.into_bytes();
+                    items.push((Kind::Edits, format!("{n}/lines-{k}.yaml"), Some(edit.tag.clone()), lines));
+                }
+            }
             What::Whole(edit) => {
-                items.push((Kind::Tag, source, path, "fields: {}\n".into()));
-                let lines = edits_text(std::slice::from_ref(edit))?;
+                items.push((Kind::Tag, source, path, b"fields: {}\n".to_vec()));
+                let lines = edits_text(std::slice::from_ref(edit))?.into_bytes();
                 items.push((Kind::Edits, format!("{n}/lines.yaml"), Some(edit.tag.clone()), lines));
             }
         }
     }
     for (kind, text) in docs {
         let source = if kind == Kind::Creatures { creatures_doc::file(map) } else { level_doc::file(map) };
-        items.push((kind, source, None, text));
+        items.push((kind, source, None, text.into_bytes()));
     }
     of_items(map, items)
 }
 
 /// An item: its kind, the file it is of, the tag it names, and the file.
-type Held = (Kind, String, Option<String>, String);
+type Held = (Kind, String, Option<String>, Vec<u8>);
 
 fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
-    for (kind, source, tag, text) in held {
+    for (kind, source, tag, held) in held {
         items.push(Item {
             kind,
             source: Some(source.clone()),
@@ -119,7 +131,7 @@ fn of_items(map: &str, held: Vec<Held>) -> Result<Loaded, String> {
             like: None,
             preset: None,
         });
-        files.insert(source, text.into_bytes());
+        files.insert(source, held);
     }
     let info = Header {
         format: PACKAGE_FORMAT,
@@ -154,6 +166,17 @@ impl App {
         };
         let copies = self.tags.copies().into_iter().map(|(id, _)| id);
         out.extend(copies.filter(|id| copy(id).is_some_and(|key| creatures::file::uses(flocks, &key))));
+        out
+    }
+
+    /// What is changed in the tags `mesh` was made into: what the packages
+    /// have for `map`, then what is not saved yet.
+    fn edits_of_mesh(&self, mesh: &Brought, map: &str) -> Vec<TagEdit> {
+        let own: Vec<String> = mesh.tags.iter().filter_map(|(_, _, id)| edit_lines::tag_ref(&self.tags, *id)).collect();
+        let saved = self.stack_packages().into_iter().filter_map(|pkg| self.patches_read(&pkg).ok()).flatten();
+        let saved = saved.filter(|p| p.on && p.reaches(map, None) && !(p.set.is_empty() && p.block.is_empty()) && own.iter().any(|t| t.eq_ignore_ascii_case(&p.tag)));
+        let mut out: Vec<TagEdit> = saved.map(|p| TagEdit { tag: p.tag, was: None, block: p.block, set: p.set }).collect();
+        out.extend(mesh.tags.iter().filter_map(|(_, _, id)| edit_lines::of_tag(&self.tags, *id)));
         out
     }
 
@@ -242,7 +265,15 @@ impl App {
         // A copy may name the ones made before it, so all of them go in.
         let copies = if placed.iter().any(|id| self.tags.copied(*id).is_some()) { self.tags.copies() } else { Vec::new() };
         let mut left = Vec::new();
+        // A model of a file comes first: the copies name it.
+        for mesh in copies.iter().filter_map(|(id, _)| self.tags.brought_as(*id).filter(|m| m.model() == Some(*id))) {
+            let edits = self.edits_of_mesh(mesh, map);
+            adds.push(Add { group: "hlmt".into(), path: mesh.path.clone(), what: What::Mesh(mesh.glb.clone(), edits) });
+        }
         for (id, _) in copies {
+            if self.tags.brought_as(id).is_some() {
+                continue;
+            }
             let Some(tag) = self.tags.tag(id) else { continue };
             let (edit, skipped) = edit_lines::whole(&self.tags, id).ok_or_else(|| what(format!("{} does not read", tag.name)))?;
             left.extend(skipped);

@@ -3,7 +3,7 @@
 //! do.
 
 use super::*;
-use crate::api::sound::tests::mouth_map;
+use crate::api::sound::tests::{line_map, mouth_map};
 use crate::app::lips::{By, Front as Of};
 use crate::app::{NavAction, tag_tests};
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -39,10 +39,14 @@ fn shown(app: &mut App) -> Arc<Showing> {
 
 /// `test` on the Lips page of the invented line.
 fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    page_of(name, mouth_map(), test);
+}
+
+fn page_of(name: &str, map: Vec<u8>, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let dir = Temp::new(name);
-    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, mouth_map(), tag_tests::registry());
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, map, tag_tests::registry());
     app.audition.headless = true;
     let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"snd!").expect("the invented sound").id;
     app.dispatch(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
@@ -123,6 +127,17 @@ fn the_mouth_is_drawn_from_the_sound_and_put_back() {
         assert_eq!(shown(app).sheet.by, By::Loudness);
         press(h, app, "tools-lips>##lips-undo");
         assert_eq!(shown(app).curve, came);
+    });
+}
+
+#[test]
+fn a_line_without_a_mouth_has_its_tools_and_the_first_gives_it_one() {
+    page_of("lips-give", line_map(), |h, app| {
+        assert_eq!(shown(app).sheet.by, By::Missing);
+        press(h, app, "tools-lips>##lips-from-sound");
+        let s = shown(app);
+        assert_eq!((s.sheet.by, s.given), (By::Loudness, true));
+        assert!(s.curve.iter().any(|&open| open > 0));
     });
 }
 

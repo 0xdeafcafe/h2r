@@ -15,7 +15,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 use super::pool_tool::{Screen, apart};
 use super::stage::Stage;
 use super::{Pointer, Press};
-use crate::app::blockout::{axis_param, ground_hit};
+use crate::app::rays::{axis_param, ground_hit};
 use crate::theme::{ACCENT, faded};
 use crate::ui::controls;
 

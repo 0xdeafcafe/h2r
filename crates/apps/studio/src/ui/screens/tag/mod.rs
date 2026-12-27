@@ -19,19 +19,18 @@ pub(in crate::ui) mod jump;
 mod levels;
 mod links;
 pub(in crate::ui) mod path;
-#[cfg(feature = "native")]
 mod preview;
-mod rename;
 pub(in crate::ui) mod side;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
 mod try_it;
 #[cfg(feature = "native")]
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::{history, levels, preview};
+use browser::{history, levels, try_it};
 pub(super) use form::missing;
-pub(super) use rename::draw as renames;
 
 use map::TagId;
 use tags::repo::TagKey;

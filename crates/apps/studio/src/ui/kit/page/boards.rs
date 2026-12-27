@@ -102,6 +102,9 @@ fn worked_on(ui: &Ui, over: &Over) {
     over.arms(&Arms { at: [0.38, 0.7], ends: [Some([0.48, 0.66]), Some([0.34, 0.6]), Some([0.38, 0.52])], square: false }, Some(2));
     let ring = |r: [f32; 2]| (0..=24).map(|n| (n as f32 * std::f32::consts::TAU / 24.0).sin_cos()).map(|(s, c)| [0.9 + c * r[0], 0.8 + s * r[1]]).collect();
     over.rings(&[ring([0.05, 0.1]), ring([0.02, 0.1]), ring([0.05, 0.04])], None);
+    let shape = |at: [f32; 2], r: [f32; 2]| (0..6).map(|n| [n, n + 1].map(|n| (n as f32 * std::f32::consts::TAU / 6.0).sin_cos()).map(|(s, c)| [at[0] + c * r[0], at[1] + s * r[1]])).collect::<Vec<_>>();
+    over.lines(&shape([0.7, 0.86], [0.05, 0.08]), t::BUMP_BODY, true);
+    over.lines(&shape([0.7, 0.86], [0.07, 0.11]), t::BUMP_SKIN, false);
     over.boxed([0.02, 0.82], [0.1, 0.94]);
     over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
@@ -252,7 +255,7 @@ impl Boards {
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
-            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave });
+            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave, picture: None });
             Clip { id, from, to: from + 0.7, name: "door", does: "Drag its name to move it", colour: ink::SOUND, moves: id == 1, trims: [true; 2], fades: Some([0.0, 0.1]), wave, ..Clip::default() }
         };
         let tracks = [

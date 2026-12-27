@@ -78,9 +78,9 @@ Every entry point opens one New tag flow (`App::open_new_tag`,
 
 | Entry point | Scope | Prefill |
 |---|---|---|
-| tag library **New tag…** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
+| Library, **New tag** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
 | Viewport **More > New scenario tag…** and its key | the open map | the page in front |
-| UI Screens **New screen tag…** | Main menu | the page in front |
+| UI screens **New screen tag…** | Main menu | the page in front |
 | HUD **New HUD tag…** | the HUD's map | the page in front |
 | `shell.dialog {id:"new-tag"}` | All scenarios | the page in front |
 | Tag header **More > New tag…** | the link's own scope: All scenarios for a tag that reaches every map, the map for a level's tag (`frame::Scope`), never the loaded map's alone | the link's folder and type (`ui/frame/tag_header.rs`) |

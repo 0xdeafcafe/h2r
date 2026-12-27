@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { DocOpened, DocSaved, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import type { DocOpened, DocPatched, DocSaved, FilesRead, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -24,7 +24,9 @@ interface Exports {
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
+  h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
+  h2w_doc_patch(handle: number, pathPtr: number, pathLen: number, textPtr: number, textLen: number, changesPtr: number, changesLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -202,11 +204,30 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { ...info, files } satisfies ScenarioOpened }, [files]);
         break;
       }
+      case "files.read": {
+        call(m, (p, n) => m.h2w_files_read(p, n), JSON.stringify(q.files));
+        const files = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { files } satisfies FilesRead }, [files]);
+        break;
+      }
       case "doc.save": {
         const path = new TextEncoder().encode(q.inside ?? "");
         const info = callWith(m, ([pp, pl, xp, xl]) => m.h2w_doc_save(q.handle, pp!, pl!, xp!, xl!), path, new Uint8Array(q.patches)) as Omit<DocSaved, "blob">;
         const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
         reply({ ok: { ...info, blob } satisfies DocSaved });
+        break;
+      }
+      case "doc.patch": {
+        const enc = new TextEncoder();
+        const info = callWith(
+          m,
+          ([pp, pl, tp, tl, cp, cl]) => m.h2w_doc_patch(q.handle, pp!, pl!, tp!, tl!, cp!, cl!),
+          enc.encode(q.inside ?? ""),
+          enc.encode(q.text),
+          new Uint8Array(q.changes),
+        ) as Omit<DocPatched, "patch">;
+        const patch = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, patch } satisfies DocPatched }, [patch]);
         break;
       }
       case "movie.open": {

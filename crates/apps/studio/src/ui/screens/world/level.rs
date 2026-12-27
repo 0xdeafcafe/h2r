@@ -5,30 +5,24 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
-#[cfg(feature = "native")]
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
 use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
-#[cfg(feature = "native")]
 use water_edit::LEVEL;
 
 use super::parts;
-#[cfg(feature = "native")]
 use super::water;
 #[cfg(feature = "native")]
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
-#[cfg(feature = "native")]
 use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 #[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
-#[cfg(feature = "native")]
-use crate::app::EncounterAction;
-use crate::app::{Action, App, tag_api};
+use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
@@ -123,15 +117,11 @@ enum Did {
     #[cfg(feature = "native")]
     Structure(bool),
     /// Water of the level's own, by its id.
-    #[cfg(feature = "native")]
     Pool(String),
     /// Water `water.add` placed.
-    #[cfg(feature = "native")]
     Water(String),
-    #[cfg(feature = "native")]
     BuiltIn(String),
     Take(WorldTool),
-    #[cfg(feature = "native")]
     Squad(usize),
     #[cfg(feature = "native")]
     Brush(String),
@@ -486,7 +476,6 @@ impl Tree<'_> {
         self.rest("volumes", found.len());
     }
 
-    #[cfg(feature = "native")]
     fn waters(&mut self, app: &App) {
         let ui = self.ui;
         let sheets = app.water.shown();
@@ -544,7 +533,6 @@ impl Tree<'_> {
         }
     }
 
-    #[cfg(feature = "native")]
     fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
@@ -644,8 +632,8 @@ impl Tree<'_> {
         if self.finding() {
             return;
         }
-        let does = "Not in the browser: the tools that read and change them need files the page has not got";
-        Row::new("level-left-out", "Water, squads and block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
+        let does = "Not in the browser: a block-out is made of files in a package, which the page does not open";
+        Row::new("level-left-out", "Block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
     }
 
     /// What the bots' ground is built from, and the build of it.
@@ -909,19 +897,15 @@ impl Level {
             did: Vec::new(),
         };
         #[cfg(feature = "native")]
-        {
-            tree.structures(app, cx.actions);
-            tree.waters(app);
-        }
+        tree.structures(app, cx.actions);
+        tree.waters(app);
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
         }
         tree.volumes(app, cx.actions);
+        tree.squads(app);
         #[cfg(feature = "native")]
-        {
-            tree.squads(app);
-            tree.brushes(app);
-        }
+        tree.brushes(app);
         tree.goals(app, cx.actions);
         #[cfg(not(feature = "native"))]
         tree.left_out();
@@ -964,19 +948,16 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                 app.info(why);
             }
         }
-        #[cfg(feature = "native")]
         Did::Pool(id) => {
             if take(app, WorldTool::Water) {
                 app.pool_pick(Some(id));
             }
         }
-        #[cfg(feature = "native")]
         Did::Water(id) => {
             if take(app, WorldTool::Water) {
                 app.water.select_placed(Some(id));
             }
         }
-        #[cfg(feature = "native")]
         Did::BuiltIn(id) => {
             if take(app, WorldTool::Water)
                 && let Err(why) = app.water_select_builtin(&id)
@@ -987,7 +968,6 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Take(tool) => {
             take(app, tool);
         }
-        #[cfg(feature = "native")]
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));

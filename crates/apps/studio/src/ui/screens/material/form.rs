@@ -467,11 +467,7 @@ impl Form {
         let known = cx.app.shown_tags().tags().iter().any(|t| t.group == words::BITM && t.name == now);
         let does = if named.does.is_empty() { "A picture the material reads" } else { named.does };
         let small = self.thumbs.get(now).copied();
-        #[cfg(feature = "native")]
-        let note = used;
-        #[cfg(not(feature = "native"))]
-        let note = &format!("{used} {}", crate::app::art::NO_PICTURES);
-        let tip = Tip::new(&named.name, does).note(note).picture(small);
+        let tip = Tip::new(&named.name, does).note(used).picture(small);
         let stands = places.each_ref().map(|p| cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, p));
         // The row is marked as the most of its three.
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));

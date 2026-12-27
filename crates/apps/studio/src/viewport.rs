@@ -8,12 +8,18 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
+pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]
 pub(crate) mod edit_picture;
+#[cfg(any(test, not(feature = "native")))]
+mod edited_surface;
 pub(crate) mod gameplay;
+mod geometry_tool;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
+#[cfg(not(feature = "native"))]
+mod ground_picture;
 pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
@@ -24,9 +30,15 @@ pub(crate) mod picture_marks;
 pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
+mod pool_tool;
 pub(crate) mod stage;
+pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+#[cfg(any(test, not(feature = "native")))]
+mod water_picture;
+pub(crate) mod water_tool;
 pub(crate) mod world_marks;
+pub(crate) mod worn;
 
 // The tools with documents of their own, and the game's picture.
 #[cfg(feature = "native")]
@@ -39,13 +51,9 @@ mod level_tools;
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
-#[cfg(feature = "native")]
 pub(crate) mod brush;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_area;
-#[cfg(feature = "native")]
 mod bsp_build;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
 #[cfg(feature = "native")]
 pub(crate) mod building_tool;
@@ -58,13 +66,11 @@ pub(crate) mod cinematics;
 #[cfg(feature = "native")]
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
-pub(crate) mod daylight;
-#[cfg(feature = "native")]
 mod decals;
-#[cfg(feature = "native")]
 pub(crate) mod encounters;
-#[cfg(feature = "native")]
 pub(crate) mod event_tool;
+pub(crate) mod fog_tool;
+mod mist_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
@@ -73,15 +79,11 @@ pub(crate) mod ghost;
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
-#[cfg(feature = "native")]
 mod light_tool;
-#[cfg(feature = "native")]
 mod lighting;
-#[cfg(feature = "native")]
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
-#[cfg(feature = "native")]
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;
@@ -91,26 +93,14 @@ pub(crate) mod playtest;
 pub(crate) mod readiness;
 #[cfg(feature = "native")]
 mod round_marks;
-#[cfg(feature = "native")]
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
-#[cfg(feature = "native")]
 mod sky_tool;
 #[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]
-pub(crate) mod terrain_tool;
-#[cfg(feature = "native")]
-mod pool_tool;
-#[cfg(feature = "native")]
-pub(crate) mod fog_tool;
-#[cfg(feature = "native")]
-mod mist_tool;
-#[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
-pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;
 
@@ -128,6 +118,7 @@ use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, Session, geometry};
 
 use crate::camera;
+use crate::ui::kit::pad::{self, Does, Fly};
 use stage::{Live, Stage};
 
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
@@ -394,7 +385,7 @@ pub(crate) fn pick_click(
 
 /// Where the pointer is for [`ViewportView::camera_input`]: over the
 /// picture or not, Alt held, a gizmo in use, the mouse in points, the ray
-/// under it and the picture's height in points.
+/// under it, and where the picture lies.
 #[derive(Clone, Copy)]
 pub(crate) struct CameraPointer {
     pub hovered: bool,
@@ -402,7 +393,8 @@ pub(crate) struct CameraPointer {
     pub using_gizmo: bool,
     pub mouse: [f32; 2],
     pub ray: scenario_edit::geometry::Ray,
-    pub height: f32,
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
 }
 
 /// A group row of the Outliner that has marks in the World.
@@ -479,6 +471,8 @@ pub struct ViewportView {
     /// Alt + left drag orbits.
     orbiting: bool,
     panning: bool,
+    /// A controller moves the camera.
+    piloted: bool,
     /// The next left click in the viewport places a new entry of this
     /// block there (a copy of the entry, when given).
     pub placing: Option<(BlockKind, Option<usize>)>,
@@ -571,6 +565,7 @@ impl ViewportView {
             flying: false,
             orbiting: false,
             panning: false,
+            piloted: false,
             placing: None,
             placing_label: None,
             placing_tag: None,
@@ -659,6 +654,7 @@ impl ViewportView {
         self.flying = false;
         self.orbiting = false;
         self.panning = false;
+        self.piloted = false;
         self.shown = None;
     }
 
@@ -771,7 +767,7 @@ impl ViewportView {
         // live view sends the moved eye after drawing. A Placed camera
         // stays where it was put.
         if steer {
-            self.camera_input(ui, stage, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
+            self.camera_input(ui, stage, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, origin, size });
         }
 
         // The pointer from the camera the picture was drawn from, as the
@@ -815,12 +811,12 @@ impl ViewportView {
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = level_tools::editing_mesh(&stage.desk());
+        let editing_mesh = geometry_tool::editing_mesh(&stage.desk());
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         if press.pressed && !self.tool_armed() && !stage.forge_armed()
             && !editing_mesh && objects
         {
@@ -900,7 +896,7 @@ impl ViewportView {
                 } else if let Some((_, id)) = structure_hit(stage.desk().session, &ray, stage.desk().layers, &[]) {
                     actions.push(StageAction::SelectStructure(Some(id)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some(action) = level_tools::area_at(stage, &ray) {
+                } else if let Some(action) = geometry_tool::area_at(stage, &ray) {
                     actions.push(action);
                 } else if let Some(surface) = stage.desk().session.pick_surface(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
@@ -929,7 +925,7 @@ impl ViewportView {
             return r;
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         let session = stage.desk().session;
         let shown = objects
             && (session.selected_stood().is_some()
@@ -947,8 +943,9 @@ impl ViewportView {
     /// The camera's mouse and keys, over the World's picture whichever
     /// draws it (Studio's own drawing or the game's picture): right button
     /// looks and flies, Alt + left orbits, middle pans, the wheel dollies
-    /// (or sets the fly speed while flying). The game's picture follows the
-    /// moved camera through `render.view` (`play::camera`).
+    /// (or sets the fly speed while flying). A controller flies it with no
+    /// button held (`ui::kit::pad`). The game's picture follows the moved
+    /// camera through `render.view` (`play::camera`).
     pub(crate) fn camera_input(&mut self, ui: &Ui, stage: &mut dyn Stage, at: CameraPointer) {
         let io = ui.io();
         // A modal transform's right click cancels it, not flies.
@@ -997,6 +994,9 @@ impl ViewportView {
             self.camera.reset();
             self.camera_world = Some(stage.desk().session.world_rev());
         }
+        let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
+        let pad = self.pad(ui, stage, at, mode);
+        self.piloted = pad.moves();
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
@@ -1010,23 +1010,27 @@ impl ViewportView {
             pan: self.panning,
             keys,
             fast: io.key_shift(),
-            height: at.height,
+            pad_go: pad.go,
+            pad_look: pad.look,
+            pad_faster: pad.faster,
+            height: at.size[1],
         };
         self.camera.speed = stage.fly_speed();
         // The flight out of the Spartan's head (`play::fly_out`), stepped by
         // `Play::drive_fly_out`: any input of the user's own ends it.
         if stage.live().is_some_and(|live| live.in_flight()) {
-            let user = input.fly || input.orbit || input.pan || input.wheel != 0.0 || input.keys.iter().any(|&k| k != 0.0);
-            if user && let Some(camera) = stage.live_mut().and_then(|live| live.leave_flight()) {
+            if input.moves() && let Some(camera) = stage.live_mut().and_then(|live| live.leave_flight()) {
                 *stage.desk_mut().session.camera_mut() = camera;
             }
             // The flight is not a change from outside to glide to.
             self.camera.reset();
             crate::perf::keep_drawing("camera");
         }
-        let mode = stage.live().map_or_else(Default::default, |live| live.camera_mode());
         self.camera.update_shared(stage.desk_mut().session.camera_mut(), &input, mode);
         stage.set_fly_speed(self.camera.speed);
+        if pad.picked {
+            stage.dispatch(StageAction::FocusSelected);
+        }
         // A glide or a fly easing out moves with no input: keep drawing
         // (crate::perf::Redraw).
         if self.camera.moving() {
@@ -1034,10 +1038,29 @@ impl ViewportView {
         }
     }
 
+    /// What a controller asks of the camera. A player's own eyes and the
+    /// game's camera are not Studio's to move, and a shot of a cinematic has
+    /// nowhere to go but where it is put.
+    fn pad(&self, ui: &Ui, stage: &dyn Stage, at: CameraPointer, mode: camera::CameraMode) -> Fly {
+        // What is steered has it (`viewport::modal`), and takes the camera along.
+        if self.modal.as_ref().is_some_and(|run| run.kind == modal::Kind::Steer) {
+            return Fly::default();
+        }
+        let picked = (!stage.desk().in_shot()).then_some("Goes to what is picked");
+        let does = match mode {
+            camera::CameraMode::Free => Does { slides: true, picked },
+            camera::CameraMode::Follow => Does { slides: false, picked: None },
+            camera::CameraMode::Eyes | camera::CameraMode::Game => return Fly::default(),
+        };
+        let max = [0, 1].map(|i| at.origin[i] + at.size[i]);
+        let fly = pad::fly(ui, "world", [at.origin, max], does);
+        Fly { picked: fly.picked && does.picked.is_some(), ..fly }
+    }
+
     /// Direct manipulation only. A focus glide can also change the camera
     /// here, but its destination has already been sent this frame.
     pub(crate) fn steering(&self) -> bool {
-        self.flying || self.orbiting || self.panning
+        self.flying || self.orbiting || self.panning || self.piloted
     }
 
     /// The Bot superbounce spots layer alone over the Spartan's view, where

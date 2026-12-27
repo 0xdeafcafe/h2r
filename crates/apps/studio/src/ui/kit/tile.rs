@@ -95,6 +95,61 @@ impl Small<'_> {
     }
 }
 
+/// A picture that stands for a whole screen, four wide to three high, with
+/// its name under it: one of a page of them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Plate<'a> {
+    pub id: &'a str,
+    /// Its name stands under the picture.
+    pub tip: Tip<'a>,
+    pub picture: Option<TextureId>,
+    /// Stands for the picture while there is none.
+    pub nothing: &'a str,
+    /// At the right of its name: what is wrong with it.
+    pub mark: Option<(Icon, &'a str)>,
+    pub selected: bool,
+}
+
+impl Plate<'_> {
+    /// How tall one `width` wide is.
+    pub(crate) fn height(width: f32) -> f32 {
+        (width * 0.75).round() + size::ROW
+    }
+
+    /// Draw it `width` wide.
+    pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(width)], &self.tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, if self.selected { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS) });
+        let foot = [on.max[0], on.max[1] - size::ROW];
+        fill(&dl, on.min, foot, t::WELL);
+        match self.picture {
+            Some(picture) => {
+                ui.get_window_draw_list().add_image(picture, on.min, foot, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+            }
+            None => {
+                let words = theme::fit(ui, self.nothing, width - 2.0 * space::ICON);
+                let x = on.min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
+                text(ui, &dl, x, on.min[1], foot[1] - on.min[1], width, t::DIM, &words);
+            }
+        }
+        line(&dl, on.min, foot, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        let mut end = on.max[0] - space::ICON;
+        if let Some((icon, words)) = self.mark {
+            let w = ui.calc_text_size(words)[0].ceil();
+            end -= w;
+            text(ui, &dl, end, foot[1], size::ROW, w + 1.0, t::DIM, words);
+            end -= size::ICON + 2.0;
+            icon::draw(ui, icon, [end, mid(foot[1], size::ROW, size::ICON)]);
+            end -= space::ICON;
+        }
+        let x = on.min[0] + space::ICON;
+        text(ui, &dl, x, foot[1], size::ROW, end - x, t::TEXT, self.tip.name);
+        on.ring(ui, &dl, false);
+        on
+    }
+}
+
 /// How tall a layer is, and its picture.
 pub(crate) const LAYER: f32 = 42.0;
 const LAYER_PICTURE: f32 = 32.0;

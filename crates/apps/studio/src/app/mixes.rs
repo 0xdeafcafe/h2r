@@ -5,26 +5,41 @@
 //!
 //! Times are whole frames at the document's own rate.
 mod edit;
+#[cfg(feature = "native")]
+mod files;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_files.rs"]
+mod files;
+mod look;
 mod open;
 mod play;
+#[cfg(feature = "native")]
 mod save;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use map::TagId;
 use sound_edit::mixdown::GAME_RATES;
-use sound_edit::project::{Clipboard, On, Selection};
+use sound_edit::project::{Clip, Clipboard, On, Selection};
+use sound_edit::spectrogram::View;
 use sound_edit::{Audio, History, Loading, Mixer, Pool, Project, Wave};
+use timeline::host_clock::Instant;
 
 use super::shell::Doc;
 use super::App;
+use super::map_pack::Picture;
 
-pub(super) use open::is_made;
-pub use edit::{ClipSet, Edit, EffectOp, TrackSet, Whose};
+#[cfg(feature = "native")]
+pub(super) use files::is_made;
+#[cfg(not(feature = "native"))]
+pub use files::Saved;
+pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
+pub use look::{Lines, Look};
 pub use play::{Own, heard_at};
+#[cfg(feature = "native")]
 pub use save::Saved;
 
 /// The rate of a sound that begins empty.
@@ -71,6 +86,13 @@ pub struct Mixes {
     last: u64,
     copied: Option<Copied>,
     playing: Option<play::Playing>,
+    /// What waits for a take to come from the disc, which only the browser
+    /// waits for ([`super::art_reads::READING`]).
+    waiting: Vec<MixAction>,
+    /// Where the file goes that the page's picker was asked for: a sound, its
+    /// track and the time. A sound of its own with none.
+    #[cfg(not(feature = "native"))]
+    into: Option<(u64, Option<u64>, u64)>,
 }
 
 /// Where a file that is being read goes.
@@ -108,6 +130,7 @@ pub struct Mix {
     mixer: Option<Arc<Mutex<Mixer>>>,
     arriving: Vec<(Loading, Goes)>,
     pub overviews: sound_edit::overview::Overviews,
+    spectra: look::Spectra,
     saved: Project,
     /// Its `.mix.yaml`, once there is one.
     pub path: Option<PathBuf>,
@@ -119,7 +142,7 @@ pub struct Mix {
     run: Option<u64>,
     check: Option<Check>,
     level: Option<Level>,
-    /// Every waveform on show is worked out.
+    /// Every waveform and spectrogram on show is worked out.
     drawn: bool,
     /// The game's sound it goes into, by the map and path it was read for.
     own: Option<(String, Option<play::Own>)>,
@@ -132,8 +155,20 @@ pub struct Mix {
     /// Where it plays from. [`App::mix_head`] is where it has got to.
     pub head: u64,
     pub repeat: bool,
+    pub look: Look,
     /// Heard as far away as this, world units.
     pub away: Option<f64>,
+}
+
+/// How loud `clip` is in the middle of each of `width` columns, from `from`
+/// to `to` of its own frames.
+fn gains(clip: &Clip, from: f64, to: f64, width: usize) -> impl Iterator<Item = f64> {
+    let step = (to - from) / width.max(1) as f64;
+    (0..width).map(move |i| {
+        let mut gain = [0.0];
+        clip.gains((from + (i as f64 + 0.5) * step).max(0.0) as u64, &mut gain);
+        gain[0]
+    })
 }
 
 impl Mix {
@@ -148,6 +183,7 @@ impl Mix {
             mixer: None,
             arriving: Vec::new(),
             overviews: Default::default(),
+            spectra: Default::default(),
             path: None,
             package: None,
             revision: 0,
@@ -161,6 +197,7 @@ impl Mix {
             lane: None,
             head: 0,
             repeat: false,
+            look: Look::default(),
             away: None,
         }
     }
@@ -239,20 +276,37 @@ impl Mix {
         marked.or(self.stretch.as_ref().map(|s| (s.from, s.to))).unwrap_or((0, self.end()))
     }
 
+    /// Clip `clip`, the sound it plays before its volume and its fades, and
+    /// the frame of that it starts at.
+    fn plays(&self, clip: u64) -> Option<(Clip, Audio, f64)> {
+        let made = self.mixer().and_then(|m| m.clip_sound(clip).cloned());
+        let clip = self.history.project().clip(clip).ok()?.clone();
+        // What its effects make starts with the clip. Its file does not.
+        let (audio, start) = match made {
+            Some(audio) => (audio, 0.0),
+            None => (self.pool.get(&clip.source)?.clone(), clip.from as f64),
+        };
+        Some((clip, audio, start))
+    }
+
+    /// The frequencies of clip `clip` from `from` to `to` of its own frames,
+    /// as loud as they are heard and spread as [`Look::scale`] says, as a
+    /// picture of so many pixels. What is not worked out yet is dark.
+    pub fn spectrogram(&mut self, clip: u64, from: f64, to: f64, [width, height]: [usize; 2]) -> Option<Arc<Picture>> {
+        let (clip, audio, start) = self.plays(clip)?;
+        let [low_hz, high_hz] = self.look.ends(audio.rate());
+        let view = View { from: start + from, to: start + to, width, height, low_hz, high_hz, scale: self.look.scale };
+        let gains = gains(&clip, from, to, width).map(|g| g as f32).collect();
+        let (picture, whole) = self.spectra.picture(clip.id, &audio, view, gains).ok()?;
+        self.drawn &= whole;
+        Some(picture)
+    }
+
     /// The lowest and highest of clip `clip` over each of `width` columns,
     /// from `from` to `to` of its own frames, as loud as it is heard. A
     /// column that is not worked out yet is flat.
     pub fn columns(&mut self, clip: u64, from: f64, to: f64, width: usize) -> Vec<[f32; 2]> {
-        let made = self.mixer().and_then(|m| m.clip_sound(clip).cloned());
-        let Ok(clip) = self.history.project().clip(clip).cloned() else { return Vec::new() };
-        // What its effects make starts with the clip. Its file does not.
-        let (audio, start) = match made {
-            Some(audio) => (audio, 0.0),
-            None => match self.pool.get(&clip.source) {
-                Some(audio) => (audio.clone(), clip.from as f64),
-                None => return Vec::new(),
-            },
-        };
+        let Some((clip, audio, start)) = self.plays(clip) else { return Vec::new() };
         let overview = self.overviews.get(&audio);
         self.drawn &= overview.frames() >= audio.frames();
         let mut out = vec![[0.0f32; 2]; width];
@@ -263,11 +317,8 @@ impl Mix {
                 *o = [o[0].min(c.min), o[1].max(c.max)];
             }
         }
-        let step = (to - from) / width.max(1) as f64;
-        for (i, o) in out.iter_mut().enumerate() {
-            let mut gain = [0.0];
-            clip.gains((from + (i as f64 + 0.5) * step).max(0.0) as u64, &mut gain);
-            *o = o.map(|v| v * gain[0] as f32);
+        for (o, gain) in out.iter_mut().zip(gains(&clip, from, to, width)) {
+            *o = o.map(|v| v * gain as f32);
         }
         out
     }
@@ -374,6 +425,8 @@ impl Mix {
         }
         self.drawn = self.overviews.work(&mut *more);
         self.overviews.tidy();
+        self.drawn &= self.spectra.work(&mut *more);
+        self.spectra.tidy();
         let Some(mixer) = self.mixer.clone().filter(|_| self.level.is_none()) else { return wrong };
         if self.check.is_none() {
             let mut mixer = mixer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -454,12 +507,19 @@ impl Mixes {
     pub fn close(&mut self, id: u64) {
         self.open.retain(|m| m.id != id);
     }
+
+    /// The map a take was asked of is closed.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn wait_for_none(&mut self) {
+        self.waiting.clear();
+    }
 }
 
 impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.
     pub(super) fn run_mix(&mut self, action: MixAction) {
+        let again = matches!(action, MixAction::Sound { .. } | MixAction::Take { .. }).then(|| action.clone());
         let done = match action {
             MixAction::New => {
                 let id = self.mix_new();
@@ -481,8 +541,10 @@ impl App {
             }
             MixAction::Seek { mix, at, heard } => self.mix_seek(mix, at, heard),
         };
-        if let Err(why) = done {
-            self.error(why);
+        match (done, again) {
+            (Ok(()), _) => {}
+            (Err(why), Some(again)) if super::art_reads::is_reading(&why) => self.mixes.waiting.push(again),
+            (Err(why), _) => self.error(why),
         }
     }
 
@@ -516,6 +578,9 @@ impl App {
     /// milliseconds: each frame of the window, and each poll without one.
     pub fn poll_mixes(&mut self) {
         self.mix_follow_head();
+        for action in std::mem::take(&mut self.mixes.waiting) {
+            self.run_mix(action);
+        }
         let began = Instant::now();
         let mut more = || began.elapsed() < BUDGET;
         let mut wrong = Vec::new();

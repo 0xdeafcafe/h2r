@@ -163,6 +163,16 @@ pub(super) fn opens(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool)
     *open
 }
 
+/// A line of a pane that says something and changes nothing.
+pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
+    let line = Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() };
+    line.show(ui, |w, _| {
+        let [x, y] = ui.cursor_screen_pos();
+        text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, value);
+        ui.dummy([w, size::FIELD]);
+    });
+}
+
 /// A line of dim words across the pane.
 pub(super) fn words_in(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();

@@ -4,9 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-#[cfg(feature = "native")]
 use crate::app::terrain::coat::material_words as spoken;
-#[cfg(feature = "native")]
 use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
@@ -211,7 +209,6 @@ impl<T: Clone + PartialEq> Draft<T> {
 
 /// The brush's three numbers in the bar over the picture. `strength` is what
 /// the second is called, and `usual` what the tool starts with.
-#[cfg(feature = "native")]
 pub(super) fn bristles(cx: &mut Cx<'_, '_>, strength: Option<&str>, soft: bool) {
     let ui = cx.ui;
     let brush: &mut Bristles = cx.app.terrain.bristles_mut();
@@ -241,11 +238,6 @@ fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
     }
 }
 
-#[cfg(not(feature = "native"))]
-fn spoken(name: &str) -> String {
-    name.replace('_', " ")
-}
-
 /// The open level's name, for a sentence.
 pub(super) fn level(app: &App) -> String {
     app.session.map_name().map_or_else(|| "This level".to_owned(), spoken)
@@ -254,7 +246,6 @@ pub(super) fn level(app: &App) -> String {
 /// What stands in the pane while the ground cannot be worked on: why it did
 /// not read, how far it has opened, or that there is none, with what can be
 /// done. Whether there is a ground to work on.
-#[cfg(feature = "native")]
 pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     let ui = cx.ui;
     if let Some(why) = cx.app.terrain.problem() {
@@ -301,7 +292,6 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
 }
 
 /// What the status bar says while the ground cannot be worked on.
-#[cfg(feature = "native")]
 pub(super) fn not_ready(app: &App) -> Option<String> {
     let tool = &app.terrain;
     if tool.problem().is_some() {
@@ -326,7 +316,6 @@ pub(super) fn percent(part: f32) -> String {
 }
 
 /// What one climber cannot pass of the ground, and how bad that is.
-#[cfg(feature = "native")]
 pub(super) fn climbs(name: &str, part: Option<f32>) -> (Level, String) {
     let who = a_climber(name);
     match part {

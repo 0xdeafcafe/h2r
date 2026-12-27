@@ -422,7 +422,8 @@ One game session per Studio instance, launched or connected locally or through a
   and the window sends the view at its next frame. `eye`, `yaw` and
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
-  game of its own. `game.status` reports the choice as `camera`. Editor
+  game of its own. `game.status` reports the choice as `camera`, and as
+  `controller` who has the controller over the Free cam in Play. Editor
   is the default; outside Play the game at rest takes Player back to
   Editor at the next frame ([game-view.md](../game-view.md), "Cameras").
   `game.placement {to: "docked" | "window"}` pops the Game panel's

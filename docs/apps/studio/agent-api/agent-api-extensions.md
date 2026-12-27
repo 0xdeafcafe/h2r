@@ -558,7 +558,10 @@ the window and the API stay one path.
   `Action::Bitmap`, one undo step each; `bitmap.adjust.preview` shows an
   adjustment on the window's canvas without editing, and `bitmap.save`
   writes an image into a package as a PNG and a `raw` patch
-  ([texture-editor.md](../texture-editor.md#agent-api)); `bitmap.export
+  ([texture-editor.md](../texture-editor.md#agent-api));
+  `bitmap.recolour` keeps recipes for the level's pictures in other
+  colours, written at once
+  ([level-colours.md](../../../tools/workspace/level-colours.md)); `bitmap.export
   {bitmap, image?, mip?, out}` writes a PNG and is refused inside a Git
   checkout. `bitmap.paint {bitmap, image?, points, color, size, ...}`
   stamps at every point and at most `spacing` apart between them, so two
@@ -741,7 +744,7 @@ nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
-| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, empty for none), `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
+| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
 | `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |

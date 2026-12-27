@@ -352,31 +352,6 @@ impl UiScreens {
         self.edit.ours.shown()
     }
 
-    /// The screen shown at each of `phases` (ours only), for the onion
-    /// skin: the edited view posed, not drawn.
-    pub fn poses(&mut self, phases: &[Phase]) -> Vec<View> {
-        let Some(Pick::Native { state, .. }) = self.pick.clone() else {
-            return Vec::new();
-        };
-        let docs = self.shown_docs();
-        let Some(spec) = ours::with_docs(&docs, || self.spec()) else {
-            return Vec::new();
-        };
-        let disc = self.disc();
-        let from = match disc {
-            Some(d) => preview::From::Disc(d),
-            None => preview::From::Synthetic,
-        };
-        let Ok(view) = ours::with_docs(&docs, || from.view(&spec, &state)) else {
-            return Vec::new();
-        };
-        let mut animated = AnimatedView::new(view, spec.animation, spec.dialog.is_some());
-        phases
-            .iter()
-            .map(|p| animated.seek(*p).clone())
-            .collect()
-    }
-
     /// Transition `t` of the screen shown (ours only) as a filmstrip of
     /// `n` frames from its start to its end, each labelled with its time.
     pub fn filmstrip(&mut self, t: Transition, n: usize) -> Result<(Canvas, Vec<FilmFrame>)> {

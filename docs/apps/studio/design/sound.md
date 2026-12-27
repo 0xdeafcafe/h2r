@@ -2,7 +2,7 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,files,look,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
@@ -26,6 +26,10 @@ A sound opens here from its tag, a take at a time, from a package's sound
 over: a change is a line in a list, and the sound is made again from the file
 each time.
 
+In the browser the screen is the same, and Save downloads the finished sound
+as a WAV: there is no package to keep its tracks in, and no running game to
+hear it in ([web-editor.md](../../studio-web/web-editor.md#saving)).
+
 ## Hands on it
 
 | Gesture | Does |
@@ -36,6 +40,8 @@ each time.
 | Drag a clip by its name | Moves it, and to another track up or down |
 | Drag a clip's end | Shows more or less of its file |
 | Drag a clip's top corner | Fades it in or out |
+| Click on a volume line | Adds a point, which the same drag moves. A double click beside the line adds one there |
+| Drag a volume point | Moves it. Shift keeps it level or upright. It stops short of the next one |
 | Click or drag on the ruler | Puts the playhead there. It is heard as it is dragged |
 | Shift and a drag on the ruler | Sets the part that repeats |
 | Right click | Everything that can be done there |
@@ -65,6 +71,36 @@ rest of it stays as it was.
 
 Those that ask open a small panel under the bar. The sound changes as the
 number does, and **Keep** or **Put back** ends it.
+
+## Volume lines
+
+**Volume lines** draws how loud each clip is along its length, or each track,
+over the waveforms. One kind is on show at a time, so a press is never on the
+wrong one.
+
+| Part | Is |
+|---|---|
+| The line | Straight in dB between its points, level before the first and after the last |
+| Up the track | 12 dB at the top, no change four fifths up, -36 dB a fifth up and silence at the foot. A drag catches on no change |
+| A clip's line | On top of its volume and its fades. It moves with the clip and is cut with it, and the waveform is drawn as loud as it is heard |
+| A track's line | On top of its clips' own |
+| Properties | **Volume point** has the picked point's level and time as numbers. Clip and Track say how many points there are and clear them |
+
+## Spectrograms
+
+The switch at the right of a track's name shows which notes are in its sound,
+in place of the waveform: low ones at the foot, loud ones light. Every gesture
+is the same on it, and volume lines are drawn over it.
+
+| Part | Is |
+|---|---|
+| Up the track | The frequencies are written beside it, as many as there is room for. A taller track (drag its name's foot) has more |
+| **Up it goes**, in Track | As they sound (mel), octave by octave, or evenly. It is for every track that shows one |
+| The colours | From -100 dB, dark, to 0 dB, light. A clip's volume, fades and volume line are in it |
+| Dark parts that fill in | It is worked out a few milliseconds a frame, from the left |
+
+How a sound is drawn is not of the sound: it is no step of Undo and is not
+saved.
 
 ## Properties
 
@@ -146,6 +182,10 @@ open again with the sound. Nothing is saved until **Save**.
 | X | Fade across |
 | R | Reverse |
 | N | Even out |
+| V | Shows the volume lines of clips, of tracks, or none |
+| G | The picked track's spectrogram, or its waveform again |
+| P | A volume point at the playhead: on the picked clip there, or the picked track |
+| Delete, the arrows | With volume points picked: takes them away, moves them |
 | Up, Down | One dB louder, one quieter |
 | ⌥Up, ⌥Down | The picked clips to the track above, or below |
 | M, S | Mutes the track, plays it alone |

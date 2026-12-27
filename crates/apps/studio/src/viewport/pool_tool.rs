@@ -16,8 +16,8 @@ use water_edit::{Body, Shape};
 
 use super::stage::{Pools, Stage};
 use super::{Pointer, Press};
-use crate::app::blockout::{axis_param, ground_hit};
 use crate::app::pools::{self, Drag, Way};
+use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
 use crate::ui::controls;

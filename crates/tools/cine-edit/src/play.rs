@@ -6,14 +6,15 @@
 
 use std::collections::BTreeMap;
 
+use key_curves::mouth::{Amounts, Shape};
 use key_curves::nearest_turn;
 use serde::Serialize;
 
 use crate::doc::{Cinematic, Flag, Point};
 use crate::shake::noise;
 use crate::timeline::{
-    Actor, Body, Camera, Clip, Fade, Kind, Look, MAIN, RATE, SoundSource, Spot, Stand, Timeline,
-    Vec3, What,
+    Actor, Body, Camera, Clip, Face, Fade, Kind, Look, MAIN, RATE, SoundSource, Spot, Stand,
+    Timeline, Vec3, What,
 };
 
 /// The most clips the main sequence comes to with every nested one laid out.
@@ -63,7 +64,9 @@ pub struct Acting {
     pub yaw: f64,
     /// More than one while they blend.
     pub body: Vec<Posed>,
-    pub mouth: Option<f64>,
+    /// How much of each shape the mouth makes. Nothing when no clip says,
+    /// and the line's own lip sync moves it.
+    pub mouth: Option<Amounts>,
     pub expression: Option<String>,
     /// Nothing when no clip says, and `Some(None)` for empty hands.
     pub weapon: Option<Option<String>>,
@@ -147,6 +150,35 @@ pub struct Covered {
     pub amount: f64,
 }
 
+/// A line or a sound of the map as the timeline has it, for whoever plays
+/// it aloud ([`Player::audible`]). Times are ticks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Audible {
+    pub clip: u64,
+    /// The `snd!` tag.
+    pub sound: String,
+    /// When it starts, and when it has stopped.
+    pub from: f64,
+    pub to: f64,
+    /// How far into the sound it starts, and how much of it goes by a tick.
+    pub begins: f64,
+    pub speed: f64,
+    /// To multiply by, with its fades and its volume: one for each tick
+    /// from its start, and one for the end.
+    pub gain: Vec<f32>,
+}
+
+impl Audible {
+    /// How loud it is at a time, between two ticks as well.
+    pub fn gain_at(&self, t: f64) -> f32 {
+        let at = (t - self.from).max(0.0);
+        let get = |i: usize| self.gain.get(i).or(self.gain.last()).copied();
+        let (a, b) = (get(at as usize), get(at as usize + 1));
+        let (a, b) = (a.unwrap_or(0.0), b.unwrap_or(0.0));
+        a + (b - a) * at.fract() as f32
+    }
+}
+
 /// A clip laid out on the main sequence's time.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Flat {
@@ -176,7 +208,7 @@ impl Flat {
         self.clip.from + self.local(t) * self.clip.speed
     }
 
-    fn shows(&self, t: f64) -> bool {
+    pub(crate) fn shows(&self, t: f64) -> bool {
         t >= self.start && t < self.end
     }
 
@@ -430,6 +462,39 @@ impl Player {
         frame
     }
 
+    /// The lines and the sounds of the map that play, by when they start.
+    /// Not those that go round (`lsnd` tags), nor the package's mixes.
+    pub fn audible(&self) -> Vec<Audible> {
+        let of = |f: &Flat| {
+            let (sound, volume) = match &f.clip.what {
+                What::Dialogue(l) => (&l.sound, None),
+                What::Sound(s) => match &s.source {
+                    SoundSource::Tag {
+                        sound,
+                        looped: false,
+                    } => (sound, Some(&s.volume_db)),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            let gain = |t: f64| {
+                let db = volume.map_or(0.0, |v| v.at(f.content(t)));
+                (f.weight(t) * 10f64.powf(db / 20.0)) as f32
+            };
+            let ticks = (f.end - f.start).max(0.0).ceil() as usize;
+            Some(Audible {
+                clip: f.clip.id,
+                sound: sound.clone(),
+                from: f.start,
+                to: f.end,
+                begins: f.content(f.start),
+                speed: f.clip.speed / f.scale,
+                gain: (0..=ticks).map(|i| gain(f.start + i as f64)).collect(),
+            })
+        };
+        self.flat.iter().filter_map(of).collect()
+    }
+
     /// The clip that last started by `t`. Of two at once, the upper row's.
     fn latest(&self, t: f64, is: impl Fn(&Flat) -> bool) -> Option<&Flat> {
         let upto = &self.flat[..self.flat.partition_point(|f| f.start <= t)];
@@ -479,6 +544,24 @@ impl Player {
         Some((frame.position, yaw))
     }
 
+    /// How much of each shape an actor's mouth makes, by the Face clip that
+    /// has the say: the last to start of those with a mouth. None where
+    /// none shows.
+    pub fn mouth_of(&self, actor: &str, t: f64) -> Option<Amounts> {
+        let mine = |f: &&Flat| f.actor.as_deref() == Some(actor) && f.shows(t);
+        let (f, keys) = (self.flat.iter().rev().filter(mine)).find_map(|f| {
+            let What::Face(Face { mouth: Some(m), .. }) = &f.clip.what else {
+                return None;
+            };
+            Some((f, m))
+        })?;
+        let mut weights = keys.weights_at(f.content(t));
+        for shape in Shape::ALL {
+            weights.set(shape, weights.get(shape) * f.weight(t));
+        }
+        Some(weights)
+    }
+
     fn acting(&self, actor: &Actor, t: f64) -> Acting {
         let (position, yaw) = self
             .place_of(&actor.name, t)
@@ -488,7 +571,7 @@ impl Player {
             position,
             yaw,
             body: Vec::new(),
-            mouth: None,
+            mouth: self.mouth_of(&actor.name, t),
             expression: None,
             weapon: None,
         };
@@ -509,9 +592,6 @@ impl Player {
                     });
                 }
                 What::Face(face) => {
-                    if let Some(mouth) = &face.mouth {
-                        acting.mouth = Some(mouth.at(time).clamp(0.0, 1.0) * weight);
-                    }
                     if face.expression.is_some() {
                         acting.expression.clone_from(&face.expression);
                     }

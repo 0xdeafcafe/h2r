@@ -220,10 +220,20 @@ pub struct Goes {
 }
 
 /// Why nothing can be read.
+#[cfg(feature = "native")]
 pub const NO_DISC: &str = "Open your Halo 2 disc first: the pieces of a sky are cut from its levels";
+#[cfg(not(feature = "native"))]
+pub const NO_DISC: &str = "Not in the browser: h2studio cuts the pieces of a sky from your disc's levels";
 
 impl App {
+    /// The skies of the open disc. The page cuts none.
+    #[cfg(not(feature = "native"))]
+    pub fn skies(&mut self) -> Option<Arc<Skies>> {
+        self.sky_scene.skies.clone()
+    }
+
     /// The skies of the open disc.
+    #[cfg(feature = "native")]
     pub fn skies(&mut self) -> Option<Arc<Skies>> {
         if self.sky_scene.skies.is_none() {
             let source = self.source.as_ref()?;
@@ -233,6 +243,7 @@ impl App {
     }
 
     /// Another disc was opened.
+    #[cfg(feature = "native")]
     pub(super) fn forget_skies(&mut self) {
         self.sky_scene = State::default();
     }
@@ -369,6 +380,7 @@ impl App {
 
     /// Puts the mesh `from` (`.glb`) in the package, for a piece to name.
     /// Answers the name.
+    #[cfg(feature = "native")]
     pub fn sky_add_mesh(&mut self, from: &Path) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
         let bytes = std::fs::read(from).map_err(|e| said(&e))?;

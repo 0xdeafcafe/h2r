@@ -97,6 +97,12 @@ impl Over {
         }
     }
 
+    /// How many points the nearest of `lines` is from `p`, where that is on
+    /// the screen. Something far away for none.
+    pub(crate) fn off_lines(&self, lines: &[Edge], p: [f32; 2]) -> f32 {
+        lines.iter().map(|[a, b]| off_line(p, self.at(*a), self.at(*b))).fold(f32::INFINITY, f32::min)
+    }
+
     /// The box a drag goes round, by two of its corners.
     pub(crate) fn boxed(&self, a: [f32; 2], b: [f32; 2]) {
         let dl = theme::paint();
@@ -192,6 +198,14 @@ mod tests {
         assert_eq!(over().arm_at(&arms, [22.0, 20.0]), Some(1));
         assert_eq!(over().arm_at(&arms, [21.0, 50.0]), None, "on the middle");
         assert_eq!(over().arm_at(&arms, [60.0, 70.0]), None, "beside them");
+    }
+
+    #[test]
+    fn lines_say_how_near_they_are() {
+        let lines = [[[0.0, 0.5], [1.0, 0.5]], [[0.2, 0.0], [0.2, 0.2]]];
+        let off = |p, far: f32| (over().off_lines(&lines, p) - far).abs() < 0.001;
+        assert!(off([50.0, 44.0], 6.0) && off([22.0, 10.0], 2.0));
+        assert_eq!(over().off_lines(&[], [22.0, 10.0]), f32::INFINITY);
     }
 
     #[test]

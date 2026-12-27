@@ -27,8 +27,9 @@
 //!
 //! [`TagEntry::elsewhere`]: super::tag_doc::TagEntry::elsewhere
 use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::BufReader;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use editor_core::MapSource;
 use editor_core::tag_bundle;
@@ -36,13 +37,15 @@ use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
 use serde_json::{Value, json};
 
+use super::flat_picture::bitmap_picture;
 use super::map_pack::Picture;
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
 pub use super::edited_map::{AnyMap, Patched, ReadSeek};
 use super::edited_map::{Reader, edited_reader, open_edited};
+use super::mesh_model::{with_models, with_resources};
 use super::side_reads::{Kind, Then, Want};
-use super::tag_doc::{Access, TagDoc};
+use super::tag_doc::{Access, BroughtMap, TagDoc};
 use super::{App, ToolKind};
 
 /// The shared caches, by the names their maps have on the disc.
@@ -116,6 +119,8 @@ enum At {
 pub(crate) struct ShownMap {
     at: At,
     patches: Vec<(u32, Vec<u8>)>,
+    /// The models brought in, built into it.
+    models: Option<Arc<BroughtMap>>,
 }
 
 impl ShownMap {
@@ -137,18 +142,20 @@ impl ShownMap {
     }
 
     fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
-        match self.at {
+        let models = self.models.as_ref();
+        let (reader, files) = match self.at {
             At::File { path, region, files } => {
-                let reader = || Ok((file_reader(&path)?, region, path.display().to_string()));
-                Ok((edited_reader(reader, self.patches)?, files))
+                let reader = || with_models((file_reader(&path)?, region, path.display().to_string()), models);
+                (edited_reader(reader, self.patches)?, files)
             }
             At::Open(source) => {
-                let reader = edited_reader(|| session_reader(&source), self.patches)?;
+                let reader = edited_reader(|| with_models(session_reader(&source)?, models), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
-                Ok((reader, files))
+                (reader, files)
             }
-        }
+        };
+        Ok((reader, with_resources(files, models)))
     }
 }
 
@@ -434,7 +441,7 @@ impl App {
     /// The map the Tags tool shows, opened from its source (field edits
     /// are not in it).
     pub fn open_shown_map(&self) -> Result<AnyMap, String> {
-        let (r, region, name) = self.shown_reader()?;
+        let (r, region, name) = self.drawn_reader()?;
         open_reader(r, region, &name)
     }
 
@@ -445,7 +452,24 @@ impl App {
     /// file until the save appends it). The Shader tab's read and preview
     /// read through it (docs/apps/studio/rich-editors.md, "Shaders").
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
-        open_edited(|| self.shown_reader(), self.shown_tags().patches())
+        open_edited(|| self.drawn_reader(), self.shown_tags().patches())
+    }
+
+    /// [`Self::shown_reader`] with the models brought in built into the map
+    /// (`app::mesh_model`).
+    fn drawn_reader(&self) -> Result<Reader, String> {
+        with_models(self.shown_reader()?, self.shown_tags().brought())
+    }
+
+    /// The reader of map `map`, the open one or one of the source, as
+    /// [`Self::shown_reader`] has the shown one.
+    pub(super) fn reader_of(&self, map: &str) -> Result<Reader, String> {
+        if self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map)) {
+            return session_reader(self.session.source().ok_or("no scenario is open")?);
+        }
+        let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+        let (path, r) = src.location(map).map_err(|e| format!("{e:#}"))?;
+        Ok((file_reader(&path)?, r, path.display().to_string()))
     }
 
     /// The shown map for a worker, which opens it: with its document's edits
@@ -459,7 +483,7 @@ impl App {
             }
             None => At::Open(self.session.source().ok_or("no scenario is open")?.clone()),
         };
-        Ok(ShownMap { at, patches: self.shown_tags().patches() })
+        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned() })
     }
 
     /// The shown map's reader, its region in that reader (none for the
@@ -485,12 +509,12 @@ impl App {
                 .source
                 .as_ref()
                 .ok_or("open a disc, map or folder first")?;
-            return Ok(source_raw_files(src, &b.map));
+            return Ok(with_resources(source_raw_files(src, &b.map), b.doc.brought()));
         }
         let source = self.session.source().ok_or("no scenario is open")?;
         let mut files = assets::ResourceFiles::new();
         scenario_edit::scene::set_resource_files(&mut files, source).map_err(|e| e.to_string())?;
-        Ok(files)
+        Ok(with_resources(files, self.tags.brought()))
     }
 
     /// The files map `map` of the source's raw pointers select, as
@@ -665,37 +689,7 @@ impl Locator {
     }
 }
 
-pub(crate) fn bitmap_picture<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut assets::ResourceFiles,
-    id: TagId,
-    image: usize,
-) -> Result<Picture, String> {
-    let decoded = tags::DecodedTag::read(map, id).map_err(|e| e.to_string())?;
-    let tags::TagData::Bitmap(b) = decoded.data else {
-        return Err("not a bitmap".into());
-    };
-    let img = b
-        .images
-        .get(image)
-        .ok_or_else(|| format!("the bitmap has {} images", b.images.len()))?;
-    let d = assets::decode_image(img, files).map_err(|e| e.to_string())?;
-    let l = d
-        .levels
-        .into_iter()
-        .find(|l| l.level == 0 && l.face == 0)
-        .ok_or("the image has no base level")?;
-    let n = (l.width * l.height * 4) as usize;
-    let rgba = l.rgba.get(..n).ok_or("the base level is short")?.to_vec();
-    Ok(Picture {
-        width: l.width,
-        height: l.height,
-        rgba,
-    })
-}
-
 impl App {
-
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks
     /// (through the map's `ugh!`); `null` for other groups.

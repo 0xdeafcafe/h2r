@@ -131,9 +131,9 @@ a group to open an individual location. The totals and
 
 ### Tag browser
 
-The tag library is the sidebar at the window's left edge ([The tag library sidebar](frame.md#the-tag-library-sidebar)); its tree stands at that width (280 pt, 220 to 420), so the columns below fold to what fits.
+The [Library](frame.md#the-library) is the pane that lists them; its rows fold to what fits its width.
 
-The tag library's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
+Its tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
 tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 14 maps hold is one tag. A path splits on `\` and `/` into folders
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
@@ -151,15 +151,15 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The tag library lays out from the top left: the tools, the search, the scopes,
+The Library lays out from the top left: the sides and whose tags, the search and its tools,
 then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
 beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
 words from its top left. **Set up tag library** has the Start Page ask
-for the disc (`App::frame.home_extract`); **Browse ascension's tags** opens
-Scenario tags, which needs no library.
+for the disc (`App::frame.home_extract`); **Browse ascension's tags** lists
+the open level's, which needs no library.
 
 **Tags of chosen levels...** in the filter's menu opens a searchable list of the
 levels, any number of them on: **No other level has them** keeps the tags those
@@ -173,8 +173,8 @@ search.
 
 **By folder** and **By class** in the filter's menu group the rows by the tag
 path's folders, or under a folder for each class. A named class's folder shows
-its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. Both the
-library and the sidebar name a type from one table (`app/kinds.rs`
+its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. A
+type is named from one table (`app/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 
@@ -287,7 +287,7 @@ A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
 them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
 current catalogue it is one file. Browsing by type is the Type filter. It is
-Here on the tag library. A tag row drags onto the Scenario tab, which opens the
+Here on the Library. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Tag data tab (the head with its path and
@@ -357,7 +357,7 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| open (`chain.open`) | replaces the links with that one (a pick in the tag library, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| open (`chain.open`) | replaces the links with that one (a pick in the Library, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |

@@ -7,66 +7,45 @@
 //! in the light of the level's sun and sky ([`level_light`]).
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
-//! it was until the new object has all its pipelines.
+//! it was until the new object has all its pipelines, which the read builds:
+//! the compile workers have the lowest priority there is, and a level that
+//! loads leaves them next to nothing. The last few objects are kept, so one
+//! that is gone back to is there at once.
+//!
+//! The browser's draws the same: its page has no game to answer the stage's
+//! questions of a running one ([`SEAMS`]).
 
 use std::sync::{Arc, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
+#[cfg(feature = "native")]
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{self, HostObjects, HostPlacement, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
+use level_objects::host::{HostObjects, HostPlacement, ObjectLight};
 use map::TagId;
 use native_render::debug_mode::DebugMode;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Lamp, ShapeLight};
 use scenario_edit::render::lock;
 
 use super::App;
-use super::art_reads::MapKey;
-use super::pose_backdrop_gpu::{self as backdrop, Scene};
+use super::art_reads::{Again, MapKey};
+use super::object_light::level_light;
+use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::Background;
-use super::pose_stage::stage_view;
-use super::stage_light::Rig;
 use crate::viewport::Gpu;
-use crate::viewport::level::Loading;
+
+#[cfg(not(feature = "native"))]
+const SEAMS: level_objects::Seams = level_objects::Seams::ALONE;
 
 /// The scene key of the object: the frame holds it alone.
 const OBJECT: u32 = 0x6d74_0001;
 
-/// The sun of a map with none, or of one that is only browsed: a bright
-/// late morning.
-const SUN: ([f32; 3], [f32; 3]) = ([1.0, 0.95, 0.87], [0.45, -0.45, 0.77]);
-
-/// The light of the open level's sun and sky on an object in the open, as
-/// the World lights one with no floor under it.
-pub(crate) fn level_light(app: &App) -> ObjectLight {
-    let open = app.browsing().is_none();
-    let sun = app
-        .session
-        .scene()
-        .filter(|_| open)
-        .and_then(|s| s.atmosphere.sun);
-    let light = host::floor_light(None, Some(sun.map_or(SUN, |s| s.light())));
-    light.unwrap_or_else(|| Rig::default().object_light(&Camera::default()))
-}
-
-/// The same on a shape that is not an object.
-pub(crate) fn shape_light(light: &ObjectLight) -> ShapeLight {
-    let lamp = |colour, from: [f32; 3]| Lamp {
-        colour,
-        toward: from.map(|v| -v),
-    };
-    ShapeLight {
-        ambient: light.ambient,
-        lamps: [
-            lamp(light.primary, light.primary_direction),
-            lamp(light.secondary, light.secondary_direction),
-        ],
-    }
-}
+/// How many objects are kept besides the one that shows. Each holds its
+/// model and its pictures on the device.
+const KEPT: usize = 3;
 
 /// The object as the game's object stage draws it, the one layer of its
 /// frame.
@@ -83,6 +62,19 @@ struct Whole {
     error: Option<String>,
     warming: bool,
     left_out: Vec<String>,
+}
+
+impl Whole {
+    fn placement(&self) -> HostPlacement {
+        HostPlacement {
+            key: OBJECT,
+            definition: self.definition,
+            placement: frame_scene::NodeMatrix::IDENTITY,
+            light: Some(self.light),
+            nodes: None,
+            colours: self.objects.change_colours(self.definition),
+        }
+    }
 }
 
 impl SceneLayer for Whole {
@@ -109,14 +101,7 @@ impl SceneLayer for Whole {
         scene: &mut frame_scene::SceneBuilder,
         _: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
-        let placement = HostPlacement {
-            key: OBJECT,
-            definition: self.definition,
-            placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(self.light),
-            nodes: None,
-            colours: self.objects.change_colours(self.definition),
-        };
+        let placement = self.placement();
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         match self.objects.stage_sorted(
             scene,
@@ -182,7 +167,7 @@ fn load(
         {
             return Err("it has no model to draw".to_owned());
         }
-        Ok(Whole {
+        let whole = Whole {
             objects,
             definition,
             defaults,
@@ -192,7 +177,16 @@ fn load(
             error: None,
             warming: false,
             left_out: Vec::new(),
-        })
+        };
+        // One that does not build is said by the frame that wants it.
+        let target = (whole.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
+        let _ = whole.objects.build_pipelines(
+            &whole.placement(),
+            defaults,
+            Some(whole.seconds),
+            target,
+        );
+        Ok(whole)
     })
 }
 
@@ -225,14 +219,37 @@ struct Target {
     size: [u32; 2],
 }
 
+/// The last few things that were let go, by what they are of.
+struct Kept<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for Kept<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: PartialEq, V> Kept<K, V> {
+    /// Keeps `last`, and gives back the one of `key`.
+    fn swap(&mut self, last: Option<(K, V)>, key: &K) -> Option<V> {
+        self.0.extend(last);
+        let back = self.0.iter().position(|(k, _)| k == key);
+        let back = back.map(|at| self.0.remove(at).1);
+        let over = self.0.len().saturating_sub(KEPT);
+        self.0.drain(..over);
+        back
+    }
+}
+
 /// One object's picture, and the renderer that draws it.
 #[derive(Default)]
 pub(crate) struct ObjectPicture {
     of: Option<(MapKey, TagId)>,
+    load: Again<Whole>,
     /// The count of the document's changes each was read at.
-    load: Option<(u64, Loading<Whole>)>,
     whole: Option<(u64, Arc<Mutex<Whole>>)>,
     refused: Option<(u64, String)>,
+    /// The ones shown before it, of the same map, the last one last.
+    kept: Kept<(MapKey, TagId), (u64, Arc<Mutex<Whole>>)>,
     renderer: Option<Box<Renderer>>,
     frame: Option<HostedFrame>,
     tick: u32,
@@ -252,36 +269,35 @@ impl ObjectPicture {
     ) -> Stands<'_> {
         let of = (app.art_map(), object);
         if self.of.as_ref() != Some(&of) {
+            // Tags of another map have other numbers.
+            self.kept.0.retain(|((map, _), _)| *map == of.0);
+            let last = self.of.take().zip(self.whole.take());
+            let last = last.filter(|((map, _), _)| *map == of.0);
+            let back = self.kept.swap(last, &of);
             self.of = Some(of);
-            (self.load, self.whole, self.refused, self.shows) = (None, None, None, None);
+            (self.whole, self.refused, self.shows) = (back, None, None);
+            self.load = Again::default();
         }
         let now = app.shown_tags().rev();
-        if let Some((rev, loading)) = &mut self.load
-            && let Some(done) = loading.poll()
-        {
+        // Twice, so the next is started in the frame the last comes in.
+        for _ in 0..2 {
+            let read = self
+                .whole
+                .as_ref()
+                .map(|w| w.0)
+                .or(self.refused.as_ref().map(|r| r.0));
+            let wanted = read != Some(now) && app.tables_in();
+            let done = self.load.poll(app, now, wanted, || {
+                let ctx = ctx.ok_or_else(|| "there is no renderer".to_owned())?;
+                load(app, object, ctx)
+            });
             match done {
-                Ok(whole) => (self.whole, self.refused) = (Some((*rev, Arc::clone(whole))), None),
-                Err(why) => (self.whole, self.refused) = (None, Some((*rev, why.clone()))),
+                Some((rev, Ok(whole))) => (self.whole, self.refused) = (Some((rev, whole)), None),
+                Some((rev, Err(why))) => (self.whole, self.refused) = (None, Some((rev, why))),
+                None => break,
             }
-            self.load = None;
         }
-        let read = self
-            .whole
-            .as_ref()
-            .map(|w| w.0)
-            .or(self.refused.as_ref().map(|r| r.0));
-        if self.load.is_none() && read != Some(now) {
-            let started = match ctx
-                .ok_or_else(|| "there is no renderer".to_owned())
-                .and_then(|ctx| load(app, object, ctx))
-            {
-                Ok(load) if app.aside() => Loading::start(load),
-                Ok(load) => Loading::Done(load().map(|w| Arc::new(Mutex::new(w)))),
-                Err(why) => Loading::Done(Err(why)),
-            };
-            self.load = Some((now, started));
-        }
-        if self.load.is_some() {
+        if self.load.busy() {
             crate::perf::keep_drawing("object read");
         }
         match (&self.whole, &self.refused) {
@@ -440,21 +456,17 @@ impl ObjectPicture {
 mod tests {
     use super::*;
 
-    /// With no level open an object is lit as by day, from above, and a
-    /// shape takes the very same light.
     #[test]
-    fn with_no_level_it_is_a_bright_morning() {
-        let light = level_light(&App::new());
-        let shape = shape_light(&light);
-        let brightest = shape.lamps[0];
-        assert!(brightest.toward[2] > 0.2, "{brightest:?} is above");
-        let whole =
-            |c: usize| shape.ambient[c] + shape.lamps.iter().map(|l| l.colour[c]).sum::<f32>();
-        assert!(
-            (0..3).all(|c| whole(c) > 0.4 && whole(c) < 1.0),
-            "{shape:?} draws the base map near whole"
-        );
-        assert_eq!(shape.ambient, light.ambient);
+    fn the_last_few_are_kept_and_given_back() {
+        let mut kept: Kept<u32, char> = Kept::default();
+        assert_eq!(kept.swap(None, &1), None);
+        for (key, last) in [(1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')] {
+            assert_eq!(kept.swap(Some((key, last)), &(key + 1)), None);
+        }
+        assert_eq!(kept.0.len(), KEPT);
+        assert_eq!(kept.swap(Some((5, 'e')), &1), None, "the first is gone");
+        assert_eq!(kept.swap(None, &4), Some('d'));
+        assert_eq!(kept.swap(None, &4), None, "it is the one that shows");
     }
 
     #[test]

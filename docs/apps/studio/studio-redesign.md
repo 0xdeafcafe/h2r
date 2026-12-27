@@ -73,7 +73,7 @@ the calls before it):
 
 Built. Code: `crates/apps/studio/src/ui/shell/doc_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
-`app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
+`app/level_tab.rs` (`LevelTab`), `app/map_tags.rs` (the open map's tags),
 `ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
@@ -192,7 +192,7 @@ a glyph.
 
 | Shown | Where | From |
 |---|---|---|
-| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
+| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
 | Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
@@ -734,7 +734,7 @@ maps = "multiplayer"
 |---|---|---|---|
 | `tag` | `<path>.<group>.yaml`: `like:` a disc tag or the group's defaults, then fields by name ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Authoring and importing"); with `replaces = "<asset hash>"`, the asset at `tag` overridden whole (built for `tag` items; the `model`, `bitmap`, `sound` and `animation` builders refuse `replaces` by name) | a new tag, or an asset overridden | sim |
 | `edits` | an edit file: `set` and `block` lines on tags that exist; a line's `from` names the value it replaces | changed fields | sim |
-| `model` | our primitive YAML (`content/pogo/models/*.yaml`'s form) or glTF | `bitm`, `shad`, `mode`, `phmo`, `hlmt` (built: the primitive YAML, with the atlas it names) | sim |
+| `model` | our primitive YAML (`content/pogo/models/*.yaml`'s form), with the atlas it names, or a `.glb` ([structure-import.md](structure-import.md#a-model-of-its-own)) | `bitm`, `shad`, `mode`, `phmo`, `hlmt`, and `coll` for a `.glb` (built) | sim |
 | `bitmap` | PNG | `bitm` | client |
 | `tag-delta` | a BPS patch from an asset's image to the changed asset's ([asset-store.md](../../tools/workspace/asset-store.md), "Mods and packages"); `tag` is the asset's path, the group the source's second extension (`a.jpt!.bps`), `was` the asset hash of its base (optional) | the patched asset | sim |
 | `animation` | `.anim.yaml` with the graph, skeleton, key tracks and replace or add operation | animation records and streams in a `jmad` | sim |
@@ -754,6 +754,7 @@ maps = "multiplayer"
 | `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `plants` | the plants laid in one map, `levels/<map>.plants.toml` (`content::plants_doc::PlantsDoc`); `maps` names its map ([plants-document.md](../../tools/scenario-edit/plants-document.md)) | the map's decorator caches with those plants, after every other item (built: `workspace::plants_item`); one for a map | client |
+| `colours` | how a map's own pictures are recoloured, `levels/<map>.colours.toml` (`workspace::colours::ColoursDoc`): a recipe for each; `maps` names its map ([level-colours.md](../../tools/workspace/level-colours.md)) | the map's `bitm` tags with recoloured copies of their pixels, after every other item (built: `workspace::colours`) | client |
 | `fog` | the air of one level and the mist over it, `levels/<map>.fog.toml` (`content::fog_doc::FogDoc`); `maps` names its map ([fog-document.md](../../tools/scenario-edit/fog-document.md)) | the fogs of the level's skies, and a planar fog under one height, after every other item (built: `workspace::fog_item`); one for a map | client |
 | `skybox` | one level's 3D sky, `sources/<map>/sky.json` (`sky_edit::Sky`), with the pictures and meshes it names in `inputs`; `tag` says which sky of a level with several; `maps` names its map ([design/skybox.md](design/skybox.md), "In a game") | the level's `sky ` tag, drawing a model built from the document; its light is the document's and the level's baked light is taken to it, unless `light.keeps_level`; its fog stays the level's (built: `workspace::skybox_item`); one for a sky | client |
 | `creatures` | the flocks of one map, `levels/<map>.creatures.toml` (`content::creatures_doc::CreaturesDoc`), written by Studio's Save; `maps` names its map ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) | the map's flocks in place of its own, after every other item and the level document (built: `workspace::creatures_item`); no code of its own | sim |
@@ -1601,7 +1602,8 @@ reads it (built), A3 drives a picked model's `talk` overlay with it
 (needs M1), A4 draws on it and fills it **From the sound**. For a
 package sound the
 curve is part of the `.sound.yaml` and the build writes it with the
-gestalt's extra info; for a disc sound A4's in-place write stands.
+gestalt's extra info. A disc sound's is written in place, and one that came
+without gets it from the package ([lips.md](lips.md#what-is-kept)).
 
 **Import and encode (built).** `import.sound` copies a WAV at any rate
 into a local package under `sounds/` and updates the manifest and lock

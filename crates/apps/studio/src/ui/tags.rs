@@ -39,14 +39,8 @@ use crate::viewport::Gpu;
 #[path = "disc.rs"]
 pub(in crate::ui) mod disc;
 mod peek;
-#[cfg(feature = "native")]
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
-/// The browser reads no picture or sound of a tag: its card is words.
-#[cfg(not(feature = "native"))]
-pub(crate) mod preview {
-    pub(crate) use super::peek::{Card, PeekKind, offer, offer_keyboard, peek_kind};
-}
 pub(crate) mod changes;
 pub(crate) mod class;
 pub(crate) mod grid;
@@ -79,7 +73,6 @@ pub struct TagsUi {
     pub(in crate::ui) jump: super::screens::tag::jump::Jump,
     /// The list a step of the bar's path opened.
     pub(in crate::ui) beside: super::screens::tag::path::Beside,
-    #[cfg(feature = "native")]
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
@@ -96,15 +89,12 @@ pub struct TagsUi {
     #[cfg(feature = "native")]
     pub fx: fields::fx::FxUi,
     /// The picture a model's Preview pane shows (`fields::model_view`).
-    #[cfg(feature = "native")]
     pub model: fields::model_view::ModelUi,
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
     #[cfg(feature = "native")]
     pub clouds: super::clouds_editor::CloudsEditorUi,
-    #[cfg(feature = "native")]
     pub(in crate::ui) visual: preview::Visual,
-    #[cfg(feature = "native")]
     pub(in crate::ui) sound: preview::Sound,
     #[cfg(feature = "native")]
     scopes: HashMap<(TagKey, String), Scope>,
@@ -115,11 +105,11 @@ pub struct TagsUi {
     restore: u8,
     /// The Changes accounts read this frame (`changes::records`).
     pub(in crate::ui) changes: changes::Cache,
-    /// What the name typed in **Rename it everywhere** does, and what that
-    /// was worked out from.
-    pub(in crate::ui) renaming: Option<((u64, String), Result<crate::app::string_ids::Plan, String>)>,
     /// What the Changes pane lists.
     pub(in crate::ui) changes_view: super::screens::tag::changes::View,
+    /// **Steer in 3D**, while its dialog is open.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) steer: super::screens::tag::steer::Steering,
     /// What the search of the form found (`screens::tag::find`).
     pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
@@ -226,11 +216,6 @@ impl TagsUi {
 
     /// Play the sound a field was asked to.
     pub(in crate::ui) fn play_reference(&mut self, app: &mut App) {
-        #[cfg(not(feature = "native"))]
-        if self.panel.play_reference.take().is_some() {
-            app.error("Not in the browser: a sound is played through the desktop's audio. Open the map in h2studio to hear it");
-        }
-        #[cfg(feature = "native")]
         if let Some(target) = self.panel.play_reference.take() {
             let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
             self.reference_sound.load(app, target, looping);

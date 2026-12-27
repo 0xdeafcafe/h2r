@@ -41,6 +41,7 @@ units and titles are `app/props.rs`'s.
     Position [|2.00][|-17.54][|22.64]     [#]
        Faces [ 90.0                    °] [ ]
              [Drop        ][Face me      ]
+             [Steer in 3D                ]
 ```
 
 | Part | What it does |
@@ -56,6 +57,7 @@ units and titles are `app/props.rs`'s.
 | Several | A row whose values are not the same says **differ**. A value typed, picked or ticked goes to them all, one undo step; a flag's tick changes that bit alone |
 | **Select all n**, **Take number n** | The flags of its type and number; the first number no flag of its type has |
 | **Drop** (End), **Face me** | Rests each on the surface under it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); turns each to where the camera is |
+| **Steer in 3D** | Goes to it and flies it through the level ([Steer in 3D](#steer-in-3d)) |
 | In a match | How long until it comes back, and a tick to each game type. Capture the Flag and Assault go together, and an item names four at most |
 | Area | A flag's shape, its size, how far below and above it goes, and an outline's corners. The mark of **Shape** puts the usual area back. A hill's corner offers **Make it one area** |
 | In the game | What the running game says of it: health, shield, speed, who holds it |
@@ -731,6 +733,24 @@ and E fly the camera while the right button is held, so a row on one of
 them never fires then (`shortcuts::flies`); `shortcuts::TABLE`'s test
 fails when a panel's own row takes one. Local axes are Alt+X, since X alone
 is an axis.
+
+### Steer in 3D
+
+**Steer in 3D** in a placement's Properties flies it through the level
+(`viewport::modal`, `Kind::Steer`). The camera goes to it and then along with
+it, so it stays in the middle of the picture.
+
+| Way | Moves | Turns | Keeps | Puts it back |
+|---|---|---|---|---|
+| Keyboard | W A S D level with the ground, the way you look; Q and E down and up | The arrows, round and up or down | Return | Escape |
+| Controller | Left stick, triggers down and up | Right stick, bumpers lean it | A, or Cross | B, or Circle |
+| Mouse | ⌥ drag looks round it, the wheel goes nearer | | A click | A right click |
+
+It goes faster the further away you look from; ⇧ makes the keys ten times
+finer. **Grid** puts it on the grid as it goes. A placement that only faces a
+way turns round and does not tilt. It is one undo step, the paired game follows
+it live, and the status bar says the keys while it runs. In a view that is the
+game's own or the player's, the camera stays where it is.
 
 ### Snap to ground and move along the ground
 

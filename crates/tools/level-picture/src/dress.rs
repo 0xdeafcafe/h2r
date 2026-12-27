@@ -136,6 +136,56 @@ impl DressStage {
             self.worn = None;
         }
     }
+
+    /// Draws it on `on` over what is there, for a host with no frame of its
+    /// own. Returns how many draws it made.
+    pub fn lay(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, camera: &RenderCamera) -> usize {
+        let dressing = Arc::clone(&self.dressing);
+        if dressing.is_empty() {
+            return 0;
+        }
+        if self.pipes.as_ref().is_some_and(|p| p.formats != (on.color_format, on.depth_format)) {
+            (self.pipes, self.worn) = (None, None);
+        }
+        let pipes = self.pipes.get_or_insert_with(|| Pipes::new(on));
+        let worn = self.worn.get_or_insert_with(|| pipes.worn(on, &dressing));
+        // One view a frame draws this, so the queue's write is this frame's.
+        on.queue.write_buffer(&pipes.uniform, 0, &bytes(&uniform(&dressing, camera)));
+        let mut draws = 0;
+        let sky = self.sky && dressing.sky.is_some();
+        if !sky && worn.water.is_none() {
+            return draws;
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("dressing sky and water"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &on.color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: kept(),
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &on.depth,
+                depth_ops: Some(kept()),
+                stencil_ops: on.depth_format.has_stencil_aspect().then(kept),
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &worn.group, &[]);
+        if sky {
+            pass.set_pipeline(&pipes.sky);
+            pass.draw(0..3, 0..1);
+            draws += 1;
+        }
+        if let Some((corners, indices, count)) = &worn.water {
+            pass.set_pipeline(&pipes.water);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..*count, 0, 0..1);
+            draws += 1;
+        }
+        draws
+    }
 }
 
 const UNIFORM: usize = 36;
@@ -368,51 +418,7 @@ impl LevelLayer for DressStage {
         camera: &RenderCamera,
         _: &ViewInputs,
     ) -> usize {
-        let dressing = Arc::clone(&self.dressing);
-        if dressing.is_empty() {
-            return 0;
-        }
-        if self.pipes.as_ref().is_some_and(|p| p.formats != (on.color_format, on.depth_format)) {
-            (self.pipes, self.worn) = (None, None);
-        }
-        let pipes = self.pipes.get_or_insert_with(|| Pipes::new(on));
-        let worn = self.worn.get_or_insert_with(|| pipes.worn(on, &dressing));
-        // One view a frame draws this, so the queue's write is this frame's.
-        on.queue.write_buffer(&pipes.uniform, 0, &bytes(&uniform(&dressing, camera)));
-        let mut draws = 0;
-        let sky = self.sky && dressing.sky.is_some();
-        if !sky && worn.water.is_none() {
-            return draws;
-        }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("dressing sky and water"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &on.color,
-                depth_slice: None,
-                resolve_target: None,
-                ops: kept(),
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &on.depth,
-                depth_ops: Some(kept()),
-                stencil_ops: on.depth_format.has_stencil_aspect().then(kept),
-            }),
-            ..Default::default()
-        });
-        pass.set_bind_group(0, &worn.group, &[]);
-        if sky {
-            pass.set_pipeline(&pipes.sky);
-            pass.draw(0..3, 0..1);
-            draws += 1;
-        }
-        if let Some((corners, indices, count)) = &worn.water {
-            pass.set_pipeline(&pipes.water);
-            pass.set_vertex_buffer(0, corners.slice(..));
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..*count, 0, 0..1);
-            draws += 1;
-        }
-        draws
+        self.lay(on, encoder, camera)
     }
 }
 
