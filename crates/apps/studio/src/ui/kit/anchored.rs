@@ -340,7 +340,7 @@ const MOVABLE: [(&str, &str); 4] = [
     // eyedropper's loupe at the pointer.
     ("ui/kit/colour/", "the colour picker's pane and the eyedropper's loupe"),
     // The helper itself.
-    ("ui/controls/anchored.rs", "anchored_window"),
+    ("ui/kit/anchored.rs", "anchored_window"),
 ];
 
 /// The 1-based lines of each `ui.window(` in `text`, before its test
