@@ -2,9 +2,9 @@
 //! clipboard and the drops, with no UI toolkit in sight.
 //!
 //! - [`Clip`] is what the clipboard holds: placements, a list element, a
-//!   whole list, a field's value, a tag's path or text. Every clip has a
-//!   text form ([`Clip::to_text`]) the window puts on the system clipboard,
-//!   and text read back from it is a clip again ([`Clip::from_text`]).
+//!   whole list, a field's value, a tag's path or text. The system clipboard
+//!   gets a table for placements and groups of fields. The editor keeps the
+//!   typed clip and the API can still exchange it as an envelope.
 //! - [`ClipAction`] is copy, cut, paste and duplicate; [`Payload`] dropped
 //!   on a [`Target`] is a drop. Both run through `App::dispatch` as
 //!   [`Action::Clipboard`] and [`Action::Drop`], so the window's keys and
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 use tags::repo::TagKey;
 
+mod clipboard_text;
 mod placement_clip;
 
 #[cfg(feature = "native")]
@@ -253,9 +254,9 @@ impl Clip {
         }
     }
 
-    /// The clip as the system clipboard holds it: text and a tag's path
-    /// as they are, a field's value as its JSON (a string bare), and the
-    /// kinds only Studio reads as their envelope.
+    /// The transport text used by the API and Studio's paste review.
+    /// Text and tag paths pass through. A single field gives its value.
+    /// Typed groups, placements and list entries use the JSON envelope.
     pub fn to_text(&self) -> String {
         match self {
             Clip::Text(text) => text.clone(),
@@ -501,9 +502,9 @@ impl Interact {
         self.clip.as_ref()
     }
 
-    /// Hold `clip`; its text goes to the system clipboard.
+    /// Hold `clip` and send its display text to the system clipboard.
     pub fn set(&mut self, clip: Clip) {
-        let text = clip.to_text();
+        let text = clipboard_text::export(&clip);
         self.outgoing = Some(text.clone());
         self.text = Some(text);
         self.clip = Some(clip);
@@ -530,18 +531,33 @@ impl Interact {
         self.done.take()
     }
 
-    /// The system clipboard's text as the window read it: text this
-    /// clipboard did not put there replaces the clip.
-    pub fn sync_system(&mut self, system: &str) {
+    /// Read a new clipboard value, recognising our own export even if the
+    /// system converted its line endings.
+    fn external_clip(&self, system: &str) -> Option<Clip> {
         if system.is_empty() || self.text.as_deref() == Some(system) {
-            return;
+            return None;
         }
+        if matches!(self.clip, Some(Clip::Fields(_) | Clip::Objects(_)))
+            && system.contains("\r\n")
+            && self.text.as_deref() == Some(system.replace("\r\n", "\n").as_str())
+        {
+            return None;
+        }
+
+        // The paste review and API can hand back the current clip's
+        // envelope. Keep recognising the table already on the clipboard.
         let clip = Clip::from_text(system);
-        if self.clip.as_ref() != Some(&clip) {
+        (self.clip.as_ref() != Some(&clip)).then_some(clip)
+    }
+
+    /// The system clipboard's text as the window read it: a new value
+    /// replaces the clip.
+    pub fn sync_system(&mut self, system: &str) {
+        if let Some(clip) = self.external_clip(system) {
+            self.clip = Some(clip);
+            self.text = Some(system.to_owned());
             self.placement_origin = None;
         }
-        self.clip = Some(clip);
-        self.text = Some(system.to_owned());
     }
 }
 
@@ -859,12 +875,9 @@ impl App {
     /// What a paste would hold: the system clipboard's text, when another
     /// program put it there, as a clip; else the clip.
     pub fn clip_with(&self, system: Option<&str>) -> Option<Clip> {
-        match system {
-            Some(text) if !text.is_empty() && self.interact.text.as_deref() != Some(text) => {
-                Some(Clip::from_text(text))
-            }
-            _ => self.interact.clip().cloned(),
-        }
+        system
+            .and_then(|text| self.interact.external_clip(text))
+            .or_else(|| self.interact.clip().cloned())
     }
 
     /// The text the window puts on the system clipboard, once per copy.
