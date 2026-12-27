@@ -174,7 +174,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
-| Tools | Check, Devices, Live account, Component kit |
+| Tools | Check, Devices, Live account, Versions, Bots and training, Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
 | Help | The guide (F1), Keyboard shortcuts |
 
@@ -245,7 +245,8 @@ package or a file brings it in front of Home.
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
 | Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
-| Make, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Versions | `history` | its own page (`page:history`): a [project's folder in Git](project-history.md#the-versions-page) |
+| Make, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
 | Captures, Packages, Strings, Fonts | `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
@@ -412,7 +413,7 @@ as one page of the strip, never as a window over the frame
 | Tool | Key | Opened by | Its switch |
 |---|---|---|---|
 | Make | `make` | Tools > Make, `shell.dialog {id: "make"}` | `maker.ui.open` |
-| History | `history` | the inspector's and Tags' **History** | `history.shown` |
+| Versions | `history` | Tools > Versions, a tag's History pane | `history.shown` |
 | Clouds | `clouds` | the Sky tool's Clouds band, a double-click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |

@@ -31,7 +31,6 @@
 6 ui/frame/tag_tabs.rs
 3 ui/game_view.rs
 9 ui/games_page.rs
-3 ui/history.rs
 14 ui/hud.rs
 11 ui/imports_page.rs
 4 ui/interact.rs

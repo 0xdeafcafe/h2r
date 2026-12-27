@@ -299,7 +299,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
         LinkPage::Make => "What makes each kind of asset, and the one chosen",
-        LinkPage::History => "The project's commits, branches and restores",
+        LinkPage::History => "A project's folder in Git: its commits and branches",
         LinkPage::Clouds => "The open level's cloud layers",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",

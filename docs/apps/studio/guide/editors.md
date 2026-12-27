@@ -84,7 +84,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
 | Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities, **Physics** for what moves and what it touches, and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Game → Inspect → VR** for [the headset, holds, buttons and late frames](../design/vr.md). **Animate → Captures** for [recorded games](../films.md). |
-| Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
+| Branch, stage or commit project files | **Tools → Versions**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 
 Before saving, check the destination in the document header. A draft preview,
 a change sent to the running game and a file saved to a package are separate
