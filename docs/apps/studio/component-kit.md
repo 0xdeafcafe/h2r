@@ -427,6 +427,11 @@ and its tooltip says of how many.
   `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
   or turned, and holds no value of its own. Tab goes to the thing and to a
   knob on each ring, and the arrows do what a drag does; Shift is finer.
+- A controller works in the native build while Studio is the window in front.
+  The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
+  something asks (`pads::want`). A game reads the controller itself, so while
+  one is being played on this machine the controller is the game's; one at
+  rest or paused leaves it to Studio.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
 
