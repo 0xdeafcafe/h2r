@@ -16,8 +16,23 @@ on:
       job:
         description: Jobs to run
         type: choice
-        options: [all, oxidise, oxidise-subset]
+        options: [all, oxidise, oxidise-subset, converter]
         default: all
+      converter_sha:
+        description: Full 0xidise main commit for converter checks
+        type: string
+      profile:
+        description: Profile under scripts/port-plan
+        type: string
+        default: max-budget.toml
+      cut:
+        description: Private input cut (empty for unsigned image discovery)
+        type: string
+      typing:
+        description: Converter check inputs
+        type: choice
+        options: [unsigned, signatures, owners]
+        default: unsigned
 
 permissions:
   contents: read
@@ -81,9 +96,49 @@ jobs:
         if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
         run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
 
+  converter:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'converter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      REV: ${{ inputs.converter_sha }}
+      PROFILE: ${{ inputs.profile }}
+      CUT: ${{ inputs.cut }}
+      TYPING: ${{ inputs.typing }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate inputs
+        run: scripts/ci/converter-check.sh validate
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: 0xdeafcafe/0xidise
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          path: .converter
+      - name: Build verified main revision
+        run: scripts/ci/converter-check.sh prepare
+      - name: Fetch private inputs
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/converter-check.sh fetch
+      - name: Export, check wiring and type-check every crate
+        run: scripts/ci/converter-check.sh check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && !cancelled()
+        with:
+          name: converter-counts
+          path: ${{ runner.temp }}/converter-counts.tsv
+          if-no-files-found: ignore
+          retention-days: 7
+
   oxidise:
     name: 0xidise runtime and image differentials
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.job != 'converter'
     # Keep the host-free run independent of the full export.
     concurrency:
       group: xbe-oxidise-${{ github.ref }}${{ inputs.job == 'oxidise-subset' && '-subset' || '' }}

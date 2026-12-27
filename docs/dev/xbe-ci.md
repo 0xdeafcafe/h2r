@@ -129,3 +129,28 @@ excluded entries as retained.
 Full and subset exports have separate concurrency groups per branch.
 A newer dispatch replaces the running export in its group. Scheduled
 runs take only the clang boot job.
+
+## Converter-only checks
+
+Dispatch the converter job with the full SHA of a commit reachable from
+0xidise main. The job runs independently of the game build and other
+dispatches. Select a checked-in profile from `scripts/port-plan/`.
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=converter -f converter_sha="$SHA" -f profile=max-budget.toml
+```
+
+With no cut, the converter discovers its own entries. This population
+differs from the game target list. To compare the same targets, pass
+`-f cut=NAME` for a private directory under `s3://h2-host-data/ci/oxidise/`
+containing `target.txt`. Add `-f typing=signatures` for `signatures.tsv` or
+`-f typing=owners` for signatures plus `owners.tsv`, `fields.tsv`,
+`globals.tsv`, `modules.tsv` and `variants.tsv`. Each cut uses a separate
+directory. The workflow has read-only access.
+
+`scripts/ci/converter-check.sh` runs the export, `oxidise check` and an
+offline workspace type-check with one Cargo job. The Actions summary
+and the seven-day `converter-counts` artifact contain aggregate counts,
+compiler error codes and the Cargo exit status. Source excerpts, paths,
+the image and diagnostic text stay on the runner. Passing this check
+does not exercise the game or compare behavior with the original image.
