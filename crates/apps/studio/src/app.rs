@@ -86,6 +86,8 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod map_undo;
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub(crate) mod together;
 pub mod side_reads;
 pub mod saves;
 pub mod field_clip;
@@ -1193,6 +1195,8 @@ pub struct App {
     pub(crate) chat_sent: Option<chat_session::ChatSend>,
     /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1700,6 +1704,7 @@ impl App {
             chat_link: Default::default(),
             chat_sent: None,
             agent_edits: Default::default(),
+            together: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),

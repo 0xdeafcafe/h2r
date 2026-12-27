@@ -29,11 +29,26 @@ pub fn asked() -> Option<i32> {
     Some(ASKED.load(Ordering::SeqCst)).filter(|signal| *signal != 0)
 }
 
+/// Stops when stdin ends, for a Studio that another program runs for itself
+/// (`h2studio mcp`): its end of the pipe closes however that program ends.
+/// What comes in on it is read and dropped.
+pub fn with_stdin() {
+    let _ = std::thread::Builder::new().name("studio-stdin".into()).spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        // As a signal that says so, unless one asked first.
+        let _ = ASKED.compare_exchange(0, STDIN_ENDED, Ordering::SeqCst, Ordering::SeqCst);
+    });
+}
+
+/// The number [`asked`] has for a stdin that ended: SIGPIPE's.
+const STDIN_ENDED: i32 = 13;
+
 /// The words for it, with what a call is doing now.
 fn words(signal: i32, busy: Option<&str>) -> String {
     let name = match signal {
         1 => "SIGHUP, its terminal closed",
         2 => "SIGINT, Ctrl-C",
+        STDIN_ENDED => "the program that ran it ended",
         15 => "SIGTERM, another process ended it",
         _ => "a signal",
     };

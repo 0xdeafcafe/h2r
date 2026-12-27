@@ -11,7 +11,10 @@
 
 pub mod cli;
 pub mod extract;
+pub mod library;
+pub mod mcp;
 mod short;
+pub mod tools;
 
 pub use short::{parse_call, split};
 
@@ -1672,6 +1675,8 @@ pub mod method {
     pub const MODEL_EMBLEM: &str = "model.emblem";
     pub const CUSTOM_LIST: &str = "custom.list";
     pub const CUSTOM_SET: &str = "custom.set";
+    pub const TOOLS_LIST: &str = "tools.list";
+    pub const TOOLS_CALL: &str = "tools.call";
 }
 
 #[cfg(test)]

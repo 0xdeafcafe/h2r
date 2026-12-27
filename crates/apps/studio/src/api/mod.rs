@@ -135,6 +135,7 @@ mod skybox_list;
 mod skybox_place;
 mod skybox_view;
 mod terrain;
+pub(crate) mod tools;
 mod water;
 mod inspect;
 mod world_pick;
@@ -1543,6 +1544,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"map?":"string (a .map file)","path?":"string (a folder of them)","name":"string"}"#,
         "imports as layers (W9)",
     ),
+    def(
+        m::TOOLS_LIST,
+        "The few tools an AI uses Studio with over all of these methods, as `h2studio mcp` lists them to a client: each one's name, what it is for and the JSON Schema of its arguments, with the instructions that go before them",
+        "{}",
+        r#"{"instructions":"string","tools":"[{name,title,description,input_schema,reads_only}]"}"#,
+        "null",
+    ),
+    def(
+        m::TOOLS_CALL,
+        "Run one of the tools of tools.list. It is an assistant's call whoever makes it: what is the owner's (verdicts, publishing, what may cost money, saving over a file, deleting) is refused and says which button is theirs. `text` is what the AI reads; what was read from a level, a package or a file is in it between <studio-data> and </studio-data>, and in `data`. A tool that could not do it answers `failed` with why. `refused` is for whoever shows it: `why` is verdict, publishing, paid, saving_over, deleting, window or edit. `conversation` is the one of Studio's own assistant, and its edits are put down to it. In the window a picture of it is answered once the next frame is drawn",
+        r#"{"name":"context|find|read|change|picture|check|simulate|history|help|call","arguments?":"object (as the tool's input_schema)","conversation?":"string"}"#,
+        r#"{"text":"string","data":"any","next?":"[string]","picture?":"{path,width,height}","refused?":"{why,words,owner?:{method,params,words,where}}","failed?":"boolean"}"#,
+        r#"{"name":"context"}"#,
+    ),
 ];
 
 /// The parsed shape: field name, required.
@@ -1619,6 +1634,8 @@ pub struct Api {
     /// The serve loop's game link, lent to `shell.capture` for one turn so
     /// the capture draws the real link and starts no game of its own.
     lent: Option<crate::play::Play>,
+    /// The changes the tools made that Undo still has ([`tools`]).
+    made: tools::Made,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1652,6 +1669,7 @@ impl Api {
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
+            made: Default::default(),
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };
@@ -1744,6 +1762,14 @@ impl Api {
             e.data = Some(json!({ "lane": lane, "method": method }));
             return Err(e);
         }
+        // An assistant's call that is the owner's to make, however it got
+        // here (`command.run` included). Before its params are looked at:
+        // mending those would not make it the assistant's.
+        if self.commands.chat
+            && let Some(e) = tools::gate::owner_refusal(app, method, &params)
+        {
+            return Err(e);
+        }
         check_params(d, &params)?;
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).
@@ -1791,6 +1817,7 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
+            "tools" => tools::call(self, app, method, &p),
             "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
@@ -2153,14 +2180,16 @@ impl Api {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
         // An open Agent request bounds the Chat's edits (app::agent_edit).
-        if chat && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
+        // A tool's calls are bounded one by one ([`tools::gate`]).
+        let tool = inc.request.method.starts_with("tools.");
+        if chat && !tool && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        let watch = if chat { app.agent_watch() } else { None };
+        let watch = if chat && !tool { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
             // `command.run` runs a row's method under the Chat's scope too.
-            self.commands.chat = chat;
+            self.commands.chat = chat && !tool;
             // A socket call's package writes are an agent's in the journal
             // (`app::package_journal`); the window's own are the owner's.
             let by = match inc.actor {
@@ -2219,7 +2248,7 @@ impl Api {
     /// its frame is in ([`Self::settle_waits`]); any other call comes back
     /// to be answered.
     fn park_capture(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
-        let pending = inc.request.method == m::SHELL_CAPTURE
+        let pending = matches!(inc.request.method.as_str(), m::SHELL_CAPTURE | m::TOOLS_CALL)
             && reply.is_some_and(|v| v["pending"] == true);
         if !pending || inc.request.id.is_none() {
             return Some(inc);
@@ -2240,6 +2269,7 @@ impl Api {
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
             let (inc, _) = self.captures.remove(0);
+            let reply = if inc.request.method == m::TOOLS_CALL { reply.map(tools::window_picture) } else { reply };
             if let Some(id) = inc.request.id.clone() {
                 inc.answer(Some(match reply {
                     Ok(v) => Response::ok(id, v),

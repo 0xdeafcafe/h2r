@@ -233,6 +233,7 @@ impl App {
             _ => {}
         }
         let floor = self.doc_next_serial(id, true).unwrap_or(0);
+        self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor, most)
     }
 
@@ -278,6 +279,7 @@ impl App {
             let painted = self.textures.painted_since(true).map(|(_, serial)| serial);
             floor = floor.max(self.modeling.session.step_serial()).max(painted);
         }
+        self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor.unwrap_or(0), most)
     }
 }

@@ -211,7 +211,7 @@ The edit lands in the open map, so the editor's draft is replaced by the map's n
 
 ## Scope
 
-The session drives the whole app: every method the owner's ordinary socket answers, but the owner's verdicts.
+The session drives the whole app: every method the owner's ordinary socket answers, but what is [the owner's to do](agent-api/studio-tools.md#the-owners-gates).
 
 ```text
 Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listener::chat)
@@ -221,6 +221,9 @@ Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listen
                                                       │ no
                                                       ▼
                          an open Agent request refuses? ── yes ──► REFUSED agent_request
+                                                      │ no
+                                                      ▼
+                       publishing, paid, saving over, deleting? ── yes ──► REFUSED owner
                                                       │ no
                                                       ▼
                                        the owner's API (review.wait parks as usual)
@@ -235,7 +238,9 @@ Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listen
 | Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. Chat may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the Chat calls `command.run` or the method itself ([One bar](#one-bar)). The method a `command.run` row runs passes the same check as the Chat's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
-| Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
+| The owner's gates | Publishing, what may cost money, saving over a file, deleting and taking the window away are refused in `Api::call_now` with `data: {scope: "owner", why, button, owner, method, params}` ([The owner's gates](agent-api/studio-tools.md#the-owners-gates)). |
+| Tools | `tools.call` runs the ten tools an AI starts with ([Studio's tools for an AI](agent-api/studio-tools.md)); each call a tool makes passes the same checks. |
+| Everything else | Runs as the owner's call: edits, builds, renders, checks and play, with each handler's own refusals and confirmations. |
 | Refused and held calls | The agent's tool call shows the `REFUSED` answer in the conversation, and the first message asks it to say each refusal and each pending review id in its reply. A `review.wait` parks until the owner's verdict in the Review panel. |
 
 The socket is the fence for the session Studio starts. It is not a fence against a process that finds the ordinary socket: that is the owner's API.

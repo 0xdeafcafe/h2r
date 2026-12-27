@@ -19,6 +19,7 @@ use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{Window, WindowId};
 
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
+mod library;
 mod rules_window;
 mod side_window;
 mod splash_window;
@@ -31,7 +32,7 @@ use splash_window::SplashWindow;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
+const USAGE: &str = "usage: h2studio call <call> [args] | h2studio mcp [--help] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
        h2studio [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
@@ -41,7 +42,8 @@ const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map>
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
-`h2studio call` (or `h2 studio`) is the client.
+`h2studio call` (or `h2 studio`) is the client. --with-stdin: --serve ends when its stdin does. \
+h2studio mcp gives an AI Studio's tools (docs/apps/studio/agent-api/studio-tools.md).
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
 type <text>, key <name>[*n], wait <frames>, sleep <ms>, wheel <dy>. A target: x,y | win:<name> | \
 [<window>>]<label>[#n], each optionally @dx,dy from its top left (see studio::script).";
@@ -94,6 +96,8 @@ struct Args {
     callouts: Vec<(String, String)>,
     /// The agent API with no window.
     serve: bool,
+    /// `--serve` ends when its stdin does.
+    with_stdin: bool,
     /// Where the agent API listens.
     socket: Option<PathBuf>,
     /// The window does not listen.
@@ -143,6 +147,7 @@ fn args() -> Result<Args> {
         crop_height: None,
         callouts: Vec::new(),
         serve: false,
+        with_stdin: false,
         socket: None,
         no_listen: false,
         restore: None,
@@ -235,6 +240,7 @@ fn args() -> Result<Args> {
                 a.callouts.push((target.to_owned(), badge.to_owned()));
             }
             "--serve" => a.serve = true,
+            "--with-stdin" => a.with_stdin = true,
             "--socket" => a.socket = Some(value()?.into()),
             "--no-listen" => a.no_listen = true,
             "--scale" => a.scale = value()?.parse()?,
@@ -335,6 +341,11 @@ fn run() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2studio call", std::env::args().skip(2).collect());
     }
+    // Studio's tools for an AI, as an MCP server on stdio: `h2studio mcp`.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        library::install();
+        return studio_proto::mcp::run(std::env::args().skip(2).collect());
+    }
     // Expired captures, old bakes and dead sockets, in the background at
     // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
     host_dirs::tidy::run_due(&[]);
@@ -356,6 +367,10 @@ fn run() -> Result<()> {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    library::install();
+    if args.serve && args.with_stdin {
+        studio::stop::with_stdin();
+    }
     // The maps a killed Studio played from, each time: one is a few hundred
     // megabytes. This one's go when `main` is left, after its game.
     let _ = std::thread::Builder::new()
