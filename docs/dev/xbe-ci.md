@@ -110,13 +110,14 @@ The profile enables `block_loops` to limit duplication of shared paths,
 plus `stack_results` and `partial_cleanup` for call recovery.
 `exclude_instruction_interiors` filters speculative starts inside an
 instruction. The installer retains entries with XMM results and requires
-proof that all 32 XMM lanes are unchanged for indirect bindings. The
-pinned export supplies integer results only in its proof table, so
-indirect bindings stay disabled. When an export includes both
+proof that all 32 XMM lanes are unchanged for indirect bindings.
+The export step requires `crate-parts.tsv`, `results.tsv` and
+`results-xmm.tsv` from the pinned converter. An unproven lane keeps
+even a direct entry lifted. When an export includes both
 `results-xmm.tsv` and `lane-access.tsv`, installation fails if the
 original instructions can write a lane reported as unchanged.
 An absent access row grants no permission to omit inputs.
-The pinned converter may dispatch only seven result words. The installer checks the
+The installer allows only seven result words per host call. It checks the
 entire generated body of each entry and its linked Rust callees, including
 those outside the discovery graph. Any other dispatch width leaves the
 caller lifted and counts as `unsupported_host_dispatch_width`.
