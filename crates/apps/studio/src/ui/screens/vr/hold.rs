@@ -136,7 +136,8 @@ fn original() -> Camera {
 /// gun in them: where it is among the models, looking `look` off ahead.
 fn headset(desk: &VrDesk, docs: &Docs, held: &Held, look: [f32; 2]) -> Camera {
     let tuning = &desk.tuning.now;
-    let mut wear = Wear { head_m: desk.wear.head_m, both: false, shows: Shows::Nothing, ..Wear::default() };
+    let mut wear = Wear::default();
+    (wear.head_m, wear.both, wear.shows) = (desk.wear.head_m, false, Shows::Nothing);
     wear.look(look[0], look[1]);
     let (gun, eye) = (wear.gun(tuning, &docs.grip), wear.eyes(tuning)[0]);
     let place = |p: [f32; 3]| held.stands(gun.on(p));
