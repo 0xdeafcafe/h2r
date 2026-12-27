@@ -179,7 +179,7 @@ impl Ground {
                 }
                 let speck = signed(hash(0x7370_6563, x as i32, y as i32, 0));
                 let mut level = (1.0 + UNEVEN * wide(0x7769_6465, WIDE, 3)) * (1.0 + SPECK * speck);
-                let mut dry = if pools.is_empty() { 1.0 } else { between(&pools, [w, h], [u, v]) };
+                let mut dry = if pools.is_empty() { 1.0 } else { super::pools::between(&pools, [w, h], [u, v]) };
                 if let Some(water) = water {
                     let z = self.z((u + 1.0).max(0.0) as usize, (v + 1.0).max(0.0) as usize);
                     dry = dry.min(((f64::from(z) - water) / SOAKS).clamp(0.0, 1.0) as f32);

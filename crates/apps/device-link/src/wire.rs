@@ -161,7 +161,7 @@ pub enum State {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     /// The commit the app was built from.
     pub commit: String,
