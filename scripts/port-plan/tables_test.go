@@ -419,11 +419,12 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
+	fields += "TransportAddress\tlimit\t29786\t2\tu16\t\tview_fields.tsv:42\t\t\n"
 	write("fields", fields)
 	write("knowledge", "structs\t0\tAiGlobals\t884\tcrates/engine/sim-ai/src/records/ai_globals.rs:3\t\t\t\t\t\t\n"+
 		"structs\t5\tScriptGlobals\t36\tcrates/engine/sim-ai/src/records/script_globals.rs:3\t\t\t\t\t\t\n"+
@@ -444,6 +445,18 @@ func TestPointerBindings(t *testing.T) {
 	write("globals", header)
 	if output, err := run(); err != nil {
 		t.Fatalf("%v: %s", err, output)
+	}
+	if strings.Contains(read("fields"), "TransportAddress\tlimit\t") {
+		t.Fatal("inferred session field escaped the transport address extent")
+	}
+	for _, row := range []string{
+		"HkClosestPointManifoldHkAgentContactPoint\tHkClosestPointManifoldHkAgentContactPoint\t48\t",
+		"XonlineUser\tXonlineUser\t112\t", "StaticFlags32\tStaticFlags32\t4\t",
+		"PathLink\tPathLink\t48\t", "HkTypedBroadPhaseHandlePair\tHkTypedBroadPhaseHandlePair\t8\t",
+	} {
+		if !strings.Contains(read("owners"), row) {
+			t.Fatalf("missing element size %q", row)
+		}
 	}
 	if !strings.Contains(read("globals"), "004d87f8\t4\tReplicationAllocatorHolderRoot\tvalue\tpointer\t\t\tReplicationAllocatorHolder\t") ||
 		!strings.Contains(read("fields"), "Kpcr\tprcb\t32\t4\tu32\tProcessorControlBlock\t") {
@@ -467,6 +480,20 @@ func TestPointerBindings(t *testing.T) {
 		"TeamRelations\ttimers\t4\t160\t[TeamRelationTimer; 8]",
 		"TeamRelations\tcount\t0\t2\ti16",
 		"HudUser\tshield\t0\t4\tf32",
+		"HkClosestPointManifoldHkAgentContactPoint\tcontact_id_word\t28\t4\tu32",
+		"HkClosestPointManifoldHkAgentContactPoint\tdistance\t44\t4\tf32",
+		"AntennaDatum\tvertices\t28\t672\t[AntennaVertex; 21]",
+		"ReplicationEntityManager\tentities\t68\t8192\t[ReplicationEntitySlot; 1024]",
+		"PlatformSoundMixbins\tbins\t0\t64\t[PlatformSoundMixbin; 8]",
+		"PlatformSoundMixbins\tcount\t64\t4\tu32",
+		"HkTypedBroadPhaseHandlePair\thandle_b\t4\t4\tu32",
+		"SpawnInfluencerProxyCollection\tproxies\t4\t4096\t[SpawnInfluencerProxy; 128]",
+		"SimulationEntityDatabase\tentities\t20\t32768\t[SimulationEntity; 1024]",
+		"NetworkObserverChannel\taddress\t92\t20\tTransportAddress\t\t",
+		"TransportAddress\tport\t16\t2\tu16",
+		"TransportAddress\tlength\t18\t2\ti16",
+		"PathLink\tedge_flags\t44\t3\t[u8; 3]",
+		"StaticFlags32\tbits\t0\t4\tu32",
 		"CollisionFeatureList\tspheres\t8\t8192\t[CollisionSphere; 256]",
 		"CollisionFeatureList\tcylinders\t8200\t11264\t[CollisionCylinder; 256]",
 		"CollisionFeatureList\tprisms\t19464\t27648\t[CollisionPrism; 256]",

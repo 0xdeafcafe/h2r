@@ -54,6 +54,15 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    assignLayout("PathLink",48,"sim-ai","simulation","crates/engine/sim-ai/src/x/path_build.rs:120-133, path/build2.rs:491-494,520-521")
+    assignLayout("StaticFlags32",4,"sim-ai","simulation","c_static_flags<32>, 002039d0 word address +4*(bit >> 5) and bit AND 31")
+    assignLayout("XonlineUser",112,"sim-net","simulation","0006c170 _XONLINE_USER pointer indexed by controller * 112, final word at +108")
+    addressSrc="crates/engine/sim-net/src/transport_address.rs:12-24, 000784a0 channel +92 and signed length +110, 0007aec0 length +18"
+    assignLayout("TransportAddress",20,"sim-net","simulation",addressSrc)
+    assignLayout("HkTypedBroadPhaseHandlePair",8,"sim-havok","simulation","crates/engine/sim-havok/src/broadphase.rs:290-301, 00372a80 typed pair sort")
+    assignLayout("SimulationEntity",32,"sim-net","simulation","0008ae80 writes the 32-byte entity at +20 + (handle AND 1023) * 32")
+    contactSrc="crates/engine/sim-havok/src/manifold.rs:29-39,420-436,460-469, 00302c70 point pointer and separate count"
+    assignLayout("HkClosestPointManifoldHkAgentContactPoint",48,"sim-havok","simulation",contactSrc)
     assignLayout("ReplicationEntityManagerView","","sim-net","simulation","00097f60 view initialization")
     assignLayout("StaticArrayAimAssistTarget64",6144,"sim-players","simulation","001a5370 static target array")
     dashSrc="new_hud_dashlights: 002003dc nine counters, 00200462 state walk, 002007b3 user * 108 + 44 + index * 4, 00200891 fade"
@@ -143,6 +152,13 @@ function networkRecords(    t,s){
     field("NetworkObserverChannel","state",0,"u32","",s)
     field("NetworkObserverChannel","transport_index",12,"u32","",s)
     elements("NetworkObserver","channels",168,"NetworkObserverChannel",15,s)
+    if("TransportAddress" in known){
+        elements("TransportAddress","address",0,"u8",16,addressSrc)
+        field("TransportAddress","port",16,"u16","",addressSrc)
+        field("TransportAddress","length",18,"i16","",addressSrc)
+        width["TransportAddress"]=size["TransportAddress"]
+        field("NetworkObserverChannel","address",92,"TransportAddress","",addressSrc)
+    }
     field("NetworkSession","observer",8,"u32","NetworkObserver",s)
     t="NetworkSessionChannel"
     owner(t,"",20,"sim-net","simulation","embedded",sessionSrc ", " s)
@@ -219,4 +235,79 @@ function indexedRecords(    t,s){
     elements("ClothDatum","vertices",32,"ClothVertex",128,s)
     elements("ClothVertex","position",0,"f32",3,s)
     elements("ClothVertex","previous_position",12,"f32",3,s)
+}
+
+function stepRecords(    t,s){
+    # The pointer in addPoint is to a single element. The replacement
+    # candidate is a separate stack object when all four slots are full.
+    t="HkClosestPointManifoldHkAgentContactPoint"
+    if(t in known){
+        elements(t,"point_a",0,"f32",3,contactSrc)
+        field(t,"weight",12,"f32","",contactSrc)
+        elements(t,"point_b",16,"f32",3,contactSrc)
+        # ID occupies the low half. Keep the high bits of the packed word.
+        field(t,"contact_id_word",28,"u32","",contactSrc)
+        elements(t,"normal",32,"f32",3,contactSrc)
+        field(t,"distance",44,"f32","",contactSrc)
+    }
+    # The loop writes a final endpoint after the definition vertices.
+    # (700 - 28) / 32 is the physical capacity, including that endpoint.
+    s="00115d10 initializes 12 x 700, 00115da0 index * 32 + 28 through +56 and terminal point, 00116750 translates xyz"
+    owner("AntennaDatum","",700,"sim-effects","simulation","datum_array",s,12)
+    owner("AntennaVertex","",32,"sim-effects","simulation","embedded",s)
+    elements("AntennaDatum","vertices",28,"AntennaVertex",21,s)
+    elements("AntennaVertex","position",0,"f32",3,s)
+
+    t="ReplicationEntityManager"
+    if(t in known){
+        s="000893c0 and 00089430 clear 2048 words at +68 before +0x2044, 00089470 masks index by 1023, writes flags and next handle"
+        owner("ReplicationEntitySlot","",8,"sim-net","simulation","embedded",s)
+        elements(t,"entities",68,"ReplicationEntitySlot",1024,s)
+        field("ReplicationEntitySlot","flags",0,"u8","",s)
+        field("ReplicationEntitySlot","next_entity_index",4,"u32","",s)
+    }
+    t="PlatformSoundMixbins"
+    if(t in known){
+        s="002af450 writes bin and signed volume at 8*i and 8*i+4, increments count at +64, crates/platform/dsound/src/state.rs:340-342"
+        owner("PlatformSoundMixbin","",8,"sim-sound","simulation","embedded",s)
+        elements(t,"bins",0,"PlatformSoundMixbin",8,s)
+        field(t,"count",64,"u32","",s)
+        field("PlatformSoundMixbin","bin",0,"u32","",s)
+        field("PlatformSoundMixbin","volume",4,"i32","",s)
+    }
+}
+
+function moreStepRecords(    t,s){
+    if("StaticFlags32" in known)field("StaticFlags32","bits",0,"u32","",layoutSrc["StaticFlags32"])
+    t="PathLink"
+    if(t in known){
+        s=layoutSrc[t]
+        field(t,"sector",0,"u32","",s)
+        field(t,"flags",4,"u16","",s)
+        field(t,"kind",8,"u16","",s)
+        elements(t,"position",16,"f32",3,s)
+        field(t,"point_sector",28,"u32","",s)
+        elements(t,"direction",32,"f32",3,s)
+        elements(t,"edge_flags",44,"u8",3,s)
+    }
+    t="HkTypedBroadPhaseHandlePair"
+    if(t in known){
+        s=layoutSrc[t]
+        field(t,"handle_a",0,"u32","",s)
+        field(t,"handle_b",4,"u32","",s)
+    }
+    t="SpawnInfluencerProxyCollection"
+    if(t in known){
+        s="0023b170: signed count < 128, stores eight words from 4 + 32*i through 32 + 32*i"
+        owner("SpawnInfluencerProxy","",32,"sim-game","simulation","embedded",s)
+        field(t,"count",0,"i32","",s)
+        elements(t,"proxies",4,"SpawnInfluencerProxy",128,s)
+    }
+    t="SimulationEntityDatabase"
+    if(t in known && "SimulationEntity" in known){
+        s="0008a030 resets 1024 entities at +20 stride 32, 0008ae80 writes index and type"
+        elements(t,"entities",20,"SimulationEntity",1024,s)
+        field("SimulationEntity","entity_index",0,"u32","",s)
+        field("SimulationEntity","entity_type",4,"i16","",s)
+    }
 }

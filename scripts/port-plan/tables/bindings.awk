@@ -97,6 +97,9 @@ FILENAME==ARGV[1]{
 FILENAME==ARGV[2]{
     if(NF!=9)fail("field schema")
     if(FNR>1){
+        # The inferred session access at +0x745a in 0005c8f0 cannot be
+        # part of a five-word address. Preserve strict checks on declared rows.
+        if($1=="TransportAddress" && $7~/^view_fields[.]tsv:/ && $3>=size[$1])next
         if($1=="HkEntity" && $7~/^view_fields.tsv:/){
             if($2=="source" && $3==68)$2="island"
             if($2=="counter" && $3==6 && $4==2){$2="reference_count";$7=$7 ", crates/engine/sim-havok/src/island_ops.rs:40-41"}
@@ -183,6 +186,8 @@ END{
     if(bad)exit 1
     gameRoots()
     indexedRecords()
+    stepRecords()
+    moreStepRecords()
     platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)
