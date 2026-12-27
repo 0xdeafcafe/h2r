@@ -15,8 +15,8 @@ pub(super) const SHAPES: MethodDef = def(
 );
 pub(super) const SET: MethodDef = def(
     m::MODEL_PHYSICS_SET,
-    "Set one physics shape field in place as one map undo step. A vertex edit must preserve the hull's convex faces. Indices start at zero",
-    r#"{"tag":"string|integer","kind":"sphere|pill|box|polyhedron","index":"integer","field":"radius|half_extents|bottom|top|translation|rotation|vertex","value":"number|[x,y,z]|[[x,y,z],[x,y,z],[x,y,z]]","vertex?":"integer (required for field vertex)"}"#,
+    "Set one physics shape field in place as one map undo step. shift moves the whole shape by a vector and grow makes it that many times its size about its middle, both on any kind. A vertex edit must preserve the hull's convex faces. Indices start at zero",
+    r#"{"tag":"string|integer","kind":"sphere|pill|box|polyhedron","index":"integer","field":"radius|half_extents|bottom|top|translation|rotation|vertex|shift|grow","value":"number|[x,y,z]|[[x,y,z],[x,y,z],[x,y,z]]","vertex?":"integer (required for field vertex)"}"#,
     r#"{"warning":"string|null"}"#,
     r#"{"tag":"phmo","kind":"sphere","index":0,"field":"radius","value":1.25}"#,
 );
@@ -54,6 +54,11 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
             "rotation" => ShapeEdit::Rotation(
                 serde_json::from_value(p.get("value").cloned().unwrap_or(Value::Null))
                     .map_err(|_| invalid("value must be three rotation rows"))?,
+            ),
+            "shift" => ShapeEdit::Shift(vec()?),
+            "grow" => ShapeEdit::Grow(
+                p.opt_f32("value")?
+                    .ok_or_else(|| invalid("value is required"))?,
             ),
             "vertex" => ShapeEdit::Vertex {
                 index: p.usize("vertex")?,
