@@ -129,7 +129,11 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -142,6 +146,7 @@ pub mod profiler;
 pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
@@ -156,10 +161,18 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_place;
+/// The page's, which its own build has no tests for.
+#[cfg(test)]
+#[path = "app/browser/sky_parts.rs"]
+mod sky_parts;
 pub mod sky_scene;
+pub mod sky_outside;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod play_package;
 pub(crate) mod place_piece;
 pub mod pools;
 pub mod place_tools;
@@ -205,6 +218,7 @@ pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
+pub mod dates;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
@@ -212,6 +226,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
 pub mod material;
@@ -247,11 +262,13 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod working_package;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
 mod picture_copies;
+pub(crate) mod picture_levels;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;
@@ -310,6 +327,8 @@ pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
+pub mod guide;
+pub mod practice;
 pub mod bench_share;
 pub mod crumbs;
 pub mod dock;
@@ -323,6 +342,7 @@ pub mod world;
 pub(crate) mod word_match;
 pub mod world_tool;
 mod world_show;
+pub(crate) mod work;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use doc_save::PlaylistPlace;
@@ -776,6 +796,18 @@ pub enum Action {
     /// editor, or open a voice, package, or authored item in its document
     /// (`app::assets`). Tag editors use the supplied map or the open map.
     OpenAsset { asset: String, map: Option<String> },
+    /// Something of Home's **Where you were**, by its id (`app::work`):
+    /// its level, then its page, with the camera and what was picked as
+    /// they were left. `landed` is the second half, once that level is in.
+    OpenWork { id: String, landed: bool },
+    /// **Try it** of the guide, by the id of what is made (`app::guide`):
+    /// saves go to Practice from then on (`app::practice`), and the level
+    /// it is tried in opens, then its editor. `landed` as for
+    /// [`Self::OpenWork`].
+    TryIt { id: String, landed: bool },
+    /// Begin the Practice package again, throw it away, or have saves go
+    /// where they went before.
+    Practice(practice::PracticeAct),
     /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
@@ -950,6 +982,9 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// Copy, cut, paste, duplicate or take out the picked mist
+    /// (docs/apps/studio/design/fog.md, "Mist in one place").
+    Fog(mist_places::FogAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1025,6 +1060,8 @@ impl Action {
                 dirty_map()
             }
             Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
+            Action::OpenWork { id, landed: false } => app.work_opens(id)?.discards(app),
+            Action::TryIt { id, landed: false } => app.try_opens(id)?.discards(app),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -1301,8 +1338,13 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
     pub(crate) object_lights: object_lights::ObjectLights,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
+    /// What the pictures a page asks for are drawn with, once one was
+    /// (`api::view::with_renderer`).
+    pub(crate) page_gpu: Option<crate::api::PageGpu>,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1420,8 +1462,14 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
+    /// Where the Skybox screen looks from, and what it has hold of.
+    pub sky_screen: sky_screen::State,
+    /// The pieces of every sky on the disc, as they are read.
+    pub sky_shelf: sky_shelf::State,
     /// The skies the maker kept (`app::sky_place`).
     my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1470,6 +1518,8 @@ pub struct App {
     doc_trail: navigation::DocTrail,
     /// The levels last opened, for the Tags home's Continue (`app::tags_side`).
     recent_levels: tags_side::RecentLevels,
+    /// Every document that was in front (`app::work`).
+    work: work::Work,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
     /// is not a second one to remember.
     recent_nested: bool,
@@ -1517,8 +1567,10 @@ pub struct App {
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
+    /// What Play takes along (`app::play_package`).
+    pub(crate) play_package: play_package::PlayPackage,
     /// `edit_target` as last read, and when (`edit_target.rs`).
-    pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
+    pub(crate) edit_target_seen: working_package::Seen,
 }
 
 impl Default for App {
@@ -1546,8 +1598,11 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1681,7 +1736,9 @@ impl App {
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
+            object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
+            page_gpu: None,
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
@@ -1733,6 +1790,7 @@ impl App {
             nav: NavHistory::default(),
             doc_trail: Default::default(),
             recent_levels: Default::default(),
+            work: Default::default(),
             recent_nested: false,
             last_tag_export: None,
             last_tag_import: None,
@@ -1756,6 +1814,7 @@ impl App {
             bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
+            play_package: Default::default(),
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());
@@ -1768,6 +1827,7 @@ impl App {
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
         self.palettes = palettes::Palettes::at(&root);
+        self.work = work::Work::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -2138,8 +2198,12 @@ impl App {
         let docked = matches!(action, Action::InLevelPanel(_));
         // An action that needs the level it opens runs again once that
         // level lands, when it loads in the background ([`loading`]).
-        let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
-            .then(|| action.clone());
+        let again = match &action {
+            Action::OpenAsset { .. } | Action::OpenFields { .. } => Some(action.clone()),
+            Action::OpenWork { id, landed: false } => Some(Action::OpenWork { id: id.clone(), landed: true }),
+            Action::TryIt { id, landed: false } => Some(Action::TryIt { id: id.clone(), landed: true }),
+            _ => None,
+        };
         let started = self.loads.generation();
         let open_before: Vec<Doc> = self.tabs().iter().map(|t| t.doc).collect();
         match action {
@@ -2367,6 +2431,13 @@ impl App {
             Action::Undo => self.edit_run(true),
             Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
+            Action::OpenWork { id, landed } => self.open_work(&id, landed),
+            Action::TryIt { id, landed } => self.try_it(&id, landed),
+            Action::Practice(act) => {
+                if let Err(why) = self.practice_do(act) {
+                    self.error(why);
+                }
+            }
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),
@@ -2713,6 +2784,10 @@ impl App {
                 if let Err(why) = self.sky_act(&a) {
                     self.error(why);
                 }
+            }
+            Action::Fog(a) => {
+                let done = self.fog_act(&a);
+                self.fog_said(done);
             }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
@@ -3177,6 +3252,7 @@ impl App {
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
                 self.forget_skies();
+                self.forget_sky_shelf();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose

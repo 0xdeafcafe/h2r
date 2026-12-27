@@ -20,13 +20,13 @@ pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", 
 /// The row of [`GATED`] that [`TOOLS`] point at.
 pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
 
-/// The level's art, the HUD editor and every other part the web build
-/// leaves out. The order is the pane's.
+/// The HUD editor and every other part the web build leaves out. The order
+/// is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
-        name: "The level's art",
-        why: "the page reads a level without its models, textures and light, and the sky and the lit objects are drawn by the game's renderer",
-        instead: "the level's shape in grey, with its placements, volumes and gizmo",
+        name: "The level's art as the game draws it",
+        why: "its materials are programs the page does not compile, and its own sky, objects, decals and plants are drawn by the game's renderer",
+        instead: "the level's surfaces by their textures and their baked light, with its placements as marks",
     },
     Gated {
         name: "A picture and an animation on their own pages",
@@ -35,18 +35,23 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A model's Shape, Bumps, Wrap and Bring clips",
-        why: "what they make is kept in a package, or its pane is not built for the page yet",
+        why: "what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet",
         instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
-        name: "Block-out, cinematics, creatures and baked light in a level",
+        name: "Block-out, cinematics and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "A building in a level",
-        why: "it is made of pieces of every level on the disc",
-        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event",
+        name: "Standing a building in a level",
+        why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
+        instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
+    },
+    Gated {
+        name: "The clouds with depth, and a sky put in a map",
+        why: "the clouds are a tag that h2studio puts in the map, as the sky itself is",
+        instead: "the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for h2studio to build",
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",
@@ -84,13 +89,13 @@ pub const GATED: &[Gated] = &[
         instead: "the Library lists the open map's tags, and the ones you changed",
     },
     Gated {
-        name: "Packages and projects",
-        why: "the page has no way to put a package folder in its files yet",
-        instead: "the disc's maps, opened from File > Open disc image or Open game folder",
+        name: "A package built, shared or played, and projects",
+        why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
+        instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
     },
     Gated {
         name: "A value for one level alone",
-        why: "it is kept in a package",
+        why: "it is kept in a package, and a tag's edits here go into the copy of the map",
         instead: "an edit changes the tag wherever the map uses it",
     },
     Gated {
@@ -120,7 +125,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A sound put into the game",
-        why: "it is kept in a package",
+        why: "a package's build does that, and it reads the whole disc",
         instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {

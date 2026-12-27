@@ -14,6 +14,7 @@ use level_objects::plants::{Built, Given};
 use level_picture::dress::{Dome, Dressing};
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
+use level_mist::Shown;
 use sky_edit::Veils;
 use tags::decorators::Plant;
 
@@ -159,6 +160,8 @@ pub struct Wanted {
     pub dressing: Option<Arc<Dressing>>,
     /// The air and the mist over it.
     pub air: Option<Arc<Veils>>,
+    /// Its mists as volumes.
+    pub mist: Option<Arc<Shown>>,
     /// The height sheet under the level, for a level that has one.
     pub ground: Option<Arc<Sheet>>,
     /// The plants laid on the level.
@@ -211,6 +214,7 @@ impl Default for Shared {
                     images: Arc::default(),
                     dressing: None,
                     air: None,
+                    mist: None,
                     ground: None,
                     plants: Arc::default(),
                     built: Arc::default(),
@@ -322,7 +326,7 @@ impl Shared {
             *placed = None;
             life.clear();
             w.images = Arc::default();
-            (w.dressing, w.air) = (None, None);
+            (w.dressing, w.air, w.mist) = (None, None, None);
             w.ground = None;
             w.plants = Arc::default();
             w.built = Arc::default();
@@ -397,6 +401,9 @@ impl Shared {
     /// `level.air`: refused, as the placements are, for another open.
     pub fn air(&self, params: AirParams) -> Result<(), RpcError> {
         params.air.as_ref().map_or(Ok(()), Veils::check).map_err(invalid)?;
+        if let Some(why) = params.mist.as_ref().and_then(Shown::problem) {
+            return Err(invalid(format!("the mist: {why}")));
+        }
         let mut inner = self.lock();
         if params.serial != inner.wanted.serial {
             return Err(invalid(format!(
@@ -405,6 +412,7 @@ impl Shared {
             )));
         }
         inner.wanted.air = params.air.map(Arc::new);
+        inner.wanted.mist = params.mist.map(Arc::new);
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -877,14 +885,19 @@ mod tests {
         let air = |serial| AirParams {
             serial,
             air: Some(Veils { mists: vec![mist.veil()], ..Veils::default() }),
+            mist: Some(Shown { fog: Default::default(), hour: 9.0 }),
         };
         assert!(s.air(air(2)).is_err(), "another open");
         s.air(air(1)).unwrap();
         assert_eq!(s.wait(0, None).wanted.air.unwrap().mists.len(), 1);
+        assert_eq!(s.wait(0, None).wanted.mist.unwrap().hour, 9.0);
+        let unread = Shown { fog: Default::default(), hour: f32::INFINITY };
+        assert!(s.air(AirParams { mist: Some(unread), ..air(1) }).is_err());
         s.open(OpenParams { keep: true, ..open("first") }).unwrap();
         assert!(s.wait(0, None).wanted.air.is_some(), "its edited copy has it too");
-        s.air(AirParams { serial: 2, air: None }).unwrap();
-        assert!(s.wait(0, None).wanted.air.is_none());
+        s.air(AirParams { serial: 2, air: None, mist: None }).unwrap();
+        let wanted = s.wait(0, None).wanted;
+        assert!(wanted.air.is_none() && wanted.mist.is_none());
     }
 
     /// A stroke sends the blocks it changed, and a block that is gone goes by

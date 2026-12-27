@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
-use studio_proto::method as m;
 
 use super::command;
 use crate::app::App;
+use crate::app::package_doc::method as m;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;

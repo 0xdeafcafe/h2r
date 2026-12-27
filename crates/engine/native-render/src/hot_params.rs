@@ -28,6 +28,7 @@ fn interval(value: f32) -> u8 {
 /// Declares every parameter of this module on `hub`. A second call
 /// replaces each declaration with the same one.
 pub fn declare(hub: &Hub) {
+    crate::native_reload::declare(hub);
     declare_sun_params(hub);
     declare_lightmap_params(hub);
     declare_atmosphere_params(hub);

@@ -349,10 +349,7 @@ fn applies(maps: &Maps, map: &str, scope: Option<MapScope>) -> bool {
 
 /// The set the browser reads: the baked packages and the folders under
 /// the data root.
-pub fn read_set(data_root: &Path) -> GameSet {
-    let (baked, _) = boot::packages::baked();
-    GameSet::read(baked, data_root, &|_| true)
-}
+pub use super::package_set::read_set;
 
 /// One tag of the tree: the maps holding each version of it.
 pub(crate) type Versions = BTreeMap<Option<String>, BTreeSet<String>>;
@@ -1279,4 +1276,4 @@ pub use super::flat_picture::shrink;
 pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path, source_asset};

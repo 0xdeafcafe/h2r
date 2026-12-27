@@ -74,6 +74,7 @@ impl ThingPictures {
         } else {
             ThumbCache::at(agent_proto::cache_dir().join("studio").join("thing-pictures"))
         };
+        std::mem::take(&mut self.cache).leave();
         *self = Self { disc, cache, asked: 0, turn: self.turn + 1 };
     }
 }
@@ -278,6 +279,11 @@ struct OpenMap {
 
 thread_local! {
     static DESK: RefCell<Option<Desk>> = const { RefCell::new(None) };
+}
+
+/// Closes this thread's disc, and what its maps are drawn with.
+pub(super) fn let_go() {
+    DESK.take();
 }
 
 fn drawn(disc: String, source: Arc<MapSource>, what: &What, size: [u32; 2]) -> Result<Picture, String> {

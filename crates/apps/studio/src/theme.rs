@@ -41,7 +41,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// The Start Page's name and the Agent's setup only: one per screen.
+/// Home's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -88,7 +88,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -1893,7 +1893,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1918,7 +1918,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, Inset::Pane, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -1968,12 +1968,7 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::Pane, body);
-}
-
-enum Inset {
-    Pane,
-    Body,
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
 }
 
 fn inset_pane_with(
@@ -1982,7 +1977,6 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
-    inset: Inset,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -5014,7 +5008,7 @@ pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: the Start Page's name and the Agent's setup only
+/// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);

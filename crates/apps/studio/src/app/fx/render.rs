@@ -8,11 +8,11 @@
 //! (`tags::effects::particle`), its definition baked
 //! (`native_render::particle_definition::definition`, with the engine's
 //! function tables and constants), the blend and constants from its
-//! shader template (`native_particle_systems::template` and `look`), the
+//! shader template (`particle_templates::template` and `look`), the
 //! sprite sheet and the page the draw binds (`sprite_page`, stacked when
 //! the sprites sit on several images, `native_render::sprite_stack`), and
 //! the bitmap decoded as the game decodes it
-//! (`native_world_glue::decode_image`). A system the game would refuse is
+//! (`native_render::load::decode_image`). A system the game would refuse is
 //! refused here with the same name ([`refusal`]).
 //!
 //! The particles are Studio's: the schematic's emitter model
@@ -29,8 +29,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use std::io::{Read, Seek};
 
 use frame_scene::RenderCamera;
-use game_render::native_particle_systems as systems;
 use guest_layout::memory::{GuestMemory, MemFault};
+use level_objects::particle_templates as systems;
 use map::{FourCC, Map, TagId};
 use native_render::gpu::Image;
 use native_render::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw};
@@ -87,7 +87,7 @@ pub struct System {
     pub definition: Definition,
     pub sprites: Vec<Sprite>,
     pub blend: Blend,
-    /// The template's path (`native_particle_systems::TEMPLATES`).
+    /// The template's path (`particle_templates::TEMPLATES`).
     pub template: &'static str,
     pub bitmap: TagId,
     pub image: Image,
@@ -259,7 +259,7 @@ pub fn build<R: Read + Seek>(
         Some(mut sheet) if used.len() >= 2 => {
             let mut images = Vec::with_capacity(used.len());
             for &p in &used {
-                let i = game_render::native_world_glue::decode_image(map, files, bitmap, usize::from(p))
+                let i = native_render::load::decode_image(map, files, bitmap, usize::from(p))
                     .ok_or_else(|| refusal("bitmap_decode"))?;
                 images.push((p, i));
             }
@@ -271,7 +271,7 @@ pub fn build<R: Read + Seek>(
             sprites = sheet.sprites();
             image
         }
-        _ => game_render::native_world_glue::decode_image(map, files, bitmap, page.max(0) as usize)
+        _ => native_render::load::decode_image(map, files, bitmap, page.max(0) as usize)
             .ok_or_else(|| refusal("bitmap_decode"))?,
     };
     Ok(System {

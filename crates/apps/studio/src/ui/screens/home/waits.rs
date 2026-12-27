@@ -1,0 +1,425 @@
+//! What needs an answer, each with the one thing to do about it, what is
+//! under way, and what is new.
+
+use super::disc::Disc;
+use super::parts::{Pen, good_to_know};
+use crate::api::checks::Severity;
+use crate::app::activity::Task;
+use crate::app::content_sources::source_id;
+use crate::app::draft_journal::Recovered;
+use crate::app::frame::{Drawer, plural};
+use crate::app::home_attention::Repair;
+use crate::app::patch_store::package_label;
+use crate::app::review::State;
+use crate::app::tags_side::{now, opened_ago, opened_on};
+use crate::app::{Action, App};
+use crate::ui::games_page;
+use crate::ui::guide::{self, NEWS, Seen};
+use crate::ui::kit::button::{Button, Tone, open_web};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
+use crate::ui::kit::tokens::space;
+use crate::ui::shell::{Cx, show_work};
+use crate::update::Restart;
+
+/// How many findings are listed on their own, and how many rows before the
+/// rest is asked for.
+const FINDINGS: usize = 3;
+const ROWS: usize = 5;
+
+/// What is worth knowing before there is a disc.
+const FACTS: [&str; 3] = ["Your disc stays on this computer.", "Nothing you change goes into it. Your work is in packages, which you can share.", "You need no account."];
+
+/// How bad it is: the worst are listed first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Weight {
+    Wrong,
+    /// Something cannot be played or opened until it is done.
+    Stops,
+    Rest,
+}
+
+/// What an answer does.
+enum Do {
+    /// There is no disc: pick one.
+    Disc,
+    /// The session a safe start put aside: opened again, or dropped.
+    Before,
+    /// Text a run that did not end left: put back, or thrown away. `None`
+    /// is all of it.
+    Text(Option<usize>),
+    Findings,
+    Repair(Repair),
+    /// A job that failed, and the last line it said.
+    Job(u64, u64),
+    /// Ask for the disc, to read its tags.
+    Tags,
+    Convert,
+    Review,
+    Restart(Restart),
+}
+
+struct Row {
+    id: String,
+    weight: Weight,
+    icon: Icon,
+    words: String,
+    note: String,
+    /// Why it matters, in a sentence.
+    why: &'static str,
+    act: (&'static str, String),
+    other: Option<(&'static str, &'static str)>,
+    off: Option<&'static str>,
+    does: Do,
+}
+
+impl Row {
+    fn new(id: impl Into<String>, weight: Weight, icon: Icon, words: impl Into<String>, act: (&'static str, impl Into<String>), does: Do) -> Self {
+        Self { id: id.into(), weight, icon, words: words.into(), note: String::new(), why: "", act: (act.0, act.1.into()), other: None, off: None, does }
+    }
+
+    fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
+    }
+
+    fn why(mut self, why: &'static str) -> Self {
+        self.why = why;
+        self
+    }
+
+    fn other(mut self, words: &'static str, does: &'static str) -> Self {
+        self.other = Some((words, does));
+        self
+    }
+
+    fn off(mut self, why: Option<&'static str>) -> Self {
+        self.off = why;
+        self
+    }
+}
+
+/// The column, read once a frame.
+pub(super) struct Waits {
+    rows: Vec<Row>,
+    running: Vec<Task>,
+    /// There is no disc, and never was one.
+    first: bool,
+}
+
+impl Waits {
+    /// `asks` is the page asking for the disc: nothing beside it does too,
+    /// but for a first run, which has nothing else to do.
+    pub(super) fn read(app: &mut App, dialogs: bool, asks: bool, first: bool) -> Self {
+        let mut rows = Vec::new();
+        // The disc page says itself how far the reading is.
+        let running = if asks { app.activity().into_iter().filter(|t| t.key != "disc").collect() } else { app.activity() };
+        if first && app.workspace.extraction().is_none() {
+            let act = ("Choose", "Picks a disc image or a map file");
+            rows.push(
+                Row::new("home-disc", Weight::Stops, Icon::Disc, "Your disc", act, Do::Disc)
+                    .note("Nothing can be opened without it")
+                    .why("The levels, the models and the sounds are read from it")
+                    .off((!dialogs).then_some(games_page::NO_WINDOW)),
+            );
+        }
+        if let Some(at) = app.before_safe_start() {
+            let act = ("Reopen", "Puts what was open back, to carry on with");
+            rows.push(
+                Row::new("get-started-before-safe", Weight::Rest, Icon::Clock, "What was open before Start safe", act, Do::Before)
+                    .note(opened_on(now(), at))
+                    .why("It was put aside, and nothing of it is lost")
+                    .other("Forget", "Drops it. No file is changed"),
+            );
+        }
+        texts(app, &mut rows);
+        findings(app, &mut rows);
+        jobs(app, &mut rows);
+        repairs(app, dialogs, &mut rows);
+        if app.no_tag_library() && !asks {
+            let act = ("Set up", "Asks for the disc and reads its tags, once");
+            rows.push(
+                Row::new("home-tags-setup", Weight::Stops, Icon::Label, "The tags are not read yet", act, Do::Tags)
+                    .note("Reading them lists every level's tags")
+                    .why("The Library and the search have nothing of the game until they are"),
+            );
+        }
+        convert(app, &mut rows);
+        let review = app.reviews.count(State::Pending);
+        if review > 0 {
+            let act = ("Review", "Opens the Review pane");
+            rows.push(
+                Row::new("start-review", Weight::Rest, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
+                    .why("They wait for your yes or no before they are used"),
+            );
+        }
+        restarts(app, &mut rows);
+        rows.sort_by_key(|r| r.weight);
+        Self { rows, running, first }
+    }
+
+    /// The column. `all` is every row of the first section.
+    pub(super) fn draw(self, cx: &mut Cx<'_, '_>, pen: &mut Pen, disc: &mut Disc, all: &mut bool) {
+        let ui = cx.ui;
+        let Self { rows, running, first } = self;
+        if !rows.is_empty() {
+            pen.put(ui, |w| start::section_note(ui, "Needs you", &rows.len().to_string(), w));
+            let shown = if *all { rows.len() } else { rows.len().min(ROWS) };
+            let mut hit = None;
+            for (n, r) in rows.iter().take(shown).enumerate() {
+                let want = Want { id: &r.id, icon: r.icon, words: &r.words, note: &r.note, why: r.why, act: (r.act.0, &r.act.1), other: r.other, off: r.off };
+                if let Some(answer) = pen.put(ui, |w| want.show(ui, w)) {
+                    hit = Some((n, answer));
+                }
+            }
+            if rows.len() > ROWS {
+                let words = if *all { "Fewer".to_owned() } else { format!("{} more", rows.len() - shown) };
+                let does = if *all { "Shows only the first of them" } else { "Shows all that needs you" };
+                *all ^= more(cx, pen, "home-needs-more", &words, does);
+            }
+            if let Some((n, answer)) = hit
+                && let Some(row) = rows.into_iter().nth(n)
+            {
+                run(cx, disc, row.does, answer);
+            }
+        }
+        if !running.is_empty() {
+            pen.put(ui, |w| start::section_note(ui, "Running now", &running.len().to_string(), w));
+            for task in &running {
+                // Only a level on its way can be stopped from here.
+                let stops = (task.key == "open").then_some("Stops opening it. What is open stays");
+                let id = if stops.is_some() { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
+                let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
+                match pen.put(ui, |w| part.show(ui, w)) {
+                    Some(RunningHit::Show) => show_work(cx.app, task),
+                    Some(RunningHit::Stop) => cx.app.cancel_load(),
+                    None => {}
+                }
+            }
+        }
+        if first {
+            good_to_know(ui, pen, &FACTS);
+        }
+        news(cx, pen);
+    }
+}
+
+fn more(cx: &Cx<'_, '_>, pen: &mut Pen, id: &str, words: &str, does: &str) -> bool {
+    let ui = cx.ui;
+    let mut at = pen.inside(INSET);
+    at.gap(space::ICON);
+    let hit = at.put(ui, |_| Button::new(id, words, does).tone(Tone::Link).show(ui));
+    pen.y = at.y + space::ICON;
+    hit
+}
+
+/// What this version has that the last had not.
+fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+    let ui = cx.ui;
+    let every = Button::new("home-news-all", "All of it", "Opens every change made to ick, in your browser");
+    if pen.put(ui, |w| start::section_link(ui, "What's new", &every, w)) {
+        open_web(ui, guide::CHANGES);
+    }
+    for new in &NEWS {
+        let id = format!("home-news-{}", new.id);
+        let act = match new.at {
+            Seen::Shown(_) => ("Show me", "Opens it here"),
+            Seen::Read(_) => ("Read", "Opens its page of the guide"),
+        };
+        let fresh = !cx.app.news_seen(new.id);
+        if pen.put(ui, |w| start::news(ui, &id, new.name, new.about, act, fresh, w)) {
+            cx.app.see_news(new.id);
+            match new.at {
+                Seen::Shown(id) => cx.studio.run_command(ui, cx.app, id, cx.actions),
+                Seen::Read(page) => guide::show(cx.app, page),
+            }
+        }
+    }
+}
+
+/// Text a run that did not end left unsaved.
+fn texts(app: &App, rows: &mut Vec<Row>) {
+    const WHY: &str = "ick stopped before you saved it, and kept what was typed";
+    let left = &app.string_drafts.recovered;
+    if left.len() > 1 {
+        let act = ("Put all back", "Makes each of them unsaved text again");
+        let words = format!("{} were not saved", plural(left.len(), "string", "strings"));
+        rows.push(Row::new("get-started-recover-all", Weight::Rest, Icon::Text, words, act, Do::Text(None)).why(WHY).other("Discard all", "Throws them all away"));
+    }
+    for (n, text) in left.iter().enumerate() {
+        rows.push(
+            Row::new(
+                format!("get-started-recover-{n}"),
+                Weight::Rest,
+                Icon::Text,
+                format!("\u{201c}{}\u{201d} was not saved", short(&text.text)),
+                ("Put back", format!("Makes it unsaved text again, in {}", whose(text))),
+                Do::Text(Some(n)),
+            )
+            .note(format!("{}, {}, {}", text.key.id, text.key.map, opened_ago(now(), text.at)))
+            .why(WHY)
+            .other("Discard", "Throws the text away"),
+        );
+    }
+}
+
+fn whose(text: &Recovered) -> String {
+    format!("{}, {}", package_label(&text.key.package), text.key.language)
+}
+
+/// The start of a text, on one line.
+fn short(text: &str) -> String {
+    const MOST: usize = 48;
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= MOST { line } else { format!("{}\u{2026}", line.chars().take(MOST - 1).collect::<String>()) }
+}
+
+/// What the last checks found wrong. A package's are among the
+/// [`repairs`].
+fn findings(app: &App, rows: &mut Vec<Row>) {
+    const WHY: &str = "The checks found it, and it will show in the game";
+    let wrong: Vec<_> = app.problems.rows.iter().filter(|p| p.severity == Severity::Error && p.source != "package").collect();
+    for (n, p) in wrong.iter().take(FINDINGS).enumerate() {
+        let act = ("Show", "Opens the Problems pane, with everything that is wrong");
+        rows.push(Row::new(format!("start-finding-{n}"), Weight::Wrong, Level::Error.icon(), p.message.clone(), act, Do::Findings).note(p.target.clone()).why(WHY));
+    }
+    if wrong.len() > FINDINGS {
+        let more = format!("{} more wrong", plural(wrong.len() - FINDINGS, "thing", "things"));
+        rows.push(Row::new("start-findings", Weight::Wrong, Level::Error.icon(), more, ("Show", "Opens the Problems pane"), Do::Findings).why(WHY));
+    }
+}
+
+/// Work that ended before it was done, until it is started again.
+fn jobs(app: &App, rows: &mut Vec<Row>) {
+    for job in app.jobs.failed() {
+        let act = ("Try again", "Starts it again, with what it was given");
+        rows.push(
+            Row::new(format!("home-job-{}", job.id), Weight::Wrong, Level::Error.icon(), format!("{} stopped", job.label), act, Do::Job(job.id, job.seq))
+                .note(job.reason)
+                .why("Shows what it said last, in Output"),
+        );
+    }
+}
+
+fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
+    let installing = app.content_progress().is_some();
+    for (n, row) in app.home_attention().into_iter().enumerate() {
+        let off = match &row.action {
+            Repair::ChooseFolder if !dialogs => Some(games_page::NO_WINDOW),
+            Repair::Retry(_) | Repair::Update(_) if installing => Some("Wait for the one that is running"),
+            _ => None,
+        };
+        let (weight, icon) = if row.action.is_stale() { (Weight::Stops, Icon::Refresh) } else { (Weight::Wrong, Level::Error.icon()) };
+        let (does, why) = match &row.action {
+            Repair::Imports { .. } => ("Opens Imports on that level", "A part of the level is not as the game had it"),
+            Repair::Retry(_) => ("Converts it again", "Its levels do not open until it is converted"),
+            Repair::Recheck(_) => ("Looks at it again", "Its levels do not open until it reads"),
+            Repair::Update(_) => ("Converts what changed since", "This version of ick converts it better. Its levels still open"),
+            Repair::ChooseFolder => ("Picks the folder your discs or maps are in", "ick looks there for the games you have"),
+            Repair::Package(_) => ("Opens the package at what is wrong", "The package does not play as it should until it is put right"),
+            Repair::Script(_) => ("Opens the script at the line", "The game type does not start until it is put right"),
+        };
+        rows.push(Row::new(format!("home-attention-{n}"), weight, icon, row.message, (row.action.label(), does), Do::Repair(row.action)).why(why).off(off));
+    }
+}
+
+/// Games found in the disc folder that are not converted.
+fn convert(app: &App, rows: &mut Vec<Row>) {
+    let names: Vec<String> = app.conversion_sources().map(|s| app.source_display_name(s)).collect();
+    if names.is_empty() {
+        return;
+    }
+    let words = format!("{} can be brought in", plural(names.len(), "game", "games"));
+    let act = ("Show", "Opens Games on them");
+    rows.push(
+        Row::new("home-conversions", Weight::Rest, Icon::Disc, words, act, Do::Convert).note(names.join(", ")).why("Their levels open and play once they are converted"),
+    );
+}
+
+fn restarts(app: &App, rows: &mut Vec<Row>) {
+    for item in app.update.bar_items() {
+        let (id, words, act, why) = match item.kind {
+            Restart::Studio if app.update.studio_ready() => ("start-update", "A new ick is ready", "Restart", "It starts when you say, and opens what is open now"),
+            Restart::Studio => ("start-update", "A setting waits for a restart", "Restart", "It is used from the next start on"),
+            Restart::Game => ("start-update-game", "The game was built again since it started", "Restart it", "The one that runs is still the old one"),
+        };
+        rows.push(Row::new(id, Weight::Rest, Icon::Refresh, words, (act, item.tip), Do::Restart(item.kind)).why(why));
+    }
+}
+
+/// A press on the words goes to where it is put right. Where that is the
+/// answer itself, it is the answer.
+fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
+    let go = answer == Answer::Go;
+    let act = answer != Answer::Other;
+    let done = match does {
+        Do::Disc => {
+            disc.choose(cx, false, true);
+            Ok(())
+        }
+        Do::Before if act => cx.app.reopen_before_safe_start(),
+        Do::Before => {
+            cx.app.forget_before_safe_start();
+            Ok(())
+        }
+        Do::Text(Some(n)) => cx.app.settle_recovered(n, act),
+        Do::Text(None) => cx.app.settle_all_recovered(act),
+        Do::Findings => {
+            cx.show_pane("problems");
+            Ok(())
+        }
+        Do::Job(id, seq) if go => {
+            cx.app.jobs.reveal = Some((id, seq));
+            cx.app.frame.drawer = Some(Drawer::Jobs);
+            Ok(())
+        }
+        Do::Job(id, _) => cx.app.job_again(id).map(drop),
+        Do::Repair(Repair::ChooseFolder) => {
+            games_page::choose_folder(cx.app);
+            Ok(())
+        }
+        Do::Repair(Repair::Retry(id) | Repair::Update(id)) if go => {
+            Repair::Recheck(id).run(cx.app);
+            Ok(())
+        }
+        Do::Repair(repair) => {
+            repair.run(cx.app);
+            Ok(())
+        }
+        Do::Tags => {
+            cx.app.frame.home_extract = true;
+            Ok(())
+        }
+        Do::Convert => {
+            let sources = cx.app.conversion_sources().map(source_id).collect();
+            cx.studio.workspace.games.show_conversions(sources);
+            cx.app.dispatch(Action::OpenPage("games".into()));
+            Ok(())
+        }
+        Do::Review => {
+            cx.show_pane("review");
+            Ok(())
+        }
+        // Nothing starts over from a press on its words.
+        Do::Restart(Restart::Studio) if go => {
+            cx.studio.run_command(cx.ui, cx.app, "about", cx.actions);
+            Ok(())
+        }
+        Do::Restart(Restart::Game) if go => {
+            cx.show_pane("jobs");
+            Ok(())
+        }
+        Do::Restart(Restart::Studio) => {
+            cx.actions.push(Action::RestartStudio);
+            Ok(())
+        }
+        Do::Restart(Restart::Game) => {
+            cx.studio.restart_game();
+            Ok(())
+        }
+    };
+    if let Err(why) = done {
+        cx.app.error(why);
+    }
+}

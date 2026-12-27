@@ -19,6 +19,7 @@ use ::workspace::TagEdit;
 use ::workspace::journal::{self, Change, Note, Row};
 use ::workspace::patches::{self, OpKind, Patch};
 use content::package::Item;
+use hostfs as fs;
 use serde_json::{Value, json};
 
 use super::package_doc;
@@ -208,17 +209,17 @@ fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
         }
         let src = from.join(rel);
         let dst = to.join(rel);
-        let bytes = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
-        if let Ok(have) = std::fs::read(&dst) {
+        let bytes = fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+        if let Ok(have) = fs::read(&dst) {
             if have == bytes {
                 continue;
             }
             return Err(format!("the other package has another {rel}"));
         }
         if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
-        std::fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
+        fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
     }
     Ok(())
 }
@@ -428,7 +429,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use content::package::Maps;
 

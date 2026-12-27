@@ -79,6 +79,33 @@ fn a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own() {
 }
 
 #[test]
+fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
+    use crate::app::day_rows::{Line, Move, View};
+    let t = Temp::new("air-day");
+    let mut app = app(&t);
+    made(&t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    app.level_sky_start(Some("clear day")).unwrap();
+    app.fog_preset("marsh").unwrap();
+    app.day_key(&Line::Air.into(), 6.0).unwrap();
+    app.day_key(&Line::Air.into(), 18.0).unwrap();
+    let hours = |app: &App| app.day_rows(&View::default())[0].hours.clone();
+    let was = hours(&app);
+    assert!([6.0, 18.0].iter().all(|at| was.contains(at)), "{was:?}");
+    for (to, done) in [(7.0, false), (8.0, true)] {
+        app.day_move(&[Move { of: Line::Air.into(), from: 6.0, to, value: None }], done).unwrap();
+    }
+    assert!(hours(&app).contains(&8.0) && !hours(&app).contains(&6.0));
+    app.dispatch(Action::Undo);
+    assert_eq!(hours(&app), was, "a drag is one step");
+    assert_eq!(app.fog_air_colours(5).len(), 5);
+    let both = app.day_rows(&View { all: true, ..View::default() });
+    let air = app.sky_fog().unwrap().id.clone();
+    assert!(both.iter().any(|row| row.of == Line::Sky("sky".into()).into()), "the sky's rows are in the same day");
+    assert!(both.iter().all(|row| row.of.line != Line::Sky(air.clone())), "and the air is there once");
+}
+
+#[test]
 fn the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step() {
     let t = Temp::new("mist");
     let mut app = app(&t);

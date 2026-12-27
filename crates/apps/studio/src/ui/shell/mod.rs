@@ -65,6 +65,8 @@ use crate::viewport::Gpu;
 pub(crate) use crate::app::panes::Place;
 pub(super) use docks::Go;
 use focus::Part;
+#[cfg(feature = "native")]
+pub(in crate::ui) use foot::show_work;
 
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.
@@ -216,6 +218,13 @@ pub(crate) trait Screen {
     /// Its key: its panes' sizes and places are kept under it.
     fn id(&self) -> &'static str;
 
+    /// The key they are kept under now, for a screen whose panes stand
+    /// another way for some of its work.
+    fn kept_as(&self, app: &App) -> &'static str {
+        let _ = app;
+        self.id()
+    }
+
     /// Whether it draws `page`, with what is open in `app`.
     fn shows(&self, app: &App, page: Page) -> bool;
 
@@ -282,6 +291,8 @@ pub(crate) trait Screen {
 pub(crate) struct Shell {
     screens: Vec<Box<dyn Screen>>,
     shared: Vec<Box<dyn SharedPane>>,
+    /// The screen that is drawn.
+    now: Option<usize>,
     /// The parts of the page the last frame drew, those over others last.
     parts: Vec<(Part, Rect)>,
     /// The part with the keyboard.
@@ -345,6 +356,7 @@ impl Shell {
         Self {
             screens,
             shared,
+            now: None,
             parts: Vec::new(),
             has: Part::Document,
             want: None,

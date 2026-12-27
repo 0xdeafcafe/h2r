@@ -72,7 +72,7 @@ impl Front {
 }
 
 fn front(app: &App, page: Page) -> Option<Front> {
-    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
+    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
         return None;
     }
     let (link, key) = tag::front(app)?;

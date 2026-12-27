@@ -2,7 +2,8 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The picture"). The picture's
 //! level is the triangles the map was opened with. Those of an area that
 //! has edits are left out of it, and the area's mesh is drawn in their
-//! place, with the pieces that were cut out of it where they stand.
+//! place, with the pieces that were cut out of it where they stand. The
+//! level's art leaves the same areas out ([`EditedSurface::sections`]).
 //!
 //! The parts of a mesh that the level's picture has not (glass, water) are
 //! left out of the edited one too.
@@ -12,7 +13,10 @@ use std::sync::Arc;
 
 use geometry_edit::mesh_edit::Mesh;
 use geometry_edit::{GeometrySession, Target, TargetKind, changes_surface};
+use map::TagId;
+use native_render::world::Owner;
 use scenario_edit::geometry::{Tri, cross, normalize, sub};
+use tags::structure::InstancedGeometryInstance;
 
 /// A triangle by its corners' bits, whichever comes first.
 type Key = [[u32; 3]; 3];
@@ -58,11 +62,16 @@ fn changed(session: &GeometrySession) -> Vec<Target> {
         .collect()
 }
 
+/// The placements a definition `t` is drawn at, each with its number.
+fn drawn_at(session: &GeometrySession, t: Target) -> impl Iterator<Item = (u32, &InstancedGeometryInstance)> {
+    session.instances(t).iter().filter(|(_, at)| at.is_rigid() && at.scale > 0.0).map(|(i, at)| (*i, at))
+}
+
 /// Every place `t`'s mesh is drawn at: a cluster is where it is.
 fn placed(session: &GeometrySession, t: Target, p: [[f32; 3]; 3], mut each: impl FnMut([[f32; 3]; 3])) {
     match t.kind {
         TargetKind::InstanceDef => {
-            for (_, at) in session.instances(t).iter().filter(|(_, at)| at.is_rigid() && at.scale > 0.0) {
+            for (_, at) in drawn_at(session, t) {
                 each(p.map(|c| at.transform(c)));
             }
         }
@@ -129,6 +138,21 @@ impl EditedSurface {
         upload
     }
 
+    /// The parts of the level's structures that those areas are, each by its
+    /// structure's tag.
+    pub(super) fn sections(&self, session: &GeometrySession) -> HashSet<(TagId, Owner)> {
+        let mut parts = HashSet::new();
+        for t in self.areas.iter().map(|a| a.target) {
+            match t.kind {
+                TargetKind::Cluster => {
+                    parts.insert((t.tag, Owner::Cluster(t.index)));
+                }
+                _ => parts.extend(drawn_at(session, t).map(|(i, _)| (t.tag, Owner::Instance(i)))),
+            }
+        }
+        parts
+    }
+
     /// `level` without the areas `now`, which are kept with the parts of
     /// each that `level` has not.
     fn leave_out(&mut self, session: &GeometrySession, now: Vec<Target>, level: &[Tri]) -> Vec<Tri> {
@@ -182,5 +206,6 @@ mod tests {
         let first = surface.follow(&session, &level);
         assert!(first.level.is_none() && first.edited.is_none());
         assert!(surface.follow(&session, &level).edited.is_none());
+        assert!(surface.sections(&session).is_empty());
     }
 }

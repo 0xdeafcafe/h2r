@@ -21,36 +21,45 @@ const SIZE: [u32; 2] = [132, 78];
 
 /// A colour in linear light, as a person picks one, that can be `most` times
 /// as strong as white. Whether it changed.
-pub(super) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], most: f32) -> bool {
+pub(in crate::ui::screens) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], most: f32) -> bool {
     let mut moved = false;
     land::property(ui, id, tip, None, |w| moved = colour_in(ui, id, tip, value, w, most, None));
     moved
 }
 
 /// The field of [`colour`], `width` wide.
-pub(super) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, most: f32, off: Option<&str>) -> bool {
+pub(in crate::ui::screens) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, most: f32, off: Option<&str>) -> bool {
     ColourField::new(id, tip, width, Kept::Light).strong(most).off(off).show(ui, value).changed
 }
 
 /// `cards` in rows of three. The one that was pressed.
-pub(super) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize> {
+pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize> {
+    cards_over(ui, cards)[0]
+}
+
+/// The same: the one that was pressed, and the one under the pointer.
+pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
     let [x, y] = ui.cursor_screen_pos();
     let gap = space::ICON;
     let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (ACROSS - 1) as f32 * gap) / ACROSS as f32).floor().max(1.0);
-    let mut hit = None;
+    let [mut hit, mut over] = [None; 2];
     for (n, card) in cards.iter().enumerate() {
         ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + gap), y + gap + (n / ACROSS) as f32 * (SMALL[1] + gap)]);
-        if card.small(ui, w, "").clicked {
+        let on = card.small(ui, w, "");
+        if on.clicked {
             hit = Some(n);
+        }
+        if on.hovered {
+            over = Some(n);
         }
     }
     end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(ACROSS) as f32 * (SMALL[1] + gap)]);
-    hit
+    [hit, over]
 }
 
 /// The picture of `light`, which answers the linear light at a place, 0 to 1
 /// from the left and from the top.
-pub(super) fn paint(light: impl Fn(f32, f32) -> [f32; 3]) -> Picture {
+pub(in crate::ui::screens) fn paint(light: impl Fn(f32, f32) -> [f32; 3]) -> Picture {
     let [w, h] = SIZE;
     let place = |n: u32, of: u32| (n as f32 + 0.5) / of as f32;
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
@@ -64,23 +73,23 @@ pub(super) fn paint(light: impl Fn(f32, f32) -> [f32; 3]) -> Picture {
 }
 
 /// Pictures by name, each of a `T` and made again when that changes.
-pub(super) struct Made<T> {
+pub(in crate::ui::screens) struct Made<T> {
     /// Before each name, where the window keeps its pictures.
     prefix: &'static str,
     all: HashMap<String, (T, Arc<Picture>)>,
 }
 
 impl<T: Clone + PartialEq> Made<T> {
-    pub(super) fn new(prefix: &'static str) -> Self {
+    pub(in crate::ui::screens) fn new(prefix: &'static str) -> Self {
         Self { prefix, all: HashMap::new() }
     }
 
     /// Whether `name`'s picture is the one of `of`.
-    pub(super) fn has(&self, name: &str, of: &T) -> bool {
+    pub(in crate::ui::screens) fn has(&self, name: &str, of: &T) -> bool {
         self.all.get(name).is_some_and(|(was, _)| was == of)
     }
 
-    pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, name: &str, of: &T, draw: impl FnOnce(&T) -> Picture) -> Option<TextureId> {
+    pub(in crate::ui::screens) fn show(&mut self, cx: &mut Cx<'_, '_>, name: &str, of: &T, draw: impl FnOnce(&T) -> Picture) -> Option<TextureId> {
         // The mark after it: no name begins with another's key.
         let key = format!("{}{name}#", self.prefix);
         if !self.has(name, of) {

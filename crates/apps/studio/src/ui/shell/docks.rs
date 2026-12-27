@@ -284,7 +284,8 @@ impl Shell {
     /// window's end: screen `n`'s, or one with no screen yet.
     pub(super) fn draw(&mut self, n: Option<usize>, all: Rect, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let id = n.map_or(PAGES, |n| self.screens[n].id());
+        let id = n.map_or(PAGES, |n| self.screens[n].kept_as(cx.app));
+        self.now = n;
         if let (Some(cell), Some(n)) = (cx.studio.chrome.pressed.take(), n) {
             self.screens[n].pressed(cell, cx);
         }
@@ -513,7 +514,7 @@ impl Shell {
         let over = if let Look::Out(fresh) = look { Some(fresh) } else { None };
         let me = if over.is_some() { Part::Out } else { Part::Pane(g.place) };
         let has = self.has == me;
-        let n = self.screens.iter().position(|s| s.id() == id);
+        let n = self.now;
         let foot = if g.here.len() > 1 { size::FOOT_TAB } else { 0.0 };
         let words: Vec<String> = if foot > 0.0 { g.here.iter().map(|&i| self.tab_words(cx, n, &items[i])).collect() } else { Vec::new() };
         let words: Vec<&str> = words.iter().map(String::as_str).collect();

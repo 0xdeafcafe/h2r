@@ -12,6 +12,7 @@ use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::creatures::CreaturesTool;
 use crate::app::encounters::EncountersTool;
 use crate::app::lighting::Editor;
 use crate::app::log::Log;
@@ -19,13 +20,14 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
-    building::BuildingTool, cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
+    cinematics::CinematicsTool, game_setup::GameSetup,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
+use crate::app::building::BuildingTool;
 use crate::app::modeling::Modeling;
 use crate::app::terrain::TerrainTool;
 use crate::app::water::Water;
@@ -72,7 +74,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) water: &'a Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -89,7 +90,6 @@ pub(crate) struct Desk<'a> {
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
-    #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -237,7 +237,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) water: &'a mut Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a mut TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -254,7 +253,6 @@ pub(crate) struct DeskMut<'a> {
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
-    #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -302,7 +300,6 @@ impl DeskMut<'_> {
             forge_mode: self.forge_mode,
             water: self.water,
             terrain: self.terrain,
-            #[cfg(feature = "native")]
             building: self.building,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,
@@ -315,7 +312,6 @@ impl DeskMut<'_> {
             modeling: self.modeling,
             surgery: self.surgery,
             encounters: self.encounters,
-            #[cfg(feature = "native")]
             creatures: self.creatures,
             #[cfg(feature = "native")]
             cinematics: self.cinematics,

@@ -88,6 +88,19 @@ pub mod method {
     pub const GET_STARTED_READ: &str = "get_started.read";
     /// Home's Continue: check the held session, then reopen it.
     pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
+    /// Open a row of Home's **Where you were** as it was left.
+    pub const GET_STARTED_OPEN: &str = "get_started.open";
+    /// Take a row off that list. Its files stay.
+    pub const GET_STARTED_FORGET: &str = "get_started.forget";
+    /// The guide's pages, or the words of one
+    /// (docs/apps/studio/design/guide.md).
+    pub const GUIDE_READ: &str = "guide.read";
+    /// Try it: open an editor on something of the disc, with saves going to
+    /// the Practice package.
+    pub const GUIDE_TRY: &str = "guide.try";
+    /// The Practice package: how it is, and begin it again, throw it away,
+    /// leave it or put it back.
+    pub const GUIDE_PRACTICE: &str = "guide.practice";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -299,7 +312,7 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The cloud layer's save into the map's `clds` tag source.
     pub const CLOUDS_SAVE: &str = "clouds.save";
-    // The Clouds editor (docs/apps/studio/clouds-editor.md): a style put
+    // The clouds with depth (docs/apps/studio/clouds-editor.md): a style put
     // on the map's `clds` tag, and its 3D picture written as a PNG.
     pub const CLOUDS_STYLE: &str = "clouds.style";
     pub const CLOUDS_RENDER: &str = "clouds.render";
@@ -603,6 +616,9 @@ pub mod method {
     pub const PIXELS_RENAME: &str = "pixels.rename";
     pub const PIXELS_KEEP: &str = "pixels.keep";
     pub const PIXELS_VIEW: &str = "pixels.view";
+    pub const PIXELS_STRIPE: &str = "pixels.stripe";
+    pub const PIXELS_SEEN: &str = "pixels.seen";
+    pub const PIXELS_LEVELS: &str = "pixels.levels";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
@@ -980,6 +996,7 @@ pub mod method {
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
+    pub const VIEW_OBJECT_TIME: &str = "view.object_time";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).
@@ -1068,6 +1085,8 @@ pub mod method {
     pub const SKYBOX_FACE: &str = "skybox.face";
     pub const SKYBOX_TAKE: &str = "skybox.take";
     pub const SKYBOX_MINE: &str = "skybox.mine";
+    // What its screen shows (app/sky_screen.rs).
+    pub const SKYBOX_VIEW: &str = "skybox.view";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
@@ -1075,6 +1094,11 @@ pub mod method {
     pub const FOG_PRESET: &str = "fog.preset";
     pub const FOG_AIR: &str = "fog.air";
     pub const FOG_MIST: &str = "fog.mist";
+    pub const FOG_PLACE: &str = "fog.place";
+    pub const FOG_FILL: &str = "fog.fill";
+    pub const FOG_BRUSH: &str = "fog.brush";
+    pub const FOG_ORDER: &str = "fog.order";
+    pub const FOG_VIEW: &str = "fog.view";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -1541,6 +1565,7 @@ pub mod method {
     pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
     pub const MODEL_LOOK_USERS: &str = "model.look.users";
     pub const MODEL_WRAP_READ: &str = "model.wrap.read";
+    pub const MODEL_WRAP_SET: &str = "model.wrap.set";
     pub const MODEL_VIEW: &str = "model.view";
     pub const MODEL_NEEDS: &str = "model.needs";
     pub const MODEL_START: &str = "model.start";

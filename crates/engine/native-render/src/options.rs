@@ -89,9 +89,10 @@ row_values!(
 row_values!(
     /// The Clouds row: On draws the volumetric cloud layer of
     /// `crate::clouds` over the sky of a map whose content names one
-    /// (`sky_clouds`), before Edge and Glamour. An experiment:
+    /// (`sky_clouds`), before Edge and Glamour. Fast draws it, and a level's
+    /// mist, from fewer texels (`crate::clouds::fast`). An experiment:
     /// Off in every preset and by default.
-    Clouds, "H2_CLOUDS", [Off = "off", On = "on"]
+    Clouds, "H2_CLOUDS", [Off = "off", On = "on", Fast = "fast"]
 );
 
 row_values!(

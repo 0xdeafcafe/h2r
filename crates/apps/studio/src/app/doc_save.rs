@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use content::package::Kind;
+use content::package::{Kind, Maps};
 
 use super::{Action, App, Doc};
 use super::anim::DraftPlacement;
@@ -159,7 +159,7 @@ impl App {
     }
 
     pub(crate) fn save_voice_item(
-        &self, target: &str, file: &Path, clip: &str, tag: Option<&str>,
+        &self, target: &str, file: &Path, clip: &str, tag: Option<(&str, Maps)>,
     ) -> Result<PathBuf, String> {
         super::announcer::check_committable(file).map_err(|e| e.to_string())?;
         if tag.is_none() {

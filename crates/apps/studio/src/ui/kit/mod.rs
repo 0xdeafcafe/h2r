@@ -26,6 +26,7 @@ pub(crate) mod haze;
 pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
+pub(crate) mod inset;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;
@@ -38,6 +39,7 @@ pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
 pub(crate) mod portrait;
+pub(crate) mod prose;
 #[cfg(test)]
 mod raw;
 #[cfg(test)]
@@ -49,6 +51,7 @@ pub(crate) mod stage;
 pub(crate) mod start;
 pub(crate) mod steer;
 pub(crate) mod string_id;
+pub(crate) mod sweep;
 pub(crate) mod tabs;
 pub(crate) mod tile;
 pub(crate) mod tips;

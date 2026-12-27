@@ -96,6 +96,22 @@ impl Opened {
         self.to_json()
     }
 
+    pub(super) fn from_json_pub(v: &Value) -> Option<Self> {
+        Self::from_json(v)
+    }
+
+    /// What opens it by its own words, for a level no catalog has a card
+    /// of. One of a source opened by hand needs that source again.
+    pub(super) fn action(&self) -> Option<super::Action> {
+        Some(match self {
+            Self::Content { slug, path, map } => {
+                OpenWith::Content { kind: cmd_import::Kind::from_slug(slug)?, path: path.into(), map: map.clone() }.action()
+            }
+            Self::Evolved { path, map } => OpenWith::Evolved { path: path.into(), map: map.clone() }.action(),
+            Self::Select(_) | Self::Halo1(_) => return None,
+        })
+    }
+
     fn to_json(&self) -> Value {
         match self {
             Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
@@ -173,11 +189,29 @@ impl RecentLevels {
         self.write();
     }
 
-    /// Take the level `with` opens off the list, however it was opened.
-    pub fn forget(&mut self, root: Option<&Path>, with: &OpenWith) {
+    /// The levels as they were last read.
+    pub(super) fn known(&self) -> &[Recent] {
+        &self.list
+    }
+
+    /// Take the level `id` ([`Opened::identity`]) off the list, however it
+    /// was opened. Answers the entry it had.
+    pub(super) fn take(&mut self, root: Option<&Path>, id: &(cmd_import::Game, String)) -> Option<Recent> {
         self.load(root);
-        let id = Some(with.identity());
-        self.list.retain(|r| r.with.identity() != id);
+        let at = self.list.iter().position(|r| r.with.identity().as_ref() == Some(id))?;
+        let was = self.list.remove(at);
+        self.list.retain(|r| r.with.identity().as_ref() != Some(id));
+        self.write();
+        Some(was)
+    }
+
+    /// Put an entry back in its place by when it was opened.
+    pub(super) fn put_back(&mut self, root: Option<&Path>, was: Recent) {
+        self.load(root);
+        self.list.retain(|r| !r.with.same(&was.with));
+        self.list.push(was);
+        self.list.sort_by_key(|r| std::cmp::Reverse(r.at));
+        self.list.truncate(RECENT_KEEP);
         self.write();
     }
 
@@ -218,7 +252,7 @@ pub fn opened_ago(now: u64, at: u64) -> String {
     }
 }
 
-/// The same as the Start Page says it: `Just now`, `20 minutes ago`,
+/// The same as Home says it: `Just now`, `20 minutes ago`,
 /// `Yesterday`, `Monday`, `12 December`, by the calendar where the user is.
 pub fn opened_on(now: u64, at: u64) -> String {
     day_words(now, at, zone_offset(now), zone_offset(at))
@@ -259,9 +293,9 @@ fn day_words(now: u64, at: u64, zone_now: i64, zone_at: i64) -> String {
         // The first of January 1970 was a Thursday.
         (_, 2..=6) => WEEK[(then + 4).rem_euclid(7) as usize].to_owned(),
         _ => {
-            let (year, month, date) = super::films::civil(then);
+            let (year, month, date) = super::dates::civil(then);
             let words = format!("{date} {}", MONTHS[month.clamp(1, 12) as usize - 1]);
-            if year == super::films::civil(today).0 { words } else { format!("{words} {year}") }
+            if year == super::dates::civil(today).0 { words } else { format!("{words} {year}") }
         }
     }
 }
@@ -326,9 +360,14 @@ impl super::App {
     }
 
     /// Take a level off the levels last opened. Its files stay.
-    pub fn forget_level(&mut self, with: &OpenWith) {
+    pub(super) fn recent_take(&mut self, id: &(cmd_import::Game, String)) -> Option<Recent> {
         let root = self.recent_root();
-        self.recent_levels.forget(root.as_deref(), with);
+        self.recent_levels.take(root.as_deref(), id)
+    }
+
+    pub(super) fn recent_put_back(&mut self, was: Recent) {
+        let root = self.recent_root();
+        self.recent_levels.put_back(root.as_deref(), was);
     }
 
     /// The levels opened, newest first.
@@ -450,8 +489,36 @@ struct Done {
 }
 
 struct Worker {
-    tx: mpsc::Sender<Task>,
+    /// None once it is told to end.
+    tx: Option<mpsc::Sender<Task>>,
     rx: mpsc::Receiver<Done>,
+    generation: Arc<AtomicU64>,
+    /// None when nothing waits for its end.
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Worker {
+    /// What has not started is dropped, and the job in hand is waited for:
+    /// what it draws with goes with Studio.
+    fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.tx = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The maps and the devices the jobs keep on their thread go before the
+/// thread's own store does: a device that is let go of needs that.
+struct Kept;
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        super::pose_thumbs::let_go();
+        super::thing_pictures::let_go();
+        super::store_models::let_go();
+    }
 }
 
 /// The gallery's thumbnails: by tag address while a view holds them, and by
@@ -525,7 +592,7 @@ impl ThumbCache {
         let generation = self.generation.load(Ordering::SeqCst);
         let worker = self.worker.get_or_insert_with(|| spawn(Arc::clone(&self.generation)));
         let task = Task { address: address.to_owned(), generation, dir: self.dir.clone(), job };
-        if worker.tx.send(task).is_ok() {
+        if worker.tx.as_ref().is_some_and(|tx| tx.send(task).is_ok()) {
             self.slots.insert(address.to_owned(), Slot::Pending(generation));
         }
     }
@@ -551,6 +618,14 @@ impl ThumbCache {
         let pic = Arc::new(read_disk(self.dir.as_deref(), key)?);
         self.ready.insert(*key, Arc::clone(&pic));
         Some(pic)
+    }
+
+    /// Lets go of it without waiting for the job in hand, for another that
+    /// takes its place while Studio goes on.
+    pub(crate) fn leave(mut self) {
+        if let Some(worker) = &mut self.worker {
+            worker.thread = None;
+        }
     }
 
     /// A new view (another folder): jobs not yet started are dropped and
@@ -605,7 +680,9 @@ impl ThumbCache {
 fn spawn(generation: Arc<AtomicU64>) -> Worker {
     let (tx, jobs) = mpsc::channel::<Task>();
     let (done, rx) = mpsc::channel::<Done>();
-    let _ = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+    let asked_for = Arc::clone(&generation);
+    let thread = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+        let _kept = Kept;
         while let Ok(task) = jobs.recv() {
             let Task { address, generation: asked, dir, job } = task;
             if generation.load(Ordering::SeqCst) != asked {
@@ -618,7 +695,7 @@ fn spawn(generation: Arc<AtomicU64>) -> Worker {
             }
         }
     });
-    Worker { tx, rx }
+    Worker { tx: Some(tx), rx, generation: asked_for, thread: thread.ok() }
 }
 
 /// Find the tag; use its picture from disk, else draw it and keep it.
@@ -883,7 +960,8 @@ mod tests {
         assert_eq!(mem.list(None).len(), 1);
     }
 
-    /// A level is off the list however it was opened, and after a restart.
+    /// A level is off the list however it was opened, and after a restart,
+    /// until it is put back in its place.
     #[test]
     fn a_level_taken_off_the_list_stays_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -891,10 +969,15 @@ mod tests {
         let mut r = RecentLevels::default();
         r.record(root, Opened::Select("lockout".into()), 100);
         r.record(root, Opened::Halo1("lockout".into()), 200);
-        r.forget(root, &OpenWith::Content { kind: cmd_import::Kind::Halo2Xbox, path: "/disc".into(), map: "Lockout".into() });
+        let whole = r.list(root).to_vec();
+        let id = Opened::Content { slug: "halo2".into(), path: "/disc".into(), map: "Lockout".into() }.identity().unwrap();
+        let was = r.take(root, &id).unwrap();
         let left = [Recent { with: Opened::Halo1("lockout".into()), at: 200 }];
         assert_eq!(r.list(root), left);
         assert_eq!(RecentLevels::default().list(root), left);
+        assert_eq!(r.take(root, &id), None);
+        r.put_back(root, was);
+        assert_eq!(RecentLevels::default().list(root), whole);
     }
 
     #[test]
@@ -999,6 +1082,37 @@ mod tests {
         cache.new_view();
         assert!(matches!(cache.get("tag:mode:a"), Thumb::Failed(_)));
         assert!(matches!(cache.get("tag:snd!:s"), Thumb::Ready(_)));
+    }
+
+    /// Studio closed while a picture is drawn: it is drawn to its end, and
+    /// what was still to come is not begun.
+    #[test]
+    fn a_cache_that_goes_waits_for_the_picture_in_hand() {
+        let drawn = Arc::new(AtomicU64::new(0));
+        let mut cache = ThumbCache::default();
+        let (begun, begins) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        let ends = drawn.clone();
+        cache.request("tag:weap:a", Box::new(move || {
+            begun.send(()).unwrap();
+            gate.recv().unwrap();
+            ends.fetch_add(1, Ordering::SeqCst);
+            Err("closed".into())
+        }));
+        cache.request("tag:weap:b", job(ThumbKey { checksum: 1, tag: 2 }, 3, drawn.clone()));
+        begins.recv().unwrap();
+        // The cache goes on a thread of its own: it waits, so the gate is
+        // opened from here once the jobs to come are off.
+        let generation = Arc::clone(&cache.generation);
+        let was = generation.load(Ordering::SeqCst);
+        let gone = std::thread::spawn(move || drop(cache));
+        while generation.load(Ordering::SeqCst) == was {
+            std::thread::yield_now();
+        }
+        assert_eq!(drawn.load(Ordering::SeqCst), 0);
+        go.send(()).unwrap();
+        gone.join().unwrap();
+        assert_eq!(drawn.load(Ordering::SeqCst), 1);
     }
 
     #[test]

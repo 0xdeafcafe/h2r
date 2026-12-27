@@ -809,6 +809,18 @@ impl App {
         });
     }
 
+    /// `edit` on the open track while its value is dragged or typed: seen
+    /// at once, and one step, written, at [`Self::camera_track_end_gesture`].
+    pub fn camera_track_hold(&mut self, edit: &PointEdit) -> Result<(), String> {
+        with(|e| {
+            let mut points = e.track.points.clone();
+            apply(&mut points, edit)?;
+            e.keys.drag(&e.track.points);
+            e.track.points = points;
+            Ok(())
+        })
+    }
+
     /// Whether a drag runs.
     pub fn camera_track_in_gesture(&self) -> bool {
         with(|e| e.keys.dragging())

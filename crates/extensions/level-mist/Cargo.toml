@@ -1,0 +1,19 @@
+[package]
+name = "level-mist"
+description = "The mists of a level's fog document as the renderer draws them, for the game, Studio's picture and the level-view process (docs/engine/native-render/post/mist.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No game crate: the browser editor draws with it.
+[dependencies]
+content.workspace = true
+native-render = { path = "../../engine/native-render" }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

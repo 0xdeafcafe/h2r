@@ -334,7 +334,7 @@ at normal priority: they do not let a process raise it again.
 | Edit | To `level-view` | To the game |
 |---|---|---|
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
-| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are left out until the level is built with them or they are edited, as the game has none before (`clouds::in_the_game`) | `render.*`, as today |
+| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
 | The ground's shape and paint | `level.ground`: the blocks that changed, in the next frame | `world.patch.set` |
 | A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |
@@ -465,7 +465,7 @@ and answers one JSON-RPC line per request.
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
-| `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear |
+| `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |

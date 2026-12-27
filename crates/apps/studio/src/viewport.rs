@@ -56,7 +56,6 @@ pub(crate) mod brush;
 pub(crate) mod bsp_area;
 mod bsp_build;
 pub(crate) mod bsp_whole;
-#[cfg(feature = "native")]
 pub(crate) mod building_tool;
 #[cfg(feature = "native")]
 pub(crate) mod camera_keys;
@@ -64,13 +63,13 @@ pub(crate) mod camera_keys;
 pub(crate) mod camera_track;
 #[cfg(feature = "native")]
 pub(crate) mod cinematics;
-#[cfg(feature = "native")]
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
 mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
 pub(crate) mod fog_tool;
+mod mist_tool;
 #[cfg(feature = "native")]
 pub(crate) mod framing;
 #[cfg(feature = "native")]
@@ -549,6 +548,22 @@ pub struct ViewportView {
     /// The frame a level's picture is taken in, while one is up.
     #[cfg(feature = "native")]
     pub(crate) framing: Option<framing::Framing>,
+    /// A screen has the picture alone: no mark and no tool of the World is over
+    /// it, and the pointer is the screen's.
+    pub(crate) bare: bool,
+    /// What the last bare picture was drawn from, and where it is.
+    pub(crate) bare_by: Option<Bare>,
+}
+
+/// A picture of the World with nothing over it: the camera it was drawn from,
+/// and where it is on the screen.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bare {
+    pub camera: geometry::Camera,
+    /// The pointer is on it.
+    pub hovered: bool,
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
 }
 
 impl Default for ViewportView {
@@ -603,6 +618,8 @@ impl ViewportView {
             world_marks: Default::default(),
             #[cfg(feature = "native")]
             framing: None,
+            bare: false,
+            bare_by: None,
         }
     }
 
@@ -682,6 +699,14 @@ impl ViewportView {
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
+        if self.bare {
+            self.bare_by = Some(Bare { camera: drawn_by, hovered, origin, size });
+            (self.under, self.hover) = (None, None);
+            if let Some(live) = stage.live_mut() {
+                live.point_ray(None);
+            }
+            return;
+        }
         #[cfg(feature = "native")]
         if self.frame_picture(ui, stage, world) {
             self.under = None;

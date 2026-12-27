@@ -300,7 +300,7 @@ impl App {
         if !missing.is_empty() {
             let disc = self.disc();
             let mut map = self.open_shown_map()?;
-            let mut files = self.shown_raw_files()?;
+            let mut files = self.painted_raw_files()?;
             let source = self.model_view.source.as_mut().ok_or("no model read")?;
             let (pickable, regions, key) = (&mut source.pickable, &source.regions, source.target.tag);
             let mut one = |(region, permutation): &Worn| {

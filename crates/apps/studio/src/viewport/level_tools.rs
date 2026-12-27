@@ -8,7 +8,6 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use scenario_edit::{BlockKind, geometry};
 
 use super::desk::Desk;
@@ -17,9 +16,9 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
-    GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
+    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
 use crate::app::environment::SkyPick;
 use crate::app::interact::{Payload, Target};
@@ -211,8 +210,8 @@ pub(super) fn after_pick(stage: &mut dyn Stage, pointer: &Pointer, skip: usize, 
     // viewport").
     let sky = matches!(&actions[before..], [StageAction::Select(None)])
         && stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers).is_none();
-    // Quietly: no tool, tab or editor changes with it. The Clouds editor
-    // opens from Environment > Clouds or a double-click on the clouds.
+    // Quietly: no tool, tab or pane changes with it. The clouds' pane
+    // opens from the Sky tool's list or a double-click on the clouds.
     if let Some(state) = stage.sky_mut() {
         let pick = sky.then(|| sky_pick::open_sky_pick(pointer.ray.dir, state.has_clouds()));
         state.pick(pick);
@@ -254,6 +253,8 @@ impl ViewportView {
         pool_tool::overlay(ui, stage, camera, origin, size);
         // The Fog tool's ring and arrow.
         fog_tool::overlay(ui, stage, camera, origin, size);
+        // The mists that stand somewhere, and the picked one's handles.
+        mist_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
@@ -343,6 +344,10 @@ impl ViewportView {
         if fog_tool::input(ui, stage, pointer, press, free, size) {
             return true;
         }
+        // (viewport/mist_tool.rs)
+        if mist_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
         // (viewport/light_tool.rs)
         if self.light_input(ui, stage, pointer, press, free, size) {
             return true;
@@ -423,67 +428,6 @@ impl ViewportView {
         }
         // The Squad tool's selected spawn or firing position.
         self.encounter_gizmo(ui, stage, origin, size, view, proj)
-    }
-
-    /// The gizmo on what is selected with the Creature tool
-    /// (docs/apps/studio/creatures.md): it moves, turns and sizes a flock's
-    /// area, moves a place, and turns where they come from. A whole drag is
-    /// one undo step.
-    fn creature_gizmo(
-        &mut self,
-        ui: &Ui,
-        stage: &mut dyn Stage,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        use crate::app::CreatureAction;
-        let handle = creatures::handle(&stage.desk())?;
-        let mut model = handle.matrix()?;
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        let kind = handle.op(self.op);
-        let op = match (&handle, kind) {
-            (creatures::Handle::Place(..), GizmoOp::Rotate) => Operation::ROTATE_Z,
-            _ => volume_gizmo_operation(kind),
-        };
-        let mode = if self.local || kind == GizmoOp::Scale { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(kind, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *stage.desk().session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            let action = handle.dragged(stage.desk().session.flocks(), kind, &model);
-            if let Some(action) = action {
-                stage.dispatch(action);
-                self.tools.creature.handles = true;
-            }
-        }
-        // Its own drag only: the pane and the pointer drag too.
-        if !r.1 && std::mem::take(&mut self.tools.creature.handles) {
-            stage.dispatch(StageAction::Creature(CreatureAction::EndGesture));
-        }
-        Some(r)
     }
 
     /// The gizmo on the camera point picked in the Cinematics panel

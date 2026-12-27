@@ -694,7 +694,7 @@ impl Shape {
 }
 
 /// The digits of a number for a move under way.
-fn typed(ui: &Ui, modal: &mut Modal) {
+pub(in crate::ui::screens::model) fn typed(ui: &Ui, modal: &mut Modal) {
     const DIGITS: [(Key, Key, char); 10] = [
         (Key::Key0, Key::Keypad0, '0'),
         (Key::Key1, Key::Keypad1, '1'),

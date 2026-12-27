@@ -1,72 +1,102 @@
-# The Start Page
+# Home
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them. Games lists retail Halo PC and Halo 2 Vista files without offering to open them. Headless tests cover the picker's empty state and Continue's way back after a failed open.
-Code: `crates/apps/studio/src/ui/screens/start/` (the page), `app/home_attention.rs` (problems and repairs), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `headless/frame_sidebar_shots.rs`, `app/home_attention.rs`, `ui/screens/start/tests.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `ui/workspace.rs` (`home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`.
+Code: `crates/apps/studio/src/ui/screens/home/` (the page), `app/work.rs` (where you were), `app/home_attention.rs` (problems and repairs), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `headless/frame_sidebar_shots.rs`, `app/home_attention.rs`, `ui/screens/home/tests.rs`, `app/work_tests.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `ui/workspace.rs` (`home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 ## Home
 
-The Start Page (`LinkPage::Home`, key `home`, title **Start**) is pinned
+Home (`LinkPage::Home`, key `home`, title **Home**) is pinned
 first in the strip. It opens in front on an ordinary launch and when the
 last other page closes. Cmd+W, Close others and middle-click leave it
-there. **View → Start page** (Cmd+1) brings it forward without closing any
+there. **View → Home** (Cmd+1) brings it forward without closing any
 work. How it looks is in [design/start.md](design/start.md).
 
 ```text
-+----------------+-----------------------------------------------------------+
-| ick            | the ring                                                  |
-| the disc       | Levels   Learn   What's new                               |
-| Start          +-------------------------------------------+---------------+
-|  New, Open ... | the last level    its name, what is open  | Needs you     |
-| Last open      | (its picture)     Carry on   Only the ... |               |
-|  documents     | Before that                               | Running now   |
-| [x] Show this  |  pictures, two rows at most   Every level |               |
-+----------------+-------------------------------------------+---------------+
++----------------+--------------------------------------------+---------------+
+| New         ⌘N | Where you were   [All Levels Tags ...] [ ] | Needs you   5 |
+|  Level ...     |  its picture   what it is, what was        |  what, button |
+| Open        ⌘O |                changed      Carry on       |               |
+|  A level ...   |  row  row  row  row      34 more           | Running now 1 |
+| Read           +--------------------------------------------+               |
+|  The guide ... | Getting started           steps, All of it |               |
+|                |  what do you want to make? ten cards       | What's new    |
+| disc    Games  |                                            |               |
+| [x] Show Home  |                                            |               |
++----------------+--------------------------------------------+---------------+
 ```
 
 | Part | Does |
 |---|---|
-| **New level, tag or game type** | The toolbar's New list, as a fly-out |
-| **Open a level or a package** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
-| **Bring in a model, picture or sound** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
-| **Connect a device** | [Devices](design/devices.md) |
-| **Last open** | The last six documents: this run's, or those of the session held, which opens with the one picked in front (`App::continue_at`) |
-| **Show this page when ick opens** | Off, an ordinary launch carries on with the last session at once (`App::open_last_session`), unless the last run did not end or the session does not check out. Kept in the layout's file (`Frame::ini`, `StartHidden`) |
-| The lead | The session held, with **Carry on** ([Continue](#continue)). Else what is open, and **Carry on** goes back to it. Else the level opened last, and **Open** |
-| **Before that** | The levels opened before, the newest first, without the open one (`app::tags_side::resolve`), each with its picture and when it was opened. Right click: open, show its files, take it off the list (`App::forget_level`). Shared maps and menus use their own names (`map_cards::shared_map_name`) |
-| **Levels to start with** | Six levels in the place of **Before that** while none was opened |
-| **Every level** | The level picker |
+| **New** | A row for each thing that can be made. Cmd+N opens the toolbar's New list there. What needs a level or a model is off until there is a disc, and says so |
+| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
+| **Open: Anything, by name** | The command bar. It is on without a disc: it runs commands too |
+| **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
+| **Open: A console, phone or headset** | [Devices](design/devices.md) |
+| **Read** | [The guide](design/guide.md), and every key |
+| The foot | What the levels are read from, and **Games** |
+| **Show Home when ick opens** | Off, an ordinary launch carries on with the last session at once (`App::open_last_session`), unless the last run did not end or the session does not check out. Kept in the layout's file (`Frame::ini`, `StartHidden`) |
+| **Where you were** | [What was open](#where-you-were), the last of it large |
+| **Getting started** | The four steps done of a disc added, a level opened, something changed and the game played, and ten things to make. The bar goes once all four are done. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
-| **Running now** | Each job with how far it is, and a level on its way with **Cancel**. **Show** opens Output (`App::activity`) |
-| **Learn** | The [editor guide](guide/editor-guide.md)'s pages on the web, the shortcuts and the command bar |
-| **What's new** | This version, its commit, and the changes on the web |
+| **Running now** | Each job with how far it is, and a level on its way with a cross that stops it. A press shows it where it runs (`shell::show_work`) |
+| **What's new** | What this version has that the last had not (`ui::guide::NEWS`). What was not looked at yet has a dot |
 
 With no disc, no levels and no session held, the page asks for the disc in
-the place of the levels (`ui/screens/start/disc.rs`): a path, **Choose…**,
-**Folder…**, a disc or a folder dropped on the window, or one of the games
-found in the disc folder. The answer is opened and its tags are read
-(`App::workspace_extract`), with how far that is in the place of the
-question, and the first level opens at the end. **The tags are not read
-yet**, **Find it** and the library's **Set up tag library** bring the same
-question back, with **Back to the levels**.
+the place of **Where you were** (`ui/screens/home/disc.rs`): a path,
+**Choose…** (Return), **Folder…**, a disc or a folder dropped on the window,
+or one of the games found in the disc folder. The answer is opened and its
+levels are read (`App::workspace_extract`), with how far that is in the
+place of the question, and the first level opens at the end. **Later** puts
+the question away; the reading goes on. **The tags are not read yet**,
+**Find it** and the Library's **Set up tag library** bring the same question
+back, with **Back**.
 
 The [Library](frame.md#the-library) does not stand beside
 the page. Cmd+L brings it as a pane at its left until it is closed or a tag
 is opened.
 
+### Where you were
+
+Every document that was in front is written to `<data>/studio/work.json`
+(`app/work.rs`), the newest 120: a level, its scripts and cinematics, a tag,
+a package, a game type, a HUD, a voice, a film, a picture taken of the game.
+An entry has its level, the camera, what was picked, and what to say about
+it: the base it was near, and what was changed in the package's journal
+while it was open. Levels opened before there was a list come from
+`tags_side::RecentLevels`.
+
+| Action | Result |
+|---|---|
+| Press a row | Picks it. What is known of it shows at the top, with its button. Another press, or Escape, lets it go |
+| Press it twice, or Return | Opens its level if another one is open, then its page, with the camera and what was picked as they were (`Action::OpenWork`) |
+| `1` to `5` | Opens that row |
+| Delete | Takes it off the list (`App::work_forget`). The status bar has **Put it back** until another goes |
+| Right click | Open, **Show changes** (its package), show its files, take it off the list |
+| **All**, **Levels**, **Tags**, **Packages**, and the search (Cmd+F) | Narrow the list. The search looks in the name, the kind, the level and the package |
+
+The top is, in this order: the session held, with **Carry on**
+([Continue](#continue)); what is open, and **Carry on** goes back to it; the
+newest of the list, and **Carry on** opens it where it was left. With
+nothing opened yet it offers three levels to start with.
+
 ### Needs attention
 
-**Needs you** lists, in this order:
+**Needs you** lists these, the worst first: what is wrong, then what stops
+something from being opened or played, then the rest. Five show, and
+**N more** shows the others.
 
 | Row | Its button |
 |---|---|
+| No disc, on a first run | **Choose** |
 | The session before Start safe | **Reopen**, or Forget |
 | Each string a run that did not end left unsaved | **Put back**, or Discard ([Recover unsaved text](#recover-unsaved-text)) |
 | The first three errors the checks found, and one row for the rest | **Show**: the Problems pane |
+| A job that failed | **Try again**, or Output at what it said last |
 | The problems below | Repairs it, or goes to it |
 | No tag tree yet (`App::no_tag_library`) | **Set up**: asks for the disc |
 | Sources that can be converted | **Show**: Games with just those sources, the first selected. **Show all sources** restores the full list |
-| Things to review | **Review** |
+| Things to look over | **Review** |
 | An update of ick or of the game that waits for a restart | **Restart** |
 
 The page reads the same reports and checks as the pages that can put things
@@ -96,7 +126,7 @@ Job history stays in Jobs. Agents can read the same list with
 ### Continue
 
 **Carry on** opens the session the last run left, held and not applied until
-then (`App::continue_check`, `App::continue_session`). The lead names its
+then (`App::continue_check`, `App::continue_session`). The top names its
 level, its source, its tabs and what opens with it. The button's tooltip says
 the check: a level is "checked" only when it is found in the open source, the
 Map Pack, the tag store, or the saved folder's or loose map's own list
@@ -116,7 +146,7 @@ held, and on disk, until its level lands. A level that does not land
 brings the page back with why (`App::settle_continue`, each frame),
 so it can be tried again.
 
-**Forget** drops the held session.
+**Leave it** drops the held session.
 Opening anything else makes that the session saved at the next close.
 
 ### Recover unsaved text
@@ -144,23 +174,23 @@ page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
 
-**View → Start page** (Cmd+1) brings it back while the map and its edits
+**View → Home** (Cmd+1) brings it back while the map and its edits
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 
 ### Device builds
 
-**Connect a device** opens the Devices page, which builds the game for a phone,
-an Apple TV, a Quest or an Xbox, puts it there and starts it
+**Open: A console, phone or headset** opens the Devices page, which builds the
+game for a phone, an Apple TV, a Quest or an Xbox, puts it there and starts it
 ([design/devices.md](design/devices.md)). A running job shows in the status bar
 wherever you are.
 
 ## The Games page
 
 **Games** is a tab of its own (`LinkPage::Games`, key `games`, body id
-`page:games`, drawn by `ui/games_page.rs`). It opens from a source on the Start Page, **File > Sources > Games**, the Imports page's **Open
+`page:games`, drawn by `ui/games_page.rs`). It opens from a source on Home, **File > Sources > Games**, the Imports page's **Open
 Games** and `shell.open {"page":"games"}`. Opening a level leaves Games
-in the strip beside the Start Page. Cmd+W closes Games while it is in front.
+in the strip beside Home. Cmd+W closes Games while it is in front.
 
 Everything ick can open, as a source list on the left and the picked
 source on the right (`app::content_library`, `app::content_sources`).

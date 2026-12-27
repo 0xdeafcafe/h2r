@@ -155,11 +155,11 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 
 | Method | Params | Does |
 |---|---|---|
-| `mix.open` | `{file}`, `{package, source}`, `{tag, range?, permutation?}`, `{tag: "lsnd:...", track?, alternate?, permutation?}` or `{}` for a new one; `wait?` | Opens it in front. Its files are read in the background: `reading` counts them |
+| `mix.open` | `{file}`, `{package, source}`, `{tag, range?, permutation?}`, `{tag: "lsnd:...", track?, alternate?, way_out?, detail?, permutation?}` or `{}` for a new one; `wait?` | Opens it in front. Its files are read in the background: `reading` counts them |
 | `mix.read` | `{}` | The document as `project`, and what is picked, playing, unsaved and `behind`. `open` lists every open sound |
-| `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit. One that goes into a looping sound is cut into its start, loop and end |
+| `mix.save` | `{package?}` | Writes the finished take, the document and its files into a package. `clipped` counts the samples cut to fit. One that goes into a looping sound is cut into its start, loop and end; a way out or a detail is all of it. A part the looping sound does not have is a new sound, and a looping sound no level has is made new |
 | `mix.source` | `{file}` or `{tag}`, `{track?, at?, wait?}` | Brings a sound in as a new clip, on a track of its own when `track` is left out |
-| `mix.target` | `{tag?, permutation?, looping?: {track, alternate}, class?, distance?, pitch_cents?}` or `{clear: true}` | Sets where it goes. A `tag` that starts `lsnd:` is a looping sound, its first track unless `looping` says. A field left out stays, and one that is `null` is as the game's sound has it |
+| `mix.target` | `{tag?, permutation?, range?, looping?: {track, alternate?, way_out?} or {detail}, every?, when?, class?, distance?, pitch_cents?}`, `{clear: true}`, `{remove: true}` or `{remove_take: true}` | Sets where it goes. A `tag` that starts `lsnd:` is a looping sound, its first track unless `looping` says, and a new one when the level has none of that path. `places` lists what of it there is and what it has room for, each a `looping` to set. `way_out` is said with `alternate`. `every` (`[shortest, longest]`, seconds) and `when` (`always`, `usual`, `alternate`) are a detail's. `remove` takes that part out of the looping sound, when `removable`: a detail, a way out, an alternate with its way out, or a track that was added. `remove_take` takes out a take that was added, one past the `own` the sound came with. What is after either is one less ([Taking out](../../apps/studio/design/sound.md#taking-out)). A field left out stays, and one that is `null` is as the game's sound has it. `range` is the pitch range of a sound of the level. `takes` counts the takes there, with those the package adds; `permutation: takes` is one more |
 | `mix.undo` | `{op?: "undo" \| "redo", steps?}` | `undone` names the steps |
 | `mix.play` | `{from?, to?, repeat?, away?}` or `{join: true}` | Plays at once: what is `behind` is heard as it was. `join` is the loop's end into its start, over and over. `away` is a distance in world units, and `heard_db` how much quieter it is there |
 | `mix.stop` | `{stay?}` | The playhead goes back to where play began, or stays |
@@ -176,8 +176,13 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 ```
 
 `game.preview` with `doc: "mix:<id>"` plays it in the paired game, `distance`
-units in front of the player. The game has the sounds it was started with, so
-one that has changed needs `mix.save` and a new start first.
+units in front of the player. The game has a saved sound only in a level its
+package was built on, so one that has changed needs `mix.save` and then
+`game.play` or `game.start`, which build in the package last saved to
+([With the package](../../apps/studio/editor-play.md#with-the-package));
+`package.play {id, map}` does so with any package.
+`game.settings {game_audio: true}` lets the game Studio starts be heard: it
+opens no audio device without that.
 
 ### Changing it
 

@@ -79,6 +79,8 @@ pub enum Page {
     Scripts,
     /// The open level's cinematics.
     Cinematics,
+    /// The open level's sky, piece by piece (docs/apps/studio/design/skybox.md).
+    Sky,
     /// A page a link of the chain opens, with no document tab of its own.
     Link(LinkPage),
     /// An open document other than the map.
@@ -109,6 +111,9 @@ pub enum LinkPage {
     Profiler,
     /// Device builds (`devices:builds`).
     Devices,
+    /// The guide, on one of its pages (`guide:sound`): Getting started
+    /// first (docs/apps/studio/design/guide.md).
+    Guide,
     /// The Halo 1, Halo 3 and Campaign Evolved conversions
     /// (`imports:Imports`; docs/apps/studio/imports.md).
     Imports,
@@ -132,8 +137,6 @@ pub enum LinkPage {
     Make,
     /// The project's history (`tool:history`).
     History,
-    /// The Clouds editor (`tool:clouds`).
-    Clouds,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
     /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
@@ -157,6 +160,7 @@ impl LinkPage {
         };
         Some(match (kind.as_str(), rest.as_str()) {
             ("home", _) => LinkPage::Home,
+            (crate::app::guide::KIND, _) => LinkPage::Guide,
             ("game", "vr") => LinkPage::Vr,
             ("game", "session") => LinkPage::Session,
             ("game", "rendering") => LinkPage::Rendering,
@@ -172,7 +176,6 @@ impl LinkPage {
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
             ("tool", "history") => LinkPage::History,
-            ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
@@ -189,6 +192,7 @@ impl LinkPage {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
+            LinkPage::Guide => other(crate::app::guide::KIND, crate::app::guide::START),
             LinkPage::Vr => other("game", "vr"),
             LinkPage::Session => other("game", "session"),
             LinkPage::Rendering => other("game", "rendering"),
@@ -205,7 +209,6 @@ impl LinkPage {
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
-            LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -216,6 +219,7 @@ impl LinkPage {
 
     pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
+        LinkPage::Guide,
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
@@ -232,7 +236,6 @@ impl LinkPage {
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
-        LinkPage::Clouds,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -244,13 +247,14 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Clouds | LinkPage::Strings | LinkPage::Fonts)
+        matches!(self, LinkPage::Make | LinkPage::Strings | LinkPage::Fonts)
     }
 
     /// Its key in `shell.tabs` and [`App::open_page`].
     pub fn key(self) -> &'static str {
         match self {
             LinkPage::Home => "home",
+            LinkPage::Guide => "guide",
             LinkPage::Vr => "vr",
             LinkPage::Session => "session",
             LinkPage::Rendering => "rendering",
@@ -267,7 +271,6 @@ impl LinkPage {
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
-            LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -282,13 +285,14 @@ impl LinkPage {
 
     /// A pinned link stays in the strip even with another page open.
     pub fn close_off(self) -> Option<&'static str> {
-        (self == LinkPage::Home).then_some("Start is pinned and cannot be closed")
+        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
     }
 
     /// Its name in the strip.
     pub fn title(self) -> &'static str {
         match self {
-            LinkPage::Home => "Start",
+            LinkPage::Home => "Home",
+            LinkPage::Guide => "Guide",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",
@@ -305,7 +309,6 @@ impl LinkPage {
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
             LinkPage::History => "History",
-            LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

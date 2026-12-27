@@ -42,6 +42,15 @@ const NO_GAME: &str = if cfg!(feature = "native") {
 /// What Baked light says where no bake runs.
 #[cfg(not(feature = "native"))]
 const NO_BAKE: &str = "Not in the browser: a bake reads and writes files beside the map. The level keeps the light it came with";
+/// What the ways the light is drawn say where no game draws the level: the
+/// band's number, its id, its name, the pane that asks for it, and why.
+#[cfg(not(feature = "native"))]
+const NOT_DRAWN: [(usize, &str, &str, Option<&str>, &str); 4] = [
+    (7, "light-maps", "How the baked light is drawn", Some("bounce"), "Not in the browser: these are numbers of the game's picture. The page's own has the baked light as it was stored"),
+    (8, "light-compare", "Compare two looks", None, "Not in the browser: a look is a set of the game's picture's numbers"),
+    (9, "light-room", "The light of a room", None, "Not in the browser: a room's light is read from a running game"),
+    (10, "light-rest", "Everything else", Some("more"), "Not in the browser: these are numbers of the game's picture"),
+];
 
 /// `n` of `one`, in words: "1 place", "6 places".
 fn many(n: usize, one: &str) -> String {
@@ -156,6 +165,17 @@ impl Light {
         }
     }
 
+    /// Where each way would be, why it is not here.
+    #[cfg(not(feature = "native"))]
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
+        let ui = cx.ui;
+        for (n, id, words, asked, why) in NOT_DRAWN {
+            if self.band(ui, n, id, words, asked.is_some() && want == asked) {
+                land::say(ui, Level::Info, why);
+            }
+        }
+    }
+
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if !cx.app.session.is_open() {
@@ -184,7 +204,6 @@ impl Light {
             #[cfg(feature = "native")]
             baked::several(cx);
         }
-        #[cfg(feature = "native")]
         self.drawn(cx, want);
         let n = cx.app.lighting_tool.rows.len();
         form::band(ui, "light-all", "In this level", &n.to_string(), &mut self.open[6]);

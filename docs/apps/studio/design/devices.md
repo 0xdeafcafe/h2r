@@ -28,7 +28,7 @@ Switch: `H2_XBOX`.
 +----------------+--------------------------------------------+----------------+
 ```
 
-**Tools > Devices** opens it, and so do **Connect a device** on the Start Page,
+**Tools > Devices** opens it, and so do **A console, phone or headset** on Home,
 **Quest builds** on the VR page and `shell.open {page: "devices"}`. It is one
 page of the strip, over whatever was in front, which keeps its unsaved edits.
 Opening it starts no job.

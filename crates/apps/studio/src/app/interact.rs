@@ -781,15 +781,15 @@ pub fn doc_drop_check(doc: &TagDoc, payload: &Payload, target: &Target) -> Resul
     }
 }
 
-/// A disc image, a map or a folder: what the Start Page's question takes.
+/// A disc image, a map or a folder: what Home's question takes.
 #[cfg(feature = "native")]
 fn is_source(path: &Path) -> bool {
     path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["iso", "xiso", "map"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 impl App {
-    /// A file dropped on the window, or picked on the Start Page. A disc is
-    /// the Start Page's answer while it asks for one. A film opens in the
+    /// A file dropped on the window, or picked on Home. A disc is
+    /// Home's answer while it asks for one. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
     /// picture goes on the one in front as a layer
     /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
@@ -2090,6 +2090,9 @@ impl App {
         // Fog: the handle that is held is let go of.
         if self.fog.drag.take().is_some() {
             return self.fog_let_go();
+        }
+        if self.world_tool() == WorldTool::Fog && self.mist_step_out() {
+            return;
         }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {

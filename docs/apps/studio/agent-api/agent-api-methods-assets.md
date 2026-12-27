@@ -198,8 +198,8 @@ Notes on some:
   `replace: true`, and a `raw` patch of the tag, which the package build
   writes over the sound in place as Xbox ADPCM. It answers `package`,
   `patch`, `files`, `permutations`, `duration_ms` and `mouth_ticks` (the
-  new curve, when the sound's class speaks). A sound of more than one pitch range,
-  or one whose other permutations do not decode here, is `REFUSED` by
+  new curve, when the sound's class speaks). `range` is the pitch range,
+  and the others are written as they are. A sound whose other permutations do not decode here is `REFUSED` by
   name (rich-editors.md, "Replace a permutation"). `sound.mouth` reads one permutation's
   mouth curve from the sound's extra-info resource in the map's `ugh!`:
   `{ticks, curve}` with one aperture value, 0 to 1, per 30 Hz tick, or

@@ -1032,3 +1032,11 @@ pub fn find_tag(doc: &TagDoc, text: &str) -> Option<TagId> {
         .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
         .map(|t| t.id)
 }
+
+/// The tag `key` names, its path in either case.
+pub fn find_key(doc: &TagDoc, key: &tags::repo::TagKey) -> Option<TagId> {
+    doc.tags()
+        .iter()
+        .find(|t| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path))
+        .map(|t| t.id)
+}

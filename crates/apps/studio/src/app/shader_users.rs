@@ -44,6 +44,10 @@ pub struct Graph {
     pub names: HashMap<TagId, String>,
     /// Render model to its materials' shaders (index = material).
     pub modes: Vec<(TagId, Vec<TagId>)>,
+    /// Shader to the bitmaps it names.
+    pub pictures: Vec<(TagId, Vec<TagId>)>,
+    /// Structure of the level to its surfaces' shaders.
+    pub levels: Vec<(TagId, Vec<TagId>)>,
     /// Object to the render model its model draws.
     pub objects: Vec<(TagId, TagId)>,
     pub in_scenario: HashSet<TagId>,
@@ -142,7 +146,13 @@ pub(crate) fn graph(map: &mut AnyMap, in_scenario: HashSet<TagId>) -> Result<Gra
         {
             graph.modes.push((*id, shaders));
         }
+        if group.0 == *b"shad"
+            && let Ok((_, bitmaps)) = native_render::load::shader_bitmaps(map, *id)
+        {
+            graph.pictures.push((*id, bitmaps));
+        }
     }
+    graph.levels = scenario_edit::native_view::surface::shaders(map);
     let obje = FourCC(*b"obje");
     for (id, group, _) in &all {
         if !ctx.catalog.is_a(*group, obje) {

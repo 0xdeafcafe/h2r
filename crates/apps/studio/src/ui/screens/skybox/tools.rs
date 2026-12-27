@@ -1,0 +1,122 @@
+//! The bar over the picture: what a drag does, where the sky is seen from,
+//! the clock, and at its right the World's own looks and the build.
+
+#[cfg(feature = "native")]
+use serde_json::json;
+#[cfg(feature = "native")]
+use studio_proto::method as m;
+
+use super::told;
+#[cfg(feature = "native")]
+use crate::app::Action;
+use crate::app::environment as env;
+#[cfg(feature = "native")]
+use crate::app::environment::level_sky::Built;
+use crate::app::sky_screen::{From, Hand};
+use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::{bar, tabs};
+use crate::ui::screens::world::sky::held;
+use crate::ui::screens::world::view;
+use crate::ui::shell::Cx;
+
+const STAND_W: f32 = 120.0;
+const BUILD_W: f32 = 64.0;
+const FROM: [(&str, &str); 2] = [
+    ("From the level", "As it is seen by who stands in the level (Tab)"),
+    ("From outside", "From far off, with each piece where it stands and the level at the middle (Tab)"),
+];
+
+/// The width of the right end.
+const RIGHT: f32 = view::SHOW_W + bar::GAP + view::LIGHT_W + bar::GAP + BUILD_W;
+
+/// The hands: the icon of each, its name, what it does and its key's row.
+const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
+    (Hand::Pick, Icon::Select, "Pick", "A click picks what is there, and a drag on it takes it round the eye", "Pick"),
+    (Hand::Move, Icon::Move, "Move", "A drag takes what is picked round the eye. An arm takes it one way only", "Move"),
+    (Hand::Turn, Icon::Rotate, "Turn", "A drag turns what is picked over, or a piece about its middle", "Turn"),
+    (Hand::Size, Icon::Scale, "Size", "A drag out from what is picked makes it larger, and in smaller", "Size"),
+];
+
+pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+    let (ui, w) = (cx.ui, cx.room[0]);
+    bar::ends(ui, w, RIGHT, |end| match end {
+        bar::End::Left => left(cx),
+        bar::End::Right => {
+            view::show(cx);
+            bar::gap(ui);
+            view::light(cx);
+            bar::gap(ui);
+            build(cx);
+        }
+    });
+    // The page's keys go on after a press here.
+    interact::viewport(ui);
+}
+
+fn left(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    for (n, (hand, icon, name, does, row)) in HANDS.into_iter().enumerate() {
+        if n > 0 {
+            bar::next(ui);
+        }
+        let id = format!("skybox-{}", name.to_ascii_lowercase());
+        if Tool::new(&id, icon, name, does).switch(cx.app.sky_screen.hand == hand).key(Bound::Panel(row)).show(ui) {
+            cx.app.sky_screen.hand = hand;
+        }
+    }
+    bar::gap(ui);
+    let on = usize::from(cx.app.sky_screen.from == From::Outside);
+    if let Some(n) = tabs::switch(ui, "skybox-from", &FROM, on) {
+        cx.app.sky_screen.from = [From::Level, From::Outside][n];
+    }
+    bar::gap(ui);
+    bar::word(ui, "Standing at");
+    let names: Vec<String> = cx.app.sky_spots().iter().map(|s| s.0.clone()).collect();
+    let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
+    let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
+    let tip = Tip::new("Standing at", "The start or the place in the level the sky is seen from. A sky is the same from all of it, and what stands before it is not");
+    if let Some(n) = Combo::new("skybox-stand", tip, words[on], STAND_W).bar().choose(ui, &words, on) {
+        cx.app.sky_screen.stand = n.checked_sub(1).map(|n| names[n].clone());
+    }
+    bar::gap(ui);
+    let runs = cx.app.pairing.environment.playing();
+    let does = "The day goes on from this hour, here and in the game. Again, it stops where it is";
+    let icon = if runs { Icon::Pause } else { Icon::Play };
+    if Tool::new("skybox-run", icon, "Run the day", does).switch(runs).off(held(cx.app)).show(ui) {
+        let done = env::set_playing(cx.app, !runs).map(drop);
+        told(cx.app, done);
+    }
+    bar::next(ui);
+    bar::word(ui, "Run the day");
+}
+
+/// The page builds no map.
+#[cfg(not(feature = "native"))]
+fn build(cx: &mut Cx<'_, '_>) {
+    let why = "Not in the browser: a map is built where the whole disc is read. The sky is kept in Unsorted, for h2studio to build";
+    Button::new("skybox-build", "Build", "Puts the sky in the level").tone(Tone::Primary).width(BUILD_W).beside_field().off(Some(why)).show(cx.ui);
+}
+
+/// Puts the sky in the map of the package.
+#[cfg(feature = "native")]
+fn build(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let package = cx.app.opened_package().map(str::to_owned).or_else(|| cx.app.edit_target());
+    let off = match cx.app.level_sky_built() {
+        _ if cx.app.level_sky().is_none() => Some("There is no sky of the level's own to build"),
+        Built::Never => Some("This level has no sky of its own to change"),
+        Built::Yes => Some("The map has this sky already"),
+        _ if package.is_none() => Some("Say which package this saves to first, in the toolbar"),
+        _ => None,
+    };
+    let does = "Puts the sky in the level: builds the maps of the package this saves to";
+    if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off).show(ui)
+        && let Some(id) = package
+    {
+        cx.actions.push(Action::PackageCommand { method: m::PACKAGE_BUILD, params: json!({"id": id}) });
+    }
+}

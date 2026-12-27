@@ -125,6 +125,8 @@ enum Did {
     #[cfg(feature = "native")]
     Textures,
     Take(WorldTool),
+    /// Mist in one place by its id, or the one over the whole level.
+    Mist(Option<String>),
     Squad(usize),
     #[cfg(feature = "native")]
     Brush(String),
@@ -340,7 +342,7 @@ impl Tree<'_> {
         let (words, note) = if depth > 2 { (format!("#{i}"), String::new()) } else { (name.clone(), what) };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
-        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
+        let hit = Row::new(&id, &words).icon(icon).note(&note).name_first().tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.land(&id);
         if hit.opened {
             actions.push(Action::FocusSelected);
@@ -841,10 +843,7 @@ impl Level {
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
         let words = name.unwrap_or_else(|| map.clone());
         Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
-        // The tools of the sky and of the structure are not in the browser.
-        #[cfg(feature = "native")]
         let sky = app.world_tool() == WorldTool::Sky;
-        #[cfg(feature = "native")]
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
             .tree(1, None)
@@ -855,9 +854,7 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Sky));
         }
-        #[cfg(feature = "native")]
         let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
-        #[cfg(feature = "native")]
         if Row::new("level-fog", "Fog and mist")
             .icon(Icon::Fog)
             .note(&far)
@@ -869,6 +866,8 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Fog));
         }
+        super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
+        // The tool of the structure is not in the browser.
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
         let on = app.world.structure;
@@ -995,6 +994,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Take(tool) => {
             take(app, tool);
         }
+        Did::Mist(id) => {
+            if take(app, WorldTool::Fog) {
+                app.fog.placing.pick(id);
+            }
+        }
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
@@ -1022,7 +1026,7 @@ impl SharedPane for Level {
     }
 
     fn beside(&self, app: &App, page: Page) -> bool {
-        matches!(page, Page::World | Page::Cinematics) && app.session.is_open()
+        matches!(page, Page::World | Page::Cinematics | Page::Sky) && app.session.is_open()
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1082,7 +1086,8 @@ mod tests {
     #[test]
     fn what_the_items_put_down_is_counted_and_said() {
         assert_eq!(from_items(0, 8), "8 from items");
-        assert_eq!(from_items(3, 1_200), "3 + 1,200 from items");
+        assert_eq!(from_items(3, 1_200), "3 + 1200 from items");
+        assert_eq!(from_items(3, 12_000), "3 + 12,000 from items");
         let vehicles = where_from("Things to drive", 0, 8);
         assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
         assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");

@@ -7,7 +7,7 @@
 //! over the link. A Pending row says its fan-out class (`class`) beside
 //! its effect.
 use super::link::Purpose;
-use super::playtest::{self, Waiting};
+use super::playtest::Waiting;
 pub use super::effect::{Effect, LOADED_BSP_NOTE, effect, row};
 use super::{raw_sync, sync};
 use crate::app::live::{Change, Class, Host, Route, Target, View};
@@ -927,10 +927,8 @@ impl super::Play {
                 && self.waiting == Waiting::Idle
                 && self.reload_copy.is_none()
             {
-                match self.reload_for_play(app, playtest::Reload::Method) {
-                    // Nobody pressed Play.
-                    Ok(()) => self.reload_at_rest = app.pairing.held,
-                    Err(why) => app.error(format!("the layout change stays in Patches: {why}")),
+                if let Err(why) = self.reload_unasked(app) {
+                    app.error(format!("the layout change stays in Patches: {why}"));
                 }
             }
         }

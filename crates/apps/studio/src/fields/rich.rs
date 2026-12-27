@@ -111,13 +111,13 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::fx::LIGH],
         draw: super::fx::placeholder,
     },
-    // The Clouds editor (docs/apps/studio/clouds-editor.md): ui/tags.rs
-    // draws it with the app mutable, as it edits the tag.
+    // The way to the clouds' pane (docs/apps/studio/clouds-editor.md):
+    // ui/tags.rs draws it with the app mutable, as it opens the World.
     TagView {
-        id: crate::ui::clouds_editor::TAB,
+        id: crate::ui::clouds_tab::TAB,
         label: "Clouds",
         groups: &[crate::app::clouds::GROUP],
-        draw: crate::ui::clouds_editor::placeholder,
+        draw: crate::ui::clouds_tab::placeholder,
     },
     // The Model tab (docs/apps/studio/design/model.md): ui/screens/model
     // draws it.

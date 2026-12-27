@@ -53,7 +53,7 @@ fn strip(app: &App) -> (Vec<String>, String) {
     let view = app.frame_view();
     let home = &view["strip"][0];
     assert_eq!(home["key"], "home");
-    assert_eq!(home["title"], "Start");
+    assert_eq!(home["title"], "Home");
     assert_eq!(home["pinned"], true);
     let keys = view["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     (keys, view["front"].as_str().unwrap().to_owned())
@@ -186,20 +186,8 @@ fn home_is_pinned_first_in_each_state() {
         assert!(app.home_front());
         assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
         // No tag tree: Home says so itself, under Needs you.
-        assert!(h.scene.find("win:pane-start-library").is_err(), "the library does not stand beside Home");
+        assert!(h.scene.find("win:pane-home-library").is_err(), "the library does not stand beside Home");
         h.scene.find("###home-tags-setup").expect("no tag tree: a row under Needs you");
-        // The name stands over the links, on their edge.
-        let (rgba, [stride, _]) = h.shot().unwrap();
-        let link = h.scene.find("###get-started-new").unwrap().0;
-        let edge = link[0] as usize;
-        let page = h.scene.find("win:screen-start").unwrap().0;
-        let left = (page[0] as usize..edge + 48).find(|&x| {
-            (page[1] as usize..link[1] as usize).any(|y| {
-                let p = (y * stride as usize + x) * 4;
-                rgba[p..p + 3].iter().all(|&channel| channel > 190)
-            })
-        }).expect("the product's name is visible");
-        assert!((edge..=edge + 4).contains(&left), "the name starts at {left}, the links at {edge}");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
 
@@ -269,7 +257,11 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         std::fs::create_dir_all(&folder).unwrap();
         app.set_content_for_shot(crate::app::content_sources::Found::for_test(folder, Default::default(), vec![]));
         snap(&mut h, &mut app, &mut found, "home-ready");
-        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-")).count();
+        // The words of a row are a button too, and so is its other answer.
+        let repairs = |h: &Headless| {
+            let rows = h.scene.items.iter().filter(|i| i.label.contains("###home-attention-"));
+            rows.filter(|i| !i.label.ends_with("-go") && !i.label.ends_with("-other")).count()
+        };
         assert_eq!(repairs(&h), 0);
         h.scene.find("##start-disc").expect("nothing to open: the page asks for the disc");
         assert!(h.scene.find("###home-tags-setup").is_err(), "it asks once");
@@ -279,7 +271,7 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert_eq!(repairs(&h), 1);
         h.scene.find("##start-disc").expect("there is still no disc");
         let target = "Open Imports###home-attention-0";
-        assert!(h.controls.iter().any(|c| c.label == target));
+        assert!(h.scene.items.iter().any(|i| i.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());
@@ -333,11 +325,11 @@ fn home_keeps_the_open_level_out_of_recents_and_start_in_view() {
         snap(&mut h, &mut app, &mut found, "home-open-and-recent");
         h.scene.find("###workspace-resume").unwrap();
         h.scene.find("###home-conversions").expect("a row of what can be brought in");
-        let cards: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###get-started-recent-")).collect();
+        let cards: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###home-was-")).collect();
         assert_eq!(cards.len(), 1, "{cards:?}");
-        assert!(cards[0].label.ends_with("-ascension"));
-        let page = h.scene.find("win:screen-start").unwrap().0;
-        for id in ["###get-started-open", "###get-started-new", "###start-devices", "###workspace-resume", "###start-shown"] {
+        assert!(cards[0].label.ends_with("|ascension"));
+        let page = h.scene.find("win:screen-home").unwrap().0;
+        for id in ["###get-started-open", "###home-new-sound", "###start-devices", "###workspace-resume", "###start-shown"] {
             let at = h.scene.find(id).unwrap().0;
             assert!(at[1] >= page[1] && at[3] <= page[3], "{id} {at:?} outside {page:?}");
         }
@@ -423,15 +415,15 @@ fn the_library_is_one_pane_beside_every_page() {
         let home = crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home);
         snap(&mut h, &mut bare, &mut found, "nothing-open-no-store");
         assert_eq!(bare.front_page(), home);
-        assert_eq!(library_of(&h, "start"), None);
-        let whole = h.scene.find("win:screen-start").unwrap().0[0];
+        assert_eq!(library_of(&h, "home"), None);
+        let whole = h.scene.find("win:screen-home").unwrap().0[0];
         bare.show_library(None);
         snap(&mut h, &mut bare, &mut found, "nothing-open-beside-home");
-        assert!(library_of(&h, "start").is_some() && h.scene.find("win:screen-start").unwrap().0[0] > whole);
+        assert!(library_of(&h, "home").is_some() && h.scene.find("win:screen-home").unwrap().0[0] > whole);
         assert_eq!(bare.front_page(), home);
         bare.close_library();
         snap(&mut h, &mut bare, &mut found, "nothing-open-closed");
-        assert_eq!((library_of(&h, "start"), h.scene.find("win:screen-start").unwrap().0[0]), (None, whole));
+        assert_eq!((library_of(&h, "home"), h.scene.find("win:screen-home").unwrap().0[0]), (None, whole));
 
         let mut app = opened_level(&t);
         app.show_library(Some(LibraryScope::Scenario));
@@ -453,7 +445,7 @@ fn the_library_is_one_pane_beside_every_page() {
         // Home, Games and Devices have the whole width until it is asked for.
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
-        assert_eq!(library_of(&h, "start"), None);
+        assert_eq!(library_of(&h, "home"), None);
         for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
             app.open_page(key).unwrap();
             snap(&mut h, &mut app, &mut found, &format!("app-{key}"));

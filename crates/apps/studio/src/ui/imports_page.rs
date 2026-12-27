@@ -911,7 +911,7 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, sources: &[SourceRow
     controls::action_group(ui, |g| {
         let open_off = (!ok).then_some("Convert the map first");
         let primary_open = ok;
-        let mut put = |g: &mut controls::ActionGroup<'_>, text: &str, id: &str, off: Option<&str>, primary: bool, tip: &str| {
+        let put = |g: &mut controls::ActionGroup<'_>, text: &str, id: &str, off: Option<&str>, primary: bool, tip: &str| {
             let hit = if primary { g.primary_action_off(text, id, off) } else { g.action_off(text, id, off) };
             if off.is_none() {
                 g.ui().set_item_tooltip(tip);

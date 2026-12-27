@@ -305,17 +305,6 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     assert!(load(&Cargo::Colour(crate::ui::kit::colour::Colour::default())).is_none());
 }
 
-/// `hand::AWAY` stands in the browser's strip for tools that are native alone.
-#[test]
-fn the_browser_names_the_tools_it_lacks() {
-    let all = hand::all();
-    for away in hand::AWAY {
-        let own = all.iter().find(|h| h.tool() == away.tool()).expect("a tool of the strip");
-        assert!(own.icon() == away.icon(), "{}", away.name());
-        assert_eq!((own.name(), own.does()), (away.name(), away.does()));
-    }
-}
-
 #[test]
 fn every_tool_says_what_the_next_press_does() {
     let app = App::new();
@@ -468,6 +457,12 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         press(h, app, "pane-world-sky>###sky-at-night");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
+        // The day under the picture is the Skybox's, with the horizon first.
+        let horizon = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().filter(|d| d.name.starts_with("sky.") && !d.keys.is_empty()).count();
+        let was = horizon(app);
+        press(h, app, "pane-world-sky-day>##day-key");
+        assert!(horizon(app) > was, "its colours have a key at this hour");
+        assert_eq!(keys(app), 2, "and nothing else has");
         press(h, app, "tools-world>##sky-run");
         assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
         press(h, app, "tools-world>##sky-run");
@@ -479,6 +474,7 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
     world_of([1440.0, 2600.0], "world-fog", |h, app| {
         app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         // The Sky pane shows the way to it.
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-fog-open");
@@ -491,7 +487,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "the game draws none");
+        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "Retail draws none");
         app.dispatch(Action::Undo);
         frames(h, app, 2);
         assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
@@ -499,6 +495,51 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         assert!(app.level_mist().is_some_and(|m| *m != mist));
         press(h, app, "pane-world-fog>###fog-lift");
         assert!(app.level_mist().is_none());
+    });
+}
+
+#[test]
+fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
+    use crate::app::level_fog::FogView;
+    use crate::app::mist_places::{Brush, Way, tests::pit};
+    world_of([1440.0, 2600.0], "world-mist", |h, app| {
+        app.edits_to_target();
+        app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
+        app.take_world_tool(WorldTool::Fog).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("tools-world>##fog-box").is_err(), "none is drawn, so none is offered");
+        pit(app);
+        frames(h, app, 3);
+        press(h, app, "tools-world>##fog-box");
+        assert_eq!(app.fog.placing.way, Way::Box);
+        press(h, app, "tools-world>##fog-thicken");
+        assert_eq!(app.fog.placing.brush, Some(Brush::Thicken));
+        assert!(h.scene.find("tools-world>##fog-size").is_ok(), "the brush's size");
+        press(h, app, "tools-world>##fog-air-way");
+        assert_eq!((app.fog.placing.way, app.fog.placing.brush), (Way::Air, None));
+        for on in [FogView::Off, FogView::All] {
+            press(h, app, "tools-world>##fog-off");
+            assert_eq!(app.fog_view(), on);
+        }
+
+        let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
+        app.mist_new(shape, 0.0).unwrap();
+        frames(h, app, 3);
+        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "###fog-remove"] {
+            assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
+        assert!(h.scene.find("pane-world-fog>##fog-add-mist").is_ok(), "the list's +");
+        app.fog.placing.pick(None);
+        press(h, app, "pane-world-level>###level-mist-mist-1");
+        assert_eq!(app.placed_mist().map(|p| p.id.as_str()), Some("mist-1"), "its row in the level's tree picks it");
+        press(h, app, "pane-world-fog-day>##day-key");
+        assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
+        app.dispatch(Action::Undo);
+        press(h, app, "pane-world-fog>###fog-remove");
+        assert!(app.placed_mists().is_empty());
+        app.dispatch(Action::Undo);
+        assert_eq!(app.placed_mists().len(), 1);
     });
 }
 
@@ -530,9 +571,42 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
             assert!(there(h, part), "{part}");
         }
         assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
+        press(h, app, "pane-world-sky>###sky-skybox");
+        assert_eq!(app.front_page(), crate::app::shell::Page::Sky, "the whole sky has a page of its own");
+        app.open_world().unwrap();
+        frames(h, app, 3);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
         assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
         assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");
+    });
+}
+
+#[test]
+fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
+    use crate::app::{clouds, clouds_style};
+    world_of([1440.0, 2800.0], "world-sky-clouds", |h, app| {
+        let dir = Temp::new("world-sky-clouds-package");
+        let package = dir.0.join("sky");
+        std::fs::create_dir_all(package.join("tags")).unwrap();
+        std::fs::write(package.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
+        app.pairing.engine.sky_package = Some(package);
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-clouds");
+        press(h, app, "pane-world-sky>###clouds-add");
+        for part in ["###clouds-was", "###clouds-is", "###clouds-ready-torn", "###clouds-hour-0", "##clouds-cover", "###clouds-save"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
+        let now = |app: &mut App| {
+            let tag = clouds::find(app).unwrap();
+            clouds::now(app, &tag).unwrap()
+        };
+        let was = now(app);
+        press(h, app, "pane-world-sky>###clouds-ready-torn");
+        assert_eq!(clouds_style::matching(&now(app)), Some("torn"));
+        press(h, app, "pane-world-sky>###clouds-back");
+        assert_eq!(now(app), was);
+        press(h, app, "pane-world-sky>###clouds-hour-5");
+        assert_eq!(app.pairing.environment.hour, 18.5);
     });
 }
 
@@ -663,14 +737,18 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
 #[test]
 fn a_value_the_game_changed_is_taken_or_sent_again() {
     world("world-placed-conflict", |h, app| {
-        app.pairing.pending.push(serde_json::json!({
+        let row = serde_json::json!({
             "target": {"block": "netgame_flags", "index": 0},
             "field": "position", "at": 0x7b, "conflict": true, "why": "the game changed the field"
-        }));
-        app.pairing.link = Some(crate::play::Play::new().link_view(app).into());
+        });
         for (kind, marked) in [(BlockKind::NetgameFlags, true), (BlockKind::StartingLocations, false)] {
             app.dispatch(Action::Select(Some((kind, 0))));
             frames(h, app, 3);
+            // The link lists what waits afresh after a selection, and keeps
+            // its list until something changes: the conflict goes in then.
+            *app.pairing.pending = vec![row.clone()];
+            frames(h, app, 3);
+            assert_eq!(*app.pairing.pending, [row.clone()], "the conflict stands");
             for part in ["###take-7b", "###overwrite-7b"] {
                 assert_eq!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), marked, "{kind:?} {part}");
             }
@@ -961,9 +1039,16 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
 
 #[test]
 fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
-    world("world-playtest", |h, app| {
+    // High enough for what the check finds and Map Review under it.
+    world_of([1440.0, 2800.0], "world-playtest", |h, app| {
         app.choose_level_tab(LevelTab::Playtest);
         frames(h, app, 4);
+        // The check comes by itself in a moment, and its rows move the rest.
+        app.recheck_readiness();
+        app.want_bot_nav();
+        app.wait_bot_nav();
+        frames(h, app, 3);
+        assert!(app.readiness.report.is_some(), "it is checked");
         assert!(h.scene.find("pane-world-playtest>##playtest-check").is_ok());
         press(h, app, "pane-world-playtest>###playtest-review");
         assert!(app.map_review.open, "Map Review opens in it");

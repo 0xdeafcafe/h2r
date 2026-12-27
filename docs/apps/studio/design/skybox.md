@@ -1,42 +1,58 @@
 # Skybox
 
-Status: In progress. The document, the pieces, the build, Studio's picture of
-the sky in the level, the list with what is done to it, and the calls are
-written. The Sky tool has the list until the screen is.
-Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`.
-Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
+Status: Partly built. The document, the pieces, the build, the list, the calls
+and the screen are written. The browser has the screen without the clouds with
+depth ([In the browser](#in-the-browser)), and
+[what the screen lacks](#what-the-screen-lacks) is listed.
+Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`; the screen `crates/apps/studio/src/ui/screens/skybox/`, `crates/apps/studio/src/app/sky_screen.rs`, `sky_outside.rs` and `sky_shelf.rs`.
+Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/app/browser/sky_parts_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`, `crates/apps/studio/src/ui/screens/skybox/tests.rs`, `crates/apps/studio/src/app/sky_screen_tests.rs`.
 Switch: none.
 
 ```text
- Open  Add | move turn size | [From the level|From outside]  eye | 14:30 ===o===== play | Show [fog light level] | undo | Build
-+--------------+-----------------------------------------------+------------------+
-| In this sky  |                                               | mountain_east    |
-|  sun_glow  o |                                               |  picture   [swap]|
-|  ring      o |          the sky, looked round in             |  tint      [####]|
-|  clouds_hi o |                                               |  strength  1.00 k|
-|  peaks_e   o |              [gizmo on the piece]             |  place  x y z   k|
-|  dome      o |                                               |  turn   x y z   k|
-| ------------ |                                               |  size, stretch  k|
-| Library      |                                               |                  |
-|  [ ][ ][ ]   |                                               | in the game: yes |
-+--------------+-----------------------------------------------+------------------+
-| keys   0    3    6 .  9    12 .  15   18 .  21   24                             |
-+---------------------------------------------------------------------------------+
+ pick move turn size | [From the level|From outside] | Standing at [the middle v] | > Run the day       [Build]
++------------------+-------------------------------------------+-------------------+
+| In this sky  + v |                                           | [Picked] [Sky]    |
+| [search        ] |                                           |  picture    [swap]|
+|  ring          o |                                           |  place  across  k |
+|  clouds_hi     o |        the sky, looked round in           |         up      k |
+|  peaks_e       o |                                           |         away    k |
+|  Behind it all   |              [what is picked]             |  size   wide tall |
+| ---------------- |                                           |  colour           |
+|  ## o Overhead   |  +-------------+                          |  what it lights   |
+|  ## o            |  | the other   |                          |  in a game        |
+|  ## o Horizon    |  | picture     |                          |  [Clouds] [Fog]   |
++------------------+-------------------------------------------+-------------------+
+| [The day] [Pieces of the game's skies]                                           |
+|  Horizon   |=====<>=====|=====<>=====|          painted in its colour, all day   |
+|  Moon      |     <>            <>                                                |
++----------------------------------------------------------------------------------+
 ```
 
 One screen for a level's whole sky as a scene: mountains, cliffs, a ring,
-planets, ships, cloud sheets and suns, each a piece standing far off. It opens
-from the World's Sky pane, from a sky tag and from the command pane. It edits
-the level's sky document (`sky.json`), so the Sky pane, its undo and its hour
-are the same ones: a layer added there is in the list here.
+planets, ships, cloud sheets and suns, each a piece standing far off. It is a
+page of the open level (`Page::Sky`, `sky:<map>`), as its cinematics are. It
+edits the level's sky document (`sky.json`), so the World's Sky tool, its undo
+and its hour are the same ones: a layer added there is in the list here.
+
+| Part | Code in `crates/apps/studio/src/ui/screens/skybox/` |
+|---|---|
+| The keys, the panes, the status bar | `mod.rs` |
+| The bar over the picture | `tools.rs` |
+| The picture, its marks and what a press takes hold of | `picture.rs`, over `app/sky_screen.rs` and `app/sky_outside.rs` |
+| In this sky: the list, and the colours behind it all | `left.rs` |
+| Picked and Sky: the numbers | `side.rs` |
+| The day | `../world/day.rs`, over `app/day_rows.rs`: the World's Sky and Fog tools' too |
+| Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; what reads them `app/sky_shelf/read.rs`, on a thread natively and a thing a frame in the browser |
+| Ready-made looks | `../world/sky/looks.rs`, over `sky_edit::looks` and `app/looks.rs`; one that is pointed at `app/environment/level_look.rs` |
+| The window that opens a sky | `open.rs`, over `App::sky_places` |
+| What is done to the sky with a piece of the disc | `Deed` in `app/sky_scene.rs` |
 
 | Size | Points |
 |---|---|
-| Left pane | 260, drags 200 to 420 |
-| Right pane | 300, drags 260 to 460 |
-| A row of the list | 24 |
-| A picture in the Library | 76 square, 3 across at 260 |
-| Keys strip | 88, drags 24 to 240 |
+| Left pane | 260 |
+| Right pane | the window's usual |
+| Foot: the day, the pieces | 168 |
+| The other picture, in the corner | 248 by 180. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
 ## What a piece is
 
@@ -98,23 +114,27 @@ says **left out** until the level's package has them.
 
 | From | Opens |
 |---|---|
-| The command pane, Level > Skybox | The Sky tool with the list in view (`App::open_skybox`) |
+| The command pane, Level > Skybox, ⌥⌘K | This screen (`App::open_skybox`) |
 | A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
 | The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
+| The Sky tool's **Open the Skybox** | This screen |
+| In the browser, Tools > Skybox | This screen, as a tab after the level's |
 
 ## The Library
 
 Pieces cut from the game's own skies, shown by their pictures: All, Hills,
-Clouds, Bodies, Ring, Built, Glows, Domes, Mine. Search takes the level, the
-shader and the kind. **Mine** has the meshes brought in and an **Add a mesh**
-tile, which takes a `.glb`.
+Clouds, Moons, Ring, Built, Glows, Backdrops, Mine. Search takes the piece's
+name and its level's. The skies are read the first time the pane is in front,
+one after another, and the pieces show as they come. **Mine** has the meshes
+of the package and an **Add a mesh** card, which takes a `.glb`.
 
 | Gesture | Does |
 |---|---|
-| Hover a picture | Turns it round, and says its level, its size and its triangles |
+| Hover a picture | Says its level, its size and its triangles |
 | Drag into the picture | Stands it where it is dropped, at the distance and size it has in its own sky |
 | Double click | Adds it where it stands in its own sky |
-| Drag onto a piece | Swaps that piece's shape and keeps its place, size and keys |
+| Right click | **Add**, **Use for what is picked**, and the sky it is from |
+| **Swap** at the right, then a press on a piece | Swaps that piece's shape and keeps its place, size and keys. Escape keeps the one there is |
 
 The sun, stars, moon, ring, clouds and far hills of the Sky pane are layers of
 the same list, under **Add**. They are painted together on the dome behind all
@@ -126,32 +146,98 @@ pieces, in their order.
 |---|---|
 | Drag on nothing | Looks round, from the level; goes round the sky, from outside |
 | Wheel | Narrows and widens the view; from outside, nearer and further |
-| Click | Picks the nearest piece whose picture is not clear there; again, the one behind it |
-| Drag a piece | Slides it round the eye at its own distance |
+| Click | Picks the nearest thing whose picture is not clear there; again, the one behind it |
+| Drag a thing | Slides it round the eye at its own distance |
 | Shift while dragging | Holds it level, so that it only goes round |
-| Drag an arrow, a ring, a box of the gizmo | Moves it one way, turns it, sizes it |
-| Alt while dragging | Leaves the piece and moves a copy |
-| Wheel with a piece held | Takes it nearer or further, and keeps how large it looks |
+| Drag an arm, with Move in hand | Moves it one way |
+| Drag, with Turn in hand | Turns it over, or a piece about its middle |
+| Drag a square at its edge, or anywhere with Size in hand | Sizes it. With ⌥ at a piece's corner its shape goes |
+| Drag the dashed ring round a moon | How far its glow goes |
+| ⌥ while dragging | Leaves the thing and moves a copy |
+| Wheel with a piece held, or with ⌘ | Takes it nearer or further, and keeps how large it looks |
 | Double click | Looks straight at it |
+| Escape while dragging | Puts it back |
 
-**From the level** stands at a start of the level with the level drawn before
-the sky, and **eye** goes to the next start. **From outside** draws the sky
-from a distance with the level's own size at its middle.
+With the [clouds with depth](../clouds-editor.md#in-the-sky) picked and
+nothing else, the marks are round them (`picture.rs`, `Clouds`):
+
+| Mark | Drag |
+|---|---|
+| Inside the ring, or anywhere with Move in hand | Moves the clouds. The wheel takes them nearer or further, Shift keeps them as far off |
+| A square of the ring, or anywhere with Size in hand | How large they are |
+| The square on the dashed ring | How much of the sky they cover |
+| The handle over the middle | How deep they are |
+| The handle at the side | Where the wind takes them, and how fast |
+
+The arrows move them too. Where the painted sky says where they are, only the
+wind and the depth have marks, and a drag on a cloud says why it stays. Only
+the picture from the level has these clouds in it: from outside the status bar
+says so (**Test** `a_press_on_the_clouds_takes_the_mark_under_it_or_a_cloud`).
+
+A drag is one step of Undo (`App::sky_hold`, `sky_pull`, `sky_let_go`): each
+move works out the whole sky it wants from the one there was when it began and
+sends what differs.
+
+**From the level** is the picture the World has, drawn by the game's own
+renderer with nothing of the World's tools over it (`Viewport::bare`), from the
+place **Standing at** names: the middle, or one of the level's starts. The
+World has its own view back when another page is in front. Where there is no
+picture of the level, the sky is there by itself.
+
+**From outside** is Studio's own (`app/sky_outside.rs`): the pieces where they
+stand, the paint on a ball round them and the level's size at the middle. The
+one that is not large is in the corner, and **Make it large** there changes
+them. What Studio's own picture leaves out is said at the top of it.
+
+## The day
+
+**The day** at the foot is the kit's [timeline](../component-kit.md#the-timeline)
+over 24 hours. Its first track is the horizon's colour, the next are what is in
+the sky, nearest first, and then what else has keys. A track is painted in the
+colour its part has at each hour, and a key on it stands for all of that part's
+keys at that hour. It is the [Fog tool's pane](fog.md#by-the-hour) with the
+sky's rows first.
+
+| Button | Does |
+|---|---|
+| Play, or Space | Lets the day run, or stand still |
+| Key, or K | A key on the picked track |
+| Layers | Adds the level's mists, and the parts of the sky that have no keys yet |
+| The arrow before a name | A track for each number and colour of that part, with its own keys. A number's track has a line, and a key on it drags up for more |
+
+| Gesture | Does |
+|---|---|
+| Click or drag the ruler | Sets the hour, here and in a paired game |
+| Drag a key | Takes all of its part's keys at that hour to another. Two may change places |
+| Double click a track, or K with one picked | A key there: what it is at that hour, on what already has keys, or on its colour and strength |
+| Delete | Takes the picked keys out |
+| Click a track's name | Picks that part of the sky |
+| Right click | Goes there, puts a key there, takes the picked ones out |
+
+While the day runs a key cannot be put down: each frame has another hour.
 
 ## Keys of the keyboard
 
+They are the rows of `Context::Skybox` in `app/shortcuts.rs`. While the day or
+the colours have the keyboard, the arrows, Delete, F, K, `,` and `.` are
+theirs.
+
 | Key | Does |
 |---|---|
-| W, E, R | The gizmo moves, turns, sizes |
-| Arrows, with Shift | One degree round or up; ten |
-| `[` and `]` | One place further or nearer in the order |
-| H, Alt H | Hides what is picked; shows all |
-| Cmd D, Delete | Duplicates; removes |
-| K | A key on the numbers that were changed last, at the hour shown |
-| `,` and `.` | To the key before and after |
-| Space | Runs the day |
+| Q, W, E, R | Picks, moves, turns, sizes |
+| Arrows, with ⇧ | What is picked half a degree round or up; five |
+| `[` and `]` | Nearer and further in the order |
+| H, ⇧H | Hides what is picked, or shows it; shows nothing else, or all again |
+| ⌘C, ⌘X, ⌘V, ⌘D | Copies, cuts, pastes and duplicates |
+| ⌘M | To the other side of the sky |
+| Delete | Takes it out |
+| K | A key at this hour on where what is picked is and how large, or takes those away |
+| `,` and `.` | A quarter of an hour back and on |
 | F, Tab | Looks at what is picked; from the level or from outside |
-| Cmd Z, Shift Cmd Z | Undo and again, in steps of a whole drag |
+| A | Pieces of the game's skies |
+| ⌘O | Opens one of the game's skies |
+| Escape | Puts a drag back, or lets go of what is picked |
+| ⌘Z, ⇧⌘Z | Undo and again, in steps of a whole drag |
 
 ## What is picked
 
@@ -175,16 +261,55 @@ began, so a corner that is taken too small and back has lost nothing.
 | A drag is one step, from what the layer was | `a_corner_that_is_dragged_goes_from_what_the_layer_was` |
 | A piece that faces the eye does so wherever it is put | `a_piece_that_faces_the_eye_keeps_the_same_side_to_it_wherever_it_is` |
 
-With nothing picked the pane has the sky's own: what is behind it all, whether
-it goes with the eye, its turn, and what the hour gives the level: the light's
-way, colour and strength, over a picture of the level lit by it.
+**Sky**, the tab beside it, has the sky's own: what is behind it all, its turn,
+the sun and what the hour gives the level. **Clouds** and **Fog** open the
+World with the [clouds with depth](../clouds-editor.md) picked, or on the
+level's fog (`env.tab fog`). With those clouds picked in the list, **Picked**
+has their pictures, ready-made skies and numbers, as the World does.
+
+The colours behind it all stand under the list, from overhead to the horizon,
+as an upright bar with a mark for each. A mark is dragged to another height, a
+double click on the bar adds one, up to 8 between the ends, and Delete takes one out.
+
+## Ready-made looks
+
+The first band of **Sky** here and of the World's Sky tool. A look is a sky,
+clouds with depth and mist that go together. A press gives the level all of it
+as one step of Undo (`App::look_give`).
+
+| Look | Sky | Clouds with depth | Air and mist |
+|---|---|---|---|
+| Moonlit graveyard | Harvest moon | Moonlit | Graveyard |
+| Clear noon | Clear day, at 12:00 | Cumulus | a thin haze, no mist |
+| Golden dusk | Golden evening | Torn | the sky's haze, no mist |
+| Overcast | grey, one deck of painted cloud | Overcast | a grey haze, no mist |
+| Storm | Storm, with its rain and lightning | Nimbus | the sky's murk, no mist |
+
+- Each card is the look over a small valley, with its painted clouds, and names
+  the parts it sets. Its tip has each part by its name in its own list.
+- One that is pointed at is in the level's picture: sky, light, clouds, air and
+  mist, under Evolve, which giving it chooses. The level keeps its own. How
+  bright its night is comes only with the press.
+- A level with no clouds with depth gets the painted ones. A level that has
+  some gets their style, and Clear noon and Golden dusk hide the painted ones.
+- The mist over the whole ground is the look's. Each mist that was placed
+  stays, which the band says.
+- A map saved as a file of its own takes none, since its fog has nowhere to be
+  kept. The cards say so.
+
+(**Test** `crates/tools/sky-edit/src/tests/looks.rs`,
+`crates/apps/studio/src/app/looks_tests.rs`)
 
 ## Opening one of the game's
 
-**Open** lists every level by its picture. Its sky model comes in as pieces,
-each part one, at their own places, over what colour the level clears to. Any
-of the pieces may be left out, and its light and its fog are each ticked to
-come or not. A sky tag has no sound and no wind: those are its level's.
+⌘O or the open button over the list opens a window with every level by its
+picture under **All**, **Multiplayer** and **Campaign**, and the maker's own
+under **Mine**. A press on one shows its sky from outside, and the page's
+large picture has it over the level's place until the window closes. Its sky
+model comes in as pieces, each part one, at their own places, over what colour
+the level clears to. Any of the pieces may be left out, and its light and its
+fog are each ticked to come or not. A row dragged out of the window puts only
+that piece in. A sky tag has no sound and no wind: those are its level's.
 
 | Button | Does |
 |---|---|
@@ -257,12 +382,56 @@ A level made here is baked under its own sky and needs none of this.
 `skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick`,
 `skybox.check`, `skybox.list`, `skybox.select`, `skybox.arrange`,
 `skybox.turn`, `skybox.copy`, `skybox.paste`, `skybox.layer`, `skybox.put`,
-`skybox.size`, `skybox.face`, `skybox.take` and `skybox.mine` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+`skybox.size`, `skybox.face`, `skybox.take`, `skybox.mine` and `skybox.view` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
 and `level_sky.do` for each edit.
+
+`skybox.view` brings this page in front and says where it looks from, its hand,
+its pane and its window, which `shell.capture` has from the next frame.
+`skybox.render` gives the picture alone, from anywhere.
+
+## In the browser
+
+The same files draw it, and the page keeps the sky document in Unsorted, so
+closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk.md#the-shell)).
+
+| Part | In the browser |
+|---|---|
+| Colours, stars, moons, planets, hills and painted clouds, the day and its keys, the list, the numbers, the marks | As in the native window |
+| A piece that is a mesh of the open package | Drawn. **Add a mesh** is off: h2studio checks one as it comes in |
+| A piece cut from the game's skies | As in the native window. Its row says **being read** until the level it is from is in |
+| The pieces of the game's skies, the window that opens one, the maker's own skies | As in the native window. The levels go by their names on the disc and have no pictures |
+| A level with no sky document | Its own sky is not drawn, which the picture says. **Change this sky** takes it apart, and then it is |
+| **Standing at** | The level's starts |
+| The level in the picture | The page's grey one |
+| The clouds with depth | None: **Clouds** is off and says so |
+| **Build** | Off: h2studio builds the package |
+
+The disc's worker sends the page the parts of a level that a sky needs
+([Bytes read on demand](../../studio-web/web-editor.md#bytes-read-on-demand)).
+
+| What | How |
+|---|---|
+| Reading a level | `app/browser/sky_parts.rs` (`Parts`), under the same `Skies` as natively. The work is done with no level open, then with each level it asked for open alone. What was cut stays in the `Cutter`, so a sky with pieces of many levels waits for one at a time |
+| A piece whose level is on its way | In `Shown::reading`, and in no list of what is wrong. `Skies::landed` goes up as a level comes in, and the pictures are drawn again |
+| Something done with it | `App::sky_do` keeps a `Deed` that has to read first, and does it once the level is in. It is one step of Undo, and one of a level that was closed is dropped |
+| The shelf | One thing a frame while this page is in front, and what somebody waits for first |
+| A level that does not open, or needs more than the page keeps | The piece is **left out**, with why. Opening the window of the game's skies tries its levels again |
+
+## What the screen lacks
+
+| It has no | Because |
+|---|---|
+| Groups of layers, and a lock | The document has neither |
+| Painting on the sky | A painted layer is made of numbers. A picture of the maker's own is painted on the [Picture](picture.md) page |
+| A softness for the shadows, and the wind's sound | The level's sky document has no number for either |
+| A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
+| Pictures that turn in the Library | Each is drawn once, when its sky is read |
+| A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
 
 ## Not verified
 
-Any of it on a real disc: how a built sky looks in a running game, and a disc level's baked light once
+The screen in a real window, and in a browser. Any of it on a real disc: how a
+built sky looks in a running game, and a disc level's baked light once
 changed. The painted dome is a compressed picture of 2,048 by 1,024, so a dark
 gradient may show bands. The library's kinds are guessed from the names of
 shaders and the shape of a piece.

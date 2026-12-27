@@ -254,6 +254,21 @@ impl Scenario {
         LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)
     }
 
+    /// [`Self::level_doc`] with the volumes alone, and what switches and
+    /// kills by them: what the areas of a creatures document need beside it.
+    pub fn volumes_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
+        let Some(mut doc) = self.level_doc(map)? else { return Ok(None) };
+        doc.blocks.retain(|b| level_doc::shapes().iter().any(|s| s.kind.is_none() && s.name == b.kind));
+        if doc.blocks.is_empty() {
+            return Ok(None);
+        }
+        (doc.names, doc.names_hash) = (None, None);
+        doc.named.clear();
+        // A volume can move with an object, which is not in it.
+        doc.apply(&self.level_source()?).map_err(declined)?;
+        Ok(Some(doc))
+    }
+
     /// Whether the scenario's placements, names or volumes differ from the
     /// map's own: what a level document holds.
     pub fn level_modified(&self) -> bool {

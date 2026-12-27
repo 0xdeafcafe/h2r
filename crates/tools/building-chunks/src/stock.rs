@@ -14,7 +14,7 @@ use crate::source::Source;
 /// Raise it when a structure would be found, cut out, closed or set down
 /// differently: here, in `structure-pack` or in `level-read`. What was kept
 /// before is then read off the disc again.
-pub const CUTTER: u32 = 3;
+pub const CUTTER: u32 = 5;
 
 const MAGIC: &[u8; 8] = b"h2chunks";
 /// Of a skin with no object.
@@ -48,6 +48,7 @@ struct Row {
     buried: f32,
     hangs: bool,
     cliff: bool,
+    plinth: f32,
     backdrop: bool,
     unlit: usize,
     joints: Vec<Joint>,
@@ -139,6 +140,18 @@ impl Stock {
         }
     }
 
+    /// The structures with these keys alone, of the same materials.
+    #[must_use]
+    pub fn pick(&self, keys: &[String]) -> Stock {
+        let is_named = |s: &&Source| keys.contains(&s.key);
+        Stock {
+            sources: self.sources.iter().filter(is_named).cloned().collect(),
+            materials: self.materials.clone(),
+            colours: self.colours.clone(),
+            notes: Vec::new(),
+        }
+    }
+
     /// `None` when its names cannot be written.
     pub fn to_bytes(&self) -> Option<Vec<u8>> {
         let row = |s: &Source| Row {
@@ -149,6 +162,7 @@ impl Stock {
             buried: s.buried,
             hangs: s.hangs,
             cliff: s.cliff,
+            plinth: s.plinth,
             backdrop: s.backdrop,
             unlit: s.unlit,
             joints: s.joints.clone(),
@@ -224,6 +238,7 @@ impl Stock {
                 buried: row.buried,
                 hangs: row.hangs,
                 cliff: row.cliff,
+                plinth: row.plinth,
                 backdrop: row.backdrop,
                 unlit: row.unlit,
                 joints: row.joints,
@@ -267,6 +282,7 @@ mod tests {
     fn what_is_kept_comes_back_as_it_was() {
         let mut one = source("hall-1", hall(3));
         one.mass.skins[3].object = Some(4);
+        one.plinth = 1.7;
         one.mass.open = vec![[[0.1, 0.2, 0.3], [1.0 / 3.0, 5.0, 6.0]]];
         one.joints = structure_pack::joint::of(
             &[
@@ -301,5 +317,9 @@ mod tests {
         assert_eq!(all.sources[1].mass.skins[0].material, 1);
         assert_eq!((all.materials.len(), all.colours.len()), (2, 2));
         assert_eq!(all.notes.len(), 2);
+
+        let comb = all.pick(&["comb".into(), "hall-9".into()]);
+        assert_eq!(comb.sources, all.sources[1..]);
+        assert_eq!(comb.materials, all.materials);
     }
 }

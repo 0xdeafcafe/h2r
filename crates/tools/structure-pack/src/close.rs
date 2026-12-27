@@ -84,6 +84,14 @@ pub enum Unclosed {
     NothingFits(String),
     /// Pieces fit along it and leave as much open as they close.
     LeavesMoreOpen,
+    /// It is in a flat side of the cut, and an outline there does not close:
+    /// what it ends is this far from the next end.
+    Ends(f32),
+    /// It is in a flat side of the cut, and its outlines say that something
+    /// is solid without end.
+    Tangled,
+    /// No flat side of the level covers it.
+    NothingFlat,
 }
 
 impl std::fmt::Display for Unclosed {
@@ -93,6 +101,14 @@ impl std::fmt::Display for Unclosed {
             Unclosed::LeavesMoreOpen => {
                 f.write_str("The pieces that fit it leave as much open as they close.")
             }
+            Unclosed::Ends(far) => {
+                let what = "Its outline on the side of the cut does not close";
+                write!(f, "{what}: it ends {far:.2} units from the next.")
+            }
+            Unclosed::Tangled => {
+                f.write_str("Its outlines on the side of the cut run through each other.")
+            }
+            Unclosed::NothingFlat => f.write_str("No flat side of the level can be laid over it."),
         }
     }
 }

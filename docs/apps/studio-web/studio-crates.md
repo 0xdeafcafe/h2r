@@ -13,7 +13,7 @@ Studio's native build links 219 crates of this workspace. This page says which o
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-chunks` and `building-kit`, which Studio does not link.
+The required check also names `building-chunks` and `building-kit` by themselves.
 
 ## What a document stands on
 
@@ -179,7 +179,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 |---|---|
 | apps | `h2-web` |
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
-| extensions | `debug-menu`, `hot-tags`, `lockstep` |
+| extensions | `debug-menu`, `hot-tags`, `level-mist`, `lockstep` |
 | formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `surface-materials`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
 | games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
@@ -218,7 +218,7 @@ The level is read once the map's tags are open. It opens without its art (`Sessi
 
 What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
-Packages and projects need files that outlive the page. OPFS sync access handles exist only in a worker and Studio runs on the main thread, so the worker owns the `PackFs` and Studio works on a `MemFs` copy of the open package, sent back on Save.
+Packages outlive the page as the rest of `/data` does: the page keeps a copy of each file and hands it back ([web-editor.md](web-editor.md#what-is-kept)).
 
 ## The viewport
 

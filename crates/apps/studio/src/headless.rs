@@ -52,14 +52,18 @@ impl Headless {
     /// A studio of `size` points at `scale` pixels per point. Errors when
     /// the machine has no wgpu adapter.
     pub fn new(size: [f32; 2], scale: f32) -> Result<Self> {
+        // The process's one headless instance, as `view.*`'s renders use
+        // (`api::view::Gpu`): devices of separate instances can compare
+        // equal, and the viewport's per-device caches would mix them.
+        Self::on(gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?, size, scale)
+    }
+
+    /// The same on the device of `gpu`.
+    pub(crate) fn on(gpu: gfx::GfxContext, size: [f32; 2], scale: f32) -> Result<Self> {
         // The tests never find the user's running game (its socket in the
         // agents directory): discovery looks in an empty directory of its own.
         #[cfg(test)]
         crate::play::pair::isolate_discovery();
-        // The process's one headless instance, as `view.*`'s renders use
-        // (`api::view::Gpu`): devices of separate instances can compare
-        // equal, and the viewport's per-device caches would mix them.
-        let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         let census = gpu.watch_resources();
         let gfx = gpu.clone();
         let (device, queue) = (gpu.device, gpu.queue);
@@ -383,7 +387,7 @@ impl Headless {
         write_png(path, &out, x1 - x0, y1 - y0)
     }
 
-    fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
+    pub(crate) fn frames(&mut self, app: &mut App, n: usize) -> Result<()> {
         for _ in 0..n {
             self.frame(app, 1.0 / 60.0)?;
         }
@@ -682,6 +686,15 @@ mod tagdata_3;
 
 #[cfg(all(test, unix))]
 mod tagdata_4;
+
+#[cfg(all(test, unix))]
+mod paint_disc;
+
+#[cfg(all(test, unix))]
+mod capture_disc;
+
+#[cfg(all(test, unix))]
+mod wrap_disc;
 
 #[cfg(all(test, unix))]
 mod tag_bsp_shots;
@@ -1358,6 +1371,7 @@ mod tests {
             ("theme/", "the tokens"),
             ("ui/kit/tokens.rs", "the kit's tokens"),
             ("app/rig.rs", "a quaternion"),
+            ("app/training/watch.rs", "how fast a round is watched"),
             ("ui/screens/rig/bench.rs", "a quaternion"),
             ("viewport.rs", "the viewport overlay"),
             ("app/pose.rs", "a quaternion"),
@@ -3394,10 +3408,10 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:screen-start").unwrap();
+            h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside the Start Page until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
+            // The library does not stand beside Home until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
@@ -3660,11 +3674,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so the Start Page is in front, with the Library
+        // Nothing is open, so Home is in front, with the Library
         // beside it only while it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:pane-start-library").unwrap();
+        h.scene.find("win:pane-home-library").unwrap();
         assert_eq!(
             shown(&h),
             [

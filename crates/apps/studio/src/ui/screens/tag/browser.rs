@@ -88,7 +88,7 @@ pub(super) mod levels {
 
     impl Levels {
         pub(in super::super) fn of(_app: &App, _package: &str, _id: &str, _words: &str) -> Result<Self, String> {
-            Err("Not in the browser: the page has no packages".to_owned())
+            Err("Not in the browser: a tag's edits go into the copy of the map, not into a package".to_owned())
         }
     }
 
@@ -103,7 +103,7 @@ pub(super) mod history {
     pub(in super::super) struct History;
 
     pub(in super::super) fn draw(cx: &mut Cx<'_, '_>, _st: &mut History, _t: &TagEntry) {
-        let why = "It lists what packages saved, and the page has none. Undo takes back what you did here";
+        let why = "It lists what packages saved of the tag, and here its edits go into the copy of the map. Undo takes back what you did";
         feedback::empty(cx.ui, "tag-history-none", Icon::Clock, "Not in the browser", why, None, cx.room);
     }
 }

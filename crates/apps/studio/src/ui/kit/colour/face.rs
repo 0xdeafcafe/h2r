@@ -740,9 +740,9 @@ mod tests {
 
     #[test]
     fn a_place_on_the_upright_bar_is_the_strength_it_was_for() {
-        for most in [1.0, 8.0, 100.0] {
+        for most in [1.0_f32, 8.0, 100.0] {
             for total in [0.0, 0.25, 1.0, most * 0.5, most] {
-                let total = total.min(most);
+                let total = f32::min(total, most);
                 assert!((unrung(rung(total, most), most) - total).abs() <= 1e-4 * total.max(1.0), "{total} of {most}");
             }
         }

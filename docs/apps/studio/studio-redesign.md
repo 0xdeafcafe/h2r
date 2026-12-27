@@ -216,7 +216,7 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-The window keeps **Start** pinned first, followed by the other open
+The window keeps **Home** pinned first, followed by the other open
 pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
@@ -224,7 +224,7 @@ it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Start | Project | The last level, those before it, the ways in and [what needs an answer](home.md#needs-attention) |
+| Home | Project | Where you were, the ways in and [what needs an answer](home.md#needs-attention) |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -268,7 +268,7 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Start** stays pinned first and has no close button. Bringing it
+- **Home** stays pinned first and has no close button. Bringing it
   forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
   `shell.front`). Click a document tab to return to its editor.
   `App::home_front` says whether Home is in front.
@@ -902,8 +902,9 @@ changes it. After an error the set is partly changed and is dropped.
   the nearest of 22,050, 32,000 and 44,100 Hz that is not below it,
   encoded as Xbox ADPCM (`audio::adpcm::encode`, whole 64-frame blocks, the
   last padded with its final frame), cut into `CHUNK_LEN` chunks that join
-  the map as raw resources, and given one pitch range of one permutation
-  in the map's `ugh!`. The gestalt is read from the set (or started
+  the map as raw resources, and given one pitch range in the map's
+  `ugh!`, of one permutation for the WAV and one for each of the
+  `permutations` of its sidecar. The gestalt is read from the set (or started
   empty), extended and written back in its own slot, so the rows of every
   sound already in it, and the raw its chunks name, stay as they were; the
   report lists it as changed, or as added when the build made it. The

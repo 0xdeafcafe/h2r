@@ -19,7 +19,8 @@
 //! it was until the new objects have all their pipelines, which the read
 //! builds: the compile workers have the lowest priority there is, and a level
 //! that loads leaves them next to nothing. The last few reads are kept, so an
-//! object that is gone back to is there at once.
+//! object that is gone back to is there at once. What is painted on their
+//! pictures shows with no read ([`painted`]).
 //!
 //! The browser's is its own (`app/browser/object_picture.rs`).
 
@@ -42,9 +43,10 @@ use super::model_view::{Posed, Shading, UNSAVED};
 use crate::viewport::Gpu;
 
 mod offscreen;
+mod painted;
 mod shared;
 
-pub(crate) use offscreen::{ASKED_PLAIN, Still, told};
+pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
 use shared::{Missed, Read, Taken, Whole};
 
 /// How many reads are kept besides the one that shows. Each holds its models
@@ -58,6 +60,14 @@ pub(crate) struct Pictures {
     shared: shared::Shared,
     offscreen: offscreen::Offscreen,
     shapes: Shapes,
+}
+
+#[cfg(test)]
+impl Pictures {
+    /// How many frames of the game's renderer the window's pictures took.
+    pub(crate) fn frames(&self) -> u32 {
+        self.shared.frames()
+    }
 }
 
 /// The unsaved shapes of the open map's models.
@@ -144,8 +154,10 @@ pub(crate) enum Floor {
 pub(crate) struct Shot {
     pub camera: Camera,
     pub size: [u32; 2],
-    pub seconds: f64,
-    /// By their base maps alone.
+    /// Where the clock of what moves in their materials stands; none is the
+    /// one the pictures share (`app::object_clock`).
+    pub seconds: Option<f64>,
+    /// By their colours alone, with what shines by itself.
     pub flat: bool,
     /// Behind them, as the screen shows it.
     pub background: [f64; 3],
@@ -157,6 +169,8 @@ pub(crate) struct Shot {
 #[derive(Clone, Debug, PartialEq)]
 struct Shows {
     number: u32,
+    /// How often its textures were painted.
+    painted: u64,
     shot: Shot,
     stood: Vec<Stood>,
     floor: FloorTexels,
@@ -184,6 +198,8 @@ pub(crate) struct ObjectPicture {
     /// What the picture shows; none before the object's first.
     shows: Option<Shows>,
     left_out: Vec<String>,
+    /// How long what moves in it takes to come round, in seconds.
+    swing: Option<f64>,
     /// Why it cannot be shown as it is now, though the object itself can.
     unshown: Option<String>,
     /// It was asked for the last time a screen drew.
@@ -215,6 +231,7 @@ impl ObjectPicture {
             self.kept.drain(..over);
             self.of = Some(of);
             (self.load, self.whole, self.refused, self.shows) = (None, back, None, None);
+            self.swing = None;
             self.left_out.clear();
         }
         if let Some(got) = self.load.as_ref().and_then(|read| read.got())
@@ -259,6 +276,12 @@ impl ObjectPicture {
         self.left_out.clone()
     }
 
+    /// How long what moves by itself in it takes to come round, the slowest
+    /// of it, in seconds; none when nothing does, or it is not drawn yet.
+    pub(crate) fn swing(&self) -> Option<f64> {
+        self.swing.filter(|_| self.shows.is_some() && !self.is_refused())
+    }
+
     /// Whether it is known that the game's renderer does not draw it.
     pub(crate) fn is_refused(&self) -> bool {
         self.refused.is_some() || self.unshown.is_some()
@@ -286,11 +309,11 @@ impl ObjectPicture {
             return None;
         }
         let wears = Worn { picks, far: app.model_view_far() };
-        self.posed(app, gpu, (tag, wears), posed, camera, size, Floor::At(posed.bounds.0[2]))
+        self.posed(app, gpu, (tag, wears), posed, camera, size, (Floor::At(posed.bounds.0[2]), None))
     }
 
-    /// The model of `tag` as `posed` has it, with what it carries, on
-    /// `floor`.
+    /// The model of `tag` as `posed` has it, with what it carries, on a floor
+    /// and at a time ([`Shot`]).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn posed(
         &mut self,
@@ -300,7 +323,7 @@ impl ObjectPicture {
         posed: &Posed,
         camera: Camera,
         size: [u32; 2],
-        floor: Floor,
+        (floor, seconds): (Floor, Option<f64>),
     ) -> Option<TextureId> {
         let stood = stood_as(tag, wears, posed);
         let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
@@ -314,15 +337,24 @@ impl ObjectPicture {
         if self.whole.as_ref().is_some_and(|(read, _)| read.of.shapes() != shapes.as_ref()) {
             return None;
         }
-        let shot = Shot { camera, size, seconds: 0.0, flat: !app.lit(), background: BACKGROUND, floor };
+        let shot = Shot { camera, size, seconds, flat: !app.lit(), background: BACKGROUND, floor };
         self.draw(app, gpu, shot, &stood)
     }
 
+    /// `stood` as `shot` has them, read again as their map is edited. None
+    /// until they are read, and when the game's renderer refuses the first.
+    pub(crate) fn stands(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        self.draw(app, gpu, shot, stood)
+    }
+
     /// The part that `posed` is, by itself, once the picture is of it as it
-    /// is now.
+    /// is now. It does not run: it is one of a row of small ones.
     pub(crate) fn part(&mut self, app: &mut App, gpu: &mut Gpu<'_>, posed: &Posed, camera: Camera, size: [u32; 2]) -> Option<TextureId> {
         let Stood { object, wears, .. } = Stood::of(&posed.piece);
-        let picture = self.posed(app, gpu, (object, wears.unwrap_or_default()), posed, camera, size, Floor::None);
+        let at = (Floor::None, Some(app.object_clock.held()));
+        let picture = self.posed(app, gpu, (object, wears.unwrap_or_default()), posed, camera, size, at);
         picture.filter(|_| self.now)
     }
 
@@ -354,9 +386,20 @@ impl ObjectPicture {
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
+        app.paint_objects(whole, &ctx.queue, false);
         let floor = app.object_light().floor;
-        let number = lock(whole).number;
-        let same = |s: &Shows| s.number == number && s.shot == shot && s.floor == floor && s.stood == stood;
+        let (number, painted, swing) = {
+            let whole = lock(whole);
+            (whole.number, whole.painted.times, whole.swing(stood))
+        };
+        self.swing = swing;
+        if swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
+            crate::perf::keep_drawing("a material moves");
+        }
+        // One in which nothing moves is the same at any time.
+        let seconds = swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
+        let shot = Shot { seconds: Some(seconds), ..shot };
+        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.floor == floor && s.stood == stood;
         if !self.shows.as_ref().is_some_and(same) {
             match app.object_pictures.shared.take(ctx, whole, stood, &shot, &floor) {
                 Ok(taken) if taken.warming => {
@@ -368,7 +411,7 @@ impl ObjectPicture {
                 Ok(mut taken) => {
                     self.left_out = std::mem::take(&mut taken.left_out);
                     self.keep(gpu, &taken, shot.size.map(|v| v.max(1)));
-                    self.shows = Some(Shows { number, shot, stood: stood.to_vec(), floor });
+                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor });
                 }
                 Err(Missed::Look(why)) => {
                     self.unshown = Some(why);
@@ -450,9 +493,16 @@ impl App {
         self.object_pictures.shapes.changes.clone().filter(|_| self.browsing().is_none())
     }
 
-    /// The Model screen's picture of `posed`, read back; `flat` by its base
-    /// maps alone.
-    pub(crate) fn posed_still(&mut self, posed: &Posed, camera: Camera, size: [u32; 2], flat: bool) -> Result<Still, String> {
+    /// The Model screen's picture of `posed`, read back, with what moves in
+    /// it as it is at `seconds`; `flat` by its colours alone.
+    pub(crate) fn posed_still(
+        &mut self,
+        posed: &Posed,
+        camera: Camera,
+        size: [u32; 2],
+        flat: bool,
+        seconds: f64,
+    ) -> Result<Still, String> {
         self.unsaved_shapes();
         if let Some(why) = self.unsaved_refused(posed) {
             return Err(why);
@@ -460,7 +510,7 @@ impl App {
         let Stood { object, wears, .. } = Stood::of(&posed.piece);
         let wears = Worn { far: self.model_view_far(), ..wears.unwrap_or_default() };
         let floor = Floor::At(posed.bounds.0[2]);
-        let shot = Shot { camera, size, seconds: 0.0, flat, background: BACKGROUND, floor };
+        let shot = Shot { camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor };
         self.object_still(None, &stood_as(object, wears, posed), &shot)
     }
 
@@ -520,7 +570,7 @@ mod tests {
         let shot = Shot {
             camera: Camera::default(),
             size: [64, 48],
-            seconds: 0.0,
+            seconds: None,
             flat: false,
             background: BACKGROUND,
             floor: Floor::Under,
@@ -528,7 +578,9 @@ mod tests {
         let why = App::new().object_still(None, &[Stood::alone(TagId(0xe000_0001))], &shot).unwrap_err();
         assert!(why.contains("the game's own tables did not read"), "{why}");
         let said = told(Some(&Err(why.clone())));
-        assert_eq!(said, [("light", json!(null)), ("plain", json!(why)), ("left_out", json!([]))]);
+        let none = json!(null);
+        let want = [("light", none.clone()), ("plain", json!(why)), ("left_out", json!([])), ("seconds", none.clone()), ("swing", none)];
+        assert_eq!(said, want);
         assert_eq!(told(None)[1].1, json!(null), "no picture is not a plain one");
     }
 }

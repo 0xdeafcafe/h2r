@@ -8,7 +8,7 @@ use super::side_reads::{Kind, Then, Want};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
-use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind};
+use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
 use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch, Session};
 use tags::collision::shape_edit::{self, ShapeEdit};
@@ -317,11 +317,19 @@ impl App {
             }
             ModelAction::Undo | ModelAction::Redo => {
                 let undo = action == ModelAction::Undo;
+                let step = if undo { self.modeling.session.step_serial() } else { self.modeling.session.redo_serial() };
+                // The pictures that were repainted with it go with it.
+                if let Some(why) = step.and_then(|step| self.carried_refusal(step, undo)) {
+                    return self.error(why);
+                }
                 let done = if undo {
                     self.modeling.session.undo()
                 } else {
                     self.modeling.session.redo()
                 };
+                if let Some(step) = step.filter(|_| done) {
+                    self.carried_follow(step, undo);
+                }
                 self.surgery.instance = self.surgery.instance.filter(|&(i, p)| {
                     self.modeling.session.snipped().get(i).is_some_and(|d| p < d.placements.len())
                 });
@@ -463,6 +471,8 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
+        // The page has no Model screen for a mesh to bring forward.
+        #[cfg(feature = "native")]
         self.shape_opened(t);
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });

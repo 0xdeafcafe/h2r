@@ -61,10 +61,11 @@ use std::collections::BTreeMap;
 
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::cinematic::{self, Form, Timeline};
-use scenario_edit::geometry::{self, Camera, Exact, Vec3};
+use scenario_edit::geometry::{Camera, Vec3};
 use serde_json::json;
 
 use super::camera_keys::KeyHistory;
+pub(crate) use crate::camera::camera_at;
 use crate::play::camera::{Mode, Pose};
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
@@ -926,33 +927,6 @@ pub(super) fn opening_camera(map: &mut map::Map<scenario_edit::save::MapReader>)
     let level = read(map).ok()?;
     let point = level.points.first()?;
     camera_at(point.position, point.orientation)
-}
-
-/// The Scene viewport's camera exactly at `position`, looking along
-/// `orientation` (yaw, pitch, roll), with the editor's default lens.
-pub(crate) fn camera_at(position: Vec3, orientation: Vec3) -> Option<Camera> {
-    if !position.iter().chain(&orientation).all(|x| x.is_finite()) {
-        return None;
-    }
-    let point = Placed { position, orientation };
-    let [forward, _, up] = geometry::rotation(point.orientation);
-    let horizontal = forward[0].hypot(forward[1]);
-    let mut camera = Camera {
-        yaw: (-forward[1]).atan2(-forward[0]),
-        pitch: (-forward[2]).atan2(horizontal).clamp(-1.5, 1.5),
-        distance: 1.0,
-        ..Camera::default()
-    };
-    camera.target = geometry::add(point.position, camera.forward());
-    let (near, far) = camera.near_far();
-    camera.exact = Some(Exact {
-        eye: point.position,
-        forward,
-        up,
-        near,
-        far,
-    });
-    Some(camera)
 }
 
 fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {

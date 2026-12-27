@@ -24,7 +24,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 
 use super::model::free;
 use super::model::parts::short;
-use super::lit_by::{LIGHT_TOOLS_W, light_tools};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
 use crate::app::anim::bench::{Act, Showing, Tool as Does};
 use crate::app::anim::node_label;
@@ -260,6 +260,11 @@ impl Clip {
             if pressed(ui, Key::Z) {
                 app.step_object_light(false);
             }
+            if pressed(ui, Key::T)
+                && let Some(swing) = self.view.swing()
+            {
+                app.object_clock.step(swing, false);
+            }
             if pressed(ui, Key::K) {
                 self.tracks.ask(app.anim.bench.frame());
                 cx.show_pane(TIMELINE);
@@ -268,6 +273,10 @@ impl Clip {
         }
         if pressed(ui, Key::Z) {
             cx.actions.push(app.other_light());
+        }
+        if pressed(ui, Key::T) && self.view.swing().is_some() {
+            let runs = app.object_clock.runs();
+            app.object_clock.run(!runs);
         }
         for (key, tool) in [(Key::Q, Does::Pick), (Key::E, Does::Turn), (Key::W, Does::Move), (Key::R, Does::Size)] {
             if pressed(ui, key) {
@@ -426,6 +435,7 @@ impl Clip {
             }
         });
         bar::gap(ui);
+        time_tools(cx, ["clip-runs", "clip-time"], self.view.swing(), Bound::Panel("What moves in his materials runs, or stops"));
         light_tools(cx, ["clip-light", "clip-lit-from"], [Bound::Panel("The light on, or his plain colours"), Bound::Panel("The next light")]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
@@ -541,7 +551,7 @@ impl Screen for Clip {
             }
             return;
         };
-        let right = SHOW_W + bar::GAP + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let right = SHOW_W + bar::GAP + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => self.hand_tools(cx, s),
             bar::End::Right => self.view_tools(cx, s),

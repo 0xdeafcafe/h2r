@@ -486,6 +486,10 @@ impl Studio {
         if page != Page::Cinematics {
             super::screens::cinematic::away(app, &mut self.viewport.camera);
         }
+        // The Skybox stands in the level to look at its sky the same way.
+        if page != Page::Sky {
+            super::screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);
@@ -503,8 +507,10 @@ impl Studio {
             // `screens::script` draws it.
             Body::Scripts => {}
             Body::Cinematics => self.cinematics_document(ui, app, gpu, r, actions),
+            // Of a level of Halo 2 alone, whose Skybox screen draws it.
+            Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
             Body::Page(page) => self.page(ui, app, gpu, page, r),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
@@ -901,11 +907,6 @@ impl Studio {
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" && !repository(app) => {
                 self.scenario_window(ui, app, gpu, r, actions)
             }
-            // A string table is text: the string table of the map.
-            (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
-                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
-            }
             // The structure BSP's World lens is a summary; the form is Tag data.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
                 let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
@@ -948,10 +949,6 @@ impl Studio {
             (Address::Other { kind, rest }, _) if kind == "article" => {
                 let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
-            }
-            (Address::Other { kind, .. }, _) if kind == "text" => {
-                let window = pinned(ui.window("Strings###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
@@ -1091,7 +1088,7 @@ pub(super) fn cinematics_in_front(app: &App) -> bool {
 /// scripts or cinematics, a full-width editor or a page of its own
 /// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Sky | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]

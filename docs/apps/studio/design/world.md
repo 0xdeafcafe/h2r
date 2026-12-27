@@ -100,6 +100,7 @@ another tag. A frame shows through walls and is never too small to see.
 
 | Part | Does |
 |---|---|
+| A placement's row | Its whole name, then what it is in the room left |
 | A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |
@@ -189,13 +190,17 @@ Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
-plays it. **Clock** says whether it stands still, runs, or is a script's. Its
-parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
+plays it. **Clock** says whether it stands still, runs, or is a script's.
+
+**The day** under the picture has the sky's keys by the hour, as the
+[Skybox](skybox.md#the-day) does. Its parts:
+[the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Fog and mist
 
-Air and mist to start from as pictures, how thick the air is by distance as a
-curve over its colours, and the mist under one height. Its parts:
+Ready-made fogs as pictures, how thick the air is by distance as a curve over
+its colours, and a list of the level's mists with the numbers of the picked
+one. **The day** under the picture has their keys by the hour. Its parts:
 [fog and mist](fog.md).
 
 ### Light
@@ -298,7 +303,7 @@ Xbox, or the level is over it.
 | Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
-| Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist` |
+| Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |
 | Light | `light.list`, `light.edit`, `light.place`, `light.new`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |

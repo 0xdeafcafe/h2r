@@ -1,11 +1,12 @@
 //! What an object's picture is lit by, among the tools of a screen that has
 //! one (docs/apps/studio/level-lights.md, "The light of an object's
 //! picture"): on or off, and the spot of the open level it is taken from.
-//! Every screen's picture is in the same light.
+//! Every screen's picture is in the same light, and what moves by itself in
+//! one goes by the same clock (`app::object_clock`), which stands beside it.
 
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -14,6 +15,42 @@ use crate::ui::shell::Cx;
 const FROM_W: f32 = 112.0;
 /// How wide [`light_tools`] are.
 pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + FROM_W;
+const TIME_W: f32 = 84.0;
+
+/// How wide [`time_tools`] are, with the gap after them.
+pub(super) fn time_tools_w(swing: Option<f64>) -> f32 {
+    if swing.is_some() { size::TOOL + bar::NEXT + TIME_W + bar::GAP } else { 0.0 }
+}
+
+/// The clock of what moves by itself in a picture, under its ids: whether it
+/// runs, and where it is in a `swing`. Nothing for a picture that stands.
+pub(super) fn time_tools(cx: &mut Cx<'_, '_>, [run, at]: [&str; 2], swing: Option<f64>, key: Bound) {
+    let Some(swing) = swing else { return };
+    run_tool(cx, run, key);
+    bar::next(cx.ui);
+    bar::centred(cx.ui, size::FIELD, || time_field(cx, at, TIME_W, swing));
+    bar::gap(cx.ui);
+}
+
+/// The button that runs the clock, or stops it.
+pub(super) fn run_tool(cx: &mut Cx<'_, '_>, id: &str, key: Bound) {
+    let clock = &mut cx.app.object_clock;
+    let runs = clock.runs();
+    let (icon, name) = if runs { (Icon::Pause, "Stop") } else { (Icon::Play, "Run") };
+    if Tool::new(id, icon, name, "What moves by itself in its materials: a glow that swings, a texture that slides").switch(runs).key(key).show(cx.ui) {
+        clock.run(!runs);
+    }
+}
+
+/// Where the clock is in a `swing`, to drag.
+pub(super) fn time_field(cx: &mut Cx<'_, '_>, id: &str, width: f32, swing: f64) {
+    let clock = &mut cx.app.object_clock;
+    let mut at = clock.within(swing) as f32;
+    let tip = Tip::new("Time", "How far the slowest of what moves in it is. Drag it to see it come round").note("Every picture of an object shows this time");
+    if Number::new(id, tip, width).step(0.02, 2).unit("s").ends([0.0, swing as f32]).show(cx.ui, &mut at) {
+        clock.stand_at(f64::from(at));
+    }
+}
 
 /// The light button and the list beside it, under their ids. `keys` turn it
 /// on and off, and step through the list.

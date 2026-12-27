@@ -11,7 +11,7 @@ use super::super::model::parts::tools;
 use super::{tag, toggle};
 use crate::app::links::voice_of;
 use crate::app::lips::{Line, Showing};
-use crate::app::{Action, App, NavAction};
+use crate::app::App;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -21,6 +21,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
+use crate::ui::tags::go_to_tag;
 
 const BY: [(&str, &str); 2] = [("By scene", "The lines of one scene together"), ("By speaker", "The lines one person says together")];
 
@@ -71,10 +72,14 @@ fn laid(lines: &[Line], by_speaker: bool, folded: &BTreeSet<String>, searched: b
     out
 }
 
-/// Show `line` on this page.
-fn show(app: &mut App, line: &Line) {
+/// Open the sound `id` in its tab, on this page.
+pub(super) fn show(app: &mut App, id: TagId) {
     app.lips_stop(true);
-    app.dispatch(Action::Navigate(NavAction::Go { tag: line.id, path: None, element: None }));
+    let mut actions = Vec::new();
+    go_to_tag(app, id, &mut actions);
+    for action in actions {
+        app.dispatch(action);
+    }
     tag::show(app, "mouth");
 }
 
@@ -165,7 +170,7 @@ impl Lines {
             self.folded.insert(name);
         }
         if let Some(n) = goes {
-            show(cx.app, &lines[n]);
+            show(cx.app, lines[n].id);
         }
     }
 

@@ -159,6 +159,7 @@ PNG (answer `{path, size, source: "window", scope, tool}`, no findings). The
 serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
+Every serve capture draws on one device, the one `view.snapshot` uses.
 
 For an open menu, pass its title as `menu` (`file`, `level`, ...) to the
 serve capture. The menu opens in the offscreen context for that picture

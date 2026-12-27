@@ -10,8 +10,13 @@ Switch: none.
 | [The shell](shell.md) | The frame every screen stands in |
 | [The World](world.md) | The World and its tools |
 | [Tags](tags.md) | The form, its search and its bytes |
-| [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
+| [Home](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Colour](colour.md) | One colour, a gradient, or many colours at once |
+| [Level textures](level-textures.md) | A level's pictures as a sheet, recoloured together as its own copies |
+| [Wrap](wrap.md) | How a picture lies on a model, from either side |
+| [Games](games.md) | Every disc and folder, its levels, and converting them |
+| [The guide](guide.md) | Getting started, a page for each editor, and the outline of them all |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
@@ -58,7 +63,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 
 | Document | Opens for | Views | Takes in |
 |---|---|---|---|
-| Start | Every launch, ⌘1 | | The last level, the levels before it, what needs you, the disc on a first run |
+| Home | Every launch, ⌘1 | | Where you were, the ways in, what needs you, what can be made, the disc on a first run |
 | Level | A level, a map variant, a sketch | | World, Block-out, Plan, Path, Geometry, Environment, Lighting, Clouds, Encounters, Events, Forge |
 | Tag | Any tag with no editor of its own | Form, Bytes | Tag page, Bytes lens, source item |
 | Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, Modeling, UV, physics shapes |
@@ -67,14 +72,15 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Picture | `bitm`, a new picture, a package's own | Paint, Wrap, Make, Form | Bitmaps, Pixels, New picture, image editor |
 | Rig | A character's or a weapon's bones | Bones, Weights, Pose, Grip | Pose, skeleton, VR grip |
 | Animation graph | `jmad` | Graph, List | Animation's graph |
-| Clip | One animation | Timeline, Check | camera track |
+| Clip | One animation | Timeline, Check | |
+| [Camera track](../camera-tracks.md#the-editor) | A package's `trak` | | Camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
 | Voice | A character's voice | Lines, Set up | Voice document, new line |
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
-| Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
+| [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
 | Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
@@ -82,7 +88,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | [Devices](devices.md) | A phone, an Apple TV, a Quest or an Xbox | | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Extract, Campaign Evolved scan |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
 Two more open as tabs and are not screens of their own. **Reading** shows
@@ -155,11 +161,11 @@ and the file of the same name.
 |---|---|
 | Shell | `frame.rs`, `frame/docking.rs`, `frame/footer.rs`, `bar.rs`, `layout.rs`, `interact.rs`, `document_tabs/*`, `chain_row.rs`, `native_menu/*`, `menu_commands.rs`, `content_rows.rs`, `toast.rs`, `message.rs`, `states.rs`, `package_bar.rs`, `preview_switch.rs`, `rebuild.rs`, `update` rows of `workspace.rs` |
 | Kit | `kit/*`, `controls/*`, `text` styles in `theme.rs` |
-| Start | built: `screens/start/*` |
+| Home | built: `screens/home/*` |
 | Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
-| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
+| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
 | Level: squads, events, creatures | built: `screens/world/squads/*`, `screens/world/events/*`, `screens/world/creatures/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
@@ -169,7 +175,8 @@ and the file of the same name.
 | Model | `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `vr_grip.rs` |
-| Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
+| Animation graph, Clip | `screens/clip/` |
+| Camera track | built: `screens/camera_track/` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
@@ -179,7 +186,7 @@ and the file of the same name.
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
 | UI screens | built: `screens/ui_screens/` |
-| Text | `text.rs` |
+| Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |

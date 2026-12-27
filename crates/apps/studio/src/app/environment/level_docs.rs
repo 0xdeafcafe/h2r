@@ -34,7 +34,7 @@ use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
-use super::{level_sky, level_water};
+use super::{level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
 
@@ -140,7 +140,8 @@ type Lay = (u64, [i32; 2], u32, [usize; 2]);
 /// What a picture was made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Of {
-    /// The document's revision, and the ground's.
+    /// The document's revision, and the water's ground's or how many levels
+    /// came in for the sky's pieces.
     pub rev: [u64; 2],
     /// As the map is built, not as it is shown under a drag.
     pub fine: bool,
@@ -166,7 +167,7 @@ impl<T> Default for Bake<T> {
 
 impl<T: Send + 'static> Bake<T> {
     /// Takes what is ready. Answers whether anything is.
-    fn poll(&mut self) -> bool {
+    pub(super) fn poll(&mut self) -> bool {
         let Some((of, rx)) = &self.out else { return false };
         let done = match rx.try_recv() {
             Ok(done) => done,
@@ -182,11 +183,11 @@ impl<T: Send + 'static> Bake<T> {
         true
     }
 
-    fn wants(&self, of: Of) -> bool {
+    pub(super) fn wants(&self, of: Of) -> bool {
         self.out.is_none() && self.of != Some(of)
     }
 
-    fn start(&mut self, of: Of, work: impl FnOnce() -> Result<T, String> + Send + 'static) {
+    pub(super) fn start(&mut self, of: Of, work: impl FnOnce() -> Result<T, String> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         let make = move || {
             let _ = tx.send(work());
@@ -229,6 +230,8 @@ pub struct Own {
     pub(super) made: Option<level_sky::Made>,
     pub(super) sky_drawn: Bake<level_sky::Drawn>,
     pub(super) water_drawn: Bake<level_water::Drawn>,
+    /// The ready-made look that is pointed at.
+    pub(super) tried: Option<level_look::Tried>,
     ground: Option<(Lay, Arc<Ground>)>,
     /// Goes up with every other ground.
     grounds: u64,
@@ -591,13 +594,23 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     let seen = None;
     let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
     let skies = if pieces { app.skies() } else { None };
+    app.sky_waits_tick();
+    let looks = level_look::follow(app, seen);
+    let own = &app.pairing.environment.own;
+    // Asking on is what brings a piece's level in.
+    if let (Some(skies), Some(sky), Some(drawn)) = (&skies, &own.sky.doc, &own.sky_drawn.made)
+        && !drawn.reading.is_empty()
+    {
+        skies.shown(sky, &own.loaded.files, sky.day.hour(0.0));
+    }
+    let landed = skies.as_ref().map_or(0, |skies| skies.landed());
     let own = &mut app.pairing.environment.own;
-    let mut new = own.sky_drawn.poll() | own.water_drawn.poll();
+    let mut new = looks | own.sky_drawn.poll() | own.water_drawn.poll();
     let sky_rests = own.sky.rests(now, STILL);
     let water_rests = own.water.rests(now, STILL);
 
     if let Some(sky) = &own.sky.doc {
-        let of = Of { rev: [own.sky.rev, 0], fine: sky_rests };
+        let of = Of { rev: [own.sky.rev, landed], fine: sky_rests };
         if own.sky_drawn.wants(of) {
             let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye).or(seen));
             own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, skies.as_deref(), of.fine));
@@ -620,7 +633,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
 
     let busy = own.drawing();
     if new {
-        own.dressing = dress(own.sky_drawn.made.as_ref(), own.water_drawn.made.as_ref());
+        own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
     }
     if busy || !sky_rests || !water_rests || own.sky.unwritten || own.water.unwritten || own.mist.unwritten {
         crate::perf::keep_drawing("the level's sky, water and mist");

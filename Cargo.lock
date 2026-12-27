@@ -5241,6 +5241,7 @@ dependencies = [
  "input",
  "kernel",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "live-proto",
@@ -6376,10 +6377,12 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "editor-core",
  "font",
  "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
+ "level-read",
  "map",
  "scenario-edit",
  "serde",
@@ -7736,6 +7739,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-mist"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "native-render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "level-objects"
 version = "0.1.0"
 dependencies = [
@@ -7746,6 +7759,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "guest-layout",
  "h1-render",
  "h3-render",
  "level-light",
@@ -7819,6 +7833,7 @@ dependencies = [
  "content",
  "content-hash",
  "editor-core",
+ "hostfs",
  "level-geo",
  "level-palettes",
  "map",
@@ -7828,6 +7843,7 @@ dependencies = [
  "structure-pack",
  "tags",
  "tempfile",
+ "timeline",
 ]
 
 [[package]]
@@ -7867,6 +7883,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-mist",
  "level-objects",
  "level-picture",
  "libc",
@@ -13332,6 +13349,7 @@ dependencies = [
  "key-curves",
  "level-frame",
  "level-light",
+ "level-mist",
  "level-objects",
  "level-packs",
  "level-palettes",

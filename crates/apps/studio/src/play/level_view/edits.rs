@@ -166,7 +166,7 @@ impl Edits {
         let by_image = |o: &OpenBitmap| {
             o.bitmap.layers().len() == 1
                 && !o.grown()
-                && !textures.reshape.keys().any(|(tag, _)| *tag == o.tag)
+                && !textures.reshaped(o.tag)
                 && !status.undrawn.contains(&o.tag.0)
                 && !self.sent.bitmaps.contains_key(&o.tag.0)
         };

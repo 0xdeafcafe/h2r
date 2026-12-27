@@ -44,6 +44,9 @@ const SHADER_SAVE: &str = "a shader override is pushed, not saved: Review opens 
 /// is source the map's scripts did not take.
 const CINEMATIC_SAVE: &str = "its recompile failed, so the map's scripts do not hold it: Review opens it on the Cinematics page, with why; the exit drops the draft";
 
+/// What Save all does.
+pub const SAVE_ALL: &str = "Saves every open edit into the package it goes to";
+
 /// What an action would drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -137,6 +140,11 @@ impl PendingEdit {
     /// The open font's row.
     pub fn font(name: &str) -> Self {
         Self::Draft(Draft { label: format!("Font · {name}"), page: Some("fonts".into()), item: Item::Font(name.into()) })
+    }
+
+    /// What saving it does.
+    pub fn saves(&self) -> &'static str {
+        "Saves this one, into the package it goes to"
     }
 
     /// The row's words in the dialog and in a refusal.
@@ -292,6 +300,8 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
                     || app.opened_package.is_some()
                     || app.browsing().is_some())
         }
+        Action::OpenWork { id, landed: false } => app.work_opens(id).is_some_and(|open| leaves_map(app, &open)),
+        Action::TryIt { id, landed: false } => app.try_opens(id).is_some_and(|open| leaves_map(app, &open)),
         Action::CloseDoc(Doc::Map) => true,
         _ => false,
     }

@@ -55,13 +55,18 @@
 use keys::{Held, colour, out_of_range, round};
 use serde::{Deserialize, Serialize};
 
+mod clip;
+mod floors;
 mod hollow;
 mod keys;
 mod level;
 mod made;
 pub mod place;
+mod shaping;
 mod volumes;
 
+pub use clip::Clip;
+pub use floors::{Floors, lowest};
 pub use keys::by_hours;
 pub use level::{LevelMist, MistNow};
 pub use made::MADE_FILE;
@@ -78,9 +83,6 @@ pub const DRIFTS: &str = "fpch:";
 /// in, beside the scenario. Its palette entry has this name too. A level's
 /// own fog has another.
 pub const MIST_TAG: &str = "level_mist";
-/// Whether the game draws [`Volumes`] under Evolve's lighting. While it does
-/// not, an editor offers nothing that only they show.
-pub const DRAWS_VOLUMES: bool = false;
 
 /// Where a package keeps the document of `map`.
 pub fn file(map: &str) -> String {
