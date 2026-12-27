@@ -1235,7 +1235,7 @@ impl Studio {
                     }
                 }
                 // Run above, before a terminal's and a text field's keys.
-                C::Pane(_) | C::Document | C::NextPart | C::PreviousPart => {}
+                C::Pane(_) | C::Document | C::NextPart | C::PreviousPart | C::FoldPanes | C::SearchLeft => {}
                 C::Tool(id) => {
                     if map {
                         let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);

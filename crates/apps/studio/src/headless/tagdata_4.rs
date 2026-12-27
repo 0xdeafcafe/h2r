@@ -1,7 +1,7 @@
 //! Exercise the real key route and click the menu buttons at their drawn positions.
 use super::tagdata_1::{disc_map, find_tag, open_data};
 use super::*;
-use crate::app::tag_tests;
+use crate::app::{Action, tag_tests};
 use dear_imgui_rs::Key;
 use map::TagId;
 use serde_json::json;
