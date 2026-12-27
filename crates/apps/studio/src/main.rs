@@ -1664,6 +1664,9 @@ impl ApplicationHandler for Runner {
                     self.app.dispatch(action);
                 } else if let Some(import) = self.app.textures.png_drop(&path) {
                     self.app.dispatch(Action::Bitmap(import));
+                } else if let Some(import) = self.app.mix_file_drop(&path) {
+                    // A sound goes on a track of the one in front.
+                    self.app.dispatch(import);
                 } else if let Some(shot) = self.app.cinematic_file_drop(&path) {
                     // A camera animation is a shot of the cinematic in front.
                     for action in shot {

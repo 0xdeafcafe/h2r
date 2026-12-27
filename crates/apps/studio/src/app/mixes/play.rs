@@ -220,6 +220,20 @@ impl App {
         self.mix_start(id, at, until, at)
     }
 
+    /// Plays sound `id` from `from` (else the playhead) up to `to` (else its
+    /// end), or as [`Self::mix_play`] does with neither.
+    pub fn mix_play_part(&mut self, id: u64, from: Option<u64>, to: Option<u64>) -> Result<(), String> {
+        if from.is_none() && to.is_none() {
+            return self.mix_play(id);
+        }
+        let mix = self.mixes.get(id)?;
+        let (from, end) = (from.unwrap_or(mix.head), mix.end());
+        if from >= to.unwrap_or(end).min(end) {
+            return Err(format!("there is no sound from {from} to {}: it ends at {end}", to.unwrap_or(end)));
+        }
+        self.mix_start(id, from, to, from)
+    }
+
     /// Plays from `at` up to `until`. The playhead goes back to `began`.
     fn mix_start(&mut self, id: u64, at: u64, until: Option<u64>, began: u64) -> Result<(), String> {
         let gain = self.mix_loudness(id);

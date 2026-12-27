@@ -185,6 +185,22 @@ fn a_file_is_brought_in_on_a_track_of_its_own_and_an_empty_sound_takes_its_rate(
 }
 
 #[test]
+fn a_file_dropped_on_the_window_goes_into_the_sound_in_front() {
+    let t = Temp::new("drop");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.WAV", 1000, 1000);
+    assert!(app.mix_file_drop(&path).is_none(), "with none in front it goes where it always did");
+    let id = open(&mut app, &path);
+    app.mixes.get_mut(id).unwrap().head = 600;
+    assert!(app.mix_file_drop(Path::new("a.png")).is_none());
+    let import = app.mix_file_drop(&path).unwrap();
+    app.dispatch(import);
+    app.mix_finish(id).unwrap();
+    let p = mix(&app, id).project();
+    assert_eq!((p.tracks.len(), p.tracks[1].clips[0].at), (2, 600));
+}
+
+#[test]
 fn a_part_too_loud_for_the_file_is_counted() {
     let t = Temp::new("loud");
     let mut app = app_with(&t);

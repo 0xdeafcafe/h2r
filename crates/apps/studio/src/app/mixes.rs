@@ -345,7 +345,7 @@ impl Mix {
     }
 
     /// Whether there is more to do before it is as its document says.
-    fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         !self.arriving.is_empty() || !self.drawn || self.level.is_none() && self.mixer.is_some()
     }
 

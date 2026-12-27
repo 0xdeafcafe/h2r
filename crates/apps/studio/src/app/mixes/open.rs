@@ -7,10 +7,11 @@ use std::sync::Arc;
 use map::TagId;
 use sound_edit::{Edit as FileEdit, Loading, Pool, Project, Target, Wave};
 
-use super::super::App;
+use super::super::shell::Doc;
+use super::super::{Action, App};
 use super::super::lipsync::wave_of;
 use super::super::music::sound_named;
-use super::{Goes, Mix, RATE};
+use super::{Goes, Mix, MixAction, RATE};
 
 /// What a document's file ends in.
 const MIX: &str = ".mix.yaml";
@@ -224,6 +225,15 @@ impl App {
     pub fn mix_import(&mut self, id: u64, file: &Path, track: Option<u64>, at: u64) -> Result<(), String> {
         let wave = read(file)?;
         self.mixes.get_mut(id)?.bring(&stem(file), wave, track, at)
+    }
+
+    /// What a file dropped on the window does while a sound is in front: a
+    /// WAV or a FLAC goes in at the playhead, on a track of its own.
+    pub fn mix_file_drop(&self, file: &Path) -> Option<Action> {
+        let Some(Doc::Sound(id)) = self.front_doc() else { return None };
+        let sound = file.extension().is_some_and(|e| ["wav", "flac"].iter().any(|s| e.eq_ignore_ascii_case(s)));
+        let at = self.mixes.get(id).ok().filter(|_| sound)?.head;
+        Some(Action::Mix(MixAction::Import { mix: id, file: file.to_owned(), track: None, at }))
     }
 
     /// Brings the first take of the open level's sound `path` into sound
