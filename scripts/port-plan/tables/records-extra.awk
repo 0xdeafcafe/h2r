@@ -54,6 +54,42 @@ function platformRecords(    t,s){
     owner(t,"View0040ebf0Base8","","","platform","pool",s)
     field(t,"next",20,"u32",t,s)
     documentedRoot("0x0055f00c",t,"OhcdFreeTransferRoot",s)
+    # Describes addresses only. MMIO reads and writes have device effects.
+    s="docs/graphics/d3d-nv2a.md:58-65,98-100, CMiniport::MapRegisters 003fe165, MMIO"
+    t="Nv2aRegisters"
+    owner(t,"","","d3d","platform","",s)
+    field("D3dCMiniport","registers",0,"u32",t,s)
+    field("D3dCDevice","registers",number("0x934"),"u32",t,s)
+    field(t,"dma_put",number("0x3240"),"u32","",s)
+    field(t,"dma_get",number("0x3244"),"u32","",s)
+    field(t,"pgraph_status",number("0x400700"),"u32","",s)
+}
+function screenRecords(    s,t){
+    s="crates/engine/engine/src/depth_of_field.rs:5-22,44-49,70-81"
+    t="CinematicScreenEffects"
+    owner(t,"",1020,"native-render","renderer","heap",s)
+    field(t,"depth_of_field_active",60,"u8","",s)
+    field(t,"focus",64,"f32","",s)
+    field(t,"near_blur",68,"f32","",s)
+    field(t,"far_blur",72,"f32","",s)
+    field(t,"target_focus",216,"f32","",s)
+    field(t,"near_from",220,"f32","",s)
+    field(t,"near_to",224,"f32","",s)
+    field(t,"near_start",228,"f32","",s)
+    field(t,"near_end",232,"f32","",s)
+    field(t,"far_from",236,"f32","",s)
+    field(t,"far_to",240,"f32","",s)
+    field(t,"far_start",244,"f32","",s)
+    field(t,"far_end",248,"f32","",s)
+    documentedRoot("0x005093e0",t,"ScreenEffectsRoot",s)
+    s="crates/engine/engine/src/hs_runtime/host.rs:89-91,918-928"
+    field(t,"crossfade_active",368,"u8","",s)
+    field(t,"crossfade_window",372,"f32","",s)
+    field(t,"crossfade_start",376,"f32","",s)
+    field(t,"crossfade_end",380,"f32","",s)
+    s="crates/engine/sim-effects/src/particle/emitter.rs:54-58"
+    documentedRoot("0x004687a4","RealVector3d","ZeroVectorRoot",s)
+    documentedRoot("0x004687bc","RealVector3d","FallbackVectorRoot",s)
 }
 function networkRecords(    t,s){
     s=channelSrc

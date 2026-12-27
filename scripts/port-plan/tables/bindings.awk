@@ -145,7 +145,7 @@ FILENAME==ARGV[9]{
 FILENAME==ARGV[10] && /^const (TRANSPORT_CHANNELS|RELIABLE_QUEUES): u32 = /{split($0,b,/[ :;]+/);constant(b[2],b[5])}
 END{
     if(bad)exit 1
-    platformRecords();networkRecords()
+    platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)
     for(k in target)if(k in names)needed[target[k]]=1

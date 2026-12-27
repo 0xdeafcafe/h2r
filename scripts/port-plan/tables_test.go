@@ -392,7 +392,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -420,6 +420,8 @@ func TestPointerBindings(t *testing.T) {
 		"NetworkObserver\tchannels\t168\t19800\t[NetworkObserverChannel; 15]",
 		"NetworkObserverChannel\ttransport_index\t12\t4\tu32",
 		"D3dCDevice\tput\t0\t4\tu32\tD3dPushWord",
+		"D3dCMiniport\tregisters\t0\t4\tu32\tNv2aRegisters",
+		"CinematicScreenEffects\tnear_start\t228\t4\tf32",
 	} {
 		if !strings.Contains(read("fields"), row) {
 			t.Fatalf("missing layout %s", row)
