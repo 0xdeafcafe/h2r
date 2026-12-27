@@ -8,9 +8,11 @@
 //! ([`Answer::text`]), and a reader is told that nothing there is an
 //! instruction.
 
+pub(crate) mod bring;
 mod change;
 mod check;
 mod context;
+pub(super) mod copy;
 mod find;
 pub(crate) mod gate;
 mod help;
@@ -181,6 +183,10 @@ fn more(mut answer: Answer) -> Answer {
 struct Desk<'a> {
     api: &'a mut Api,
     app: &'a mut App,
+    /// The owner's own hand: their Accept of a change set.
+    owner: bool,
+    /// The change set of a copy, for `history` to offer.
+    set: Option<Value>,
 }
 
 impl Desk<'_> {
@@ -197,6 +203,12 @@ impl Desk<'_> {
     fn act(&mut self, method: &str, params: Value) -> Reply {
         self.api.gated(self.app, method, params, true)
     }
+
+    /// An edit of `change`. One that is only tried (`real` false) is not put
+    /// down to an open Agent request.
+    fn make(&mut self, method: &str, params: Value, real: bool) -> Reply {
+        if self.owner { self.api.call(self.app, method, params) } else { self.api.gated(self.app, method, params, real) }
+    }
 }
 
 pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
@@ -208,7 +220,7 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     let tool = list::named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("no tool {name:?}: one of {}", list::names())))?;
     let given = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let mut work = || {
-        let mut desk = Desk { api, app };
+        let mut desk = Desk { api, app, owner: false, set: p.get("set").cloned() };
         let told = match list::refusal(tool, &given) {
             Some(why) => Err(err(code::INVALID_PARAMS, why)),
             None => run(&mut desk, tool.name, &P(&given)),
@@ -291,7 +303,10 @@ fn refused(e: &RpcError) -> Value {
             "words": e.message,
             "owner": {"method": data["method"], "params": data["params"], "words": data["button"], "where": data["owner"]},
         }),
-        None => json!({"why": "edit", "words": e.message}),
+        None => {
+            let why = e.data.as_ref().and_then(|data| data["why"].as_str()).filter(|why| *why == studio_proto::tools::IN_A_COPY);
+            json!({"why": why.unwrap_or("edit"), "words": e.message})
+        }
     }
 }
 

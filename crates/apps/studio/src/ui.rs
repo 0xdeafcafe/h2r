@@ -94,6 +94,7 @@ pub fn tell_back(note: &str) {
 pub mod engine;
 pub mod problems;
 pub mod review;
+mod change_set;
 mod concepts;
 mod look;
 mod preview_switch;

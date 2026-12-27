@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m, tools as list};
 
 use super::super::{MethodDef, P, describe, err, scope};
-use super::{Answer, Desk, RpcError, find, gate, ids, words};
+use super::{Answer, Desk, RpcError, copy, find, gate, ids, words};
 
 pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     if let Some(name) = p.opt_str("method")? {
@@ -84,6 +84,7 @@ pub(super) fn run(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     if method.starts_with("tools.") {
         return Err(err(code::INVALID_PARAMS, "method: a tool is called by itself, not through call"));
     }
+    copy::may_call(desk, method)?;
     let done = desk.act(method, p.get("params").cloned().unwrap_or_else(|| json!({})))?;
     if done["pending"] == true && method == m::SHELL_CAPTURE {
         return Ok(Answer { pending: Some(done["path"].clone()), ..Default::default() });

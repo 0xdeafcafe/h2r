@@ -1,7 +1,7 @@
 # Assistant and review
 Ask your own Claude or Codex to do a piece of work in ick, then look at what it made and decide. It works on what you have open, and you can undo what it changes. Nothing it sends for review counts until you accept it.
 
-opens: *View > Assistant*; *View > Review*; `Cmd+K`, then say what you want
+opens: *View > Assistant*; *View > Review*; *Tools > Settings*; `Cmd+K`, then say what you want
 keys: assistant
 next: packages = what a change belongs to; picture = pictures made from words; wrong = undo what you do not want
 
@@ -18,7 +18,8 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 3. *Show it something*: Drop a tag, a thing in the level, a picture or a file on it.
 4. *Look at a change*: Each one is a card with what it was and what it is now. *Accept* keeps it, *Undo* puts it back.
 5. *Look at bigger work*: Open *Review* and press a row. *Accept* keeps it, *Discard* leaves it out.
-6. *Say it again*: Press a message of yours, then *Edit and send again*.
+6. *Keep it off your level*: Turn on *Work in a copy* in *Tools > Settings*. Its edits then come to *Review* as one set, and a field you have changed since is yours unless you press *Take the change*.
+7. *Say it again*: Press a message of yours, then *Edit and send again*.
 
 ## What only you can do
 - Accept or keep what was made, turn a package on, and send one out.
