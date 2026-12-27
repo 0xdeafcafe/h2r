@@ -61,7 +61,7 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Machines, Icon::Door, "Machines", "Doors, lifts and other things that move"),
     (BlockKind::Controls, Icon::Door, "Controls", "Switches that work a machine"),
     (BlockKind::DeviceGroups, Icon::Group, "Machine groups", "Machines and switches that work together"),
-    (BlockKind::Creatures, Icon::Scenery, "Creatures", "Animals and other small life"),
+    (BlockKind::Creatures, Icon::Creature, "Creatures", "Animals and other small life"),
     (BlockKind::LightFixtures, Icon::Light, "Lights", "Lamps and other lights placed by hand"),
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),

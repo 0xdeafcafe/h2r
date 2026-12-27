@@ -240,6 +240,9 @@ pub fn register(api: &mut Api) {
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));
+    // The Creature tool: the level's flocks and herds
+    // (docs/apps/studio/creatures.md).
+    api.register(Box::new(super::creatures::Creatures));
     // The Event tool: the level's events, in the open game type script
     // (docs/apps/studio/events.md).
     api.register(Box::new(super::events::Events));

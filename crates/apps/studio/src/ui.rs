@@ -893,6 +893,13 @@ impl Studio {
                 {
                     return Some(Action::Encounter(crate::app::EncounterAction::Remove(target)));
                 }
+                if let Some(pick) = app.desk().creature_in_hand() {
+                    match command {
+                        C::Delete => return Some(Action::Creature(crate::app::CreatureAction::Remove(pick))),
+                        C::Duplicate => return Some(Action::Creature(crate::app::CreatureAction::Copy(pick.flock()))),
+                        _ => {}
+                    }
+                }
                 let some = !app.session.selection().is_empty();
                 match command {
                     C::Copy if some => clip(ClipAction::Copy(Source::Selection)),

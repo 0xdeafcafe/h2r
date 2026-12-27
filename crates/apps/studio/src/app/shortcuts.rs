@@ -434,6 +434,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("E"), X::Scene, C::Take(T::Creature), "Creature: flocks and herds, and how they go about"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),

@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, the ground, water, paths, encounters, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, the ground, water, paths, encounters, creatures, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|

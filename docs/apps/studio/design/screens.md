@@ -155,7 +155,7 @@ and the file of the same name.
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
 | Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
-| Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
+| Level: squads, events, creatures | built: `screens/world/squads/*`, `screens/world/events/*`, `screens/world/creatures/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
 | Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |

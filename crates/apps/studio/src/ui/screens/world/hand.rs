@@ -87,7 +87,7 @@ pub(crate) trait Hand {
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
     use super::{arrange, place};
     #[cfg(feature = "native")]
-    use super::{building, events, squads};
+    use super::{building, creatures, events, squads};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
@@ -107,6 +107,7 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
         all.push(Box::new(building::Building::default()));
         all.push(Box::new(super::geometry::Geometry::default()));
         all.push(Box::new(squads::Squads::default()));
+        all.push(Box::new(creatures::Creatures::default()));
         all.push(Box::new(events::Events::default()));
     }
     all

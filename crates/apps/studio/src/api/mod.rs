@@ -164,6 +164,7 @@ pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
+pub(crate) mod creatures;
 pub(crate) mod encounters;
 pub(crate) mod events;
 mod mix;

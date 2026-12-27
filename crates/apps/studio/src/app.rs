@@ -174,6 +174,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub mod creatures;
 pub mod encounters;
 pub mod events;
 pub mod game_setup;
@@ -303,6 +304,7 @@ pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
+pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
@@ -895,6 +897,9 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the Creature tool: put down, change or take out a flock
+    /// (docs/apps/studio/creatures.md).
+    Creature(CreatureAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1230,6 +1235,8 @@ pub struct App {
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    /// The level's flocks and herds, and their preview.
+    pub creatures: CreaturesTool,
     pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
@@ -1577,6 +1584,7 @@ impl App {
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            creatures: CreaturesTool::default(),
             events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
@@ -2543,6 +2551,7 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Creature(a) => self.run_creature(a),
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -3123,7 +3132,8 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`) and
+    /// the flocks as theirs (`App::save_creatures`). The
     /// other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
@@ -3204,6 +3214,14 @@ impl App {
         } else {
             None
         };
+        let creatures = if self.level_goes_to_package() {
+            self.save_creatures(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
@@ -3212,6 +3230,7 @@ impl App {
         said.extend(brought);
         said.extend(level);
         said.extend(plants);
+        said.extend(creatures);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

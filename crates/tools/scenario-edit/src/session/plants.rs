@@ -24,7 +24,15 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         doc.scenario.load_plants(plants)?;
         doc.saved_plants = doc.scenario.plants().clone();
+        doc.opened_plants = doc.saved_plants.clone();
         Ok(())
+    }
+
+    /// The plants [`Self::open_plants`] laid, whatever was done with them
+    /// since. A map built with their document has them of its own too, so
+    /// a picture of it leaves its own out where these stand.
+    pub fn opened_plants(&self) -> Option<&Plants> {
+        self.doc.as_ref().map(|d| &d.opened_plants)
     }
 
     /// Take off the laid plants `gone` says, by set and place, as one undo
@@ -99,6 +107,12 @@ mod tests {
         assert!(!ed.is_dirty());
         assert!(!ed.undo(), "undo stops at the level as it opened");
         assert_eq!(ed.plants().unwrap().count(), 2);
+        assert_eq!(ed.opened_plants().unwrap(), &doc.plants);
+        ed.take_plants(|_, _| true).unwrap();
+        ed.mark_saved();
+        assert_eq!(ed.opened_plants().unwrap(), &doc.plants, "a map built with it still has them");
+        ed.open(MapSource::file(&path)).unwrap();
+        assert!(ed.opened_plants().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

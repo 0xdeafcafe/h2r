@@ -30,7 +30,9 @@ the build gives it, so it looks the same before and after.
    puts them on the device.
 2. `set_plants` takes the laid plants, a list for each set. Only a list that
    changed is baked again.
-3. `stages` gives a frame's stages for one camera. Groups out of view are left
+3. `set_built` takes the plants the level may have been built with. Its own
+   are put on the device again without those.
+4. `stages` gives a frame's stages for one camera. Groups out of view are left
    out, and quads that blend draw from the furthest group to the nearest.
 
 A decal has a polygon offset of -1 unit, and a slope of the executable's value
@@ -42,13 +44,16 @@ file: it is read at `0x0043f17c`, where start-up copies it from.
 
 ```text
  document's plants ─┐
-                    ├─ level.plants {serial, sets: [{tag, held, file}]} ─> Wanted.plants
- stroke in hand ────┘          only the sets that changed
+ stroke in hand ────┼─ level.plants {serial, sets: [{tag, held, built, file}]} ─> Wanted.plants
+ as it opened ──────┘          only the sets that changed                         Wanted.built
                                               Status.plants <─ HostPlants::drawn
 ```
 
 - `held` marks the stroke in hand. It is a list beside the set's laid plants,
   so a drag sends its own plants and not the set's whole list.
+- `built` marks the document's plants as it opened. A map built with that
+  document has them of its own, which are not drawn: the laid list has them,
+  or they were taken off.
 - A file is 36 bytes a plant (`wire::PLANT_BYTES`). A set with no file has no
   plants any more.
 - When a stroke ends, its plants and the laid list go in one call, so no plant

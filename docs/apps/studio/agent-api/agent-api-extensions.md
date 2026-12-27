@@ -166,6 +166,11 @@ the window and the API stay one path.
   panes, presses and handles, and one undo step of the map.
   `check` reads the cached findings of `App::encounter_findings`;
   `live` reads the paired game on its own thread, never the window's.
+- **Creatures.** `api/creatures.rs` registers `Creatures` for
+  `creature.list`, `kinds`, `select`, `edit` and `tool`, over
+  `app/creatures.rs` ([creatures.md](../creatures.md), "Interfaces").
+  Every edit is `CreatureAction` through the same command as the Creature
+  tool's panes, presses and handles, and one undo step of the map.
 - **Events.** `api/events.rs` registers `Events` for `events.list`,
   `select`, `edit` and `try`, over `app/events.rs`
   ([events.md](../events.md), "Interfaces"). The events are a block of the

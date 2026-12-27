@@ -34,7 +34,7 @@ pub const GATED: &[Gated] = &[
         instead: "the tag's form, its bytes and what uses it",
     },
     Gated {
-        name: "Block-out, cinematics, encounters and lighting in a level",
+        name: "Block-out, cinematics, encounters, creatures and lighting in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },

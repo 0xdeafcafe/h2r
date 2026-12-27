@@ -107,6 +107,14 @@ impl Scenario {
         &self.flocks.source
     }
 
+    /// Every creature the map holds, in tag order: what a flock can be of.
+    pub fn creature_tags(&self) -> Vec<map::TagId> {
+        let own = self.tags.iter().filter(|(id, t)| t.group.0 == *b"crea" && !self.is_expected(**id));
+        let mut ids: Vec<map::TagId> = own.map(|(id, _)| *id).collect();
+        ids.sort_unstable_by_key(|id| id.0);
+        ids
+    }
+
     /// Why no flock can be changed: the map's own did not read.
     pub fn flocks_error(&self) -> Option<&str> {
         self.flocks.error.as_deref()

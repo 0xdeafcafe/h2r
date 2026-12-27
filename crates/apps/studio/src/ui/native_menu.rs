@@ -263,6 +263,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "light-tool" => Icon::Light,
         "geometry-tool" => Icon::Mesh,
         "squad-tool" => Icon::Squad,
+        "creature-tool" => Icon::Creature,
         "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
         "text" => Icon::Text,
