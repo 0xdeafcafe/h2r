@@ -101,6 +101,7 @@ impl App {
     pub(crate) fn unsaved(&self) -> Unsaved {
         Unsaved {
             placed: self.placed_edited(),
+            made: self.tags.copies().iter().any(|(_, c)| !c.filed),
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
             tags: self.tags.has_edits() || self.pictures_edited(),
@@ -362,6 +363,12 @@ impl App {
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
+    }
+
+    /// Whether what is made here can be kept beside the level: always, as
+    /// no map opens here but the disc's.
+    pub(crate) fn kept_in_package(&self) -> bool {
+        self.level_goes_to_package()
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.

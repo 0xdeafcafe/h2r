@@ -53,7 +53,6 @@ pub struct PatchState {
     pub waiting: BTreeMap<(String, String), &'static str>,
     /// The edit strip's "New from this" or "Bring into", asked and not yet
     /// written ([`bring`]).
-    #[cfg(feature = "native")]
     pub bring: Option<bring::BringOpen>,
     /// An archive read and waiting for **Import** (`app::package_stack`).
     pub import: Option<super::package_stack::ImportOpen>,
@@ -750,7 +749,7 @@ fn reach_words(maps: &Maps) -> String {
     }
 }
 
-#[cfg(feature = "native")]
+#[cfg_attr(not(feature = "native"), path = "browser/new_tag.rs")]
 pub mod bring;
 #[cfg(feature = "native")]
 pub mod sky_acquire;

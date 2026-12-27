@@ -4,7 +4,6 @@ use scenario_edit::MapSource;
 use scenario_edit::geometry::RawFiles;
 
 use crate::app::App;
-#[cfg(feature = "native")]
 use crate::app::edited_map::{AnyMap, ReadSeek, open_reader};
 
 /// The open map's file and the shared caches it reads, with the models
@@ -13,7 +12,6 @@ use crate::app::edited_map::{AnyMap, ReadSeek, open_reader};
 #[derive(Clone)]
 pub(crate) struct LevelMeshes {
     source: MapSource,
-    #[cfg(feature = "native")]
     models: Option<std::sync::Arc<crate::app::tag_doc::BroughtMap>>,
 }
 
@@ -22,13 +20,11 @@ impl App {
     pub(crate) fn level_meshes(&self) -> Result<LevelMeshes, String> {
         Ok(LevelMeshes {
             source: self.session.source().cloned().ok_or("no scenario is open")?,
-            #[cfg(feature = "native")]
             models: self.tags.brought().cloned(),
         })
     }
 }
 
-#[cfg(feature = "native")]
 impl LevelMeshes {
     pub(crate) fn open(&self) -> Result<(AnyMap, RawFiles<Box<dyn ReadSeek>>), String> {
         let open = |source: &MapSource, models| {
@@ -44,13 +40,5 @@ impl LevelMeshes {
         let shared = scenario_edit::geometry::shared_sources(&self.source);
         files.extend(shared.into_iter().filter_map(|(file, source)| Some((file, open(&source, None).ok()?))));
         Ok((open(&self.source, models)?, RawFiles::new(files)))
-    }
-}
-
-#[cfg(not(feature = "native"))]
-impl LevelMeshes {
-    pub(crate) fn open(&self) -> Result<(map::Map<scenario_edit::save::MapReader>, RawFiles<scenario_edit::save::MapReader>), String> {
-        let map = self.source.open().map_err(|e| e.to_string())?;
-        Ok((map, RawFiles::open(&self.source).map_err(|e| e.to_string())?))
     }
 }

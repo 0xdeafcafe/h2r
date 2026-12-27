@@ -45,7 +45,7 @@ impl App {
     /// Whether a mesh of the level or of a model has edits that no package
     /// has.
     pub(crate) fn meshes_unsaved(&self) -> bool {
-        self.session.is_geometry_dirty()
+        self.session.is_geometry_dirty() || self.own_shapes_unsaved()
     }
 
     /// Done and Escape: back to Select. The open areas and their edits stay.

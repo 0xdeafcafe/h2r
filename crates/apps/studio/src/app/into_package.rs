@@ -1,14 +1,22 @@
 //! A file on its way into a local package: whether the package takes it, and
-//! the item that is made of it. Every import goes through here
-//! (`super::sound_import`, `super::own_picture`), in h2studio and in the
-//! browser.
+//! the item that is made of it, or of a new tag's source. Every import goes
+//! through here (`super::sound_import`, `super::own_picture`), in h2studio
+//! and in the browser.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use ::workspace::importer::{self, Importer, Options};
+use ::workspace::{Loaded, added_tag};
+use content::package::{Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, Maps};
+use hostfs::PathExt;
 use serde_json::{Value, json};
+use tags::defs::fourcc_text;
+use tags::repo::TagKey;
 
+use super::App;
 use super::package_set::read_set;
+use super::source_asset::tag_id;
 
 /// Why a copy is refused.
 #[derive(Debug)]
@@ -19,6 +27,13 @@ pub enum CopyRefusal {
     Refused(String),
     /// A file did not write.
     Failed(String),
+}
+
+/// Its words alone.
+pub(crate) fn words(e: CopyRefusal) -> String {
+    match e {
+        CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
+    }
 }
 
 /// A refusal of the importer as the assets' kind of one.
@@ -32,7 +47,7 @@ pub(crate) fn refusal(e: importer::ImportRefusal) -> CopyRefusal {
 
 /// The directory of the local package `package`; a package that is built
 /// in has none to write to.
-pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<std::path::PathBuf, CopyRefusal> {
+pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<PathBuf, CopyRefusal> {
     use CopyRefusal::{Params, Refused};
     let set = read_set(data_root);
     set.listed
@@ -40,7 +55,7 @@ pub(crate) fn package_dir(data_root: &Path, package: &str) -> Result<std::path::
         .find(|l| l.id == package)
         .ok_or_else(|| Params(format!("no package {package:?}")))
         .and_then(|l| match &l.dir {
-            Some(d) => Ok(std::path::PathBuf::from(d)),
+            Some(d) => Ok(PathBuf::from(d)),
             None => Err(Refused(format!(
                 "package {package:?} is built in: import into a package under <data>/packages/"
             ))),
@@ -72,4 +87,118 @@ pub(crate) fn import_bytes(
         }
     }
     Ok(out)
+}
+
+/// Adds the tag `key`, whose source is `yaml`, to the package `package` in `dir`
+/// for `maps`: its file, its item and the lock. All of it or nothing.
+pub(super) fn write_tag_item(
+    dir: &Path,
+    package: &str,
+    key: &TagKey,
+    maps: Maps,
+    yaml: &[u8],
+    check_source: bool,
+) -> Result<Value, CopyRefusal> {
+    use CopyRefusal::{Failed, Refused};
+    let manifest_path = dir.join(MANIFEST_FILE);
+    let lock_path = dir.join(LOCK_FILE);
+    let read = |file: &Path| {
+        hostfs::read(file).map_err(|e| Failed(format!("{}: {e}", file.display())))
+    };
+    let before = read(&manifest_path)?;
+    let old_lock = lock_path.fs_exists().then(|| read(&lock_path)).transpose()?;
+    let text = std::str::from_utf8(&before).map_err(|e| Failed(e.to_string()))?;
+    let mut manifest = Manifest::from_toml(text)
+        .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
+    let group = fourcc_text(key.group);
+    let path = &key.path;
+    if manifest
+        .items
+        .iter()
+        .any(|i| added_tag(i).as_ref() == Some(key))
+    {
+        return Err(Refused(format!(
+            "package {package:?} adds {group}:{path} already"
+        )));
+    }
+    let source = format!("tags/{}.{group}.yaml", path.replace('\\', "/"));
+    let file = dir.join(&source);
+    if file.fs_exists() {
+        return Err(Refused(format!("{} exists", file.display())));
+    }
+    let item = Item {
+        kind: ItemKind::Tag,
+        inputs: Vec::new(),
+        source: Some(source.clone()),
+        tag: Some(path.clone()),
+        maps,
+        replaces: None,
+        was: None,
+        like: None,
+        preset: None,
+    };
+    if check_source {
+        let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
+        (builder.check)(&::workspace::Job {
+            item: &item,
+            source: yaml,
+            files: &BTreeMap::new(),
+        })
+        .map_err(|e| Refused(e.why))?;
+    }
+    manifest.items.push(item);
+    manifest.validate().map_err(|e| Failed(e.to_string()))?;
+    if let Some(parent) = file.parent() {
+        hostfs::create_dir_all(parent).map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
+    }
+    let mut manifest_touched = false;
+    let mut lock_touched = false;
+    let mut write = || -> std::io::Result<()> {
+        hostfs::write(&file, yaml)?;
+        manifest_touched = true;
+        hostfs::write(&manifest_path, manifest.to_toml())?;
+        let loaded = Loaded::from_dir(dir).map_err(std::io::Error::other)?;
+        lock_touched = true;
+        hostfs::write(&lock_path, loaded.package.lock.to_toml())
+    };
+    if let Err(e) = write() {
+        if manifest_touched {
+            let _ = hostfs::write(&manifest_path, before);
+        }
+        if lock_touched {
+            if let Some(bytes) = old_lock {
+                let _ = hostfs::write(&lock_path, bytes);
+            } else {
+                let _ = hostfs::remove_file(&lock_path);
+            }
+        }
+        let _ = hostfs::remove_file(&file);
+        return Err(Failed(format!("writing {} to {package}: {e}", tag_id(key))));
+    }
+    Ok(json!({
+        "package": package,
+        "tag": tag_id(key),
+        "source": source,
+        "item": manifest.items.len() - 1,
+        "dir": dir.display().to_string(),
+    }))
+}
+
+/// The folder of the package `pkg` under the data folder `data`; `scratch`
+/// is made when missing.
+pub(super) fn package_dir_in(data: &Path, pkg: &str) -> Result<PathBuf, String> {
+    if pkg == super::patch_store::SCRATCH {
+        super::package_doc::ensure_unsorted(data).map_err(|e| e.to_string())?;
+    }
+    package_dir(data, pkg).map_err(words)
+}
+
+impl App {
+    /// The package `package` names (the write target, else `scratch`, made
+    /// when missing) and its folder.
+    pub(super) fn package_dir_for(&mut self, package: Option<&str>) -> Result<(String, PathBuf), String> {
+        let pkg = self.patch_package(package);
+        let dir = package_dir_in(&self.data_root(), &pkg)?;
+        Ok((pkg, dir))
+    }
 }

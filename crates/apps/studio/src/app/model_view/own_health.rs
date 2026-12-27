@@ -12,7 +12,7 @@ use scenario_edit::{Role, Value, layout};
 use serde_json::json;
 
 use super::{OwnHealth, Setup, named, set};
-use crate::app::edit_target::apply_edit;
+use crate::app::edit_target::{TagsOf, apply_edit};
 use crate::app::tag_doc::TagDoc;
 use crate::app::{App, edit_lines, tag_api};
 use ::workspace::TagEdit;
@@ -124,10 +124,16 @@ impl App {
     /// have it, and what is of this package or not saved yet is its own
     /// edits.
     pub(super) fn copy_as_it_stands(&mut self, like: TagId, end: &str) -> Result<TagId, String> {
-        let map = self.session.map_name().ok_or("open a map first")?.to_owned();
-        let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
         let from = self.tags.tag(like).ok_or("no such tag")?;
-        let (group, path) = (from.group, free_path(&self.tags, from.group, &from.name, end));
+        let path = free_path(&self.tags, from.group, &from.name, end);
+        self.copy_tag_to(like, &path)
+    }
+
+    /// The same at `path`, which no tag of its class has.
+    pub(crate) fn copy_tag_to(&mut self, like: TagId, path: &str) -> Result<TagId, String> {
+        let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
+        let name = edit_lines::tag_ref(&self.tags, like).ok_or("the map gives the tag no path, so it can't be copied")?;
+        let group = self.tags.tag(like).ok_or("no such tag")?.group;
         let draft = edit_lines::of_one(&self.tags, like);
         if let Some(why) = draft.skipped.first() {
             return Err(format!("the copy would lack an edit: {why}"));
@@ -146,8 +152,8 @@ impl App {
         }
         own.extend(draft.edits);
 
-        let id = self.session.expect_tag(group, &path).unwrap_or_else(|_| self.tags.copy_id());
-        self.tags.copy_tag(like, id, &path, false)?;
+        let id = self.session.expect_tag(group, path).unwrap_or_else(|_| self.tags.copy_id());
+        self.tags.copy_tag(like, id, path, false)?;
         let copy = edit_lines::tag_ref(&self.tags, id).ok_or("the copy has no name")?;
         let lay = |app: &mut Self, edits: Vec<TagEdit>| {
             let mut failed = edits.into_iter().flat_map(|e| apply_edit(&mut app.tags, &TagEdit { tag: copy.clone(), ..e }));

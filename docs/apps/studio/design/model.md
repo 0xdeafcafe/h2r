@@ -5,9 +5,7 @@ parts, its looks, what damage does to it, its shape and what it bumps into.
 Looks, Damage, Shape, Bumps, the clips, bringing clips, starting from a thing
 of the game and bringing in a model are built. Building one from a box is not:
 its card rests and says so. Nothing here makes a model from words, since no
-generator Studio can ask makes one. The browser's build has no
-health for one look and no bringing in of a model, and a
-thing of a package can't start from another there: each says so where it would be.
+generator Studio can ask makes one.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`, `api::anim::bench_tests`.
 Switch: none.
@@ -441,7 +439,9 @@ package, and the row says so. What is made of the file and its limits are in
 **Build it here** puts a model together of pieces, on squares of the ground
 where the three ways were (`ui/screens/model/build.rs`, `app/model_build.rs`).
 A piece is a part of a game model with its pictures, or an outline drawn on the
-ground and pulled up. It is for a thing you made, as a file is.
+ground and pulled up. It is for a thing you made, as a file is. In a
+browser the card rests and says why: the pieces are read by Extract, which is
+`h2studio`'s.
 
 | In Properties | Does |
 |---|---|

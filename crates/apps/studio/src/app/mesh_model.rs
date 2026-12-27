@@ -19,6 +19,7 @@ use ::workspace::brought::{self as onto, Mesh};
 use map::TagId;
 use serde_json::json;
 
+use super::edit_target::TagsOf;
 use super::edited_map::{Built, MapBytes, Reader};
 use super::model_view::set;
 use super::package_doc;
@@ -86,10 +87,10 @@ impl App {
 
     pub(super) fn reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
         let source = file::read(&glb).map_err(|e| e.to_string())?;
-        let map = self.session.map_name().ok_or("open a map first")?;
+        let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         // The name says nothing of the size or the notes: it is given its
         // own when it is taken.
-        let plan = self.on_map(map, |base| onto::plan(base, Mesh { path: from, glb: &glb }));
+        let plan = self.on_map(&map, |base| onto::plan(base, Mesh { path: from, glb: &glb }));
         let too_big = glb.len() as u64 > ::workspace::MAX_FILE_BYTES;
         let plan = if too_big { Err(format!("It is {} MB, and a package holds files of up to {} MB", glb.len() >> 20, ::workspace::MAX_FILE_BYTES >> 20)) } else { plan };
         Ok(Reading { from: from.to_owned(), glb: glb.into(), take: source.take, bones: source.skin.bones.len(), plan: plan.map(Arc::new) })
@@ -143,7 +144,7 @@ impl App {
         }
         reading.plan.as_ref().map_err(Clone::clone)?;
         let path = self.mesh_path(tag)?;
-        let map = self.session.map_name().ok_or("open a map first")?.to_owned();
+        let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         let (made, set_of, raw) = self.built_with(&map, &self.tags, &[(path.clone(), reading.glb.clone())])?;
         let first = made.models.len() - 1;
         let model = made.models[first].model().ok_or("it has no model")?;

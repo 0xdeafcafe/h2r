@@ -58,6 +58,13 @@ impl Session {
         Ok(doc.scenario.expect_tag(group, path))
     }
 
+    /// [`Self::expect_tag`] under an id a tag document has for it already
+    /// ([`Scenario::expect_tag_as`]).
+    pub fn expect_tag_as(&mut self, id: map::TagId, group: map::FourCC, path: &str) -> Result<bool> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        Ok(doc.scenario.expect_tag_as(id, group, path))
+    }
+
     /// Say what builds the tags to come of the open map's play copies
     /// ([`Scenario::set_play_tags`]).
     pub fn set_play_tags(&mut self, tags: Option<crate::scenario::play_tags::PlayTags>) {

@@ -1,6 +1,8 @@
 //! Package sources open before a map contains the tag they make.
 use std::{fs, io::Write, path::Path};
 
+use content::package::{LOCK_FILE, MANIFEST_FILE};
+
 use super::*;
 use crate::app::shell::Dest;
 use crate::app::sound_import;

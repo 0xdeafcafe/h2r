@@ -486,8 +486,6 @@ impl App {
         if let Some(why) = self.model_locked() {
             return Err(why);
         }
-        // A page has no model made of a file.
-        #[cfg(feature = "native")]
         if targets.iter().any(|t| self.tags.brought_as(t.tag).is_some()) {
             return Err("What shots hit is made from the shape of this model each time it is saved. Change it on Shape".into());
         }

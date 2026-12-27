@@ -183,6 +183,8 @@ pub enum Request {
     PickSound,
     /// Show the picker for a clip's file (`.glb`, `.gltf`).
     PickClip,
+    /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
+    PickMesh,
     /// Show the picker for the archive of a package (`.h2pkg`).
     PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
@@ -266,10 +268,10 @@ fn is_sound(name: &str) -> bool {
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
-/// Whether the file `name` can have an animation in it.
-fn is_clip(name: &str) -> bool {
+/// Whether the file `name` can have a model or an animation in it.
+fn is_mesh(name: &str) -> bool {
     let end = name.rsplit_once('.').map_or("", |(_, end)| end);
-    ["glb", "gltf"].iter().any(|s| end.eq_ignore_ascii_case(s))
+    ["glb", "gltf", "obj"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
 /// Whether the file `name` is the archive of a package.
@@ -346,7 +348,8 @@ impl WebStudio {
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
-            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_clip(&name) => self.editor.clip_came(&name, &bytes),
+            Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
+            Incoming::Dropped { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, false),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
@@ -397,6 +400,8 @@ impl WebStudio {
         });
         // The decoded ranges are the copy that is kept.
         drop(sent);
+        // Its packages' models are built on the file by its name.
+        let was = self.editor.start_mut().file.replace(file.clone());
         let loaded = loaded.and_then(|map| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
@@ -411,12 +416,15 @@ impl WebStudio {
                 let with = if laid { ", with the geometry you saved" } else { "" };
                 self.say(Tone::Info, format!("Opened {file}: {} tags{with}", self.editor.tags()));
                 let start = self.editor.start_mut();
-                (start.file, start.laid) = (Some(file), laid);
+                start.laid = laid;
                 if level {
                     self.ask_scenario();
                 }
             }
-            Err(e) => self.say(Tone::Bad, format!("{file}: {e}")),
+            Err(e) => {
+                self.editor.start_mut().file = was;
+                self.say(Tone::Bad, format!("{file}: {e}"));
+            }
         }
     }
 
@@ -654,6 +662,7 @@ impl WebStudio {
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Clip => self.requests.push(Request::PickClip),
+                Ask::Mesh => self.requests.push(Request::PickMesh),
                 Ask::Package => self.requests.push(Request::PickPackage),
                 Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
@@ -835,7 +844,10 @@ impl WebStudio {
 /// What the open map has that is saved nowhere.
 #[derive(Default, Clone, Copy)]
 pub struct Unsaved {
+    /// Of the level, what no package holds.
     pub placed: bool,
+    /// Tags of its own that no package makes yet.
+    pub made: bool,
     pub shapes: bool,
     pub clips: bool,
     pub tags: bool,
@@ -844,7 +856,7 @@ pub struct Unsaved {
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft; the rest goes.
 pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
-    let lost = [(unsaved.placed, "what you placed"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed")];
+    let lost = [(unsaved.placed, "what you placed"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed")];
     let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
     let mut said = Vec::new();
     if !lost.is_empty() {

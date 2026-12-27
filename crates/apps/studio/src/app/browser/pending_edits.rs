@@ -46,7 +46,7 @@ impl App {
     /// What is placed on the open map, or a mesh of it, has edits that are not
     /// saved. A tag's are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_level_dirty()
+        self.session.is_level_dirty() || self.own_shapes_unsaved()
     }
 
     /// [`Self::map_edited`] of what is placed on it alone.

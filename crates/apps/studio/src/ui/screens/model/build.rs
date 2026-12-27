@@ -42,6 +42,8 @@ const CLOSES: f32 = 10.0;
 
 /// What the status bar says meanwhile.
 pub(super) const HINT: &str = "Click a piece to pick it, and drag it along the ground. Nothing is changed until you build it. That is one step of Undo.";
+/// Why the way to it rests, beside what rests bringing in a file.
+pub(super) const REFUSAL: Option<&str> = None;
 
 /// A piece that is dragged along the ground.
 #[derive(Clone, Copy, Debug)]

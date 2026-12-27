@@ -101,7 +101,7 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 | Direction | Form | Kinds |
 |---|---|---|
 | host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array, laid}` (`laid`: with its saved geometry), `unlaid {file, why}`, `scenario {file, files: Uint8Array}`, `bytes {id, files: Uint8Array}` or `bytes {id, why}`, `saved {name, bytes}`, `patched {file, sha256, patch: Uint8Array}` or `patched {file, why}`, `cutting {level, doing, done, of}`, `cut {level, bytes: Uint8Array, kept, unkept?}` or `cut {level, why}`, `file {name, bytes: Uint8Array}`, `dropped {name, bytes: Uint8Array}`, `remembered {name \| null}`, `kept {path, bytes: Uint8Array}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickScript`, `pickSound`, `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (`{path, sha256?}` as JSON, the saved geometry's patch), `openScenario`, `readBytes` (`h2_web::on_demand::Ask` as JSON), `save` (the file name, the patches), `patch` (what it is called, the changes), `pickMaterial`, `pickPicture`, `pickClip`, `pickMesh`, `pickScript`, `pickSound`, `cut` (a level), `stopCut`, `download` (the file name, its bytes), `keep` (a file's path, its bytes), `drop` (a file's path) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -168,7 +168,7 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | its flocks | `levels/<map>.creatures.toml` ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) |
 | a clip of a character's graph, and one brought to it | an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) |
 | what is painted on a bitmap | the picture with its layers, and the patch that puts it there (`App::save_pictures`). A picture that a package adds is a document of its own: Ctrl or Cmd S on its page saves it there |
-| the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone |
+| the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | one patch of the map, which the disc's worker makes (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > **Allow unverified geometry writes** on. Geometry's **Save the geometry** saves it alone. The shape of a model made of a file goes in that file again (`App::own_shapes`) |
 | what no package holds (`App::edits_beyond_lines`) | nothing: it is named as not saved, and File > **Save patched copy** downloads the whole map with it |
 
 - The page has no Scripts or Recordings tool and no Cinematics page. A script, a recording or a camera point changed on the computer is in the level's document, so it is in the level the page opens, saves and downloads.
@@ -176,10 +176,10 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.
 - A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
-- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, the mouth of a line drawn in Lips, and a change of the level that is no placement. A patched copy lacks those too. A change of a tag the open map lacks is left alone.
+- What a package holds that the page does not lay is said in the Log, once for each package: the mouth of a line drawn in Lips, and a change of the level that is no placement. A patched copy lacks those too. A change of a tag the open map lacks is left alone.
 - Tag edits that were not saved are the map's draft, `drafts/<map>.yaml`. A map that opens with one offers **Restore** and **Discard** over its tags.
 
-Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map is refused with why.
+Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map, and a level that places one, are refused with why.
 
 | Open | The buffer | What it carries | Written by |
 |---|---|---|---|
@@ -260,9 +260,9 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
-| A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
+| A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). **New from this** in its menu, and **Make a copy** in the Library's, make a tag of a path of its own in the package saves go to. A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
-| A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
+| A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage, Shape, Bumps, Wrap, Clips and Bring clips, a look with a health of its own, and a model brought in from a `.glb`, `.gltf` or `.obj` by its button or a drop. What Shape and Wrap change is drawn at once, and again from the package when the level opens. A model opens on it; a vehicle, a weapon and a character have it beside their form |
 | An animation | the native Clip screen ([animation-editor.md](../studio/animation-editor.md#in-a-browser)): one clip on the body that wears it, over its keys |
 | A picture | the native Picture screen ([picture.md](../studio/design/picture.md)): Paint, Wrap and Form for a bitmap of the disc or a picture of your own. What wears it is drawn plainly beside it, and Make says why it is empty |
 | A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
@@ -297,11 +297,10 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
-| A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
+| A model put together of pieces (**Build it here**) | the pieces are read by Extract, which writes files on the computer | **Bring in a model** takes one from a file, and a thing can start from one in the game |
 | A sky and its clouds put in a map, and other clouds for a level the game gives some | both are tags that `h2studio` puts in the map as it builds one | the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
-| A model made of a file | it is a new tag, which a package's build adds to a map | the Model page's Looks, Damage, Shape, Bumps, Wrap and Clips, and Bring clips from another model |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Scripts, Playlists, UI Screens and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |

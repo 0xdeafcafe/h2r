@@ -234,6 +234,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickClip":
       for (const file of (await input(".glb,.gltf", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickMesh":
+      for (const file of (await input(".glb,.gltf,.obj", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
     case "pickPackage":
       for (const file of (await input(".h2pkg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
@@ -268,7 +271,7 @@ async function dropOwn(files: File[]) {
   for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
 }
 
-/** Drops on the window: a disc image, .map files, sounds, pictures, clips or packages. */
+/** Drops on the window: a disc image, .map files, sounds, pictures, clips, models or packages. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();

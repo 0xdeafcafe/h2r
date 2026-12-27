@@ -49,6 +49,12 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
         copy(&crate::app::interact::Clip::TagPath(format!("tag:{tag}")).to_text());
     }
     menu::rule(ui);
+    menu::group(ui, "Make");
+    let away = t.is_none().then_some("Open a level that has it first");
+    if MenuRow::new("bring-copy", "New from this\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(away).show(ui) {
+        crate::ui::bring::open(app, &tag, true);
+    }
+    menu::rule(ui);
     menu::group(ui, "Files");
     let files = Some("Not in the browser: a tag's own file is read and written by h2studio");
     MenuRow::new("tag-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(files).show(ui);

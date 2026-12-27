@@ -17,13 +17,11 @@ use tags::collision::{PHMO, PhysicsModel, ShapeType};
 #[cfg(feature = "native")]
 mod in_game;
 mod meshes;
-#[cfg(feature = "native")]
 mod own;
 mod section;
 
 #[cfg(feature = "native")]
 pub use in_game::{InGame, in_game};
-#[cfg(feature = "native")]
 pub(crate) use own::OwnShape;
 pub(crate) use section::section_edit;
 
@@ -50,7 +48,6 @@ pub struct Modeling {
     /// The map the session is over (`Session::world_rev`).
     for_rev: Option<u64>,
     /// What is saved of the models made of files ([`own`]).
-    #[cfg(feature = "native")]
     own_saved: own::Saved,
 }
 
@@ -241,15 +238,11 @@ impl App {
             self.modeling.tool.last = None;
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
-            #[cfg(feature = "native")]
             self.modeling.own_saved.clear();
         }
         // One made of a file is written in that ([`own`]).
-        #[cfg(feature = "native")]
-        {
-            let own = self.own_modes();
-            self.modeling.session.set_apart(own);
-        }
+        let own = self.own_modes();
+        self.modeling.session.set_apart(own);
         // The meshes, the tags and what is placed number their steps
         // together (`app::map_undo`).
         self.modeling.session.share_steps(self.tags.step_clock());

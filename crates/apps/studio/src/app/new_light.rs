@@ -23,8 +23,7 @@ use scenario_edit::edit::Op;
 use serde_json::{Value, json};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
-#[cfg(feature = "native")]
-use super::assets::{CopyRefusal, write_tag_item};
+use super::into_package::{CopyRefusal, words, write_tag_item};
 use super::lighting::{self, Bake, SHAPES, TagLook, f32_of, field, tag_id_of};
 use super::{App, package_doc};
 use crate::fields::view_as::WORLD_UNIT_METRES as WORLD_UNIT_M;
@@ -442,7 +441,6 @@ pub fn make(app: &mut App, new: &New) -> Result<Value, String> {
     };
     if !wrote.files.is_empty() {
         // The level is saved where its lights' tags are.
-        #[cfg(feature = "native")]
         app.level_file.package.get_or_insert_with(|| wrote.package.clone());
         app.packages_changed();
     }
@@ -488,21 +486,7 @@ impl Wrote {
     }
 }
 
-#[cfg(feature = "native")]
-fn words(e: CopyRefusal) -> String {
-    match e {
-        CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
-    }
-}
-
-/// The browser builds no package, which is what gives a map the tag.
-#[cfg(not(feature = "native"))]
-fn write_tags(_app: &mut App, _new: &New, _wrote: &mut Wrote) -> Result<TagId, String> {
-    Err(super::light_hand::NO_PACKAGE.into())
-}
-
 /// Writes the light's own tags and answers the light tag's id in the level.
-#[cfg(feature = "native")]
 fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, String> {
     if !app.level_goes_to_package() {
         return Err("this level is not saved in a package, so a light has nowhere to keep a tag of its own: give tag, a light tag of the map".into());
@@ -560,14 +544,14 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
     let coming = Coming { key: format!("ligh:{}", light.path), package, source, doc, unsaved: false };
     app.lighting_tool.coming.insert(id, coming);
     wrote.coming = Some(id);
+    let copy = if cfg!(feature = "native") { ", and so has Studio's own play copy the next time the level loads" } else { "" };
     wrote.notes.push(format!(
-        "its light tag is built with package {}: a game that loads the level from the package has the light, and so has Studio's own play copy the next time the level loads",
+        "its light tag is built with package {}: a game that loads the level from the package has the light{copy}",
         wrote.package
     ));
     Ok(id)
 }
 
-#[cfg(feature = "native")]
 impl Wrote {
     fn write(&mut self, dir: &Path, key: &TagKey, maps: Maps, text: &str) -> Result<String, String> {
         let reply = write_tag_item(dir, &self.package, key, maps, text.as_bytes(), true).map_err(words)?;
@@ -577,16 +561,34 @@ impl Wrote {
     }
 }
 
+/// The key of a tag of its own at `path`, when no map and no package has it.
+#[cfg(feature = "native")]
+fn check_path(app: &mut App, package: &str, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
+    app.new_tag_check(Some(package), group, path)
+}
+
+/// The same, asked of what the page has: the open map and the package.
+#[cfg(not(feature = "native"))]
+fn check_path(app: &mut App, package: &str, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
+    let path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
+    let key = TagKey::new(group, path);
+    if app.tags.tags().iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(&key.path)) {
+        return Err(CopyRefusal::Refused(format!("{group}:{} already exists in the open map", key.path)));
+    }
+    let source = format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(group));
+    super::new_asset::package_room(&app.data_root(), package, &key, &source)?;
+    Ok(key)
+}
+
 /// The light tag's key, `lights\<map>\<name>`. A name that is given is that
 /// one or refused; else the kind's, with the first number no tag has.
-#[cfg(feature = "native")]
 fn free_path(app: &mut App, package: &str, map: &str, new: &New) -> Result<TagKey, String> {
     let mut check = |name: &str| -> Result<TagKey, CopyRefusal> {
         let path = format!(r"lights\{map}\{name}");
         if new.spec.beam.is_some() {
-            app.new_tag_check(Some(package), MGS2, &path)?;
+            check_path(app, package, MGS2, &path)?;
         }
-        app.new_tag_check(Some(package), LIGH, &path)
+        check_path(app, package, LIGH, &path)
     };
     if let Some(name) = &new.name {
         return check(name).map_err(words);
@@ -867,7 +869,6 @@ pub(super) fn keep(app: &mut App) -> Result<(), String> {
     failed.map_or(Ok(()), Err)
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Names the light tags the enabled packages add for the map just opened
     /// and it does not hold, so its level can place them.

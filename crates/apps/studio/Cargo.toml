@@ -72,8 +72,8 @@ web = [
     "dep:water-edit", "dep:sky-edit", "dep:skybox", "dep:sky-light", "dep:sky-clouds", "dep:starter-map", "dep:hot-render",
     # The pictures a sky is made from, and a bitmap that is painted.
     "dep:image", "dep:bitmap-edit",
-    # The bones of a model, which a part of it follows.
-    "dep:anim-edit",
+    # The bones of a model, which a part of it follows, and a model made of a file.
+    "dep:anim-edit", "dep:structure-import",
     # Pieces laid along a curve.
     "dep:path-array",
     # A game type's script, and the events of a level, which are lines of one.

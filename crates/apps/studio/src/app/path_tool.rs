@@ -458,12 +458,12 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
-        let file = self.desk().paths_file(&self.tool_store());
         // The file it is in, or will be once the write under way lands.
-        #[cfg(not(feature = "native"))]
-        let busy = false;
         #[cfg(feature = "native")]
-        let (file, busy) = (self.saved_path().map(paths_file_beside).or(file), self.saves.busy());
+        let (saved, busy) = (self.saved_path().map(paths_file_beside), self.saves.busy());
+        #[cfg(not(feature = "native"))]
+        let (saved, busy) = (None, false);
+        let file: Option<PathBuf> = saved.or_else(|| self.desk().paths_file(&self.tool_store()));
         if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (busy || f.fs_exists())) {
             self.path_tool.baked += 1;
         }

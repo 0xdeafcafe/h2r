@@ -316,6 +316,7 @@ A refusal turns the package off for that map, as any does
 | Placement patches | read into the level, one undo step ([below](#placement-patches)) |
 | Paths | their recipes are kept beside it, `levels/<map>.paths.json` ([studio-path-tool.md](../path-array/studio-path-tool.md)) |
 | Export map | writes the whole `.map`, the level in it |
+| In a browser | the same code, by its one Save (`App::save_open_map` in `crates/apps/studio/src/app/browser/documents.rs`): the document, the recipes and the flocks go in the package saves go to |
 
 A map opened from a file or a map package of its own
 ([maps-saving.md](../../formats/content/maps-saving.md)) saves there, whole, and has no document.

@@ -79,10 +79,11 @@ impl Blank {
         let [w, h] = cx.room;
         let off = cx.app.no_model_start(tag);
         let no_file = cx.app.mesh_refusal(tag);
+        let no_build = no_file.as_deref().or(build::REFUSAL);
         let cards = [
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
-            ("model-start-build", Icon::Crate, "Build it here", "Pieces of the game's models, or drawn", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_file.as_deref()),
+            ("model-start-build", Icon::Crate, "Build it here", "Pieces of the game's models, or drawn", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
         let step = PICTURE_ROW + space::ICON;

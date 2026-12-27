@@ -22,6 +22,8 @@ use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
 pub mod kit;
+/// New from this.
+mod bring;
 /// What can be made and the first steps, for Home.
 mod guide;
 pub(crate) mod interact;
@@ -136,6 +138,7 @@ impl Studio {
         }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        bring::dialog(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);

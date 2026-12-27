@@ -28,7 +28,7 @@ flowchart LR
 | `Desk<'a>` (built, `viewport/desk.rs`) | a `Copy` struct of shared borrows, one for each field below that is only read, under the field's own name | `App::desk(&self)` (`app/desk.rs`, `app/browser.rs`) |
 | `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`, `app/browser.rs`) |
 | `Stage` (built, `viewport/stage.rs`) | what each build does its own way | the native `App` (`app/stage.rs`) and the browser's (`app/browser.rs`) |
-| `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder; in the browser, one that answers that there is nothing |
+| `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder, which are the page's own files in the browser |
 | `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`, by the one file both builds have (`app/stage/sky.rs`). In the browser no script moves the sun, and the clouds are the page's own document (`app/environment/level_clouds.rs`) |
 | `Live` (built, `viewport/stage.rs`) | the running game's picture and picks | `App`, over `play::pair::Bridge`; the browser has none |
 | `MapFiles` (built, `viewport/stage.rs`) | other maps of the open source | `App`; the browser's sent files |
@@ -112,7 +112,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Games | `games/browser` ([games.md](../studio/design/games.md#narrow-and-in-the-browser)) |
 | Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems. The page's own device draws its preview, its pictures and the object it stands on (`app::graph_picture`, `app::object_picture`). Code has no Override |
-| Model | the native one: the picture with its parts picked in it, Looks, Damage, Shape, Bumps, Wrap, the clips it plays and Bring clips, from the disc's own files and the saved meshes (`app::model_view`, `app::anim::port`). A model made of a file says "Not in the browser" (`ui/screens/model/browser.rs`) |
+| Model | the native one: the picture with its parts picked in it, Looks, Damage, Shape, Bumps, Wrap, the clips it plays, Bring clips and a model made of a file, from the disc's own files, the saved meshes and the page's package (`app::model_view`, `app::anim::port`, `app::mesh_model`) |
 | Clip | the native one: a clip of a graph on the body that wears it, its keys, its bones, its moments and its check, and a GLB or glTF brought in (`app::anim`). The game's renderer draws him on the page's own device (`app/browser/object_picture.rs`). Its packages' clips come back when the graph opens (`app/anim/kept.rs`) |
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
@@ -144,13 +144,13 @@ What each waits for:
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | Skybox: **Add a mesh**, **Build** | the check a mesh is brought in by, and a build of a map |
 | Skybox and Sky: other clouds for a level the game gives some | the level's own `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
-| Light: one with a look of its own, the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
+| Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
-| Model: a model made of a file, a look with a health of its own | a package's build, which adds a new tag to a level |
 | Clip: how long a sound of it lasts | the native `app::cinematic_heard`. A sound stands where it starts, with no length |
+| Model: one put together of pieces | the native `app::extract`, which reads the pieces out of the game's models |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page

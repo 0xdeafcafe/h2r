@@ -34,9 +34,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "A model made of a file",
-        why: "it is a new tag, which a package's build adds to a map",
-        instead: "the Model page's Looks, Damage, Shape, Bumps, Wrap and Clips, and Bring clips from another model",
+        name: "A model put together of pieces",
+        why: "the pieces are read by Extract, which writes files on the computer",
+        instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
         name: "Block-out, cinematics and baked light in a level",
@@ -57,11 +57,6 @@ pub const GATED: &[Gated] = &[
         name: "Painting a texture on the level, and a part's own tool panel",
         why: "the page draws the level with the disc's pictures, so paint on it would not show, and the panel is h2studio's older one",
         instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
-    },
-    Gated {
-        name: "A light with a look of its own",
-        why: "it is a new tag, which a package's build adds to a map",
-        instead: "Light puts down any light the level has, and changes how they shine",
     },
     Gated {
         name: "Painting with things, and building the ground into the map",
