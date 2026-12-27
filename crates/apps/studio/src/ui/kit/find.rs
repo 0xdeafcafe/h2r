@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
+use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
 
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
@@ -410,14 +410,11 @@ pub(crate) fn window(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) -> 
         sys::igSetNextWindowPos(sys::ImVec2 { x: (x + w * 0.5).round(), y: y + top }, 1, sys::ImVec2 { x: 0.5, y: 0.0 });
         sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
     }
-    let modal = {
-        // Three names, not an array: they are taken back last to first.
-        let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
-        let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
-        let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
-        let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
-        ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin()
-    };
+    let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
+    theme::push_flat_window();
+    let modal = ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin();
+    // Inside it when it is open, so what it opens has the plain style.
+    theme::pop_vars(3);
     if modal.is_none() {
         return false;
     }
