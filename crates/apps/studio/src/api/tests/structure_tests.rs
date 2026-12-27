@@ -197,6 +197,8 @@ fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
     // so its structure cannot be replaced.
     assert_eq!(app.import_mesh_off(), None);
     assert!(app.replace_structure_off().is_some());
+    assert_eq!(app.share_map_off(), Some("Open a map made by New map first"));
+    assert!(file.iter().any(|r| r["id"] == "share-map" && r["label"] == "Share map"));
 }
 
 #[test]

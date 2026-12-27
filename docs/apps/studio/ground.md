@@ -378,7 +378,7 @@ template.
 |---|---|
 | Two materials a face | the game's ground shader shows two pictures, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two that cover them most |
 | Light | the whole sheet is one chart, lit with what stands on it, so hills and buildings throw shadows on it (**Test** `open_ground_is_lit_as_one_with_what_stands_on_it`) |
-| It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it |
+| It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it, and is what others are sent to build the map from their own disc ([shared-recipes.md](shared-recipes.md)) |
 | What was built | `sources/<map>/terrain-built.json` beside the ground. When the two are the same the game that runs the map needs no patches |
 
 The built ground and the live one are never both there for long. In a game
@@ -400,6 +400,9 @@ The parts are drawn again when the game loads another map. When a step fails
 the built ground stays, and `built_stays` and the pane say why. A map built
 again after the game loaded it is such a case: load it again.
 
+The renderer's own process does the same without being told the parts
+([level-view.md](level-view.md#the-ground)).
+
 ### Ground's tools
 
 | Tool | A press or drag | Held |
@@ -419,7 +422,10 @@ again after the game loaded it is such a case: load it again.
 or Dig an arrow stands on the hill: dragging it changes that stroke's height.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
-checks: holes, and how much of the ground each vehicle cannot climb.
+checks: holes, and how much of the ground each vehicle cannot climb. **In the
+built map** says whether the map has the ground as it is. Its buttons are
+**Build it in**, once the level is saved, and **Take the floor plate away**,
+while there is one.
 
 ### Paint's two sides
 
@@ -429,8 +435,9 @@ checks: holes, and how much of the ground each vehicle cannot climb.
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows its material, read off the disc once
-([level-palettes.md](level-palettes.md#pictures)). Layers cannot be put in
-another order.
+([level-palettes.md](level-palettes.md#pictures)). **New layer** and
+**Material** list the materials by picture, in groups by country, with a
+search over names, kinds and levels. Layers cannot be put in another order.
 
 The calls are `terrain.*`
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#ground-and-paint)).

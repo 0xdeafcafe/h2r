@@ -70,7 +70,7 @@ server with no data directory stores nothing (503).
 
 A package is published as an event the author signs with their own key,
 like the account's other events: stream `package-<map_id>`, type
-`MapPublished`, data `{manifest, image?, features?, gametypes?, version?, category?, source_url?, credit?}`. `manifest` is the package
+`MapPublished`, data `{manifest, image?, features?, gametypes?, version?, category?, source_url?, credit?, unlisted?}`. `manifest` is the package
 manifest as JSON (the TOML's tables and keys, with `[[patch]]` and
 `[[pack]]` as the arrays `patch` and `pack`); `image` is the SHA-256 of the
 preview, uploaded like a layer, given exactly when the manifest names one.
@@ -109,11 +109,22 @@ retail hash (403); refuses it while any layer or the image is not stored
 with a PNG or JPEG signature. The first publisher of a `MapId` is its
 author (another account: 409).
 
+A manifest with a `[recipe]` is of a map built from its maker's own disc
+([shared-recipes.md](../../../apps/studio/shared-recipes.md)). The recipe is
+what has to be stored, in place of the first layer, which the server never
+has. It is read before it is published, and refused when it is not a recipe
+or is of another map (400).
+
+An `unlisted` map answers by its `MapId`, and sessions on it are taken. It is
+in no list, no mod pack and no event anyone but its author reads. It has no
+`staged_for` (400). Its author lists it by publishing it again without
+`unlisted`; a listed map is not unlisted that way.
+
 The usual signature, key, five-minute clock
 and nonce checks apply.
 
 A summary is `{map_id, name, description?, author: {xuid, gamertag}, base:
-{map, sha256?, derived}, layers: [{sha256, size, kind: "patch"|"pack"}],
+{map, sha256?, derived}, layers: [{sha256, size, kind: "recipe"|"patch"|"pack"}],
 size, image?, features?, gametypes?, version?, geometry?, published_at,
 position, downloads, credit?, category?, source_url?, credits?}`: `size` is the layers' bytes (what a player
 without them downloads), `image` the preview's hash, `geometry` the

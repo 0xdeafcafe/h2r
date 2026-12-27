@@ -21,7 +21,7 @@
 //! window draws is `winit`'s own clock ([`Redraw`]).
 //!
 //! The recorder is per thread and the UI thread is the one that records;
-//! [`stats`] reads it for `studio.perf` and the Performance overlay.
+//! [`stats`] reads it for `studio.perf` and the Profiler's Beside Studio.
 
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::RefCell;

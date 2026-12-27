@@ -807,6 +807,7 @@ pub(crate) fn override_id_from_hash(map: &str, sha256: content_hash::Sha256) -> 
             sha256,
         }],
         packs: Vec::new(),
+        recipe: None,
         forge: Vec::new(),
         result: None,
         list: None,

@@ -1,22 +1,25 @@
 //! Saving the Pose page's pose as an animation
 //! (docs/apps/studio/pose-studio.md, "Save as animation"): a base clip that
 //! holds the pose for a length, a new animation of the character's graph in
-//! a package.
+//! a package. A clip matched from another skeleton is kept the same way
+//! (`app::rig::matching`).
 //!
 //! The clip is one of the graph's drafts, so the Clip screen opens it
 //! and its save is that window's ([`App::anim_save`]). The page writes the
-//! draft without an undo step ([`App::anim_hold`]): Undo on the page stays
+//! draft without an undo step ([`App::anim_put`]): Undo on the page stays
 //! the pose's. Saving under the same name writes the pose into the same
 //! draft and the same package item, unless the draft was edited elsewhere
 //! since ([`PoseClips`]).
 
 use std::collections::HashMap;
 
+use anim_edit::AnimDoc;
 use map::TagId;
 
 use super::App;
 use super::anim::{AnimError, DraftPlacement, SavedAnimation};
 use super::assets::CopyRefusal;
+use super::pose::PoseStudio;
 
 /// The length offered: a second at the game's 30 frames a second.
 pub const FRAMES: usize = 30;
@@ -49,6 +52,12 @@ impl SavedClip {
         let mouth = if self.mouth_left_out { "; the open mouth is not in it" } else { "" };
         format!("Saved {name} to {}: {bones} held for {} frames, action {}{mouth}", self.saved.package, self.frames, self.action)
     }
+
+    /// The same for a clip matched from another skeleton.
+    pub fn made(&self, name: &str) -> String {
+        let bones = if self.bones == 1 { "1 bone".to_owned() } else { format!("{} bones", self.bones) };
+        format!("Made {name} in {}: {bones} over {} frames, action {}", self.saved.package, self.frames, self.action)
+    }
 }
 
 /// The action a clip `name` plays as when none is given: the name in lower
@@ -66,20 +75,10 @@ fn refusal(e: AnimError) -> CopyRefusal {
 }
 
 impl App {
-    /// Save the pose as base clip `name`, held for `frames` frames, a new
-    /// animation of the character's graph in `package`. An empty action in
-    /// `placement` is the name's ([`action_for`]), an empty mode, class or
-    /// weapon type `any`. Refused with nothing
-    /// posed, for a name another draft or an animation of the graph has,
-    /// and for one whose draft was edited since the page saved it.
-    pub fn pose_save_animation(
-        &mut self,
-        name: &str,
-        frames: usize,
-        placement: &DraftPlacement,
-        package: &str,
-    ) -> Result<SavedClip, CopyRefusal> {
-        let name = name.trim();
+    /// Where a clip `name` goes in the graph: an empty action in `placement`
+    /// is the name's ([`action_for`]), an empty mode, class or weapon type
+    /// `any`.
+    pub(super) fn clip_place(name: &str, frames: usize, placement: &DraftPlacement) -> Result<DraftPlacement, CopyRefusal> {
         if name.is_empty() {
             return Err(CopyRefusal::Params("the animation needs a name".into()));
         }
@@ -98,16 +97,54 @@ impl App {
                 "any".clone_into(field);
             }
         }
-        let c = self.pose_character().map_err(refusal)?;
-        let (pose, graph, map) = (c.doc, c.graph, c.map.clone());
+        Ok(placement)
+    }
+
+    /// Save the pose as base clip `name`, held for `frames` frames, a new
+    /// animation of the character's graph in `package`, where `placement`
+    /// says ([`Self::clip_place`]). Refused with nothing posed, and as
+    /// [`Self::clip_keep`] is.
+    pub fn pose_save_animation(
+        &mut self,
+        name: &str,
+        frames: usize,
+        placement: &DraftPlacement,
+        package: &str,
+    ) -> Result<SavedClip, CopyRefusal> {
+        let name = name.trim();
+        let placement = Self::clip_place(name, frames, placement)?;
+        let pose = self.pose_character().map_err(refusal)?.doc;
         // The pose's graph is on the map the Tags tool shows.
         self.anim_doc_tag(pose).map_err(refusal)?;
-        let keyed: std::collections::BTreeSet<usize> = self.anim_doc(pose).map_err(refusal)?.channels().map(|(node, ..)| node).collect();
+        let held = self.anim_doc(pose).map_err(refusal)?;
+        let keyed: std::collections::BTreeSet<usize> = held.channels().map(|(node, ..)| node).collect();
         if keyed.is_empty() {
             return Err(CopyRefusal::Refused("nothing is posed: the clip would hold the model's rest".into()));
         }
+        let clip = held.hold(0.0, name.to_owned(), frames).map_err(CopyRefusal::Refused)?;
+        let (doc, saved) = self.clip_keep(pose, clip, &placement, package, |pose| &mut pose.clips)?;
+        Ok(SavedClip { doc, saved, action: placement.action, frames, bones: keyed.len(), mouth_left_out: self.pose.mouth.weight > 0.0 })
+    }
+
+    /// `clip`, made for the graph of document `on`, the character's, as an
+    /// animation of `package`. `by` has the drafts whoever makes it made
+    /// before: the same name again goes into the same one. Refused for a
+    /// name another draft or an animation of the graph has, and for one
+    /// whose draft was edited since.
+    pub(super) fn clip_keep(
+        &mut self,
+        on: u64,
+        clip: AnimDoc,
+        placement: &DraftPlacement,
+        package: &str,
+        by: fn(&mut PoseStudio) -> &mut PoseClips,
+    ) -> Result<(u64, SavedAnimation), CopyRefusal> {
+        let map = self.pose_character().map_err(refusal)?.map.clone();
+        let graph = self.anim_doc_tag(on).map_err(refusal)?;
+        let name = clip.name().to_owned();
+        let name = name.as_str();
         let key = (map, graph, name.to_owned());
-        let into = match self.pose.clips.get(&key).copied() {
+        let into = match by(&mut self.pose).get(&key).copied() {
             Some((doc, left)) => {
                 if self.anim_doc(doc).map_err(refusal)?.revision() != left {
                     return Err(CopyRefusal::Refused(format!(
@@ -125,7 +162,7 @@ impl App {
                 None
             }
         };
-        let doc = self.anim_hold(pose, name, frames, into).map_err(refusal)?;
+        let doc = self.anim_put(on, clip, into).map_err(refusal)?;
         let revision = self.anim_doc(doc).map_err(refusal)?.revision();
         let saved = match self.anim_save(doc, package, placement.as_placement()) {
             Ok(saved) => saved,
@@ -135,13 +172,13 @@ impl App {
                 } else {
                     // The draft holds the pose, unsaved: the next save
                     // writes it again.
-                    self.pose.clips.insert(key, (doc, revision));
+                    by(&mut self.pose).insert(key, (doc, revision));
                 }
                 return Err(why);
             }
         };
-        self.pose.clips.insert(key, (doc, revision));
-        Ok(SavedClip { doc, saved, action: placement.action, frames, bones: keyed.len(), mouth_left_out: self.pose.mouth.weight > 0.0 })
+        by(&mut self.pose).insert(key, (doc, revision));
+        Ok((doc, saved))
     }
 }
 

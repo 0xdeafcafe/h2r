@@ -30,6 +30,8 @@ pub struct Shape {
     pub(super) pages: HashMap<LightmapKey, Image>,
     /// The bitmap each material's base map comes from.
     pub(super) base: HashMap<u16, TagId>,
+    /// Each material's shader, by its tag path; empty when it has no name.
+    pub(super) names: Arc<[String]>,
 }
 
 impl Shape {
@@ -53,6 +55,8 @@ impl Shape {
             .into_iter()
             .filter_map(|m| Some((m, load::base_map(map, *loaded.shaders.get(usize::from(m))?)?)))
             .collect();
+        let name = |id: &TagId| map.tag(*id).ok().and_then(|tag| tag.name.clone()).unwrap_or_default();
+        let names = loaded.shaders.iter().map(name).collect();
         let images = loaded
             .lightmap_bitmap
             .and_then(|id| tags::DecodedTag::read(map, id).ok())
@@ -61,7 +65,7 @@ impl Shape {
                 _ => None,
             })
             .unwrap_or_default();
-        Ok(Self { index, loaded, images, pages: HashMap::new(), base })
+        Ok(Self { index, loaded, images, pages: HashMap::new(), base, names })
     }
 
     fn page(&self, files: &mut ResourceFiles, key: LightmapKey) -> Option<Image> {
@@ -82,7 +86,8 @@ impl Shape {
     pub fn sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
         let grey = Image::solid([128, 128, 128, 255]);
         let base = self.base.iter().map(|(&m, bitmap)| (m, images.get(bitmap).unwrap_or(&grey).clone())).collect();
-        NativeLoad { sketch: true, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone()) }
+        let names = Arc::clone(&self.names);
+        NativeLoad { sketch: true, names, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone()) }
     }
 }
 

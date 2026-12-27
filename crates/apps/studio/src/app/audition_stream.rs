@@ -88,7 +88,7 @@ impl Streaming {
     /// The next frame at the sink's rate.
     fn next(&mut self) -> Option<Frame> {
         self.fill(2 * REACH + self.step.ceil() as usize + 1);
-        if self.held.len() < 2 * REACH {
+        if self.done() {
             return None;
         }
         let here = self.held[REACH];
@@ -123,9 +123,10 @@ impl Streaming {
         out.map(|o| if whole == 0.0 { 0.0 } else { (o / whole) as f32 })
     }
 
-    /// Every frame is with the sink.
+    /// Every frame is with the sink: what is held is the silence after the
+    /// last one.
     pub fn done(&self) -> bool {
-        self.ended && self.held.len() < 2 * REACH
+        self.ended && self.held.len() <= 2 * REACH
     }
 
     /// Top the sink's queue up; the frames written.

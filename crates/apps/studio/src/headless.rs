@@ -648,6 +648,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod hud_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]
@@ -1518,10 +1521,10 @@ mod tests {
             "##world-properties-volume",
             "##water-pane",
             "##sky-pane",
+            "##light-pane",
             "##old-path",
             "##old-tools",
             "##old-environment",
-            "##old-lighting",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
@@ -2927,6 +2930,43 @@ mod tests {
         let bare = format!("{},{}", r[0] + r[2] * 0.95, r[1] + r[3] * 0.1);
         h.step(&mut app, &Step::Click(bare, Button::Left)).unwrap();
         assert_ne!(app.blockout.selected.as_deref(), Some("a"), "a click off it drops the pick");
+    }
+
+    /// A press on the ground puts a light there and a press on it picks it.
+    #[cfg(unix)]
+    #[test]
+    fn a_press_on_the_ground_is_a_light_and_a_drag_of_it_moves_it() {
+        use scenario_edit::geometry::Tri;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, dir, _world) = over_the_world(&mut h, "world-light-press", None);
+        let map = dir.map("example");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.5, distance: 20.0, ..*app.session.camera() };
+        app.take_world_tool(crate::app::world_tool::WorldTool::Light).unwrap();
+        app.lighting_tool.next.like = Some(r"ligh:objects\test\kit".into());
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
+        for step in [at(0.3, 0.3), Step::Down, Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:0"));
+        let was = app.light_picked().unwrap().position.unwrap();
+        // Let go of, so that its arrows are not over its dot.
+        app.light_pick(None);
+        h.frames(&mut app, 2).unwrap();
+        for step in [at(0.3, 0.3), Step::Down, at(0.4, 0.4), at(0.6, 0.6), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), 1, "the drag lays no other");
+        let now = app.light_picked().unwrap().position.unwrap();
+        assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
     }
 
     /// "Put down a flat plane of water" is one drag, and its pane is there.

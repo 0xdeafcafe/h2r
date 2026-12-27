@@ -17,6 +17,7 @@ pub mod devices;
 #[cfg(test)]
 mod devices_tests;
 pub mod flag_rules;
+pub mod flocks;
 pub mod ground;
 pub mod level;
 #[cfg(test)]
@@ -440,6 +441,8 @@ pub struct VolumeRemoved {
     /// Kill triggers and BSP switches that named the moved last volume and
     /// now name its new slot: (kind, entry index, old volume index).
     pub repointed: Vec<(VolumeKind, usize, i16)>,
+    /// The flocks before, when one stayed in the moved volume.
+    pub flocks: Option<Vec<::content::creatures_doc::Flock>>,
 }
 
 /// The scenario object names block. Naming an object edits or appends an
@@ -587,6 +590,8 @@ pub struct Scenario {
     encounters: crate::encounters::EncounterState,
     /// The plants laid on the level ([`plants`]).
     plants: ::content::plants_doc::Plants,
+    /// The level's flocks ([`flocks`]).
+    flocks: flocks::FlockState,
     /// The spawn zones ([`crate::spawn_zones`]), read only.
     spawn_zones: crate::spawn_zones::SpawnZones,
 }
@@ -647,6 +652,7 @@ impl Scenario {
         scenario.volumes.resolve_names(map.strings());
         scenario.encounters.resolve_names(map.strings());
         scenario.spawn_zones.resolve_names(map.strings());
+        scenario.flocks.resolve_names(map.strings());
         scenario.strings = Some(map.strings().into());
         scenario.index_slots = map.index_slots();
         scenario.volume_names = scenario
@@ -763,6 +769,7 @@ impl Scenario {
         };
         let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut nested);
         let spawn_zones = crate::spawn_zones::SpawnZones::decode(bytes, &mut nested);
+        let flocks = flocks::FlockState::decode(bytes, &tags, &mut nested);
         encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
@@ -839,6 +846,7 @@ impl Scenario {
             level_ids: std::collections::BTreeMap::new(),
             level_next: 1,
             plants: Default::default(),
+            flocks,
             encounters,
             spawn_zones,
         })
@@ -1148,8 +1156,9 @@ impl Scenario {
     /// The kinds of edit the map holds that no edit line says, by name. A
     /// local package holds the tag editor's changes as edit lines and the
     /// Modeling tool's geometry as a map patch. It holds "placements" as a
-    /// level document ([`level`]) and "plants" as a plants document
-    /// ([`plants`]), which the whole map does not write. The rest (the
+    /// level document ([`level`]), and "plants" and "creatures" as documents
+    /// of their own ([`plants`], [`flocks`]), which the whole map does not
+    /// write. The rest (the
     /// encounters, the resized data, the areas, and the recordings,
     /// scripts, cinematics, bitmaps and sounds written into the map) saves
     /// only with the whole map: Export map, or a map package.
@@ -1168,6 +1177,9 @@ impl Scenario {
         }
         if !self.plants.is_empty() {
             out.push("plants");
+        }
+        if self.flocks() != self.source_flocks() {
+            out.push("creatures");
         }
         if self.encounters.is_modified() {
             out.push("encounters");
@@ -1705,6 +1717,9 @@ impl Scenario {
                 names.join(" and ")
             ));
         }
+        if let Some(flock) = self.flocks.holders(index).first() {
+            return Some(format!("{} is the area of the flock {flock}", self.volumes.label(index)));
+        }
         if let Some(why) = self.script_volume_refusal(index) {
             return Some(why);
         }
@@ -1869,7 +1884,12 @@ impl Scenario {
         let last = block.len() - 1;
         let entry = block.entries.swap_remove(index);
         let mut repointed = Vec::new();
+        let mut flocks = None;
         if kind == VolumeKind::Trigger && index != last {
+            if !self.flocks.holders(last).is_empty() {
+                flocks = Some(self.flocks().to_vec());
+                self.flocks.repoint(last, index);
+            }
             for holder in [VolumeKind::Kill, VolumeKind::BspSwitch] {
                 let block = &mut self.volume_blocks[holder.slot()];
                 for (i, e) in block.entries.iter_mut().enumerate() {
@@ -1887,6 +1907,7 @@ impl Scenario {
             index,
             entry,
             repointed,
+            flocks,
         })
     }
 
@@ -1905,6 +1926,9 @@ impl Scenario {
         } else {
             let moved = std::mem::replace(&mut block.entries[removed.index], removed.entry.clone());
             block.entries.push(moved);
+        }
+        if let Some(flocks) = &removed.flocks {
+            self.set_flocks(flocks.clone())?;
         }
         for &(holder, i, v) in removed.repointed.iter().rev() {
             if let Some(e) = self.volume_blocks[holder.slot()].entries.get_mut(i) {

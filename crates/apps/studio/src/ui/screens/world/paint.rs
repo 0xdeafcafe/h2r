@@ -12,6 +12,7 @@ use map::FourCC;
 
 use super::hand::Hand;
 use super::land::{self, Draft};
+use super::materials::Materials;
 use super::pieces;
 use crate::app::App;
 use crate::app::map_pack::Picture;
@@ -73,6 +74,7 @@ pub(super) struct Paint {
     /// lays it; and for things the picked, the palettes, how they lie.
     open: [bool; 6],
     rule: Draft<Option<Rule>>,
+    materials: Materials,
     /// The palette listed; every one when `None`.
     palette: Option<usize>,
     find: String,
@@ -91,6 +93,7 @@ impl Default for Paint {
         Self {
             open: [true; 6],
             rule: Draft::default(),
+            materials: Materials::default(),
             palette: Some(0),
             find: String::new(),
             all: false,
@@ -270,7 +273,7 @@ fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, r
 }
 
 /// `picture` on the GPU, once it is drawn.
-fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
+pub(super) fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
 }
 
@@ -335,15 +338,13 @@ impl Paint {
         let name = material_words(&coat.materials[picked].name);
         form::band(ui, "paint-layer", &name, "", &mut self.open[1]);
         if self.open[1] {
-            let offers = cx.app.coat_offers().to_vec();
-            let words: Vec<String> = offers.iter().map(|n| material_words(n)).collect();
-            let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let on = offers.iter().position(|n| *n == coat.materials[picked].name).unwrap_or(offers.len());
+            let offers = cx.app.coat_offers();
             let tip = Tip::new("Material", "What the layer is made of: the ground and cliffs of the disc's levels");
             let off = offers.is_empty().then_some("This level has no materials of its own to paint with");
             let mut to = None;
             land::property(ui, "paint-material", tip, None, |w| {
-                to = Combo::new("paint-material", tip, &name, w).icon(Icon::Material).off(off).choose(ui, &words, on);
+                let field = Combo::new("paint-material", tip, &name, w).icon(Icon::Material).off(off);
+                to = self.materials.pick(cx, "paint-material", &field, offers, Some(&coat.materials[picked].name));
             });
             if let Some(n) = to {
                 asked = asked.and(cx.app.coat_material(picked, &offers[n]));
@@ -370,8 +371,6 @@ impl Paint {
         let ui = cx.ui;
         let mut asked = Ok(());
         let offers: Vec<String> = cx.app.coat_offers().iter().filter(|n| coat.find(n).is_none()).cloned().collect();
-        let words: Vec<String> = offers.iter().map(|n| material_words(n)).collect();
-        let words: Vec<&str> = words.iter().map(String::as_str).collect();
         let full = format!("The ground has {LAYERS} layers, the most the game draws");
         let off = match (coat.materials.len() >= LAYERS, offers.is_empty()) {
             (true, _) => Some(full.as_str()),
@@ -382,7 +381,8 @@ impl Paint {
         land::acts(ui, |room| {
             let half = ((room - space::WORD) * 0.5).floor();
             let tip = Tip::new("New layer", "Lays another material over the ones there are");
-            if let Some(n) = Combo::new("paint-add", tip, "New layer", half).icon(Icon::Add).off(off).choose(ui, &words, words.len()) {
+            let field = Combo::new("paint-add", tip, "New layer", half).icon(Icon::Add).off(off);
+            if let Some(n) = self.materials.pick(cx, "paint-add", &field, &offers, None) {
                 asked = cx.app.coat_add(&offers[n]);
             }
             ui.same_line_with_spacing(0.0, space::WORD);

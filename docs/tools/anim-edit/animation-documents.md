@@ -213,6 +213,42 @@ bone leans any way, and `twist`, two angles about its own length. `hinge` is
 an `axis`, given as the bone rests, and two angles. A build plays the keys
 as they are and knows no limits.
 
+### A clip from another skeleton
+
+`match_bones` says which bone is which, and why. It goes down this list, and a
+bone found on the way tells of the next.
+
+| Step | Finds | Reason |
+|---|---|---|
+| Chosen | what somebody said, a bone left out too | `choice` |
+| Name | `LeftForeArm`, `mixamorig:LeftForeArm` and `l_forearm` are one: the side, then the words | `name` |
+| Trunk | the bone all the known ones hang from: `Hips` and `pelvis` | `place` |
+| Between | a run between two known bones, in order and by how far along each stands. How the arms are held at rest does not matter | `place` |
+| Beside | a bone that hangs from a known one, by where it stands from it | `place` |
+
+A left bone is never matched to a right one, and no bone of ours is given
+twice. With under three known by name, place alone is asked first.
+`neighbour` is what a bone that was not found might follow instead.
+
+`carry` makes the clip:
+
+```text
+  theirs at a frame ─► how far each bone has turned from rest, in the model
+                              │  turned to face as he does
+                              ▼
+  ours at rest ─► arms and legs brought to how theirs are held ─► turned as far
+                              │
+                hips: their way, by how much longer our legs are
+                              ▼
+                keys ([`fit`]) ─► feet held where they stand (`foot::lock`)
+```
+
+`Fit` has the size, whether feet stand still, whether hands go where theirs
+went (`ik::solve`, from the hips) and whether he walks or stays on the spot.
+Other bones keep their lengths, so a bone that slides in their clip does not
+in his. `retarget` is for two skeletons made alike: it carries a turn in the
+bone's own axes, and what slides, slides.
+
 ### Bones
 
 The game keeps a character's skeleton in up to six lists and reads each by

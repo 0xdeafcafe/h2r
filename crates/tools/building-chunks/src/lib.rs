@@ -1,5 +1,5 @@
 //! New buildings from the game's own whole ones
-//! (docs/apps/studio/building-tool.md, "Chunks").
+//! (docs/tools/building-chunks/building-chunks.md, "How it works").
 //!
 //! A real structure is cut right across. Where the cut looks the same in two
 //! places, what lies between is a chunk with its walls, floors, trim, base
@@ -29,7 +29,9 @@
 //!
 //! No face is ever made up: each is a face of the level, or part of one,
 //! moved. The same input gives the same output on every machine: nothing
-//! that decides uses trigonometry, a hash map's order or a clock.
+//! that decides uses trigonometry, a hash map's order or a clock. A change
+//! that builds the same [`Form`] differently also raises
+//! `starter_map::VERSION`: a shared map is built again by who receives it.
 #![forbid(unsafe_code)]
 
 pub mod body;

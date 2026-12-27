@@ -22,6 +22,7 @@
 //! Field names, descriptions and their evidence come from the checked-in definitions.
 pub use crate::defs::{FieldView, Title, Unit};
 use crate::defs::{self, Defs, Kind as DefKind, StructDef};
+use crate::repo::TagFormat;
 use crate::schema::{self, Schema};
 use map::FourCC;
 use std::collections::BTreeMap;
@@ -51,10 +52,23 @@ pub fn text_bytes(text: &str, len: u32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The root layouts of a group with engine extensions
+/// (docs/formats/tags/tag-definitions.md, "Engine extensions").
+#[derive(Clone, Debug)]
+struct Extended {
+    retail: Arc<Layout>,
+    /// Of each format that has an area of its own.
+    own: Vec<(TagFormat, Arc<Layout>)>,
+}
+
 /// Every group's root layout.
 #[derive(Clone, Debug, Default)]
 pub struct Registry {
+    /// Where a group has engine extensions, to the end of the last:
+    /// [`Self::root`] is a tag's own.
     pub groups: BTreeMap<FourCC, Arc<Layout>>,
+    /// The roots of the groups that have engine extensions.
+    extended: BTreeMap<FourCC, Extended>,
     /// Definition fields dropped because the schema types the same bytes
     /// otherwise (`group+0xoffset: why`). Empty while the definitions
     /// agree with the schema (checked by a test).
@@ -329,6 +343,14 @@ impl Layout {
         )
     }
 
+    /// The part of a root that ends at `end`, where no field crosses it.
+    fn upto(&self, end: u32) -> Self {
+        let mut part = self.clone();
+        part.fields.retain(|f| f.offset < end);
+        part.size = end;
+        part
+    }
+
     /// The field at `offset` exactly.
     pub fn field_at(&self, offset: u32) -> Option<&Field> {
         self.fields
@@ -410,14 +432,30 @@ impl Registry {
                 None,
                 &mut r.conflicts,
             );
+            // A definition the schema disagrees with laid nothing out.
+            if let Some(def) = defs.groups.get(&g).filter(|d| d.retail.is_some() && d.size == layout.size) {
+                let cut = |format| Arc::new(layout.upto(def.root_len(format)));
+                let own = defs::EXTENSION_FORMATS.into_iter().filter(|f| def.extension_end(*f).is_some());
+                r.extended.insert(g, Extended { retail: cut(TagFormat::Halo2), own: own.map(|f| (f, cut(f))).collect() });
+            }
             r.groups.insert(g, Arc::new(layout));
         }
         r
     }
 
-    /// The root layout of `group`.
+    /// The root layout of `group`, to the end of its last engine extension.
     pub fn group(&self, group: FourCC) -> Option<&Arc<Layout>> {
         self.groups.get(&group)
+    }
+
+    /// The root layout of a tag of `group` in `format`: past the retail root
+    /// it goes on only through the format's own engine extension. What lies
+    /// past a root is another list's or another tag's.
+    pub fn root(&self, group: FourCC, format: TagFormat) -> Option<&Arc<Layout>> {
+        match self.extended.get(&group) {
+            Some(e) => Some(e.own.iter().find(|(f, _)| *f == format).map_or(&e.retail, |(_, l)| l)),
+            None => self.group(group),
+        }
     }
 
     /// Every group's coverage, summed.

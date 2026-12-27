@@ -542,7 +542,7 @@ function ModDetail(props: { m: MapDetail; missing: string[]; screenshotReported:
         </A>
         <div>
           <A href={modsHref({ sort: "new", base: m().base.map.toLowerCase() })} class="s-mod-name">{mapTitle(m().base.map)}</A>
-          <p class="s-dim">{m().base.derived ? "Built on another package of this map." : "Built on the retail map from your disc."}</p>
+          <p class="s-dim">{m().layers.some((l) => l.kind === "recipe") ? "Your game builds it from your disc." : m().base.derived ? "Built on another package of this map." : "Built on the retail map from your disc."}</p>
           <Show when={m().base.sha256}>{(h) => <p class="s-dim">base <code title={h()}>{shortSha(h())}</code></p>}</Show>
         </div>
       </div>
@@ -554,7 +554,7 @@ function ModDetail(props: { m: MapDetail; missing: string[]; screenshotReported:
             <For each={m().layers} fallback={<tr><td colspan="3" class="s-dim">No files listed.</td></tr>}>
               {(l) => (
                 <tr classList={{ gone: props.missing.includes(l.sha256) }}>
-                  <td>{l.kind === "pack" ? "Pack" : "Patch"}</td>
+                  <td>{l.kind === "recipe" ? "Recipe" : l.kind === "pack" ? "Pack" : "Patch"}</td>
                   <td><code title={l.sha256}>{shortSha(l.sha256)}</code>{props.missing.includes(l.sha256) ? " (missing)" : ""}</td>
                   <td class="num">{formatBytes(l.size)}</td>
                 </tr>

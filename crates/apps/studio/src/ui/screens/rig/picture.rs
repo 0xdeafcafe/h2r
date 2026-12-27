@@ -2,6 +2,8 @@
 //! and the handles of the bone picked. A drag beside them turns him; a hand
 //! or a foot is dragged by itself while **Hold** is on.
 
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imguizmo::{GuizmoExt, Mode, MoveType, Operation};
 use scenario_edit::geometry::{self, Camera};
@@ -24,6 +26,7 @@ use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::pose::short_name;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
 
@@ -135,8 +138,13 @@ impl View {
             }
         };
         let seen = Seen { camera: shot.camera, size: room };
-        let changes = cx.app.pose.bench == RigBench::Bones;
-        let changed = if changes { making.new_bones(cx.app, c) } else { posed(cx.app, c) };
+        let bench = cx.app.pose.bench;
+        let (poses, changes) = (bench == RigBench::Pose, bench == RigBench::Bones);
+        let changed = match bench {
+            RigBench::Pose => posed(cx.app, c),
+            RigBench::Bones => making.new_bones(cx.app, c),
+            RigBench::Match => BTreeSet::new(),
+        };
         let nodes = &shot.face.pose.nodes;
         let joints: Vec<Joint> = nodes
             .iter()
@@ -155,7 +163,8 @@ impl View {
         let free = hit.touch.hovered && !hit.touch.held;
         let under = if hit.touch.hovered { over.bones_at(&joints, mouse) } else { Vec::new() };
         let near = under.first().copied().filter(|_| free);
-        if hit.touch.asks_menu(ui)
+        if bench != RigBench::Match
+            && hit.touch.asks_menu(ui)
             && let Some(near) = near
         {
             // The menu is about the bone it was opened on.
@@ -165,14 +174,14 @@ impl View {
             self.making_menu(cx, c, &hit.touch, making);
         }
         let app = &mut *cx.app;
-        if !changes {
+        if poses {
             self.menu(ui, app, hand, &hit.touch);
         }
 
-        let handles = if changes { Vec::new() } else { handles(app, hand, &seen) };
+        let handles = if poses { handles(app, hand, &seen) } else { Vec::new() };
         let on = handles.iter().find(|h| over.on_handle(h.to, mouse)).filter(|_| hit.touch.hovered);
         if hit.touch.pressed {
-            self.grip = on.map(|h| (h.grip, h.at)).or_else(|| taken(app, hand, &joints, &over, mouse)).filter(|_| !changes);
+            self.grip = on.map(|h| (h.grip, h.at)).or_else(|| taken(app, hand, &joints, &over, mouse)).filter(|_| poses);
             if let Some((Grip::Reach(end), _)) = self.grip {
                 app.pose.selected = Some(end);
             }
@@ -197,7 +206,7 @@ impl View {
         if !app.pose.bones_hidden {
             over.skeleton(&joints, app.pose.selected, near);
         }
-        for pin in app.pose.pins.iter().filter(|_| !changes) {
+        for pin in app.pose.pins.iter().filter(|_| poses) {
             if let Some(at) = joints.get(pin.end).and_then(|j| j.at) {
                 over.held(at);
             }
@@ -206,7 +215,11 @@ impl View {
             let hot = on.is_some_and(|o| o.grip == h.grip) || self.grip.is_some_and(|(g, _)| g == h.grip);
             over.handle(h.from, h.to, hot);
         }
-        self.gizmo(ui, app, c, hand, making, &seen, corner, hit.touch.held);
+        if bench == RigBench::Match {
+            (self.on_gizmo, self.handle) = (false, None);
+        } else {
+            self.gizmo(ui, app, c, hand, making, &seen, corner, hit.touch.held);
+        }
 
         // The name of what the pointer is on takes the place of the tip.
         let name = on.map(|h| h.words.clone()).or_else(|| near.map(|n| app.pose_bone_name(n)));
@@ -219,7 +232,9 @@ impl View {
         } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(&app.pose.shown)) {
             over.hint(ui, &words);
         }
-        if changes {
+        if bench == RigBench::Match {
+            over.facts(ui, short_name(&c.name), &format!("frame {:.0}", app.pose.matching.play.frame.floor()));
+        } else if changes {
             if let Some((node, f)) = app.pose.selected.zip(making.last()) {
                 over.facts(ui, &app.pose_bone_name(node), &bench::hangs(f, node));
             }

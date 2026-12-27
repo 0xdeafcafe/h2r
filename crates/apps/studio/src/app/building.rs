@@ -14,7 +14,7 @@ use std::sync::Arc;
 use building_chunks::card::Card;
 use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Made, Pulls, Step, Wish, footing, outline};
 use building_kit::Style;
-use content_hash::Sha256;
+
 use level_read::chunks::Ready;
 use level_read::side_by_side;
 use scenario_edit::geometry::Vec3;
@@ -184,6 +184,9 @@ pub(crate) struct BuildingTool {
     carried: bool,
     /// What the level has of the one in hand, and where.
     stood: Option<(Arc<InHand>, Stand)>,
+    /// The number of the one in hand in the map, and where the map's list had
+    /// it when last looked at.
+    seen: Option<(u32, Stand)>,
     /// The map it was stood in last.
     map: Option<String>,
     placing: Option<stand::Placing>,
@@ -696,8 +699,38 @@ impl App {
 
     /// Takes a finished job in, each frame.
     pub(super) fn poll_building(&mut self) {
+        self.follow_standing();
         let ended = self.building.work.as_mut().and_then(Work::ended);
         self.building_ended(ended);
+    }
+
+    /// The building in hand was moved or taken away as a structure is, with
+    /// the arrow tools or `structure.place`: the ghost goes with it, and one
+    /// that is gone is no longer the map's.
+    fn follow_standing(&mut self) {
+        if self.building.is_busy() {
+            return;
+        }
+        let Some(id) = self.building.names.stands else {
+            self.building.seen = None;
+            return;
+        };
+        let now = self.standing.get(id).map(|p| p.stand());
+        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
+        self.building.seen = now.map(|at| (id, at));
+        let (Some(was), true) = (was, was != now) else { return };
+        let tool = &mut self.building;
+        match now {
+            Some(at) => {
+                if tool.ghost == Some(was) {
+                    tool.ghost = Some(at);
+                }
+                if let Some((_, stood)) = &mut tool.stood {
+                    *stood = at;
+                }
+            }
+            None => (tool.names.stands, tool.stood) = (None, None),
+        }
     }
 
     /// Waits up to `long` for the job that runs. False while it still does.
@@ -800,7 +833,5 @@ impl App {
 /// What the geometry of a building is kept under: its name, and what its file
 /// says.
 fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
-    let text = form.to_yaml().map_err(|e| Failed(e.to_string()))?;
-    let sum = Sha256::of(text.as_bytes()).to_string();
-    Ok(format!("{name}-{}", &sum[..12]))
+    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
 }

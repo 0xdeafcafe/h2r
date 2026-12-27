@@ -9,6 +9,7 @@ use tags::anim_keys::{self, Keys, Kind};
 use tags::anim_sample::{NodeTransform, Pose};
 
 mod angles;
+mod carry;
 mod check;
 mod clip;
 mod fit;
@@ -17,6 +18,7 @@ mod gltf;
 pub mod graph;
 pub mod ik;
 mod layers;
+mod matching;
 pub mod mirror;
 pub mod mouth;
 mod retarget;
@@ -29,11 +31,13 @@ mod worn;
 pub use angles::{
     angles_near, angles_to_rotation, rotation_to_angles, tangent_from_angles, tangent_to_angles,
 };
+pub use carry::{Carried, Fit, carry};
 pub use check::{Check, FootContact, NodeCheck};
 pub use clip::{Body, Bone, ClipEdit, Outcome, Planted};
 pub use foot::{Contact, Slide, contacts, slides};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
+pub use matching::{Match, Matched, Skeleton, Why, is_finger, match_bones, moving, neighbour};
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
 pub use rig::{Limit, Limits, Past, past_limits};
 pub use source::{

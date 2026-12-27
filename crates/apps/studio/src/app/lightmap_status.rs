@@ -9,8 +9,9 @@
 //! Only a custom map has Studio's bakes to show (`light_bake::gate`): any
 //! other map answers `custom` false with the reason, no BSPs and no bake,
 //! and keeps only the World's shading views.
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use scenario_edit::native_view::Lighting as Shading;
 use serde_json::{Value, json};
@@ -86,6 +87,24 @@ pub fn shadings() -> Vec<Value> {
 }
 
 impl App {
+    /// `map`'s lightmaps on disk, read again at most every 2 s.
+    pub fn lightmaps_on_disk(&self, map: &str) -> Vec<BspDisk> {
+        type Read = (Instant, PathBuf, String, Vec<BspDisk>);
+        thread_local! {
+            static DISK: RefCell<Option<Read>> = const { RefCell::new(None) };
+        }
+        let root = self.data_root();
+        DISK.with(|held| {
+            let mut held = held.borrow_mut();
+            let fresh = held.as_ref().is_some_and(|(at, r, m, _)| *r == root && m == map && at.elapsed() < Duration::from_secs(2));
+            if !fresh {
+                let disk = read_disk(&root, map);
+                *held = Some((Instant::now(), root, map.to_owned(), disk));
+            }
+            held.as_ref().map(|(.., disk)| disk.clone()).unwrap_or_default()
+        })
+    }
+
     /// Why the bakes on disk are out of date, in the window's words: a
     /// recipe save since the last bake, or edits to the level's geometry or
     /// lights the background bake has not baked yet (`bake_dirty`), or has

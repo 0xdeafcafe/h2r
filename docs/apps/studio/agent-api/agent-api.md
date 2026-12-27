@@ -167,7 +167,7 @@ and `app/content_library_tests.rs` test it.
 ## studio.perf
 
 Frame time, p95, max, fps, allocations a frame, the costliest stages and
-the redraw mode, as View > Performance shows them:
+the redraw mode:
 [agent-api-perf.md](agent-api-perf.md). Measure with
 `h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
 

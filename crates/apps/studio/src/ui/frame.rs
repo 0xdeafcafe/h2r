@@ -1047,14 +1047,8 @@ impl Studio {
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
                 window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
-            // The HUD and the Screen benches: the stage with Draft, Game and
-            // Diff, and the parts of what is open.
-            (Address::Tag { .. }, "primary") if t == NodeType::HUD || t == NodeType::SCREEN => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
-            (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
+            // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
+            (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1372,7 +1366,7 @@ mod page_tests {
 
         // The Engine pages, Devices and Imports draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

@@ -13,21 +13,25 @@ use crate::theme;
 /// A line of progress, `width` wide: how far, or with `None` that
 /// something is under way.
 pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
-    const H: f32 = 3.0;
+    progress_of(ui, width, 3.0, done);
+}
+
+/// [`progress`], `h` tall.
+pub(super) fn progress_of(ui: &Ui, width: f32, h: f32, done: Option<f32>) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + H], t::LINE);
+    fill(&dl, [x, y], [x + width, y + h], t::LINE);
     match done {
-        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + H], t::ACCENT_HOVER),
+        Some(done) => fill(&dl, [x, y], [x + width * done.clamp(0.0, 1.0), y + h], t::ACCENT_HOVER),
         None => {
             let along = (ui.time() % 1.6 / 1.6) as f32;
             let part = width * 0.25;
             let at = x - part + (width + part) * along;
-            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + H], t::ACCENT_HOVER);
+            fill(&dl, [at.max(x), y], [(at + part).min(x + width), y + h], t::ACCENT_HOVER);
             crate::perf::keep_drawing("progress");
         }
     }
-    ui.dummy([width, H]);
+    ui.dummy([width, h]);
 }
 
 /// How a message is meant.

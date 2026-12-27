@@ -4,9 +4,11 @@
 //! other tags ask for: a hand's grip, a muzzle, where a badge goes. A list
 //! of edits is one undo step and saves as any field edit does. The weights
 //! are the mesh's (`geometry_edit::GeometrySession::rig`), and the bones
-//! are edited in [`bones`].
+//! are edited in [`bones`]. A clip of another skeleton is matched to them in
+//! [`matching`].
 
 pub mod bones;
+pub mod matching;
 
 use anim_edit::Node;
 use geometry_edit::Bone;

@@ -1,4 +1,4 @@
-//! `building.yaml` (docs/apps/studio/building-tool.md, "The plan"): what a
+//! `building.yaml` (docs/tools/building-kit/building-pieces.md, "The plan"): what a
 //! person draws. Rooms are polygons on a grid, a storey at a time, with the
 //! doorways and stairs between them. Nothing of the disc is kept with it.
 

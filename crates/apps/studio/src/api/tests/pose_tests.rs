@@ -253,6 +253,106 @@ fn pose_animation_save_refuses_a_name_taken_and_a_clip_edited_since() {
     refused(&mut app, &mut api, json!({"name": "wave", "package": "mine"}), code::REFUSED, "was edited");
 }
 
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+#[test]
+fn a_strangers_clip_is_matched_and_becomes_one_of_his() {
+    let (t, mut app, mut api) = open("pose-match");
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let dir = t.path("data/packages/mine");
+    let file = crate::api::anim::transfer_tests::gltf(&t.0, ["Body", "Arm"], 2);
+    let e = api.call(&mut app, m::POSE_MATCH, json!({"file": file})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "nobody to match it to: {e}");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let e = api.call(&mut app, m::POSE_MATCH, json!({})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "no clip: {e}");
+
+    // Only the bone that moves is asked for, and it is found by its name.
+    let got = call(&mut api, &mut app, m::POSE_MATCH, json!({"file": file}));
+    assert_eq!((got["clips"].clone(), got["frames"].clone(), got["name"].clone()), (json!(["wave0", "wave1"]), json!(4), json!("wave0")), "{got}");
+    let row = json!({"index": 1, "from": "Arm", "to": "arm", "why": "name", "because": "Same name", "follow": null});
+    assert_eq!((got["rows"].clone(), got["matched"].clone(), got["refused"].clone()), (json!([row]), json!(1), json!(null)), "{got}");
+    assert_eq!(app.pose.bench.id(), "match");
+
+    // He is drawn in it, at the frame asked for, and his pose is as it was.
+    // The file's z is his x.
+    let up = |app: &mut App| {
+        let world = app.pose_drawn().unwrap().pose.nodes[1].world.unwrap();
+        [world[2][0], world[2][1], world[2][2]]
+    };
+    let first = up(&mut app);
+    call(&mut api, &mut app, m::POSE_MATCH, json!({"frame": 3}));
+    let last = up(&mut app);
+    assert!(dot(&first, &last).abs() < 1e-3 && dot(&first, &first) > 0.99, "a quarter turn: {first:?} {last:?}");
+    assert_eq!(call(&mut api, &mut app, m::POSE_GET, json!({}))["can_undo"], false);
+
+    let made = call(&mut api, &mut app, m::POSE_MATCH, json!({"name": "posing:wave", "make": true, "package": "mine"}));
+    let made = &made["made"];
+    assert_eq!((made["package"].clone(), made["action"].clone(), made["frames"].clone(), made["bones"].clone()), (json!("mine"), json!("wave"), json!(4), json!(1)), "{made}");
+    let source = clip_source(&dir, made);
+    let anim_edit::Operation::Add { mode, action, .. } = &source.operation else { panic!("{source:?}") };
+    assert_eq!((source.name.as_str(), mode.as_str(), action.as_str()), ("posing:wave", "posing", "wave"));
+    let keys = &source.channels[0].keys;
+    let half = dot(&keys[0].value, &keys[keys.len() - 1].value).abs();
+    assert!((half - 0.5f32.sqrt()).abs() < 1e-3, "a quarter turn from the first to the last: {keys:?}");
+
+    // The same name again is the same clip.
+    let again = call(&mut api, &mut app, m::POSE_MATCH, json!({"walks": false, "make": true, "package": "mine"}));
+    assert_eq!((again["made"]["doc"].clone(), again["made"]["item"].clone(), again["walks"].clone()), (made["doc"].clone(), made["item"].clone(), json!(false)), "{again}");
+    let e = api.call(&mut app, m::POSE_MATCH, json!({"name": "combat:idle", "make": true, "package": "mine"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn a_bone_picked_for_a_clip_is_kept_for_the_next_one() {
+    let (t, mut app, mut api) = open("pose-match-kept");
+    let file = crate::api::anim::transfer_tests::gltf(&t.0, ["Body", "Arm"], 1);
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let row = |got: &Value| (got["rows"][0]["to"].clone(), got["rows"][0]["why"].clone());
+
+    // Left out, there is nothing to make a clip of.
+    let got = call(&mut api, &mut app, m::POSE_MATCH, json!({"file": file, "pairs": [{"from": "Arm", "to": null}]}));
+    assert_eq!((row(&got), got["matched"].clone()), ((json!(null), json!("choice")), json!(0)), "{got}");
+    assert!(got["refused"].is_string(), "{got}");
+    let e = api.call(&mut app, m::POSE_MATCH, json!({"make": true})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+
+    // Another Studio on the same data has the choice, and it can be taken
+    // back, or every one forgotten.
+    let map = t.path("pose.map");
+    let mut next = super::app(&t);
+    next.dispatch(Action::OpenSource(map));
+    call(&mut api, &mut next, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut next, m::POSE_MATCH, json!({"file": file}));
+    assert_eq!(row(&got), (json!(null), json!("choice")), "{got}");
+    let got = call(&mut api, &mut next, m::POSE_MATCH, json!({"pairs": [{"from": 1}]}));
+    assert_eq!(row(&got), (json!("arm"), json!("name")), "{got}");
+    let got = call(&mut api, &mut next, m::POSE_MATCH, json!({"pairs": [{"from": "Arm", "to": "body"}]}));
+    assert_eq!(row(&got), (json!("body"), json!("choice")), "{got}");
+    let got = call(&mut api, &mut next, m::POSE_MATCH, json!({"again": true}));
+    assert_eq!(row(&got), (json!("arm"), json!("name")), "{got}");
+
+    for bad in [json!({"pairs": [{"from": "Tail"}]}), json!({"pairs": [{"from": "Body"}]}), json!({"pairs": [{"from": "Arm", "to": "tail"}]}), json!({"fits": "loosely"}), json!({"clip": 4})] {
+        let e = api.call(&mut next, m::POSE_MATCH, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
+    }
+}
+
+/// Undo in Match takes no step of something behind it.
+#[test]
+fn undo_leaves_the_pose_alone_while_a_clip_is_matched() {
+    let (_t, mut app, mut api) = open("pose-match-undo");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [90.0, 0.0, 0.0]}));
+    assert!(app.can_undo());
+    call(&mut api, &mut app, m::POSE_PANEL, json!({"bench": "match"}));
+    assert!(!app.can_undo() && !app.pose_in_front());
+    call(&mut api, &mut app, m::POSE_PANEL, json!({"bench": "pose"}));
+    assert!(app.can_undo());
+}
+
 #[test]
 fn pose_brow_is_refused_for_a_skeleton_without_brow_bones() {
     let (_t, mut app, mut api) = open("pose-brow");

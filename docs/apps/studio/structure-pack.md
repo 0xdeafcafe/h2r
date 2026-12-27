@@ -339,7 +339,7 @@ device group with one that is left behind (`parted`).
 
 `pieces` splits a structure into walls, floors, roofs, stairs and the rest,
 each with its role and its open edges, as
-[the building tool](building-tool.md) reads a whole level. Each piece says
+[`building-kit`](../../tools/building-kit/building-pieces.md) reads a whole level. Each piece says
 which faces of the structure it is made of, and `loose` counts those in none.
 
 ## The pack
@@ -365,7 +365,7 @@ One that Studio cut has no picture until `pack` builds it again. The two hold
 
 A structure is kept on its own: its middle at the origin, the ground at height
 0 and its front facing +x. `Packed::structure` gives its faces to
-[the building tool](building-tool.md), for its walls, floors and roofs.
+[`building-kit`](../../tools/building-kit/building-pieces.md), for its walls, floors and roofs.
 
 | Run | What it does |
 |---|---|
@@ -553,8 +553,9 @@ and in a PPF or IPS patch that cuts it into records.
 **What a player can share** is the recipe: which structure, and where it
 stands (`sources/<map>/placed.toml`), with the map's own brushes or mesh. They
 are words, numbers and the player's own work. The built map is not: it has the
-geometry in it, so it is refused as the pack is. Whoever is given the recipe
-builds the pack from their own disc and the map from both.
+geometry in it, so it is refused as the pack is. File > Share map makes the
+recipe, and whoever is given it builds the structures and the map from their
+own disc ([shared-recipes.md](shared-recipes.md)).
 
 **What the mark does not stop.** It stops accidents and normal use. It does
 not stop someone who edits the bytes on purpose, packs a file into a zip first

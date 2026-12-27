@@ -707,7 +707,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 11, "{buttons} document Undo/Redo buttons found");
+    assert!(buttons >= 10, "{buttons} document Undo/Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,
@@ -1166,11 +1166,12 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 }
 
 /// The pages the menus open, with what each is.
-fn menu_pages() -> [(&'static str, Page); 12] {
+fn menu_pages() -> [(&'static str, Page); 13] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
         ("engine-rendering", Page::Link(LinkPage::Rendering)),
         ("engine-objects", Page::Link(LinkPage::Objects)),
+        ("profiler", Page::Link(LinkPage::Profiler)),
         ("engine-vr", Page::Link(LinkPage::Vr)),
         ("engine-ui", Page::Doc(Doc::Ui)),
         ("engine-hud", Page::Doc(Doc::Hud)),
@@ -1255,7 +1256,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     // and close.
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
-    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
         bare.open_page(link.key()).unwrap();
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));

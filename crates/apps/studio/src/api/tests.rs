@@ -1250,6 +1250,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_LOOK
         | m::POSE_BROW
         | m::POSE_ANIMATION_SAVE
+        | m::POSE_MATCH
         | m::POSE_SELECT
         | m::POSE_CAMERA
         | m::POSE_PANEL
@@ -1262,6 +1263,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
             if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+            }
+            if name == m::POSE_MATCH {
+                let out = t.path("out");
+                std::fs::create_dir_all(&out).unwrap();
+                super::anim::transfer_tests::gltf(&out, ["body", "arm"], 1);
             }
             if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
@@ -1364,6 +1370,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 call(api, app, m::CLIP_VIEW, json!({"tag": r"jmad:invented\stickman", "bones": ["arm"]}));
             }
         }
+        n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
@@ -2649,6 +2656,10 @@ fn every_method_in_methods_has_a_test() {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // Only a map made by map.new has a recipe
+            // (`map_share_names_why_it_cannot_start`).
+            (None, Err(e))
+                if d.name == m::MAP_SHARE && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e))
                 if d.name == m::SCENERY_PLACE && e.code == code::REFUSED && e.message.contains("mine") => {}
             // The gauges are read from the disc's base map, and a build
@@ -4081,7 +4092,7 @@ fn methods_describe_their_params_results_and_examples() {
     }
     // The HUD tool's provider answers all of hud.*.
     assert!(!planned.contains(&"hud"));
-    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_RENDER, m::HUD_CHECK, m::HUD_STATE] {
+    for name in [m::HUD_LIST, m::HUD_READ, m::HUD_SET, m::HUD_MOVE, m::HUD_SELECT, m::HUD_ANCHOR, m::HUD_REVERT, m::HUD_RENDER, m::HUD_CHECK, m::HUD_STATE] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
@@ -4923,6 +4934,37 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     assert_eq!(call(&mut api, &mut app, m::HUD_STATE, json!({}))["state"]["shield"], 0.25);
     // Undo takes the patch of the move back out.
     call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "hud"}));
+}
+
+#[test]
+fn a_hud_widget_is_picked_held_to_another_corner_and_put_back() {
+    let t = Temp::new("hud-anchor");
+    let (mut api, mut app) = hud_app(&t);
+    let picked = call(&mut api, &mut app, m::HUD_SELECT, json!({"widget": "bitmap:2"}));
+    assert_eq!((picked["widget"].as_str(), app.hud.selected), (Some("bitmap:2"), Some(STRAY)));
+    let place = |app: &mut App| {
+        let shot = app.hud.shot().unwrap();
+        shot.picture.placed.iter().find(|p| p.key == STRAY).unwrap().rect
+    };
+    let was = place(&mut app);
+    let held = call(&mut api, &mut app, m::HUD_ANCHOR, json!({"widget": "bitmap:2", "anchor": 4}));
+    assert_eq!(held["anchor"], 4);
+    assert_ne!(held["offsets"]["full"], json!([40, -48]));
+    assert_eq!(place(&mut app), was, "it stays where it is");
+    let png = |app: &mut App, api: &mut Api, name: &str, before: bool| {
+        let out = t.path(name);
+        call(api, app, m::HUD_RENDER, json!({"out": out.display().to_string(), "before": before}));
+        std::fs::read(out).unwrap()
+    };
+    assert_eq!(png(&mut app, &mut api, "now.png", false), png(&mut app, &mut api, "before.png", true));
+    let back = call(&mut api, &mut app, m::HUD_REVERT, json!({"widget": "bitmap:2"}));
+    assert_eq!(back["offset"], json!([40, -48]));
+    assert_eq!(
+        code_of(api.call(&mut app, m::HUD_ANCHOR, json!({"widget": "bitmap:2", "anchor": 9}))),
+        code::INVALID_PARAMS
+    );
+    call(&mut api, &mut app, m::HUD_SELECT, json!({}));
+    assert_eq!(app.hud.selected, None);
 }
 
 #[test]

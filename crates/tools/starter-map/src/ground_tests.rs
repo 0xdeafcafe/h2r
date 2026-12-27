@@ -104,9 +104,9 @@ fn a_ground_that_is_gone_leaves_a_scrap_of_each_material_in_the_same_order() {
 #[test]
 fn only_the_shaders_a_build_makes_for_ground_are_ground() {
     let made = format!("scenarios\\multi\\yard\\shaders\\import\\{}", over_name([0, 1]));
-    assert!(draws_ground(&made));
-    assert!(!draws_ground("scenarios\\multi\\yard\\shaders\\import\\brick"));
-    assert!(!draws_ground("scenarios\\multi\\ground_over_there\\shaders\\grass"));
+    assert!(disc_ground::draws_built(&made));
+    assert!(!disc_ground::draws_built("scenarios\\multi\\yard\\shaders\\import\\brick"));
+    assert!(!disc_ground::draws_built("scenarios\\multi\\ground_over_there\\shaders\\grass"));
 }
 
 #[test]

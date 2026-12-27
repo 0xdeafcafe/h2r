@@ -953,13 +953,33 @@ fn follow_hour(e: &mut crate::play::engine::Engine, hour: f32) {
     }
 }
 
+pub const STRENGTH_IS_THE_SKYS: &str = "this level has a sky of its own, which has the sun's strength: change that (sun.strength)";
+
+/// Whether the level's sun and clock are its own sky's (`level_sky`).
+pub fn own_sky(app: &App) -> bool {
+    level_sky::decides(app)
+}
+
+/// The clock of a level with a sky of its own, as one step of Undo: whether
+/// it runs, the hour it stands at or runs from, and how long its day is. What
+/// is not given stays.
+pub fn set_clock(app: &mut App, kind: Option<CycleKind>, hour: Option<f32>, minutes: Option<f32>) -> Result<Option<Sent>, String> {
+    let runs = match kind {
+        None => None,
+        Some(CycleKind::Static) => Some(false),
+        Some(CycleKind::Cycle) => Some(true),
+        Some(CycleKind::Scripted) => return Err(level_sky::NO_SCRIPT.into()),
+    };
+    level_sky::set_clock(app, runs, hour, minutes)
+}
+
 /// The cycle type, kept in the draft and put on the game.
 pub fn set_kind(app: &mut App, kind: CycleKind) -> Result<Option<Sent>, String> {
     if level_sky::decides(app) {
         return match kind {
             CycleKind::Static => level_sky::run(app, false),
             CycleKind::Cycle => level_sky::run(app, true),
-            CycleKind::Scripted => Err("this level has a sky of its own: its clock stands or runs, and no script moves its sun".into()),
+            CycleKind::Scripted => Err(level_sky::NO_SCRIPT.into()),
         };
     }
     super::environment_undo::note_draft(app);
@@ -1092,7 +1112,7 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
         return Err(format!("the sun's strength is 0 to {most}"));
     }
     if level_sky::decides(app) {
-        return Err("this level has a sky of its own, which has the sun's strength: change that (sun.strength)".into());
+        return Err(STRENGTH_IS_THE_SKYS.into());
     }
     super::environment_undo::note_draft(app);
     app.pairing.environment.draft.strength = strength;

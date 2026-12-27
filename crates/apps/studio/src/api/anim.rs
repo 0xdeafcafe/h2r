@@ -626,7 +626,7 @@ mod clip_tests;
 pub(super) mod mouth_tests;
 #[cfg(test)]
 #[path = "anim/transfer_tests.rs"]
-pub(super) mod transfer_tests;
+pub(crate) mod transfer_tests;
 #[cfg(test)]
 #[path = "anim/face_tests.rs"]
 mod face_tests;
