@@ -64,3 +64,7 @@ mod medal_announcer_tests;
 // Core tests that need the leaves' screens and mode hooks.
 #[cfg(test)]
 mod core_whole_game_tests;
+
+// The menus' buttons and the files that say where each goes.
+#[cfg(test)]
+mod menu_links_tests;

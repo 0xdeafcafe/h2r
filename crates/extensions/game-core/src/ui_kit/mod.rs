@@ -55,6 +55,7 @@ pub mod input;
 pub mod layout;
 pub mod level_art;
 pub mod lifecycle;
+pub mod links;
 pub mod main_menu;
 pub mod page;
 pub mod picker;

@@ -209,6 +209,7 @@ pub fn to_yaml(doc: &ScreenDoc) -> String {
     if let Some(st) = &doc.settings {
         settings(&mut out, st);
     }
+    super::links::block(&mut out, &doc.links);
     if !doc.widgets.is_empty() {
         out.push_str("widgets:\n");
         for (id, w) in &doc.widgets {

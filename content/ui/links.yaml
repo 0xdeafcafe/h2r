@@ -1,0 +1,49 @@
+# Where the buttons go that are on a screen with no file here: the game's own
+# (game:N, by its number), Forge's place in a level, and those of ours that
+# Rust draws. The buttons of every other screen are in the `links:` of its
+# file (docs/extensions/game/ui-screens.md, "Links").
+
+"game:6":
+  campaign: { text: "Campaign", open: campaign-home }
+  theater: { text: "Theater", open: theater.films }
+
+"game:11":
+  level: { text: "A level", open: campaign-rally }
+
+"game:12":
+  difficulty: { text: "A difficulty", open: skulls }
+
+"game:23":
+  sandbox: { text: "Sandbox Options", open: h1-options }
+  clankers: { text: "Clanker Options...", open: clankers }
+  firefight: { text: "Firefight Options...", open: firefight }
+  quick: { text: "Quick Options", open: variant-quick }
+
+"game:178":
+  skulls: { text: "Skulls", open: skulls.mp }
+  more: { text: "More Options", open: variant-more-options }
+
+"game:186":
+  mods: { text: "Mods", open: mods }
+  coop:
+    text: "Co-op Campaign"
+    when:
+      guest: coop.join
+    open: coop
+
+"map-categories":
+  category: { text: "A kind of map", open: map-list }
+
+"pause-game-setup":
+  map: { text: "Change Map", open: pause-map-categories }
+  types: { text: "Change Rules", open: pause-game-types }
+  quick: { text: "Quick Options", open: pause-quick-options }
+  clankers: { text: "Clanker Options", open: pause-clanker-options }
+
+"pause-game-types":
+  type: { text: "A game type", open: pause-game-rules }
+
+"place:forge":
+  menu: { press: Back, text: "Forge menu", open: forge.menu }
+  tools: { press: DpadRight, text: "Tools", open: forge.tools }
+  settings: { press: DpadDown, text: "Tool settings", open: forge.settings }

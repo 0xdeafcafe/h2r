@@ -68,6 +68,9 @@ pub const GUEST_CALLS: &[u32] = &[
     speaker_row::SET_PLAYER,
 ];
 
+/// The main menu's Theater.
+pub const THEATER_LINK: crate::ui_kit::links::Link = crate::ui_kit::links::Link::new("game:6", "theater");
+
 const ACTION_TABLE_BUILD: u32 = 0x0019_0c34;
 const LIST_DATA_NEW: u32 = 0x001a_480d;
 const ROW_TEXT: u32 = 0x002c_6512;
@@ -1550,7 +1553,7 @@ pub fn install(
                 let mut mem = rt.memory();
                 let row = chosen_row(&*mem, cpu.esp);
                 if let Some(shown) = row.filter(|&row| menu_rows.is_theater(row)) {
-                    let screen = crate::ui_kit::screen_ids::FILMS;
+                    let screen = THEATER_LINK.to();
                     let Some((mask, loader)) = video_screen::player_mask(&*mem, cpu.esp)
                         .zip(crate::list_class::loader_of(screen))
                     else {
@@ -1741,7 +1744,7 @@ pub fn install(
                     let mods = custom_games::mods_row_enabled()
                         .then(crate::mods_screen::repo)
                         .flatten()
-                        .zip(crate::list_class::loader_of(crate::mods_screen::SCREEN));
+                        .zip(crate::mods_screen::MODS_LINK.loader());
                     if let Some((repo, loader)) = mods {
                         repo.opened();
                         return open_screen(cpu, ctx, mask, loader, "mods: opening the mods screen");

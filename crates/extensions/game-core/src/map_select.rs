@@ -50,6 +50,7 @@ use crate::list_class::{ListClass, Rows};
 use crate::ui::Chosen;
 use crate::ui_back::{self, Navigation};
 use crate::ui_kit::ids::{self, Family};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::input::{Glyph, Input, Prompt, footer_legend};
 use crate::ui_kit::lifecycle;
 use crate::ui_kit::page::{ListPage, StackPage};
@@ -68,6 +69,8 @@ pub const GUEST_CALLS: &[u32] = &[
 /// and `list_class::loader_of` use.
 pub const CATEGORIES: &str = "map-categories";
 pub const MAPS: &str = "map-list";
+/// A category's row.
+pub const CATEGORY_LINK: Link = Link::new(CATEGORIES, "category");
 /// The feature ids (`features.<id>` switches each).
 pub const CATEGORIES_FEATURE: &str = "map-categories-screen";
 pub const MAPS_FEATURE: &str = "map-list-screen";
@@ -761,7 +764,7 @@ impl Rows for CategoryRows {
             return Chosen::Nothing;
         };
         self.0.pick(c);
-        Chosen::Push(MAPS)
+        Chosen::Push(CATEGORY_LINK.to())
     }
     fn describe(&self, _count: usize) -> Option<String> {
         Some(self.spec().log_line())
@@ -774,7 +777,7 @@ impl Describe for CategoryRows {
         for c in self.0.catalogue().categories() {
             s.rows.push(
                 RowSpec::action(&self.0.catalogue().category_label(c))
-                    .press(Press::Open(MAPS.into()))
+                    .press(Press::Open(CATEGORY_LINK.to().into()))
                     .ids(&[IDS.id(CATEGORY_LABELS + c.index())]),
             );
         }

@@ -73,6 +73,7 @@ use crate::list_class::{Action, ListClass, LiveText, Rows};
 use crate::ui::Chosen;
 use crate::ui_kit::ids::Family;
 use crate::ui_kit::input::{Glyph, Prompt, footer_legend};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::text::join_sentences;
 
 /// The screens' ids (`list_class::loader_of`).
@@ -80,6 +81,11 @@ pub const SCREEN: &str = "mods";
 pub const DETAIL: &str = "mods.detail";
 /// A map pack's own list: its maps, and Download All.
 pub const PACK: &str = "mods.pack";
+/// The Live menu's Mods, and what the lists' rows open.
+pub const MODS_LINK: Link = Link::new("game:186", "mods");
+pub const MAP_LINK: Link = Link::new(SCREEN, "map");
+pub const PACK_LINK: Link = Link::new(SCREEN, "pack");
+pub const PACK_MAP_LINK: Link = Link::new(PACK, "map");
 /// The lobby's neutral map picture at the level select's picture position.
 const LIST_PICTURE: crate::list_class::PictureSpec = crate::list_class::PictureSpec {
     at: crate::campaign_menu::PICTURE.at,
@@ -1037,7 +1043,7 @@ impl Repo {
     pub fn press_list(&self, row: i16) -> Chosen {
         let top = Self::top_at(&self.lock(), row);
         match top {
-            Some(Top::Map(e)) => self.open_page(&e),
+            Some(Top::Map(e)) => self.open_page(&e, MAP_LINK),
             Some(Top::Pack(name, maps)) => {
                 self.open_pack(&name, pack_key(&maps[0]).unwrap_or(&name))
             }
@@ -1057,8 +1063,8 @@ impl Repo {
         }
     }
 
-    /// Opens map `e`'s page.
-    fn open_page(&self, e: &ModEntry) -> Chosen {
+    /// Opens map `e`'s page, from the button `link`.
+    fn open_page(&self, e: &ModEntry, link: Link) -> Chosen {
         {
             let mut g = self.lock();
             g.selected = Some(e.id);
@@ -1069,7 +1075,7 @@ impl Repo {
         self.footer(DETAIL, Some(0));
         self.set_panel();
         self.touch();
-        Chosen::Open(DETAIL)
+        Chosen::Open(link.to())
     }
 
     /// Opens pack `name`'s list.
@@ -1079,7 +1085,7 @@ impl Repo {
             .set(PACK_TITLE, &text_fit::line(name, text_fit::TITLE));
         self.footer(PACK, Some(0));
         self.touch();
-        Chosen::Open(PACK)
+        Chosen::Open(PACK_LINK.to())
     }
 
     /// X on the list's row `row`: that map downloads, its page unopened
@@ -1274,7 +1280,7 @@ impl Repo {
             };
         }
         match self.pack_entry(row) {
-            Some(e) => self.open_page(&e),
+            Some(e) => self.open_page(&e, PACK_MAP_LINK),
             None => Chosen::Nothing,
         }
     }

@@ -24,6 +24,7 @@ pub mod baked;
 pub mod docs;
 mod emit;
 pub mod export;
+pub mod links;
 mod present;
 
 pub use emit::to_yaml;
@@ -278,6 +279,10 @@ pub struct ScreenDoc {
     /// `list` on `layout: moved` with `backing: none`, its rows the
     /// block's actions.
     pub floating: Option<FloatingDoc>,
+    /// Where the buttons go that Rust presses ([`links`]). A row, a card
+    /// or an action that the file has names its own screen.
+    #[serde(default)]
+    pub links: links::Links,
 }
 
 /// A screen's row of cards ([`crate::ui_kit::card`]).
@@ -771,7 +776,10 @@ impl ScreenDoc {
                 return err(format!("states.{name}.point"), "only a floating menu on a world anchor has a point".into());
             }
         }
-        Ok(())
+        match links::wrong(&self.screen, &self.links) {
+            Some((at, what)) => err(at, what),
+            None => Ok(()),
+        }
     }
 
     /// The `cards:` and `floating:` blocks' own rules

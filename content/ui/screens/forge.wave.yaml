@@ -9,6 +9,8 @@ states:
     focus: 0
   drop:
     focus: 0
+links:
+  coordinates: { text: "Coordinates...", open: forge.coordinates }
 widgets:
   title:
     component: title

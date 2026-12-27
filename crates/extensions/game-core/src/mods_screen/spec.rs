@@ -184,8 +184,8 @@ pub fn list_spec(repo: &Repo) -> ScreenSpec {
     for row in 0..repo.list_count() as i16 {
         let line = repo.list_line(row).unwrap_or_default();
         let press = match tops.get(row as usize) {
-            Some(Top::Map(_)) => Press::Open(DETAIL.into()),
-            Some(Top::Pack(..)) => Press::Open(PACK.into()),
+            Some(Top::Map(_)) => Press::Open(super::MAP_LINK.to().into()),
+            Some(Top::Pack(..)) => Press::Open(super::PACK_LINK.to().into()),
             None => Press::Step,
         };
         let mut r = row_spec(&line, press, repo.prompts(SCREEN, Some(row)));
@@ -223,7 +223,7 @@ pub fn pack_spec(repo: &Repo) -> ScreenSpec {
         let press = if row == 0 {
             Press::Act
         } else {
-            Press::Open(DETAIL.into())
+            Press::Open(super::PACK_MAP_LINK.to().into())
         };
         let mut r = row_spec(&line, press, repo.prompts(PACK, Some(row)));
         if let Some(d) = repo.pack_description(row) {

@@ -9,6 +9,9 @@ states:
     focus: 1
   focus-2:
     focus: 2
+links:
+  new: { text: "New Campaign", open: campaigns }
+  coop: { text: "Co-op", open: campaigns }
 widgets:
   title:
     component: title

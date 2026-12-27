@@ -33,9 +33,12 @@ use crate::layout_glue::chosen_row;
 use crate::list_class::{self, ListClass, ListLayout, PictureSpec, TextBlock};
 use crate::skulls_menu::{self, SkullsScreen, TITLE_ID};
 use crate::skulls_mp::{self, SCREEN_SLOT, SCREEN_WINDOW, VARIANT_ROW};
+use crate::ui_kit::links::Link;
 
 /// The multiplayer screen's id for `Open` rows and the loader registry.
 pub const MP_SCREEN: &str = "skulls-mp";
+/// The variant editor's Skulls.
+pub const SKULLS_LINK: Link = Link::new("game:178", "skulls");
 /// Its list class (`features.skulls-mp-screen` switches it).
 pub const MP_FEATURE: &str = "skulls-mp-screen";
 /// The row (`features.skulls-mp-row` switches it).
@@ -181,7 +184,7 @@ fn row_chosen(c: &mut Call, screen: &SkullsScreen, request_at: u32) -> Result<Fl
     if row != Some(VARIANT_ROW) {
         return Ok(Flow::Continue);
     }
-    let o = match opening(player, profile, stack, list_class::loader_of(MP_SCREEN)) {
+    let o = match opening(player, profile, stack, SKULLS_LINK.loader()) {
         Ok(o) => o,
         Err(why) => {
             eprintln!("{why}");

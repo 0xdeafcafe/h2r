@@ -10,6 +10,8 @@ states:
     focus: 3
   focus-5:
     focus: 5
+links:
+  invite: { text: "Invite a Friend", open: coop.friends }
 widgets:
   title:
     component: title
