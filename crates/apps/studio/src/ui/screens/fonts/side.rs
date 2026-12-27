@@ -82,7 +82,7 @@ fn whole(v: f32) -> i16 {
 /// A letter of a pair: itself, or its code where nothing shows.
 fn letter(b: u8) -> String {
     let c = char::from(b);
-    if c.is_control() || c.is_whitespace() { label(u16::from(b)) } else { c.to_string() }
+    if c.is_control() || c.is_whitespace() { format!("U+{b:04X}") } else { c.to_string() }
 }
 
 /// The pairs that have the character in them, and how many have not.
