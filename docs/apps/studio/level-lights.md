@@ -75,6 +75,10 @@ row can say, and a light tag the rest:
   saved in, `lights\<map>\<name>`, and a light volume beside it for a beam.
 - A cone is aimed at a point: the row holds the angles and the point. A
   sphere shines every way and takes none.
+- The game shines a placed cone along the up axis of its turn
+  (`0x000c0520`), so one that is not turned shines straight up, and at its
+  target only when that is ahead of it. `new_light::facing` and
+  `lighting::aim` go by the same rule.
 
 ```text
  light.new ─> the package   tags/lights/<map>/<name>.ligh.yaml   (and .MGS2.yaml)
