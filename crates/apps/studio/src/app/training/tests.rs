@@ -185,6 +185,26 @@ fn a_pause_keeps_the_rounds_that_ended() {
 }
 
 #[test]
+fn a_stop_ends_at_the_last_finished_step_and_can_be_gone_on_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, _) = Fake::new();
+    let mut app = app(dir.path(), fake);
+    assert!(app.training_stop().is_err());
+    app.training_start().unwrap();
+    // A step is six turns: this is into the second.
+    let now = turns(&mut app, Instant::now(), 9);
+    app.training_stop().unwrap();
+    let open = app.training.open.as_ref().unwrap();
+    assert_eq!((open.run.steps.len(), open.run.doing.is_none(), app.training.state.clone()), (1, true, State::Stopped));
+    assert!(!open.dir.join("step-2").exists());
+    app.training_open("last").unwrap();
+    assert_eq!(app.training.state, State::Stopped);
+    app.training_resume().unwrap();
+    turns(&mut app, now, 60);
+    assert_eq!(app.training.state, State::Done);
+}
+
+#[test]
 fn bots_that_had_no_way_round_teach_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (mut fake, _) = Fake::new();

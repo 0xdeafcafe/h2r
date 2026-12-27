@@ -28,7 +28,7 @@ pub mod models;
 pub mod play;
 mod sim;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod watch;
 
 pub use models::Model;
@@ -84,6 +84,8 @@ pub enum State {
     /// It waits for this, and goes on by itself.
     Held(String),
     Paused,
+    /// It was ended at its last finished step.
+    Stopped,
     /// It played every step it was asked for.
     Done,
     Failed(String),
@@ -96,6 +98,7 @@ impl State {
             State::Playing => "playing",
             State::Held(_) => "held",
             State::Paused => "paused",
+            State::Stopped => "stopped",
             State::Done => "done",
             State::Failed(_) => "failed",
         }
@@ -230,6 +233,7 @@ pub enum TrainingAction {
     Parallel(u32),
     Start,
     Pause,
+    Stop,
     Resume,
     /// Open a run of the list, paused where it was left.
     Open(String),
@@ -388,7 +392,7 @@ impl Training {
         Some(((doing.done.len() * run.setup.rounds_a_try() + under_way).min(all), all))
     }
 
-    /// Rounds at once.
+    /// Rounds at once: what is asked for, or what this machine can spare.
     pub fn at_once(&self) -> u32 {
         let spare = std::thread::available_parallelism().map_or(1, |n| n.get() as u32 / 4);
         if self.parallel == 0 { spare.clamp(1, 2) } else { self.parallel.min(MAX_PARALLEL) }
@@ -697,6 +701,25 @@ impl App {
         self.training.save_run()
     }
 
+    /// End the run at its last finished step: what the next one had played is
+    /// put away. It can still be gone on with.
+    pub fn training_stop(&mut self) -> Result<(), String> {
+        let t = &mut self.training;
+        if !t.state.active() && t.state != State::Paused {
+            return Err("nothing is training".into());
+        }
+        t.halt();
+        t.state = State::Stopped;
+        if let Some(open) = &mut t.open
+            && let Some(doing) = open.run.doing.take()
+        {
+            clear(&open.dir.join(format!("step-{}", doing.n)));
+        }
+        t.save_run()?;
+        t.read_again();
+        Ok(())
+    }
+
     pub fn training_resume(&mut self) -> Result<(), String> {
         if self.training.active() {
             return Err("it is training already".into());
@@ -710,23 +733,28 @@ impl App {
         Ok(())
     }
 
-    /// Open run `id` as it was left.
+    /// Open run `id` as it was left; `last` is the newest.
     pub fn training_open(&mut self, id: &str) -> Result<(), String> {
         if self.training.active() {
             return Err("pause what is training first".into());
         }
-        self.training.read();
-        let known = self.training.runs.iter().any(|r| r.id == id);
-        if !known {
-            return Err(format!("no run {id:?}"));
-        }
-        let dir = self.training.dirs().runs.join(id);
+        self.training.read_again();
+        let known = match id {
+            "last" => self.training.runs.first(),
+            id => self.training.runs.iter().find(|r| r.id == id),
+        };
+        let id = known.map(|r| r.id.clone()).ok_or_else(|| format!("no run {id:?}"))?;
+        let dir = self.training.dirs().runs.join(&id);
         let run = read_run(&dir)?;
         let t = &mut self.training;
-        t.state = if run.over() && run.doing.is_none() { State::Done } else { State::Paused };
+        t.state = match &run.doing {
+            Some(_) => State::Paused,
+            None if run.over() => State::Done,
+            None => State::Stopped,
+        };
         t.form = run.setup.clone();
         t.name = run.name.clone();
-        t.open = Some(Open { id: id.to_owned(), dir, run });
+        t.open = Some(Open { id, dir, run });
         t.step = None;
         Ok(())
     }
@@ -766,7 +794,7 @@ impl App {
         let Some(v) = self.training.versus.as_mut().filter(|v| v.state.active()) else {
             return Err("no two are playing each other".into());
         };
-        v.state = State::Paused;
+        v.state = State::Stopped;
         self.training.halt();
         Ok(())
     }
@@ -780,7 +808,7 @@ impl App {
         self.training.model(who).map(Model::player).ok_or_else(|| format!("{who:?} is no skill and no saved clanker"))
     }
 
-    pub(super) fn training_act(&mut self, action: TrainingAction) -> Result<(), String> {
+    pub(crate) fn training_act(&mut self, action: TrainingAction) -> Result<(), String> {
         use TrainingAction as A;
         match action {
             A::Form(form) => self.training.form = *form,
@@ -788,6 +816,7 @@ impl App {
             A::Parallel(n) => self.training.parallel = n.min(MAX_PARALLEL),
             A::Start => return self.training_start(),
             A::Pause => return self.training_pause(),
+            A::Stop => return self.training_stop(),
             A::Resume => return self.training_resume(),
             A::Open(id) => return self.training_open(&id),
             A::Step(step) => self.training.step = step,
