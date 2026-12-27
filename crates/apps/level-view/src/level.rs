@@ -325,6 +325,12 @@ impl Loaded {
             lock(plants).lay(&wanted.plants);
         }
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
+        // A map built with a ground of its own is drawn without it while
+        // the sheet it was built from lies there.
+        let laid = !lock(ground).is_empty();
+        for world in lock(self.worlds.as_ref()?).iter_mut() {
+            world.leave_out(&ctx.queue, &level_objects::ground::draws_built, laid);
+        }
         let facts = self.facts.as_deref();
         let look = LevelLook {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),

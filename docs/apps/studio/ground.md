@@ -400,6 +400,9 @@ The parts are drawn again when the game loads another map. When a step fails
 the built ground stays, and `built_stays` and the pane say why. A map built
 again after the game loaded it is such a case: load it again.
 
+The renderer's own process does the same without being told the parts
+([level-view.md](level-view.md#the-ground)).
+
 ### Ground's tools
 
 | Tool | A press or drag | Held |

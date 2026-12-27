@@ -191,6 +191,13 @@ and the pictures the game makes for its live patches
 | Light | the way to the sun, as the look has it |
 | Drawn in | every look that draws the world, with the World layer on |
 
+A map built with a ground has it among its own parts
+(`surface_materials::ground::draws_built` knows their shaders). Studio sends
+no sheet while the level it opened was built with the same one, so the built
+ground shows with its baked light. The first change sends the whole sheet, and
+while one lies there `NativeWorld::leave_out` draws the level without its
+built ground, in every look.
+
 A material with no picture stays white, and `level.status` names it with the
 cause in its gaps. An edited copy keeps the ground; another level starts with
 none.
