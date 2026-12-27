@@ -113,9 +113,8 @@ fn the_steps_go_from_finding_the_lines_to_saying_one() {
     let e = fails(api.call(&mut app, m::VOICE_LISTEN, json!({"voice": "cortana"})));
     assert_eq!(e.code, code::REFUSED, "there is nothing to listen to yet: {}", e.message);
 
-    // An open test source is read here and now, so there is no job.
     let r = call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "cortana"}));
-    assert_eq!(r["job"], Value::Null);
+    wait(&mut api, &mut app, r["job"].as_u64().expect("a job"));
     let find = step(&mut api, &mut app, "cortana", "find");
     assert_eq!(find["state"], "done", "{find}");
     assert!(find["words"].as_str().unwrap().starts_with("5 lines from 1 level"), "{find}");
@@ -424,7 +423,8 @@ fn a_voice_of_your_own_finds_its_lines_by_what_you_say_of_it() {
     let e = fails(api.call(&mut app, m::VOICE_CAST_SET, json!({"voice": "lake_guide", "language": "xx"})));
     assert_eq!(e.code, code::INVALID_PARAMS);
 
-    call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "lake_guide"}));
+    let r = call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "lake_guide"}));
+    wait(&mut api, &mut app, r["job"].as_u64().expect("a job"));
     let gone = call(&mut api, &mut app, m::VOICE_CAST_REMOVE, json!({"voice": "lake_guide"}));
     assert!(Path::new(gone["dir"].as_str().unwrap()).is_dir(), "its files stay");
     assert!(app.voice_name("lake_guide").is_none());
