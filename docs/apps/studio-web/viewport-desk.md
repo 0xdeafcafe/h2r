@@ -136,7 +136,7 @@ What each waits for:
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
 | World: a block-out's plan, its cards of the visual bible, and Play here | the generator's process, the bible's files and a running game. Block-out itself is [the native mode](../studio/blockout.md#in-the-browser) |
 | World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
-| Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
+| Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake ([Limits](web-editor.md#limits)) |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
@@ -148,7 +148,7 @@ What each waits for:
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | Skybox: **Add a mesh** | the check a mesh is brought in by |
 | Skybox and Sky: other clouds for a level the game gives some | a level has one `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
-| Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
+| Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake blocks on the GPU ([Limits](web-editor.md#limits)); the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |

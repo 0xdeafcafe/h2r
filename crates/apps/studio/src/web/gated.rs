@@ -39,8 +39,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "New baked light in a level",
-        why: "a bake works on files beside the map, with a program that runs beside Studio",
-        instead: "a map made here is lit when it is built, and Light moves and adds the level's own lights",
+        why: "a bake stops for the graphics card's answer after each of its many steps, which a page may not do, and only h2studio's game draws what it makes",
+        instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
         name: "A plan drawn for a block-out, and a block-out walked in the game as it is drawn",
