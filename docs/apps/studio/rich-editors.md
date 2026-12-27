@@ -1150,9 +1150,9 @@ from the shown map with the document's edits:
 |---|---|
 | the tag decoded | `tags::effects::particle` |
 | the definition baked: properties, colour gradient, sprite sequences, held inputs | `native_render::particle_definition::definition`, with the engine's function tables and constants (`[0x43f17c]` 2π, `[0x4123ec]` π/2, tint scale 2) |
-| the blend and its constants (window, edge fade, tint mix, distortion bump) | `native_particle_systems::template`, `look`, `particle_material::bump_matrix` |
+| the blend and its constants (window, edge fade, tint mix, distortion bump) | `level_objects::particle_templates::template`, `look`, `particle_material::bump_matrix` |
 | the sprite sheet, the page the draw binds, sprites on several images stacked into one | `sprite_page`, `native_render::sprite_stack`, the sheet read as `mirror_host::sheet` reads it |
-| the bitmap decoded | `native_world_glue::decode_image` |
+| the bitmap decoded | `native_render::load::decode_image` |
 | the particles evaluated, laid out and blended | `ParticleCompute` (the mirror kernel), `ParticleDraw` with the template's pass |
 
 A system the game would not draw is not drawn, and the screen names it with

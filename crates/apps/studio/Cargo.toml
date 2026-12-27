@@ -60,6 +60,8 @@ web = [
     # A sound of the disc or of the visitor's own, played and edited; the
     # kinds of sound the game has are `workspace`'s.
     "dep:audio", "dep:wma", "dep:sound-clips", "dep:sound-edit", "dep:workspace",
+    # An effect on its timeline, and a particle read as the game holds it.
+    "dep:effect-edit", "dep:guest-layout",
     # The changes of a tag: their records and the sums of their payloads.
     "dep:serde", "dep:content-hash",
     # The ground, and the packages the World's tools keep it in.
