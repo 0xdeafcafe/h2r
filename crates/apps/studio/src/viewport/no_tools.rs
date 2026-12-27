@@ -72,7 +72,6 @@ impl ViewportView {
         _gpu: &mut Gpu<'_>,
         _over: &Over<'_>,
         _free: bool,
-        _actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
         (false, false)
     }

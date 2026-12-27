@@ -171,6 +171,23 @@ fn block_out_has_a_pane_while_it_is_on() {
 }
 
 #[test]
+fn escape_leaves_block_out_and_its_tools_are_the_strips() {
+    world("world-blockout-out", |h, app| {
+        let doc = "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n";
+        app.blockout.open_in_memory("yard", blockout_build::Document::parse(doc).unwrap(), None);
+        frames(h, app, 4);
+        for part in ["##select", "##move", "##rotate", "##scale"] {
+            assert!(h.scene.find(&format!("strip-world>{part}")).is_ok(), "{part}");
+        }
+        assert!(app.blockout.on);
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
+        assert!(!app.blockout.on);
+        assert!(h.scene.find("win:pane-world-blockout").is_err());
+    });
+}
+
+#[test]
 fn a_row_of_the_level_selects_hides_and_folds() {
     world("world-level", |h, app| {
         let row = "pane-world-level>###place:scenery:0";

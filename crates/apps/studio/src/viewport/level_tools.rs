@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, palette, path_tool,
+    camera_track, cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -38,8 +38,6 @@ const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
 pub(crate) struct ToolView {
     /// The Plan bench draft's sketch, for the Plan layer.
     underlay: blockout::UnderlayTexture,
-    /// The editing mode's floating tool palette (`viewport::palette`).
-    pub(super) palette: palette::Palette,
     /// The sculpt brush over the target in edit mode.
     sculpt: sculpt::SculptBrush,
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
@@ -249,7 +247,6 @@ impl ViewportView {
         gpu: &mut Gpu<'_>,
         over: &Over<'_>,
         free: bool,
-        actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
         // What is not placed yet, under every handle.
@@ -283,9 +280,7 @@ impl ViewportView {
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        // The editing mode's floating palette: its tools, Done and Esc.
-        let over_done = self.status_done(ui, &mut stage.desk_mut(), origin, size, actions);
-        (over_brush || over_whole || over_day || over_done, using_brush || using_whole || using_day)
+        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     /// The pointer moved to `uv`, along `ray`. `free` says nothing of the

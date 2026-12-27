@@ -82,13 +82,13 @@ arrow shows only that one.
 
 | Part | Does |
 |---|---|
-| A group's row | Its count. A group with none is grey and has no triangle |
+| A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
-| Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
+| Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
 
@@ -183,7 +183,7 @@ Its parts: [the Light tool](../lighting-editor.md).
 ### Geometry
 
 Points, edges, faces or whole pieces, then an operation: pull out, inset,
-bevel, cut, divide, slice in half, bridge, fill, mirror, copy a half over,
+bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
 the limits. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with

@@ -85,13 +85,6 @@ pub(crate) fn shown(desk: &Desk<'_>, size: [f32; 2]) -> bool {
     wanted(desk) && size[0] >= 260.0 && size[1] >= 120.0
 }
 
-/// How far above a picture's foot the status rows start: the time-of-day
-/// bar's room when it is drawn (`bar`, [`shown`]), else the plain inset
-/// (`viewport::status_rows`).
-pub(crate) fn foot_clearance(bar: bool) -> f32 {
-    if bar { HEIGHT + INSET + 4.0 } else { INSET }
-}
-
 /// The bar's top on a picture `height` points high, as a share of the
 /// height: the sun's and the moon's handles stand above it, and a click
 /// below it is the bar's (`view.pick`).
