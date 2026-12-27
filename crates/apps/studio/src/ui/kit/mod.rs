@@ -33,6 +33,7 @@ pub(crate) mod menu;
 pub(crate) mod pad;
 pub(crate) mod page;
 pub(crate) mod pane;
+pub(crate) mod piece;
 pub(crate) mod plot;
 #[cfg(test)]
 mod raw;

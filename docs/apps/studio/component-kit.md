@@ -309,6 +309,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `wash` | Faces filled in one colour, so that the picture shows through |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
 | `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
+| `divide`, `scale`, `title` | Two pictures of one thing with a line between them, 3 wide and 14 to hit, and the name of each at its top: `on_line` says whether the pointer takes it, `along` where to. What a picture's colours go from and to, in a chip at the foot on the left. What it is a picture of, at the top on the left |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
@@ -352,6 +353,11 @@ line 2 wide round it. What the pointer is on, here or on the model, is gold
 (`MESH_UNDER`). `shares` is what else lies where the picked faces do: half the
 tint, with a dashed line. The page draws the same on its model with
 `marks::Over::wash` and `lines`.
+
+`PieceCard` (`crates/apps/studio/src/ui/kit/piece.rs`) is one piece of a wrap,
+44 wide and 62 high: cut out of the picture to its own shape, with a word under
+it in the colour the page gives, and how many lie on its place at its top right.
+One of over 600 faces shows the box it lies in. A press picks it.
 
 ## The timeline
 

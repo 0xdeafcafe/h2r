@@ -11,6 +11,7 @@ use crate::ui::kit::easel::{self, Easel, Mark};
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Arms, Health, Joint, Mesh, Over};
+use crate::ui::kit::piece::PieceCard;
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
@@ -53,6 +54,11 @@ pub(super) struct Boards {
     wave: Vec<[f32; 2]>,
     sound_at: f32,
     sound: Span,
+    /// Where the line between two pictures stands, whether it is held, and
+    /// the card picked under them.
+    line: f32,
+    line_held: bool,
+    piece: usize,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -88,6 +94,9 @@ impl Default for Boards {
             point: Some(4),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
+            line: 0.5,
+            line_held: false,
+            piece: 0,
             sound: Span::sweeping(),
         }
     }
@@ -252,6 +261,46 @@ impl Boards {
         }
     }
 
+    /// Two pictures of one thing with a line between them.
+    fn divided(&mut self, ui: &Ui, size: [f32; 2]) {
+        let from = ui.cursor_screen_pos();
+        let tip = Tip::new("Two ways to see it", "Drag the line to see more of one");
+        let StageHit { touch, .. } = Stage { id: "kit-divided", tip, picture: None, icon: Icon::Picture, words: "", busy: false }.show(ui, size);
+        let over = Over::new(from, size);
+        let mouse = ui.io().mouse_pos();
+        let near = touch.hovered && over.on_line(self.line, mouse);
+        self.line_held = touch.held && (self.line_held || touch.pressed && near);
+        if self.line_held {
+            self.line = over.along(mouse);
+        }
+        over.divide(ui, self.line, ["Stretch", "Squares"], near || self.line_held);
+        over.scale(ui, ["Coarse", "Sharp"], &[t::ERROR, t::LABEL, t::LINK]);
+        end_at(ui, [from[0], from[1] + size[1]]);
+    }
+
+    /// The pieces of a wrap, cut out of a picture that is not there.
+    fn pieces(&mut self, ui: &Ui) {
+        let strip = [[[0.0, 0.0], [60.0, 0.0], [60.0, 14.0]], [[0.0, 0.0], [60.0, 14.0], [0.0, 14.0]]];
+        let fin = [[[0.0, 30.0], [18.0, 0.0], [36.0, 30.0]]];
+        for (n, (name, faces, ends, words, ink, times)) in [
+            ("Piece 1", &strip[..], [[0.0, 0.0], [60.0, 14.0]], "1.0\u{d7}", t::LABEL, 2),
+            ("Piece 2", &fin[..], [[0.0, 0.0], [36.0, 30.0]], "0.6\u{d7}", t::ERROR, 1),
+            ("Piece 3", &fin[..], [[0.0, 0.0], [36.0, 30.0]], "1.9\u{d7}", t::LINK, 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if n > 0 {
+                ui.same_line_with_spacing(0.0, t::space::WORD);
+            }
+            let id = format!("kit-piece-{n}");
+            let card = PieceCard { id: &id, tip: Tip::new(name, "A press picks it"), picture: None, size: [64, 32], faces, ends, words, ink, times, on: self.piece == n };
+            if card.show(ui).clicked {
+                self.piece = n;
+            }
+        }
+    }
+
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
@@ -344,6 +393,11 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
         ui.dummy([1.0, t::space::EDGE]);
         b.flat(ui, [368.0, 90.0]);
     });
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Two pictures of one thing: drag the line between them. The pieces of a wrap: press one to pick it");
+    b.divided(ui, [316.0, 120.0]);
+    ui.same_line_with_spacing(0.0, t::space::EDGE);
+    ui.group(|| b.pieces(ui));
 }
 
 #[cfg(test)]

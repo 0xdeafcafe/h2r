@@ -5,6 +5,7 @@
 //! "Over a picture").
 //! Places are 0 to 1 from the picture's top left.
 
+mod beside;
 mod mesh;
 
 use dear_imgui_rs::Ui;
