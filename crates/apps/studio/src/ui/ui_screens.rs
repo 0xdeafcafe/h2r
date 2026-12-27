@@ -598,12 +598,14 @@ pub fn inspector(
             ui.set_item_tooltip("Show the main menu screen of the disc's mainmenu.map");
         }
     }
-    // The preview owns the selection prompt. A folder has no widget or checks.
-    let s = &mut app.ui_screens;
-    if s.pick.is_none() {
+    // The preview owns the selection prompt: this one's state is quiet, so
+    // it is told and not drawn. A folder has no widget or checks.
+    if app.ui_screens.pick.is_none() {
         st.hot = None;
+        states::panel(ui, app, Panel::ScreenInspector);
         return;
     }
+    let s = &mut app.ui_screens;
     let native = matches!(s.pick.as_ref(), Some(Pick::Native { .. }));
     if native {
         heading("Page");

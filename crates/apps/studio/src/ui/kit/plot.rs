@@ -75,7 +75,7 @@ pub(crate) struct PlotHit {
 fn round_step(span: f32, lines: f32) -> f32 {
     let rough = (span / lines).max(f32::MIN_POSITIVE);
     let ten = 10f32.powf(rough.log10().floor());
-    let by = [1.0, 2.0, 5.0, 10.0].into_iter().find(|b| rough <= b * ten).unwrap_or(10.0);
+    let by = [1.0, 2.0, 5.0].into_iter().find(|b| rough <= b * ten).unwrap_or(10.0);
     by * ten
 }
 
