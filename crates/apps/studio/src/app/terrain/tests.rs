@@ -573,3 +573,264 @@ fn a_file_that_does_not_read_is_said_and_never_written_over() {
     assert!(app.desk_mut().terrain_lay(first).is_err(), "a new sheet does not write over it either");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not ground");
 }
+
+/// Every unit of the way from `a` to `b`, on ground at 1.
+fn way(a: [f32; 2], b: [f32; 2]) -> Vec<Vec3> {
+    let n = (a[0] - b[0]).hypot(a[1] - b[1]).round().max(1.0) as usize;
+    let at = |k: usize| [0, 1].map(|i| a[i] + (b[i] - a[i]) * k as f32 / n as f32);
+    (0..=n).map(at).map(|[x, y]| [x, y, 1.0]).collect()
+}
+
+fn caves(app: &App) -> Vec<Cave> {
+    app.terrain.caves().iter().map(|c| c.cave.clone()).collect()
+}
+
+fn with_cave_in_hand(t: &Temp) -> App {
+    let mut app = on_ground(t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Cave;
+    app
+}
+
+#[test]
+fn a_drag_digs_a_cave_in_one_step_and_control_takes_a_stretch_away() {
+    let t = Temp::new("terrain-cave");
+    let mut app = with_cave_in_hand(&t);
+    let path = way([0.0, -20.0], [0.0, 12.0]);
+    app.desk_mut().terrain_down(path[0], NONE);
+    for at in &path[1..4] {
+        app.desk_mut().terrain_drag(*at);
+    }
+    let (words, why) = app.terrain.cave_says().unwrap();
+    assert!(why && words.contains("further in"), "{words}");
+    assert!(caves(&app).is_empty() && app.terrain.dragging());
+    for at in &path[4..] {
+        app.desk_mut().terrain_drag(*at);
+    }
+    assert!(app.terrain.cave_says().is_some_and(|(words, why)| !why && words.starts_with("3.0 wide, 2.0 high")));
+    app.desk_mut().terrain_up();
+    assert_eq!((steps(&app), caves(&app).len()), (vec!["Cave".to_owned()], 1));
+    let ground = |app: &App| app.terrain.sheet().unwrap().ground().clone();
+    assert!(ground(&app).at_place([0.0, -18.0]).is_none(), "its opening");
+    assert_eq!(height(&app, [0.0, 8.0]), 1.0, "the ground over it");
+    app.dispatch(Action::Undo);
+    assert!(caves(&app).is_empty() && ground(&app).at_place([0.0, -18.0]).is_some());
+    app.dispatch(Action::Redo);
+
+    // The chamber goes, and the way to it stays.
+    let whole = app.terrain.caves()[0].clone();
+    drag(&mut app, &way([0.0, 7.0], [0.0, 16.0]), Held { other: true, ..NONE });
+    assert_eq!(steps(&app), ["Cave", "Fill in a cave"]);
+    let left = app.terrain.caves()[0].clone();
+    assert!(left.cave.room == 0.0 && super::caves::length(&left) < super::caves::length(&whole) - 6.0);
+    app.dispatch(Action::Undo);
+    assert_eq!(caves(&app), [whole.cave.clone()]);
+    drag(&mut app, &way([0.0, -21.0], [0.0, 16.0]), Held { other: true, ..NONE });
+    assert!(caves(&app).is_empty() && ground(&app).at_place([0.0, -18.0]).is_some());
+    app.terrain_let_go().unwrap();
+    assert!(app.terrain.cave_says().is_none(), "another tool has the pointer");
+}
+
+#[test]
+fn going_back_along_a_cave_shortens_it_and_escape_leaves_none() {
+    let t = Temp::new("terrain-cave-back");
+    let mut app = with_cave_in_hand(&t);
+    app.terrain.ways.cave.end = super::caves::End::Wall;
+    let path = way([0.0, -20.0], [0.0, 20.0]);
+    app.desk_mut().terrain_down(path[0], NONE);
+    for at in &path[1..] {
+        app.desk_mut().terrain_drag(*at);
+    }
+    let far = caves(&app)[0].path.last().unwrap()[1];
+    app.desk_mut().terrain_drag([0.0, 0.0, 1.0]);
+    let back = caves(&app)[0].path.last().unwrap()[1];
+    assert_eq!((far, back), (20.0, 0.0));
+    assert!(app.desk_mut().terrain_drop());
+    assert!(caves(&app).is_empty() && steps(&app).is_empty());
+}
+
+#[test]
+fn a_caves_handles_change_it_and_an_older_ones_are_a_step_of_their_own() {
+    let t = Temp::new("terrain-cave-handles");
+    let mut app = with_cave_in_hand(&t);
+    drag(&mut app, &way([-12.0, -20.0], [-12.0, 8.0]), NONE);
+    let at = |app: &App, which: Which| app.terrain.grips().into_iter().find(|g| g.which == which).unwrap().at;
+    let wall = at(&app, Which::Wide);
+    app.desk_mut().terrain_adjust(Which::Wide, [wall[0] + 0.5, wall[1], wall[2]]).unwrap();
+    assert_eq!((caves(&app)[0].width, steps(&app).len()), (4.0, 1), "the same step");
+    let end = at(&app, Which::End);
+    app.desk_mut().terrain_adjust(Which::End, [end[0] + 2.0, end[1], end[2]]).unwrap();
+    assert_eq!((caves(&app)[0].path.last().unwrap()[0], steps(&app).len()), (-10.0, 1));
+
+    drag(&mut app, &way([16.0, -20.0], [16.0, 8.0]), NONE);
+    assert_eq!(app.terrain.cave().unwrap().id, "cave-2");
+    // A press on the first takes that, and its handle is another step.
+    drag(&mut app, &[[-12.0, -18.0, 1.0]], NONE);
+    assert_eq!((app.terrain.cave().unwrap().id.as_str(), steps(&app).len()), ("cave-1", 2));
+    let mouth = at(&app, Which::Up);
+    app.desk_mut().terrain_adjust(Which::Up, [mouth[0], mouth[1], mouth[2] + 0.5]).unwrap();
+    let high = |app: &App| caves(app).iter().find(|c| c.id == "cave-1").unwrap().height;
+    assert_eq!((high(&app), steps(&app).len()), (2.5, 3));
+    app.dispatch(Action::Undo);
+    assert_eq!((high(&app), steps(&app).len()), (2.0, 2));
+
+    // Taken and given up, all is as it was.
+    let was = caves(&app);
+    let deep = at(&app, Which::Deep);
+    app.desk_mut().terrain_grip(Which::Deep, deep);
+    app.desk_mut().terrain_drag([deep[0], deep[1], deep[2] - 1.0]);
+    assert_ne!(caves(&app), was);
+    assert!(app.desk_mut().terrain_drop());
+    assert_eq!((caves(&app).len(), steps(&app).len()), (2, 2));
+    assert!(was.iter().all(|c| caves(&app).contains(c)));
+}
+
+#[test]
+fn a_cave_on_both_halves_is_one_step() {
+    let t = Temp::new("terrain-cave-halves");
+    let mut app = with_cave_in_hand(&t);
+    app.terrain.ways.halves = Halves::EastWest;
+    drag(&mut app, &way([14.0, -20.0], [14.0, 8.0]), NONE);
+    let dug = caves(&app);
+    assert_eq!(dug.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["cave-1", "cave-1-b"]);
+    assert!(dug[0].path.iter().zip(&dug[1].path).all(|(a, b)| a[0] == -b[0] && a[1..] == b[1..]));
+    assert_eq!(steps(&app).len(), 1);
+    drag(&mut app, &way([14.0, -21.0], [14.0, 13.0]), Held { other: true, ..NONE });
+    assert!(caves(&app).is_empty(), "both are filled in");
+    // Along the middle the two would be in one place.
+    drag(&mut app, &way([0.0, -20.0], [0.0, 8.0]), NONE);
+    assert!(caves(&app).is_empty() && steps(&app).len() == 2);
+}
+
+/// The sheet's south-west cell, and its blocks east and north.
+fn size(app: &App) -> ([i32; 2], [usize; 2]) {
+    let ground = app.terrain.sheet().unwrap().ground();
+    (ground.at(), ground.blocks())
+}
+
+fn with_edge_in_hand(t: &Temp) -> App {
+    let mut app = on_ground(t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Edge;
+    app
+}
+
+#[test]
+fn a_side_dragged_out_is_one_step_and_nothing_changes_before_it_lets_go() {
+    let t = Temp::new("terrain-edge");
+    let mut app = with_edge_in_hand(&t);
+    hill(&mut app, 4.0);
+    app.terrain.cursor = Some([31.0, 0.0, 1.0]);
+    assert_eq!(app.terrain.edge_says(), Some(("The east side. 2 by 2 blocks, 64 by 64 units".to_owned(), false)));
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.terrain.outbox.clear();
+    app.desk_mut().terrain_down([31.0, 0.0, 1.0], NONE);
+    assert_eq!(app.terrain.level(), Some(1.0), "the pointer goes on past the ground");
+    app.desk_mut().terrain_drag([65.0, 3.0, 1.0]);
+    assert_eq!(app.terrain.edge_says(), Some(("3 by 2 blocks, 96 by 64 units".to_owned(), false)));
+    assert!(app.terrain.sheet().unwrap().ground() == &was && app.terrain.outbox.is_empty());
+    app.desk_mut().terrain_up();
+    assert_eq!((size(&app), steps(&app)), (([-1, -1], [3, 2]), vec!["Raise".to_owned(), "Larger ground".to_owned()]));
+    assert_eq!(app.terrain.outbox.len(), 6, "every block is sent again, for each has another number");
+    assert_eq!((height(&app, [0.0, 0.0]), height(&app, [60.0, 0.0])), (5.0, 1.0));
+    let larger = app.terrain.sheet().unwrap().ground().clone();
+    app.terrain = TerrainTool::default();
+    opened(&mut app);
+    assert_eq!(app.terrain.sheet().unwrap().ground(), &larger, "the file has it");
+
+    app.desk_mut().terrain_hold(Holding::Shape).unwrap();
+    app.terrain.tool = ShapeTool::Edge;
+    app.desk_mut().terrain_down([31.0, 0.0, 1.0], NONE);
+    app.desk_mut().terrain_drag([200.0, 0.0, 1.0]);
+    assert!(app.desk_mut().terrain_drop());
+    assert_eq!((size(&app), steps(&app).len()), (([-1, -1], [3, 2]), 2), "Escape leaves it");
+    // A press with no drag is no step.
+    drag(&mut app, &[[31.0, 0.0, 1.0], [33.0, 0.0, 1.0]], NONE);
+    assert_eq!(steps(&app).len(), 2);
+}
+
+#[test]
+fn undo_gives_back_the_ground_a_smaller_sheet_cut_off() {
+    let t = Temp::new("terrain-edge-in");
+    let mut app = with_cave_in_hand(&t);
+    drag(&mut app, &way([14.0, -20.0], [14.0, 8.0]), NONE);
+    app.terrain.tool = ShapeTool::Edge;
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.desk_mut().terrain_down([31.0, 0.0, 1.0], NONE);
+    app.desk_mut().terrain_drag([-10.0, 0.0, 1.0]);
+    let (words, warns) = app.terrain.edge_says().unwrap();
+    assert!(warns && words.starts_with("1 by 2 blocks, 32 by 64 units. Takes away 2 blocks of ground and Cave 1"), "{words}");
+    app.desk_mut().terrain_up();
+    assert_eq!((size(&app), caves(&app).len()), (([-1, -1], [1, 2]), 0));
+    assert_eq!(steps(&app), ["Cave", "Smaller ground"]);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.terrain.sheet().unwrap().ground(), &was);
+    app.dispatch(Action::Redo);
+    assert_eq!(size(&app), ([-1, -1], [1, 2]));
+}
+
+#[test]
+fn both_sides_move_where_the_halves_are_mirrored() {
+    let t = Temp::new("terrain-edge-halves");
+    let mut app = with_edge_in_hand(&t);
+    app.terrain.ways.halves = Halves::EastWest;
+    drag(&mut app, &[[31.0, 0.0, 1.0], [64.0, 0.0, 1.0]], NONE);
+    assert_eq!((size(&app), app.terrain.middle()), (([-2, -1], [4, 2]), [0.0, 0.0]));
+    assert_eq!(steps(&app).len(), 1);
+}
+
+#[test]
+fn hills_go_on_past_the_edge_a_step_a_frame() {
+    let t = Temp::new("terrain-edge-hills");
+    let mut app = with_edge_in_hand(&t);
+    app.desk_mut().terrain_renew().unwrap();
+    run_out(&mut app);
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    let east = [[31.0, 0.0, 1.0], [64.0, 0.0, 1.0]];
+    drag(&mut app, &east, NONE);
+    assert_eq!(app.terrain.running().map(|r| r.0), Some("Larger ground"));
+    app.desk_mut().terrain_tick();
+    assert!(app.desk_mut().terrain_cancel());
+    assert_eq!((app.terrain.sheet().unwrap().ground(), steps(&app).len()), (&was, 1), "put back, it is as it was");
+
+    drag(&mut app, &east, NONE);
+    run_out(&mut app);
+    assert_eq!((size(&app), steps(&app).len()), (([-1, -1], [3, 2]), 2));
+    let larger = app.terrain.sheet().unwrap().ground().clone();
+    assert!([[-20.0, 4.0], [0.0, 0.0], [30.0, -9.0]].iter().all(|at| larger.at_place(*at) == was.at_place(*at)));
+    let far: Vec<f32> = (0..30).map(|k| height(&app, [62.0, k as f32 * 2.0 - 30.0])).collect();
+    assert!(far.iter().any(|z| (z - far[0]).abs() > 0.2), "it is no plain: {far:?}");
+    // The land past the edge has another one, and it is one step still.
+    app.desk_mut().terrain_again().unwrap();
+    assert_eq!(steps(&app).len(), 2);
+    assert_ne!(app.terrain.sheet().unwrap().ground(), &larger);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.terrain.sheet().unwrap().ground(), &was);
+}
+
+#[test]
+fn the_file_has_the_water_where_it_is_on_the_new_sheet() {
+    let t = Temp::new("terrain-edge-pools");
+    let mut app = with_edge_in_hand(&t);
+    app.desk_mut().terrain_pools(vec![[128 + 3, 4, 700]]).unwrap();
+    drag(&mut app, &[[-31.0, 0.0, 1.0], [-64.0, 0.0, 1.0]], NONE);
+    let pools = |app: &App| app.terrain.sheet().unwrap().recipe().pools.clone();
+    assert_eq!((size(&app), pools(&app)), (([-2, -1], [3, 2]), vec![[192 + 64 + 3, 4, 700]]));
+    let ground = app.terrain.sheet().unwrap().ground().clone();
+    app.terrain = TerrainTool::default();
+    opened(&mut app);
+    assert_eq!((app.terrain.sheet().unwrap().ground(), pools(&app)), (&ground, vec![[192 + 64 + 3, 4, 700]]));
+    let bare = Recipe { at: [0, 0], blocks: [2, 1], z: 0.0, steps: Vec::new(), pools: vec![[5, 2, 100]] };
+    app.terrain.lay_for_test(bare);
+    assert_eq!(app.terrain.sheet().unwrap().ground().stands(), [[5, 2, 100]], "with no steps too");
+}
+
+#[test]
+fn a_ray_past_the_sheet_meets_it_only_for_edge() {
+    let t = Temp::new("terrain-edge-ray");
+    let mut app = with_edge_in_hand(&t);
+    let down = Ray { origin: [70.0, 5.0, 50.0], dir: [0.0, 0.0, -1.0] };
+    assert_eq!(app.terrain.hit(&down), Some([70.0, 5.0, 1.0]));
+    app.terrain.tool = ShapeTool::Raise;
+    assert_eq!(app.terrain.hit(&down), None);
+}

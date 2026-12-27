@@ -5,14 +5,20 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::area::Area;
+use crate::cave::Cave;
 use crate::look::{Look, Offer};
 use crate::op::Op;
 use crate::pools::Stretch;
+use crate::regenerate::{Regenerate, Style};
+use crate::resize::Resize;
 use crate::sheet::{Ground, MAX_BLOCKS, SIZE};
 use crate::{Result, bad};
 
 /// Where a package keeps it: `sources/<map>/terrain.json`.
 pub const FILE: &str = "terrain.json";
+/// How far past the old edge new land is wholly its own, in world units.
+const JOINED: f32 = 12.0;
 
 /// One step of Undo: what it is called, and what it did. A step has more than
 /// one op when both halves of a map change together.
@@ -63,6 +69,54 @@ impl Recipe {
             blocks[a] = n as usize;
         }
         Recipe { at, blocks, z: lo[2], steps: Vec::new(), pools: Vec::new() }
+    }
+
+    /// The caves its steps leave. Where a mirror took some to the other half
+    /// that takes making the ground.
+    pub fn caves(&self) -> Vec<Cave> {
+        let mut ops = self.steps.iter().flat_map(|s| &s.ops);
+        if ops.any(|op| matches!(op, Op::Cave(_)))
+            && ops.any(|op| matches!(op, Op::Mirror(_)))
+            && let Ok(ground) = self.make()
+        {
+            return ground.caves().iter().map(|c| c.cave.clone()).collect();
+        }
+        let mut out: Vec<Cave> = Vec::new();
+        for op in self.steps.iter().flat_map(|s| &s.ops) {
+            let (id, dug) = match op {
+                Op::Cave(c) => (&c.id, Some(c)),
+                Op::Uncave { id } => (id, None),
+                _ => continue,
+            };
+            out.retain(|c| c.id != *id);
+            out.extend(dug.cloned());
+        }
+        out
+    }
+
+    /// What makes the sheet `to`: the new land is as the last new ground of
+    /// the whole sheet was, of the same style and seed, going on from it. On
+    /// ground that was never made anew it is as the ground at the edge.
+    pub fn resized(&self, to: Resize) -> Vec<Op> {
+        let mut lies = Resize { at: self.at, blocks: self.blocks };
+        let mut made: Option<Regenerate> = None;
+        for op in self.steps.iter().flat_map(|s| &s.ops) {
+            match op {
+                Op::Resize(r) => lies = *r,
+                Op::Regenerate(r) if r.area == Area::All => {
+                    // A coast's low ground is its sea, which is the sheet's.
+                    let level = r.level.or((r.style != Style::Coast).then_some(self.z));
+                    made = Some(Regenerate { level, laid_on: r.laid_on.or(Some(lies.corners())), ..r.clone() });
+                }
+                _ => {}
+            }
+        }
+        let mut out = vec![Op::Resize(to)];
+        if let Some(land) = made.filter(|_| to.past(&lies)) {
+            let [from, end] = lies.corners();
+            out.push(Op::Regenerate(Regenerate { area: Area::Outside { from, to: end }, soft: JOINED, ..land }));
+        }
+        out
     }
 
     /// The sheet before any step.

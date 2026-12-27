@@ -219,6 +219,27 @@ brushes:
     }
 
     #[test]
+    fn what_stands_on_ground_that_goes_is_counted_and_stays() {
+        let t = Temp::new("terrain-adrift");
+        let mut app = yard(&t);
+        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
+        for _ in 0..200 {
+            app.desk_mut().terrain_tick();
+        }
+        let size = |at, blocks| ground_edit::Resize { at, blocks };
+        let things = |app: &mut App, to| app.desk_mut().terrain_loses(to).unwrap().things;
+        assert_eq!(things(&mut app, size([-1, -1], [3, 2])), 0, "larger, nothing goes");
+        // The weapon is at the corner the four blocks share, which any keeps.
+        assert_eq!(things(&mut app, size([-1, -1], [1, 1])), things(&mut app, size([0, 0], [1, 1])));
+        let (field, value) = ("position".to_owned(), Value::Vec3([-3.0, -3.0, 0.05]));
+        let before = things(&mut app, size([0, -1], [1, 2]));
+        app.dispatch(Action::SetField { block: BlockKind::Weapons, index: 0, field, value, merge: None });
+        assert_eq!(things(&mut app, size([0, -1], [1, 2])), before + 1);
+        app.desk_mut().terrain_resize(size([0, -1], [1, 2])).unwrap();
+        assert_eq!(weapon(&app), 0.05, "it stays where it is");
+    }
+
+    #[test]
     fn a_ground_takes_the_plates_place_and_what_stood_there_follows_it() {
         let t = Temp::new("terrain-plate");
         let mut app = yard(&t);

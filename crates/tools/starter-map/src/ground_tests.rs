@@ -1,6 +1,7 @@
 //! A map's own ground in its build: no disc. The pictures here are plain
 //! squares in place of a level's.
 
+use ground_edit::cave::Plan;
 use ground_edit::{Brush, Op, Step, Stroke};
 
 use super::*;
@@ -19,13 +20,12 @@ fn hill() -> Recipe {
 /// `recipe` with a plain picture for every material that shows.
 fn plainly(recipe: &Recipe) -> Ready {
     let mut ready = shaped(recipe).expect("a ground");
-    let shows = |k: usize| ready.pairs.iter().any(|p| p.contains(&k));
     let cloth = |k: usize| {
         let image = Image { width: 8, height: 8, pixels: [if k == 0 { 60 } else { 200 }, 90, 60, 255].repeat(64) };
         woven(format!("plain_{k}"), image, 16.0, "hard_terrain_stone").expect("a cloth")
     };
     let count = ready.ground.paint().materials.len();
-    let cloths = (0..count).map(|k| shows(k).then(|| cloth(k))).collect();
+    let cloths = (0..count).map(|k| ready.shows(k).then(|| cloth(k))).collect();
     ready.wear(cloths);
     ready
 }
@@ -83,6 +83,47 @@ fn a_wall_goes_down_from_every_edge_and_faces_out() {
     open.steps.push(Step::new("Hole", vec![hole]));
     let sides = shaped(&open).expect("a ground").sides();
     assert!(sides.iter().all(|s| s[0][2] != s[2][2]), "an underside over a hole");
+}
+
+/// Two blocks by two of field, with a cave down into it.
+fn with_a_cave() -> Recipe {
+    let mut recipe = Recipe { at: [0, 0], blocks: [2, 2], z: 0.5, steps: Vec::new(), pools: Vec::new() }
+        .dressed(Look::GrassAndRock)
+        .expect("the look");
+    let plan = Plan { width: 3.0, height: 2.2, room: 4.0, rough: 0.2, seed: 1, depth: 0.0, out: false };
+    let ground = recipe.make().expect("a field");
+    let cave = plan.cave("den", &ground, &[[32.0, 12.0], [32.0, 44.0]]).expect("a cave");
+    recipe.steps.push(Step::new("Cave", vec![Op::Cave(cave)]));
+    recipe
+}
+
+#[test]
+fn a_cave_is_solid_rock_lit_apart_from_the_ground_over_it() {
+    let ready = plainly(&with_a_cave());
+    assert!(!ready.rock.is_empty());
+    let of = &ready.ground.paint().materials[ready.rock_of].name;
+    assert_eq!(ground_edit::materials::source(of).map(|s| s.kind), Some(ground_edit::Kind::Rock), "{of} is the ground's own rock");
+    let sides = ready.sides();
+    let under = sides.last().expect("an underside");
+    assert!(under.iter().all(|p| p[2] == under[0][2]), "its rock closes what the mouth takes out");
+    assert!(ready.rock.iter().flatten().all(|c| c.0[2] > under[0][2]), "the block of earth goes deeper than it");
+    let (scene, options) = ready.under(None).expect("a scene");
+    let mut built = structure_import::build(&scene, &options, &|_| None).expect("it builds");
+    assert!(built.report.problems.is_empty(), "{:?}", built.report.problems);
+    ready.dress(&mut built.brushed, [0.6, 0.0, 0.8]).expect("dressed");
+    let b = &built.brushed;
+    b.check().expect("the kit takes it");
+    let rock = b.materials.iter().position(|m| matches!(m, Material::Picture(p) if p.name == ROCK)).expect("its rock");
+    let Material::Picture(p) = &b.materials[rock] else { unreachable!() };
+    assert_eq!(p.image.width, 8, "the ground's own picture, with its colours");
+    let of_rock = b.material.iter().filter(|m| usize::from(**m) == rock).count();
+    assert!(of_rock > 0);
+    assert_eq!(b.chart.as_ref().expect("the ground's light").faces.len(), b.mesh.faces.len() - of_rock);
+    assert!(ready.note().contains("a cave in"), "{}", ready.note());
+
+    // A game that has the ground as live patches keeps the rock.
+    let left = gone(&with_a_cave()).expect("what is left");
+    assert_eq!(left.rock.len(), ready.rock.len());
 }
 
 #[test]

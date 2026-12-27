@@ -56,7 +56,7 @@ fn a_mesa_has_a_flat_floor_and_a_top_in_the_middle() {
 
 /// What a car climbs here is this test's own: a Warthog's is not known.
 fn fits(g: &Ground, c: usize, r: usize) -> bool {
-    let car = Climber { name: "car".into(), width: 2.0, slope: Some(25.0), step: None };
+    let car = Climber { name: "car".into(), width: 2.0, tall: None, slope: Some(25.0), step: None };
     (r - 1..=r + 1).all(|r| (c - 1..=c + 1).all(|c| g.passable(c, r, &car) == Some(true)))
 }
 

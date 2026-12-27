@@ -17,10 +17,11 @@ use std::time::Duration;
 
 use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
+use ground_edit::cave::partner;
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
-    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stretch, Stroke, Style,
-    Symmetry, Weights,
+    Area, Brush, Cave, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Resize, Run, Side, Slice, Stamp, Stretch,
+    Stroke, Style, Symmetry, Weights,
 };
 use scenario_edit::geometry::{Ray, Vec3};
 use timeline::host_clock::Instant;
@@ -28,9 +29,13 @@ use timeline::host_clock::Instant;
 use super::App;
 #[cfg(feature = "native")]
 use super::place_tools::AreaKind;
+use super::rays::ground_hit;
 use crate::viewport::desk::DeskMut;
 
+mod along;
+pub mod caves;
 pub mod coat;
+pub mod edges;
 pub mod grips;
 mod halves;
 pub mod sheet;
@@ -38,7 +43,14 @@ mod stand;
 #[cfg(test)]
 mod tests;
 
+use caves::CaveWays;
+use edges::{Ends, Loses};
 use grips::Which;
+#[cfg(feature = "native")]
+pub(crate) use along::{Count, Went};
+#[cfg(feature = "native")]
+pub(in crate::app) use along::{stood, turned};
+pub(crate) use halves::Along;
 use halves::Copies;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
@@ -63,6 +75,7 @@ pub enum ShapeTool {
     CutOut,
     Cliff,
     Hole,
+    Cave,
     Smooth,
     Flatten,
     Ramp,
@@ -74,16 +87,18 @@ pub enum ShapeTool {
     Slice,
     Mirror,
     Water,
+    Edge,
     Lock,
 }
 
 impl ShapeTool {
-    pub const ALL: [ShapeTool; 17] = [
+    pub const ALL: [ShapeTool; 19] = [
         ShapeTool::Raise,
         ShapeTool::Dig,
         ShapeTool::CutOut,
         ShapeTool::Cliff,
         ShapeTool::Hole,
+        ShapeTool::Cave,
         ShapeTool::Smooth,
         ShapeTool::Flatten,
         ShapeTool::Ramp,
@@ -95,6 +110,7 @@ impl ShapeTool {
         ShapeTool::Slice,
         ShapeTool::Mirror,
         ShapeTool::Water,
+        ShapeTool::Edge,
         ShapeTool::Lock,
     ];
 
@@ -105,6 +121,7 @@ impl ShapeTool {
             ShapeTool::CutOut => "cut_out",
             ShapeTool::Cliff => "cliff",
             ShapeTool::Hole => "hole",
+            ShapeTool::Cave => "cave",
             ShapeTool::Smooth => "smooth",
             ShapeTool::Flatten => "flatten",
             ShapeTool::Ramp => "ramp",
@@ -116,6 +133,7 @@ impl ShapeTool {
             ShapeTool::Slice => "slice",
             ShapeTool::Mirror => "mirror",
             ShapeTool::Water => "water",
+            ShapeTool::Edge => "edge",
             ShapeTool::Lock => "lock",
         }
     }
@@ -131,6 +149,7 @@ impl ShapeTool {
             ShapeTool::CutOut => "Cut out",
             ShapeTool::Cliff => "Cliff",
             ShapeTool::Hole => "Hole",
+            ShapeTool::Cave => "Cave",
             ShapeTool::Smooth => "Smooth",
             ShapeTool::Flatten => "Flatten",
             ShapeTool::Ramp => "Ramp",
@@ -142,6 +161,7 @@ impl ShapeTool {
             ShapeTool::Slice => "Slice",
             ShapeTool::Mirror => "Mirror",
             ShapeTool::Water => "Water",
+            ShapeTool::Edge => "Edge",
             ShapeTool::Lock => "Lock",
         }
     }
@@ -303,6 +323,13 @@ impl Halves {
             Op::Lock { area: Area::Circle { at, radius }, on } => {
                 Some(Op::Lock { area: Area::Circle { at: across(at), radius: *radius }, on: *on })
             }
+            Op::Cave(c) => {
+                let to = |p: &[f32; 3]| {
+                    let [x, y] = self.across(middle, [p[0], p[1]]);
+                    [x, y, p[2]]
+                };
+                Some(Op::Cave(Cave { id: partner(&c.id), path: c.path.iter().map(to).collect(), ..c.clone() }))
+            }
             _ => None,
         }
     }
@@ -322,6 +349,7 @@ fn another(op: &Op) -> Option<(Op, u32)> {
             &mut r.seed
         }
         Op::Erode(e) => &mut e.seed,
+        Op::Cave(c) => &mut c.seed,
         Op::Stroke(Stroke { brush: Brush::Noise { seed, .. } | Brush::Cliff { seed, .. }, .. }) => seed,
         _ => return None,
     };
@@ -351,6 +379,8 @@ pub struct Ways {
     /// the ground everywhere.
     pub depth: f32,
     pub floor: bool,
+    /// The next cave.
+    pub cave: CaveWays,
     /// How high a Cliff is, and how far its line wanders.
     pub cliff: f32,
     pub ragged: f32,
@@ -367,6 +397,10 @@ pub struct Ways {
     /// Mirror takes what stands there along, and changes red and blue over.
     pub things: bool,
     pub swap: bool,
+    /// And trigger volumes and squads, which a map's scripts can name by
+    /// number.
+    pub volumes: bool,
+    pub squads: bool,
     /// How Copy lays the ground down: turned so many degrees, turned over,
     /// larger, and so much taller, or as much as it is larger.
     pub turn: f32,
@@ -397,6 +431,7 @@ impl Default for Ways {
             ridged: false,
             depth: 3.0,
             floor: true,
+            cave: CaveWays::default(),
             cliff: 4.0,
             ragged: 0.5,
             wall: 0.5,
@@ -407,6 +442,8 @@ impl Default for Ways {
             seam: 4.0,
             things: true,
             swap: true,
+            volumes: false,
+            squads: false,
             turn: 0.0,
             flip: false,
             scale: 1.0,
@@ -418,6 +455,13 @@ impl Default for Ways {
             seed: 1,
             rise: None,
         }
+    }
+}
+
+impl Ways {
+    /// What Mirror takes along, when it takes anything.
+    pub(crate) fn along(&self) -> Option<Along> {
+        self.things.then_some(Along { swap: self.swap, volumes: self.volumes, squads: self.squads })
     }
 }
 
@@ -439,9 +483,17 @@ enum Gesture {
     /// The last hill's arrow: its stroke, taken up again.
     Lift { drag: Drag, from: f32, by: f32 },
     /// Something dragged from a place to another, on the ground as it would
-    /// be now. With a `grip` it is the last step taken up again by one of its
-    /// handles, from what it was.
-    Trial { from: Vec3, grip: Option<(Which, Op)>, ops: Vec<Op>, edit: Edit },
+    /// be now. With a `grip` it is one of the handles of what was there, from
+    /// what that was: with `again` the last step is done again, and else a
+    /// cave dug before that gets a new one.
+    Trial { from: Vec3, grip: Option<(Which, Op)>, again: bool, ops: Vec<Op>, edit: Edit },
+    /// A cave along the way the pointer went, or with `fill` what is taken
+    /// away of those there are; and why there is none yet.
+    Dig { trail: Vec<[f32; 2]>, fill: bool, ops: Vec<Op>, edit: Edit, why: Option<String> },
+    /// An end of the sheet taken at `from`: what the sheet would be, what
+    /// would go, or why it cannot be, and whether it would be larger still if
+    /// it could.
+    Edge { from: Vec3, ends: Ends, to: Resize, loses: Result<Loses, String>, full: bool },
     Lock { on: bool, last: [f32; 2], ops: Vec<Op>, edit: Edit },
 }
 
@@ -497,6 +549,8 @@ pub struct TerrainTool {
     pub layer: usize,
     /// Where Copy copies from.
     pub source: Option<[f32; 2]>,
+    /// The cave that was dug or pressed last, by its name.
+    pub chosen: Option<String>,
     /// Where Water was pressed last, and how high it stood then: the ground
     /// there where it was dry.
     pub(super) pressed: Option<([f32; 2], f32)>,
@@ -530,10 +584,15 @@ pub struct TerrainTool {
     key: Option<(String, String)>,
     /// The ground that is in the built map.
     built: Option<Recipe>,
+    /// Its caves.
+    built_caves: Vec<Cave>,
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
     gesture: Option<Gesture>,
     run: Option<(&'static str, Run)>,
+    /// The sheet was made larger and `run` makes the new land: that, and what
+    /// it did, are in the same step.
+    grown: Option<(Op, Edit)>,
     /// What things stood on before the ground there is, or is to be: they are
     /// stood on that when the step under way is laid or the sheet has opened.
     stood: Option<Stood>,
@@ -542,10 +601,16 @@ pub struct TerrainTool {
     carry: Option<u64>,
     /// What stood on one half of the map and went onto the other.
     copies: Copies,
+    /// Where the things are that a standing structure brought into the level:
+    /// its copy brings its own.
+    brought: Vec<Vec3>,
     under: Option<((u64, [u32; 3], usize), Under)>,
     climbers: Vec<Climber>,
     counted: BTreeMap<BlockId, Counted>,
     uncounted: BTreeSet<BlockId>,
+    /// The sheet the blocks of `outbox`, `undrawn` and these are of: at
+    /// another size each has another number.
+    laid: Option<Resize>,
 }
 
 impl Default for TerrainTool {
@@ -559,6 +624,7 @@ impl Default for TerrainTool {
             ways: Ways::default(),
             layer: 0,
             source: None,
+            chosen: None,
             pressed: None,
             cursor: None,
             held: Held::default(),
@@ -574,16 +640,20 @@ impl Default for TerrainTool {
             opening: None,
             key: None,
             built: None,
+            built_caves: Vec::new(),
             problem: None,
             gesture: None,
             run: None,
+            grown: None,
             stood: None,
             carry: None,
             copies: Copies::default(),
+            brought: Vec::new(),
             under: None,
             climbers: Vec::new(),
             counted: BTreeMap::new(),
             uncounted: BTreeSet::new(),
+            laid: None,
         }
     }
 }
@@ -632,6 +702,13 @@ impl TerrainTool {
         still && self.sheet.as_ref().is_some_and(|s| self.built.as_ref() == Some(s.recipe()))
     }
 
+    /// The caves of the kept half that the mirror among `ops` has no room for
+    /// on the other.
+    pub(crate) fn caves_left(&self, ops: &[Op]) -> Vec<String> {
+        let mirror = ops.iter().rev().find_map(|op| if let Op::Mirror(m) = op { Some(m) } else { None });
+        mirror.zip(self.sheet.as_ref()).map_or_else(Vec::new, |(m, sheet)| m.caves_left(sheet.ground()))
+    }
+
     /// What a drag would do now: the line, area or path the picture shows.
     pub fn trial(&self) -> Option<&Op> {
         match self.gesture.as_ref()? {
@@ -656,6 +733,7 @@ impl TerrainTool {
     pub fn level(&self) -> Option<f32> {
         match self.gesture.as_ref()? {
             Gesture::Trial { from, grip: Some((which, _)), .. } if !which.upright() => Some(from[2]),
+            Gesture::Edge { from, .. } => Some(from[2]),
             _ => None,
         }
     }
@@ -665,11 +743,11 @@ impl TerrainTool {
         Some([at[0], at[1], self.height(at)?])
     }
 
-    /// The height of the ground at `at`. Hole goes over holes, or it could
-    /// not close one.
+    /// The height of the ground at `at`. Hole and Cave go over holes, or they
+    /// could not close one.
     fn height(&self, at: [f32; 2]) -> Option<f32> {
         let ground = self.sheet.as_ref()?.ground();
-        let over = self.holding == Holding::Shape && self.tool == ShapeTool::Hole;
+        let over = self.holding == Holding::Shape && matches!(self.tool, ShapeTool::Hole | ShapeTool::Cave);
         (if over { ground.sheet_at(at) } else { ground.at_place(at) }).map(|p| p.z)
     }
 
@@ -699,7 +777,9 @@ impl TerrainTool {
     pub fn rings(&self) -> bool {
         match self.holding {
             Holding::Nothing => false,
-            Holding::Shape => !matches!(self.tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water),
+            Holding::Shape => {
+                !matches!(self.tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave | ShapeTool::Edge)
+            }
             Holding::Coat => matches!(self.coat, CoatTool::Brush | CoatTool::Eraser),
         }
     }
@@ -752,6 +832,15 @@ impl TerrainTool {
     }
 
     fn changed(&mut self, blocks: &[BlockId]) {
+        let size = self.sheet.as_ref().map(|s| Resize::of(s.ground()));
+        if size != self.laid {
+            self.laid = size;
+            self.outbox.clear();
+            self.undrawn.clear();
+            self.uncounted.clear();
+            self.counted.clear();
+            return self.all_changed();
+        }
         self.outbox.extend(blocks);
         self.undrawn.extend(blocks);
         self.uncounted.extend(blocks);
@@ -782,6 +871,7 @@ impl TerrainTool {
     #[cfg(test)]
     pub(crate) fn build_for_test(&mut self) {
         self.built = self.sheet.as_ref().map(|s| s.recipe().clone());
+        self.built_caves = self.built.as_ref().map(Recipe::caves).unwrap_or_default();
     }
 
     fn middle(&self) -> [f32; 2] {
@@ -911,8 +1001,14 @@ impl TerrainTool {
         (first.paint == *ground.paint() && own.paint != first.paint).then_some(Op::Paint(own))
     }
 
-    /// Where `ray` meets the ground first.
+    /// Where `ray` meets the ground first. With Edge in hand it goes on past
+    /// the sheet at the height that was laid at.
     pub fn hit(&self, ray: &Ray) -> Option<Vec3> {
+        let past = || self.sheet.as_ref().filter(|_| self.edging()).and_then(|s| ground_hit(ray, s.recipe().z));
+        self.meets(ray).or_else(past)
+    }
+
+    fn meets(&self, ray: &Ray) -> Option<Vec3> {
         let len = (0..3).map(|a| ray.dir[a] * ray.dir[a]).sum::<f32>().sqrt();
         if !(len > 0.0) {
             return None;
@@ -1114,14 +1210,15 @@ impl DeskMut<'_> {
     /// is open.
     pub(crate) fn terrain_see_built(&mut self) {
         self.terrain.built = self.store.built_ground();
+        self.terrain.built_caves = self.terrain.built.as_ref().map(Recipe::caves).unwrap_or_default();
     }
 
     /// The next tick reads the open level's ground again.
     pub(crate) fn terrain_forget(&mut self) {
         let g = &mut *self.terrain;
         (g.sheet, g.opening, g.key, g.problem) = (None, None, None, None);
-        (g.gesture, g.run, g.under, g.cursor, g.source) = (None, None, None, None, None);
-        (g.game_refused, g.said, g.things, g.stood) = (None, None, None, None);
+        (g.gesture, g.run, g.under, g.cursor, g.source, g.chosen) = (None, None, None, None, None, None);
+        (g.game_refused, g.said, g.things, g.stood, g.grown, g.laid) = (None, None, None, None, None, None);
         g.outbox.clear();
         g.undrawn.clear();
         g.counted.clear();
@@ -1225,6 +1322,10 @@ impl DeskMut<'_> {
         let Some(op) = run.op() else { return self.terrain_give_up(run) };
         let (look, mut edit) = (self.terrain.land_look(&op), run.finish());
         let mut ops = vec![op];
+        if let Some((size, first)) = self.terrain.grown.take() {
+            edit = first.then(&edit);
+            ops.insert(0, size);
+        }
         if let (Some(look), Some(sheet)) = (look, self.terrain.sheet.as_mut()) {
             match sheet.attempt(std::slice::from_ref(&look)) {
                 Ok((worn, blocks)) => {
@@ -1263,6 +1364,12 @@ impl DeskMut<'_> {
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let mut blocks = Vec::new();
         let mut back = run.cancel(sheet.ground_mut()).map(|change| blocks.extend(change.blocks)).map_err(|e| e.to_string());
+        let grown = self.terrain.grown.take();
+        if back.is_ok()
+            && let Some((_, edit)) = grown
+        {
+            back = sheet.put_back(&edit).map(|all| blocks = all);
+        }
         if instead && back.is_ok() {
             back = sheet.redo(&clock).map(|change| blocks.extend(change.into_iter().flat_map(|c| c.blocks)));
         }
@@ -1290,7 +1397,7 @@ impl DeskMut<'_> {
         };
         let ops: Vec<Op> = step.ops.iter().map(&mut next).collect();
         let Some(seed) = seed else {
-            return Err(format!("{name} is not made from a seed: new land, weather, Roughen and Cliff are"));
+            return Err(format!("{name} is not made from a seed: new land, weather, Roughen, Cliff and Cave are"));
         };
         self.terrain_instead(&name, ops)?;
         self.terrain.ways.seed = seed;
@@ -1551,6 +1658,16 @@ impl DeskMut<'_> {
                     g.gesture = Some(Gesture::Lock { on: !held.other, last: [f32::INFINITY; 2], ops: Vec::new(), edit: Edit::default() });
                     return self.terrain_drag(at);
                 }
+                ShapeTool::Cave => {
+                    g.gesture =
+                        Some(Gesture::Dig { trail: Vec::new(), fill: held.other, ops: Vec::new(), edit: Edit::default(), why: None });
+                    return self.terrain_drag(at);
+                }
+                ShapeTool::Edge => {
+                    let (to, ends) = (Resize::of(sheet.ground()), edges::nearest(sheet.ground(), place));
+                    g.gesture = Some(Gesture::Edge { from: at, ends, to, loses: Ok(Loses::default()), full: false });
+                    return;
+                }
                 ShapeTool::Water if held.other => {
                     if sheet.ground().water().is_some()
                         && let Err(why) = self.terrain_do("Take the water away", vec![Op::Water { level: None }])
@@ -1564,7 +1681,7 @@ impl DeskMut<'_> {
                     if g.tool == ShapeTool::Water {
                         g.pressed = Some((place, sheet.ground().water().map_or(at[2], |level| level.max(at[2]))));
                     }
-                    g.gesture = Some(Gesture::Trial { from: at, grip: None, ops: Vec::new(), edit: Edit::default() });
+                    g.gesture = Some(Gesture::Trial { from: at, grip: None, again: false, ops: Vec::new(), edit: Edit::default() });
                     return self.terrain_drag(at);
                 }
                 _ => {}
@@ -1584,6 +1701,9 @@ impl DeskMut<'_> {
     /// The button is down and the pointer at `at`: on the ground, or for Pull
     /// up on the line straight up from where it went down.
     pub(crate) fn terrain_drag(&mut self, at: Vec3) {
+        if matches!(self.terrain.gesture, Some(Gesture::Edge { .. })) {
+            return self.terrain_edge_to(at);
+        }
         let g = &mut *self.terrain;
         let Some(mut gesture) = g.gesture.take() else { return };
         let place = [at[0], at[1]];
@@ -1610,10 +1730,13 @@ impl DeskMut<'_> {
                     }
                 }
             }
-            Gesture::Trial { from, grip, ops, edit } => {
-                let next = match grip {
-                    Some((which, was)) => g.on_both(vec![grips::moved(was, *which, *from, at, g.held.smooth)]),
-                    None => g.dragged(*from, at),
+            Gesture::Trial { from, grip, ops, edit, .. } => {
+                let next = match (grip.as_ref(), &g.sheet) {
+                    (Some((which, Op::Cave(was))), Some(sheet)) => {
+                        g.on_both(vec![Op::Cave(caves::moved(sheet.ground(), was, *which, *from, at))])
+                    }
+                    (Some((which, was)), _) => g.on_both(vec![grips::moved(was, *which, *from, at, g.held.smooth)]),
+                    (None, _) => g.dragged(*from, at),
                 };
                 if let (true, Some(sheet)) = (next != *ops, g.sheet.as_mut()) {
                     let back = sheet.put_back(edit);
@@ -1635,6 +1758,28 @@ impl DeskMut<'_> {
                             refused = Some(why);
                         }
                     }
+                }
+            }
+            Gesture::Dig { trail, fill, ops, edit, why } => {
+                if caves::goes_on(trail, place, *fill) {
+                    // Each is worked out on the ground as it was.
+                    let back = g.sheet.as_mut().map(|sheet| sheet.put_back(&std::mem::take(edit)));
+                    if let Some(Ok(blocks)) = back {
+                        g.changed(&blocks);
+                    }
+                    let next = if *fill { Ok(g.filled(trail)) } else { g.burrowed(trail) };
+                    let tried = next.and_then(|next| match g.sheet.as_mut() {
+                        Some(sheet) => sheet.attempt(&next).map(|(now, blocks)| (next, now, blocks)),
+                        None => Ok(Default::default()),
+                    });
+                    (*ops, *why) = match tried {
+                        Ok((next, now, blocks)) => {
+                            *edit = now;
+                            g.changed(&blocks);
+                            (next, None)
+                        }
+                        Err(why) => (Vec::new(), Some(why)),
+                    };
                 }
             }
             Gesture::Lock { on, last, ops, edit } => {
@@ -1667,13 +1812,23 @@ impl DeskMut<'_> {
     pub(crate) fn terrain_up(&mut self) {
         let Some(gesture) = self.terrain.gesture.take() else { return };
         self.terrain.said = None;
+        if let Gesture::Edge { to, .. } = gesture {
+            if let Err(why) = self.terrain_resize(to) {
+                self.error(why);
+            }
+            return;
+        }
         // A mirror taken up again takes along what it did, else what is asked.
-        let held = self.terrain.copies.held.take().map(|c| c.half.swap_teams);
+        let held = self.terrain.copies.held.take().map(|c| Along::of(&c.half));
         let things = match gesture {
             Gesture::Trial { grip: Some(_), .. } => held,
-            _ => self.terrain.ways.things.then_some(self.terrain.ways.swap),
+            _ => self.terrain.ways.along(),
         };
+        if let Gesture::Dig { trail, fill, ops, why, .. } = &gesture {
+            self.terrain_dug(trail, *fill, ops, why.as_deref());
+        }
         let (name, ops, edit) = match gesture {
+            Gesture::Dig { fill, ops, edit, .. } => (if fill { "Fill in a cave" } else { "Cave" }, ops, edit),
             Gesture::Stroke { name, drag } => (name, vec![Op::Stroke(drag.stroke().clone())], drag.finish()),
             Gesture::Lift { drag, .. } => {
                 let name = match (self.terrain.tool, rise(&drag.stroke().brush)) {
@@ -1685,6 +1840,7 @@ impl DeskMut<'_> {
             }
             Gesture::Trial { ops, edit, .. } => (self.terrain.tool.name(), ops, edit),
             Gesture::Lock { on, ops, edit, .. } => (if on { "Lock" } else { "Unlock" }, ops, edit),
+            Gesture::Edge { .. } => return,
         };
         // A stroke's other half is done when it is whole.
         let half = match (&ops[..], self.terrain.holding) {
@@ -1702,14 +1858,18 @@ impl DeskMut<'_> {
                 Err(why) => self.error(format!("the other half stays as it was: {why}")),
             }
         }
-        let mirrors = things.filter(|_| matches!(ops[..], [Op::Mirror(_)])).map(|swap| (swap, ops.clone()));
+        let mirrors = things.filter(|_| matches!(ops[..], [Op::Mirror(_)])).map(|along| (along, ops.clone()));
+        let caves = self.terrain.caves_left(&ops);
         let before = self.terrain_steps();
         if let Err(why) = self.terrain_keep(Step::new(name, ops), edit) {
             return self.error(why);
         }
-        if let Some((swap, ops)) = mirrors {
+        if !caves.is_empty() {
+            self.info(format!("no room on the other half for {}: it stays on this one alone", caves.join(", ")));
+        }
+        if let Some((along, ops)) = mirrors {
             let alone = self.terrain_steps() == before;
-            self.terrain_copy_drawn(&ops, swap, alone);
+            self.terrain_copy_drawn(&ops, along, alone);
         }
     }
 
@@ -1727,11 +1887,12 @@ impl DeskMut<'_> {
                 blocks.extend(sheet.redo(&clock)?.map(|c| c.blocks).unwrap_or_default());
                 Ok(blocks)
             }),
-            Gesture::Trial { grip: Some(_), edit, .. } => sheet.put_back(&edit).and_then(|mut blocks| {
+            Gesture::Trial { grip: Some(_), again: true, edit, .. } => sheet.put_back(&edit).and_then(|mut blocks| {
                 blocks.extend(sheet.redo(&clock)?.map(|c| c.blocks).unwrap_or_default());
                 Ok(blocks)
             }),
-            Gesture::Trial { edit, .. } | Gesture::Lock { edit, .. } => sheet.put_back(&edit),
+            Gesture::Trial { edit, .. } | Gesture::Lock { edit, .. } | Gesture::Dig { edit, .. } => sheet.put_back(&edit),
+            Gesture::Edge { .. } => Ok(Vec::new()),
         };
         match back {
             Ok(blocks) => self.terrain.changed(&blocks),

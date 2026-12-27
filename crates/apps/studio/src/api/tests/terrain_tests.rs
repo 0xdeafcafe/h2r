@@ -155,10 +155,30 @@ fn a_mirror_says_what_it_stood_on_the_other_half() {
     let line = json!({"op": "mirror", "line": [[-1.0, -30.0], [-1.0, 30.0]]});
     let done = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [hill(3.0), line], "things": true, "swap_teams": false}));
     assert_eq!(done["things"]["left_out"], json!(0));
+    assert_eq!((&done["things"]["water"], &done["things"]["stays"]), (&json!({"copied": 0, "taken": 0}), &json!([])));
     assert!(done["things"]["taken"].as_u64().unwrap() >= was as u64 && was > 0);
     assert_eq!(weapons(&app), 0);
     call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
     assert_eq!(weapons(&app), was);
+}
+
+#[test]
+fn a_mirror_takes_water_along_and_volumes_only_with_things() {
+    let t = Temp::new("terrain-water-along");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let pond = json!({"id": "pond", "look": "sea", "shape": {"rectangle": {"at": [12, 0], "size": [4, 4], "z": 1.2}}});
+    call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [{"op": "put", "body": pond}]}));
+    let line = json!({"op": "mirror", "line": [[0.0, 30.0], [0.0, -30.0]]});
+    let alone = json!({"ops": [line], "volumes": true});
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_DO, alone)), code::INVALID_PARAMS);
+    let ponds = |app: &crate::App| app.level_water().unwrap().bodies.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ponds(&app), ["pond"]);
+    let done = call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [line], "things": true, "volumes": true, "squads": true}));
+    assert_eq!(done["things"]["water"], json!({"copied": 1, "taken": 0}));
+    assert_eq!(ponds(&app), ["pond", "pond-b"]);
+    call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!(ponds(&app), ["pond"]);
 }
 
 #[test]
@@ -183,6 +203,59 @@ fn the_last_step_is_changed_by_its_handles_and_stays_one_step() {
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_ADJUST, json!({"handle": "nose", "to": [0, 0, 0]}))), code::INVALID_PARAMS);
     let undone = call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
     assert_eq!((&undone["ground"]["last"], &undone["handles"]), (&json!("Layers"), &json!([])));
+}
+
+#[test]
+fn a_cave_is_dug_changed_and_filled_in() {
+    let t = Temp::new("terrain-cave");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let short = api.call(&mut app, m::TERRAIN_CAVE, json!({"path": [[0, -20], [0, -16]]})).unwrap_err();
+    assert!(short.code == code::INVALID_PARAMS && short.message.contains("further in"), "{}", short.message);
+    let dug = call(&mut api, &mut app, m::TERRAIN_CAVE, json!({"path": [[0, -20], [0, 8]], "width": 4, "end": "wall"}));
+    let cave = &dug["ground"]["caves"][0];
+    assert_eq!((&cave["id"], &cave["width"], &cave["in_map"]), (&json!("cave-1"), &json!(4.0), &json!(false)));
+    assert_eq!((cave["openings"].as_array().unwrap().len(), &cave["roof_gone"]), (1, &Value::Null));
+    assert!((cave["length"].as_f64().unwrap() - 28.0).abs() < 1.0, "{cave}");
+    assert_eq!(dug["handles"], json!([]), "Cave is not in hand");
+    let held = call(&mut api, &mut app, m::TERRAIN_TOOL, json!({"hand": "ground", "tool": "cave"}));
+    let handles = held["handles"].as_array().unwrap();
+    let of = |id: &str| handles.iter().find(|h| h["handle"] == json!(id)).map(|h| h["at"].clone());
+    assert!(["start", "end", "width", "depth", "height"].iter().all(|id| of(id).is_some()) && of("room").is_none(), "{handles:?}");
+    let high = of("height").unwrap();
+    let to = json!([high[0], high[1], high[2].as_f64().unwrap() + 1.0]);
+    let higher = call(&mut api, &mut app, m::TERRAIN_ADJUST, json!({"handle": "height", "to": to}));
+    assert_eq!((&higher["ground"]["caves"][0]["height"], &higher["ground"]["steps"]), (&json!(3.0), &dug["ground"]["steps"]));
+
+    for bad in [json!({"path": [[0, 0]]}), json!({"path": [[0, -20], [0, 8]], "end": "door"}), json!({"fill": true}), json!({"fill": true, "id": "den"})] {
+        assert_eq!(code_of(api.call(&mut app, m::TERRAIN_CAVE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let none = call(&mut api, &mut app, m::TERRAIN_CAVE, json!({"fill": true, "id": "cave-1"}));
+    assert_eq!((&none["ground"]["caves"], &none["ground"]["last"]), (&json!([]), &json!("Fill in a cave")));
+}
+
+#[test]
+fn the_ground_is_made_larger_and_smaller() {
+    let t = Temp::new("terrain-resize");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let out = call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": 1, "north": 2, "dry_run": true}));
+    assert_eq!((&out["at"], &out["blocks"], &out["size"]), (&json!([-64.0, -32.0]), &json!([3, 4]), &json!([96.0, 128.0])));
+    assert_eq!(out["loses"], json!({"blocks": 0, "caves": [], "openings": [], "things": 0}));
+    let ground = |api: &mut Api, app: &mut App| call(api, app, m::TERRAIN_STATE, json!({}))["ground"].clone();
+    assert_eq!(ground(&mut api, &mut app)["blocks"], json!([2, 2]), "it was only asked");
+
+    call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": 1, "north": 2}));
+    let larger = ground(&mut api, &mut app);
+    assert_eq!((&larger["at"], &larger["blocks"], &larger["last"]), (&json!([-64.0, -32.0]), &json!([3, 4]), &json!("Larger ground")));
+    let out = call(&mut api, &mut app, m::TERRAIN_RESIZE, json!({"west": -2}));
+    assert_eq!((&out["blocks"], &out["loses"]["blocks"], &out["running"]), (&json!([1, 4]), &json!(8), &Value::Null));
+    call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!(ground(&mut api, &mut app)["blocks"], json!([3, 4]));
+
+    for bad in [json!({}), json!({"west": 0}), json!({"west": -3}), json!({"east": 0.5}), json!({"north": 200}), json!({"west": -3, "east": 9})] {
+        assert_eq!(code_of(api.call(&mut app, m::TERRAIN_RESIZE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
 }
 
 #[test]

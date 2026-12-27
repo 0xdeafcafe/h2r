@@ -271,20 +271,23 @@ impl Gauges {
     }
 
     /// The player, then each vehicle, as the ground's brush judges them
-    /// (`ground_edit::Ground::climb`). A vehicle's width is its bounding
-    /// sphere's until it is measured, which is never too narrow. Its slope is
+    /// (`ground_edit::Ground::climb`). A vehicle's width and height are its
+    /// bounding sphere's until they are measured, which is never too small.
+    /// Its slope is
     /// the one it was seen to climb, or else the one its grip is gone at; one
     /// that hovers has none until it is measured, and the brush says so.
     pub fn climbers(&self) -> Vec<ground_edit::Climber> {
         let player = ground_edit::Climber {
             name: "player".into(),
             width: self.radius * 2.0,
+            tall: Some(self.stand),
             slope: Some(self.slope_degrees),
             step: self.measured.step,
         };
         let vehicles = self.vehicles.iter().map(|v| ground_edit::Climber {
             name: v.name.clone(),
             width: v.measure.width.unwrap_or(v.bound_radius * 2.0),
+            tall: Some(v.measure.height.unwrap_or(v.bound_radius * 2.0)),
             slope: self.measured.climb.get(&v.name).copied().or(v.grip_degrees),
             step: None,
         });

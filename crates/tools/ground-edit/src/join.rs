@@ -7,9 +7,10 @@
 //! the sheet's own samples, so there is no crack on either side. The strip
 //! is worked out when it is asked for, so it follows later strokes.
 //!
-//! A structure from a library is placed the same way: the placer moves the
-//! rim it measured to where the piece stands, applies one
-//! [`crate::Op::Join`] a rim, and draws and collides with
+//! A cave dug in the ground ([`crate::cave`]) has a join a mouth, which it
+//! makes and takes away itself. A structure from a library is placed the same
+//! way: the placer moves the rim it measured to where the piece stands,
+//! applies one [`crate::Op::Join`] a rim, and draws and collides with
 //! [`Ground::strips`] beside the piece's own triangles.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,7 @@ use std::collections::BTreeMap;
 use mesh_edit::Falloff;
 use serde::{Deserialize, Serialize};
 
+use crate::cave::is_mouth;
 use crate::outline::{Outline, area, cross, meet, sub};
 use crate::sheet::{Bits, CELL, Draft, Ground, Z_UNITS};
 use crate::{Result, bad, within};
@@ -74,20 +76,12 @@ impl Join {
     /// The ground with this join on it.
     pub(crate) fn draft(&self, base: &Ground) -> Result<Draft> {
         let blend = within("join blend", self.blend, 0.0, 64.0)?;
-        if self.id.is_empty() {
-            return Err(bad("join", "it needs a name"));
+        if self.id.is_empty() || is_mouth(&self.id) {
+            return Err(bad("join", "it needs a name, and not one a cave's mouth has"));
         }
         let rim = self.rim()?;
-        let mine = Mask::of(base, &rim).ok_or_else(|| bad("join", "the outline leaves the ground"))?;
-        strip(base, self, &rim, &mine)?;
         let mut joins: Vec<Join> = base.joins().iter().filter(|j| j.id != self.id).cloned().collect();
-        let taken: Vec<usize> = mine.cells(base).collect();
-        for other in &joins {
-            let theirs = other.rim().ok().and_then(|o| Mask::of(base, &o));
-            if theirs.is_some_and(|m| m.cells(base).any(|i| taken.binary_search(&i).is_ok())) {
-                return Err(bad("join", format!("it overlaps the join \"{}\"", other.id)));
-            }
-        }
+        meets(base, &joins, self)?;
         joins.push(self.clone());
         let mut out = Draft { joins: Some(joins), ..Draft::default() };
         if blend > 0.0 {
@@ -109,8 +103,27 @@ impl Join {
     }
 }
 
+/// Checks that `join` lies on the ground, that a strip fits round it, and
+/// that it takes nothing one of `others` does.
+pub(crate) fn meets(base: &Ground, others: &[Join], join: &Join) -> Result<()> {
+    let rim = join.rim()?;
+    let mine = Mask::of(base, &rim).ok_or_else(|| bad("join", "the outline leaves the ground"))?;
+    strip(base, join, &rim, &mine)?;
+    let taken: Vec<usize> = mine.cells(base).collect();
+    for other in others {
+        let theirs = other.rim().ok().and_then(|o| Mask::of(base, &o));
+        if theirs.is_some_and(|m| m.cells(base).any(|i| taken.binary_search(&i).is_ok())) {
+            return Err(bad("join", format!("it overlaps the join \"{}\"", other.id)));
+        }
+    }
+    Ok(())
+}
+
 /// The ground with join `id` taken off: the sheet is whole again there.
 pub(crate) fn unjoin(base: &Ground, id: &str) -> Result<Draft> {
+    if is_mouth(id) {
+        return Err(bad("join", format!("\"{id}\" is a cave's mouth: fill in the cave")));
+    }
     let joins: Vec<Join> = base.joins().iter().filter(|j| j.id != id).cloned().collect();
     if joins.len() == base.joins().len() {
         return Err(bad("join", format!("there is no join \"{id}\"")));
@@ -131,10 +144,12 @@ pub(crate) fn covered(ground: &Ground, joins: &[Join]) -> Bits {
     out
 }
 
-/// Whether some join keeps the ground at a place as it is.
+/// Whether some join, or the roof of a cave, keeps the ground at a place as
+/// it is.
 pub(crate) fn keeper(ground: &Ground) -> impl Fn([f64; 2]) -> bool + '_ {
     let rims: Vec<_> = ground.joins().iter().filter_map(|j| Some((j, j.rim().ok()?))).collect();
-    move |p| rims.iter().any(|(j, rim)| j.keeps(rim, p))
+    let over_cave = ground.over_cave();
+    move |p| over_cave(p) || rims.iter().any(|(j, rim)| j.keeps(rim, p))
 }
 
 impl Ground {

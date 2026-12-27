@@ -15,8 +15,11 @@
 //! The same triangles are drawn ([`BlockMesh`]) and walked on
 //! ([`Built::polygons`]), so a bullet hits what is seen.
 
+use std::sync::Arc;
+
 use collision_build::{Limits, Polygon};
 
+use crate::cave::Lining;
 use crate::join::Strip;
 use crate::sheet::{BlockId, CELL, CELLS, Ground, SAMPLES, Z_UNITS};
 use crate::{Error, Result, bad, within};
@@ -29,7 +32,8 @@ pub const MOST_TRIANGLES: usize = Limits::HALO2.surfaces;
 /// What a build may spend.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
-    /// At most this many triangles, the strips at joins counted. Buildings
+    /// At most this many triangles, the strips at joins and the caves' rock
+    /// counted. Buildings
     /// and brushes share the level's [`MOST_TRIANGLES`], and the collision
     /// compiler splits some surfaces, so the default leaves half.
     pub triangles: usize,
@@ -64,6 +68,8 @@ pub struct Built {
     /// Every block, row by row. One that is all hole is empty.
     pub blocks: Vec<BlockMesh>,
     pub strips: Vec<Strip>,
+    /// The rock of each cave.
+    pub linings: Vec<Arc<Lining>>,
     /// The tolerance used: the one asked for, or the smallest that fits.
     pub tolerance: f32,
     /// The furthest any sample is from the triangle over it, in world units.
@@ -79,13 +85,16 @@ impl Built {
     pub fn count(&self) -> usize {
         self.blocks.iter().map(|b| b.triangles.len()).sum::<usize>()
             + self.strips.iter().map(|s| s.triangles.len()).sum::<usize>()
+            + self.linings.iter().map(|l| l.faces.len()).sum::<usize>()
     }
 
-    /// Each triangle's corners: the blocks' in order, then the strips'.
+    /// Each triangle's corners: the blocks' in order, then the strips', then
+    /// the caves'.
     pub fn faces(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
         let blocks = self.blocks.iter().map(|b| (&b.positions, &b.triangles));
         let strips = self.strips.iter().map(|s| (&s.positions, &s.triangles));
-        blocks.chain(strips).flat_map(|(p, t)| t.iter().map(move |t| t.map(|i| p[usize::from(i)])))
+        let ground = blocks.chain(strips).flat_map(|(p, t)| t.iter().map(move |t| t.map(|i| p[usize::from(i)])));
+        ground.chain(self.linings.iter().flat_map(|l| l.faces.iter().map(|t| t.map(|c| c.0))))
     }
 
     /// The same triangles for the collision compiler. `material` gives each
@@ -117,7 +126,9 @@ impl Ground {
             return Err(bad("budget", why));
         }
         let strips = self.strips()?;
-        let fixed = 2 * self.blocks()[0] * self.blocks()[1] + strips.iter().map(|s| s.triangles.len()).sum::<usize>();
+        let linings: Vec<Arc<Lining>> = self.caves().iter().map(|c| c.lining.clone()).collect();
+        let rock = linings.iter().map(|l| l.faces.len()).sum::<usize>();
+        let fixed = 2 * self.blocks()[0] * self.blocks()[1] + strips.iter().map(|s| s.triangles.len()).sum::<usize>() + rock;
         let matters = self.matters(keep);
         // Differences are held doubled, so they stay whole numbers.
         let asked = (f64::from(budget.tolerance) * Z_UNITS * 2.0).floor() as i32;
@@ -129,7 +140,7 @@ impl Ground {
             worst = worst.max(off);
         }
         let tolerance = if limit == asked { budget.tolerance } else { (f64::from(limit) / (Z_UNITS * 2.0)) as f32 };
-        Ok(Built { blocks, strips, tolerance, worst: (worst / Z_UNITS) as f32 })
+        Ok(Built { blocks, strips, linings, tolerance, worst: (worst / Z_UNITS) as f32 })
     }
 
     /// How much each sample matters: twice its distance from the middle of
