@@ -3,7 +3,7 @@
 #![allow(unsafe_code)]
 
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
@@ -471,7 +471,7 @@ fn no(e: &anyhow::Error) -> Answer {
 }
 
 /// The blocks of one file.
-fn take(mut part: crate::store::Part, reads: &mut impl Read, writes: &mut Writes) -> Result<()> {
+fn take(mut part: crate::store::Part, reads: &mut impl BufRead, writes: &mut Writes) -> Result<()> {
     let needs = part.needs.clone();
     say(
         writes,
@@ -484,6 +484,10 @@ fn take(mut part: crate::store::Part, reads: &mut impl Read, writes: &mut Writes
     // what follows them would be taken for a line.
     let mut wrong = None;
     for _ in &needs {
+        // A sender can stop at a block boundary and leave the partial file.
+        if reads.fill_buf()?.is_empty() {
+            return Ok(());
+        }
         let [n, len] = [read_array::<4>(reads)?, read_array::<4>(reads)?].map(u32::from_le_bytes);
         ensure!(u64::from(len) <= parts::BLOCK, "a block that is too long");
         bytes.resize(len as usize, 0);

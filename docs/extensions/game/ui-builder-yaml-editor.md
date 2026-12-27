@@ -167,7 +167,7 @@ named state without a disc and holds it to the design system:
 | `place` | a title and a legend where most of their kind's are (a list by its skin, a dialog by its base) |
 | `legend` | the legend's format (`legend::well_formed`) |
 | `case` | a dialog's, a code entry's and a picker's title in capitals (`DYNAMIC` titles aside) |
-| `pitch` | a list's rows its skin's row height apart (`row_controls`, `row_default`) |
+| `pitch` | neighbouring rows in each column are a skin's row height apart (`row_controls`, `row_default`) |
 | `fit` | a title and a legend fit their rectangles |
 | `items` | a list's item widgets are the rows it lays out (`list_class::item_widgets`), so no row is on a widget never placed, and no list draws more rows than it lays out ("Item count") |
 | `scroll` | a scroll arrow shows only on a list with more rows than it lays out, inside a dialog's panel or, on a screen, inside the screen and the title-safe area's height ("Scroll arrows") |
