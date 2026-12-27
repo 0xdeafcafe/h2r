@@ -366,6 +366,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // Devices that are nobody's, one of them with a paused game.
         n if n.starts_with("device.") && !matches!(n, m::DEVICE_BUILD | m::DEVICE_SIGNING) => {
             devices_tests::setup(app);
+            if n == m::DEVICE_PICTURE {
+                app.ask_device(&crate::devices::Ask::Picture { device: "tv".into() }).unwrap();
+                app.poll_devices();
+            }
         }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.

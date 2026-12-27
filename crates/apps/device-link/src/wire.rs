@@ -86,6 +86,18 @@ pub struct Start {
     /// The game type a multiplayer level is played with, as the text of its
     /// file (`.h2variant`); the level's own without one.
     pub variant: Option<String>,
+    /// Bots that play a multiplayer level with the person.
+    pub bots: Option<Bots>,
+    /// The mission a campaign level is played as: one level of a
+    /// `campaign.toml`, as text.
+    pub mission: Option<String>,
+}
+
+/// As `h2 play --bots` and `--bot-difficulty` have them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bots {
+    pub count: u8,
+    pub difficulty: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

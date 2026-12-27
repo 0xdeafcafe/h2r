@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use device_link::client::{Client, NoLink, Stopped};
 use device_link::pairing::{HOLD, PAIR, STATE, Where};
+pub use device_link::wire::Bots;
 use device_link::wire::{Set, Start, State, Status};
 use serde_json::json;
 
@@ -74,6 +75,10 @@ pub struct Front {
     pub set: Vec<(String, String)>,
     /// The game type, as the text of its file; the level's own without one.
     pub variant: Option<String>,
+    pub bots: Option<Bots>,
+    /// The mission it is played as, as the text of one level of a
+    /// `campaign.toml`.
+    pub mission: Option<String>,
 }
 
 /// The file beside a copy that says it is played as it was written
@@ -653,6 +658,8 @@ impl Does<'_> {
                 play: front.copy.is_some(),
                 set: front.set.clone(),
                 variant: front.variant.clone(),
+                bots: front.bots.clone(),
+                mission: front.mission.clone(),
             },
         }
     }

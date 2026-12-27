@@ -473,6 +473,8 @@ pub struct Bridge {
     pub hold_next: bool,
     /// The package that is being built for the game (`play::with_package`).
     pub package_build: Option<super::with_package::PackageBuild>,
+    /// The bots the next start has (`Play::bots`), for a start on a device.
+    pub bots: Option<boot::editor_bots::Request>,
     /// The simulation's seats, overriding the Game panel's picker when
     /// the variant launch is queued.
     pub bots_next: Option<u8>,
@@ -659,6 +661,7 @@ impl Default for Bridge {
             superbounce: false,
             hold_next: false,
             package_build: None,
+            bots: None,
             bots_next: None,
             sim_speed_next: None,
             sim_speed: 1,

@@ -4,6 +4,7 @@
 //! last game there ended.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 
@@ -188,6 +189,7 @@ impl Devices {
     /// The game's picture, or why there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>, live: &Live, room: [f32; 2]) {
         let ui = cx.ui;
+        cx.app.devices.looked = Some((live.device.clone(), Instant::now()));
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = live.shot.size;
         let whole = w > 0 && h > 0 && live.shot.rgba.len() == (w as usize * h as usize * 4);
@@ -205,10 +207,7 @@ impl Devices {
             }
             (Some(picture), _) => {
                 icon::fitted(ui, picture, [w as f32, h as f32], room);
-                let words = match &live.view {
-                    View::Stills { age_s } => format!("A still, {} s old. A live picture does not come from this device", age_s.round() as u32),
-                    _ => String::new(),
-                };
+                let words = told::view(&live.view);
                 end_at(ui, [x, y + room[1]]);
                 if !words.is_empty() {
                     text(ui, &crate::theme::paint(), x + space::EDGE, y + room[1], size::ROW, room[0] - 2.0 * space::EDGE, t::DIM, &words);
@@ -309,7 +308,7 @@ mod tests {
 
     #[test]
     fn frames_are_said_in_both_ways() {
-        let mut live = stand_in::live("tv", View::Live);
+        let mut live = stand_in::live("tv", stand_in::LIVE);
         live.frame_ms = vec![20.0; 12];
         assert_eq!(frames_words(&live), "20.0 ms a frame, 50 a second");
         assert_eq!(memory_words(&Live { memory_mb: vec![1200.0], ..Live::default() }), "1200 MB of memory");

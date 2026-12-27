@@ -276,9 +276,23 @@ pub enum View {
     None(String),
     #[default]
     Waits,
-    /// A picture now and then, the last this many seconds old.
+    /// The last picture, this many seconds old: nobody looked since, or the
+    /// game drew nothing new.
     Stills { age_s: f32 },
-    Live,
+    /// Small pictures as the game draws them, `per_s` a second. `held` while
+    /// they are fewer than could come, so that the game keeps its speed.
+    Live { per_s: f32, held: bool },
+}
+
+/// A picture as large as the game draws, which is taken when it is asked for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Still {
+    #[default]
+    Unasked,
+    Waits,
+    Here(Shot),
+    /// None came, with why.
+    Not(String),
 }
 
 /// A picture of the game: RGBA, tight. `serial` goes up with each.
@@ -299,6 +313,9 @@ pub struct Live {
     pub for_s: f32,
     pub view: View,
     pub shot: Shot,
+    /// What [`Ask::Picture`] brought. Whoever takes it leaves
+    /// [`Still::Unasked`].
+    pub still: Still,
     pub paused: bool,
     /// Edits made here show there.
     pub edits: bool,
@@ -608,6 +625,8 @@ pub enum Ask {
     Resume { device: String },
     /// One tick of the game.
     Step { device: String },
+    /// One picture as large as the game draws, for [`Live::still`].
+    Picture { device: String },
     Debugger { device: String },
     /// Reads what is on it.
     Read { device: String },

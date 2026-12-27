@@ -994,7 +994,8 @@ The toolbar's **Played as** list and the Game panel's **Bots** section pick the
 count (None, 1 to 15) and the difficulty, each from a list, and
 `game.start {bots, bot_difficulty}` sets the same choice (`Play::bots`).
 Every later start passes it (`Launch::bots`) until it is changed, a Forge
-start included. Without bots the game is the level boot's local game.
+start and a multiplayer level on a
+[device](../device-play/device-play.md#the-level-that-is-open) included. Without bots the game is the level boot's local game.
 
 ### Forge in the own game
 

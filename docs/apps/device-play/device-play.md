@@ -55,12 +55,22 @@ program, the menu, the two shared maps, the fonts and the menu's films.
 ## The level that is open
 
 `play/for_device.rs` in Studio writes the copy Play starts here: with the
-edits that are not saved, the game type of the Play menu, and the package in
-front, which is built in on the run's thread.
+edits that are not saved, and the package in front, which is built in on the
+run's thread. The rest goes with the start (`device_link::wire::Start`), and
+another choice is a new start with no new install:
+
+| Goes along | From | On the device |
+|---|---|---|
+| Game type and loadout | the Play menu | `Request::set_variant` |
+| Bots, with a multiplayer level | **Played as** | `boot::editor_bots`: the device hosts the level on its own loopback, where nothing else can join |
+| Difficulty, skulls, start and end | the mission started from its campaign's page | `level_boot::set_mission`; no game type and no bots |
 
 - A level set to another game's sandbox is refused, for the device has no
   store to build it from.
-- A mission's settings, bots and baked light of the person's own do not go.
+- A light the person baked over a level does not go. It is no file of the
+  package but lies beside the maps here (`<data>/lightmaps`), under the
+  checksum of this computer's own copy. A map package's own light goes with
+  its map when that is sent (`items.rs`).
 - An Xbox takes only the whole game (`xbox.rs`).
 
 A copy that is loaded over a running game is sent under a new name, since a
@@ -75,7 +85,9 @@ and Studio's pairing work on it as on a game that runs here.
 | What | How |
 |---|---|
 | Log | the app's own output, as it is written |
-| Picture | the game writes one every 2 s while somebody looks |
+| Picture | while the Devices page draws it: JPEGs 640 wide on one connection (`render.picture`, [asked for](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture) one by one), 15 a second at most. The next is asked for once the last is here |
+| Its rate | begins at 2 a second and grows while the game's frame time stays within 15 % of its best; halves each second it does not, down to 1 a second. A game that is as slow with hardly a picture is taken to be that slow (`pace.rs`) |
+| A whole picture | one, as large as the game draws, when `device.picture` asks (`host.screenshot`) |
 | Frame time, memory | once a second |
 | Pause, resume, step | under a session claim, which is let go of with the game |
 | Crashes | Apple's reports and `atos`; Android's crash log and `llvm-symbolizer`. Names are looked up only in the build the report names |

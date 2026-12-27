@@ -986,7 +986,7 @@ holds a slow picture or recording.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
+| `render.picture.open` | read | `{width?, fps?, transport?, asked?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
 | `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, timing, error}` |
 
@@ -998,13 +998,15 @@ largest frame, `[width, width]`; each frame's own size is in its slot and
 its event. A surface takes no `width` (`INVALID_PARAMS`): its frames are
 the game's own size, and `size` is `[0, 0]`; its `fps` is 1 to 240,
 default 240 (every presented frame). A game with no frame source (no
-window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`.
+window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`. A game on a
+person's own Apple device or Quest has one once a computer is paired with it
+([device-link.md](../../apps/device-play/device-link.md)).
 
 | Transport | Where | Per frame | Used by |
 |---|---|---|---|
 | `surface` | same Mac, Metal with unified memory | one GPU copy into a shared surface; no readback, no CPU copy | Studio's World and Game panel, first |
 | `ring` | same machine | a GPU readback, a CPU scale and a copy into the mapped file; the reader copies and uploads | Studio when the surface is refused; `h2 agent picture` |
-| `stream` | over `tcp://` | a readback, a scale and a JPEG | `h2 agent picture` on a remote game |
+| `stream` | over `tcp://`, or the paired link to a device | a readback, a scale and a JPEG | `h2 agent picture` on a remote game; Studio's Devices page |
 
 The local surface and ring transports carry an optional camera alongside
 each frame. The slot protects the eye, forward and up vectors, vertical
@@ -1082,6 +1084,19 @@ u32 payload length (at most 16 MiB), then a u32 header length, the
 `picture` event's fields as JSON, and a JPEG (quality 75, no alpha)
 (`agent_proto::picture::read_stream_frame`). At most three frames wait
 for the socket; a frame that finds the queue full is not read back.
+
+With `asked: true` the reader sets the pace: a frame goes out only after a
+line `next` on the stream's own connection
+(`agent_proto::picture::ask_stream_frame`), and asks before it are one. So
+one frame at most is on its way, however slow the link is, and nothing is
+read back for a reader that asked for none. `fps` still bounds the rate, and
+a game that draws nothing new keeps the ask until it does. A ring or a
+surface refuses `asked` with `INVALID_PARAMS`.
+
+On a device the frame is halved on the GPU while it is at least as wide as
+the widest picture that is due, and read back then
+(`crates/apps/app/src/picture/small.rs`): of a frame of 3840 x 2160 that is
+960 x 540.
 
 **Recording with game sound.** In a private local game with logical audio
 time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run

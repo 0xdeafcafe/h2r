@@ -94,8 +94,10 @@ pub use linked::*;
 mod linked {
     use std::sync::OnceLock;
 
+    use anyhow::Context;
     use device_link::host::{App, Host, Next, begin as listen};
     use device_link::store::Places;
+    use device_link::wire::Bots;
 
     use super::{Layout, OsString, Where, with_sent};
 
@@ -193,23 +195,50 @@ mod linked {
             .collect()
     }
 
-    /// The level of this start with its game type. Nothing where the
-    /// environment says all there is to it.
+    /// The level of this start with its game type, its bots and its
+    /// mission. Nothing where the environment says all there is to it.
     pub fn level(layout: &Layout) -> anyhow::Result<Option<boot::level_boot::Request>> {
         let Some(Next::Go(start)) = link().map(|l| l.host.next()) else {
             return Ok(None);
         };
-        let (Some(level), Some(variant)) = (start.level, start.variant) else {
+        let Some(level) = start.level else {
             return Ok(None);
         };
+        if start.variant.is_none() && start.bots.is_none() && start.mission.is_none() {
+            return Ok(None);
+        }
         let mut request = boot::level_boot::resolve_in(
             &layout.disc,
             Some(&layout.data),
             &level,
             Default::default(),
         )?;
-        request.set_variant(&variant)?;
+        if let Some(variant) = &start.variant {
+            request.set_variant(variant)?;
+        }
+        if let Some(bots) = &start.bots {
+            seat(&request, bots)?;
+        }
+        if let Some(mission) = &start.mission {
+            let mission = content::campaign_list::LevelInfo::parse(mission)
+                .context("the mission the computer sent")?;
+            boot::level_boot::set_mission(&request, &mission)?;
+        }
         Ok(Some(request))
+    }
+
+    /// The boot then hosts the level for them, on this device alone.
+    fn seat(level: &boot::level_boot::Request, bots: &Bots) -> anyhow::Result<()> {
+        use boot::editor_bots::{Difficulty, Request, request};
+        anyhow::ensure!(
+            level.kind == boot::level_boot::Kind::Multiplayer,
+            "bots play multiplayer levels, and {} is a campaign level",
+            level.name
+        );
+        Difficulty::parse(&bots.difficulty)
+            .and_then(|difficulty| Request::new(bots.count, difficulty))
+            .and_then(request)
+            .map_err(anyhow::Error::msg)
     }
 
     pub fn runs(module: &str) {

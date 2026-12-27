@@ -51,6 +51,7 @@ can't reach devices here.
 | `Board` | The devices, the runs, the games that answer, crashes, what is on each, a set-up |
 | `Ask` | Look, play, stop, pause, step, debugger, read, send, remove, bring, clean, forget, and the steps of a set-up |
 | `Hub::goes` | Where Play goes, kept in `play-on.json` |
+| `Hub::mission` | The mission a device was last sent, for each new start there until its game has ended |
 | `Hub::sends` | What goes to each kind of device and who signs it, kept in `device-sends.json` |
 | `device_hub::stand_in` | Devices that are nobody's, for the tests and the captures |
 
@@ -111,7 +112,7 @@ here shows there, and has the run while it is under way.
 
 | Part | With less |
 |---|---|
-| Its picture, live | Stills with their age, or why there is none |
+| Its picture, live, with how many come a second | How old the last one is, or why there is none |
 | Pause, one step, stop, **Open in the debugger** | Off, with why |
 | Frame times and memory of the last two minutes | Two lines of words in a low window |
 | Its log, by level and by the words that are in it | |

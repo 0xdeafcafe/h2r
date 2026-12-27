@@ -39,7 +39,7 @@ the connection goes on.
 | `files`, `plan` | What a set holds; which of some files it lacks |
 | `put` | One file by its blocks' hashes. The device names those it lacks, and only they follow |
 | `commit`, `remove`, `get` | Makes the files what the set holds; takes some away; reads one back |
-| `start` | Begins the game that was held: the level, its game type, settings of this run |
+| `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
 | `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
 | `agent` | The connection is the game's agent API from here on |
 | `log` | The app's output from a line on |

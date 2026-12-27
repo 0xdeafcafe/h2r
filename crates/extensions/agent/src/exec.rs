@@ -634,8 +634,12 @@ impl Agent {
             }
         };
         let mut s = self.lock();
-        if s.conns.get(&conn).is_none_or(|c| c.streaming) {
-            return;
+        match s.conns.get(&conn) {
+            None => return,
+            // It takes no more requests: a line asks for a picture stream's
+            // next frame (`agent_proto::picture::ask_stream_frame`).
+            Some(c) if c.streaming => return s.pictures.asks(conn),
+            Some(_) => {}
         }
         // A method this host can't answer is refused here, before it can
         // queue, wait or run on any thread.

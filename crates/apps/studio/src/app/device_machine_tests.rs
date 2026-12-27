@@ -61,7 +61,7 @@ fn reaches(temp: &Temp) -> Reaches {
         drivers: |_| None,
         wake: Arc::new(|| {}),
     };
-    Reaches::with(config, true)
+    Reaches::with(config)
 }
 
 #[test]

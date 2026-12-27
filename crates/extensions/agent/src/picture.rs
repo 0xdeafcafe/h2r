@@ -18,7 +18,8 @@
 //! The idle skip: a ring or surface whose newest frame stays unread for
 //! [`IDLE_AFTER`] gets no frames, and a stream whose queue is full gets
 //! none, so a client that stops reading costs the game no readbacks.
-//! When nothing is due the worker reads nothing.
+//! When nothing is due the worker reads nothing. A stream opened with
+//! `asked` gets one frame for each line its reader sends ([`Pictures::asks`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,11 @@ pub trait FrameFeed: Send + Sync {
     fn ready(&self) -> Result<(), String>;
     /// The newest presented frame unless it is `after` ([`Grabbed::seq`]).
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String>;
+    /// The same for pictures `width` wide at most: a source that gives the
+    /// frame smaller for less does ([`wire::Grab`]).
+    fn grab_for(&self, after: Option<u64>, _width: u32) -> Result<Option<Grabbed>, String> {
+        self.grab(after)
+    }
     /// The source's handoff counters, when it reports them.
     fn handoff(&self) -> Option<wire::Handoff> {
         None
@@ -95,7 +101,11 @@ impl FrameFeed for HubFeed {
     }
 
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
-        wire::hub().grab(after)
+        self.grab_for(after, u32::MAX)
+    }
+
+    fn grab_for(&self, after: Option<u64>, width: u32) -> Result<Option<Grabbed>, String> {
+        wire::hub().grab(after, width)
     }
 
     fn handoff(&self) -> Option<wire::Handoff> {
@@ -144,11 +154,17 @@ struct Entry {
     /// the pair it went to.
     last_seq: Option<u64>,
     generation: u64,
+    /// For a stream whose frames are asked for: whether one is.
+    asked: Option<bool>,
 }
 
 impl Entry {
-    /// Skipped: a ring unread for [`IDLE_AFTER`], a full stream queue.
+    /// Skipped: a ring unread for [`IDLE_AFTER`], a full stream queue, a
+    /// stream whose reader asked for no more.
     fn idle(&mut self, now: Instant) -> bool {
+        if self.asked == Some(false) {
+            return true;
+        }
         let read = match &*self.out {
             Out::Ring { ring, .. } => ring.read_ack(),
             Out::Surface { block, .. } => block.read_ack(),
@@ -184,6 +200,8 @@ struct Inner {
     open: BTreeMap<u64, Entry>,
     /// The source's number of the newest frame read back.
     last_seq: Option<u64>,
+    /// Something changed since the worker last looked.
+    nudged: bool,
     worker: bool,
     error: Option<String>,
     /// The live recording (`render.record`), and the newest finished one.
@@ -410,6 +428,7 @@ impl Pictures {
                 events_dropped: 0,
                 last_seq: None,
                 generation: 0,
+                asked: params.asked.unwrap_or(false).then_some(false),
             },
         );
         Ok(Opened {
@@ -436,7 +455,23 @@ impl Pictures {
             e.next_due = now;
             e.read_moved = now;
         }
+        // A game that stands still presents nothing newer: whoever comes to
+        // it sees the frame that is there.
+        inner.last_seq = None;
+        inner.nudged = true;
         self.ensure_worker(&mut inner);
+        drop(inner);
+        self.wake.notify_all();
+    }
+
+    /// The reader of `conn`'s stream takes one more frame. A stream that
+    /// sends by itself ([`wire::OpenParams::asked`]) takes no notice.
+    pub(crate) fn asks(&self, conn: ConnId) {
+        let mut inner = self.lock();
+        for e in inner.open.values_mut().filter(|e| e.conn == conn) {
+            e.asked = e.asked.map(|_| true);
+        }
+        inner.nudged = true;
         drop(inner);
         self.wake.notify_all();
     }
@@ -684,9 +719,9 @@ impl Pictures {
                 Pump::NoFrame => std::thread::sleep(NO_FRAME_POLL),
                 Pump::Failed(_) => std::thread::sleep(FAILED_POLL),
                 Pump::Wait(until) => {
-                    let inner = self.lock();
+                    let mut inner = self.lock();
                     let wait = until.saturating_duration_since(Instant::now());
-                    if !wait.is_zero() {
+                    if !std::mem::take(&mut inner.nudged) && !wait.is_zero() {
                         let _ = self.wake.wait_timeout(inner, wait);
                     }
                 }
@@ -746,8 +781,16 @@ impl Pictures {
                 _ => Pump::Published(copied),
             };
         }
+        // A recording keeps the size it began with.
+        let width = if record_due {
+            u32::MAX
+        } else {
+            let inner = self.lock();
+            let widths = due.iter().filter_map(|id| inner.open.get(id)).map(|e| e.width);
+            widths.max().unwrap_or(u32::MAX)
+        };
         let asked = Instant::now();
-        let grabbed = match self.feed.grab(after) {
+        let grabbed = match self.feed.grab_for(after, width) {
             Ok(Some(g)) => g,
             Ok(None) if copied > 0 => return Pump::Published(copied),
             Ok(None) => return Pump::NoFrame,
@@ -818,7 +861,10 @@ impl Pictures {
                             lines.push((id, e.out.clone(), line));
                         }
                     }
-                    Out::Stream(_) => streams.push((id, e.out.clone(), event, pixels.clone())),
+                    Out::Stream(_) => {
+                        e.asked = e.asked.map(|_| false);
+                        streams.push((id, e.out.clone(), event, pixels.clone()));
+                    }
                     Out::Surface { .. } => unreachable!("surfaces are pumped apart"),
                 }
                 published += 1;
@@ -843,7 +889,12 @@ impl Pictures {
             let jpeg = match encode_jpeg(&pixels, (event.width, event.height)) {
                 Ok(j) => j,
                 Err(e) => {
-                    self.lock().error = Some(e);
+                    let mut inner = self.lock();
+                    inner.error = Some(e);
+                    // What was asked for did not go.
+                    if let Some(e) = inner.open.get_mut(&id) {
+                        e.asked = e.asked.map(|_| true);
+                    }
                     continue;
                 }
             };

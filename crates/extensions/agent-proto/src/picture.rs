@@ -183,6 +183,10 @@ pub struct OpenParams {
     pub fps: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<Transport>,
+    /// A stream whose frames are asked for one by one ([`ask_stream_frame`]):
+    /// the reader decides how fast they come, and one at most is on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<bool>,
 }
 
 impl OpenParams {
@@ -207,6 +211,9 @@ impl OpenParams {
         }
         if !(1..=max_fps).contains(&fps) {
             return Err(format!("fps must be 1 to {max_fps}"));
+        }
+        if self.asked == Some(true) && transport != Transport::Stream {
+            return Err("only a stream's frames are asked for one by one".into());
         }
         Ok((width, fps, transport))
     }
@@ -742,6 +749,13 @@ pub fn read_stream_frame(r: &mut impl Read) -> io::Result<StreamFrame> {
     Ok(StreamFrame { event, jpeg })
 }
 
+/// Asks for the next frame of a stream opened with [`OpenParams::asked`], on
+/// the stream's own connection.
+pub fn ask_stream_frame(w: &mut impl Write) -> io::Result<()> {
+    w.write_all(b"next\n")?;
+    w.flush()
+}
+
 /// Writes one stream frame.
 pub fn write_stream_frame(w: &mut impl Write, event: &PictureEvent, jpeg: &[u8]) -> io::Result<()> {
     w.write_all(&encode_stream_frame(event, jpeg))
@@ -785,7 +799,9 @@ pub struct Handoff {
 pub type HandoffStats = Box<dyn Fn() -> Option<Handoff> + Send + Sync>;
 
 /// The shell's readback: the newest presented frame unless it is `after`.
-pub type Grab = Box<dyn Fn(Option<u64>) -> Result<Option<Grabbed>, String> + Send + Sync>;
+/// The second value is the widest picture it is for: a source may give the
+/// frame smaller than it is, at least that wide or high.
+pub type Grab = Box<dyn Fn(Option<u64>, u32) -> Result<Option<Grabbed>, String> + Send + Sync>;
 
 /// Where the window shell (or a headless host) and `render.picture` meet.
 /// [`hub`] is the process's; tests make their own.
@@ -864,11 +880,12 @@ impl Hub {
         self.lock().is_some()
     }
 
-    /// The newest frame unless it is `after`; the readback runs on the
-    /// calling thread, outside the hub's lock.
-    pub fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
+    /// The newest frame unless it is `after`, for a picture `width` wide
+    /// ([`Grab`]); the readback runs on the calling thread, outside the
+    /// hub's lock.
+    pub fn grab(&self, after: Option<u64>, width: u32) -> Result<Option<Grabbed>, String> {
         let grab = self.lock().clone().ok_or(NO_SOURCE)?;
-        grab(after)
+        grab(after, width)
     }
 }
 
@@ -936,6 +953,10 @@ mod tests {
         let p: OpenParams = serde_json::from_str(r#"{"width":320,"transport":"stream"}"#).unwrap();
         assert_eq!(p.resolve().unwrap(), (320, STREAM_FPS, Transport::Stream));
         assert!(serde_json::from_str::<OpenParams>(r#"{"size":1}"#).is_err());
+        let p: OpenParams = serde_json::from_str(r#"{"transport":"stream","asked":true}"#).unwrap();
+        assert!(p.resolve().is_ok());
+        let p: OpenParams = serde_json::from_str(r#"{"asked":true}"#).unwrap();
+        assert!(p.resolve().is_err(), "a ring's reader takes the newest");
     }
 
     #[test]
@@ -1101,8 +1122,8 @@ mod tests {
     #[test]
     fn the_hub_needs_a_source() {
         let hub = Hub::new();
-        assert_eq!(hub.grab(None).unwrap_err(), NO_SOURCE);
-        hub.attach(Box::new(|after| {
+        assert_eq!(hub.grab(None, 640).unwrap_err(), NO_SOURCE);
+        hub.attach(Box::new(|after, _| {
             Ok((after != Some(1)).then(|| Grabbed {
                 seq: 1,
                 size: (1, 1),
@@ -1112,8 +1133,8 @@ mod tests {
             }))
         }));
         assert!(hub.attached());
-        assert_eq!(hub.grab(None).unwrap().unwrap().seq, 1);
-        assert_eq!(hub.grab(Some(1)).unwrap(), None);
+        assert_eq!(hub.grab(None, 640).unwrap().unwrap().seq, 1);
+        assert_eq!(hub.grab(Some(1), 640).unwrap(), None);
         hub.detach();
         assert!(!hub.attached());
     }

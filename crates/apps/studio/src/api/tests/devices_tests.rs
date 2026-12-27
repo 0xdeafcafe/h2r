@@ -1,11 +1,11 @@
 //! `device.*` over devices that are nobody's (docs/apps/studio/design/devices.md).
 use super::*;
 use crate::app::device_hub::stand_in;
-use crate::devices::{Ask, Play, View};
+use crate::devices::{Ask, Play};
 
 /// Six devices; on the Apple TV a game that is paused.
 pub(super) fn setup(app: &mut App) -> std::rc::Rc<std::cell::RefCell<Vec<Ask>>> {
-    let mut live = stand_in::live("tv", View::Live);
+    let mut live = stand_in::live("tv", stand_in::LIVE);
     live.paused = true;
     let board = crate::devices::Board { live: vec![live], ..stand_in::board() };
     stand_in::give(app, board)
@@ -60,6 +60,27 @@ fn the_game_there_is_held_and_stepped_and_its_log_read_on() {
     let rest = call(&mut api, &mut app, m::DEVICE_LOG, json!({"device": "tv", "after": last}));
     assert_eq!(rest["lines"], json!([]), "nothing new since the last line read");
     assert_eq!(code_of(api.call(&mut app, m::DEVICE_LOG, json!({"device": "phone"}))), code::REFUSED);
+}
+
+#[test]
+fn a_whole_picture_is_taken_when_it_is_asked_for_and_given_out_once() {
+    let t = Temp::new("devices-picture");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = setup(&mut app);
+    let path = t.0.join("tv.png");
+    let ask = json!({"device": "tv", "path": path});
+    let taken = Ask::Picture { device: "tv".into() };
+    for _ in 0..2 {
+        assert_eq!(code_of(api.call(&mut app, m::DEVICE_PICTURE, ask.clone())), code::NOT_YET);
+        assert_eq!(*asked.borrow(), [taken.clone()], "asked once, however often it is asked after");
+    }
+    app.poll_devices();
+    let said = call(&mut api, &mut app, m::DEVICE_PICTURE, ask.clone());
+    assert_eq!(said["size"], json!([320, 180]));
+    assert!(path.is_file());
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_PICTURE, ask)), code::NOT_YET, "the next one is a new one");
+    assert_eq!(asked.borrow().len(), 2);
+    assert_eq!(code_of(api.call(&mut app, m::DEVICE_PICTURE, json!({"device": "phone", "path": "x.png"}))), code::REFUSED);
 }
 
 #[test]
