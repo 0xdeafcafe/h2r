@@ -299,7 +299,8 @@ and, for several things, a count.
   `interact::page_escape`).
 - Typing in a list jumps to the name. **F2** edits a focused, editable
   name through `kit::rename`. **Return** keeps the draft and **Escape**
-  restores the saved name.
+  restores the saved name. A blank or unavailable name shows its reason
+  beside the field and retains the typed words for correction.
 - **The menu key**, or **⇧F10**, opens the same context menu as a right
   click, beside the item. On close the keyboard returns to its opener
   through `kit::focus`.

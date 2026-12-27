@@ -87,6 +87,7 @@ struct Typed {
 
 pub(super) struct About {
     typed: Vec<Typed>,
+    naming: Option<crate::ui::kit::rename::Draft<(String, String)>>,
     words: bool,
     credit: bool,
     changes: bool,
@@ -94,7 +95,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { typed: Vec::new(), words: true, credit: true, changes: true }
+        Self { typed: Vec::new(), naming: None, words: true, credit: true, changes: true }
     }
 }
 
@@ -146,7 +147,7 @@ impl About {
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
-                self.line(ui, read, id, &NAME, kept);
+                self.name(cx, read, id, kept);
                 for line in &WORDS {
                     self.line(ui, read, id, line, built_in);
                 }
@@ -164,13 +165,38 @@ impl About {
         self.settle(cx, read);
     }
 
+    fn name(&mut self, cx: &mut Cx<'_, '_>, read: &Value, id: &str, off: Option<&str>) {
+        use crate::ui::kit::rename::{self, Draft};
+
+        let ui = cx.ui;
+        let old = shown(read, NAME.path);
+        let key = (id.to_owned(), old.clone());
+        let tip = Tip::new(NAME.name, NAME.does);
+        let property = Property { id: "package-name", tip, fixed: true, ..Property::default() };
+        property.show(ui, |w, _| {
+            let field = TextField::new("package-name", tip, NAME.hint, w).off(off);
+            if off.is_some() {
+                let mut name = old;
+                field.show(ui, &mut name);
+                self.naming = None;
+                return;
+            }
+            if self.naming.as_ref().is_none_or(|draft| draft.of != key) {
+                self.naming = Some(Draft::new(key, &old).unfocused());
+            }
+            let draft = self.naming.as_mut().expect("package name is visible");
+            if draft.show_checked(ui, field, |name| cx.app.rename_package_document(name)).is_some() {
+                self.naming = None;
+            } else if rename::focused(ui) {
+                draft.focus();
+            }
+        });
+    }
+
     /// Leaving one field commits it even when the next is already active.
     fn settle(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
         self.typed.retain_mut(|t| {
             if read["id"] != t.package.as_str() || std::mem::take(&mut t.active) {
-                return true;
-            }
-            if t.path == NAME.path && t.words.trim().is_empty() {
                 return true;
             }
             if let Some(value) = wrote(read, t.path, &t.words) {
@@ -199,9 +225,6 @@ impl About {
             self.typed.swap_remove(i);
         }
         if !cancel && (changed || draft.is_some()) {
-            if line.path == NAME.path && words.trim().is_empty() {
-                feedback::message(ui, Level::Error, "Enter a package name or press Escape in Name to restore it", ui.content_region_avail()[0]);
-            }
             self.typed.push(Typed { package: id.to_owned(), path: line.path, words, active });
         }
     }

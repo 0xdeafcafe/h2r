@@ -192,7 +192,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
             let e = &entries[i];
             ui.set_cursor_screen_pos([left, y]);
             if shell.tab_name.as_ref().is_some_and(|draft| draft.of.page == e.page) {
-                name_field(ui, shell, app, e, widths[i], actions);
+                name_field(ui, shell, app, e, widths[i]);
                 left += widths[i];
                 stops.push(left);
                 continue;
@@ -297,45 +297,31 @@ fn tab_name(app: &App, page: Page) -> Option<(NameTarget, String)> {
     Some((NameTarget { page, key: app.page_key(page) }, name))
 }
 
-fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, width: f32, actions: &mut Vec<Action>) {
+fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, width: f32) {
     let Some(draft) = shell.tab_name.as_mut() else { return };
     let [x, y] = ui.cursor_screen_pos();
     let id = format!("{}-name", e.id);
     let tip = Tip::new("Document name", "Return keeps it. Escape puts it back").key(Bound::Own("Return"));
     ui.set_cursor_screen_pos([x, touch::mid(y, size::TAB, size::FIELD)]);
-    let finished = draft.show(ui, TextField::new(&id, tip, "A name", width));
+    let finished = draft.show_checked(ui, TextField::new(&id, tip, "A name", width), |name| rename_tab(app, e.page, name));
     touch::end_at(ui, [x + width, y]);
-    if let Some(name) = finished {
+    if finished.is_some() {
         shell.tab_name = None;
-        if let Some(name) = name {
-            rename_tab(app, e.page, name, actions);
-        }
     }
 }
 
-fn rename_tab(app: &mut App, page: Page, name: String, actions: &mut Vec<Action>) {
+fn rename_tab(app: &mut App, page: Page, name: &str) -> Result<(), String> {
     match page {
-        Page::Doc(Doc::Package) => {
-            if let Some(id) = app.package_document.id() {
-                actions.push(Action::PackageCommand {
-                    method: crate::app::package_doc::method::PACKAGE_SET,
-                    params: serde_json::json!({"id": id, "path": "name", "value": name}),
-                });
+        Page::Doc(Doc::Package) => app.rename_package_document(name),
+        Page::Doc(Doc::Material(graph)) => app.shader_graphs.edit(graph, &[shader_edit::graph::Op::Rename { name: name.into() }], None).map(drop),
+        Page::Doc(doc @ Doc::SourceAsset(_)) => {
+            let said = app.own_picture_rename(doc, name)?;
+            if !said.is_empty() {
+                app.info(said);
             }
+            Ok(())
         }
-        Page::Doc(Doc::Material(graph)) => {
-            actions.push(Action::Material(crate::app::material::MaterialAction::Graph {
-                graph,
-                ops: vec![shader_edit::graph::Op::Rename { name }],
-                run: None,
-            }));
-        }
-        Page::Doc(doc @ Doc::SourceAsset(_)) => match app.own_picture_rename(doc, &name) {
-            Ok(said) if said.is_empty() => {}
-            Ok(said) => app.info(said),
-            Err(why) => app.error(why),
-        },
-        _ => {}
+        _ => Err("This document keeps its name".into()),
     }
 }
 

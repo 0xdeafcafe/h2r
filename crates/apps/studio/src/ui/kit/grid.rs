@@ -162,6 +162,7 @@ struct Typing {
     /// They were begun by typing, so what follows goes after them.
     begun: bool,
     drawn: bool,
+    problem: Option<String>,
 }
 
 impl Typing {
@@ -171,6 +172,7 @@ impl Typing {
             text: begun.unwrap_or_else(|| was.to_owned()),
             was: was.to_owned(),
             drawn: false,
+            problem: None,
         }
     }
 }
@@ -276,6 +278,16 @@ impl Cells {
         });
         self.head = true;
         self.typing = Some(Typing::new(words, None));
+    }
+
+    /// Keep a refused heading name open with the words the user typed.
+    pub(crate) fn reject_name(&mut self, col: usize, before: &str, typed: &str, why: String) {
+        self.name(col, before);
+        let typing = self.typing.as_mut().expect("heading editor just opened");
+        typing.text = typed.to_owned();
+        typing.problem = Some(why);
+        self.refocus = false;
+        crate::perf::keep_drawing("heading name refusal");
     }
 
     /// The choice under the pointer in the open list, and the cell's own.
@@ -441,6 +453,7 @@ fn type_in(
     hint: &str,
     typing: &mut Typing,
     width: f32,
+    keeps_on_leave: bool,
 ) -> Option<Ended> {
     let first = !std::mem::replace(&mut typing.drawn, true);
     if first {
@@ -470,10 +483,17 @@ fn type_in(
             typing.text.push_str(&typed_now());
         }
     }
-    if ui.is_key_pressed(Key::Escape) {
+    if ui.is_key_pressed_with_repeat(Key::Escape, false) {
+        crate::ui::interact::consume_escape();
         return Some(Ended::Dropped);
     }
-    (entered || (!first && ui.is_item_deactivated())).then_some(Ended::Kept)
+    if entered {
+        Some(Ended::Kept)
+    } else if !first && ui.is_item_deactivated() {
+        Some(if keeps_on_leave { Ended::Kept } else { Ended::Dropped })
+    } else {
+        None
+    }
 }
 
 /// A grid of `rows` by the columns of `heads`.
@@ -510,7 +530,8 @@ impl Grid<'_> {
         });
         let away = clicked && !ui.is_mouse_hovering_rect(state.boxed[0], state.boxed[1]);
         if away && let Some(typing) = state.typing.take_if(|t| t.drawn) {
-            first = self.ended(state, &typing, Ended::Kept);
+            let ended = if state.heading().is_some() { Ended::Dropped } else { Ended::Kept };
+            first = self.ended(state, &typing, ended);
         }
         state.parked = first.is_some();
 
@@ -580,8 +601,11 @@ impl Grid<'_> {
         }
         if let Some(n) = state.heading() {
             let name = typing.text.trim();
-            return (!name.is_empty() && name != typing.was)
-                .then(|| GridHit::Renamed(n, name.to_owned()));
+            if name.is_empty() {
+                state.reject_name(n, &typing.was, &typing.text, "Enter a name".into());
+                return None;
+            }
+            return (name != typing.was).then(|| GridHit::Renamed(n, typing.text.clone()));
         }
         if (self.cell)(state.at).off.is_some() {
             return None;
@@ -828,14 +852,23 @@ impl Grid<'_> {
     ) -> Option<GridHit> {
         let [x, y] = ui.cursor_screen_pos();
         state.boxed = [[x, y], [x + w, y + size::FIELD]];
-        match type_in(
+        let reserve = typing.problem.as_ref().map_or(0.0, |why| {
+            (ui.calc_text_size(why)[0] + space::WORD).min(w * 0.6)
+        });
+        let ended = type_in(
             ui,
             &format!("##{}-typing", self.id),
             tip,
             hint,
             typing,
-            w - 1.0,
-        ) {
+            w - reserve - 1.0,
+            state.heading().is_none(),
+        );
+        if let Some(why) = &typing.problem {
+            let from = x + w - reserve + space::WORD;
+            super::rename::reason(ui, [from, y], x + w - from, why);
+        }
+        match ended {
             Some(ended) => self.ended(state, typing, ended),
             None => {
                 state.typing = Some(std::mem::take(typing));
@@ -1498,6 +1531,7 @@ impl Grid<'_> {
             "Find a choice",
             find,
             w,
+            true,
         );
         let words = find.text.trim();
         if numbers && is_number(words) {

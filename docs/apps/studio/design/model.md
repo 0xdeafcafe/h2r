@@ -44,7 +44,7 @@ wear, or none, and what to fit.
 | To | Do |
 |---|---|
 | Make one | **New from this**, or the plus at the end of the headings. It copies what the picture shows, takes a column and waits for its name |
-| Name it | Type, Return. F2 or a double click later |
+| Name it | Press F2 on a heading or in the look’s Properties pane. Return keeps the name. Escape restores it. A blank or taken name leaves the draft open and shows the reason beside it |
 | Change a part | Click a cell and pick, or pick the part and click a version's picture |
 | Leave a part off | **None** |
 | Copy some of it | Select cells, ⌘C, ⌘V in another look |

@@ -237,7 +237,14 @@ impl Table {
         match hit {
             Some(GridHit::Moved) => self.moved(cx, f, desk, &lines),
             Some(GridHit::Head(col)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Select(Some(col - HELD))),
-            Some(GridHit::Renamed(col, name)) if col >= HELD => desk.edit(cx.app, f, SetupEdit::Rename { index: col - HELD, name }),
+            Some(GridHit::Renamed(col, name)) if col >= HELD => {
+                let index = col - HELD;
+                if let Some(look) = f.setup.variants.get(index)
+                    && let Err(why) = desk.rename_look(cx.app, f, index, &name)
+                {
+                    self.cells.reject_name(col, &look.name, &name, why);
+                }
+            }
             Some(GridHit::Width(col, wide)) => {
                 if let Some(v) = col.checked_sub(HELD).and_then(|n| f.setup.variants.get(n)) {
                     self.wide.insert(v.name.clone(), wide);

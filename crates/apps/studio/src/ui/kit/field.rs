@@ -489,6 +489,15 @@ impl<'a> TextField<'a> {
         self
     }
 
+    pub(super) fn width(&self) -> f32 {
+        self.width
+    }
+
+    pub(super) fn with_width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
     /// Whether the text changed.
     pub(crate) fn show(&self, ui: &Ui, value: &mut String) -> bool {
         let _off = field_off(ui, self.off);

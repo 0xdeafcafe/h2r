@@ -253,12 +253,12 @@ impl View {
 
     /// Type a new name for a node.
     pub(crate) fn name(&mut self, node: u32, now: &str) {
-        self.naming = Some(super::rename::Draft::new(Naming::Node(node), now).allows_empty());
+        self.naming = Some(super::rename::Draft::new(Naming::Node(node), now));
     }
 
     /// The same, for a group.
     pub(crate) fn name_group(&mut self, group: usize, now: &str) {
-        self.naming = Some(super::rename::Draft::new(Naming::Group(group), now).allows_empty());
+        self.naming = Some(super::rename::Draft::new(Naming::Group(group), now));
     }
 
     /// The place on the sheet of a point `p` from the canvas's corner.
