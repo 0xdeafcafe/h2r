@@ -201,9 +201,9 @@ fn the_view_is_taken_with_the_frame_up() {
 fn a_text_is_written_as_the_slot_holds_it() {
     let hex = field("Aé", 4);
     assert_eq!(hex, "4100e90000000000");
-    assert_eq!(text_of(&json!(hex)).as_deref(), Some("Aé"));
+    assert_eq!(text_of(&Value::from(hex)).as_deref(), Some("Aé"));
     // The last unit is always the end.
-    assert_eq!(text_of(&json!(field("abcdef", 4))).as_deref(), Some("abc"));
+    assert_eq!(text_of(&Value::from(field("abcdef", 4))).as_deref(), Some("abc"));
     // A character outside the first plane is two of the game's.
     assert_eq!(units("a\u{1F600}"), 3);
 }

@@ -24,7 +24,7 @@ use boot::ui_kit::preview::{Canvas, Image};
 use content::map_list::{self, picture as size};
 use content::package::Maps;
 use live_proto::map_variants::MAX_PREVIEW;
-use serde_json::json;
+use serde_yaml_ng::Value;
 use tags::ui_levels;
 
 use super::App;
@@ -227,7 +227,7 @@ fn field(text: &str, units: usize) -> String {
 }
 
 /// The text of a slot's field in hex.
-fn text_of(value: &serde_json::Value) -> Option<String> {
+fn text_of(value: &Value) -> Option<String> {
     let bytes = hex_bytes(value).ok()?;
     let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).take_while(|u| *u != 0).collect();
     Some(String::from_utf16_lossy(&units))
@@ -446,7 +446,7 @@ impl App {
                 .into_iter()
                 .zip(texts)
                 .filter_map(|(text, (path, units))| {
-                    Some(SetLine { path, from: None, value: json!(field(text.as_deref()?, units)) })
+                    Some(SetLine { path, from: None, value: Value::from(field(text.as_deref()?, units)) })
                 })
                 .collect();
             let label = format!("{} in the game's list", slot.at.name);
@@ -543,7 +543,7 @@ impl App {
     }
 
     /// Takes that step, and gives its label.
-    pub(super) fn picture_step(&mut self, undo: bool) -> Result<String, String> {
+    pub(super) fn level_picture_step(&mut self, undo: bool) -> Result<String, String> {
         let p = &mut self.map_picture;
         let step = if undo { p.steps.pop() } else { p.undone.pop() }.ok_or("There is no step to take")?;
         let (from, to) = if undo { (&step.after, &step.before) } else { (&step.before, &step.after) };
