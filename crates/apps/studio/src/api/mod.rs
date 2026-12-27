@@ -133,6 +133,7 @@ mod model_damage;
 mod model_bumps;
 mod model_looks;
 mod model_start;
+mod model_wrap;
 mod try_it;
 pub(crate) mod models;
 mod names;

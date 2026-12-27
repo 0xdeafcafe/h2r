@@ -5,8 +5,8 @@ damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
 Bumps, the clips, bringing clips and starting from a thing of the game are
 built. Bringing in a model, building one from a box and having one made are
 not: their cards rest and say so.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_damage.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`.
 Switch: none.
 
 ```text
@@ -126,6 +126,42 @@ clips of another character's or weapon's graph on this one: pick the graph,
 its clips, and see which bone moves which before they are made
 ([model-tab.md](../model-tab.md#porting)).
 
+## Wrap
+
+How a picture lies on the model, on Looks, Damage and Bumps. The picture is
+flat at the foot, with the faces that show it over it
+([component-kit.md](../component-kit.md#what-a-picture-lies-on)).
+
+```
++-----------------------------------------------------------------------------+
+| Material  Picture | outline, every face | squares, stretch | pick, piece    |
+|                                                    look at it, open (right) |
+|          the picture, the faces that show it, the one that is picked        |
+| 512 x 512. Goes 4 times across and down. 812 faces in 36 pieces             |
++-----------------------------------------------------------------------------+
+```
+
+| To | Do |
+|---|---|
+| See where a face lies | Click it on the model. It is lit on the picture |
+| See what shows a place | Click it on the picture. Again goes to the next face there |
+| See the whole piece | **The whole piece**. Every face that hangs together with it is lit |
+| See how evenly it lies | **Squares** or **Stretch**, on the picture and on the model |
+| Change the picture | **Open the picture** |
+
+- Picking a part brings its first material, and picking a face brings its own.
+- **Picture** has the material's pictures that lie on the faces: base, detail,
+  bump. One that shows what is round the model is not among them.
+- A model has one place on a picture for each corner. Every picture of a
+  material uses it, and differs only in how often it repeats.
+- A face that lies on a later copy of the picture is drawn on the first.
+- Damage hits nothing while **Pick faces** is on and the pane is open.
+- On Bumps a press on the model picks what it bumps into, not a face.
+- On Shape the pane moves the faces instead ([Shape](#shape)).
+
+The reading is `crates/apps/studio/src/app/model_view/laid.rs`, the pane
+`crates/apps/studio/src/ui/screens/model/lay.rs`.
+
 ## Shape
 
 One part's points, edges and faces, in the picture itself, for a model of a
@@ -136,7 +172,7 @@ level that is open to edit. The rest of the model stands round it.
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
 | The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
-| **Wrap**, at the foot | Where the faces lie on their picture. A click picks one, a drag moves, turns or sizes |
+| **Wrap**, at the foot | Where the faces lie on their picture, off it too. A click picks one, a drag moves, turns or sizes. **Squares** and **Stretch** as in [Wrap](#wrap) |
 
 - A click on another part takes that one in hand.
 - An operation's numbers go on changing what was just done, until something
@@ -231,7 +267,7 @@ step of Undo.
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.needs`, `model.start`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.needs`, `model.start`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

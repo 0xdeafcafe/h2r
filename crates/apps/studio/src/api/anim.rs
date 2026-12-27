@@ -640,5 +640,8 @@ mod bumps_tests;
 #[path = "anim/start_tests.rs"]
 mod start_tests;
 #[cfg(test)]
+#[path = "anim/wrap_tests.rs"]
+mod wrap_tests;
+#[cfg(test)]
 #[path = "anim/own_health_tests.rs"]
 mod own_health_tests;

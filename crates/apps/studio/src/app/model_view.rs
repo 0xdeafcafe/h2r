@@ -54,6 +54,7 @@ use super::{App, tag_api};
 pub(crate) mod blank;
 pub(crate) mod bumps;
 pub mod fitted;
+pub(crate) mod laid;
 pub mod looks;
 pub mod own_health;
 pub mod pick;

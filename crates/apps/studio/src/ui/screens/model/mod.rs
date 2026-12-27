@@ -14,6 +14,7 @@ mod blank;
 mod bumps;
 mod clips;
 mod damage;
+mod lay;
 mod looks;
 pub(super) mod parts;
 mod picture;
@@ -249,6 +250,7 @@ pub(in crate::ui) struct Model {
     facts: Option<(usize, Read)>,
     tag: Option<TagId>,
     view: picture::View,
+    lay: lay::Lay,
     looks: looks::Table,
     damage: damage::Table,
     shape: shape::Shape,
@@ -621,7 +623,15 @@ impl Screen for Model {
                 }
                 self.bumps.table(cx, f, &mut self.desk);
             }
-            "wrap" => self.shape.wrapped(cx),
+            "wrap" => {
+                let piece = self.view.piece();
+                if self.bench(cx.app) == Bench::Shape {
+                    let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
+                    self.lay.beside(cx, f, &self.desk, piece, material);
+                } else {
+                    self.lay.draw(cx, f, &self.desk, piece);
+                }
+            }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
             _ => {
@@ -696,7 +706,7 @@ impl Screen for Model {
             Ok(f) => {
                 self.keys(cx, f);
                 let bench = self.bench(cx.app);
-                self.view.draw(cx, f, &mut self.desk, &mut self.shape, &mut self.bumps, bench);
+                self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, bench);
             }
             Err(why) => match blank_tag(cx.app) {
                 Some(tag) => self.blank.document(cx, &mut self.desk, tag),

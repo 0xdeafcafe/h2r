@@ -270,6 +270,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::model_looks::ModelLooks));
     api.register(Box::new(super::model_bumps::ModelBumps));
     api.register(Box::new(super::model_start::ModelStart));
+    api.register(Box::new(super::model_wrap::ModelWrap));
     // preview.try: a tag tried in the game (play/try_it.rs).
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

@@ -13,11 +13,14 @@ use scenario_edit::geometry::Camera;
 
 use super::parts::{short, thousands, tidy};
 use super::bumps;
+use super::lay::Lay;
 use super::shape::{Eye, Shape};
 use super::{Bench, Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::model_damage::hit::Blow;
+use crate::app::model_view::laid::{Shown, Skinned};
 use crate::app::model_view::pick::{self, PartShape};
+use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
@@ -48,7 +51,10 @@ enum Texture {
 }
 
 impl Texture {
-    fn new(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool) -> Self {
+    fn new(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool, lies: Option<&Shown>) -> Self {
+        if let Some(lies) = lies {
+            return Self::of(lies.draw(posed, camera, size));
+        }
         if shading == Shading::Textured {
             let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
             let view = texture.create_view(&Default::default());
@@ -56,7 +62,10 @@ impl Texture {
                 return Self::Gpu { id, _texture: texture };
             }
         }
-        let canvas = model_view::shaded(posed, camera, size, shading == Shading::Wireframe);
+        Self::of(model_view::shaded(posed, camera, size, shading == Shading::Wireframe))
+    }
+
+    fn of(canvas: Canvas) -> Self {
         Self::Cpu(Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba }))
     }
 
@@ -89,6 +98,8 @@ struct Drawn {
     shapes: Option<Vec<PartShape>>,
     /// The same of what the look carries, by the point it is fitted to.
     things: Option<Vec<PartShape>>,
+    /// Its faces one by one, while the way its pictures lie is looked at.
+    faces: Option<Skinned>,
     /// The lines round what was asked for.
     lines: BTreeMap<Under, Lines>,
 }
@@ -110,6 +121,20 @@ impl Drawn {
     fn things(&mut self) -> &[PartShape] {
         let posed = &self.posed;
         self.things.get_or_insert_with(|| pick::thing_shapes(posed))
+    }
+
+    fn faces(&mut self) -> &Skinned {
+        let posed = &self.posed;
+        self.faces.get_or_insert_with(|| Skinned::new(&posed.piece, &posed.nodes))
+    }
+
+    /// The face at `at` and its material, where nothing the look carries is
+    /// before it.
+    fn face_at(&mut self, at: [f32; 2]) -> Option<(u32, u16)> {
+        let (camera, aspect) = (self.camera, self.aspect);
+        let (face, material, far) = self.faces().at(&camera, aspect, at)?;
+        let before = pick::at(self.things(), &camera, aspect, at).is_some_and(|(_, thing)| thing < far);
+        (!before).then_some((face, material))
     }
 
     /// What is at `at`, 0 to 1 from the top left.
@@ -181,6 +206,11 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
 }
 
 impl View {
+    /// What is drawn, as it was last read.
+    pub(super) fn piece(&self) -> Option<Arc<Piece>> {
+        self.drawn.as_ref()?.as_ref().ok().map(|d| d.posed.piece.clone())
+    }
+
     /// The points of the model by name.
     pub(super) fn points(&self) -> impl Iterator<Item = &str> {
         let markers = match &self.drawn {
@@ -213,9 +243,10 @@ impl View {
     }
 
     /// With `waits` what is drawn stays: it is about to change again.
-    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2], waits: bool) {
+    fn redraw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, size: [u32; 2], waits: bool, lay: &Lay) {
         let state = cx.app.model_view.state.clone();
-        let key = made_of(cx, f, &state, size);
+        let (lies_as, lies) = lay.shown(cx).unzip();
+        let key = made_of(cx, f, &state, size) + lies_as.as_deref().unwrap_or_default();
         if (self.key == key || waits) && self.drawn.is_some() {
             return;
         }
@@ -227,23 +258,25 @@ impl View {
         self.drawn = Some(cx.app.model_view_pose(f.tag).map(|posed| {
             let camera = model_view::camera_for(&posed, &state.orbit, size);
             Drawn {
-                texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit),
+                texture: Texture::new(cx.gpu, &posed, state.shading, &camera, size, lit, lies.as_ref()),
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
                 shapes: None,
                 things: None,
+                faces: None,
                 lines: BTreeMap::new(),
             }
         }));
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, shape: &mut Shape, bumps: &mut bumps::Bench, bench: Bench) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, shape: &mut Shape, bumps: &mut bumps::Bench, bench: Bench) {
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
         let shaping = bench == Bench::Shape;
-        self.redraw(cx, f, texels(ui, room), shaping && shape.holds());
+        let faces = lay.picks(ui, bench);
+        self.redraw(cx, f, texels(ui, room), shaping && shape.holds(), lay);
         let Some(drawn) = &self.drawn else { return };
         let (picture, why) = match drawn {
             Ok(d) => {
@@ -255,6 +288,7 @@ impl View {
         };
         let does = match bench {
             Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
+            _ if faces => "Click a face to see where it lies on its picture. Drag to turn it, scroll to go nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
             Bench::Bumps => "Click a line to pick what it is of. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
@@ -277,7 +311,15 @@ impl View {
         // A turn or a walk through the keys leaves what the pointer is over.
         let mouse = ui.io().mouse_pos();
         let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
-        self.over = (hit.touch.hovered && !hit.touch.held).then(|| drawn.at(cx, f.tag, uv)).flatten();
+        let looks = hit.touch.hovered && !hit.touch.held;
+        self.over = looks.then(|| drawn.at(cx, f.tag, uv)).flatten();
+        lay.over((looks && faces).then(|| drawn.face_at(uv)).flatten());
+        if lay.near.is_some()
+            && let Some(near) = lay.looks_at(drawn.faces())
+        {
+            let orbit = &mut cx.app.model_view.state.orbit;
+            (orbit.on, orbit.zoom) = (near, 1.0);
+        }
         let over = Over::new(corner, room);
         if shaping {
             // What is under the pointer as it is let go of is what was.
@@ -309,13 +351,23 @@ impl View {
             }
             let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
             bumps.draw(cx, desk, &eye, &drawn.posed.nodes, &hit, &over);
+            if lay.live(ui) {
+                lay.on_model(ui, &over, drawn.faces(), &eye.camera, eye.aspect);
+            }
             return end_at(ui, [corner[0], corner[1] + room[1]]);
         }
         if let Some(at) = hit.at {
+            let face = faces.then(|| drawn.face_at(at)).flatten();
             match drawn.at(cx, f.tag, at) {
+                // With the way its picture lies in sight a press hits nothing.
+                Some(Under::Part(part)) if faces => desk.pick(Some(part)),
+                None if faces => desk.pick(None),
                 Some(Under::Thing(point)) => desk.pick_point(point),
                 Some(Under::Part(part)) => pressed(cx, f, desk, bench, Some(part)),
                 None => pressed(cx, f, desk, bench, None),
+            }
+            if faces {
+                lay.pick(face, desk.part.as_deref());
             }
         }
         if hit.touch.asks_menu(ui) {
@@ -331,11 +383,15 @@ impl View {
         let state = &cx.app.model_view.state;
         let (bones, points) = (state.bones, state.markers || desk.point.is_some());
         let picked = desk.part.clone().map(Under::Part).or_else(|| desk.point.clone().map(Under::Thing));
-        if let Some(what) = self.over.clone().filter(|w| picked.as_ref() != Some(w)) {
+        if let Some(what) = self.over.clone().filter(|w| !faces && picked.as_ref() != Some(w)) {
             over.outline(drawn.round(cx, f.tag, &what), true);
         }
         if let Some(what) = &picked {
             over.outline(drawn.round(cx, f.tag, what), false);
+        }
+        if lay.live(ui) {
+            let (camera, aspect) = (drawn.camera, drawn.aspect);
+            lay.on_model(ui, &over, drawn.faces(), &camera, aspect);
         }
         if bones {
             let (camera, aspect) = (&drawn.camera, drawn.aspect);
@@ -352,7 +408,7 @@ impl View {
             if desk.tags {
                 health(cx, f, desk, drawn, &over);
             }
-            over.hint(ui, "Click a part to hit it. Shift and click mends it.");
+            over.hint(ui, if faces { "Click a face to see where it lies. Close Wrap to hit a part." } else { "Click a part to hit it. Shift and click mends it." });
         }
         // The line at its foot is the picture's own note when it has one.
         if why.is_empty() {
@@ -408,7 +464,7 @@ impl View {
                 let texture = cx.app.model_part_pose(f.tag, region, name).ok().map(|posed| {
                     let orbit = Orbit { on: first, ..Orbit::default() };
                     let camera = model_view::camera_for(&posed, &orbit, size);
-                    Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit)
+                    Texture::new(cx.gpu, &posed, Shading::Textured, &camera, size, lit, None)
                 });
                 self.small.insert(key.clone(), Small { texture, of });
             }
