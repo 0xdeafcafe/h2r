@@ -83,6 +83,44 @@ fn a_sketch_draws_the_lit_floor_before_the_games_world_is_read() {
     assert!(coloured[0] > coloured[1] && coloured[1] > coloured[2], "the base map: {coloured:?}");
 }
 
+/// The browser's: read a part at a time by the page's own reader, with
+/// nothing the game's programs take.
+#[test]
+fn a_plain_sketch_has_every_part_and_half_the_vertices() {
+    let map = Saved::new("plain");
+    let source = MapSource::file(&map.0);
+    let (mut one, mut files) = (source.open().unwrap(), crate::scene::resource_files(&source));
+    let whole = Shape::read(&mut one, &mut files, 0).unwrap();
+    let mut plain = Shape::plain(&mut one, &mut files, 0).unwrap();
+    assert!(plain.bytes() < whole.bytes());
+    let keys: Vec<LightmapKey> = plain.page_images().into_iter().map(|(key, _)| key).collect();
+    for key in keys {
+        let page = plain.page_within(&mut files, key, 4096).unwrap();
+        plain.light(key, page);
+    }
+    assert_eq!(plain.pages, whole.pages);
+
+    let head = tags::Image::read(&mut one, plain.base_bitmaps()[0], 0).unwrap();
+    let image = image_within(&head, &mut files, 4096).unwrap();
+    let small = image_within(&head, &mut files, 1).unwrap();
+    assert!(small.width <= image.width && small.height <= image.height);
+    let load = plain.plain_sketch(&HashMap::from([(plain.base_bitmaps()[0], image)]));
+    assert_eq!(load.stats().draws, whole.loaded.world.draws.len());
+    let drawn: usize = plain.surface().iter().map(|(_, tris)| tris.len()).sum();
+    assert_eq!(drawn, load.triangles().len());
+}
+
+#[test]
+fn an_image_is_kept_from_the_first_level_that_is_small_enough() {
+    let level = |side: u32| vec![side as u8; (side * side * 4) as usize];
+    let image = Image::from_rgba(8, 8, level(8), vec![level(4), level(2), level(1)]);
+    assert_eq!(within(image.clone(), 8), image);
+    assert_eq!(within(image.clone(), 5), Image::from_rgba(4, 4, level(4), vec![level(2), level(1)]));
+    assert_eq!(within(image, 1), Image::from_rgba(1, 1, level(1), Vec::new()));
+    let alone = Image::from_rgba(8, 8, level(8), Vec::new());
+    assert_eq!(within(alone.clone(), 2), alone, "it has nothing smaller");
+}
+
 #[test]
 fn the_view_goes_first_and_the_nearest_of_it() {
     let view = View { eye: [0.0; 3], forward: [1.0, 0.0, 0.0] };

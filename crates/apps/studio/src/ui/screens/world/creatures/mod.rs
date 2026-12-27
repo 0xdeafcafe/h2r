@@ -10,10 +10,12 @@ mod list;
 mod species;
 
 use ::content::creatures_doc::{Flock, MANNERS};
-use dear_imgui_rs::MouseButton;
+use dear_imgui_rs::{MouseButton, TextureId};
 
 use super::hand::Hand;
-use super::{parts, pieces};
+use super::parts;
+#[cfg(feature = "native")]
+use super::pieces;
 use crate::app::creatures::{Pick, Put};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, CreatureAction};
@@ -50,6 +52,18 @@ pub(super) struct Creatures {
 fn flock(app: &App) -> Option<(usize, &Flock)> {
     let f = app.desk().creature_selected()?.flock();
     app.session.flocks().get(f).map(|flock| (f, flock))
+}
+
+/// The picture of creature `id`, `crea:<path>`. The page draws none for a
+/// card, which has the tool's icon.
+fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
+    #[cfg(feature = "native")]
+    return pieces::picture(cx, &format!("tag:{id}"));
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = (cx, id);
+        None
+    }
 }
 
 /// What a flock is called where its name is not enough.
@@ -251,7 +265,7 @@ impl Creatures {
         }
         end_at(ui, [x, y + size::PANE_TOOLS]);
         let name = species::called(&flock.creature);
-        let picture = if flock.creature.is_empty() { None } else { pieces::picture(cx, &format!("tag:{}", flock.creature)) };
+        let picture = if flock.creature.is_empty() { None } else { picture(cx, &flock.creature) };
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         let (edits, asks) = self.sheet.show(ui, &flock, f, Itself { name: &name, picture }, room, None);
         acts.extend(edits);
@@ -287,5 +301,5 @@ impl Creatures {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

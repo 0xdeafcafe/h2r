@@ -200,6 +200,7 @@ impl Editor {
     pub fn files_came_back(&mut self) {
         self.app.water_read_again();
         level_docs::read_again(&mut self.app);
+        self.app.flocks_came_back();
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
         self.came_back = true;

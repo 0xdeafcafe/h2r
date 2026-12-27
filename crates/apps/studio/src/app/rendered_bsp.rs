@@ -26,22 +26,14 @@ use map::TagId;
 
 use super::App;
 
+mod list;
+pub(crate) use list::inside;
+pub use list::ScenarioBsp;
+
 /// How long a switch may take to show in the game's status.
 pub const SWITCH_WAIT: Duration = Duration::from_secs(60);
 /// The least time between two of the camera's own switches.
 const FOLLOW_GAP: Duration = Duration::from_secs(2);
-
-/// One of the scenario's structure BSPs, in block order: the index is the
-/// game's.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ScenarioBsp {
-    pub index: u16,
-    pub tag: TagId,
-    /// `bsp_02`: the tag name's last part.
-    pub name: String,
-    /// The bounds of its clusters and instanced geometry, when read.
-    pub bounds: Option<([f32; 3], [f32; 3])>,
-}
 
 /// Who asked for a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,12 +164,6 @@ impl RenderedBsp {
             s
         })
     }
-}
-
-/// Whether `p` is inside the bounds, with a margin.
-pub(crate) fn inside((min, max): ([f32; 3], [f32; 3]), p: [f32; 3]) -> bool {
-    const SLACK: f32 = 0.5;
-    (0..3).all(|k| p[k] >= min[k] - SLACK && p[k] <= max[k] + SLACK)
 }
 
 /// The BSP the camera at `eye` has gone into: one whose bounds hold it

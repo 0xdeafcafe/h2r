@@ -94,7 +94,7 @@ pub struct Summary {
 }
 
 /// The scenario document of the level at `path` of `fs`, without the art
-/// (sky, models, textures), which nothing here draws.
+/// (sky, models, textures). Studio's page reads what it draws of it later.
 pub fn open(fs: Arc<dyn Fs>, path: &Path) -> Result<Session, String> {
     let mut session = Session::new();
     session.build_scenes = false;

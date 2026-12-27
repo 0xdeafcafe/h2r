@@ -56,6 +56,7 @@ pub mod clouds {
     mod weather;
     pub use weather::Weather;
 }
+pub mod creatures;
 pub mod crumbs;
 pub mod dates;
 mod desk;
@@ -157,6 +158,12 @@ pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod props;
 pub mod rays;
+/// The structures of the level.
+pub mod rendered_bsp {
+    mod list;
+    pub(crate) use list::inside;
+    pub use list::ScenarioBsp;
+}
 pub mod rules_edit;
 pub mod shader;
 pub mod shader_edit;
@@ -215,8 +222,12 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/flocks.rs"]
+mod flocks;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
+#[path = "browser/level_art.rs"]
+mod level_art;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
@@ -235,6 +246,8 @@ mod script_page;
 mod played;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
+#[path = "browser/structures.rs"]
+mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
 
@@ -249,6 +262,7 @@ pub mod map_pack {
     }
 }
 
+pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
@@ -318,6 +332,7 @@ pub enum Action {
     Area(bsp_areas::AreaAction),
     LeaveGeometry,
     Encounter(EncounterAction),
+    Creature(CreatureAction),
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
@@ -427,6 +442,12 @@ pub struct App {
     pub env_tab: env_tab::EnvTab,
     /// Squad.
     pub encounters: EncountersTool,
+    /// Creature.
+    pub creatures: CreaturesTool,
+    flocks_kept: flocks::FlocksKept,
+    structures: structures::Structures,
+    /// How far the level's own surfaces are read for its picture.
+    level_art: level_art::LevelArt,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -528,6 +549,10 @@ impl App {
             reads: Default::default(),
             env_tab: Default::default(),
             encounters: Default::default(),
+            creatures: Default::default(),
+            flocks_kept: Default::default(),
+            structures: Default::default(),
+            level_art: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),
@@ -716,7 +741,7 @@ impl App {
         }
     }
 
-    /// Whether models and materials are drawn in light. The level always is.
+    /// Whether the level, models and materials are drawn in light.
     pub(crate) fn lit(&self) -> bool {
         !self.unlit
     }
@@ -864,6 +889,7 @@ impl App {
             Action::Area(action) => self.run_area(action),
             Action::LeaveGeometry => self.leave_geometry(),
             Action::Encounter(action) => self.run_encounter(action),
+            Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
@@ -964,6 +990,7 @@ impl App {
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
+            creatures: &self.creatures,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -994,6 +1021,7 @@ impl App {
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,
+            creatures: &self.creatures,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),
