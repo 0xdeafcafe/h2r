@@ -49,7 +49,8 @@ pub(crate) fn build(b: &mut hooks::Builder) {
                     h.finish(&mut *mem, Producer::Immediate(site));
                 }
             })
-            .context_only();
+            .context_only()
+            .optional();
     }
     // Log the runtime callbacks whose geometry producer is unknown.
     let queued = AtomicU64::new(0);
