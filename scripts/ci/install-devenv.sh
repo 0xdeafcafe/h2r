@@ -6,5 +6,12 @@
 # fails here at once, naming what it would have had to compile.
 set -eu
 : "${DEVENV_NIXPKGS:?}"
-nix profile install --max-jobs 0 "github:NixOS/nixpkgs/$DEVENV_NIXPKGS#devenv"
+# Retry transient Nix cache and GitHub download failures, keeping the pin.
+for attempt in 1 2 3; do
+    if nix profile install --max-jobs 0 "github:NixOS/nixpkgs/$DEVENV_NIXPKGS#devenv"; then
+        break
+    fi
+    [ "$attempt" -lt 3 ] || exit 1
+    sleep "$((attempt * 5))"
+done
 devenv version
