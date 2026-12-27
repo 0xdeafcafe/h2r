@@ -60,6 +60,52 @@ pub struct Affected {
 /// root, a file or a directory) -> {package: named only from its tests}.
 pub type OutsideInputs = BTreeMap<String, BTreeMap<String, bool>>;
 
+/// Tests can exercise a second executable without linking its crate. Treat
+/// those packages as dev dependencies, including what the executables link.
+/// A binary in the test's own package (CARGO_BIN_EXE_h2, level-view,
+/// h2-tools and h2-lab) already contributes its sources to that package.
+pub fn runtime_programs(package: &str) -> &'static [&'static str] {
+    match package {
+        // h2 forwards commands to the executables beside it (cli/src/tools.rs).
+        "cli" => &["h2-tools", "h2-lab"],
+        _ => &[],
+    }
+}
+
+/// Checkout reads made by tests through helpers, generated path lists or
+/// directory walks. A test-only reader doesn't invalidate its consumers.
+/// Literal includes, manifest paths and build scripts are scanned below.
+const TEST_READS: &[(&str, &[&str])] = &[
+    // zword/scan.rs walks these via cli_common::repo_root (H2_REPO_ROOT).
+    ("cli", &["crates", "docs"]),
+    ("sim-tags", &["crates/engine"]), // tests/raw_tag_sites.rs
+    ("hooks", &["crates/hooking"]), // switches/table/tests.rs
+    // raw_offsets.rs probes these sibling paths and skips absent directories.
+    ("guest-layout", &[
+        "crates/hooking/agent/src", "crates/hooking/live-telemetry/src",
+        "crates/hooking/bots/src", "crates/hooking/native-render/src", "crates/hooking/sim/src",
+    ]),
+    // frame_world_ratchet.rs reads the sources by name.
+    ("render-bridge", &[
+        "crates/engine/scene-extract/src", "crates/engine/native-render/src", "crates/extensions/game/src",
+        "crates/extensions/game-core/src", "crates/extensions/game-vr/src", "crates/games/h1-runtime/src",
+        "crates/extensions/game-superbounce/src", "crates/extensions/game-rules/src",
+        "crates/extensions/game-forge/src", "crates/extensions/game-theater/src", "crates/extensions/game-render/src",
+    ]),
+    // UI links (ours.flow) cite lines in other crates. Studio also opens
+    // the checkout's content and checks that device builds can find it.
+    ("studio", &[
+        "crates/extensions/game-core/src", "crates/extensions/game-forge/src", "crates/extensions/game-theater/src",
+        "content", "scripts/device.sh", "scripts/buck/go.mod",
+    ]),
+    ("level-packs", &["content/lighting"]), // lightmap_recipe::BUILT_IN
+    ("sky-light", &["content/sky/tags"]), // formatted paths in tests/converted.rs
+    ("h3-import", &["content"]), // repo_root().join("content")
+    ("h1-campaign", &["crates/formats/tags/src/schema/layouts.txt"]),
+    // tests/deploy.rs starts portal_test.sh, which runs the other scripts.
+    ("uwp-host", &["ship/platform/xbox/deploy.sh", "ship/platform/xbox/portal.sh", "ship/platform/xbox/xbox.sh"]),
+];
+
 // Skip Cargo's remaining fields (features, registry data, metadata, etc.)
 // while parsing, instead of building a JSON tree for the whole workspace.
 #[derive(Deserialize)]
@@ -132,6 +178,13 @@ impl Workspace {
                     pkg.dev_deps.insert(target.clone());
                 } else {
                     pkg.deps.insert(target.clone());
+                }
+            }
+        }
+        for (name, pkg) in &mut packages {
+            for &program in runtime_programs(name) {
+                if dirs.values().any(|owner| owner == program) {
+                    pkg.dev_deps.insert(program.to_owned());
                 }
             }
         }
@@ -242,12 +295,24 @@ impl Workspace {
         out
     }
 
-    /// Files outside a package that its sources name, from the lines of
-    /// `git grep -n -I -E -e 'include(_str|_bytes)?!\(|#\[path|CARGO_MANIFEST_DIR' -- '*.rs'`:
-    /// `include!` forms, `#[path]`, and `../` strings on a line that
-    /// joins them to `CARGO_MANIFEST_DIR`.
+    /// Files outside a package named by its code. Includes resolve from
+    /// the source file, build scripts and manifest joins from the package.
     pub fn outside_inputs<'a>(&self, grep_lines: impl IntoIterator<Item = &'a str>) -> OutsideInputs {
         let mut found = OutsideInputs::new();
+        for &(name, paths) in TEST_READS {
+            if self.packages.contains_key(name) {
+                for &path in paths {
+                    found.entry(path.to_owned()).or_default().insert(name.to_owned(), true);
+                }
+            }
+        }
+        // boot's registration/prune_check.rs walks crates only if it finds
+        // the retail image. Keep unrelated source edits out of disc-free CI.
+        if self.packages.contains_key("boot")
+            && (std::env::var_os("H2_XBE").is_some() || self.root.join("disc/default.xbe").is_file())
+        {
+            found.entry("crates".into()).or_default().insert("boot".into(), true);
+        }
         for line in grep_lines {
             let mut parts = line.splitn(3, ':');
             let (Some(source), Some(_), Some(text)) = (parts.next(), parts.next(), parts.next()) else { continue };
@@ -266,6 +331,36 @@ impl Workspace {
             for s in quoted_after(text, "CARGO_MANIFEST_DIR", false) {
                 if s.starts_with("../") || s.starts_with("/../") {
                     named.push((owner_dir.clone(), s.trim_start_matches('/').to_owned()));
+                }
+            }
+            // build.rs often enumerates whole input directories and emits
+            // rerun-if-changed in a loop. Record the literals as well as
+            // direct directives, even for paths absent in this checkout.
+            if source_dir == owner_dir && source.ends_with("/build.rs") {
+                for literal in text.split('"').skip(1).step_by(2) {
+                    let path = literal.split_once("rerun-if-changed=").map_or(literal, |(_, path)| path);
+                    if path.starts_with("../") {
+                        // recomp hashes only the lock closure of its inputs.
+                        // workspace/build.rs, by contrast, hashes all the bytes.
+                        if owner == "recomp" && path == "../../../Cargo.lock" {
+                            continue;
+                        }
+                        named.push((owner_dir.clone(), path.to_owned()));
+                    }
+                }
+            }
+            // A wrapped include or concat can put its argument on the
+            // next line. A separate .join is relative to the manifest.
+            let trimmed = text.trim_start();
+            if trimmed.starts_with('"') || trimmed.starts_with(".join(") {
+                for literal in trimmed.split('"').skip(1).step_by(2) {
+                    let path = literal.trim_start_matches('/');
+                    if path.starts_with("../") {
+                        if !literal.starts_with('/') && trimmed.starts_with('"') {
+                            named.push((source_dir.to_owned(), path.to_owned()));
+                        }
+                        named.push((owner_dir.clone(), path.to_owned()));
+                    }
                 }
             }
             for (base, path) in named {
@@ -524,6 +619,63 @@ mod tests {
         // (b is there because b's own test file changed).
         let got = ws.affected(&files(&["crates/runtime/b/tests/common/mod.rs"]), &outside);
         assert_eq!(got.test, set(&["a", "b"]));
+    }
+
+    #[test]
+    fn a_forwarded_program_and_its_library_reach_the_driving_test() {
+        let root = "/w";
+        let ws = Workspace::from_metadata(&json!({
+            "workspace_root": root,
+            "packages": [
+                {"name": "cli", "manifest_path": "/w/front/Cargo.toml"},
+                {"name": "h2-tools", "manifest_path": "/w/tools/Cargo.toml", "dependencies": [dep(root, "lib", None)]},
+                {"name": "lib", "manifest_path": "/w/lib/Cargo.toml"},
+                {"name": "other", "manifest_path": "/w/other/Cargo.toml", "dependencies": [dep(root, "front", None)]}
+            ]
+        }).to_string()).unwrap();
+        assert_eq!(ws.closure("cli"), set(&["cli", "h2-tools", "lib"]));
+        assert_eq!(ws.closure("other"), set(&["cli", "other"]));
+        let changed = ws.affected(&files(&["lib/src/lib.rs"]), &ws.outside_inputs([]));
+        assert_eq!(changed.test, set(&["cli", "h2-tools", "lib"]));
+    }
+
+    #[test]
+    fn a_checkout_read_through_a_helper_is_a_test_input() {
+        let ws = Workspace::from_metadata(&json!({
+            "workspace_root": "/w",
+            "packages": [
+                {"name": "sky-light", "manifest_path": "/w/sky-light/Cargo.toml"},
+                {"name": "consumer", "manifest_path": "/w/consumer/Cargo.toml", "dependencies": [dep("/w", "sky-light", None)]}
+            ]
+        }).to_string()).unwrap();
+        let outside = ws.outside_inputs([]);
+        let changed = ws.affected(&files(&["content/sky/tags/earth.wrld.yaml"]), &outside);
+        assert!(changed.unmapped.is_empty());
+        assert_eq!(changed.test, set(&["sky-light"]));
+    }
+
+    #[test]
+    fn build_script_directives_and_directory_walks_reach_dependants() {
+        let ws = sample();
+        let outside = ws.outside_inputs([
+            r#"crates/formats/a/build.rs:1:let dirs = ["../../../content/sky", "../../../content/ui"];"#,
+            r#"crates/formats/a/build.rs:2:println!("cargo:rerun-if-changed=../shared/input.h");"#,
+        ]);
+        for file in ["content/sky/tags/new.yaml", "content/ui/screens/menu.yaml", "crates/formats/shared/input.h"] {
+            let got = ws.affected(&files(&[file]), &outside);
+            assert_eq!(got.test, set(&["a", "b", "c", "d"]), "{file}");
+        }
+    }
+
+    #[test]
+    fn wrapped_include_and_manifest_join_use_their_own_bases() {
+        let ws = sample();
+        let outside = ws.outside_inputs([
+            r#"crates/apps/c/src/lib.rs:3:    "../../../../content/ui/sample.yaml""#,
+            r#"crates/tools/d/tests/it.rs:9:    .join("../../../web/test/fixtures/pack");"#,
+        ]);
+        assert!(!outside["content/ui/sample.yaml"]["c"]);
+        assert!(outside["web/test/fixtures/pack"]["d"]);
     }
 
     #[test]

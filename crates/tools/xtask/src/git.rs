@@ -62,7 +62,11 @@ pub fn outside_grep(root: &Path, dirs: &[&str]) -> Result<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(root)
-        .args(["grep", "-n", "-I", "-E", "-e", r"include(_str|_bytes)?!\(|#\[path|CARGO_MANIFEST_DIR", "--"])
+        .args([
+            "grep", "-n", "-I", "-E", "-e",
+            r#"include(_str|_bytes)?!\(|#\[path|CARGO_MANIFEST_DIR|"/?\.\./|rerun-if-changed=\.\./"#,
+            "--",
+        ])
         .args(pathspecs)
         .output()
         .context("could not run git grep")?;
