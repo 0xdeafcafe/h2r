@@ -487,6 +487,12 @@ preserves the pool salt at offset zero and records the retail capacity.
 An array without a symbol uses its array type as the lookup key. Only
 inferred view fields yield to overlapping declared fields. Conflicting
 declared fields stop generation.
+
+`tables/observation.awk` moves the matching fields of `PropDatum` at
+offset 88 and `TrackingDatum` at offset 4 into one embedded `PropState`.
+The 106-byte extent comes from `sim-ai/src/l2.rs`. A copy that also
+includes the next two bytes does not extend the record. Conflicting
+storage types or fields spanning the boundary stop generation.
 `tables/bindings.awk` reads global pointer slots from Rust declarations,
 links fields to their pointee records, and represents arrays of pointers
 with a separate slot type. Overlapping globals, conflicting field widths

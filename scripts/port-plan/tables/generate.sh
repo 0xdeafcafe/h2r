@@ -67,6 +67,10 @@ else
 fi
 if [[ -s $stage/knowledge.tsv ]]; then
     bash "$dir/datum.sh" "$stage"
+    awk -v owners="$stage/obs-owners" -f "$dir/observation.awk" "$stage/owners.tsv" "$stage/fields.tsv" > "$stage/obs-fields"
+    mv "$stage/obs-owners" "$stage/owners.tsv"
+    { head -1 "$stage/obs-fields"; tail -n +2 "$stage/obs-fields" | sort -t "$(printf '\t')" -k1,1 -k3,3n -k2,2; } > "$stage/fields.tsv"
+    rm "$stage/obs-fields"
     bash "$dir/tag-fields.sh" "$stage"
 fi
 awk -f "$dir/field-names.awk" "$stage/fields.tsv" > "$stage/normalized"

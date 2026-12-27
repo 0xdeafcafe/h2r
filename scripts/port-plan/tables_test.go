@@ -595,3 +595,35 @@ func TestUsageReport(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedObservation(t *testing.T) {
+	dir := t.TempDir()
+	path := func(n string) string { return filepath.Join(dir, n) }
+	put := func(n, s string) {
+		t.Helper()
+		if err := os.WriteFile(path(n), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("owners", "PropState\tprop_state\t\tsim-ai\tsimulation\tsymbol\t\t\nPropDatum\tprop_datum\t196\tsim-ai\tsimulation\tprop\tdatum_array\t1\nTrackingDatum\ttrack\t292\tsim-ai\tsimulation\ttrack\tdatum_array\t1\n")
+	run := func() ([]byte, error) {
+		return exec.Command("awk", "-v", "owners="+path("out"), "-f", "tables/observation.awk", path("owners"), path("fields")).CombinedOutput()
+	}
+	const code = "PropDatum\to94\t148\t4\tu32\t\tprop\t\t\nTrackingDatum\tobject\t64\t4\tu32\t\ttrack\t\t\nPropDatum\ttail\t194\t2\tu16\t\tprop\t\t\n"
+	put("fields", code)
+	b, err := run()
+	if err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	for _, want := range []string{"PropDatum\tobservation\t88\t106\tPropState", "TrackingDatum\tobservation\t4\t106\tPropState", "PropState\tobject\t60\t4\tu32", "PropDatum\ttail\t194\t2"} {
+		if strings.Count(string(b), want) != 1 {
+			t.Fatalf("missing or duplicate %q in %s", want, b)
+		}
+	}
+	for _, invalid := range []string{strings.Replace(code, "64\t4\tu32", "64\t4\tf32", 1), strings.Replace(code, "194\t2", "193\t2", 1)} {
+		put("fields", invalid)
+		if _, err := run(); err == nil {
+			t.Fatal("accepted inconsistent observation")
+		}
+	}
+}
