@@ -674,7 +674,7 @@ pub const RETAIL_INDEX_SIZE: usize = 0x1000;
 /// page at [`INDEX_VIRTUAL_BASE`], the metadata loads right after it, and
 /// every pointer says so. What rebuilds a map
 /// (`map::build::TagSet::from_map`) takes no other, so this is the fixture
-/// to build a package into.
+/// to build a package into. The copy-time checksum covers the new layout.
 pub fn fixture_retail() -> Vec<u8> {
     let mut b = fixture_at_end();
     let meta_size = b.len() - META_FILE;
@@ -702,6 +702,7 @@ pub fn fixture_retail() -> Vec<u8> {
     ] {
         put(&mut b, o, v);
     }
+    assert!(content::repair_checksum(&mut b));
     b
 }
 
@@ -1692,6 +1693,7 @@ mod tests {
     fn the_retail_layout_takes_another_tag_and_reads_the_same() {
         let mut plain = Map::from_reader(Cursor::new(fixture_at_end())).unwrap();
         let mut map = Map::from_reader(Cursor::new(fixture_retail())).unwrap();
+        map.validate_checksum().unwrap();
         assert_eq!(map.index_space().virtual_base, INDEX_VIRTUAL_BASE);
         let weapons = |s: Scenario| {
             let b = s.block(BlockKind::Weapons);
