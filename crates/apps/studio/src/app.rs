@@ -224,6 +224,7 @@ pub mod patch_store;
 pub mod picture_files;
 pub mod pixels;
 pub mod bitmap_preview;
+pub mod recolour;
 pub mod mods;
 pub mod package_doc;
 pub mod package_journal;
@@ -1316,6 +1317,8 @@ pub struct App {
     /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
+    /// The level's own pictures in other colours (`app::recolour`).
+    pub recolours: recolour::Recolours,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
     /// The link to the user's Codex CLI and its account: install, sign-in
@@ -1597,6 +1600,7 @@ impl App {
             textures: Default::default(),
             pixels: Default::default(),
             bitmap_preview: Default::default(),
+            recolours: Default::default(),
             ai: Default::default(),
             director: Default::default(),
             expedition: Default::default(),
