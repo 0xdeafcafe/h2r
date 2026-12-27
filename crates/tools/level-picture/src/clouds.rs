@@ -8,7 +8,8 @@
 //!                                      their shadows on the level
 //! ```
 //!
-//! A frame of the renderer's own takes them by `level_frame::Look::clouds`.
+//! A frame of the renderer's own takes them by `level_frame::Look::clouds`, and
+//! the sky the map wears by [`crate::LevelPicture`], which gives it to them.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -99,12 +100,7 @@ impl Gpu {
         }
         self.sky = under.cloned();
         let dome = under.and_then(|d| d.sky.as_ref());
-        let cube = self.clouds.sky_cube(&on.device);
-        for face in 0..6 {
-            // One that is black is none.
-            cube.write_face(&on.queue, face, &dome.map_or_else(|| vec![0; (SKY_SIZE * SKY_SIZE * 4) as usize], |dome| self::face(dome, face)));
-        }
-        cube.finish(&on.device, encoder);
+        self.clouds.sky_cube(&on.device).give(&on.device, &on.queue, encoder, &faces(dome));
     }
 }
 
@@ -132,6 +128,12 @@ fn looked(dome: &Dome, way: [f32; 3]) -> [u8; 3] {
     let place = |share: f32, all: u32| ((share * all as f32) as u32).min(all - 1) as usize;
     let at = (place(v, dome.height) * dome.width as usize + place(u, dome.width)) * 4;
     [dome.rgba[at], dome.rgba[at + 1], dome.rgba[at + 2]]
+}
+
+/// The faces of the clouds' cube under `dome`, black with none, which is no
+/// sky (`native_render::clouds::SkyCube`).
+pub(crate) fn faces(dome: Option<&Dome>) -> [Vec<u8>; 6] {
+    [0, 1, 2, 3, 4, 5].map(|n| dome.map_or_else(|| vec![0; (SKY_SIZE * SKY_SIZE * 4) as usize], |dome| face(dome, n)))
 }
 
 /// Face `face` of the clouds' cube, as `dome` has the sky there.

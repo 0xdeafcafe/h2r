@@ -1739,7 +1739,8 @@ enum Readback {
 /// The map's painted sky for the clouds: its sky model drawn into a small
 /// cube ([`SKY_SIZE`] a face, mipped) once per level (`Walk::sky_cube`
 /// draws the faces through `frame_graph::probe`'s face cameras, the sky
-/// stages alone), and the numbers the march reads, made from it on the GPU
+/// stages alone; a host with no such stage gives them,
+/// [`SkyCube::give`]), and the numbers the march reads, made from it on the GPU
 /// (`clouds_sky.wgsl`). A cube not drawn yet, or drawn black, leaves the
 /// clouds on the item's own `ambient` and sun.
 pub struct SkyCube {
@@ -1843,6 +1844,23 @@ impl SkyCube {
     pub fn due(&mut self, cut: bool) -> bool {
         self.age = self.age.saturating_add(1);
         !self.drawn || cut || self.age >= SKY_REFRESH
+    }
+
+    /// Has the next frame that draws a sky draw the faces again: its sky is
+    /// another one.
+    pub fn refresh(&mut self) {
+        self.age = SKY_REFRESH;
+    }
+
+    /// Takes the sky from `faces` ([`Self::write_face`]), for a host whose
+    /// frames draw it with no stage that the faces could be drawn by: they
+    /// hold until a frame draws a sky of its own. Black ones are no sky.
+    pub fn give(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, faces: &[Vec<u8>; 6]) {
+        for (face, rgba) in (0..).zip(faces) {
+            self.write_face(queue, face, rgba);
+        }
+        self.finish(device, encoder);
+        self.refresh();
     }
 
     /// Writes level 0 of face `face` (0 to 5: +x, -x, +y, -y, +z, -z of

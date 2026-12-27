@@ -108,6 +108,8 @@ pub struct LevelPicture {
     collision: Option<((usize, usize), Shared)>,
     /// The dressing's stage, whose pipelines outlive a dressing.
     dress: Option<Arc<Mutex<DressStage>>>,
+    /// The dressing whose sky the clouds are lit by.
+    lit_by: Option<Arc<Dressing>>,
     air: Option<Arc<Mutex<AirLayer>>>,
 }
 
@@ -127,6 +129,31 @@ impl LevelPicture {
     /// Another level is drawn next: nothing of the last one is kept.
     pub fn level_changed(&mut self) {
         self.collision = None;
+        self.sky_changed();
+    }
+
+    /// Another sky model is drawn next: the clouds are lit by the last one
+    /// until a frame draws it.
+    pub fn sky_changed(&mut self) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_hosted_sky(None);
+        }
+    }
+
+    /// Has the clouds take their light from the sky of `under`. It is no stage
+    /// of the sky model's, which they take it from by themselves.
+    fn light_clouds(&mut self, ctx: &gfx::GfxContext, size: (u32, u32), under: Option<&Arc<Dressing>>) {
+        let same = match (&self.lit_by, under) {
+            (Some(had), Some(now)) => Arc::ptr_eq(had, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.lit_by = under.cloned();
+        let faces = clouds::faces(under.and_then(|d| d.sky.as_ref()));
+        self.renderer(ctx, size).set_hosted_sky(Some(&faces));
     }
 
     /// Draws `level` in `look` at `size` ([`Viewport::target_size`]).
@@ -198,6 +225,9 @@ impl LevelPicture {
         );
         let game_world = lock(worlds).iter().any(NativeWorld::draws_game_world);
 
+        if look.clouds.is_some() {
+            self.light_clouds(ctx, (width, height), dressing.as_ref().filter(|d| d.sky.is_some()));
+        }
         let frame = LevelFrame {
             camera,
             opaque,
