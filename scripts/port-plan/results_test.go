@@ -13,8 +13,6 @@ func registerProofRows(entry, delta string) string {
 		switch r {
 		case "eax":
 			status = "returned"
-		case "edx":
-			status = "restored"
 		case "esp":
 			status, bytes = "restored", delta
 		}
@@ -43,8 +41,18 @@ func TestCallbackResultProof(t *testing.T) {
 	})
 	t.Run("direct callers ignore edx", func(t *testing.T) {
 		c := fixture()
-		c.replace(t, c.export, "results.tsv", "edx\trestored\t\t", "edx\tdropped_all_callers_known\t0\t")
+		c.replace(t, c.export, "results.tsv", "edx\tunchanged\t\t", "edx\tdropped_all_callers_known\t0\t")
 		c.retained(t, "incomplete callback results")
+	})
+	t.Run("conditional restoration", func(t *testing.T) {
+		c := fixture()
+		c.replace(t, c.export, "results.tsv", "esi\tunchanged", "esi\trestored")
+		c.retained(t, "incomplete callback results")
+	})
+	t.Run("unknown cleanup", func(t *testing.T) {
+		c := fixture()
+		c.replace(t, c.export, "results.tsv", "esp\trestored\t\t8", "esp\tunproven\t\t")
+		c.retained(t, "unproven stack delta")
 	})
 	t.Run("wrong cleanup", func(t *testing.T) {
 		c := fixture()
@@ -53,15 +61,15 @@ func TestCallbackResultProof(t *testing.T) {
 	})
 	for name, edit := range map[string][2]string{
 		"missing function": {registerProofRows("00003000", "4"), ""},
-		"missing register": {"00001000\tedx\trestored\t\t\n", ""},
-		"duplicate":        {"edx\trestored", "ecx\trestored"},
-		"extra result":     {"edx\trestored", "edx\treturned"},
+		"missing register": {"00001000\tedx\tunchanged\t\t\n", ""},
+		"duplicate":        {"edx\tunchanged", "ecx\trestored"},
+		"extra result":     {"edx\tunchanged", "edx\treturned"},
 		"missing EAX":      {"eax\treturned", "eax\tunchanged"},
-		"unproved":         {"edx\trestored", "edx\tunknown"},
-		"missing count":    {"edx\trestored", "edx\tdropped_all_callers_known"},
-		"extra count":      {"edx\trestored\t\t", "edx\trestored\t2\t"},
+		"unproved":         {"edx\tunchanged", "edx\tunknown"},
+		"missing count":    {"edx\tunchanged", "edx\tdropped_all_callers_known"},
+		"extra count":      {"edx\tunchanged\t\t", "edx\tunchanged\t2\t"},
 		"missing delta":    {"esp\trestored\t\t8", "esp\trestored\t\t"},
-		"misplaced delta":  {"edx\trestored\t\t", "edx\trestored\t\t4"},
+		"misplaced delta":  {"edx\tunchanged\t\t", "edx\tunchanged\t\t4"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := fixture()

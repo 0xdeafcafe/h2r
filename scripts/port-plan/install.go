@@ -112,6 +112,10 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		if err != nil || !fingerprint.MatchString(contract[2]) {
 			return fmt.Errorf("bad return contract at %s", va)
 		}
+		if proofs[va].unknownESP {
+			retained[va] = "unproven stack delta"
+			continue
+		}
 		if proof, ok := proofs[va]; ok && !proof.returnsESP && proof.delta != int64(pop)+4 {
 			retained[va] = "stack delta mismatch"
 			continue

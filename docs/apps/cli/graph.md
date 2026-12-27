@@ -322,12 +322,14 @@ callbacks even in the host-free subset. Indirect callers can observe
 registers unused by direct callers.
 
 Without `results.tsv` these entries must explicitly return all seven words.
-With the file, the installer accepts an omitted word only if its status is
-`unchanged` or `restored`. A `dropped_all_callers_known` result is suitable
+With the file, callbacks and generated host targets may omit only
+`unchanged` words. A `restored` word relies on private stack slots and
+callee-save conventions. It and `dropped_all_callers_known` are accepted
 only for direct calls. The installer checks the eight ordered rows per
 exported function against the register signature. A constant ESP delta
 must match the return word plus the discovered cleanup. A returned ESP
-uses the explicit post-return value instead.
+uses the explicit post-return value instead. An `unproven` ESP keeps the
+body lifted and cannot appear as a returned register.
 
 Each callee gets its own target list.
 Cycles and unresolved host calls keep the caller lifted. The runtime checks

@@ -14,6 +14,7 @@ const resultsHeader = "entry\tregister\tstatus\tcaller_count\tesp_delta_bytes"
 type resultProof struct {
 	directOnly bool
 	returnsESP bool
+	unknownESP bool
 	delta      int64
 }
 
@@ -60,6 +61,10 @@ func readResults(export string, entries map[string][]string) (map[string]resultP
 				return nil, fmt.Errorf("results.tsv:%d: entry or register ABI mismatch", line)
 			}
 			if reg == "esp" {
+				if status == "unproven" && count == "" && delta == "" {
+					proof.unknownESP = true
+					continue
+				}
 				proof.returnsESP = returned
 				if count != "" || (returned && delta != "") || (!returned && status != "restored") {
 					return nil, fmt.Errorf("results.tsv:%d: invalid ESP contract", line)
@@ -76,7 +81,11 @@ func readResults(export string, entries map[string][]string) (map[string]resultP
 				return nil, fmt.Errorf("results.tsv:%d: unexpected register metadata", line)
 			}
 			switch status {
-			case "returned", "unchanged", "restored":
+			case "returned", "unchanged":
+			case "restored":
+				// Conditional on private spill slots and the callee-save
+				// convention, neither guaranteed at an indirect boundary.
+				proof.directOnly = true
 			case "dropped_all_callers_known":
 				if _, err := strconv.ParseUint(count, 10, 64); err != nil {
 					return nil, fmt.Errorf("results.tsv:%d: invalid caller count", line)
