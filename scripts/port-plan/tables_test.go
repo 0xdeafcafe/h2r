@@ -285,3 +285,39 @@ func TestRecordAllocationAndAliases(t *testing.T) {
 		t.Fatal("overlap accepted")
 	}
 }
+
+func TestReachableTagFields(t *testing.T) {
+	dir := t.TempDir()
+	file := func(n string) string { return filepath.Join(dir, n+".tsv") }
+	put := func(n, body string) {
+		t.Helper()
+		if err := os.WriteFile(file(n), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\nScenario\tscenario\t8\tsim-tags\tshared\tsymbol\t\t\n")
+	put("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nScenario\titems\t0\t8\t[u8; 8]\t\ttag\t\t\n")
+	put("knowledge", "kind\tindex\trecord\tsize\tsource\tfield\toffset\twidth\tstorage\tcount\tof\n"+
+		"tags\t0\ttag_scnr_nested\t2\tdefs\t\t\t\t\t\t\n"+
+		"tags\t0\ttag_scnr_nested\t2\tdefs\ttype\t0\t2\tu16\t1\t\n"+
+		"tags\t1\ttag_scnr_items\t8\tdefs\t\t\t\t\t\t\n"+
+		"tags\t1\ttag_scnr_items\t8\tdefs\tnested\t0\t8\tblock\t1\ttag_scnr_nested\n"+
+		"tags\t2\ttag_scnr\t8\tdefs\t\t\t\t\t\t\n"+
+		"tags\t2\ttag_scnr\t8\tdefs\titems\t0\t8\tblock\t1\ttag_scnr_items\n"+
+		"tags\t3\ttag_unrelated\t8\tdefs\t\t\t\t\t\t\n")
+	run := func() {
+		t.Helper()
+		if b, err := exec.Command("bash", "tables/tag-fields.sh", dir).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, b)
+		}
+	}
+	run()
+	owners, fields := coverageRead(t, file("owners")), coverageRead(t, file("fields"))
+	if strings.Contains(owners, "tag_unrelated") || strings.Contains(fields, "[u8; 8]") || !strings.Contains(fields, "Scenario\titems\t4\t4\tu32\tTagScnrItems\t") || !strings.Contains(fields, "TagScnrItems\tnested\t4\t4\tu32\tTagScnrNested\t") || !strings.Contains(fields, "TagScnrNested\tkind\t0\t2\tu16\t") {
+		t.Fatal(owners, fields)
+	}
+	run()
+	if owners != coverageRead(t, file("owners")) || fields != coverageRead(t, file("fields")) {
+		t.Fatal("unstable tag generation")
+	}
+}

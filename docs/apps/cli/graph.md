@@ -427,6 +427,13 @@ annotation names by address. The symbol mapping uses the exact C++ name
 and repository source path to distinguish records with the same name.
 Declared fields take priority over inferred names.
 
+With the knowledge catalog, `tables/tag-fields.awk` follows named block
+elements from mapped tag roots until no new records are reachable. It
+splits eight-byte block descriptors into counts and typed pointers and
+adds scalar and array fields in gaps. Existing runtime fields and extension
+parameters take precedence. An ambiguous owner or inconsistent record
+size stops the import. The catalog stays outside the repository.
+
 `tables/records.awk` uses initializer allocation sizes for GameTime (36
 bytes), GameGlobals (4,608) and PlayerGlobals (304) across all aliases.
 It adds bitstream fields, three vector components and the common behaviour
