@@ -40,6 +40,7 @@ use crate::app::audition::{Clip, HeldRead, SoundError, SoundInfo, SoundRead, Sou
 use crate::app::mixes::MixAction;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App, Doc};
+use crate::ui::kit::tips;
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
 use super::controls;
@@ -635,10 +636,8 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
             ui.table_next_column();
             ui.align_text_to_frame_padding();
             theme::cell_right(ui, text);
-            if let Some(t) = tip
-                && ui.is_item_hovered()
-            {
-                ui.tooltip_text(t);
+            if let Some(t) = tip {
+                tips::says(ui, t);
             }
         };
         cell(&c.length, None);
@@ -650,9 +649,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
                 ui.align_text_to_frame_padding();
                 let shown = controls::fit_text(ui, why, ui.content_region_avail()[0]);
                 ui.text_colored(theme::WARN, &shown);
-                if ui.is_item_hovered() {
-                    ui.tooltip_text(why);
-                }
+                tips::says(ui, why);
             }
         }
         cell(&c.peak, c.peak_tip.as_deref());
@@ -660,9 +657,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         ui.align_text_to_frame_padding();
         if let Some(tip) = &c.clipped {
             ui.text_colored(theme::WARN, format!("{} Clipped", icon::ALERT));
-            if ui.is_item_hovered() {
-                ui.tooltip_text(tip);
-            }
+            tips::says(ui, tip);
         }
         if gains {
             let g = gain(row);

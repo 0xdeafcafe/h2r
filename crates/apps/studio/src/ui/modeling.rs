@@ -16,6 +16,7 @@ use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 use crate::app::Action;
 use crate::app::modeling::{BrushSettings, ModelAction};
+use crate::ui::kit::tips;
 
 pub(super) mod tools;
 
@@ -227,7 +228,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         return;
     }
     controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
-    ui.set_item_tooltip("Drag to sculpt · Undo reverses one stroke");
+    tips::says(ui, "Drag to sculpt · Undo reverses one stroke");
     if !b.on {
         return;
     }
@@ -271,7 +272,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         if controls::toggle(ui, "To a set height", "sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
-        ui.set_item_tooltip("Off: the stroke's first point sets the height");
+        tips::says(ui, "Off: the stroke's first point sets the height");
         if let Some(h) = &mut b.height {
             let reach = 20.0f32.max(h.abs() * 2.0);
             let bar = ValueBar { label: "Height", lo: -reach, hi: reach, decimals: 2, unit: "wu" };
@@ -283,7 +284,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     if controls::value_bar(ui, "sculpt-detail", &mut detail, width, bar) {
         b.detail = Some(detail);
     }
-    ui.set_item_tooltip("The longest edge a stroke leaves");
+    tips::says(ui, "The longest edge a stroke leaves");
 }
 
 #[cfg(test)]

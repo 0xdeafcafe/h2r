@@ -21,6 +21,7 @@ use super::map_list::MapListUi;
 use crate::app::font_edit::{self, FontEdit, Origin, PAGE, label, parse_units, search_units};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// A grid cell's side and the gap between cells, in points; the most and
@@ -243,7 +244,7 @@ fn font_list(ui: &Ui, app: &mut App) {
         }
         if ui.is_item_hovered() {
             let table = if f.slots.is_empty() { " \u{b7} no font_table.txt line" } else { "" };
-            ui.set_item_tooltip(format!("{} \u{b7} {} bytes{table}", f.name, f.bytes));
+            tips::says(ui, format!("{} \u{b7} {} bytes{table}", f.name, f.bytes));
         }
     }
     if let Some(name) = pick {
@@ -390,9 +391,7 @@ fn glyphs(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, w
         if selected {
             dl.add_rect(p, q, theme::ACCENT).build();
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(label(*u));
-        }
+        tips::says(ui, label(*u));
     }
     if let Some(u) = clicked {
         app.font_edit.unit = Some(u);

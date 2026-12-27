@@ -7,6 +7,7 @@ use scenario_edit::marker_view::game_markers::Style;
 
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::tips;
 
 pub(super) fn placement_drag_over(ui: &Ui) -> bool {
     super::interact::dragging_over(ui, |p| matches!(p, crate::app::interact::Payload::Placements(_)))
@@ -203,7 +204,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
-    ui.set_item_tooltip("How the World draws the level: the game's look, or one of its debug views");
+    tips::says(ui, "How the World draws the level: the game's look, or one of its debug views");
 
     // Lighting and the bake are the Light tool's alone.
     theme::menu_group(ui, "Presets", width);

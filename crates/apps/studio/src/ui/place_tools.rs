@@ -14,6 +14,7 @@ use super::controls::{self, Mark, ToolItem};
 use crate::app::App;
 use crate::app::place_tools::{AreaKind, Item};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
+use crate::ui::kit::tips;
 use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Yaw};
 
@@ -150,7 +151,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
                 if controls::action(ui, "One thing", "scatter-brush-one") {
                     tool.brush.pieces.clear();
                 }
-                ui.set_item_tooltip("Lay the item below instead");
+                tips::says(ui, "Lay the item below instead");
             }
         }
         AreaKind::Volume | AreaKind::Flag => {
@@ -245,14 +246,14 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     if controls::switch(ui, "Snap to ground", "scatter-ground", tool.spec.ground) {
         tool.spec.ground = !tool.spec.ground;
     }
-    ui.set_item_tooltip("Each point rests on the first surface below the area's top; points with none are left out");
+    tips::says(ui, "Each point rests on the first surface below the area's top; points with none are left out");
     let mut avoid = tool.spec.avoid > 0.0;
     flow(ui, controls::switch_width(ui, "Avoid placements"));
     if controls::switch(ui, "Avoid placements", "scatter-avoid-on", avoid) {
         avoid = !avoid;
         tool.spec.avoid = if avoid { tool.spec.spacing.max(0.5) } else { 0.0 };
     }
-    ui.set_item_tooltip("Keep points this far from every other placement");
+    tips::says(ui, "Keep points this far from every other placement");
     if avoid {
         let bar = ValueBar { label: "Keep away", lo: 0.01, hi: 25.0, decimals: 2, unit: "wu" };
         controls::value_bar(ui, "scatter-avoid", &mut tool.spec.avoid, BAR, bar);
@@ -302,7 +303,7 @@ fn reroll_button(ui: &Ui, app: &mut App) {
         let seed = app.place_tools.scatter.spec.seed;
         app.place_tools.scatter.spec.seed = scatter::reroll(seed) & 0x7fff_ffff_ffff_ffff;
     }
-    ui.set_item_tooltip(format!("Draw the next points: the same seed makes the same ones (seed {})", app.place_tools.scatter.spec.seed));
+    tips::says(ui, format!("Draw the next points: the same seed makes the same ones (seed {})", app.place_tools.scatter.spec.seed));
 }
 
 fn scatter_block_label(block: BlockKind) -> String {
@@ -318,7 +319,7 @@ fn fact(ui: &Ui, first: &mut bool, mark: Mark, text: &str, colour: [f32; 4], tip
     *first = false;
     controls::mark_badge(ui, mark, text, colour);
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
 }
 
@@ -338,7 +339,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
     let name = app.session.scenario().map_or_else(String::new, |s| s.label(block, index));
     let name = theme::fit(ui, &name, (ui.content_region_avail()[0] - 40.0).max(60.0));
     controls::mark_badge(ui, block_mark(block), &name, theme::DIM);
-    ui.set_item_tooltip(format!("{} {index}", scatter_block_label(block)));
+    tips::says(ui, format!("{} {index}", scatter_block_label(block)));
 
     // What it pushes with.
     let mut first = true;
@@ -381,7 +382,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
     if let Some(i) = controls::segmented(ui, &["Up", "Forward"], "launcher-axis", at) {
         tool.axis = axes[i];
     }
-    ui.set_item_tooltip("The launcher's own axis its push follows: up for a lift");
+    tips::says(ui, "The launcher's own axis its push follows: up for a lift");
 
     // The apex: the default, or a height over the higher end.
     let mut auto = tool.apex.is_none();

@@ -14,6 +14,7 @@ use workspace::history::{Branch, Change, Status};
 use super::controls;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 
 const RESTORE: &str = "Restore from the last commit###history-restore";
 
@@ -194,7 +195,7 @@ fn refs(
         if controls::list_row(ui, &format!("{mark} {}  {}##hb-{}", b.name, b.short, b.name), picked) {
             st.pick = Some(Pick::Branch(b.name.clone()));
         }
-        ui.set_item_tooltip(format!("{}  {}", b.subject, b.date.get(..10).unwrap_or(&b.date)));
+        tips::says(ui, format!("{}  {}", b.subject, b.date.get(..10).unwrap_or(&b.date)));
     }
     ui.separator();
     ui.text_disabled("Recent commits");
@@ -211,7 +212,7 @@ fn refs(
         if controls::list_row(ui, &format!("{}  {}{refs}##hc-{}", c.short, c.subject, c.id), picked) {
             st.pick = Some(Pick::Commit(c.id.clone()));
         }
-        ui.set_item_tooltip(format!("{}  {}  {}", c.id, c.author, c.date));
+        tips::says(ui, format!("{}  {}  {}", c.id, c.author, c.date));
     }
     ui.separator();
 
@@ -292,12 +293,12 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         if crate::theme::ButtonKind::Ghost.draw(ui, format!("{s}##staged")) && e.staged.is_some() {
             command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": true}));
         }
-        ui.set_item_tooltip("Staged: the index against the last commit");
+        tips::says(ui, "Staged: the index against the last commit");
         ui.same_line();
         if crate::theme::ButtonKind::Ghost.draw(ui, format!("{w}##working")) && e.unstaged.is_some() {
             command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": false}));
         }
-        ui.set_item_tooltip("Working: the file against what is staged");
+        tips::says(ui, "Working: the file against what is staged");
         ui.same_line();
         let label = match &e.from {
             Some(from) => format!("{from} -> {}", e.path),

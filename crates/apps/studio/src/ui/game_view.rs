@@ -26,6 +26,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
 
 struct Texture {
@@ -695,7 +696,7 @@ fn edit(
             return false;
         }
         if hovered {
-            ui.set_item_tooltip("Choose Free cam in the View list over the picture to edit in it");
+            tips::says(ui, "Choose Free cam in the View list over the picture to edit in it");
         }
         return false;
     };

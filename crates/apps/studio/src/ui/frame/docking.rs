@@ -20,6 +20,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, StyleColor};
 use super::*;
 use crate::app::dock::{Area, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
+use crate::ui::kit::tips;
 
 /// What the dock keeps between frames: the World tool the last frame saw
 /// (`None` before the first frame), so a tool newly chosen shows the side
@@ -294,7 +295,7 @@ impl Studio {
                 if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
                     crate::ui::controls::open_popup_below(ui, RAIL_MORE_LIST);
                 }
-                ui.set_item_tooltip(format!("Out of view: {}; scroll the rail or pick one here", names.join(", ")));
+                tips::says(ui, format!("Out of view: {}; scroll the rail or pick one here", names.join(", ")));
                 let rows: Vec<controls::MenuRow<Panel>> = hidden
                     .iter()
                     .filter_map(|p| {
@@ -368,7 +369,7 @@ impl Studio {
                 }
             }
             if !locked {
-                ui.set_item_tooltip("Drag to resize, double-click to follow the window");
+                tips::says(ui, "Drag to resize, double-click to follow the window");
             }
             // Nothing at rest: the gap under it is the rule.
             if hot {

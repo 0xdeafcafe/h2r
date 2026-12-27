@@ -19,6 +19,7 @@ use crate::app::modeling::{self as model, ModelAction};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 use crate::ui::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tips;
 
 /// One command of the toolbars: a key of the keymap, or a clean-up op.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,7 +157,7 @@ pub(in crate::ui) fn mode_switch(ui: &Ui, mesh: &Mesh, prefix: &str) -> Option<T
 /// tooltip.
 pub(in crate::ui) fn kind_badge(ui: &Ui, kind: GeometryKind) {
     controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
-    ui.set_item_tooltip(kind.about());
+    tips::says(ui, kind.about());
 }
 
 /// `op` on the selected faces, or on every face when none is selected.

@@ -26,6 +26,7 @@ use crate::app::map_pack::Picture;
 use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 mod article;
@@ -295,7 +296,7 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                         },
                     );
                     if ui.is_item_hovered() && !url.is_empty() {
-                        ui.set_item_tooltip(theme::fit(ui, url, 520.0));
+                        tips::says(ui, theme::fit(ui, url, 520.0));
                     }
                 }
                 Line::Retro(note) => {
@@ -366,7 +367,7 @@ pub struct CardUi {
 fn tip(ui: &Ui, text: &str) {
     debug_assert!(text.chars().count() <= 90 && !text.ends_with('.'), "{text}");
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip(text);
+        tips::says(ui, text);
     }
 }
 
@@ -662,7 +663,7 @@ fn sources(ui: &Ui, p: &Page) {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
         theme::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
-            ui.set_item_tooltip(theme::fit(ui, url, 520.0));
+            tips::says(ui, theme::fit(ui, url, 520.0));
         }
         if !observation.is_empty() {
             ui.text_disabled(observation);

@@ -32,6 +32,7 @@ use crate::app::image_gen::ImageAction;
 use crate::app::{Action, App, HudTool, TagAction};
 use crate::fields::{self, PanelState};
 use crate::app::panel_state::{Panel, State};
+use crate::ui::kit::tips;
 use crate::ui::states;
 use crate::theme::{self, Fonts, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
@@ -186,7 +187,7 @@ pub(super) fn contents(ui: &Ui, app: &App, st: &mut HudUi, fonts: &Fonts, action
             }
             let owners: Vec<String> =
                 e.owners.iter().map(|o| format!("{} ({})", o.name, o.at)).collect();
-            ui.set_item_tooltip(format!(
+            tips::says(ui, format!(
                 "{}: {}",
                 e.name,
                 if owners.is_empty() {
@@ -430,7 +431,7 @@ fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
         let dl = theme::paint();
         dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(theme::CONTROL_R).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
-        ui.set_item_tooltip(format!("Bit {bit} ({:#06x})", 1u32 << bit));
+        tips::says(ui, format!("Bit {bit} ({:#06x})", 1u32 << bit));
         if clicked {
             *v = flip(*v, bit);
             changed = true;
@@ -487,7 +488,7 @@ fn state_panel(ui: &Ui, s: &mut HudState, fonts: &Fonts, hud: Option<&hud_edit::
     if controls::switch(ui, "Gate by state flags", "hud-gate-switch", s.gate) {
         s.gate = !s.gate;
     }
-    ui.set_item_tooltip("Show a widget only when its show flags meet the state and no hide flag does");
+    tips::says(ui, "Show a widget only when its show flags meet the state and no hide flag does");
     states::help(
         ui,
         "hud-gate",
@@ -655,7 +656,7 @@ pub fn inspector(
             if controls::switch(ui, short, &format!("hud-with-{}", e.id.0), on) {
                 actions.push(Action::HudWith(e.id, !on));
             }
-            ui.set_item_tooltip(&e.name);
+            tips::says(ui, &e.name);
         }
     }
     rules(ui, fonts);
@@ -673,7 +674,7 @@ pub fn inspector(
         actions.push(Action::HudSaveAs(p));
     }
     if off.is_none() {
-        ui.set_item_tooltip("Save a copy of the map with the edited widget fields");
+        tips::says(ui, "Save a copy of the map with the edited widget fields");
     }
 }
 
@@ -708,7 +709,7 @@ fn rules(ui: &Ui, _fonts: &Fonts) {
         ui.text_colored(c, r.proof.tag());
         ui.same_line();
         ui.text_wrapped(r.what);
-        ui.set_item_tooltip(r.cite);
+        tips::says(ui, r.cite);
     }
     ui.text_disabled("E engine code, V seen on the disc or in a frame, D assumed (unproven).");
 }
@@ -759,7 +760,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
             let _id = ui.push_id(f.key);
             ui.align_text_to_frame_padding();
             ui.text_disabled(f.label);
-            ui.set_item_tooltip(format!("{:#x}  {}", f.offset, f.proof));
+            tips::says(ui, format!("{:#x}  {}", f.offset, f.proof));
             ui.same_line_with_pos(104.0);
             if let Some(v) = field(ui, s, &w, f) {
                 actions.push(Action::HudSet(key, f.key.to_owned(), v, true));
@@ -777,7 +778,7 @@ fn properties(ui: &Ui, h: &mut HudTool, panel: &mut PanelState, key: WidgetKey, 
         if controls::action(ui, &format!("{} Generate image...", icon::ZAP), "hud-generate") {
             actions.push(Action::Image(ImageAction::Open { bitmap: name, image: 0 }));
         }
-        ui.set_item_tooltip("Make a new picture for this widget's bitmap from a prompt and references you pick");
+        tips::says(ui, "Make a new picture for this widget's bitmap from a prompt and references you pick");
     }
     theme::section(ui, "Fields");
     let mut out = Vec::new();
@@ -880,7 +881,7 @@ fn anchor_pick(ui: &Ui, id: &str, current: i64) -> Option<i64> {
         let colour = if on { theme::ACCENT } else if hovered { theme::TEXT } else { theme::FAINT };
         let r = if on { 5.0 } else { 3.0 };
         theme::paint().add_rect([c[0] - r, c[1] - r], [c[0] + r, c[1] + r], colour).rounding(r).filled(true).build();
-        ui.set_item_tooltip(*name);
+        tips::says(ui, *name);
         if clicked {
             picked = Some(i as i64);
         }

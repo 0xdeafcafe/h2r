@@ -17,6 +17,7 @@ use crate::app::App;
 use crate::play::engine::live::{Live, PAGE, Selected, Which, bytes, span};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 
 /// Height kept under the table for the selected object.
 const DETAIL_H: f32 = 180.0;
@@ -36,7 +37,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if controls::toggle(ui, "Hold", "engine-objects-hold", &mut hold) {
         app.pairing.engine_live.hold = hold;
     }
-    ui.set_item_tooltip(HOLD_TIP);
+    tips::says(ui, HOLD_TIP);
     if hold {
         ui.same_line();
         ui.text_disabled(HELD);

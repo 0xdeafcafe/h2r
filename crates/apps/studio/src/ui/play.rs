@@ -20,6 +20,7 @@ use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, ButtonKind, icon};
+use crate::ui::kit::tips;
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
@@ -459,10 +460,8 @@ impl PlayUi {
 
         for note in view.notes.iter() {
             ui.text_wrapped(&note.line);
-            if let Some(tip) = &note.tip
-                && ui.is_item_hovered()
-            {
-                ui.tooltip_text(tip);
+            if let Some(tip) = &note.tip {
+                tips::says(ui, tip);
             }
             if note.kind == play::notes::NoteKind::Timeout && ButtonKind::Secondary.draw(ui, "Retry") {
                 self.play.retry_presence();
@@ -476,7 +475,7 @@ impl PlayUi {
         if super::controls::switch(ui, "Send edits to game", "edit-switch", on) {
             self.play.request(Request::Edit(!on));
         }
-        ui.set_item_tooltip(if on {
+        tips::says(ui, if on {
             "Return to View mode"
         } else {
             "Send tag and placement edits to the live view"
@@ -668,7 +667,7 @@ impl PlayUi {
                     let here = ui.io().key_shift();
                     self.switch_mode(app, !playing, here);
                 }
-                ui.set_item_tooltip(if playing {
+                tips::says(ui, if playing {
                     "Freeze your character and fly the camera (F6)"
                 } else {
                     "Resume from this tick (F6), or move your character to the camera (Shift+click, Shift+F6)"
@@ -679,7 +678,7 @@ impl PlayUi {
                 if super::controls::ghost(ui, "Simulate", "simulate-paused") {
                     self.play.request(Request::Simulate);
                 }
-                ui.set_item_tooltip("Resume the level with the free camera");
+                tips::says(ui, "Resume the level with the free camera");
             }
             possession::menu(ui, app, self.play.is_playing(app));
             if app.pairing.walkthrough {
@@ -693,7 +692,7 @@ impl PlayUi {
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
-        ui.set_item_tooltip(if app.pairing.superbounce {
+        tips::says(ui, if app.pairing.superbounce {
             "A Spartan at the camera's spot, Superbounce on; G walks at the cursor"
         } else {
             "A Spartan at the camera's spot; G over the World walks at the cursor"
@@ -722,7 +721,7 @@ impl PlayUi {
                 ui.open_popup(LAUNCH_POPUP);
             }
         }
-        ui.set_item_tooltip(if campaign {
+        tips::says(ui, if campaign {
             "Start the mission from its start as a normal game"
         } else {
             "Start a round as a normal game in a game type you pick"
@@ -869,7 +868,7 @@ impl PlayUi {
         if ButtonKind::Secondary.draw(ui, format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
-        ui.set_item_tooltip("Choose rules or a variant file");
+        tips::says(ui, "Choose rules or a variant file");
         let mut open = true;
         let Some(_modal) = super::controls::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
             return;
@@ -1025,7 +1024,7 @@ impl PlayUi {
                 if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
                     self.play.teleport_to_camera(app);
                 }
-                ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+                tips::says(ui, "Move to the ground under the camera focus, or under the cursor (T)");
             });
         }
         if let Some(_combo) = theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0) {
@@ -1039,7 +1038,7 @@ impl PlayUi {
                 }
             }
         }
-        ui.set_item_tooltip("Where Play starts the player");
+        tips::says(ui, "Where Play starts the player");
     }
 
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
@@ -1056,13 +1055,13 @@ impl PlayUi {
         if named {
             app.rebuild.use_found();
         }
-        ui.set_item_tooltip(
+        tips::says(ui, 
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
         if let Some(log) = &p.log_path {
             ui.text_wrapped(format!("Launch log: {}", log.display()));
             if let Some(cmd) = &p.last_command {
-                ui.set_item_tooltip(cmd);
+                tips::says(ui, cmd);
             }
         }
         ui.set_next_item_width(100.0);
@@ -1330,13 +1329,13 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
     if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
         app.light_bake_ask_accept();
     }
-    ui.set_item_tooltip("Bake the lighting now");
+    tips::says(ui, "Bake the lighting now");
     ui.same_line();
     let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
     if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
         app.light_bake_ask_dismiss();
     }
-    ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+    tips::says(ui, "Leave it; nothing bakes until you ask (Esc)");
     // The strip goes on beside the chip, not on a row of its own.
     super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
@@ -1359,7 +1358,7 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
             }
         }
     }
-    ui.set_item_tooltip("What the game draws over its picture: volumes, spawn points, flags, nav, selection");
+    tips::says(ui, "What the game draws over its picture: volumes, spawn points, flags, nav, selection");
 }
 
 #[cfg(test)]

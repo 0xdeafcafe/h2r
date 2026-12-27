@@ -29,7 +29,8 @@ use super::controls;
 use crate::app::App;
 use crate::fields::colour::STRONGEST;
 use crate::ui::kit::colour::{ColourField, Hit, Kept};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips;
+use tips::Tip;
 use crate::app::clouds;
 use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
@@ -218,7 +219,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
         }
     }
     if let Ok((file, fields)) = &pending {
-        ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display()));
+        tips::says(ui, format!("Write {} into {}", fields.join(", "), file.display()));
     }
 }
 
@@ -287,7 +288,7 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
         let tw = ui.calc_text_size(s.label)[0];
         dl.add_text([origin[0] + (w[0] - tw) * 0.5, pic_max[1] + 1.0], if on { theme::TEXT } else { theme::DIM }, s.label);
         drop(dl);
-        ui.set_item_tooltip(s.about);
+        tips::says(ui, s.about);
         if clicked {
             st.said = clouds_style::apply(app, s.name).err();
         }
@@ -444,7 +445,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
         next = Some(lo + (hi - lo) * x);
         ui.tooltip_text(format!("{:.3}", next.unwrap_or(v)));
     } else if !about.is_empty() {
-        ui.set_item_tooltip(about);
+        tips::says(ui, about);
     }
     let popup = format!("##{id}-exact");
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -571,12 +572,12 @@ fn wind(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     let mut v = speed;
     let turn = controls::Dial { label: "Heading", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
     let turned = controls::dial(ui, "clouds-wind-heading", &mut h, turn);
-    ui.set_item_tooltip("Where the clouds drift to, degrees from +x");
+    tips::says(ui, "Where the clouds drift to, degrees from +x");
     st.end(ui, "clouds-wind-heading");
     ui.same_line();
     let pace = controls::Dial { label: "Speed", lo: 0.0, hi: WIND_MAX, unit: "", decimals: 1, compass: false };
     let sped = controls::dial(ui, "clouds-wind-speed", &mut v, pace);
-    ui.set_item_tooltip("How fast the clouds drift, world units a second");
+    tips::says(ui, "How fast the clouds drift, world units a second");
     st.end(ui, "clouds-wind-speed");
     if turned || sped {
         let id = if turned { "clouds-wind-heading" } else { "clouds-wind-speed" };

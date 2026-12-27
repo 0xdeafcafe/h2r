@@ -7,6 +7,7 @@
 //! own have it: the Tag screen has a bar (`screens::tag::bar`).
 use super::*;
 use crate::app::live::Target;
+use crate::ui::kit::tips;
 use crate::ui::tags::grid::TABS_H;
 use crate::ui::tags::keys;
 
@@ -104,7 +105,7 @@ impl Studio {
             let clicked = ui.invisible_button(format!("##tag-tab-{tab_id}"), [w + TAB_GAP, TABS_H]);
             let hot = ui.is_item_hovered();
             if i < 5 {
-                ui.set_item_tooltip(keys::tip(label, &format!("tab_{}", i + 1)));
+                tips::says(ui, keys::tip(label, &format!("tab_{}", i + 1)));
             }
             let dl = theme::paint();
             dl.add_text([x, text_y], if on || hot { theme::TEXT } else { theme::DIM }, label);

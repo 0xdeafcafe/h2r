@@ -10,7 +10,8 @@
 //! too, so the agent API sees the dialog's list.
 use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips;
+use tips::Bound;
 use ::tags::registry::{Field, Kind};
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use map::{FourCC, TagId};
@@ -479,7 +480,7 @@ fn reference(
                     chosen = Some((Some(t.group), t.id.0));
                 }
                 if ui.is_item_hovered() {
-                    ui.set_item_tooltip(reference_name(t));
+                    tips::says(ui, reference_name(t));
                 }
             }
         });

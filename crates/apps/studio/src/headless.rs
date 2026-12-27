@@ -3497,7 +3497,7 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for call in ["set_item_tooltip(", "tooltip_text(", "states::tip("] {
+            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told("] {
                 for (at, _) in source.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];

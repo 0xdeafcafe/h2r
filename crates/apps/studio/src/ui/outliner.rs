@@ -16,6 +16,7 @@ use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, drawer};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The tree's share of the room it shares with Properties, until the grip
@@ -109,7 +110,7 @@ fn split_grip(ui: &Ui, state: &mut tree::TreeState, room: f32) {
     let hot = active || ui.is_item_hovered();
     if hot {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
-        ui.set_item_tooltip("Drag to share the panel between the tree and Properties");
+        tips::says(ui, "Drag to share the panel between the tree and Properties");
     }
     if active && room > 1.0 {
         let share = state.split.unwrap_or(TREE_SHARE);
@@ -189,7 +190,7 @@ impl super::Studio {
         };
         if let (Some(size), Some(tex)) = (thumb, tex) {
             controls::media_image(ui, tex, size);
-            ui.set_item_tooltip(&name);
+            tips::says(ui, &name);
             ui.same_line_with_spacing(0.0, gap);
         }
         let mut cut = false;
@@ -200,7 +201,7 @@ impl super::Studio {
                 let shown = theme::fit_key(ui, &name, room);
                 ui.text(&shown);
                 if shown != name {
-                    ui.set_item_tooltip(&name);
+                    tips::says(ui, &name);
                 }
             }
             theme::caption_label(ui, &controls::fit_text(ui, &summary, room));
@@ -216,7 +217,7 @@ impl super::Studio {
             }
         });
         if cut {
-            ui.set_item_tooltip(&description);
+            tips::says(ui, &description);
         }
     }
 
@@ -328,7 +329,7 @@ pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, 
         }
     }
     if text != name {
-        ui.set_item_tooltip(name);
+        tips::says(ui, name);
     }
     clicked
 }

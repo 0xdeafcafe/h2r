@@ -19,7 +19,8 @@ use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 use crate::ui::kit::colour::{Colour, ColourField, Kept};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips;
+use tips::Tip;
 
 /// A run finished or an edited script seen, even with the page shut: run
 /// every frame.
@@ -189,7 +190,7 @@ fn table(ui: &Ui, app: &mut App, cells: &[MakerCell]) {
                 let _off = theme::off(ui, cell.none);
                 controls::list_row(ui, &label, chosen)
             };
-            ui.set_item_tooltip(cell_tip(cell));
+            tips::says(ui, cell_tip(cell));
             if picked && let Err(why) = app.make_choose(cell.kind, cell.route) {
                 app.maker.ui.line = why;
             }
@@ -243,7 +244,7 @@ fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
                 Err(e) => e.message,
             };
         }
-        ui.set_item_tooltip("Runs `codex login`: your browser opens for ChatGPT's sign-in");
+        tips::says(ui, "Runs `codex login`: your browser opens for ChatGPT's sign-in");
         controls::same_line_if_fits(ui, "Check again");
         "Codex is signed out: Sign in"
     };
@@ -346,7 +347,7 @@ fn like_set(ui: &Ui, app: &mut App) {
             {
                 let _ = std::process::Command::new("open").arg(sheet).spawn();
             }
-            ui.set_item_tooltip("The original beside the candidates, at game size");
+            tips::says(ui, "The original beside the candidates, at game size");
             None
         }
         "failed" => {
@@ -383,7 +384,7 @@ fn like_set(ui: &Ui, app: &mut App) {
                 };
                 app.maker.ui.check.clear();
             }
-            ui.set_item_tooltip(format!("Keeps candidate {i} of set {id} as a bitmap, made like {bitmap} image {image}"));
+            tips::says(ui, format!("Keeps candidate {i} of set {id} as a bitmap, made like {bitmap} image {image}"));
         }
     }
 }

@@ -16,6 +16,7 @@ use crate::app::review::{ReviewAction, State as Verdict};
 use crate::app::{Action, App, ScriptAction};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 
 const MAX_REQUEST_BYTES: usize = 4096;
 
@@ -82,9 +83,7 @@ pub(super) fn button(
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
     let mut open = controls::action_off(ui, label, id, why);
-    if !open && why.is_none() && ui.is_item_hovered() {
-        ui.tooltip_text("Ask the Chat for a change to this. It runs on your Rush account");
-    }
+    tips::says(ui, "Asks the Chat for a change to this. It runs on your Rush account");
     if let Some(view) = &view
         && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
     {
@@ -103,9 +102,7 @@ pub(super) fn button(
         if ui.is_item_clicked() {
             open = true;
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{full} · Click to compare and review"));
-        }
+        tips::says(ui, format!("{full} · Click to compare and review"));
     }
     if open {
         DRAFT.with_borrow_mut(|draft| {
@@ -213,9 +210,7 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
         if controls::action_off(ui, "Open review", &format!("{id}-review"), None) {
             actions.push(Action::Review(ReviewAction::Open(review)));
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text("Accept, ask for changes or discard it in the Review panel");
-        }
+        tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
         ui.same_line();
     }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));

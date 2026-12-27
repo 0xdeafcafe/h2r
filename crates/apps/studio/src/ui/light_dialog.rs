@@ -11,6 +11,7 @@ use super::controls;
 use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// The dialog's inner width, points.
 const WIDTH: f32 = 540.0;
@@ -62,17 +63,17 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     if let Some(i) = controls::segmented(ui, &TIER_LABELS, "lq-tier", d.tier) {
         d.tier = i;
     }
-    ui.set_item_tooltip("Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
+    tips::says(ui, "Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
     ui.spacing();
     controls::toggle(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
-    ui.set_item_tooltip(
+    tips::says(ui, 
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
     theme::section(ui, "Memory");
     if let Some(i) = controls::segmented(ui, &MEMORY_LABELS, "lq-memory", d.memory) {
         d.memory = i;
     }
-    ui.set_item_tooltip("How much a bake holds at once: Low one 384 MiB page group; Balanced and High larger groups");
+    tips::says(ui, "How much a bake holds at once: Low one 384 MiB page group; Balanced and High larger groups");
 
     ui.separator();
     let plan = d.plan(current.as_deref(), &all);
@@ -230,7 +231,7 @@ fn item_row(ui: &Ui, item: &Item) {
     ui.same_line_with_pos(width - 110.0);
     ui.text_colored(colour, &word);
     if let ItemState::Failed(why) = &item.state {
-        ui.set_item_tooltip(why);
+        tips::says(ui, why);
     }
     bar(ui, f32::from(item.percent) / 100.0, width, 6.0, colour, None);
 }

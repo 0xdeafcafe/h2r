@@ -24,6 +24,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme::ButtonKind;
+use crate::ui::kit::tips;
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -123,7 +124,7 @@ pub fn help(ui: &Ui, id: &str, text: &str) {
     if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
         crate::ui::controls::open_popup_below(ui, &popup);
     }
-    ui.set_item_tooltip("More about this");
+    tips::says(ui, "More about this");
     if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, &popup) {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
         ui.text(text);

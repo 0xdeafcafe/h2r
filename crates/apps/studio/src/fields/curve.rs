@@ -597,7 +597,7 @@ fn colour_controls(
         return;
     }
     ui.text_disabled("Colour stops");
-    ui.set_item_tooltip("Click a swatch to edit a colour stop · Only colour properties use these values");
+    tips::says(ui, "Click a swatch to edit a colour stop · Only colour properties use these values");
     let [x, y] = ui.cursor_screen_pos();
     let width = PLOT[0];
     let height = 16.0;

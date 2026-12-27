@@ -13,6 +13,7 @@ use crate::app::graph::Address;
 use crate::app::shell::{Body, LinkPage, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
@@ -381,7 +382,7 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     let clicked = theme::chip(ui, theme::type_glyph::address(a), &frame::short_name(a), id);
     if ui.is_item_hovered() {
         app.frame.hovered = Some(a.clone());
-        ui.set_item_tooltip(format!("Opens in {}: Enter or a click; Space peeks", t.destination));
+        tips::says(ui, format!("Opens in {}: Enter or a click; Space peeks", t.destination));
     }
     clicked
 }
@@ -656,7 +657,7 @@ impl Studio {
                         controls::readout(ui, &text, Some(theme::TEXT));
                     }
                     if text != name {
-                        ui.set_item_tooltip(&name);
+                        tips::says(ui, &name);
                     }
                     let place = place_facts(&s("reach_text"), &s("origin")).join(" \u{b7} ");
                     if bring.is_some() {
@@ -748,7 +749,7 @@ impl Studio {
             let shown = controls::fit_text(ui, name, (width - glyph_w - views - gap).max(0.0));
             controls::readout(ui, &shown, Some(theme::TEXT));
             if shown != name {
-                ui.set_item_tooltip(name);
+                tips::says(ui, name);
             }
         }
         if labels.len() < 2 {
@@ -1031,7 +1032,7 @@ fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
     let fitted = controls::fit_text(ui, text, room.max(0.0));
     controls::readout(ui, &fitted, None);
     if fitted != text {
-        ui.set_item_tooltip(text);
+        tips::says(ui, text);
     }
 }
 

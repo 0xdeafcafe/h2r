@@ -13,6 +13,7 @@ use super::controls;
 use crate::app::App;
 use crate::play::setup::{self, Sandbox, Setup, loadout};
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// The loadout's fields: what `loadout::choices` calls each, and its label.
 const FIELDS: [(&str, &str); 3] = [
@@ -194,7 +195,7 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
         // No popup was begun, so the button is still the last item.
         if ui.is_item_hovered() {
             let tip = CHOICES.with(|c| describe(&current, c.borrow_mut().get_or_insert_with(read_choices)));
-            ui.set_item_tooltip(tip);
+            tips::says(ui, tip);
         }
         return;
     };
@@ -284,7 +285,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
                 let tip = (shown != full).then(|| full.to_owned());
                 let clicked = controls::picker(ui, &shown, &format!("play-setup-{field}"));
                 if let Some(tip) = tip {
-                    ui.set_item_tooltip(tip);
+                    tips::says(ui, tip);
                 }
                 if clicked {
                     draft.picking = Some(i);

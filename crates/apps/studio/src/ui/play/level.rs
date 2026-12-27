@@ -13,6 +13,7 @@ use crate::play::recovery::{Phase, Recovery, Step};
 use crate::play::{LinkState, LinkView};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use crate::viewport::{Gpu, ViewportView};
 
 /// The progress bar's size beside its line.
@@ -203,7 +204,7 @@ impl PlayUi {
         let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
         controls::readout(ui, &text, line.warn.then_some(theme::WARN));
         if text != line.text {
-            ui.set_item_tooltip(&line.text);
+            tips::says(ui, &line.text);
         }
         if let Some(share) = line.share {
             ui.same_line();
@@ -232,7 +233,7 @@ impl PlayUi {
             if controls::ghost(ui, "Details", "world-game-details") {
                 self.level_details = !self.level_details;
             }
-            ui.set_item_tooltip("Why the game is not there, its log and the other ways on");
+            tips::says(ui, "Why the game is not there, its log and the other ways on");
         }
     }
 }

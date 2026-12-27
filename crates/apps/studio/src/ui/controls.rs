@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme;
+use crate::ui::kit::tips;
 
 pub(crate) mod catalogue;
 mod actions;
@@ -127,6 +128,10 @@ pub(super) fn record(kind: Kind, label: &str) {
 }
 
 fn record_shown(kind: Kind, label: &str, shown: &str) {
+    #[cfg(test)]
+    if !matches!(kind, Kind::Readout | Kind::Breadcrumb) {
+        crate::ui::kit::tips::owed(label);
+    }
     DRAWN.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {
             let cut = overlay::was_cut(shown);
@@ -159,7 +164,7 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
     let clicked = theme::rail_tab(ui, &label, glyph, selected);
     record(Kind::Tab, &label);
-    ui.set_item_tooltip(tip);
+    tips::says(ui, tip);
     clicked
 }
 
@@ -360,7 +365,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
@@ -618,12 +623,10 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
     };
     // An item that is off says why as its tooltip; one whose text is cut
     // shows it whole.
-    let (clicked, cut) = {
-        let _off = theme::off(ui, item.off.as_deref());
-        theme::menu_row(ui, &item.label(), width, &look)
-    };
-    if item.off.is_none() && cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
-        ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
+    let _off = theme::off(ui, item.off.as_deref());
+    let (clicked, cut) = theme::menu_row(ui, &item.label(), width, &look);
+    if item.off.is_some() || cut {
+        tips::last(ui, &tips::Tip::new(&item.title, &item.explain));
     }
     clicked && item.off.is_none()
 }
@@ -640,13 +643,9 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
             ui.same_line();
         }
         let colour = item.colour.unwrap_or(theme::DIM);
-        let (clicked, _cut) = {
-            let _off = theme::off(ui, item.off.as_deref());
-            theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current)
-        };
-        if item.off.is_none() && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
-            ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
-        }
+        let _off = theme::off(ui, item.off.as_deref());
+        let (clicked, _cut) = theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current);
+        tips::last(ui, &tips::Tip::new(&item.title, &item.explain));
         if clicked && item.off.is_none() && picked.is_none() {
             picked = Some(item.key.clone());
         }
@@ -688,7 +687,10 @@ pub fn tooltip(text: &str) -> String {
 /// `tooltips_are_one_plain_line` checks prose tooltips and leaves this
 /// one alone by its name. Empty lines are left out.
 pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
-    ui.set_item_tooltip(data_lines(lines));
+    let mut lines = lines.iter().map(AsRef::as_ref).filter(|l| !l.is_empty());
+    let name = lines.next().unwrap_or_default();
+    let rest = lines.collect::<Vec<_>>().join("\n");
+    tips::last(ui, &tips::Tip::new(name, &rest));
 }
 
 /// [`tooltip_data`] shown now, for a hover the caller tested itself.

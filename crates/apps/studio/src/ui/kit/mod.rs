@@ -62,6 +62,7 @@ use dear_imgui_rs::Ui;
 
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
+    tips::begin();
     keys::begin(ui);
     colour::begin(ui);
 }

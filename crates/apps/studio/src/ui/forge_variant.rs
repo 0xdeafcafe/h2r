@@ -8,6 +8,7 @@
 //! sets the field when the control is let go ([`ForgeAction::Set`]); the
 //! header's Undo, Redo and Save act on the document (`app::forge_variants`).
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use std::collections::{BTreeMap, HashMap};
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -88,7 +89,7 @@ fn dim_line(ui: &Ui, text: &str) {
     let shown = controls::fit_text(ui, text, ui.content_region_avail()[0]);
     ui.text_disabled(&shown);
     if shown != text {
-        ui.set_item_tooltip(controls::tooltip(text));
+        tips::says(ui, controls::tooltip(text));
     }
 }
 
@@ -134,9 +135,9 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
         if row.action_off("Save", "forge-save", (!head.can_save).then_some("No edits since it was opened or saved")) {
             actions.push(Action::Forge(ForgeAction::Save));
         }
-        row.ui().set_item_tooltip("Write the variant as a map-variant item of the edit target (Cmd+S)");
+        tips::says(row.ui(), "Write the variant as a map-variant item of the edit target (Cmd+S)");
         let pick = picker(row, "Open variant", "forge-open");
-        row.ui().set_item_tooltip("Another Forge variant, of this map or any other");
+        tips::says(row.ui(), "Another Forge variant, of this map or any other");
         if picker(row, "Export", "forge-export") {
             let name = format!("{}.{}", head.file, forge::files::variants::VARIANT_EXT);
             let picked = crate::ui::file_dialog::FileDialog::new()
@@ -148,13 +149,13 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
                 actions.push(Action::Forge(ForgeAction::Export(path)));
             }
         }
-        row.ui().set_item_tooltip("Write the variant file to a path of your choice");
+        tips::says(row.ui(), "Write the variant file to a path of your choice");
         let on = app.forge_mode_on();
         let width = controls::switch_width(row.ui(), "Forge mode");
         if row.item(width, |ui| controls::switch(ui, "Forge mode", "forge-mode-switch", on)) {
             actions.push(if on { Action::LeaveForge } else { Action::OpenForge });
         }
-        row.ui().set_item_tooltip("On: the World edits this variant over the level, never the level itself");
+        tips::says(row.ui(), "On: the World edits this variant over the level, never the level itself");
         pick
     })
 }
@@ -246,7 +247,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if controls::ghost(ui, icon::ROTATE, "forge-live-refresh") {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
-        ui.set_item_tooltip("Read the game's things again");
+        tips::says(ui, "Read the game's things again");
     } else if controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start") {
         actions.push(Action::Forge(ForgeAction::Play));
     }
@@ -266,13 +267,13 @@ fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
                 if row.action_off("Preview", "forge-live-preview", off) {
                     actions.push(Action::Forge(ForgeAction::Preview));
                 }
-                row.ui().set_item_tooltip("Render the view as this variant's picture on Live");
+                tips::says(row.ui(), "Render the view as this variant's picture on Live");
                 if row.action_off("Upload to Live", "forge-live-upload", off) {
                     actions.push(Action::Forge(ForgeAction::Upload {
                         preview: app.live_account.preview.as_ref().map(|p| p.display().to_string()),
                     }));
                 }
-                row.ui().set_item_tooltip("Put this variant in your Live account's list");
+                tips::says(row.ui(), "Put this variant in your Live account's list");
             });
             if let Some(path) = &app.live_account.preview {
                 dim_line(
@@ -288,7 +289,7 @@ fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             if controls::ghost(ui, "Sign in to Live", "forge-live-sign-in") {
                 actions.push(Action::Live(crate::app::live_account::LiveAction::Menu));
             }
-            ui.set_item_tooltip("Upload to Live needs a sign-in: open the Live menu in the bar");
+            tips::says(ui, "Upload to Live needs a sign-in: open the Live menu in the bar");
         }
     }
     match &app.live_account.note {
@@ -453,7 +454,7 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
             let leaf = tag.as_ref().map_or_else(|| "None".into(), forge::palette::tag_label);
             ui.text(controls::fit_text(ui, &leaf, width));
             if let Some(tag) = tag {
-                ui.set_item_tooltip(controls::tooltip(&format!("{}: {}", tag.group, tag.path)));
+                tips::says(ui, controls::tooltip(&format!("{}: {}", tag.group, tag.path)));
             }
         }
         _ => {}
@@ -584,7 +585,7 @@ fn turn(row: &mut controls::ActionGroup, thing: &Thing, target: &str, actions: &
             ypr[0] += sign * STEP;
             actions.push(Action::Forge(ForgeAction::Rotate { target: target.to_owned(), ypr }));
         }
-        row.ui().set_item_tooltip("Turn the entry by 15 degrees");
+        tips::says(row.ui(), "Turn the entry by 15 degrees");
     }
 }
 
@@ -667,7 +668,7 @@ pub(super) fn window(
                                 ForgeAction::Select((!focused || !open.selection.is_empty()).then(|| target.clone()))
                             }));
                         }
-                        ui.set_item_tooltip(controls::tooltip(&row_label(thing)));
+                        tips::says(ui, controls::tooltip(&row_label(thing)));
                     }
                 });
                 if let Some(thing) = rows.iter().find(|thing| open.selected.as_deref() == Some(target_text(thing.target).as_str())) {
@@ -675,7 +676,7 @@ pub(super) fn window(
                     theme::section(ui, "Selected placement");
                     dim_line(ui, &row_label(thing));
                     if let Some(piece) = &thing.piece {
-                        ui.set_item_tooltip(controls::tooltip(piece));
+                        tips::says(ui, controls::tooltip(piece));
                     }
                     ui.indent();
                     for (field, value) in &thing.fields {

@@ -35,6 +35,7 @@ use crate::play::run::Record;
 use crate::play::{exit, h2_settings};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, MenuItem, MenuRow, action_group};
+use crate::ui::kit::tips;
 
 /// How many of the log's last lines the screen shows.
 const TAIL_SHOWN: usize = 10;
@@ -373,7 +374,7 @@ fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
     let (shown, _) = clip_reason(text);
     if compact {
         ui.text(theme::fit(ui, &shown, width));
-        ui.set_item_tooltip(&shown);
+        tips::says(ui, &shown);
     } else {
         ui.text(&shown);
     }

@@ -6,6 +6,7 @@ use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 use crate::app::App;
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
+use crate::ui::kit::tips;
 use super::controls;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
@@ -306,14 +307,14 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         if controls::ghost(ui, stage, "vr-scene-stage") {
             pick = Some(Pick::Content);
         }
-        ui.set_item_tooltip(if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
+        tips::says(ui, if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
     } else if here.is_some() || h1.is_some() {
         let close = "Close level";
         ui.same_line_with_pos(full - controls::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
         if controls::ghost(ui, close, "here-repository") {
             pick = Some(Pick::Content);
         }
-        ui.set_item_tooltip("Close the level and work on tags and packages in Content");
+        tips::says(ui, "Close the level and work on tags and packages in Content");
     }
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
@@ -432,7 +433,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
     if let Some(tip) = e.tooltip() {
-        ui.set_item_tooltip(controls::tooltip(&tip));
+        tips::says(ui, controls::tooltip(&tip));
     }
     if clicked { entry_pick(e, scene) } else { None }
 }

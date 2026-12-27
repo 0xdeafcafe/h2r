@@ -15,6 +15,7 @@ use starter_map::{Kind, Template};
 use super::{controls, states};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 
 pub(super) const POPUP: &str = "New scenario###new-map";
 
@@ -150,7 +151,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                             &template.title,
                             form.template == *name,
                         );
-                        ui.set_item_tooltip(controls::tooltip(short(&template.description)));
+                        tips::says(ui, controls::tooltip(short(&template.description)));
                         if clicked {
                             form.template = *name;
                         }

@@ -419,7 +419,7 @@ impl Cx<'_, '_> {
         let filter_w = ui.content_region_avail()[0].min(160.0);
         sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Words in the index, title or columns; =0.65 matches a value");
+            tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
         }
         let order = order(doc, tag, list, child, &titles, &view);
         if !view.filter.trim().is_empty() || view.changed_only {
@@ -433,7 +433,7 @@ impl Cx<'_, '_> {
         let entered = sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w);
         let jumped = jump(&view.jump, n);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip(match &jumped {
+            tips::says(ui, match &jumped {
                 Ok(i) => format!("Enter shows element {i}"),
                 Err(why) => format!("The index to show: {why}"),
             });
@@ -560,7 +560,7 @@ impl Cx<'_, '_> {
                     sorted = Some(by.clone());
                 }
                 if ui.is_item_hovered() {
-                    ui.set_item_tooltip(format!("{label}: a click sorts by it"));
+                    tips::says(ui, format!("{label}: a click sorts by it"));
                 }
             }
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
@@ -599,7 +599,7 @@ impl Cx<'_, '_> {
                     theme::level_with_cell(ui);
                     selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
                     if ui.is_item_hovered() {
-                        ui.set_item_tooltip(&title);
+                        tips::says(ui, &title);
                     }
                 }
                 for f in &cols {

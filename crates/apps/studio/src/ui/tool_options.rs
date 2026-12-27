@@ -8,6 +8,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 use crate::viewport::placing::{self, Nudge};
 use crate::viewport::{GizmoOp, ViewportView};
 
@@ -23,7 +24,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
         crate::ui::controls::open_popup_below(ui, "tool-options");
     }
     let hovered = ui.is_item_hovered();
-    ui.set_item_tooltip("Tool options: nudge steps, gravity, snaps and random turns");
+    tips::says(ui, "Tool options: nudge steps, gravity, snaps and random turns");
     let popup = {
         let _style = theme::popup_style(ui);
         crate::ui::controls::begin_popup_below(ui, "tool-options")
@@ -97,10 +98,10 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     theme::menu_group(ui, "Nudge", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
-    ui.set_item_tooltip("Arrows move, PgUp and PgDn raise or lower: the translation step");
+    tips::says(ui, "Arrows move, PgUp and PgDn raise or lower: the translation step");
     ui.same_line();
     step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
-    ui.set_item_tooltip("Shift turns: the rotation step");
+    tips::says(ui, "Shift turns: the rotation step");
 
     theme::menu_group(ui, "Handles", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
@@ -150,7 +151,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     if theme::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
         o.max_slope = if o.max_slope.is_finite() { o.max_slope.clamp(0.0, 90.0) } else { 45.0 };
     }
-    ui.set_item_tooltip("With gravity, a nudge onto a surface steeper than this is refused");
+    tips::says(ui, "With gravity, a nudge onto a surface steeper than this is refused");
     ui.same_line();
     ui.text_disabled("\u{b0}");
 
@@ -321,9 +322,7 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
             super::controls::readout(ui, "…", None);
         }
     });
-    if ui.is_item_hovered() {
-        ui.tooltip_text(format!("{} · X, Y, Z in world units", full_line(&values)));
-    }
+    tips::says(ui, format!("{} · X, Y, Z in world units", full_line(&values)));
 }
 
 #[cfg(test)]

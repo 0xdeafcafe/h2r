@@ -2,6 +2,7 @@
 use std::cell::Cell;
 
 use crate::theme::{self, ValueBar, icon};
+use crate::ui::kit::tips;
 use vr_grip::{VrGripArm, VrGripDoc};
 use dear_imgui_rs::Ui;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -11,7 +12,7 @@ use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
 use crate::ui::controls::{self, Dial, Mark, ToolItem};
 use crate::ui::kit::field::TextField;
-use crate::ui::kit::tips::Tip;
+use tips::Tip;
 use crate::viewport::Gpu;
 use crate::play::{
     Play,
@@ -133,7 +134,7 @@ fn support(ui: &Ui, draft: &mut VrGripDoc) -> bool {
             shoulder: None,
         });
     }
-    ui.set_item_tooltip("The left hand steadies the weapon at the foregrip");
+    tips::says(ui, "The left hand steadies the weapon at the foregrip");
     let Some(support) = &mut draft.grip.support else {
         ui.text_disabled("One hand: the weapon is held by the contact alone");
         return active;
@@ -185,7 +186,7 @@ fn arms(ui: &Ui, draft: &mut VrGripDoc) {
         if let Some(i) = controls::segmented(ui, &["Rigid", "Hidden", "Untracked"], id, at) {
             *arm = ARMS[i];
         }
-        ui.set_item_tooltip("Rigid: drawn with the weapon. Hidden. Untracked: hidden while the controller is lost");
+        tips::says(ui, "Rigid: drawn with the weapon. Hidden. Untracked: hidden while the controller is lost");
     }
 }
 

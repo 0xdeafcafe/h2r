@@ -3,6 +3,7 @@
 use crate::app::{App, edit_target::slug_of, new_asset::PackageDraft, package_doc};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
 
 type Local = (String, String);
@@ -139,7 +140,7 @@ impl PackageDraft {
                             *self = Self::default();
                         }
                         if fit != text {
-                            ui.set_item_tooltip(&text);
+                            tips::says(ui, &text);
                         }
                     }
                 },

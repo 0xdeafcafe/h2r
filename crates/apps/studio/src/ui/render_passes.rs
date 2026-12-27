@@ -4,6 +4,7 @@
 //! `play::render_passes::rows`; the switches are the game's private view
 //! overrides and change no package.
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use std::time::Instant;
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -30,7 +31,7 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
         }
         ui.same_line();
         ui.text_disabled(crate::app::frame::plural(held.len(), "override", "overrides"));
-        ui.set_item_tooltip(held.join(", "));
+        tips::says(ui, held.join(", "));
         ui.separator();
     }
     if let Some(why) = play.render_passes.refusal.clone() {
@@ -73,7 +74,7 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
                 ui.text(&label);
             }
             if let Some(why) = &r.reason {
-                ui.set_item_tooltip(why);
+                tips::says(ui, why);
             }
             if r.mandatory {
                 ui.same_line();

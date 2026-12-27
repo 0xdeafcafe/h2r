@@ -7,6 +7,7 @@ use crate::app::{
 };
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 
 pub(crate) fn game(query: &str) -> Option<&'static str> {
@@ -90,7 +91,7 @@ impl Results {
                 theme::ERROR,
                 format!("{} catalog issues", result.problems.len()),
             );
-            ui.set_item_tooltip(result.problems.join(" · "));
+            tips::says(ui, result.problems.join(" · "));
         }
         if result.hits.is_empty() {
             ui.text_wrapped("No converted tags match. Check the conversion or try a shorter name.");
@@ -140,7 +141,7 @@ impl Results {
                 if hit.here {
                     crate::ui::tags::preview::offer(ui, &hit.key, &hit.reason);
                 } else {
-                    ui.set_item_tooltip(format!("{} · {}", hit.key.path, hit.reason));
+                    tips::says(ui, format!("{} · {}", hit.key.path, hit.reason));
                 }
                 ui.same_line_with_pos(end);
                 ui.text_disabled(state);

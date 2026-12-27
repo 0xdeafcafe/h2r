@@ -1,5 +1,6 @@
 //! Click a palette row, then a surface in the editor or the paired Forge game.
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::TagKey;
 use std::path::PathBuf;
@@ -233,9 +234,9 @@ impl Palette {
                     continue;
                 }
                 if blocked {
-                    ui.set_item_tooltip(format!("{name} (controls have no placement block)"));
+                    tips::says(ui, format!("{name} (controls have no placement block)"));
                 } else {
-                    ui.set_item_tooltip(row["path"].as_str().unwrap_or(name));
+                    tips::says(ui, row["path"].as_str().unwrap_or(name));
                 }
             }
         });
@@ -247,7 +248,7 @@ impl Palette {
             self.error = None;
             ui.open_popup(save);
         }
-        ui.set_item_tooltip("Keep the selected things as a prefab of the palette");
+        tips::says(ui, "Keep the selected things as a prefab of the palette");
         let mut shown = true;
         if let Some(_modal) = controls::auto_dialog(ui, save, Some(&mut shown)) {
             theme::section(ui, "Name");

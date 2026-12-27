@@ -3,6 +3,7 @@
 //! ([`crate::app::assets::NewTagContext`]). It creates a package-authored
 //! tag and opens it through `App::go`.
 use crate::theme;
+use crate::ui::kit::tips;
 use dear_imgui_rs::{InputTextCallback, Key, Ui};
 
 use crate::app::assets::{CopyRefusal, NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_path};
@@ -66,7 +67,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         draft.query.clear();
         ui.open_popup(GROUP_POPUP);
     }
-    ui.set_item_tooltip("The kind of tag to create");
+    tips::says(ui, "The kind of tag to create");
     let choosing = ui.is_popup_open(GROUP_POPUP);
     let mut show_group = true;
     if let Some(_list) = controls::auto_dialog(ui, GROUP_POPUP, Some(&mut show_group)) {
@@ -204,7 +205,7 @@ fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
         // The next frame's check runs on the new scope before Create.
         draft.scope = choices[i].clone();
     }
-    ui.set_item_tooltip("Every scenario, or only one map's");
+    tips::says(ui, "Every scenario, or only one map's");
 }
 
 /// A tag Create wrote that did not open: its package and file, why, then

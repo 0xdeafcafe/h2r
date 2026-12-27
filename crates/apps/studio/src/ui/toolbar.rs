@@ -12,6 +12,7 @@ use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 use crate::viewport::tools::PLACEABLE;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 
@@ -1123,7 +1124,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         actions.push(Action::SetFlySpeed(speed));
     }
-    ui.set_item_tooltip("How fast the free camera flies, in world units a second");
+    tips::says(ui, "How fast the free camera flies, in world units a second");
     theme::menu_group(ui, "Field of view", width);
     let mut fov = app.camera_fov();
     ui.set_next_item_width(width);
@@ -1135,7 +1136,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         actions.push(Action::SetCameraFov(fov));
     }
-    ui.set_item_tooltip("Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
+    tips::says(ui, "Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
     if in_play(app) {
         use crate::play::camera::Mode;
         theme::menu_group(ui, "Play", width);
@@ -1147,7 +1148,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }
         drop(off);
-        ui.set_item_tooltip("Spartan: his own view; Free cam: fly the editor camera while it runs");
+        tips::says(ui, "Spartan: his own view; Free cam: fly the editor camera while it runs");
     } else if following_offered(app) {
         theme::menu_group(ui, "Follow", width);
         let mode = app.pairing.camera.mode;
@@ -1227,7 +1228,7 @@ fn describe(ui: &Ui, hint: &mut Option<String>, text: &str) {
     if ui.is_item_hovered() {
         *hint = Some(text.to_owned());
     }
-    ui.set_item_tooltip(text);
+    tips::says(ui, text);
 }
 
 #[cfg(test)]

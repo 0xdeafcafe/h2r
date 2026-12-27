@@ -9,6 +9,7 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::{ActionGroup, segmented, segmented_width};
 use crate::theme::{self, ValueBar};
+use crate::ui::kit::tips;
 
 /// How a picture is framed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -71,7 +72,7 @@ pub fn framing_items(row: &mut ActionGroup<'_>, id: &str, framing: &mut Framing,
         *framing = Framing::Scale(zoom);
         changed = true;
     }
-    ui.set_item_tooltip("The scale the picture is drawn at: drag for another, or pick Fit or 100%");
+    tips::says(ui, "The scale the picture is drawn at: drag for another, or pick Fit or 100%");
     changed
 }
 

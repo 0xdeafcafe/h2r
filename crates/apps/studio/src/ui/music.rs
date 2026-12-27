@@ -25,6 +25,7 @@ use crate::app::mixes::MixAction;
 use crate::app::{Action, App};
 use crate::theme::{self, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tips;
 
 /// The map shown and the tag.
 type Key = (Option<String>, TagId);
@@ -295,7 +296,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
             );
         }
         let name: String = t.name.chars().take(24).collect();
-        ui.set_item_tooltip(format!(
+        tips::says(ui, format!(
             "Track {i} {name}: gain {:+.1} dB, fade in {:.2} s, out {:.2} s, crossfade {:.2} s",
             t.gain_db, t.fade_in, t.fade_out, t.crossfade
         ));
