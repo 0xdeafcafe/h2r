@@ -196,7 +196,7 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
     };
     let mut names = vec!["Every level".to_owned()];
     if let Some(map) = &level {
-        names.push(format!("Only {}", app.level_name(map)));
+        names.push(format!("Only {}", app.name_of_map(map)));
     }
     let options: Vec<&str> = names.iter().map(String::as_str).collect();
     // The last choice made for the level holds for every tag of it.

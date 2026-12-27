@@ -214,7 +214,7 @@ fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
     if t.name.starts_with('#') || tag_api::find_tag(&app.tags, &tag).is_some() {
         return;
     }
-    let name = |map: &str| app.level_name(map);
+    let name = |map: &str| app.name_of_map(map);
     let words = format!("From {}. Not in {}.", name(from), name(open));
     if line(ui, "tag-bring-in", Level::Info, &words, "Bring it in", "Copies the tag and what it uses into the open level") {
         bring::open(app, &tag, false);

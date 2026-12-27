@@ -148,7 +148,7 @@ impl App {
     }
 
     /// What to call map `name`: the page reads no level cards.
-    pub(crate) fn level_name(&self, name: &str) -> String {
+    pub(crate) fn name_of_map(&self, name: &str) -> String {
         name.to_owned()
     }
 

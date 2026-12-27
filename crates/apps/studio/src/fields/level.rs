@@ -91,7 +91,7 @@ impl PanelState {
             .collect();
         self.level.name = app
             .map_of(app.shown_of())
-            .map(|map| app.level_name(&map));
+            .map(|map| app.name_of_map(&map));
         self.level.read = Some(read);
     }
 }
