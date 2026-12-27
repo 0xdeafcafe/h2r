@@ -84,7 +84,7 @@ pub fn label(choices: &[MapVariantChoice], id: Option<MapId>) -> String {
         None => "No map variant".to_owned(),
         Some(id) => match choices.iter().find(|c| c.id == id) {
             Some(c) => c.name.clone(),
-            None => format!("Map variant {:.8} ({})", id.to_string(), if cfg!(feature = "native") { "not on this Mac" } else { "not in your packages" }),
+            None => format!("Map variant {:.8} ({})", id.to_string(), if cfg!(feature = "native") { format!("not on {}", host_shell::words::this_computer()) } else { "not in your packages".to_owned() }),
         },
     }
 }

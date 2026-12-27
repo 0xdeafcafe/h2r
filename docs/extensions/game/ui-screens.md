@@ -234,6 +234,54 @@ An existing screen that keeps its own `Rows` gets the checks and previews by
 implementing `ui_kit::spec::Describe` (see `ui_kit/screens.rs` for the skulls
 and co-op ones, and `signin_screen::spec_for`).
 
+## Links
+
+Where a button goes is in a file, not in Rust. A row, a card or a floating
+action that the file has names its screen by `open:`. A button that Rust
+presses is an entry of the file's `links:`, before `widgets:`:
+
+```yaml
+links:
+  new: { text: "New Campaign", open: campaigns }
+  coop:
+    text: "Co-op Campaign"
+    when:
+      guest: coop.join
+    open: coop
+```
+
+| Key | What it is |
+|---|---|
+| `text` | What the button says, for Studio's map |
+| `press` | The button of the pad, when it is not A |
+| `when` | Conditions Rust answers, each with its screen. The first that holds wins |
+| `open` | The screen it opens |
+
+A button on a screen with no file (one of the game's, Forge's place in a level,
+a page Rust draws) is in `content/ui/links.yaml`, under the screen it is on:
+`game:186`, `place:forge`, `pause-game-setup`.
+
+Rust names the button once and asks it where to go
+(`crates/extensions/game-core/src/ui_kit/links.rs`):
+
+```rust
+pub const COOP_LINK: Link = Link::new("game:186", "coop").when(&[GUEST]);
+COOP_LINK.to_when(guest.then_some(GUEST))
+```
+
+A decision stays in Rust as a condition the file lists. A test holds the two
+lists equal, and another every link of Rust against the files.
+
+A link goes only where the game can open the screen
+(`data::links::takes`, tables `MENUS`, `PAUSE` and `FORGE`). Some screens show
+what the press before them made ready: `mods.detail` needs the map that was
+chosen. The table names the links that do it, and any other is an error that
+says what the screen needs. A new screen goes in its table.
+
+These stay with Rust: a setting's list of values, a question, the keyboard, a
+page of the thing a row stands for (a round, a film, a variant), and what comes
+with no press.
+
 ## Cards and the card row
 
 A card is a framed tile. A card row lays cards side by side; a carousel is
@@ -243,28 +291,35 @@ no Rust of its own (`ui_kit::card`).
 ```
  row (kit.cards)                              carousel (firefight.wavesets)
  CARDS                                        WAVE SET
- +------++------++======++------++--                 +==============+
- | well || well || well || well || w          --+    |              |    +--
- |      ||      ||      ||      ||              |    |   map art    |    |
- | Name || Name || NAME || Name || N            |    |   220x207    |    |
- | stat || stat || stat || stat || s          --+    |  [ Holdout ] |    +--
- +------++------++======++------++--                 | 3 rounds, .. |
- help of the focused card       3 of 6               +==============+
+ +==============++--------------+                    +==============+
+ |   map art    ||   map art    |             --+    |              |    +--
+ |   220x207    ||   220x207    |               |    |   map art    |    |
+ | LOCKOUT      || Ascension    |               |    |   220x207    |    |
+ | 2 to 8 ...   || 2 to 8 ...   |             --+    |  [ Holdout ] |    +--
+ +==============++--------------+                    | 3 rounds, .. |
+ help of the focused card  1 of 6                    +==============+
  (<>) CHANGE  (A) SELECT  (B) BACK            help of the card         3 of 7
+
+ grid (layout.cards.grid)
+ +============++------------++------------+
+ | LOCKOUT    || Ascension  || Beaver ... |
+ | 2 to 8 ... || 2 to 8 ... || 2 to 8 ... |
+ +============++------------++------------+   three across, four down
 ```
 
-| Part | Row (`layout: row`) | Carousel (`layout: carousel`) |
-|---|---|---|
-| Card | 124 by 150, well 96 high, 8 apart | 232 by 280, well 220 by 207 (a map picture's size), 12 apart |
-| Shown whole | 4 | 1, centred |
-| Art | blueprint lines (the well's thirds) | `level:` the map's picture; blueprint lines without one |
-| Name | a text in the card, white with the focus | the screen's one list row, so the game's list has the focus and the press |
-| Stats, help, count | one line in the card; help and `N of M` under the row | the same |
-| Focus | bright frame, two units thick | the centred card |
+| Part | Row (`row`) | Grid (`grid`) | Carousel (`carousel`) |
+|---|---|---|---|
+| Card | 232 by 263, well 220 by 207 (a map picture's size), 12 apart | 168 by 56, no well, 8 apart | 232 by 280, well as the row's, 12 apart |
+| Shown whole | 2 | 12, and it takes no more | 1, centred |
+| Art | `level:` the map's picture; blueprint lines without one | none | as the row |
+| Name | a text in the card, white with the focus | the same | the screen's one list row, so the game's list has the focus and the press |
+| Stats, help, count | one line in the card; help and `N of M` under the cards, level with their sides | the same | the same |
+| Focus | bright frame, two units thick | the same | the centred card |
 
 | Press | Does (`card::Row::press`) |
 |---|---|
-| Left, Right (Up, Down) | focus moves a card; stops at the ends |
+| Left, Right | focus moves a card; stops at the ends |
+| Up, Down | the same as left and right; in a grid, a row of three |
 | past the last slot | the row slides one card: 6 UI ticks, eased out (`card::ease_out`) |
 | A | opens the focused card: its `open:` screen, the row's, or the feature's pick |
 | B, Back | closes |
@@ -274,9 +329,12 @@ Cards past either end peek in, cut at the row's window (`card::CLIP`, x
 and picture. Placement is canvas units through the screen's own `canvas_fit`
 fit, as every list screen's.
 
+A screen on the `cards` view names the layout in its options (`show: grid`)
+and leaves `layout` out ([ui-views.md](ui-views.md)).
+
 ```yaml
 cards:
-  layout: carousel          # row | carousel
+  layout: carousel          # row | grid | carousel
   bind: firefight.wavesets  # the feature's cards (card::bound); else items
   open: some.screen         # A's screen when a card names none
   items:
@@ -291,7 +349,8 @@ states:
 | `firefight.wavesets` | the lobby map's wave sets (`firefight_options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
 | `siege.variants` | the map and its map variants | the preview only |
 
-**In the game** (`card_screen::screen`, `card_screen::class`) a carousel is
+**In the game** (`card_screen::screen`, `card_screen::class`) every layout is
+a carousel, made of
 retail widgets: the name is a default-skin list row under the well, the
 picture is the pregame lobby's map picture moved into the well and pointed
 at the focused card's map (`Rows::picture`), and stats, count and help are

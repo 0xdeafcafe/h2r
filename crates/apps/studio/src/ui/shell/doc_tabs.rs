@@ -22,6 +22,9 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::tags::{class, preview};
 
+/// The one tab of the menus and the HUDs (`app::menus`).
+const MENUS: &str = "Menus and HUD";
+
 /// The widest a tab is drawn when they do not all fit.
 const TIGHT: f32 = 180.0;
 
@@ -49,7 +52,7 @@ fn level_tip(app: &App) -> String {
 /// Every page of the strip, in its order.
 fn entries(app: &App) -> Vec<Entry> {
     let names = app.tab_names();
-    app.strip_pages()
+    app.menus_folded(app.strip_pages())
         .into_iter()
         .map(|page| {
             let (id, words, icon, tip) = match page {
@@ -68,6 +71,12 @@ fn entries(app: &App) -> Vec<Entry> {
                 }
             };
             let doc = document(page);
+            if app.of_menus(page) {
+                // The menus, the HUDs and their words are one page, whichever
+                // of them it is on.
+                let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
+                return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
+            }
             Entry { page, id, words, icon, dirty: doc.is_some_and(|d| app.doc_dirty(d)), preview: doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
@@ -284,7 +293,12 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
     let Some(asked) = shell.tab.take() else { return };
     let hit = match asked.did {
         Did::Hit(hit) => hit,
-        Did::Move(slot) => return app.move_tab(asked.page, slot),
+        Did::Move(slot) => {
+            // A tab may stand for more than one page.
+            let all = app.strip_pages();
+            let next = app.menus_folded(all.clone()).get(slot).and_then(|page| all.iter().position(|p| p == page));
+            return app.move_tab(asked.page, next.unwrap_or(all.len()));
+        }
         Did::Beside(side) => {
             if let Err(why) = app.split_beside(asked.page, side) {
                 app.error(why);
@@ -310,13 +324,18 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
                 app.error(why);
             }
         }
-        (TabHit::Close, page) => match close_from_strip(page) {
-            // Its editor asks about unsaved edits first.
-            Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
-            Some(StripClose::Link(link)) => app.close_link_page(link),
-            Some(StripClose::Level(page)) => app.close_level_page(page),
-            None => {}
-        },
+        (TabHit::Close, page) => {
+            let all = if app.of_menus(page) { app.menus_pages() } else { vec![page] };
+            for page in all {
+                match close_from_strip(page) {
+                    // Its editor asks about unsaved edits first.
+                    Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
+                    Some(StripClose::Link(link)) => app.close_link_page(link),
+                    Some(StripClose::Level(page)) => app.close_level_page(page),
+                    None => {}
+                }
+            }
+        }
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
         (TabHit::Fill, _) => shell.go(Go::Fold),
         (TabHit::Pin | TabHit::Menu, _) => {}
@@ -347,7 +366,8 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 fn doc_icon(app: &App, doc: Doc) -> Icon {
     match doc {
         Doc::Map => Icon::Level,
-        Doc::Playlists | Doc::Skulls | Doc::Campaigns => Icon::Flag,
+        Doc::Playlists | Doc::Campaigns => Icon::Flag,
+        Doc::Skulls => Icon::Skull,
         Doc::Ui | Doc::Hud => Icon::Picture,
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
@@ -382,6 +402,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::History => Icon::Clock,
         LinkPage::Shortcuts => Icon::Key,
         LinkPage::Training => Icon::Bot,
+        LinkPage::Settings => Icon::Settings,
         LinkPage::Kit => Icon::Building,
         LinkPage::GenerateLightmaps => Icon::Light,
     }
@@ -407,6 +428,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::History => "A project's folder in Git: its commits and branches",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
+        LinkPage::Settings => "What ick tells you of, and when",
         LinkPage::Kit => "Every part of the window in every state",
         LinkPage::NewPicture => "Begins a picture: painted, brought in or made, and kept in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",

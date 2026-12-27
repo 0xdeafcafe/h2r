@@ -133,6 +133,20 @@ impl StringDrafts {
         self.put(&key, Some(text));
     }
 
+    /// Draft `texts`, all as the one undo step `name`. How many changed.
+    pub fn set_many(&mut self, texts: Vec<(DraftKey, String)>, name: String) -> usize {
+        let texts: Vec<_> = texts.into_iter().filter(|(key, text)| self.drafts.get(key) != Some(text)).collect();
+        if texts.is_empty() {
+            return 0;
+        }
+        self.push(name, texts.iter().map(|(key, _)| self.now(key, None)).collect());
+        let changed = texts.len();
+        for (key, text) in texts {
+            self.put(&key, Some(text));
+        }
+        changed
+    }
+
     /// What the page's field holds for `key`, whose name is `name`: `None`
     /// when that is what the game shows already (`shown`). All that is
     /// typed until [`Self::seal`] is one step.

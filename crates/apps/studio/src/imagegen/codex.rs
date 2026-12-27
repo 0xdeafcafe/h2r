@@ -60,13 +60,19 @@ pub struct CodexCli {
     pub timeout: Duration,
 }
 
+/// `codex` by its bare name, which the system finds on the `PATH`; on
+/// Windows npm installs a `codex.cmd`, which it finds only by its path.
+pub fn installed() -> PathBuf {
+    cfg!(windows).then(|| host_shell::program::on_path("codex")).flatten().unwrap_or_else(|| PathBuf::from("codex"))
+}
+
 impl Default for CodexCli {
     fn default() -> Self {
         let home = std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")));
+            .or_else(|| std::env::home_dir().map(|h| h.join(".codex")));
         CodexCli {
-            program: PathBuf::from("codex"),
+            program: installed(),
             home,
             // The Codex model that drives the picture tool (`gpt-6.2-astra`, say).
             model: std::env::var("H2_IMAGEGEN_CODEX_MODEL").ok().filter(|m| !m.is_empty()),

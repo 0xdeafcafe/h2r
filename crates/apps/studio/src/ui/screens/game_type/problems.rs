@@ -1,4 +1,4 @@
-//! The Problems pane: what is wrong with the script, errors first, a row
+//! The Script problems pane: what is wrong with the script, errors first, a row
 //! each. A press goes to it, and the last column puts it right.
 
 use crate::app::App;

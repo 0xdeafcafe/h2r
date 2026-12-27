@@ -2,7 +2,7 @@
 //! its edit history, the selection, the camera, the markers, viewport
 //! drags and gizmo gestures, packages. `h2studio`'s scenario tool
 //! (`crates/apps/studio`) drives a [`Session`].
-use crate::edit::{Command, History};
+use crate::edit::{Command, History, Tried};
 use crate::geometry::{self, Bounds, Camera, Marker, Ray, Tri, Vec3};
 use crate::layers::{LayerId, Layers};
 use crate::layout::{BlockKind, Role};
@@ -123,6 +123,13 @@ struct Doc {
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
     tag_memory: Option<(u32, u32)>,
+}
+
+/// What [`Session::try_out`] set aside, for [`Session::take_back`].
+pub struct TryOut {
+    history: Tried,
+    selection: Vec<(BlockKind, usize)>,
+    volume: Option<usize>,
 }
 
 /// The native renderer's art for an open map ([`Doc::native`]).
@@ -1405,6 +1412,27 @@ impl Session {
     pub fn can_redo(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.history.can_redo())
     }
+    /// Edits from here on may be taken back whole ([`Self::take_back`]):
+    /// a dry run of them. `None` with no map open.
+    pub fn try_out(&mut self) -> Option<TryOut> {
+        let (selection, volume) = (self.selection(), self.volume);
+        let history = self.doc.as_mut()?.history.try_out();
+        Some(TryOut { history, selection, volume })
+    }
+
+    /// Take back every edit since `tried` as if none had been made: Undo,
+    /// Redo and what was selected are as they were.
+    pub fn take_back(&mut self, tried: TryOut) -> Result<()> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        doc.history.take_back(&mut doc.scenario, tried.history)?;
+        self.drag = None;
+        self.gesture = None;
+        self.select_many(tried.selection);
+        self.volume = tried.volume;
+        self.refresh_markers();
+        Ok(())
+    }
+
     /// End the current merge run: the next edit is a new undo step.
     pub fn seal(&mut self) {
         if let Some(doc) = self.doc.as_mut() {

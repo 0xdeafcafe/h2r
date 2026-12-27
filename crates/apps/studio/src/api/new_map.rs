@@ -5,6 +5,7 @@
 //! game's Custom Maps (docs/extensions/game/map-select.md).
 
 use serde_json::{Value, json};
+use starter_map::replaced;
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
@@ -52,10 +53,24 @@ impl Provider for NewMap {
             ),
             def(
                 m::MAP_NEW,
-                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level built as the structure BSP with its lightmap and sky (`ground`: a sheet of grass and hills, 128 units a side, under a clear day, of the ground the source's own levels have; `empty`: a floor plate; `courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml (and its ground and sky as terrain.json and sky.json), and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
+                "File > New scenario: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level built as the structure BSP with its lightmap and sky (`ground`: a sheet of grass and hills, 128 units a side, under a clear day, of the ground the source's own levels have; `empty`: a floor plate; `courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml (and its ground and sky as terrain.json and sky.json), and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists and `replace` is not true, or with `replace` the open map is the one to go and has unsaved edits (doc.save first, or undo them). With `replace` the new map takes the place of the one of its name and has nothing of it: not its structures, buildings, ground, sky, water, mist, picture, baked light or labels, nor what the packages have for that map alone. All of that is kept aside: `replaced` is its number, and map.bring_back swaps it back; FAILED when the build fails, naming why",
                 r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"ground|empty|courtyard|range|incursion (default ground)","replace?":"boolean"}"#,
-                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}","next":"[string]"}"#,
+                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}","next":"[string]","replaced":"integer|null (the map it took the place of: map.bring_back)"}"#,
                 r#"{"name":"Hills","kind":"multiplayer"}"#,
+            ),
+            def(
+                m::MAP_REPLACED,
+                "The maps that others took the place of (map.new and structure.import with `replace`), by the name they had: of `map`, or of every name. `id` is the number map.bring_back takes, the last one first; `holds` is what it has beside its level and what is placed in it. The last `kept` of a name are there",
+                r#"{"map?":"string (a map name; default all)"}"#,
+                r#"{"maps":"[{map,replaced:[{id,title,holds:[string]}]}]","kept":"integer"}"#,
+                "{}",
+            ),
+            def(
+                m::MAP_BRING_BACK,
+                "File > Bring back the replaced map: puts replaced map `id` (default the last) of the name `map` (default the open package) back as it was saved, with its baked light, its labels and what the packages had for it, and opens it. The map that has the name goes aside in turn, so calling it again swaps the two back: `replaced` is its number. `left` is what could not be put back in a package, one line each, because something else has its place by now; it stays in `folder`. NO_DOCUMENT when no package is open and no `map` given, or no such map was replaced; REFUSED while a map is built, shared or opened, or when the map that would go is open with unsaved edits",
+                r#"{"map?":"string (a map name; default the open package)","id?":"integer (map.replaced)"}"#,
+                r#"{"map":"string","back":"{id,title,holds}","replaced":"integer|null","left":"[string]","folder":"string|null"}"#,
+                "{}",
             ),
         ]
     }
@@ -63,6 +78,8 @@ impl Provider for NewMap {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::MAP_NEW => Some(new_map(app, &P(params))),
+            m::MAP_REPLACED => Some(replaced_maps(app, &P(params))),
+            m::MAP_BRING_BACK => Some(bring_back(app, &P(params))),
             m::MAP_COMPOSE => Some(compose(app, params)),
             m::MAP_FORK => Some(fork_map(app, &P(params))),
             m::MAP_SHARE => Some(share(app, &P(params))),
@@ -208,6 +225,34 @@ fn share(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+fn replaced_maps(app: &App, p: &P) -> Reply {
+    let data = app.data_root();
+    let names = match p.opt_str("map")? {
+        Some(name) => {
+            app.structure_package_dir(name).map_err(super::structure::rpc)?;
+            vec![name.to_owned()]
+        }
+        None => replaced::names(&data),
+    };
+    let maps: Vec<Value> = names.iter().map(|name| json!({"map": name, "replaced": replaced::list(&data, name)})).collect();
+    Ok(json!({"maps": maps, "kept": replaced::KEPT}))
+}
+
+fn bring_back(app: &mut App, p: &P) -> Reply {
+    let name = match p.opt_str("map")? {
+        Some(name) => name.to_owned(),
+        None => app
+            .opened_package()
+            .ok_or_else(|| err(code::NO_DOCUMENT, "no package is open; give map"))?
+            .to_owned(),
+    };
+    let id = p.opt_u64("id")?;
+    let id = id.map(|id| u32::try_from(id).map_err(|_| err(code::INVALID_PARAMS, format!("id: no replaced map {id}")))).transpose()?;
+    let back = app.bring_back_map(&name, id).map_err(super::structure::rpc)?;
+    let folder = (!back.left.is_empty()).then(|| back.folder.display().to_string());
+    Ok(json!({"map": name, "back": back.map, "replaced": back.replaced, "left": back.left, "folder": folder}))
+}
+
 fn fork_map(app: &App, p: &P) -> Reply {
     let base = p.str("base")?;
     let title = p.str("name")?.trim();
@@ -266,7 +311,7 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         .map_err(|e| err(code::REFUSED, e))?;
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {
-        let refused = e.contains("already exists") || e.contains("Git checkout");
+        let refused = ["already exists", "Git checkout", "has unsaved edits"].iter().any(|why| e.contains(why));
         return Err(err(if refused { code::REFUSED } else { code::FAILED }, e.to_owned()));
     }
     let w = app
@@ -298,6 +343,7 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         "map_id": w.map_id,
         "scenario": w.scenario,
         "opened": opened,
+        "replaced": w.replaced,
     }))
 }
 

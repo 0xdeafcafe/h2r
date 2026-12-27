@@ -1,15 +1,23 @@
 # Strings
 
 Status: Built.
-Code: `crates/apps/studio/src/ui/screens/strings/`, over `app/string_drafts.rs` (what is typed), `app/map_text.rs` (the labels), `app/glyph_set.rs` (the game's icons) and `api/strings.rs`.
+Code: `crates/apps/studio/src/ui/screens/strings/`, `crates/apps/studio/src/ui/screens/menus/words.rs` (the table of one screen, and a text's Properties) and `crates/apps/studio/src/ui/screens/glyphs.rs` (words as the game draws them), over `app/string_drafts.rs` (what is typed), `app/map_text.rs` (the labels), `app/glyph_set.rs` (the game's icons) and `api/strings.rs`.
 Switch: none.
 
 [Back to Studio's screens](screens.md)
 
 The words of the open level in one language: its menus, messages and the
-names of things. **Tag > Strings** opens the page. A string table (`unic`)
-opens the same screen with that table's strings alone, and **Form** at the
-right of its bar shows the tag's fields.
+names of things. **Tag > Strings** opens **Strings** at the foot of
+[Menus and HUD](hud-ui.md), where a switch has two tables:
+
+| Table | Has |
+|---|---|
+| **This screen** | The texts of the screen or the HUD picked: the string ID, the words in the language of the preview bar, and the piece. A press picks the piece, a double press types over it |
+| **Every string** | Every string of the level, with **String** and **Not saved** as panes beside it |
+
+A string table (`unic`) opens as a page with that table's strings alone, and
+**Form** at the right of its bar shows the tag's fields. **Map labels** opens the
+page of your own notes on the level. The page looks like this:
 
 ```text
 +-----------------------------------------------------------------------------------+

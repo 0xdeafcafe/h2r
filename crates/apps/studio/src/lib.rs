@@ -71,6 +71,8 @@ pub use rules_web::Child as RulesChild;
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;
+#[cfg(feature = "native")]
+pub mod assistant;
 // Left out of a test of the web build alone: the kit's and the viewport's
 // tests draw through the native build's headless frame.
 #[cfg(all(feature = "web", not(any(feature = "native", test))))]
@@ -102,6 +104,12 @@ pub mod asset_maker;
 #[cfg(feature = "native")]
 pub mod codex_link;
 #[cfg(feature = "native")]
+pub mod dock_start;
+#[cfg(feature = "native")]
+pub mod console_shell;
+#[cfg(all(windows, feature = "native"))]
+pub mod console_window;
+#[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
@@ -122,7 +130,11 @@ pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
 #[cfg(all(test, feature = "native"))]
+mod platform_tests;
+#[cfg(all(test, feature = "native"))]
 pub(crate) mod source_scan;
+#[cfg(feature = "native")]
+pub mod stop;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;

@@ -1,13 +1,13 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
 Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). The HUD and Screen benches are one screen, for `nhdt`, `wgit`, `hud:` and `screen:` alike ([hud-ui.md](design/hud-ui.md)); HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `revert`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), and generated icons into a sprite (H5). The HUD and UI Screens tools' own windows stay for a map that is not the open level
-Code: `crates/apps/studio/src/ui/` (`hud.rs`, `screens/ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
+Code: `crates/apps/studio/src/ui/` (`hud.rs`, `screens/menus/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
 | # | Bench | Mark and lens | Opens for | Body it re-homes | Here shows |
 |---|---|---|---|---|---|
-| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD and menu screen (`ui/screens/hud/`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
-| 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI screens (`ui/screens/ui_screens/`) to find one, the HUD and menu screen (`ui/screens/hud/`) to change it | the game on that screen |
+| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the Design view of Menus and HUD (`ui/screens/hud/`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
+| 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | Menus and HUD (`ui/screens/menus/`) to find one, its Design view (`ui/screens/hud/`) to change it | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
@@ -41,7 +41,7 @@ Mockups use invented names, counts and values.
 | Draft first | every tool that previews in the game also draws a Draft inline, from its open document, with no game, and redraws it on every edit. The stage control is Draft, Game, Diff: Draft is the default, and Game and Diff are off, with a line saying why, until a game is paired. `bench.stage {view: "draft", tool}` writes the Draft as a PNG, so an agent captures it headless (`api::bench_draft`). A tool with no Draft of its own has a hole in the table below, not a Game-only button |
 | Picks | a tag, state, bitmap, string or template is chosen in the pick dialog (`fields::picker`). No row cycles its values with arrows |
 | AI | a generator is an AI job ([agent-api-media.md](agent-api/agent-api-media.md#ai-jobs): policy, cache, budget, provenance). Its output is a Review item; Accept is one undo step and one patch. A disc file that is not pixels never leaves the machine (`ai/policy.rs`) |
-| API | every control is a method in `session.methods`; Chat's tools are those methods |
+| API | every control is a method in `session.methods`; the assistant's tools are those methods |
 | Attached game | a game Studio did not start is read: no write, no reload, no input |
 
 ```mermaid
@@ -72,7 +72,7 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
 elements in one picture and never offers a blank element. Both open on
-the [HUD and menu screen](design/hud-ui.md), which is the page as built.
+the page [Menus and HUD](design/hud-ui.md), which is the page as built.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -118,7 +118,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 |---|---|---|
 | Icon or sprite | a flat white silhouette on alpha, shaped like the neighbours the user picks | `image.generate {bitmap, image, references}` on sol or astra; the `hud.icon` check: one colour, alpha only |
 | Explain the diff | names the widgets whose rectangle or colour differs between Draft and Game | `ai.ask` with both PNGs and `hud.read` |
-| Chat | "put the grenade count under the ammo, as the template places it" | the `hud.*` tools |
+| Assistant | "put the grenade count under the ammo, as the template places it" | the `hud.*` tools |
 
 | API | Methods |
 |---|---|
@@ -140,7 +140,7 @@ The owner's rules: UI is defined in content packages
 ([adding-ui.md](../../extensions/game/adding-ui.md), "Decisions"), a choice opens a dialog,
 and an icon is a flat white silhouette. So the bench writes package files, never a `wgit`
 patch, and its checks hold the other two. The game's menus and the screens of
-ours open on the [HUD and menu screen](design/hud-ui.md).
+ours open on [Menus and HUD](design/hud-ui.md).
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -192,7 +192,7 @@ capture. Diff is per widget, from the rectangles `ui.screenshot` writes
 | Art for a slot | pane pictures and icons from the jobs of `content/<package>/art/generate.yaml` | `image.generate {review}`, Review, sol or astra |
 | Critique | a vision model reads `ui.sheet` against the three rules and the safe area, and files findings | `ai.ask`, `review.add` |
 | Copy | shorter strings that fit their row, as pending changes | `ui.set_string` |
-| Chat | "add a Shadows row to Video that opens a picker" | the `ui.*` tools |
+| Assistant | "add a Shadows row to Video that opens a picker" | the `ui.*` tools |
 
 | API | Methods |
 |---|---|
@@ -266,7 +266,7 @@ cuts; a shot after a wait the walk cannot count is `open`. Record has three kind
 | AI tool | Does | Through |
 |---|---|---|
 | Board | a card for a shot with nothing built, from its text and a Draft render of its camera | `image.generate` |
-| Shot list | names and notes for each shot of an existing script; writes the shots file only | Chat over `cinematic.read` |
+| Shot list | names and notes for each shot of an existing script; writes the shots file only | The assistant, over `cinematic.read` |
 | Blocking | "wide, over the shoulder, close on the speaker": points framed on named placements, shown on Stage as pending | not built (it needs points added) |
 | Lines | a new line in a character's voice with its mouth curve | bench 5 |
 
@@ -364,7 +364,7 @@ plays the clip; **Scrub in game** holds the object on the bench's frame
 |---|---|---|
 | Motion from video | the user's video to a glTF clip by a local pose model, then `anim.import` and the retarget | `ai.generate {kind: "motion"}`, local providers only |
 | In-between | keys between two picked poses | local |
-| Node pairing | `{source, target}` pairs where names differ, shown in the node table before a document is made | Chat, `anim.retarget {preview: true}` |
+| Node pairing | `{source, target}` pairs where names differ, shown in the node table before a document is made | The assistant, `anim.retarget {preview: true}` |
 | First weights | weights for an imported mesh from bone distance; no model | `rig.weights.auto` |
 
 | API | Methods |
@@ -497,7 +497,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 | AI tool | Does | Through |
 |---|---|---|
 | Sprite sheet | flipbook frames for a sequence, shaped like the frames the user picks | `image.generate` into `bitmap.sequence.*` |
-| Variation | "like this, green, half as long": a duplicate with its field and function sets as one pending change | Chat: `tag.set`, `function.set` |
+| Variation | "like this, green, half as long": a duplicate with its field and function sets as one pending change | The assistant: `tag.set`, `function.set` |
 | Reading | a vision model reads four frames of the loop against the note the user wrote | `ai.ask` with `render.capture_clip` frames |
 
 | API | Methods |

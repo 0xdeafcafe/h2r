@@ -9875,38 +9875,23 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "17",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "js",
+        "js-sys",
+        "std",
+        "wasm-bindgen",
+    ],
     platform = {
         "linux-arm64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "macos-arm64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "macos-x86_64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
     },
@@ -21255,21 +21240,14 @@ cargo.rust_library(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
     platform = {
         "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
             deps = [":libc-0.2"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
         ),
         "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
             deps = [":libc-0.2"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
         ),
     },
     rustc_flags = ["@$(location :ring-0.17-build-script-run[rustc_flags])"],
@@ -21305,21 +21283,8 @@ cargo.rust_binary(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
-    platform = {
-        "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-    },
     visibility = [],
     deps = [":cc-1"],
 )
@@ -21343,21 +21308,8 @@ buildscript_run(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
-    platform = {
-        "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-    },
     rustc_link_lib = True,
     rustc_link_search = True,
     version = "0.17.14",
@@ -30933,6 +30885,9 @@ cargo.rust_library(
         "ApplicationModel",
         "ApplicationModel_Activation",
         "ApplicationModel_Core",
+        "Data",
+        "Data_Xml",
+        "Data_Xml_Dom",
         "Devices",
         "Devices_Power",
         "Foundation",
@@ -30949,6 +30904,7 @@ cargo.rust_library(
         "UI",
         "UI_Composition",
         "UI_Core",
+        "UI_Notifications",
         "UI_ViewManagement",
         "Win32",
         "Win32_Devices",
@@ -30980,6 +30936,9 @@ cargo.rust_library(
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Performance",
+        "Win32_System_Power",
+        "Win32_System_Registry",
+        "Win32_System_SystemInformation",
         "Win32_System_SystemServices",
         "Win32_System_Threading",
         "Win32_System_Variant",
@@ -31482,8 +31441,10 @@ cargo.rust_library(
         "Win32_Security",
         "Win32_Security_Authentication",
         "Win32_Security_Authentication_Identity",
+        "Win32_Security_Authorization",
         "Win32_Security_Credentials",
         "Win32_Security_Cryptography",
+        "Win32_Security_Isolation",
         "Win32_Storage",
         "Win32_Storage_FileSystem",
         "Win32_System",
@@ -31493,6 +31454,7 @@ cargo.rust_library(
         "Win32_System_Diagnostics",
         "Win32_System_Diagnostics_Debug",
         "Win32_System_IO",
+        "Win32_System_JobObjects",
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Memory",

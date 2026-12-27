@@ -26,11 +26,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use forge_doc::ForgeDoc;
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::map_variants::{MAX_DOCUMENT, MAX_PREVIEW};
-use live_proto::packages::{PackageAnswer, PackageId, PackageSummary};
+use live_proto::packages::{PackageAnswer, PackageId, PackageSummary, Words};
 use serde_json::{Value, json};
 
 use super::App;
-use super::package_share::{Says, kept_words};
+use super::package_share::{Part, Says, named, newer_words};
 
 mod send;
 pub use send::{PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
@@ -40,7 +40,6 @@ pub const SERVICE: &str = "h2-studio-live";
 
 /// [`App::playlists_refusal`]'s words.
 pub const PLAYLISTS_NOT_ADMIN: &str = "Playlists are a Live admin's tool: sign in to Live as an admin (the Live menu)";
-#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "sign-in";
 /// How long one request may take.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -74,6 +73,19 @@ pub trait LiveClient: Send + Sync {
     fn publish(&self, _: &LocalEntry, _: &Publish, _sent: &AtomicUsize) -> Result<Published, String> {
         Err(UNREACHED.into())
     }
+    /// Has package `id`, which `entry` published, say `words` of itself.
+    /// `picture` is the bytes of the words' picture when Live has another.
+    /// `sent` counts it once it is there.
+    fn reword(
+        &self,
+        _: &LocalEntry,
+        _: &PackageId,
+        _: &Words,
+        _picture: Option<&[u8]>,
+        _sent: &AtomicUsize,
+    ) -> Result<(), String> {
+        Err(UNREACHED.into())
+    }
     /// Every package on Live.
     fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
         Err(UNREACHED.into())
@@ -104,85 +116,19 @@ pub trait Vault: Send + Sync {
 
 // ---------- the Keychain ----------
 
-/// The login Keychain, through `/usr/bin/security`. A value never goes on
-/// the command line (a process list would show it): `security -i` reads
-/// its command from stdin.
+/// The system's own store of secrets: the login Keychain on a Mac. Elsewhere
+/// there is none, and [`Vault::set`] says so.
 pub struct Keychain;
 
-#[cfg(target_os = "macos")]
 impl Vault for Keychain {
     fn get(&self) -> Option<String> {
-        use std::process::{Command, Stdio};
-        let out = Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        let text = std::str::from_utf8(&out.stdout).ok()?.trim();
-        (out.status.success() && !text.is_empty() && text.bytes().all(|b| b.is_ascii_graphic()))
-            .then(|| text.to_owned())
+        host_shell::vault::read(SERVICE, ACCOUNT)
     }
-
     fn set(&self, value: &str) -> Result<(), String> {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        // The value is base64url, which needs no quoting.
-        if !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-            return Err("the sign-in is not a value the Keychain keeps".into());
-        }
-        let keychain = || "Could not keep the sign-in in the Keychain".to_owned();
-        let mut child = Command::new("/usr/bin/security")
-            .arg("-i")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| keychain())?;
-        let sent = child.stdin.take().is_some_and(|mut stdin| {
-            writeln!(
-                stdin,
-                "add-generic-password -U -s {SERVICE} -a {ACCOUNT} -w {value}"
-            )
-            .is_ok()
-        });
-        let done = child.wait().is_ok();
-        // The command's own status says nothing in interactive mode: read it back.
-        if sent && done && self.get().as_deref() == Some(value) {
-            Ok(())
-        } else {
-            Err(keychain())
-        }
-    }
-
-    fn clear(&self) -> Result<(), String> {
-        use std::process::{Command, Stdio};
-        let status = Command::new("/usr/bin/security")
-            .args(["delete-generic-password", "-s", SERVICE, "-a", ACCOUNT])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| "Could not reach the Keychain".to_owned())?;
-        // Nothing to delete is as good as deleted.
-        if status.success() || self.get().is_none() {
-            Ok(())
-        } else {
-            Err("Could not remove the sign-in from the Keychain".into())
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-impl Vault for Keychain {
-    fn get(&self) -> Option<String> {
-        None
-    }
-    fn set(&self, _: &str) -> Result<(), String> {
-        Err("The sign-in is kept in the macOS Keychain, which this machine lacks".into())
+        host_shell::vault::keep(SERVICE, ACCOUNT, value)
     }
     fn clear(&self) -> Result<(), String> {
-        Ok(())
+        host_shell::vault::forget(SERVICE, ACCOUNT)
     }
 }
 
@@ -339,6 +285,17 @@ impl LiveClient for Http {
         send::publish(entry, p, sent)
     }
 
+    fn reword(
+        &self,
+        entry: &LocalEntry,
+        id: &PackageId,
+        words: &Words,
+        picture: Option<&[u8]>,
+        sent: &AtomicUsize,
+    ) -> Result<(), String> {
+        send::reword(entry, id, words, picture, sent)
+    }
+
     fn packages(&self, entry: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
         send::list(entry)
     }
@@ -386,6 +343,8 @@ pub struct Sending {
     /// Its id here.
     pub id: String,
     pub files: usize,
+    /// Whether only its words and picture go.
+    pub words: bool,
     sent: Arc<AtomicUsize>,
 }
 
@@ -451,19 +410,71 @@ fn listed(client: &dyn LiveClient, entry: &LocalEntry, looked: Option<PackageId>
     Ok(live)
 }
 
+/// The parts of what `p` says that are newer than Live's copy of the same
+/// contents, and that copy's name. `None` when `entry` has not shared them.
+fn newer_than_live(
+    client: &dyn LiveClient,
+    entry: &LocalEntry,
+    p: &Publish,
+    id: &PackageId,
+) -> Result<Option<(Vec<Part>, String)>, String> {
+    let had = client.package(entry, id)?.filter(|had| had.package.publisher.xuid == entry.xuid);
+    let here = Says::of(&p.document.manifest, &p.document.lock);
+    Ok(had.map(|had| (here.other_than(&Says::of(&had.manifest, &had.lock)), had.package.name)))
+}
+
+/// [`share`] or [`reword`].
+type SendIt = fn(&dyn LiveClient, &LocalEntry, &Publish, &AtomicUsize) -> Result<Published, String>;
+
 /// Publishes `p` unless the account shared the same contents already: then
-/// nothing is sent, and other words here than there are refused, because
-/// Live has no call that changes them.
+/// nothing is sent, and other words here than there are refused. Those are
+/// [`reword`]'s.
 fn share(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
     let id = p.document.id().map_err(|e| e.to_string())?;
-    let had = client.package(entry, &id)?.filter(|had| had.package.publisher.xuid == entry.xuid);
-    let Some(had) = had else { return client.publish(entry, p, sent) };
-    let newer = Says::of(&p.document.manifest, &p.document.lock).other_than(&Says::of(&had.manifest, &had.lock));
+    let Some((newer, name)) = newer_than_live(client, entry, p, &id)? else {
+        return client.publish(entry, p, sent);
+    };
     if !newer.is_empty() {
-        return Err(kept_words(&newer));
+        return Err(newer_words(&newer));
     }
     sent.store(p.files.len(), Ordering::Relaxed);
-    Ok(Published { package_id: id.to_string(), name: had.package.name, created: false })
+    Ok(Published { package_id: id.to_string(), name, created: false, words: Vec::new() })
+}
+
+/// Sends the title, description and picture of `p` that are newer here than
+/// on Live: the words as one document, and the picture's file when that is
+/// one of them. Nothing goes when none is.
+fn reword(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    let id = p.document.id().map_err(|e| e.to_string())?;
+    let Some((mut newer, name)) = newer_than_live(client, entry, p, &id)? else {
+        return Err("Live does not have it as it is here. Share it to send what is in it too.".into());
+    };
+    newer.retain(|part| part.goes());
+    if newer.is_empty() {
+        return Ok(Published { package_id: id.to_string(), name, created: false, words: newer });
+    }
+    let words = p.document.words();
+    let picture = words.picture.as_ref().filter(|_| newer.contains(&Part::Picture));
+    let bytes = match picture {
+        Some(picture) => match p.files.iter().find(|(file, _)| *file == picture.file) {
+            Some((_, bytes)) => Some(bytes.as_slice()),
+            None => return Err(format!("{} is not in the package", picture.file)),
+        },
+        None => None,
+    };
+    client.reword(entry, &id, &words, bytes, sent)?;
+    Ok(Published { package_id: id.to_string(), name: words.name, created: false, words: newer })
+}
+
+/// How a share that Live took is told.
+fn landed(p: &Published) -> String {
+    if !p.words.is_empty() {
+        format!("Live has the new {} of {}", named(&p.words), p.name)
+    } else if p.created {
+        format!("{} is on Live", p.name)
+    } else {
+        format!("{} is on Live already, with nothing new in it", p.name)
+    }
 }
 
 /// The signed-in account, and the one request in flight.
@@ -690,13 +701,31 @@ impl LiveAccount {
 
     /// Publishes package `id` on a thread; [`Self::poll`] finishes it.
     pub fn start_publish(&mut self, id: &str, p: Publish) -> Result<(), String> {
+        self.start_sending(id, p, share, false)
+    }
+
+    /// Sends the newer words and picture of package `id` and waits for the
+    /// answer.
+    pub fn reword(&mut self, id: &str, p: &Publish) -> Result<Published, String> {
+        let entry = self.free()?;
+        let answer = reword(&*self.client, &entry, p, &AtomicUsize::new(0));
+        self.published(id.to_owned(), answer.clone());
+        answer
+    }
+
+    /// Sends those on a thread; [`Self::poll`] finishes it.
+    pub fn start_reword(&mut self, id: &str, p: Publish) -> Result<(), String> {
+        self.start_sending(id, p, reword, true)
+    }
+
+    fn start_sending(&mut self, id: &str, p: Publish, send: SendIt, words: bool) -> Result<(), String> {
         let entry = self.free()?;
         let sent = Arc::new(AtomicUsize::new(0));
-        self.sending = Some(Sending { id: id.to_owned(), files: p.files.len(), sent: sent.clone() });
+        self.sending = Some(Sending { id: id.to_owned(), files: p.files.len(), words, sent: sent.clone() });
         self.shared = None;
         let (client, tx, id) = (self.client.clone(), self.spawn(), id.to_owned());
         std::thread::spawn(move || {
-            let _ = tx.send(Done::Published(id, share(&*client, &entry, &p, &sent)));
+            let _ = tx.send(Done::Published(id, send(&*client, &entry, &p, &sent)));
         });
         Ok(())
     }
@@ -797,11 +826,7 @@ impl LiveAccount {
             }),
             Done::Published(id, answer) => {
                 self.published(id, answer.clone());
-                answer.map(|p| if p.created {
-                    format!("{} is on Live", p.name)
-                } else {
-                    format!("{} is on Live already, with nothing new in it", p.name)
-                })
+                answer.map(|p| landed(&p))
             }
         };
         self.note = Some(line.clone());

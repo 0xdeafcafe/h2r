@@ -168,7 +168,7 @@ impl App {
             None => {
                 let new = Target::new(&mix.new_path());
                 mix.step("Goes into", None, |p| {
-                    p.target = Some(new.clone());
+                    (p.target, p.taken) = (Some(new.clone()), None);
                     Ok(())
                 })?;
                 new

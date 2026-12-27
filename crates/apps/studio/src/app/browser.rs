@@ -154,6 +154,7 @@ pub mod map_cards {
 }
 pub mod map_tags;
 mod map_undo;
+pub(crate) mod together;
 pub mod material;
 pub(crate) mod mesh_model;
 pub mod mesh_tool;
@@ -188,8 +189,8 @@ pub mod package_doc {
     pub(super) use files::{Moved, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
-    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
-    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
+    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
@@ -294,17 +295,24 @@ pub mod texture_editor;
 pub mod textures;
 /// The game's menus and ours, its HUDs and those packages draw.
 #[cfg(feature = "web-screens")]
+pub mod glyph_set;
+#[cfg(feature = "web-screens")]
 pub mod hud;
 #[cfg(feature = "web-screens")]
 pub mod hud_doc;
 #[cfg(feature = "web-screens")]
 pub mod hud_kit;
+pub mod notices;
 #[cfg(feature = "web-screens")]
 pub mod package_hud;
 #[cfg(feature = "web-screens")]
 pub mod pieces;
 #[cfg(feature = "web-screens")]
+pub mod menus;
+#[cfg(feature = "web-screens")]
 pub mod shapes;
+#[cfg(feature = "web-screens")]
+pub mod ui_flow;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
@@ -491,7 +499,8 @@ pub enum Action {
     Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
-    NewMap { title: String, kind: starter_map::Kind, template: &'static str },
+    /// `replace` is never on here: a page has room for one map of each name.
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str, replace: bool },
     SaveRules,
     /// Open other playlists.
     OpenPlaylists(PlaylistsFrom),
@@ -569,6 +578,10 @@ pub enum Action {
     /// What the HUD is drawn at.
     #[cfg(feature = "web-screens")]
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    #[cfg(feature = "web-screens")]
+    Menus(menus::MenusAction),
     /// Save what is changed of the tags into the package saves go to.
     Save,
     /// Save every open edit.
@@ -704,6 +717,8 @@ pub struct App {
     #[cfg(feature = "web-screens")]
     pub shapes: shapes::Shapes,
     #[cfg(feature = "web-screens")]
+    pub menus: menus::Menus,
+    #[cfg(feature = "web-screens")]
     pub package_huds: package_hud::PackageHuds,
     #[cfg(feature = "web-screens")]
     kit_fonts: hud_kit::KitFonts,
@@ -799,6 +814,11 @@ pub struct App {
     pub dialogs: made_maps::Dialogs,
     /// The levels a package was built on, and the build that runs.
     pub(crate) package_levels: package_levels::PackageLevels,
+    /// What the visitor is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -880,6 +900,8 @@ impl App {
             made_maps: Default::default(),
             package_levels: Default::default(),
             dialogs: Default::default(),
+            notices: Default::default(),
+            together: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),
@@ -913,6 +935,8 @@ impl App {
             board: Default::default(),
             #[cfg(feature = "web-screens")]
             shapes: Default::default(),
+            #[cfg(feature = "web-screens")]
+            menus: Default::default(),
             #[cfg(feature = "web-screens")]
             package_huds: Default::default(),
             #[cfg(feature = "web-screens")]
@@ -1345,7 +1369,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
-            Action::NewMap { title, kind, template } => self.run_new_map(&title, kind, template),
+            Action::NewMap { title, kind, template, .. } => self.run_new_map(&title, kind, template),
             Action::SaveRules => self.save_rules(),
             Action::OpenPlaylists(from) => self.playlists_from(from),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
@@ -1374,6 +1398,8 @@ impl App {
                     self.error(why);
                 }
             }
+            #[cfg(feature = "web-screens")]
+            Action::Menus(action) => self.run_menus(action),
             #[cfg(feature = "web-screens")]
             Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
             #[cfg(feature = "web-screens")]

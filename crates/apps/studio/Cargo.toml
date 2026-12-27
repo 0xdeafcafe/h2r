@@ -32,7 +32,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
@@ -48,7 +48,7 @@ decline = ["native", "dep:term-core", "dep:term-keys"]
 # UI Screens and the HUDs in the browser build, which the game's own code draws
 # (src/app/browser/screen_kit.rs). A feature of its own, so the page builds
 # without them when that code does not build for it.
-web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-edit", "dep:hud-kit"]
+web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-edit", "dep:hud-kit", "dep:font"]
 # The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
 # provider module; the font atlas feature lets the theme load its fonts
 # there. Enabling these on a native target changes nothing.
@@ -132,7 +132,6 @@ anyhow.workspace = true
 app = { path = "../app", default-features = false, optional = true }
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
-rfd = { version = "0.18", optional = true }
 content-hash = { workspace = true, optional = true }
 content = { workspace = true, optional = true }
 # The Light lens's lightmap recipe and the live bounce beside a bundle
@@ -366,6 +365,9 @@ incursion-live = { path = "../incursion-live", optional = true }
 h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
+# What the desktop or the browser offers: notifications, progress, dialogs,
+# its words. No screen has a platform cfg of its own (src/platform_tests.rs).
+host-shell = { path = "../../platform/host-shell" }
 
 # The web build's browser glue (src/web/page.rs, src/web/run.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -409,8 +411,14 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
 [target.'cfg(unix)'.dependencies]
-# Check the lifetime of a discovered game after a deliberate Unpair.
+# Signals (src/stop.rs), the terminal's two ends and a watched game's
+# priority.
 libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The console (src/console_window.rs) and the sandbox of a generator
+# (src/asset_maker/app_container.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # The UI screens' tests read the checkout's `ui` package docs

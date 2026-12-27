@@ -28,6 +28,7 @@ use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
+use crate::bodies::Bodies;
 use crate::decals::Decals;
 use crate::fog::Fog;
 use crate::ground::Ground;
@@ -49,6 +50,9 @@ static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The height sheet, which is the client's and no part of the read.
 type SharedGround = Arc<Mutex<Ground>>;
+
+/// What a run of the simulation has in the level, the client's too.
+type SharedBodies = Arc<Mutex<Bodies>>;
 
 /// What there is of a level to draw. A copy shares every part.
 #[derive(Clone, Default)]
@@ -196,10 +200,10 @@ impl Loaded {
         (look.fog && !self.own_air && look.view == Lighting::Game).then_some(fog)
     }
 
-    /// The layers of the frame's scene in `look`, over the level's `ground`,
-    /// and whether the lit objects are among them with nothing of them
-    /// missing.
-    fn layers(&self, look: &LevelLook, ground: &SharedGround) -> (Vec<SharedScene>, bool) {
+    /// The layers of the frame's scene in `look`, over the level's `ground`
+    /// and with a run's `bodies`, and whether the lit objects are among them
+    /// with nothing of them missing.
+    fn layers(&self, look: &LevelLook, ground: &SharedGround, bodies: &SharedBodies) -> (Vec<SharedScene>, bool) {
         let mut layers: Vec<SharedScene> = Vec::new();
         let mut whole = false;
         // Part of the world: every view that draws the world draws it.
@@ -216,6 +220,9 @@ impl Loaded {
         if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
             layers.push(Arc::clone(lit) as SharedScene);
+            if lock(bodies).any() {
+                layers.push(Arc::clone(bodies) as SharedScene);
+            }
         }
         if let Some(sky) = self.sky_in(look) {
             layers.push(Arc::clone(sky) as SharedScene);
@@ -327,11 +334,16 @@ impl Loaded {
         ctx: &gfx::GfxContext,
         picture: &mut LevelPicture,
         ground: &SharedGround,
+        bodies: &SharedBodies,
         wanted: &Wanted,
     ) -> Option<(HostedFrame, frame_types::RenderCamera)> {
         let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
+        {
+            let lit = self.lit.as_ref().and_then(|lit| lit.as_ref().ok()).map(|lit| lock(lit));
+            lock(bodies).follow(wanted.open.as_ref(), wanted.bodies.as_ref(), lit.as_deref(), Instant::now());
+        }
         if let Some(Ok(plants)) = &self.plants {
             lock(plants).lay(&wanted.plants, &wanted.built);
         }
@@ -352,7 +364,7 @@ impl Loaded {
         let mist = wanted.mist.as_ref().map(|m| (self.mists.shown(m), seconds));
         // The model pass stands in for the lit objects until all of them
         // are drawn.
-        let (scene, whole) = self.layers(&look, ground);
+        let (scene, whole) = self.layers(&look, ground, bodies);
         let level = level_picture::Level {
             worlds: self.worlds.as_ref()?,
             objects: self
@@ -407,6 +419,47 @@ impl Warming {
     }
 }
 
+/// How long the decoded levels are kept once the whole of the open one is
+/// on show: long enough to go back to the one before, or to open it again.
+const KEPT_FOR: Duration = Duration::from_secs(30);
+
+/// When the decoded levels go.
+#[derive(Debug, Default)]
+struct Spare {
+    /// Since when nothing of the level has been on its way.
+    rested: Option<Instant>,
+    /// `level.spare` waits for that.
+    asked: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Goes {
+    /// Not before something changes.
+    No,
+    At(Instant),
+    Now,
+}
+
+impl Spare {
+    fn step(&mut self, now: Instant, asked: bool, kept: usize, whole: bool) -> Goes {
+        self.asked |= asked;
+        if kept == 0 {
+            *self = Self::default();
+            return Goes::No;
+        }
+        if !whole {
+            self.rested = None;
+            return Goes::No;
+        }
+        let due = *self.rested.get_or_insert(now) + KEPT_FOR;
+        if !self.asked && now < due {
+            return Goes::At(due);
+        }
+        *self = Self::default();
+        Goes::Now
+    }
+}
+
 /// The renderer and the level it draws.
 pub struct Level {
     ctx: gfx::GfxContext,
@@ -414,6 +467,9 @@ pub struct Level {
     kept: Arc<Kept>,
     picture: LevelPicture,
     ground: SharedGround,
+    bodies: SharedBodies,
+    /// How many of `bodies` were drawn and which were not, as last told.
+    ran: (usize, Vec<u32>),
     /// The open last followed, and the one its level began with
     /// (`Wanted::base`).
     serial: u64,
@@ -438,6 +494,7 @@ pub struct Level {
     /// The gaps the client was last told of `loaded`.
     gaps: Vec<String>,
     drawn: u64,
+    spare: Spare,
     /// Makes each picture of what the renderer drew.
     opaque: Opaque,
 }
@@ -454,12 +511,15 @@ impl Level {
             started.elapsed().as_millis()
         );
         let ground = Arc::new(Mutex::new(Ground::new(Arc::clone(&shared))));
+        let bodies = Arc::new(Mutex::new(Bodies::new(ctx.clone(), Arc::clone(&shared))));
         Self {
             ctx,
             shared,
             kept: Arc::default(),
             picture,
             ground,
+            bodies,
+            ran: Default::default(),
             serial: 0,
             base: 0,
             name: String::new(),
@@ -473,6 +533,7 @@ impl Level {
             fresh: false,
             gaps: Vec::new(),
             drawn: 0,
+            spare: Spare::default(),
             opaque,
         }
     }
@@ -489,6 +550,8 @@ impl Level {
                 self.loaded = Loaded::default();
                 self.picture.level_changed();
                 lock(&self.ground).another_level();
+                lock(&self.bodies).another_level();
+                self.ran = Default::default();
             }
             self.coming = Loaded::default();
             self.whole = false;
@@ -605,16 +668,42 @@ impl Level {
             return;
         }
         self.gaps = self.gaps();
+        let took = self.shared.opening_for().as_millis() as u64;
         self.shared.say(self.serial, |s| {
             s.state = State::Ready;
             s.gaps.clone_from(&self.gaps);
+            s.first_ms.get_or_insert(took);
+            if self.loaded.whole {
+                s.whole_ms.get_or_insert(took);
+            }
         });
+    }
+
+    /// Lets go of the decoded levels [`KEPT_FOR`] after the whole of the
+    /// open one came on show, or as soon as it has when `at_once` was asked
+    /// for: the picture has its own copy of all it draws. Returns when to
+    /// look again.
+    pub fn let_go(&mut self, now: Instant, at_once: bool) -> Option<Instant> {
+        let kept = self.kept.count();
+        self.shared.say(self.serial, |s| s.kept = kept);
+        let whole = !self.is_reading() && self.loaded.worlds.is_some();
+        match self.spare.step(now, at_once, kept, whole) {
+            Goes::No => return None,
+            Goes::At(due) => return Some(due),
+            Goes::Now => {}
+        }
+        self.kept.clear();
+        mem_watch::relieve();
+        eprintln!("level-view: let go of {kept} decoded levels");
+        self.shared.say(self.serial, |s| s.kept = 0);
+        None
     }
 
     /// What the picture lacks, each with its cause.
     fn gaps(&self) -> Vec<String> {
         let mut gaps = self.loaded.gaps();
         gaps.extend(lock(&self.ground).gaps());
+        gaps.extend(lock(&self.bodies).gaps());
         gaps
     }
 
@@ -661,7 +750,7 @@ impl Level {
         let started = Instant::now();
         let first = warming.since.is_none();
         loaded.paint(&self.ctx.queue, &wanted.images);
-        let drawn = loaded.draw(&self.ctx, &mut self.picture, &self.ground, wanted);
+        let drawn = loaded.draw(&self.ctx, &mut self.picture, &self.ground, &self.bodies, wanted);
         if drawn.is_none() {
             // The level's own view is still worked out.
             return false;
@@ -695,7 +784,20 @@ impl Level {
 
     /// How many layers of the picture on show wait for a program.
     pub fn compiling(&self, wanted: &Wanted) -> usize {
-        self.loaded.compiling(&wanted.look)
+        self.loaded.compiling(&wanted.look) + usize::from(lock(&self.bodies).is_compiling())
+    }
+
+    /// Tells the client which bodies of a run the last frame lacked, when
+    /// that changed.
+    fn tell_bodies(&mut self) {
+        let ran = {
+            let bodies = lock(&self.bodies);
+            (bodies.count(), bodies.missing().to_vec())
+        };
+        if ran != self.ran {
+            self.shared.say(self.serial, |s| (s.bodies, s.missing) = ran.clone());
+            self.ran = ran;
+        }
     }
 
     /// Whether the whole level is being drawn out of sight.
@@ -749,9 +851,10 @@ impl Level {
     /// Draws the level as `wanted` has it.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let started = Instant::now();
-        let (ctx, ground) = (&self.ctx, &self.ground);
-        let (hosted, camera) = self.loaded.draw(ctx, &mut self.picture, ground, wanted)?;
+        let (ctx, ground, bodies) = (&self.ctx, &self.ground, &self.bodies);
+        let (hosted, camera) = self.loaded.draw(ctx, &mut self.picture, ground, bodies, wanted)?;
         self.tell();
+        self.tell_bodies();
         self.tell_gaps();
         let texture = self.opaque.take(&self.ctx, &hosted.colour, hosted.size);
         if std::mem::take(&mut self.fresh) {
@@ -963,5 +1066,25 @@ mod tests {
         assert_eq!(vertical((640, 480)), vertical((1920, 1080)));
         let (narrow, own) = (vertical((480, 480)), vertical((640, 480)));
         assert!(((narrow * 0.5).tan() - (own * 0.5).tan() * 4.0 / 3.0).abs() < 1e-5);
+    }
+
+    /// Decoded levels stay for a while after the whole of the open one is on
+    /// show, and never while something is still to be read from them.
+    #[test]
+    fn decoded_levels_go_after_a_while_or_when_asked_for() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut spare = Spare::default();
+        assert_eq!(spare.step(at(0), false, 0, true), Goes::No, "none is kept");
+        assert_eq!(spare.step(at(1), false, 1, false), Goes::No, "it is being read");
+        assert_eq!(spare.step(at(5), false, 1, true), Goes::At(at(5) + KEPT_FOR));
+        assert_eq!(spare.step(at(20), false, 1, true), Goes::At(at(5) + KEPT_FOR));
+        assert_eq!(spare.step(at(21), false, 2, false), Goes::No, "another level opens");
+        assert_eq!(spare.step(at(22), false, 2, true), Goes::At(at(22) + KEPT_FOR));
+        assert_eq!(spare.step(at(22) + KEPT_FOR, false, 2, true), Goes::Now);
+
+        assert_eq!(spare.step(at(100), true, 1, false), Goes::No, "asked for while it is read");
+        assert_eq!(spare.step(at(101), false, 1, true), Goes::Now, "it is remembered");
+        assert_eq!(spare.step(at(102), false, 1, true), Goes::At(at(102) + KEPT_FOR), "and once is enough");
     }
 }

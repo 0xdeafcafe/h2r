@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::app::chat_session::INSTALL_URL;
+use crate::app::rush_session::INSTALL_URL;
 use crate::app::rush_run::{Probe, system_runner};
 use crate::director::obs::{Obs, PlayerObs, ZoneObs};
 use crate::director::run::{Mode, Snapshot, StartOpts, State};
@@ -555,7 +555,7 @@ pub(super) struct Panel {
     /// The agent picked when both are signed in (an index into
     /// [`AccountView::agents`]).
     agent: usize,
-    /// **Sign in** was pressed: the Chat comes in front.
+    /// **Sign in** was pressed: the assistant's connections come in front.
     sign_in: bool,
     /// The parts folded, in their order.
     shut: [bool; 7],
@@ -758,7 +758,7 @@ impl Panel {
     }
 
     /// **Sign in** was pressed since the last call: the Console answers it by
-    /// showing the Chat, where Rush's sign-in lives.
+    /// showing the assistant's connections, where the sign-ins are.
     pub fn take_sign_in(&mut self) -> bool {
         std::mem::take(&mut self.sign_in)
     }
@@ -862,7 +862,7 @@ impl Panel {
                 None
             }
             AccountState::SignedOut => {
-                let sign_in = Button::new("director-sign-in", "Sign in", "Signs in to Claude or Codex, in the Chat");
+                let sign_in = Button::new("director-sign-in", "Sign in", "Shows the assistant's connections, where you sign in to Claude or Codex");
                 buttons(ui, w, &[sign_in]).map(|_| Intent::SignIn)
             }
             _ => None,

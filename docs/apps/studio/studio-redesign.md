@@ -278,8 +278,8 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
   is off until that document exists. Go lists Home with its shortcut.
-  View lists **Review** (the drawer's Review tab), **Chat** (the
-  Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
+  View lists **Review** (the drawer's Review tab), the
+  [assistant](assistant.md), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
 - **The rows over the page** (`ui/shell/`) are the title with the find box,
@@ -364,8 +364,8 @@ have no right column and no Game):
   left for the owner's verdict (`review.*`,
   [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
   of the drawer under the page, opened by its tab, View, `shell.panel`
-  or an item opened for review. The Chat is a tab
-  of the Console ([studio-chat.md](studio-chat.md)). The result of the last
+  or an item opened for review. The
+  [assistant](assistant.md) is a pane beside every page. The result of the last
   playtest run is a page ([playtest.md](playtest.md#the-layers-and-the-page)).
   **Cinematics**
   ([cinematics.md](cinematics.md)) and **Pending** are
@@ -1258,6 +1258,7 @@ the author's key (the `MapPublished` flow of `live_proto::maps`).
 - **Routes** ([live-api.md](../../live/live-server/api/live-api.md), "Packages"):
   `PUT /v1/packages` takes the signed document, `GET /v1/packages`
   lists, `GET /v1/packages/{id}` gives the signed manifest and lock,
+  `PUT /v1/packages/{id}/words` changes the name, description and picture,
   blobs come from `/v1/content/{hash}`. A mod pack is a package whose
   items are `map-patch`; the mod pack routes go once `h2 live mods
   import` writes packages (PK14). Both homes run the same routes, and the

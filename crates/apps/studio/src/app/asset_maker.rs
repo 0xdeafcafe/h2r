@@ -5,7 +5,6 @@
 //! no page of its own starts here too ([`New`]).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
@@ -576,7 +575,7 @@ impl App {
         Ok(out)
     }
 
-    /// The message that asks the Chat to write a generator script for `name`.
+    /// The message that asks the assistant to write a generator script for `name`.
     /// `like` is the bitmap whose traits it should match, when there is one.
     pub fn make_code_ask(
         &mut self,
@@ -609,30 +608,6 @@ impl App {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::write(dir.join("request.md"), &text).map_err(|e| e.to_string())?;
         Ok((text, source))
-    }
-
-    /// Sends `text` into the Chat session (`rush session send`), on a
-    /// thread. An error when there is no Chat session yet.
-    pub fn make_code_send_to_chat(&mut self, text: &str) -> Result<(), String> {
-        let id = self.chat_session().ok_or("no Chat session yet: open the Chat first")?.to_owned();
-        let args = super::chat_session::send_args(&id);
-        let text = text.to_owned();
-        std::thread::spawn(move || {
-            let Ok(rush) = super::rush_run::find_rush() else { return };
-            let mut cmd = Command::new(rush);
-            for k in super::chat_session::inherited_agent_env() {
-                cmd.env_remove(k);
-            }
-            let child = cmd.args(&args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-            if let Ok(mut c) = child {
-                if let Some(mut stdin) = c.stdin.take() {
-                    use std::io::Write;
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                let _ = c.wait();
-            }
-        });
-        Ok(())
     }
 }
 
@@ -869,7 +844,7 @@ struct Facts {
 }
 
 const PACKAGE: &str = "a local package to keep into";
-const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and the go tool, for Make with code";
+const SANDBOX: &str = "the system's sandbox and the go tool, for Make with code";
 pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
@@ -886,7 +861,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
         (K::Bitmap, R::Classic) => {
             c.maker = "Import a PNG, or Make with code";
             c.methods = &["import.bitmap", "make.code.ask", "make.code.run", "make.code.keep"];
-            c.input = "a PNG, or a generator script the Chat writes";
+            c.input = "a PNG, or a generator script the assistant writes";
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Bitmap, R::Ai) => {
@@ -903,7 +878,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
         (K::Sound, R::Classic) => {
             c.maker = "Import a WAV, or Make with code";
             c.methods = &["import.sound", "make.code.ask", "make.code.run", "make.code.keep"];
-            c.input = "a 16-bit PCM WAV, or a generator script the Chat writes";
+            c.input = "a 16-bit PCM WAV, or a generator script the assistant writes";
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Sound, R::Ai) => {

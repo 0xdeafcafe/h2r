@@ -48,7 +48,7 @@ pub(super) fn reload(app: &mut App) {
 /// Why it cannot be reloaded, when it cannot.
 pub(super) fn off(app: &App) -> Option<String> {
     if app.rules.analysis.check.as_ref().is_some_and(|c| !c.ok) {
-        return Some("The script does not build: the Problems pane says why".to_owned());
+        return Some("The script does not build: Script problems says why".to_owned());
     }
     if app.game_paired() { None } else { app.in_game_off(Doc::Rules) }
 }

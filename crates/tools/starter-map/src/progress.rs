@@ -21,7 +21,7 @@ const STEPS: [(&str, &[&str]); 9] = [
     ("Reading its ground from the disc", &[DISC]),
     ("Shaping what is drawn", &["gather", "faces"]),
     ("Making it solid", &["collision", "compile", "place", "finish"]),
-    ("Lighting it", &["bitmaps", "light", "render", "structure"]),
+    ("Lighting it", &["bitmaps", "dress", "light", "render", "structure"]),
     ("Taking the tags it needs", &["closure"]),
     ("Putting the map together", &["pack"]),
     ("Laying its clouds", &[CLOUDS]),
@@ -55,7 +55,7 @@ mod tests {
         let into = told.clone();
         let says = move |what: &str, done, of| into.borrow_mut().push((what.to_owned(), done, of));
         watched(says, || {
-            for stage in [DISC, DISC, "gather", "faces", "collision", "faces", "nothing known", "pack", "light"] {
+            for stage in [DISC, DISC, "gather", "faces", "collision", "faces", "nothing known", "pack", "dress"] {
                 timing::starts(stage);
             }
         });

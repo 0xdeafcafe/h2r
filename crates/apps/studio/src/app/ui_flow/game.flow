@@ -1,0 +1,391 @@
+# The game's screens and what opens what (docs/retail/ui-screen-links.md).
+#
+# screen | id | tag | kind | area | name
+# link   | from | press | row | words | string id | to | how | at | note
+#
+# A screen is `game:<its number>`; `place:` is somewhere that is not a
+# screen; `*` is wherever the player is. A link goes `to` a screen, `back` to
+# the one before, or `stays` where it is; `?` is a press nobody has read. How:
+# `code` is read in the game's code, `at` the instruction that names the
+# screen's loader (or the handler); `tag` is read in a tag; `guess` is assumed
+# and the note says why. Words are ours; the string id finds the game's own on
+# the disc. Any screen without a B of its own goes back with it.
+
+screen | place:boot | | place | boot | Start the game
+screen | place:level | | place | ingame | In a level
+screen | place:forge | | place | forge | The Forge monitor
+screen | game:5 | ui\screens\game_shell\main_menu_screen\game_shell_background | overlay | boot | Menu background
+screen | game:9 | ui\screens\game_shell\start_screen\start_screen | screen | boot | Start screen
+screen | game:10 | ui\screens\game_shell\dialog_profile_select\dialog_profile | dialog | boot | Choose a profile
+screen | game:6 | ui\screens\game_shell\main_menu_screen\main_menu | screen | menu | Main menu
+screen | game:30 | ui\screens\game_shell\4way_multiplayer_signin\4way_signin_main | screen | menu | Players sign in
+screen | game:218 | ui\screens\game_shell\campaign_options\campaign_options_dialog | dialog | campaign | Campaign options
+screen | game:11 | ui\screens\game_shell\load_level\load_level | screen | campaign | Select level
+screen | game:2 | ui\screens\game_shell\load_level\load_level_lobby | screen | campaign | Select level, lobby
+screen | game:12 | ui\screens\game_shell\difficulty\difficulty | screen | campaign | Select difficulty
+screen | game:1 | ui\screens\game_shell\difficulty\difficulty_lobby | screen | campaign | Select difficulty, lobby
+screen | game:209 | ui\screens\misc\loading_screen\loading_screen | overlay | campaign | Loading
+screen | game:19 | ui\screens\game_shell\settings_screen\settings | screen | settings | Settings
+screen | game:193 | ui\screens\game_shell\profile_picker\profile_picker | screen | settings | Player profiles
+screen | game:194 | ui\screens\game_shell\selected_saved_game_file_actions\saved_game_file_actions | dialog | settings | Saved file actions
+screen | game:38 | ui\screens\game_shell\settings_screen\player_profile\edit_profile_menu | screen | settings | Edit profile
+screen | game:39 | ui\screens\game_shell\settings_screen\player_profile\controller_settings | screen | settings | Controls
+screen | game:40 | ui\screens\game_shell\settings_screen\player_profile\button_settings | screen | settings | Button layout
+screen | game:41 | ui\screens\game_shell\settings_screen\player_profile\thumbstick_settings | screen | settings | Thumbstick layout
+screen | game:42 | ui\screens\game_shell\settings_screen\player_profile\look_sensitivity_settings | dialog | settings | Look sensitivity
+screen | game:43 | ui\screens\game_shell\settings_screen\player_profile\invert_look | dialog | settings | Look inversion
+screen | game:44 | ui\screens\game_shell\settings_screen\player_profile\aim_assist | dialog | settings | Automatic look centring
+screen | game:183 | ui\screens\game_shell\settings_screen\player_profile\vibration | dialog | settings | Controller vibration
+screen | game:47 | ui\screens\game_shell\settings_screen\player_profile\multiplayer_appearance_settings | screen | settings | Appearance
+screen | game:48 | ui\screens\game_shell\settings_screen\player_profile\delete_profile_confirmation | dialog | settings | Delete profile
+screen | game:49 | ui\screens\game_shell\settings_screen\player_profile\choose_emblem | screen | settings | Choose emblem
+screen | game:233 | ui\screens\game_shell\settings_screen\player_profile\choose_emblem_background | screen | settings | Choose emblem background
+screen | game:50 | ui\screens\game_shell\settings_screen\player_profile\choose_primary_color | screen | settings | Choose colour
+screen | game:52 | ui\screens\game_shell\settings_screen\player_profile\choose_player_model | screen | settings | Choose player model
+screen | game:53 | ui\screens\game_shell\settings_screen\player_profile\voice_settings_menu | screen | settings | Voice settings
+screen | game:54 | ui\screens\game_shell\settings_screen\player_profile\voice_mask | dialog | settings | Voice masking
+screen | game:55 | ui\screens\game_shell\settings_screen\player_profile\voice_through_tv | dialog | settings | Voice output
+screen | game:58 | ui\screens\game_shell\settings_screen\player_profile\xbox_live_appear_offline | dialog | settings | Appear offline
+screen | game:242 | ui\screens\game_shell\settings_screen\player_profile\subtitles | dialog | settings | Subtitles
+screen | game:239 | ui\screens\game_shell\settings_screen\extras\extras_settings | screen | settings | Extras
+screen | game:241 | ui\screens\game_shell\settings_screen\extras\extras_enabled_dialog | dialog | settings | Extras turned on
+screen | game:60 | ui\screens\game_shell\mp_game_select\game_engine_category_listing | screen | variants | Game variants
+screen | game:15 | ui\screens\game_shell\mp_variant_select\mp_variant_select | screen | variants | Variants of a game type
+screen | game:17 | ui\screens\game_shell\mp_map_select\mp_map_select | screen | variants | Select map
+screen | game:178 | ui\screens\game_shell\settings_screen\variant_settings\variant_editing_options | screen | variants | Edit variant
+screen | game:221 | ui\screens\game_shell\settings_screen\variant_settings\editing_format_screens\top_level_settings | screen | variants | Variant settings
+screen | game:222 | ui\screens\game_shell\settings_screen\variant_settings\editing_format_screens\quick_options | screen | variants | Quick options
+screen | game:223 | ui\screens\game_shell\settings_screen\variant_settings\editing_format_screens\low_level_settings | dialog | variants | A variant setting
+screen | game:14 | ui\screens\game_shell\pregame_lobby\pregame_lobby | screen | lobby | Pregame lobby
+screen | game:23 | ui\screens\game_shell\pregame_lobby\squad_settings_dialog | dialog | lobby | Game Setup
+screen | game:206 | ui\screens\game_shell\mp_map_select\mp_map_select_lobby | screen | lobby | Select map, lobby
+screen | game:207 | ui\screens\game_shell\mp_game_select\game_engine_category_listing_lobby | screen | lobby | Change rules
+screen | game:208 | ui\screens\game_shell\mp_variant_select\mp_variant_select_lobby | screen | lobby | Variants, lobby
+screen | game:25 | ui\screens\game_shell\pregame_lobby\squad_privacy_settings | dialog | lobby | Party privacy
+screen | game:177 | ui\screens\game_shell\pregame_lobby\squad_leader_select | dialog | lobby | Choose the party leader
+screen | game:184 | ui\screens\game_shell\pregame_lobby\boot_player | dialog | lobby | Boot a player
+screen | game:16 | ui\screens\game_shell\postgame_statistics\pcr | screen | lobby | After the match
+screen | game:185 | ui\screens\game_shell\postgame_statistics\pcr_lobby | screen | lobby | Last match, lobby
+screen | game:204 | ui\screens\misc\squad_join_progress_dialog\squad_join_progress_dialog | overlay | lobby | Joining a party
+screen | game:231 | ui\screens\game_shell\network_transition_progress\network_transition_progress_screen | overlay | lobby | Moving to the match
+screen | game:210 | ui\screens\game_shell\xbox_live\matchmaking_progress_dialog\matchmaking_progress_screen | screen | lobby | Matchmaking
+screen | game:237 | ui\screens\game_shell\xbox_live\matchmaking\optimatch_listing_lobby | screen | lobby | Choose a playlist, lobby
+screen | game:13 | ui\screens\game_shell\network_squad_browser_screen\network_squad_browser | screen | live | Games on this network
+screen | game:186 | ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live_main_menu | screen | live | Xbox Live menu
+screen | game:219 | ui\screens\game_shell\xbox_live\matchmaking\optimatch_listing | screen | live | Choose a playlist
+screen | game:20 | ui\screens\game_shell\dialog_live_signin\dialog_live_signin | dialog | live | Xbox Live account
+screen | game:21 | ui\screens\game_shell\dialog_live_password\dialog_live_password | dialog | live | Xbox Live pass code
+screen | game:182 | ui\screens\game_shell\xbox_live\task_progress_dialog\task_progress_dialog | overlay | live | Please wait
+screen | game:192 | ui\screens\game_shell\xbox_live\xbox_live_notification_beeper\online_notification_beeper | overlay | live | Notice in the corner
+screen | game:26 | ui\screens\game_shell\online_y_menu\online_y_menu | screen | players | Y menu
+screen | game:27 | ui\screens\game_shell\online_y_menu\online_y_menu_collapsed | overlay | players | Y menu, folded away
+screen | game:28 | ui\screens\multiplayer\mp_menu\online_y_menu_ingame | screen | players | Y menu in a match
+screen | game:31 | ui\screens\game_shell\online_y_menu\player_selected_dialog | dialog | players | Player actions
+screen | game:32 | ui\screens\game_shell\player_selected\player_selected_dialog | dialog | players | Player actions, old
+screen | game:34 | ui\screens\game_shell\player_selected\live_feedback_dialog | dialog | players | Leave feedback
+screen | game:35 | ui\screens\game_shell\player_selected\message_type_dialog | dialog | players | Kind of message
+screen | game:36 | ui\screens\game_shell\xbox_live\voice_mail_record\voice_mail_record | dialog | players | Record a message
+screen | game:211 | ui\screens\game_shell\xbox_live\message_display\message_display | screen | players | Read a message
+screen | game:215 | ui\screens\game_shell\xbox_live\message_send\message_send | dialog | players | Send a message
+screen | game:216 | ui\screens\game_shell\online_y_menu\friends_options_dialog | dialog | players | Friends options
+screen | game:217 | ui\screens\game_shell\online_y_menu\clan_options_dialog | dialog | players | Clan options
+screen | game:236 | ui\screens\game_shell\xbox_live\edit_clan\clan_permissions | dialog | players | Clan role
+screen | game:18 | ui\screens\singleplayer\dialog_pause\dialog_pause | pause | ingame | Campaign pause menu
+screen | game:195 | ui\screens\multiplayer\mp_menu\mp_menu | pause | ingame | Multiplayer pause menu
+screen | game:196 | ui\screens\multiplayer\mp_menu\player_settings\player_settings | pause | ingame | Player settings in a match
+screen | game:200 | ui\screens\multiplayer\mp_menu\controller_settings\controller_settings | pause | ingame | Controller settings in a level
+screen | game:234 | ui\screens\game_shell\settings_screen\player_profile\button_settings_ingame | pause | ingame | Button layout in a level
+screen | game:235 | ui\screens\game_shell\settings_screen\player_profile\thumbstick_settings_ingame | pause | ingame | Thumbstick layout in a level
+screen | game:45 | ui\screens\game_shell\settings_screen\player_profile\handicap_settings | dialog | ingame | Handicap
+screen | game:198 | ui\screens\multiplayer\mp_menu\change_teams\change_teams | pause | ingame | Change teams
+screen | game:7 | ui\screens\misc\error_dialog_ok_cancel | dialog | messages | Question, two buttons
+screen | game:8 | ui\screens\misc\error_dialog_ok | dialog | messages | Message, one button
+screen | game:240 | ui\screens\misc\error_dialog_large | dialog | messages | Large message
+screen | game:33 | ui\screens\misc\confirmation_dialog | dialog | messages | Confirm
+screen | game:230 | ui\screens\misc\multiple_choice_dialog | dialog | messages | Multiple choice
+screen | game:238 | ui\screens\misc\tcr_dialog | dialog | messages | Saving, do not turn off
+screen | game:167 | ui\screens\game_shell\virtual_keyboard\virtual_keyboard | dialog | messages | Keyboard
+screen | game:212 | ui\screens\misc\texture_geometry_cache_fade_in\fade_from_black | overlay | messages | Fade from black
+
+# Boot, and the way back to the menu
+link | place:boot | event | | The game has started | | game:9 | code | 0x14843c | the menu state, when nobody is signed in
+link | place:boot | event | | The menu level draws | | game:5 | code | 0x2b7269 | under every menu screen
+link | game:9 | A | | Press Start, no profile in use | | game:10 | code | 0x1905bf | from the screen's press at 0x22f3b5
+link | game:9 | A | | A full hard drive | | game:7 | code | 0x22f3b5 | error 0x7d; going on opens the sign-in screen
+link | game:9 | A | | Go on with a full hard drive | | game:30 | code | 0x22f379 |
+link | game:9 | event | | A player signed in | | game:6 | code | 0x22f2db |
+link | game:10 | A | | New profile | 0x12000195 | game:167 | code | 0x238c2e | through 0x24a2e7
+link | game:10 | A | | A profile with an Xbox Live account | | game:20 | code | 0x24a4c5 |
+link | game:10 | A | | A profile whose account has a pass code | | game:21 | code | 0x24a497 |
+link | game:10 | A | | A damaged profile | | game:7 | code | 0x24a4f2 | error 0x77
+link | game:10 | event | | Signed in | | game:6 | code | 0x1484d8 | the menu state, once somebody is signed in
+link | * | event | | Back at the menu, nobody signed in | | game:9 | code | 0x14843c | the menu state, 0x1483c3
+link | * | event | | Back at the menu, signed in | | game:6 | code | 0x1484d8 | the menu state, 0x1483c3
+link | * | event | | Back at the menu, on Xbox Live | | game:186 | code | 0x1484c0 | the menu state, 0x1483c3
+
+# Main menu
+link | game:6 | A | 0 | Campaign | 0x0800010b | game:218 | code | 0x2308b8 |
+link | game:6 | A | 1 | Xbox Live | 0x09000283 | game:30 | code | 0x230903 | an account is in use
+link | game:6 | A | 1 | Xbox Live, account asked for | 0x09000283 | game:20 | code | 0x230988 |
+link | game:6 | A | 1 | Xbox Live, no connection | 0x09000283 | game:7 | code | 0x2309e1 | error 0x23
+link | game:6 | A | 2 | Split screen | 0x0b000284 | game:30 | code | 0x230a42 |
+link | game:6 | A | 3 | System link | 0x0a000285 | game:30 | code | 0x230ac7 |
+link | game:6 | A | 3 | System link, no cable | 0x0a000285 | game:8 | code | 0x230af7 | error 0x3b
+link | game:6 | A | 4 | Settings | 0x08000286 | game:19 | code | 0x230b10 |
+link | game:6 | B | | Sign out? | | game:7 | code | 0x230c5a | error 0x30
+link | game:7 | A | | Sign out | | game:9 | code | 0x24ba7d | signs everybody out; the menu state opens the start screen
+link | game:30 | A | | Another player joins | | game:10 | code | 0x252acc |
+link | game:30 | A | | Go on, Xbox Live | | game:186 | code | 0x2529bc |
+link | game:30 | A | | Go on, system link | | game:13 | code | 0x2529c5 |
+link | game:30 | A | | Go on, split screen or co-op | | game:14 | code | 0x2529f9 | makes a party; the lobby opens as it is made (0x19b293)
+link | game:30 | B | | Leave? | | game:7 | code | 0x252aa2 | error 0x7e
+link | game:30 | B | | Leave | | game:9 | code | 0x252a41 |
+
+# Campaign
+link | game:218 | A | 0 | Resume solo campaign | 0x14000425 | game:209 | code | 0x2b17f2 | once the save is read
+link | game:218 | A | 0 | Resume, the save must be written | 0x14000425 | game:238 | code | 0x2acabe |
+link | game:218 | A | 0 | Resume, no save | 0x14000425 | game:8 | code | 0x2b1762 | error 0x81
+link | game:218 | A | 1 | Restart solo campaign | 0x15000426 | game:11 | code | 0x2b16d4 |
+link | game:218 | A | 2 | Restart co-op campaign | 0x15000427 | game:30 | code | 0x2b16a6 |
+link | game:218 | A | 3 | Solo | 0x04000424 | game:11 | code | 0x2b16d4 |
+link | game:218 | A | 3 | Solo, no profile yet | 0x04000424 | game:167 | code | 0x238c2e | through 0x148c3e
+link | game:218 | A | 4 | Co-op | 0x04000423 | game:30 | code | 0x2b16a6 |
+link | game:11 | A | | A level | | game:12 | code | 0x2c517c |
+link | game:11 | A | | A level this profile can't start | | game:8 | code | 0x2c50ce | error 0x80
+link | game:12 | A | 0 | Easy | 0x0400028e | game:209 | code | 0x2c9dae |
+link | game:12 | A | 1 | Normal | 0x060000b8 | game:209 | code | 0x2c9dae |
+link | game:12 | A | 2 | Heroic | 0x0600028f | game:209 | code | 0x2c9dae |
+link | game:12 | A | 3 | Legendary | 0x09000290 | game:209 | code | 0x2c9dae |
+link | game:209 | event | | The level has loaded | | place:level | guess | | the loading screen goes when the level runs; nothing names the next screen
+
+# Settings
+link | game:19 | A | 0 | Player profiles | 0x17000196 | game:193 | code | 0x2b1dd8 |
+link | game:19 | A | 1 | Game variants | 0x10000197 | game:60 | code | 0x2b1dd1 |
+link | game:193 | A | | A profile | | game:194 | code | 0x24a3c0 |
+link | game:193 | A | | New profile | 0x12000195 | game:167 | code | 0x238c2e | through 0x24a2e7
+link | game:193 | A | | A damaged profile | | game:7 | code | 0x24a4f2 | error 0x77
+link | game:194 | A | 0 | Edit, a profile | 0x0400019e | game:38 | code | 0x2ba8c5 |
+link | game:194 | A | 0 | Edit, a variant | 0x0400019e | game:178 | code | 0x2ba9d0 |
+link | game:194 | A | 1 | Rename | 0x0600019f | game:167 | code | 0x238c2e | a variant's through 0x238c76
+link | game:194 | A | 1 | Rename, no room | 0x0600019f | game:7 | code | 0x2ba929 | errors 0x4e and 0x4f
+link | game:194 | A | 2 | Delete | 0x060001a0 | game:7 | code | 0x2ba997 | error 0x70; a variant's 0x0b
+link | game:194 | A | 2 | Delete, in use | 0x060001a0 | game:8 | code | 0x2ba974 | errors 0x53 and 0x57
+link | game:38 | A | 0 | Controller | 0x130002ef | game:39 | code | 0x2b7a9f |
+link | game:38 | A | 1 | Appearance | 0x130002f0 | game:47 | code | 0x2b7a98 |
+link | game:38 | A | 2 | Voice output | 0x0c000302 | game:55 | code | 0x2b7a91 |
+link | game:38 | A | 3 | Voice masking | 0x0d000301 | game:54 | code | 0x2b7a80 |
+link | game:38 | A | 4 | Xbox Live | 0x120002f2 | game:58 | code | 0x2b7a6a |
+link | game:38 | A | 5 | Subtitles | 0x120002f1 | game:242 | code | 0x2b7a3f |
+link | game:38 | B | | The account asked for | | game:20 | code | 0x190683 | once the profile is written
+link | game:39 | A | 0 | Thumbstick layout | 0x130003dd | game:41 | code | 0x2c87a5 |
+link | game:39 | A | 1 | Button layout | 0x0f0003de | game:40 | code | 0x2c879c |
+link | game:39 | A | 2 | Look sensitivity | 0x100003df | game:42 | code | 0x2c8793 |
+link | game:39 | A | 3 | Look inversion | 0x0b0003e0 | game:43 | code | 0x2c878a |
+link | game:39 | A | 4 | Automatic look centring | 0x0b0003e1 | game:44 | code | 0x2c8781 |
+link | game:39 | A | 5 | Controller vibration | 0x090003e2 | game:183 | code | 0x2c8778 |
+link | game:47 | A | 0 | Player model | 0x0c0002f8 | game:52 | code | 0x2c8d5e |
+link | game:47 | A | 1 | Primary colour | 0x120002f9 | game:50 | code | 0x2c8d57 |
+link | game:47 | A | 2 | Secondary colour | 0x120002fa | game:50 | code | 0x2c8d50 |
+link | game:47 | A | 3 | Emblem's first colour | 0x120002fb | game:50 | code | 0x2c8d49 |
+link | game:47 | A | 4 | Emblem's second colour | 0x120002fc | game:50 | code | 0x2c8d42 |
+link | game:47 | A | 5 | Emblem | 0x110002fd | game:49 | code | 0x2c8d3b |
+link | game:47 | A | 6 | Emblem background | 0x110002fe | game:233 | code | 0x2c8d34 |
+
+# Game variants
+link | game:60 | A | 0 | Slayer | 0x0600010f | game:15 | code | 0x2c5897 |
+link | game:60 | A | 1 | King of the Hill | 0x04000237 | game:15 | code | 0x2c5897 |
+link | game:60 | A | 3 | Oddball | 0x07000110 | game:15 | code | 0x2c5897 |
+link | game:60 | A | 4 | Juggernaut | 0x0a000113 | game:15 | code | 0x2c5897 |
+link | game:60 | A | 6 | Capture the Flag | 0x03000439 | game:15 | code | 0x2c5897 |
+link | game:60 | A | 7 | Assault | 0x0700010e | game:15 | code | 0x2c5897 |
+link | game:60 | A | 8 | Territories | 0x0b000115 | game:15 | code | 0x2c5897 |
+link | game:15 | A | | A variant | | game:194 | code | 0x2ca302 |
+link | game:15 | A | | New variant | 0x120001db | game:167 | code | 0x2ca4a3 |
+link | game:15 | A | | New variant, no room | 0x120001db | game:7 | code | 0x2ca4b2 | errors 0x4b and 0x4f
+link | game:15 | A | | A damaged variant | | game:7 | code | 0x2ca393 | error 0x79
+link | game:178 | A | 0 | Match options | 0x0d000434 | game:221 | code | 0x2c83e6 |
+link | game:178 | A | 1 | Player options | 0x0e000430 | game:221 | code | 0x2c83e6 |
+link | game:178 | A | 2 | Team options | 0x0c000435 | game:221 | code | 0x2c83e6 |
+link | game:178 | A | 3 | Game type options | 0x1100042e | game:221 | code | 0x2c83e6 |
+link | game:178 | A | 4 | Vehicle options | 0x0f000433 | game:221 | code | 0x2c83e6 |
+link | game:178 | A | 5 | Equipment options | 0x11000436 | game:221 | code | 0x2c83e6 |
+link | game:221 | A | | A setting | | game:223 | code | 0x2c8474 |
+link | game:222 | A | | A setting | | game:223 | code | 0x2c8474 |
+link | game:222 | B | | Back to Game Setup | | game:23 | code | 0x2c7eef |
+
+# Lobby
+link | * | event | | A party is made or joined | | game:14 | code | 0x19b293 | the party's state, 0x19b1c9
+link | * | event | | Joining a party | | game:204 | code | 0x19b256 | the party's state, 0x19b1c9
+link | * | event | | The party looks for a match | | game:210 | code | 0x19b2a1 | the party's state, 0x19b1c9
+link | * | event | | The match is about to start | | game:231 | code | 0x19b1ef | the party's state, 0x19b1c9
+link | game:14 | A | 0 | Start game | | place:level | guess | 0x19a2ce | starts the countdown; the match opens the level
+link | game:14 | A | 1 | Game Setup | | game:23 | code | 0x25102e | the party leader's
+link | game:14 | A | | Another player joins | | game:10 | code | 0x250c99 |
+link | game:14 | event | | The last match's button | | game:185 | code | 0x2510bf | press value 5 of the pad; which button is not read
+link | game:14 | B | | Leave, others go on | | game:177 | code | 0x251320 | the leader's
+link | game:14 | B | | Leave? | | game:7 | code | 0x2512f8 | error 0x8b
+link | game:14 | B | | Leave with guests | | game:8 | code | 0x2512d3 | error 0x88
+link | game:23 | A | 0 | Change map | 0x0a0005d3 | game:206 | code | 0x2bb8bd |
+link | game:23 | A | 1 | Change rules | 0x0e0005d4 | game:207 | code | 0x2bb8f0 |
+link | game:23 | A | 2 | Change level | 0x0c0005d5 | game:11 | code | 0x2bb923 | the lobby's form of it
+link | game:23 | A | 3 | Change difficulty | 0x110005d6 | game:12 | code | 0x2bb956 | the lobby's form of it
+link | game:23 | A | 4 | Quick options | 0x0d00042a | game:222 | code | 0x2bb978 |
+link | game:23 | A | 8 | Switch to a playlist | 0x130005dc | game:237 | code | 0x2bbf06 |
+link | game:23 | A | 9 | Change playlist | 0x0d0005d8 | game:237 | code | 0x2bbf06 |
+link | game:23 | event | | Party privacy | | game:25 | code | 0x2bb9df |
+link | game:207 | A | 0 | Slayer | 0x0600010f | game:208 | code | 0x2c5897 |
+link | game:207 | A | 1 | King of the Hill | 0x04000237 | game:208 | code | 0x2c5897 |
+link | game:207 | A | 3 | Oddball | 0x07000110 | game:208 | code | 0x2c5897 |
+link | game:207 | A | 4 | Juggernaut | 0x0a000113 | game:208 | code | 0x2c5897 |
+link | game:207 | A | 6 | Capture the Flag | 0x03000439 | game:208 | code | 0x2c5897 |
+link | game:207 | A | 7 | Assault | 0x0700010e | game:208 | code | 0x2c5897 |
+link | game:207 | A | 8 | Territories | 0x0b000115 | game:208 | code | 0x2c5897 |
+link | game:208 | A | | A variant | | game:14 | code | 0x2ca35b | the choice is taken and the lists close
+link | game:206 | A | | A map | | game:14 | code | 0x2c9b5d | the choice is taken and the list closes
+link | game:206 | A | | A map that is not here | | game:8 | code | 0x2c9b17 | error 0xb4
+link | game:204 | event | | Joined | | game:14 | code | 0x19b293 | the party's state
+link | game:210 | B | | Stop looking? | | game:7 | code | 0x25217b |
+link | game:231 | event | | The level loads | | place:level | guess | | the party goes on to the match
+link | * | event | | A match has ended | | game:16 | code | 0x1484fe | the menu state, 0x1483c3
+link | game:16 | B | | Leave? | | game:7 | code | 0x2337c8 | error 0x98
+
+# System link and Xbox Live
+link | game:13 | A | | A game | | game:204 | code | 0x24fa0a |
+link | game:13 | A | | A full game | | game:8 | code | 0x253133 | error 0x41
+link | game:13 | A | | New game | 0x0f000236 | game:14 | code | 0x2530ec | makes a party
+link | game:13 | B | | Players sign in | | game:30 | code | 0x2536ec |
+link | game:186 | A | 0 | Quickmatch | 0x0a00041f | game:14 | code | 0x231045 | makes a party
+link | game:186 | A | 1 | OptiMatch | 0x09000420 | game:219 | code | 0x231025 |
+link | game:186 | A | 2 | Custom game | 0x0b000421 | game:14 | code | 0x231001 | makes a party
+link | game:186 | A | 3 | Content download | 0x10000445 | game:7 | code | 0x230f92 | error 0xa3; going on leaves the game for the dashboard
+link | game:186 | B | | Players sign in | | game:30 | code | 0x2311f6 |
+link | game:219 | A | | A playlist | | game:14 | guess | 0x230c8d | the list's own press is not read; a party would be made first
+link | game:237 | A | | A playlist | | game:14 | guess | 0x230c8d | the list's own press is not read; it would close over the lobby
+link | game:20 | A | | An account with a pass code | | game:21 | code | 0x24b3c3 |
+link | game:20 | A | | Make an account | | game:7 | code | 0x24b2ea | error 0x35; going on leaves the game for the dashboard
+link | game:21 | A | | The pass code | | game:186 | guess | 0x2ba531 | checks the code, then the sign-in would go on
+link | * | event | | The game waits for Xbox Live | | game:182 | code | 0x1487de |
+link | * | event | | A notice comes | | game:192 | code | 0x2b73dd | drawn over every screen
+
+# Y menu
+link | * | event | | A menu shows | | game:27 | code | 0x2b7372 | drawn over the menu's screens
+link | game:6 | Y | | Friends | | game:26 | code | 0x1496d3 | any menu screen on Xbox Live
+link | game:186 | Y | | Friends | | game:26 | code | 0x1496d3 |
+link | game:14 | Y | | Friends | | game:26 | code | 0x1496d3 |
+link | place:level | Y | | Friends | | game:28 | code | 0x1496d3 | with the pause menu's window closed
+link | game:26 | A | | A player | | game:31 | code | 0x2b4059 |
+link | game:26 | A | | Add a friend | | game:167 | code | 0x2b386f |
+link | game:26 | A | | A player already gone | | game:8 | code | 0x2b4134 | error 0x5d
+link | game:26 | X | | Friends options | | game:216 | code | 0x23173b |
+link | game:26 | X | | Clan options | | game:217 | code | 0x231927 |
+link | game:28 | A | | A player | | game:31 | code | 0x2b4059 |
+link | game:28 | A | | Add a friend | | game:167 | code | 0x2b386f |
+link | game:28 | X | | Friends options | | game:216 | code | 0x23173b |
+link | game:28 | X | | Clan options | | game:217 | code | 0x231927 |
+link | game:31 | A | 0 | View messages | 0x0c0002a7 | game:211 | code | 0x2b61d8 |
+link | game:31 | A | 3 | Send message | 0x0c0002a6 | game:215 | code | 0x238e42 |
+link | game:31 | A | 4 | Join party | 0x0a0002a8 | game:204 | code | 0x24fa0a | through 0x2b5ef9
+link | game:31 | A | 5 | Join game | 0x090002a9 | game:204 | code | 0x24fa0a | through 0x2b5ef9
+link | game:31 | A | 5 | Join, leave this one? | 0x090002a9 | game:7 | code | 0x2b5ef9 | error 0x09
+link | game:31 | A | 7 | Leave feedback | 0x0d0002ac | game:34 | code | 0x2b8ae4 |
+link | game:31 | A | 8 | Send party invite | 0x100002ae | game:215 | code | 0x238e42 |
+link | game:31 | A | 10 | Send friend request | 0x130002b4 | game:215 | code | 0x238e42 |
+link | game:31 | A | 12 | Send clan invite | 0x110002ba | game:215 | code | 0x238e42 |
+link | game:31 | A | 13 | Change clan role | 0x160002c0 | game:236 | code | 0x2b6079 |
+link | game:31 | A | 16 | Boot from party | 0x0f0002c3 | game:7 | code | 0x2b60e3 | error 0x97
+link | game:31 | A | 17 | Remove friend | 0x180002b9 | game:7 | code | 0x239277 | error 0x74
+link | game:31 | A | 18 | Remove from clan | 0x100002bf | game:7 | code | 0x2b5fab | error 0x2f
+link | game:31 | A | 19 | Cancel clan invite | 0x130002be | game:7 | code | 0x2393ae | error 0x75
+link | game:211 | A | 6 | Accept game invite | 0x120002b0 | game:204 | code | 0x24fa0a | through 0x2c7165
+link | game:211 | A | 8 | Accept party invite | 0x130002b2 | game:204 | code | 0x24fa0a | through 0x2c7165
+link | game:211 | A | 13 | Leave feedback | 0x0d0002ac | game:34 | code | 0x238f11 |
+link | game:211 | A | 11 | Reply | 0x100002ad | game:215 | code | 0x2c6ea7 |
+link | game:211 | A | 2 | Decline and block | 0x200002b7 | game:7 | code | 0x2c702e |
+link | game:215 | A | 1 | Add text | 0x13000601 | game:167 | code | 0x2b7da6 |
+link | game:215 | A | 2 | Add voice | 0x14000602 | game:36 | code | 0x2b7e03 |
+link | game:216 | A | 0 | Add a friend by name | 0x1600029e | game:167 | code | 0x2b2d3c |
+link | game:216 | A | 1 | Message to every friend | 0x180002a0 | game:215 | code | 0x2b2cf7 |
+link | game:216 | A | 2 | Invite every friend | 0x170002a1 | game:215 | code | 0x2b2c65 |
+link | game:216 | A | 3 | Voice output | 0x0c000302 | game:55 | code | 0x2b2bbe |
+link | game:216 | A | 4 | Voice masking | 0x0d000301 | game:54 | code | 0x2b2bb7 |
+link | game:216 | A | 5 | Xbox Live | 0x120002f2 | game:58 | code | 0x2b2b85 |
+link | game:217 | A | 0 | Add a member by name | 0x180002a2 | game:167 | code | 0x2b2755 |
+link | game:217 | A | 1 | Message to every member | 0x1a0002a3 | game:215 | code | 0x2b2704 |
+link | game:217 | A | 2 | Invite every member | 0x190002a4 | game:215 | code | 0x2b2673 |
+link | game:217 | A | 3 | Leave clan | 0x0a0002a5 | game:7 | code | 0x2b25a8 | error 0x7a
+link | game:34 | A | | Bad feedback | | game:7 | code | 0x2b8a24 | error 0xa5
+
+# In a level
+link | place:level | Start | | Pause, campaign | | game:18 | code | 0x1493b1 |
+link | place:level | Start | | Pause, multiplayer | | game:195 | code | 0x14945a |
+link | game:18 | A | 0 | Continue | 0x08000144 | place:level | code | 0x232034 |
+link | game:18 | A | 1 | Revert to last checkpoint | 0x130002ea | place:level | code | 0x23202d |
+link | game:18 | A | 2 | Restart level | 0x0d0002eb | game:7 | code | 0x23217b | error 0xaa
+link | game:18 | A | 3 | Controller settings | 0x130002ef | game:200 | code | 0x2321cf |
+link | game:18 | A | 4 | Save and quit | | game:7 | code | 0x2321fc |
+link | game:195 | A | 0 | Leave game | 0x0a0001b7 | game:7 | code | 0x2329a7 |
+link | game:195 | A | 0 | Leave game with guests | 0x0a0001b7 | game:8 | code | 0x2329a7 | error 0x88
+link | game:195 | A | 1 | Settings | 0x08000286 | game:196 | code | 0x232b3b |
+link | game:195 | A | 1 | Settings, no Xbox Live | 0x08000286 | game:200 | code | 0x232b28 |
+link | game:195 | A | 2 | Handicap | 0x0c0001b9 | game:45 | code | 0x232b87 |
+link | game:195 | A | 3 | Change teams | 0x0c0001ba | game:198 | code | 0x232bd8 |
+link | game:195 | A | 4 | Party privacy | 0x1c0001bb | game:25 | code | 0x232c20 |
+link | game:195 | A | 5 | End game | 0x080001bd | game:7 | code | 0x232c4d | error 0xaf
+link | game:196 | A | 0 | Controller settings | 0x130002ef | game:200 | code | 0x2b5162 |
+link | game:196 | A | 1 | Voice output | 0x0c000302 | game:55 | code | 0x2b5159 |
+link | game:196 | A | 2 | Voice masking | 0x0d000301 | game:54 | code | 0x2b5150 |
+link | game:196 | A | 3 | Xbox Live | 0x120002f2 | game:58 | code | 0x2b5147 |
+link | game:200 | A | 0 | Thumbstick layout | 0x130003dd | game:235 | code | 0x2b4aee | the screen takes this tag in a level (0x2b433f)
+link | game:200 | A | 1 | Button layout | 0x0f0003de | game:234 | code | 0x2b4ae5 | the screen takes this tag in a level (0x2b4630)
+link | game:200 | A | 2 | Look sensitivity | 0x100003df | game:42 | code | 0x2b4adc |
+link | game:200 | A | 3 | Look inversion | 0x0b0003e0 | game:43 | code | 0x2b4ad3 |
+link | game:200 | A | 4 | Automatic look centring | 0x0b0003e1 | game:44 | code | 0x2b4aca |
+link | game:200 | A | 5 | Controller vibration | 0x090003e2 | game:183 | code | 0x2b4ac1 |
+
+# Messages
+link | * | event | | A message the shared UI tag marks as large | | game:240 | tag | wigl +0x88 | bit 0 of the message's flags; 0x236716 takes this screen for it
+link | * | event | | A question with several answers | | game:230 | code | 0x2b8c0f | joining a game with guests, 0x239843
+link | game:230 | A | | An answer | | back | code | 0x2b8d07 | whoever asked is told
+link | game:7 | A | | The first answer | | back | code | 0x19bb1e | whoever asked is told
+link | game:8 | A | | OK | | back | code | 0x19b97a |
+link | game:240 | A | | OK | | back | code | 0x19bb1e |
+link | game:167 | Start | | Done | | back | code | 0x237f2a | whoever asked is given the words
+
+# Choices that are taken, and close
+link | game:40 | A | | A layout | | back | code | 0x2c6567 |
+link | game:41 | A | | A layout | | back | code | 0x2c6118 |
+link | game:234 | A | | A layout | | back | code | 0x2c6567 |
+link | game:235 | A | | A layout | | back | code | 0x2c6118 |
+link | game:42 | A | | A speed | | back | code | 0x2c630e |
+link | game:43 | A | | On or off | | back | code | 0x2c6431 |
+link | game:44 | A | | On or off | | back | code | 0x2c66b5 |
+link | game:183 | A | | On or off | | back | code | 0x2c67d7 |
+link | game:54 | A | | A mask | | back | code | 0x2c5e42 |
+link | game:55 | A | | An output | | back | code | 0x2c5fab |
+link | game:58 | A | | On or off | | back | code | 0x2c5c63 |
+link | game:242 | A | | On or off | | back | code | 0x2c8ef5 |
+link | game:49 | A | | An emblem | | back | code | 0x2cb102 |
+link | game:233 | A | | A background | | back | code | 0x2cb102 |
+link | game:50 | A | | A colour | | back | code | 0x2cb30a |
+link | game:52 | A | | A model | | back | code | 0x2cb4a2 |
+link | game:45 | A | | A handicap | | back | code | 0x2b4c45 |
+link | game:198 | A | | A team | | back | code | 0x2b4e5a |
+link | game:25 | A | | Who may join | | back | code | 0x2b5324 |
+link | game:34 | A | | Feedback | | back | code | 0x2b89ee |
+link | game:215 | A | 0 | Send | 0x0c0002a6 | back | code | 0x2b7d40 |
+link | game:236 | A | | A role | | stays | code | 0x2c69e4 |
+link | game:23 | A | 6 | Switch to co-op | 0x0e0005db | stays | code | 0x2bba01 | the party makes itself again
+link | game:23 | A | 7 | Switch to arranged | 0x120005dd | stays | code | 0x2bba66 | the party makes itself again
+link | game:177 | A | | The new leader | | back | code | 0x2b8497 |
+link | game:209 | B | | Nothing | | stays | code | 0x2523b7 | the press is dropped
+link | game:182 | event | | The wait is over | | ? | code | 0x1487de | the menu state opens it while Xbox Live works; what closes it is not read
+link | game:182 | B | | Nothing | | stays | code | 0x2523b7 | the press is dropped
+link | game:204 | B | | Nothing | | stays | code | 0x2523b7 | the press is dropped
+link | game:231 | B | | Nothing | | stays | code | 0x2523b7 | the press is dropped
+
+# Presses nobody has read
+link | game:16 | A | | A player | | ? | code | 0x234c5f | goes through the page's own table
+link | game:36 | A | | Record and play | | ? | code | 0x2c983f | four buttons, 0x2c983f to 0x2c98e1
+link | game:223 | A | | A value | | ? | code | 0x2c8252 | the list's own press is not read
+link | game:185 | A | | A player | | ? | code | 0x234c5f | goes through the page's own table
+link | place:level | event | | A Forge match | | place:forge | guess | | the monitor is the player of a Forge match

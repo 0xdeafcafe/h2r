@@ -11,9 +11,10 @@
 //!
 //! A `PackageId` leaves out what a package says of itself: its title,
 //! description, picture and credit ([`Says`]). A package with other words
-//! here than on Live is [`OnLive::Words`], not the same one. Live keeps the
-//! words of the first share and has no call that changes them, so nothing is
-//! sent for those alone ([`kept_words`]).
+//! here than on Live is [`OnLive::Words`], not the same one. The title,
+//! description and picture go up on their own
+//! ([`App::share_words_start`]). The credit does not: Live keeps the one the
+//! package was shared with, under an admin's.
 
 use std::path::Path;
 
@@ -71,7 +72,12 @@ pub enum Part {
 }
 
 impl Part {
-    fn word(self) -> &'static str {
+    /// Whether it goes to Live without sharing the package again.
+    pub fn goes(self) -> bool {
+        self != Part::Credit
+    }
+
+    pub fn word(self) -> &'static str {
         match self {
             Part::Title => "title",
             Part::Description => "description",
@@ -116,18 +122,35 @@ impl Says {
     }
 }
 
-/// Why **Share** is off when only a package's words are newer here.
-pub const WORDS_STAY: &str = "Live can't change the words or picture of a shared package yet";
+/// The button that sends what is newer here of what a package says.
+pub const UPDATE: &str = "Update on Live";
+/// Why **Share** is off when only a package's credit is newer here.
+pub const CREDIT_STAYS: &str = "Live keeps the credit a package was shared with";
 
-/// `parts` are newer here, why Live keeps its own, and when they do go.
-pub fn kept_words(parts: &[Part]) -> String {
+/// `parts` in a sentence: "title, description and picture".
+pub fn named(parts: &[Part]) -> String {
     let names: Vec<&str> = parts.iter().map(|p| p.word()).collect();
-    let (which, are) = match names.as_slice() {
-        [one] => ((*one).to_owned(), "is"),
-        [first @ .., last] => (format!("{} and {last}", first.join(", ")), "are"),
-        [] => ("words".to_owned(), "are"),
+    match names.as_slice() {
+        [] => "words".to_owned(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// `parts` are newer here, and how each gets to Live.
+pub fn newer_words(parts: &[Part]) -> String {
+    let (go, stay): (Vec<Part>, Vec<Part>) = parts.iter().copied().partition(|p| p.goes());
+    let newer = |parts: &[Part]| {
+        format!("Its {} {} newer here.", named(parts), if parts.len() == 1 { "is" } else { "are" })
     };
-    format!("Its {which} {are} newer here. {WORDS_STAY}. The next share that changes what is in it takes them along.")
+    let mut said = Vec::new();
+    if !go.is_empty() {
+        said.push(format!("{} {UPDATE} sends only {}.", newer(&go), if go.len() == 1 { "that" } else { "those" }));
+    }
+    if !stay.is_empty() {
+        said.push(format!("{} {CREDIT_STAYS}. The next share that changes what is in it takes it along.", newer(&stay)));
+    }
+    said.join(" ")
 }
 
 /// How a package is shared.
@@ -268,7 +291,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
             }
             None => {
                 c.stop(why.to_string(), None);
-                c.note("Studio can't make its recipe yet, so it stays on this Mac.", None);
+                c.note(host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac."), None);
             }
         }
     }
@@ -404,7 +427,7 @@ impl OnLive {
         match self {
             OnLive::Nothing => "Not on Live.".to_owned(),
             OnLive::Same { at } => format!("On Live as it is here, since {}.", day(at)),
-            OnLive::Words { newer, .. } => kept_words(newer),
+            OnLive::Words { newer, .. } => newer_words(newer),
             OnLive::Older { at, count: 1 } => {
                 format!("Live has an older one, from {}. Sharing adds this one beside it.", day(at))
             }
@@ -483,6 +506,26 @@ impl App {
             .and_then(|publish| self.live_account.start_publish(id, publish));
         match started {
             Ok(()) => self.info(format!("Sharing {}", c.name)),
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// `package.share.words`: sends the title, description and picture that
+    /// are newer here than on Live, and waits for its answer.
+    pub fn share_words_now(&mut self, id: &str) -> Result<Published, String> {
+        let (c, ready) = self.share_check(id);
+        let publish = ready.ok_or_else(|| c.refusal().unwrap_or_default())?;
+        self.live_account.reword(id, &publish)
+    }
+
+    /// The page's **Update on Live**: starts that on a thread.
+    pub(crate) fn share_words_start(&mut self, id: &str) {
+        let (c, ready) = self.share_check(id);
+        let started = ready
+            .ok_or_else(|| c.refusal().unwrap_or_default())
+            .and_then(|publish| self.live_account.start_reword(id, publish));
+        match started {
+            Ok(()) => self.info(format!("Updating {} on Live", c.name)),
             Err(why) => self.error(why),
         }
     }

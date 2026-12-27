@@ -85,20 +85,23 @@ picture, no description, nobody named as its maker, packages it needs that
 don't come with the game, and models, which Live takes only from accounts an
 admin approved.
 
-A shared package is never changed. Sharing it again after a change to what is
-in it adds another beside it. The pane says which one Live has:
+What is in a shared package never changes. Sharing it again after a change to
+that adds another beside it. The pane says which one Live has:
 
-| Live has | It says | Share |
+| Live has | It says | Button |
 |---|---|---|
-| None of it | Not on Live | Sends its files, then the document |
-| The same contents, words and picture | On Live as it is here, and since when | Sends nothing |
-| The same contents with another title, description, picture or credit | Its description is newer here, naming each part that is | Off: Live can't change them yet |
-| Only other contents | How many older ones, and the last one's day | Sends its files, then the document |
+| None of it | Not on Live | **Share** sends its files, then the document |
+| The same contents, words and picture | On Live as it is here, and since when | **Share** sends nothing |
+| The same contents with another title, description or picture | Its description is newer here, naming each part that is | **Update on Live** sends those, and the picture's file when it is a new one |
+| The same contents with another credit | Its credit is newer here | **Share** is off: Live keeps the credit it was shared with |
+| Only other contents | How many older ones, and the last one's day | **Share** sends its files, then the document |
 
 A `PackageId` leaves out the title, description, picture and credit, so Studio
-compares those with Live's own copy (`GET /v1/packages/{id}`). Live answers a
-second document for the same id with the first one's words and has no call that
-changes them. They go along with the next change to what is in the package.
+compares those with Live's own copy (`GET /v1/packages/{id}`). **Update on
+Live** (`PUT /v1/packages/{id}/words`) leaves its id, its day and what is in it
+as they are. The pane then says what went, and that Live has it as it is here.
+A credit is what the publisher signed for at the share, and an admin can
+correct it. It goes along with the next change to what is in the package.
 
 A package built from the disc is shared as its recipe, which others build
 from their own disc. `recipe_of` is where a recipe comes from. It has none to
@@ -142,5 +145,5 @@ open while it is not.
 ## Calls
 
 `package.*` do all of this ([the calls](../agent-api/agent-api-workspace.md#packages)).
-`package.share.check` answers what the Sharing pane shows. `package.share` is
-the owner's alone.
+`package.share.check` answers what the Sharing pane shows. `package.share` and
+`package.share.words` (**Update on Live**) are the owner's alone.

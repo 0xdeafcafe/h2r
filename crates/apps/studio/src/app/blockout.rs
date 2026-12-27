@@ -321,6 +321,16 @@ impl Blockout {
         self.rebuild();
     }
 
+    /// Another map is called `map` now: its document is read when it is asked
+    /// for, and no step is left of this one's.
+    pub(super) fn forget(&mut self, map: &str) {
+        if self.map() == Some(map) {
+            (self.open, self.selected, self.drag) = (None, None, None);
+            self.live = super::blockout_live::Live::default();
+            self.preview = Preview::default();
+        }
+    }
+
     /// Makes `doc` the document, as one undo step called `what`. It is
     /// written first: an edit that cannot be written is not made.
     pub(crate) fn commit(&mut self, store: &dyn ToolStore, doc: Document, what: String) -> Result<(), String> {

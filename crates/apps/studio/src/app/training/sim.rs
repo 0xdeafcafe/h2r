@@ -1,16 +1,15 @@
 //! What plays the rounds for real: an `h2 sim batch` child with no window,
-//! at the lowest priority, in a process group of its own so that stopping it
-//! stops every game it started.
+//! at the lowest priority, at the head of a tree of its own so that stopping
+//! it stops every game it started.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
+
+use host_shell::process::{self, Tree};
 
 use super::{Batch, Rounds};
 use crate::App;
 
-/// Everything else on the machine goes before a round.
-const NICE_BIN: &str = "/usr/bin/nice";
-const NICE: &str = "19";
 /// What the batch prints, in the try's folder.
 const LOG: &str = "rounds.log";
 
@@ -18,7 +17,7 @@ pub(super) struct SimRounds {
     h2: PathBuf,
     disc: PathBuf,
     data: PathBuf,
-    child: Option<(Child, PathBuf)>,
+    child: Option<(Child, Tree, PathBuf)>,
 }
 
 impl SimRounds {
@@ -35,28 +34,20 @@ impl Rounds for SimRounds {
         let log = dir.join(LOG);
         let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
-        let mut cmd = if Path::new(NICE_BIN).is_file() {
-            let mut nice = Command::new(NICE_BIN);
-            nice.args(["-n", NICE]).arg(&self.h2);
-            nice
-        } else {
-            Command::new(&self.h2)
-        };
+        // Everything else on the machine goes before a round, and a rebuild
+        // may replace the game meanwhile.
+        let h2 = crate::play::running_copy::of(&self.h2).map_err(|e| e.to_string())?;
+        let mut cmd = process::idle(&h2);
         cmd.args(["sim", "batch"]).arg(dir.join("batch.json"));
         cmd.arg("--disc").arg(&self.disc).arg("--data").arg(&self.data).arg("--parallel").arg(parallel.to_string());
         cmd.stdin(Stdio::null()).stdout(out).stderr(err);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let child = cmd.spawn().map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
-        self.child = Some((child, log));
+        let (child, tree) = Tree::spawn(&mut cmd).map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
+        self.child = Some((child, tree, log));
         Ok(())
     }
 
     fn poll(&mut self) -> Batch {
-        let Some((child, log)) = &mut self.child else { return Batch::Ended(String::new()) };
+        let Some((child, _, log)) = &mut self.child else { return Batch::Ended(String::new()) };
         match child.try_wait() {
             Ok(None) => Batch::Playing,
             _ => {
@@ -69,15 +60,8 @@ impl Rounds for SimRounds {
     }
 
     fn stop(&mut self) {
-        let Some((mut child, _)) = self.child.take() else { return };
-        #[cfg(unix)]
-        {
-            // SAFETY: a signal to the process group `start` made.
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGTERM);
-            }
-        }
-        let _ = child.kill();
+        let Some((mut child, tree, _)) = self.child.take() else { return };
+        tree.stop(&mut child);
         let _ = child.wait();
     }
 }

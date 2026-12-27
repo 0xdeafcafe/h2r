@@ -376,7 +376,8 @@ impl LevelState {
 
     /// Which of two sources of one level decides: the one nearest to
     /// opening.
-    fn rank(&self) -> u8 {
+    #[cfg(feature = "native")]
+    pub(super) fn rank(&self) -> u8 {
         match self {
             LevelState::Ready => 0,
             LevelState::Importing => 1,

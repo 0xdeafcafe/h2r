@@ -191,6 +191,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
             }
         }
     }
+    // The lab host's copy, which only a Mac has.
     let home = PathBuf::from(std::env::var_os("HOME")?);
     let path = home.join("Library/Caches/h2recomp/lab/bin/h2");
     usable(&path, &mut skipped).then_some(H2Found { path, skipped })
@@ -719,7 +720,7 @@ impl Launch {
             writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
         }
         let err = out.try_clone()?;
-        std::process::Command::new(prog)
+        std::process::Command::new(super::running_copy::of(&prog)?)
             .args(args)
             // A store-built sandbox must reach the level backend even when
             // the parent inherited an override. Explicit copies follow.

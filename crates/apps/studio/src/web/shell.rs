@@ -665,6 +665,16 @@ impl WebStudio {
         self.editor.start().bytes.as_ref()
     }
 
+    /// The page has the visitor's keys, or something else does.
+    pub fn front(&mut self, front: bool) {
+        self.editor.front(front);
+    }
+
+    /// Tells the visitor what there is to tell of the long jobs.
+    pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
+        self.editor.tell(reach)
+    }
+
     /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match self.file() {
@@ -962,12 +972,16 @@ impl WebStudio {
             if theme::menu_item(ui, "Cinematics", None, false, no_level) {
                 self.editor.show_cinematics();
             }
-            if theme::menu_item(ui, "UI Screens", None, false, self.editor.screens_off()) {
+            if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();
             }
             ui.separator();
             gated_item(ui, "Play", "Play and pair");
             gated_item(ui, "Console", "Console");
+            ui.separator();
+            if theme::MenuEntry::new("Settings").show(ui) {
+                self.editor.show_settings();
+            }
         }
         if let Some(_m) = ui.begin_menu("Help") {
             if theme::MenuEntry::new("Keyboard shortcuts").show(ui) {

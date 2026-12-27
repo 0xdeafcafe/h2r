@@ -183,13 +183,31 @@ enum Bench {
     Empty,
 }
 
+/// The live rows with no game to read: what it starts for, or the button
+/// that starts it.
+fn no_game(ui: &Ui, app: &mut App) {
+    use crate::play::need::{self, Need};
+    if let Some(need) = need::waiting(app) {
+        return super::states::loading_step(ui, need.reason());
+    }
+    if !need::can_wait(app, Need::Values) {
+        return super::states::empty(ui, "Start or pair a game to inspect live objects.");
+    }
+    if super::states::empty_action(ui, "No game is running. Its live values are read from the game.", "Start the game")
+        && let Err(why) = need::ask(app, Need::Values)
+    {
+        app.error(why);
+    }
+}
+
 /// What the running game holds of `a`: `bench.live`'s rows, at the cursor.
 pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
     let v = match crate::api::bench::live_json(app, a) {
-        Ok(v) if v["paired"] == false => return super::states::empty(ui, "Start or pair a game to inspect live objects."),
+        Ok(v) if v["paired"] == false => return no_game(ui, app),
         Ok(v) => v,
         Err(why) => return ui.text_disabled(why),
     };
+    app.pairing.reads_game(std::time::Instant::now());
     if let Some(note) = v["note"].as_str() {
         ui.text_wrapped(note);
     }

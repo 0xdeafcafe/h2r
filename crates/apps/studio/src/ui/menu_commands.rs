@@ -16,12 +16,14 @@ impl Studio {
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            OpenSource | OpenFolder | ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportXbox => app.xbox_export_off(),
             ShareMap => app.share_map_off(),
+            BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
@@ -61,8 +63,9 @@ impl Studio {
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
+            GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -75,13 +78,15 @@ impl Studio {
             Blockout => app.blockout.on,
             PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
+            GameWhenNeeded => app.pairing.game_start() == GameStart::Auto,
+            GameWarmsUp => app.pairing.game_warms,
             GameInBackground => app.pairing.game_start() == GameStart::Background,
             GameOnPlay => app.pairing.game_start() == GameStart::Play,
             GameNever => app.pairing.game_start() == GameStart::Never,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
-            Chat => self.chat_shown(app),
+            Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
             SidePanel => !app.home_front() && app.frame.dock.side_open(),
@@ -102,7 +107,9 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
+            BringBackMap => app.run_bring_back(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.
@@ -132,6 +139,8 @@ impl Studio {
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
+            GameWhenNeeded => app.pairing.set_game_start(GameStart::Auto),
+            GameWarmsUp => app.pairing.game_warms = !app.pairing.game_warms,
             GameInBackground => app.pairing.set_game_start(GameStart::Background),
             GameOnPlay => app.pairing.set_game_start(GameStart::Play),
             GameNever => app.pairing.set_game_start(GameStart::Never),
@@ -152,7 +161,7 @@ impl Studio {
                 app.leave_home();
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
-            Chat => self.toggle_chat(app),
+            Assistant => Self::toggle_assistant(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.

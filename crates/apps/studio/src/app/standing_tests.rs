@@ -459,3 +459,17 @@ fn the_words_of_a_build_say_how_long_it_has_run() {
     assert_eq!(once.words(), "Building the map again, 12 s");
     assert!(Stage::Building { secs: 1.0, again: true }.words().contains("once more"));
 }
+
+#[test]
+fn another_map_of_the_name_has_none_of_the_structures() {
+    let (_t, mut app) = yard("standing-replaced");
+    let placed = app.structure_package_dir("yard").unwrap().join("sources/yard/placed.toml");
+    std::fs::remove_file(placed).unwrap();
+    app.standing.forget("someone-elses");
+    look(&mut app);
+    assert_eq!(app.session.stood().len(), 1, "that is another's");
+    app.standing.forget("yard");
+    look(&mut app);
+    assert!(app.session.stood().is_empty());
+    assert_eq!(app.stage(), Stage::Built, "nothing waits to be built");
+}

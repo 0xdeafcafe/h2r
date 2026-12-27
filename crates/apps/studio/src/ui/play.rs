@@ -259,6 +259,7 @@ impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
         app.poll_simulation();
+        app.apart_tick(std::time::Instant::now());
     }
 
     /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,
@@ -1021,10 +1022,10 @@ impl PlayUi {
             (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry", "Starts the live view again")
         } else {
             // Nothing draws the level: the renderer's process says why.
-            let hint = app.pairing.level_view.failure().unwrap_or("Preview this level without running the simulation.");
-            (theme::icon::MAP, "Live World is off", hint, "Enable Live World", "enable-live-world", "Starts the game at rest behind the level, to draw it as the game does")
+            let hint = app.pairing.level_view.failure().unwrap_or("The renderer is not running. The game can draw the level in its place.");
+            (theme::icon::MAP, "Nothing draws this level", hint, "Draw it with the game", "enable-live-world", "Starts the game at rest on this level, for its picture")
         };
-        // Enabling it is the setting itself: "never" does not refuse it.
+        // Asked for by hand: "never" does not refuse it, and is over.
         let off = Some(&Request::StartOwn)
             .filter(|_| !link.game_never)
             .and_then(|start| start.refusal(&link))
@@ -1034,8 +1035,10 @@ impl PlayUi {
             if missing && !self.locate_h2(app) {
                 return;
             }
-            app.pairing.set_game_start(play::pair::GameStart::Background);
-            self.play.retry_rest(app);
+            if link.game_never {
+                app.pairing.set_game_start(play::pair::GameStart::Auto);
+            }
+            self.play.retry_world(app, std::time::Instant::now());
         }
     }
 

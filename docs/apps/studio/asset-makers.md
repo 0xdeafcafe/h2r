@@ -11,7 +11,7 @@ flowchart LR
   B -->|words only| G[default image source]
   G --> S[sheet: original beside candidates at game size]
   S -->|owner Keep| P[(package bitmap item + provenance)]
-  C[Chat] -->|writes| X[generators/name.go]
+  C[The assistant] -->|writes| X[generators/name.go]
   X -->|go build| B[binary]
   B -->|sandbox, --describe| Q[sliders]
   B -->|sandbox, run| O[out.png / out.wav]
@@ -53,7 +53,7 @@ Each cell's prerequisites are checked when it is asked:
 |---|---|---|
 | A local package to keep into | `App::local_packages` | Bitmap, Sound, Model, Shader, Effect |
 | The image source ready | Codex installed and signed in (`codex_link::Status::ready`); any other source counts as ready | Bitmap AI, Material AI |
-| The macOS sandbox and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
+| The sandbox (macOS and Windows have one) and the `go` tool | `code::sandbox_available`; for Make with code only, so Import runs without it | Bitmap and Sound Classic |
 | A picture of the level that was opened | `App::maker_like`; for Make one like this only, as New picture needs none | Bitmap AI |
 | A block-out map open | `blockout.doc()` | Material |
 | An accepted key concept | `concepts/chosen.yaml` beside the block-out; for the look only | Material AI |
@@ -109,11 +109,11 @@ Keep writes what `import.bitmap` writes: a picture kept the usual way ([picture.
 
 ## Make with code (`make.code.*`)
 
-The Chat (Rush) writes a Go program (one file); Studio builds it and runs it.
+The assistant (Rush) writes a Go program (one file); Studio builds it and runs it.
 
 | Method | Does |
 |---|---|
-| `make.code.ask` | Builds the request: contract, script path (`<package>/generators/<name>.go` with `pack`), the traits and style source of `like`. `send` also pushes it into the Chat session (`rush session send`). The page's **Have Chat write it** puts the same request to Chat. |
+| `make.code.ask` | Builds the request: contract, script path (`<package>/generators/<name>.go` with `pack`), the traits and style source of `like`. `send` also sends it to the assistant. The page's **Have the assistant write it** puts the same request to Chat. |
 | `make.code.params` | `gen --describe` in the sandbox: `{output: png\|wav, params: [{name, label, type, min, max, default, options}]}`. Each param is a slider (`float`, `int`), a checkbox (`bool`), a choice or a colour. |
 | `make.code.run` | `gen --out DIR --params FILE` with `values` over the defaults, checked against each param. A job; `make.code.result` has the preview (`out.png` or `out.wav`), the log, the error kind. |
 | `make.code.keep` | Owner's. Imports the output as a bitmap or sound item, and puts the script (`<name>.go`), `<name>.params.json` and `<name>.generator.json` (script SHA-256, params, output) in the asset's own recipe folder (below). Refused when the script changed since the run: run it again. |
@@ -134,7 +134,7 @@ Contract: one Go file (`package main`, standard library only: no cgo, no modules
 
 **The build.** `code::build` runs `go build -trimpath` (cgo off, `GO111MODULE=off`, `GOPROXY=off`, `GOTOOLCHAIN=local`, environment cleared) on the file into `<out>/.tmp/gen` before the sandbox: compiling runs none of the generator's code. The compiled packages are shared in `<caches>/asset-maker/go-build`, so only the first build compiles the standard library (180 seconds allowed). A compile error is `failed` with the compiler's output as the log; no `go` is `no_toolchain`.
 
-**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
+**The sandbox.** `code::run_script` starts the built binary under `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. On Windows it runs in an AppContainer with no capability, inside a job (`asset_maker/app_container.rs`): it reads Windows and the installed programs, none of the user's files, writes only a folder made for the run, has no network, starts no program, and holds 2 GiB at most. Its `out.png` or `out.wav` is copied from that folder to the output directory, and the folder goes. Elsewhere, and where a step of the sandbox fails, nothing runs: `sandbox_unavailable` or `failed`, no unsandboxed fallback.
 
 **Re-run on edit.** Studio calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft, the name the run was given and the script as it ran (`make.code.result`'s `script_current`): Keep is off and says which changed.
 
@@ -149,7 +149,7 @@ A screen of its own (`page:make`, `ui::screens::maker`) for the two makers that 
 | Part | Like another | From code |
 |---|---|---|
 | Middle | the game's own picture and the three made like it (`App::make_like_latest`, never another image's). Under each, how long it has taken with **Stop**, or why it failed with **Try again**. With no picture picked, **Pick a picture** | what the newest run of the script drew (`App::make_code_latest`), or its sound with **Hear it**, or why it made nothing |
-| Bar | **Make three**, **Open the comparison**, **Compare again** (on when the comparison failed) | **Run it**, **Open what it made**, **Have Chat write it** |
+| Bar | **Make three**, **Open the comparison**, **Compare again** (on when the comparison failed) | **Run it**, **Open what it made**, **Have the assistant write it** |
 | Properties | **Like** (the picture that was last worked on, until another is picked or dropped on it), **What it shows** | **Name**, **What it makes**, **Script**, and a control for each value the script takes |
 | Kept in, Tag | the package saves go to and a tag beside the original's, until others are given | the same package, and `bitmaps\<name>` or `sound\<name>` |
 | Keep it | off with why until the picked one is made and compared; then what it adds | off with why until the run matches what is shown; then what it adds, its recipe folder, and **Replace that recipe** where one is there |
@@ -163,11 +163,11 @@ Keep refuses a set made like another image (`App::make_like_keep_for`), and a sc
 | Left, Right | Picks one of the three |
 | K | Keeps it |
 | O | Opens the comparison, or what the script made |
-| R | Compares again, or has Chat write the script |
+| R | Compares again, or has the assistant write the script |
 
 ## Who may Keep
 
-`make.like.keep` and `make.code.keep` are in `scope::OWNER_ONLY`: the Chat's socket refuses them. The Chat stages candidates and runs, reports the sheet and the run's output, and stops.
+`make.like.keep` and `make.code.keep` are in `scope::OWNER_ONLY`: the assistant's socket refuses them. The assistant stages candidates and runs, reports the sheet and the run's output, and stops.
 
 ## Evidence
 
@@ -183,8 +183,8 @@ Keep refuses a set made like another image (`App::make_like_keep_for`), and a sc
 
 ## Not verified
 
-The Make page painting and clicks in a windowed Studio, a real Codex run, and the Chat answering a sent request. The comparison opens in its own app; the page shows the pictures themselves.
+The Make page painting and clicks in a windowed Studio, a real Codex run, and the assistant answering a sent request. The comparison opens in its own app; the page shows the pictures themselves.
 
 ## Related
 
-[Generating images](agent-api/agent-api-media.md#generating-images), [Asset makers (API)](agent-api/agent-api-media.md#asset-makers), [Visual bible](visual-bible.md), [Studio Chat](studio-chat.md).
+[Generating images](agent-api/agent-api-media.md#generating-images), [Asset makers (API)](agent-api/agent-api-media.md#asset-makers), [Visual bible](visual-bible.md), [The assistant](assistant.md).

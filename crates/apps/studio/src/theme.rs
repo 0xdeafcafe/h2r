@@ -36,13 +36,13 @@ use crate::ui::kit::tips;
 pub const CAPTION_SIZE: f32 = 11.0;
 pub const FONT_SIZE: f32 = 12.0;
 /// A page's or a document's title: one per region.
-pub const TITLE_SIZE: f32 = 15.0;
+pub const TITLE_SIZE: f32 = 16.0;
 /// A pane's, a section's and a dialog's title, SemiBold.
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
 /// Home's name and the Agent's setup only: one per screen.
-pub const HERO_SIZE: f32 = 30.0;
+pub const HERO_SIZE: f32 = 28.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
 /// Code being edited (the rules and scripts editors): the body size, so
@@ -50,8 +50,9 @@ pub const CODE_SIZE: f32 = 12.0;
 /// interval is about 17 points.
 pub const EDITOR_CODE_SIZE: f32 = 12.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
-/// and the Agent's conversation.
-pub const TERMINAL_SIZE: f32 = 12.0;
+/// and the Agent's conversation. The line's whole height, so box drawing
+/// meets from row to row: the letters are 12.
+pub const TERMINAL_SIZE: f32 = 16.0;
 /// The icon size other than 13 (in text), drawn in [`Fonts::icons`]: an
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
@@ -180,6 +181,20 @@ fn terminal_symbols(size: f32) -> Option<FontSource<'static>> {
     )
 }
 
+/// The design gives a text size as the font's em, as CSS does. Dear ImGui
+/// takes it as the height from the font's tallest point to its lowest, so a
+/// face asked for at 12 comes out at 10. These are those heights over the em,
+/// from each file's `hhea` table.
+const TEXT_EM: f32 = (2027.0 + 431.0) / 2048.0;
+const MONO_EM: f32 = (1020.0 + 300.0) / 1000.0;
+
+/// A font entry's first source: it gives the line its height and its baseline
+/// at `size` and no character of its own, so the faces merged in after it are
+/// drawn at their true size while every row keeps its height.
+fn line_box(face: &[u8], size: f32) -> FontSource<'static> {
+    source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&[(1, 0xFFFF)]))
+}
+
 fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
     let data = StbTrueTypeFontData::from_slice(bytes).expect("a bundled font is valid");
     FontSource::stb_truetype_with_size(data, size)
@@ -187,10 +202,12 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 
 /// `face` at `size` with everything a label may hold merged in behind it:
 /// Inter, the icons and the arrows.
-fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 4] {
-    let inter = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
-    let face = source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&CUT_IN_SELAWIK));
-    [face, inter, icons(size), arrows(size)]
+fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 5] {
+    let em = size * TEXT_EM;
+    let line = line_box(face, size);
+    let inter = source(INTER_REGULAR, em).with_config(FontConfig::new().merge_mode(true));
+    let face = source(face, em).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
+    [line, face, inter, icons(size), arrows(em)]
 }
 
 /// The characters Selawik puts together from several marks under the box of
@@ -200,7 +217,7 @@ const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
-    let text = source(SELAWIK, size).with_config(FontConfig::new().merge_mode(true));
+    let text = source(SELAWIK, size * TEXT_EM).with_config(FontConfig::new().merge_mode(true));
     [source(LUCIDE, size), text]
 }
 
@@ -287,7 +304,10 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let hero = atlas.add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE));
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
-    let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
+    let code = atlas.add_font(&[
+        line_box(MONO, CODE_SIZE),
+        source(MONO, CODE_SIZE * MONO_EM).with_config(FontConfig::new().merge_mode(true)),
+    ]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
@@ -1769,39 +1789,10 @@ pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, select
     MenuEntry::new(label.as_ref()).key(shortcut.unwrap_or("")).checked(selected).why(why).show(ui)
 }
 
-/// A chord as the menus draw it: the Mac's key glyphs (`⌃⌥⇧⌘`, `⌫`, `⎋`,
-/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere,
-/// where Ctrl does what the Mac's Cmd does.
+/// A chord as this keyboard has it (`host_shell::words::keys`): the Mac's
+/// glyphs, or words with Ctrl for Cmd.
 pub fn key_glyphs(chord: &str) -> String {
-    if !cfg!(target_os = "macos") {
-        return key_words(chord);
-    }
-    if chord.is_empty() {
-        return String::new();
-    }
-    // `Chord::label` writes the modifiers Ctrl, Alt, Shift, Cmd: the
-    // Mac's glyph order, ⌃⌥⇧⌘.
-    let (mut keys, mut key) = (String::new(), chord);
-    for (word, glyph) in [("Ctrl+", "\u{2303}"), ("Alt+", "\u{2325}"), ("Shift+", "\u{21e7}"), ("Cmd+", "\u{2318}")] {
-        if let Some(rest) = key.strip_prefix(word) {
-            key = rest;
-            keys.push_str(glyph);
-        }
-    }
-    keys.push_str(match key {
-        "Del" | "Delete" | "Backspace" => "\u{232b}",
-        "Esc" | "Escape" => "\u{238b}",
-        "Enter" | "Return" => "\u{23ce}",
-        "Tab" => "\u{21e5}",
-        k => k,
-    });
-    keys
-}
-
-/// A chord in words, for a keyboard that is not a Mac's.
-fn key_words(chord: &str) -> String {
-    let words = [("Cmd+", "Ctrl+"), ("\u{2318}", "Ctrl+"), ("\u{2303}", "Ctrl+"), ("\u{21e7}", "Shift+"), ("\u{2325}", "Alt+")];
-    words.iter().fold(chord.to_owned(), |text, (mac, word)| text.replace(mac, word))
+    host_shell::words::keys(chord)
 }
 
 /// The reason of the innermost open [`off`] scope, if any.
@@ -5887,7 +5878,7 @@ mod tests {
                 {
                     let _popup = popup_style(ui);
                 }
-                crate::ui::controls::ghost(ui, "New chat", "t-ghost-control");
+                crate::ui::controls::ghost(ui, "New window", "t-ghost-control");
                 crate::ui::controls::strip_rule(ui);
                 crate::ui::controls::tab(ui, "ascension", "t-crumb-a", false);
                 crate::ui::controls::crumb_separator(ui);
@@ -6716,23 +6707,6 @@ mod off_tests {
         assert!(raw.is_empty(), "menus draw the shared row:\n{}", raw.join("\n"));
     }
 
-    /// The menus write a chord in the Mac's glyphs, modifiers in its order.
-    #[test]
-    fn chords_read_as_words_off_the_mac() {
-        assert_eq!(super::key_words("Cmd+Return"), "Ctrl+Return");
-        assert_eq!(super::key_words("\u{21e7}\u{2318}T"), "Shift+Ctrl+T");
-        assert_eq!(super::key_words("Space"), "Space");
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn chords_read_as_the_macs_glyphs() {
-        assert_eq!(super::key_glyphs("Cmd+W"), "\u{2318}W");
-        assert_eq!(super::key_glyphs("Alt+Cmd+W"), "\u{2325}\u{2318}W");
-        assert_eq!(super::key_glyphs("Shift+Cmd+T"), "\u{21e7}\u{2318}T");
-        assert_eq!(super::key_glyphs("Del"), "\u{232b}");
-        assert_eq!(super::key_glyphs(""), "");
-    }
 
     #[test]
     fn the_scan_reads_a_calls_last_argument() {

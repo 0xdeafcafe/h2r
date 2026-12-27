@@ -126,6 +126,9 @@ fn way(app: &App) -> Fix {
 fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
     let live = &app.pairing.engine_live;
     if live.session_key().is_none() {
+        if let Some(need) = crate::play::need::waiting(app) {
+            return Some(Instead::new(Icon::Clock, need.reason(), "This page fills as soon as it answers", None));
+        }
         return Some(match app.panel_state(Panel::Game) {
             Standing::Loading(l) => Instead::new(Icon::Clock, l.step, "This page fills as soon as it answers", None),
             Standing::Error(f) => Instead::new(Icon::Warning, f.what, f.why, Some(way(app))),
@@ -301,7 +304,7 @@ impl Running {
     fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
         let passes = rendering(cx.page);
         match does {
-            Does::Choose => cx.studio.run_fix(cx.ui, Fix::PairGame, cx.actions),
+            Does::Choose => cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions),
             Does::View(page) => {
                 if cx.page != Page::Link(page) {
                     cx.actions.push(Action::OpenPage(page.key().into()));
@@ -500,6 +503,7 @@ impl Screen for Running {
         let passes = rendering(cx.page);
         let which = if passes { Which::Rendering } else { Which::Objects };
         cx.app.pairing.engine_live.want(which);
+        cx.app.pairing.reads_game(Instant::now());
         self.keys(cx, true);
         // The passes come by the link, which has its own say.
         let it = instead(cx.app, which, Instant::now())
@@ -509,7 +513,7 @@ impl Screen for Running {
                 self.passes.forget();
             }
             if let Some(fix) = say(ui, "running-none", &it, true, cx.room) {
-                cx.studio.run_fix(ui, fix, cx.actions);
+                cx.studio.run_fix(ui, cx.app, fix, cx.actions);
             }
             return;
         }

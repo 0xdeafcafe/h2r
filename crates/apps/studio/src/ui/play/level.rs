@@ -9,6 +9,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::{PlayUi, recovery, toasts};
 use crate::app::App;
+use crate::play::need::{self, Need};
 use crate::play::recovery::{Phase, Recovery, Step};
 use crate::play::{LinkState, LinkView};
 use crate::theme;
@@ -26,8 +27,8 @@ pub(super) enum Way {
     Recover(recovery::Offer),
     /// Open the level the running game is on.
     OpenGameMap,
-    /// Drop the Play that waits.
-    CancelPlay,
+    /// Drop what waits for the game.
+    Cancel,
 }
 
 impl Way {
@@ -35,7 +36,7 @@ impl Way {
         match self {
             Self::Recover(offer) => (offer.label, offer.id),
             Self::OpenGameMap => ("Open in ick", "world-open-game-map"),
-            Self::CancelPlay => ("Cancel", "world-play-cancel"),
+            Self::Cancel => ("Cancel", "world-play-cancel"),
         }
     }
 
@@ -44,7 +45,7 @@ impl Way {
         match self {
             Self::Recover(offer) => offer.act.does(),
             Self::OpenGameMap => "Opens the map the game is on, in place of this one",
-            Self::CancelPlay => "Drops the Play that is waiting for the level",
+            Self::Cancel => "Drops what waits for the game, which goes on starting",
         }
     }
 }
@@ -54,7 +55,7 @@ impl Way {
 pub(super) struct Line {
     pub text: String,
     pub warn: bool,
-    /// How far the game's start is, while Play waits for it.
+    /// How far the game's start is, while something waits for it.
     pub share: Option<f32>,
     pub way: Option<Way>,
     /// **Details** opens the recovery screen over the picture.
@@ -66,19 +67,21 @@ pub(super) struct Line {
 pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
     let recovery = &app.pairing.recovery;
     let waits = app.pairing.play_due.is_some();
+    // What it starts for (`play::need`).
+    let need = need::waiting(app).unwrap_or(Need::Play).reason();
     match recovery {
         Recovery::Building(b) => (waits || b.asked).then(|| Line {
-            text: format!("Play begins when the game is ready: {}", lower(&b.line())),
+            text: format!("{need}: {}", lower(&b.line())),
             share: Some(0.0),
-            way: waits.then_some(Way::CancelPlay),
+            way: waits.then_some(Way::Cancel),
             ..Line::default()
         }),
         Recovery::Starting(s) => {
-            let cancel = waits.then_some(Way::CancelPlay);
+            let cancel = waits.then_some(Way::Cancel);
             if !waits && s.reload.is_none() && app.pairing.play_state != crate::play::warm::PlayState::Booting {
                 return None;
             }
-            let mut text = format!("Play begins when the game is ready: {}", s.step.label().to_lowercase());
+            let mut text = format!("{need}: {}", s.step.label().to_lowercase());
             if let Some(load) = s.load.as_deref().filter(|_| s.step == Step::Load) {
                 text = format!("{text} \u{b7} {load}");
             }
@@ -96,9 +99,9 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
                 });
             }
             waits.then(|| Line {
-                text: "Play begins when the game is ready".into(),
+                text: need.into(),
                 share: Some(0.0),
-                way: Some(Way::CancelPlay),
+                way: Some(Way::Cancel),
                 ..Line::default()
             })
         }
@@ -239,13 +242,13 @@ impl PlayUi {
             ui.same_line();
             let off = match way {
                 Way::Recover(offer) => self.recover_off(app, link, offer.act),
-                Way::OpenGameMap | Way::CancelPlay => None,
+                Way::OpenGameMap | Way::Cancel => None,
             };
             if tips::told(ui, controls::action_off(ui, label, id, off), way.does()) {
                 match way {
                     Way::Recover(offer) => self.recover(app, offer.act),
                     Way::OpenGameMap => self.play.open_game_map(app),
-                    Way::CancelPlay => app.pairing.play_due = None,
+                    Way::Cancel => app.pairing.play_due = None,
                 }
             }
         }
@@ -283,9 +286,10 @@ mod tests {
         })
     }
 
-    /// A start behind the picture is quiet until Play waits for it.
+    /// A start behind the picture is quiet until something waits for it,
+    /// and says what.
     #[test]
-    fn the_line_is_there_when_play_waits_and_not_for_a_quiet_start() {
+    fn the_line_says_what_the_game_starts_for_and_nothing_of_a_quiet_start() {
         let mut app = App::new();
         let link = link(&app);
         assert_eq!(line(&app, &link, false), None);
@@ -293,8 +297,10 @@ mod tests {
         assert_eq!(line(&app, &link, false), None);
         app.pairing.play_due = Some((1, Request::Play));
         let shown = line(&app, &link, false).unwrap();
-        assert_eq!(shown.text, "Play begins when the game is ready: load the level \u{b7} 62% \u{b7} 7 s");
-        assert_eq!((shown.share, shown.way, shown.warn), (Some(0.5), Some(Way::CancelPlay), false));
+        assert_eq!(shown.text, "Starting the game to play this level: load the level \u{b7} 62% \u{b7} 7 s");
+        assert_eq!((shown.share, shown.way, shown.warn), (Some(0.5), Some(Way::Cancel), false));
+        app.pairing.play_due = Some((1, Request::Need(Need::Script)));
+        assert!(line(&app, &link, false).unwrap().text.starts_with("Starting the game to ask its scripts: "));
     }
 
     #[test]

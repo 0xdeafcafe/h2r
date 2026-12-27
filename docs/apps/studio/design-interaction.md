@@ -324,8 +324,7 @@ Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`
 
 A frame is drawn only while something changes: an animation asks for
 frames while it runs and stops when it ends. Nothing loops at rest. With
-the system's Reduce Motion on (`accessibilityDisplayShouldReduceMotion`,
-read once a second) every duration is 0 and the looping forms are still.
+the system's Reduce Motion on (`host_shell::look`, read once a second) every duration is 0 and the looping forms are still.
 The timings are the constants `theme::ANIM_*`, in seconds.
 
 | What | Motion | Time |

@@ -10,15 +10,15 @@
 //!   re-encoded over their own bytes with
 //!   `tags::geometry_write::encode_section`, a structure part's sphere and
 //!   box, a cluster's bounds grown to hold its vertices, and a render
-//!   model's compression box grown with every section requantised into
-//!   it. An unedited target writes nothing, and an edit writes only the
-//!   bytes it changed.
+//!   model's compression box, of positions and texture coordinates, grown
+//!   with every section quantised into it again. An unedited target writes
+//!   nothing, and an edit writes only the bytes it changed.
 //! - **Grown raw**: an edit that changes a count encodes the whole section
 //!   again (parts as lists with one subpart each, a structure section's
 //!   visibility code and table rebuilt), appended to the map as a
 //!   [`RawAppend`] with the owner's block info, resource entries, counts
-//!   and bounds pointed at it. A bucket-lit structure section and a sky
-//!   model's strips are refused and named.
+//!   and bounds pointed at it. An instanced definition that a lightmap
+//!   bucket lights and a sky model's strips are refused and named.
 //! - **Use for lower LODs** points a model permutation's lower levels of
 //!   detail at an edited section; with `auto` it fills the sections the
 //!   lower levels name with the section simplified to a ratio each.

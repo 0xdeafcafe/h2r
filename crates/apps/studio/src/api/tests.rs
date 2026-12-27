@@ -99,6 +99,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod ui_flow_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
@@ -126,6 +127,8 @@ mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
+mod tools_tests;
+mod copy_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -573,6 +576,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/picture.png"), share::png()).unwrap();
         }
+        // The package `mine`, shared, with a description it did not have.
+        m::PACKAGE_SHARE_WORDS => {
+            use crate::app::package_share::tests as share;
+            app.live_account = crate::app::live_account::tests::admin();
+            share::package(&t.path("data"), "", share::EDIT_ITEM);
+            app.share_now("mine").unwrap();
+            share::package(&t.path("data"), "description = \"Better\"", share::EDIT_ITEM);
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
         m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
@@ -993,6 +1004,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        n if n.starts_with("copy.") => copy_tests::setup(api, app, t, n),
         n if n.starts_with("mix.") => {
             // A package `mine`, and an invented tone open on a track of its
             // own with one step to undo.
@@ -1264,8 +1276,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_SETTING_LIST
         | m::UI_SCREEN_NEW
         | m::UI_FLOW
+        | m::FLOW_GRAPH
+        | m::FLOW_PATH
+        | m::FLOW_CHECK
+        | m::FLOW_LINK
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
+        | m::MENUS_TYPE
+        | m::MENUS_MEND
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1281,6 +1299,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -2698,6 +2717,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::WORLD_MOVE
                         // No sim runner is wired to Studio's own API.
                         | m::PLAYTEST_RUN
+                        // So no match has ended (api/tests/playtest_tests.rs watches one).
+                        | m::PLAYTEST_WATCH
                         // The pick, the speed and the view mode go to a game (api/tests/inspect_tests.rs).
                         | m::INSPECT_MODE
                         | m::INSPECT_PICK
@@ -2843,6 +2864,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
@@ -2873,6 +2895,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))
@@ -2973,7 +2998,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
-            (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}
             // A clanker is seated in a paired game (`training_tests`).
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
@@ -3077,20 +3102,22 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     for field in ["sandbox", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "game_audio":false}));
-    // The three starts are one setting, and `live_world` switches between
-    // two of them.
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "warm_up":true, "game_audio":false}));
+    // The starts are one setting, and `live_world` switches between two of
+    // them.
     for (params, start, live) in [
         (json!({"game_start":"never"}), "never", false),
         (json!({"live_world":false}), "never", false),
         (json!({"live_world":true}), "background", true),
         (json!({"live_world":false}), "play", false),
+        (json!({"game_start":"auto"}), "auto", false),
+        (json!({"warm_up":false}), "auto", false),
     ] {
         let set = call(&mut api, &mut app, m::GAME_SETTINGS, params);
         assert_eq!((&set["game_start"], &set["live_world"]), (&json!(start), &json!(live)));
     }
     assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, json!({"game_start":"later"}))), code::INVALID_PARAMS);
-    assert!(app.pairing.pause_while_editing);
+    assert!(app.pairing.pause_while_editing && !app.pairing.game_warms);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
     assert_eq!(kept["keep_game_loaded"], false);
@@ -3098,6 +3125,35 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
     assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
+}
+
+/// `game.need` lists what needs which program and starts the game for one of
+/// them; `game.cost` gives a number only where one was taken.
+#[test]
+fn the_game_is_asked_for_by_what_needs_it() {
+    let t = Temp::new("game-need");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    let all = call(&mut api, &mut app, m::GAME_NEED, Value::Null);
+    let runs = |id: &str| all["needs"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["runs"].clone();
+    assert_eq!((runs("level"), runs("drive"), runs("matches")), (json!("picture"), json!("both"), json!("simulation")));
+    assert_eq!(all["starting"], Value::Null);
+    for wrong in ["later", "level", "matches"] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": wrong}))), code::INVALID_PARAMS);
+    }
+    app.pairing.set_game_start(crate::play::pair::GameStart::Never);
+    app.pairing.requests.clear();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": "drive"}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+
+    let cost = call(&mut api, &mut app, m::GAME_COST, Value::Null);
+    for side in ["renderer", "game"] {
+        assert_eq!(cost[side], json!({"pid":null, "memory":null, "first_picture_ms":null, "whole_picture_ms":null}));
+    }
+    assert_eq!(cost["studio"]["pid"], json!(std::process::id()));
+    assert_eq!(cost["own"]["unused_s"], Value::Null);
 }
 
 /// `game.play`'s two ways in: **Walk here** needs the level's game at rest;
@@ -5176,7 +5232,7 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     // Every shape in one picture, each cell with its place.
     let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
     let cells = r["cells"].as_array().unwrap();
-    assert_eq!(cells.len(), 9, "{r}");
+    assert_eq!(cells.len(), 3 * app.menus.windows().len(), "{r}");
     let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
     assert_eq!(wide["size"], json!([853, 240]));
     assert!(r["width"].as_u64().unwrap() > 853);

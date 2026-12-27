@@ -133,7 +133,7 @@ impl Provider for UiEdit {
 }
 
 pub(super) fn need_pick(app: &App) -> Result<Sink, agent_proto::RpcError> {
-    app.ui_screens.pick.as_ref().map(Sink::of).ok_or_else(|| {
+    app.ui_sink().ok_or_else(|| {
         err(
             code::NO_DOCUMENT,
             "no screen is shown: ui.pick {\"screen\": ...}",
@@ -153,7 +153,7 @@ fn findings(app: &mut App) -> Value {
         Some(shot) => Value::Array(
             shot.findings
                 .iter()
-                .map(|f| json!({"text": f.text, "ids": f.ids}))
+                .map(|f| json!({"text": f.text, "ids": f.pieces}))
                 .collect(),
         ),
         None => json!([]),

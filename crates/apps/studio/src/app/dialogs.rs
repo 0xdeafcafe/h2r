@@ -38,6 +38,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "history", label: "Versions", about: "The Versions page: a project's folder in Git, its commits, branches and restores", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
     DialogInfo { id: "training", label: "Bots and training", about: "The Bots and training page: clankers trained over rounds, test matches, and the superbounce search", window: false },
+    DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
@@ -51,9 +52,6 @@ pub const DIALOGS: &[DialogInfo] = &[
 pub struct Dialogs {
     /// The command pane's first text.
     pub command_query: Option<String>,
-    /// The pane was opened from the Chat (mode `agent`): its Ask
-    /// row comes first, so Enter sends the text to the agent.
-    pub command_agent: bool,
     pub new_map: Option<NewMapForm>,
     /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
@@ -134,13 +132,6 @@ impl App {
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
-    /// The Chat's row: the command pane, empty, its Ask row first.
-    pub fn open_bar_for_agent(&mut self) {
-        self.dialogs.command_query = Some(String::new());
-        self.dialogs.command_agent = true;
-        self.dialogs.queue("command-bar", true);
-    }
-
     pub fn dialog_set(&mut self, id: &str, open: bool, fields: &Value, window: bool) -> Result<&'static str, DialogError> {
         let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
@@ -158,20 +149,16 @@ impl App {
             }
             ("command-bar", _) => {
                 let mut query = String::new();
-                let mut agent = false;
                 if !fields.is_null() {
                     let object = fields.as_object().ok_or_else(|| DialogError::Invalid("command-bar fields must be an object".into()))?;
                     for (key, value) in object {
                         match (key.as_str(), value.as_str()) {
                             ("query", Some(q)) if !q.contains('\0') => query = q.to_owned(),
-                            ("mode", Some("agent")) => agent = true,
-                            ("mode", Some("all")) => {}
-                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all or agent".into())),
+                            _ => return Err(DialogError::Invalid("command-bar accepts a text query".into())),
                         }
                     }
                 }
                 self.dialogs.command_query = open.then_some(query);
-                self.dialogs.command_agent = open && agent;
                 self.dialogs.queue(info.id, open);
             }
             ("new-map", true) => {
@@ -204,15 +191,19 @@ fn tool_page(id: &str) -> Option<super::shell::LinkPage> {
     super::shell::LinkPage::from_key(id).filter(|p| p.is_tool())
 }
 
-/// `name`, `kind` and `starter` of a `shell.dialog {id: "new-map"}`.
+/// `name`, `kind`, `starter` and `replace` of a `shell.dialog {id: "new-map"}`.
 fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogError> {
     let Some(map) = fields.as_object() else {
-        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter".into())) };
+        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter, replace".into())) };
     };
     for (key, value) in map {
+        if key == "replace" {
+            form.replace = value.as_bool().ok_or_else(|| DialogError::Invalid("replace is true or false".into()))?;
+            continue;
+        }
         let text = value.as_str().ok_or_else(|| DialogError::Invalid(format!("{key} is a string")))?;
         match key.as_str() {
-            "name" => form.title = text.to_owned(),
+            "name" => (form.title, form.there) = (text.to_owned(), Default::default()),
             "kind" => form.kind = Kind::parse(text).map_err(|e| DialogError::Invalid(e.to_string()))?,
             "starter" => {
                 form.template = starter_map::TEMPLATES
@@ -221,7 +212,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind and starter, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind, starter and replace, not {other}"))),
         }
     }
     Ok(())
@@ -241,6 +232,23 @@ mod tests {
         assert!(app.dialog_open("new-map"));
         app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
+    }
+
+    #[test]
+    fn a_name_that_is_taken_says_what_of() {
+        let t = tempfile::tempdir().unwrap();
+        crate::app::light_bake::gate::studio_map(t.path(), "yard");
+        let sources = t.path().join("maps/yard/sources/yard");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::write(sources.join("ruin.building.yaml"), "").unwrap();
+        let mut form = NewMapForm { replace: true, ..NewMapForm::default() };
+        let there = form.look_up(t.path(), "yard").unwrap();
+        assert_eq!((there.title.as_str(), there.holds.as_str()), ("yard", "its level, all that is placed in it and 1 building"));
+        assert!(form.replace, "the fields said so before it was looked up");
+        assert!(form.look_up(t.path(), "hill").is_none());
+        assert!(!form.replace, "that was said of the yard");
+        assert!(preset_new_map(&mut form, &json!({"replace": "yes"})).is_err());
+        assert!(preset_new_map(&mut form, &json!({"replace": true})).is_ok() && form.replace);
     }
 
     #[test]

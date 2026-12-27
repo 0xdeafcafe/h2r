@@ -135,7 +135,7 @@ impl Studio {
         let ready = || match app.session.map_name() {
             Some(map) if playing => format!("Playing {}. {}", app.name_of_map(map), self.played_as(app)),
             _ if said.hint.is_empty() => "Ready".to_owned(),
-            _ => said.hint.clone(),
+            _ => host_shell::words::say(&said.hint).into_owned(),
         };
         let hint = info.or(stated).unwrap_or_else(ready);
         let mode = match (playing, nothing) {
@@ -151,7 +151,7 @@ impl Studio {
         match does {
             Some(Does::Work) => {
                 if let Some(lead) = tasks.first() {
-                    show_work(app, lead);
+                    app.show_work(lead);
                 }
             }
             Some(Does::Cancel) => app.cancel_load(),
@@ -169,17 +169,6 @@ impl Studio {
     }
 }
 
-/// Go to where the work `lead` shows itself.
-pub(in crate::ui) fn show_work(app: &mut App, lead: &Task) {
-    if app.imports_task(lead) {
-        app.imports_show(true, None);
-    } else if lead.key == "extract" {
-        app.extract_show();
-    } else {
-        app.frame.drawer = Some(Drawer::Jobs);
-        app.jobs.focus = Some(lead.key.clone());
-    }
-}
 
 #[cfg(test)]
 mod tests {

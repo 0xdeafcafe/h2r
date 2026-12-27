@@ -6,7 +6,7 @@
 //! needs a small part of them, so there they are read where they lie
 //! ([`Folder`]). The map that comes out is the same.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -30,6 +30,12 @@ pub trait Disc {
     /// The map `stem` twice, for two readers of it at once.
     fn pair(&self, stem: &str) -> Opened<[Self::File; 2]>;
 
+    /// Runs `work`, which may open one map many times: a disc that reads each
+    /// whole holds them until it is done.
+    fn held<T>(&self, work: impl FnOnce() -> T) -> T {
+        work()
+    }
+
     /// The tags read so far of the base map and shared caches `files`, by
     /// stem: none, for files that are not known again.
     fn memo(&self, files: &[(&str, &Self::File)]) -> Arc<Mutex<Memo>> {
@@ -45,6 +51,11 @@ pub(crate) fn length(file: &mut impl Seek) -> Opened<u64> {
     Ok(end)
 }
 
+/// Whether `stem` is one of the disc's shared caches.
+fn is_shared(stem: &str) -> bool {
+    SHARED.iter().any(|(name, _)| *name == stem)
+}
+
 /// The bytes of a whole map, held once however many read them.
 #[derive(Clone)]
 pub struct Bytes(Arc<Vec<u8>>);
@@ -56,16 +67,17 @@ impl AsRef<[u8]> for Bytes {
 }
 
 /// A disc whose maps are each read whole. The shared caches are read once and
-/// held.
+/// held, and every map while [`Disc::held`] runs.
 pub struct Whole<'a> {
     read: &'a dyn Fn(&str) -> Opened<Vec<u8>>,
-    shared: RefCell<BTreeMap<String, Bytes>>,
+    kept: RefCell<BTreeMap<String, Bytes>>,
+    all: Cell<bool>,
 }
 
 impl<'a> Whole<'a> {
     /// The maps `read` gives, by file stem.
     pub fn new(read: &'a dyn Fn(&str) -> Opened<Vec<u8>>) -> Whole<'a> {
-        Whole { read, shared: RefCell::default() }
+        Whole { read, kept: RefCell::default(), all: Cell::new(false) }
     }
 }
 
@@ -73,12 +85,12 @@ impl Disc for Whole<'_> {
     type File = Cursor<Bytes>;
 
     fn open(&self, stem: &str) -> Opened<Cursor<Bytes>> {
-        if let Some(bytes) = self.shared.borrow().get(stem) {
+        if let Some(bytes) = self.kept.borrow().get(stem) {
             return Ok(Cursor::new(bytes.clone()));
         }
         let bytes = Bytes(Arc::new((self.read)(stem)?));
-        if SHARED.iter().any(|(name, _)| *name == stem) {
-            self.shared.borrow_mut().insert(stem.to_owned(), bytes.clone());
+        if self.all.get() || is_shared(stem) {
+            self.kept.borrow_mut().insert(stem.to_owned(), bytes.clone());
         }
         Ok(Cursor::new(bytes))
     }
@@ -86,6 +98,16 @@ impl Disc for Whole<'_> {
     fn pair(&self, stem: &str) -> Opened<[Cursor<Bytes>; 2]> {
         let one = self.open(stem)?;
         Ok([one.clone(), one])
+    }
+
+    fn held<T>(&self, work: impl FnOnce() -> T) -> T {
+        let was = self.all.replace(true);
+        let out = work();
+        self.all.set(was);
+        if !was {
+            self.kept.borrow_mut().retain(|stem, _| is_shared(stem));
+        }
+        out
     }
 
     /// The process's own for these files, so that a later build over them
@@ -162,6 +184,24 @@ mod tests {
         assert_eq!((text(a), text(b)), ("lockout".into(), "lockout".into()));
         assert_eq!(disc.open("gone").err().as_deref(), Some("it is not there"));
         assert_eq!(asked.into_inner(), ["shared", "coagulation", "coagulation", "lockout", "gone"]);
+    }
+
+    #[test]
+    fn a_level_is_read_once_while_it_is_held() {
+        let asked = RefCell::new(0);
+        let read = |stem: &str| {
+            *asked.borrow_mut() += 1;
+            Ok(stem.as_bytes().to_vec())
+        };
+        let disc = Whole::new(&read);
+        disc.held(|| {
+            for _ in 0..3 {
+                assert_eq!(text(disc.open("ascension").expect("a map")), "ascension");
+            }
+        });
+        assert_eq!(*asked.borrow(), 1);
+        disc.open("ascension").expect("a map");
+        assert_eq!(*asked.borrow(), 2, "it is let go after");
     }
 
     #[test]

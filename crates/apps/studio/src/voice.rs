@@ -262,7 +262,7 @@ pub fn readable(raw: &str) -> String {
         );
     }
     if lower.contains("out of memory") {
-        return "The Mac ran out of memory saying that line. Close other apps, or say a shorter line.".into();
+        return host_shell::words::fixed("This Mac ran out of memory saying that line. Close other apps, or say a shorter line.").into();
     }
     if lower.contains("traceback (most recent call last)") {
         let last = raw

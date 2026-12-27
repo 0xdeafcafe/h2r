@@ -114,6 +114,8 @@ pub struct Mixes {
     playing: Option<play::Playing>,
     recorder: Option<Recorder>,
     kept: record::Kept,
+    /// How many times something was taken out of a sound.
+    outs: u64,
     /// What waits for a take to come from the disc, which only the browser
     /// waits for ([`super::art_reads::READING`]).
     waiting: Vec<MixAction>,
@@ -207,6 +209,8 @@ pub struct Mix {
     own: Option<(String, Option<play::Own>)>,
     /// The takes of the sound it goes into, by what they were read for.
     takes: Option<(String, Takes)>,
+    /// What was taken out of its sound from here, each a step of its history.
+    outs: Vec<take_out::Out>,
 
     /// The stretch of time that is picked, on its tracks.
     pub stretch: Option<Selection>,
@@ -255,6 +259,7 @@ impl Mix {
             drawn: true,
             own: None,
             takes: None,
+            outs: Vec::new(),
             stretch: None,
             picked: Vec::new(),
             lane: None,
@@ -474,7 +479,8 @@ impl Mix {
         Ok(out)
     }
 
-    /// The last step undone, or made again: its name.
+    /// The last step undone, or made again: its name. What a step did outside
+    /// the document is [`App::mix_undo_redo`]'s.
     pub fn undo_redo(&mut self, undo: bool) -> Option<String> {
         self.run = None;
         let name = if undo { self.history.undo() } else { self.history.redo() }?.to_owned();

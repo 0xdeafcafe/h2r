@@ -66,7 +66,7 @@ selects it for this draft. The workspace edit target stays unchanged.
 | Rule | Detail |
 |---|---|
 | No retail pictures | No reference goes with the job; nothing of the disc reaches the generator. A picture meant to look like Halo 2 takes a brief first (the page's Art brief field) ([art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md)) |
-| Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The Chat makes and previews; the owner keeps |
+| Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The assistant makes and previews; the owner keeps |
 | Storage | As `import.bitmap` writes: compressed with its mips, or whole at one size for an icon ([picture.md](design/picture.md#how-it-is-kept)). A new tag is a Shape change: a game takes it by a build and a load |
 | One at a time | One image job runs at a time; a second `asset.new` while one runs is refused until it finishes |
 | Other sources | With `H2_IMAGEGEN=fake` or `openai` the same page and methods run on that source; the Codex checks are skipped |

@@ -461,8 +461,7 @@ fn work(
             hash: hash.to_owned(),
             imported: matches!(open, Open::Store { .. }),
         });
-        #[cfg(any(unix, windows))]
-        crate::api::server::wake();
+        super::new_map::wake();
     }
     // The play copy starts once the scenario reads and writes beside the
     // rest of the read ("The play copy"). A failed or stopped read drops
@@ -597,8 +596,7 @@ impl App {
                 if !c.load(Ordering::Relaxed) {
                     let _ = tx.send(r);
                     // The window takes it on its next turn.
-                    #[cfg(any(unix, windows))]
-                    crate::api::server::wake();
+                    super::new_map::wake();
                 }
             });
         if let Err(e) = spawned {

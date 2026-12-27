@@ -789,6 +789,179 @@ fn a_take_of_a_loop_goes_with_that_of_its_start_and_its_end() {
     assert!(mix(&app, third).path.as_ref().unwrap().ends_with("track0-1.mix.yaml"));
 }
 
+/// Every file of the package Studio saves to but its journal.
+fn package_files(app: &App) -> BTreeMap<String, Vec<u8>> {
+    fn read(dir: &Path, rel: &str, into: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let name = format!("{rel}{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                read(&entry.path(), &format!("{name}/"), into);
+            } else {
+                into.insert(name, std::fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    read(&app.data_root().join("packages/scratch"), "", &mut files);
+    files.retain(|name, _| !name.starts_with("journal"));
+    files
+}
+
+/// The files that differ, by name: what is in them is too long to print.
+fn differ<'a>(a: &'a BTreeMap<String, Vec<u8>>, b: &'a BTreeMap<String, Vec<u8>>) -> Vec<&'a str> {
+    a.keys().chain(b.keys()).filter(|name| a.get(*name) != b.get(*name)).map(String::as_str).collect()
+}
+
+const QUIET: Edit = Edit::Change { on: None, change: Change::Volume { db: -6.0 } };
+
+#[test]
+fn undo_puts_a_take_back_with_its_files_and_the_numbers_and_redo_takes_it_out_again() {
+    let t = Temp::new("take-out-undo");
+    let mut app = app_on(&t, sound_map());
+    let [first, second, third] = [(0, 500), (1, 300), (2, 400)].map(|(permutation, frames)| {
+        let id = open(&mut app, &file(&t, "a.wav", 1000, frames));
+        edit(&mut app, id, Edit::Target(Some(Target { permutation, ..Target::new(SND) })));
+        app.mix_save(id, None).unwrap();
+        id
+    });
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
+    let state = |app: &App| {
+        let of = |id: u64| {
+            let mix = mix(app, id);
+            (mix.project().target.as_ref().map(|t| t.permutation), mix.path.clone(), is_saved(app, id))
+        };
+        let heard = [0, 1, 2].map(|n| app.sound_replacement(tag, 0, n).map(|wave| wave.frames()));
+        ([first, second, third].map(of), heard)
+    };
+    let (before, was) = (package_files(&app), state(&app));
+    assert_eq!(was.1, [Some(500), Some(300), Some(400)]);
+
+    app.show_mix(second);
+    app.mix_take_out(second).unwrap();
+    assert_eq!(mix(&app, second).steps().collect::<Vec<_>>(), ["Goes into", "Take out take 2"]);
+    assert_eq!(app.edit_menu_text(true), "Undo Take out take 2");
+    let (after, is) = (package_files(&app), state(&app));
+    assert_eq!((is.0.clone().map(|m| m.0), is.1), ([Some(0), None, Some(1)], [Some(500), Some(400), None]));
+
+    // Another tab goes on, and keeps what it has done since.
+    edit(&mut app, third, QUIET);
+    for _ in 0..2 {
+        app.dispatch(Action::Undo);
+        assert_eq!(differ(&package_files(&app), &before), [""; 0], "undone");
+        assert_eq!(app.edit_menu_text(false), "Redo Take out take 2");
+        assert_eq!((state(&app).0[1].clone(), state(&app).1), (was.0[1].clone(), was.1));
+        assert_eq!(mix(&app, third).project().target.as_ref().unwrap().permutation, 2);
+        app.dispatch(Action::Redo);
+        assert_eq!(differ(&package_files(&app), &after), [""; 0], "done again");
+    }
+    let mix = app.mixes.get_mut(third).unwrap();
+    assert_eq!(mix.undo_redo(true).as_deref(), Some("Volume"));
+    assert_eq!(state(&app), is);
+    app.mix_undo_redo(second, true).unwrap();
+    assert_eq!(state(&app), was);
+    assert_eq!(app.mix_takes(third).count, 3);
+    let last = app.change_list("scratch").unwrap().pop().unwrap();
+    assert_eq!(last.name, "Take out take 2 of blaster, undone");
+
+    // They are saved over as before.
+    edit(&mut app, second, QUIET);
+    app.mix_save(second, None).unwrap();
+    assert_eq!(app.mix_takes(second).count, 3);
+}
+
+#[test]
+fn a_take_is_not_put_back_over_what_was_saved_since() {
+    let t = Temp::new("take-out-since");
+    let mut app = app_with(&t);
+    let to = |permutation: usize| Target { permutation, ..Target::new(r"sounds\knock") };
+    let [_, second, third] = [0, 1, 2].map(|n| {
+        let (id, saved) = save_into(&mut app, &t, to(n), None);
+        saved.unwrap();
+        id
+    });
+    app.mix_take_out(second).unwrap();
+    edit(&mut app, third, QUIET);
+    app.mix_save(third, None).unwrap();
+    let held = package_files(&app);
+    let why = app.mix_undo_redo(second, true).unwrap_err();
+    assert!(why.contains("Take out take 2 can't be undone"), "{why}");
+    assert_eq!(differ(&package_files(&app), &held), [""; 0]);
+    assert_eq!((mix(&app, second).project().target.as_ref(), mix(&app, third).project().target.as_ref()), (None, Some(&to(1))));
+    assert_eq!(mix(&app, second).step_names(true).next(), Some("Take out take 2"), "it is the next step still");
+}
+
+#[test]
+fn undo_puts_a_track_and_an_alternate_back_and_redo_takes_them_out_again() {
+    let t = Temp::new("track-out-undo");
+    let mut app = app_with(&t);
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let parts = [Looping::track(0, false), Looping::track(1, false), Looping::track(1, true), Looping::track(2, false), Looping::track(2, true)];
+    let all = parts.map(|part| {
+        let (id, saved) = save_into(&mut app, &t, into(part), WHOLE);
+        saved.unwrap();
+        id
+    });
+    let goes = |app: &App| all.map(|id| (mix(app, id).project().target.as_ref().and_then(|t| t.looping), mix(app, id).path.clone()));
+    let (second, last) = (all[1], all[4]);
+    let (before, was) = (package_files(&app), goes(&app));
+
+    // One after the other: the track, then the alternate of what moved up.
+    app.mix_loop_out(second).unwrap();
+    let (less, is) = (package_files(&app), goes(&app));
+    assert_eq!(is.clone().map(|g| g.0), [Some(parts[0]), None, None, Some(parts[1]), Some(parts[2])]);
+    app.mix_loop_out(last).unwrap();
+    assert_eq!(mix(&app, last).step_names(true).next(), Some("Take out the alternate"));
+    let (least, end) = (package_files(&app), goes(&app));
+
+    // The track was taken out before the alternate, whose file has its row.
+    assert!(app.mix_undo_redo(second, true).is_err());
+    assert_eq!(app.mix_undo_redo(last, true).unwrap().as_deref(), Some("Take out the alternate"));
+    assert_eq!((differ(&package_files(&app), &less), goes(&app)), (vec![], is.clone()));
+    assert_eq!(app.mix_undo_redo(second, true).unwrap().as_deref(), Some("Take out track 2"));
+    assert_eq!((differ(&package_files(&app), &before), goes(&app)), (vec![], was));
+    assert_eq!(loop_file(&app, r"sounds\hum").rows("tracks"), 3);
+
+    app.mix_undo_redo(second, false).unwrap();
+    assert_eq!((differ(&package_files(&app), &less), goes(&app)), (vec![], is));
+    app.mix_undo_redo(last, false).unwrap();
+    assert_eq!((differ(&package_files(&app), &least), goes(&app)), (vec![], end));
+}
+
+#[test]
+fn undo_puts_what_was_taken_out_of_the_levels_looping_sound_back_in_its_patches() {
+    let t = Temp::new("level-loop-undo");
+    let mut app = app_on(&t, crate::api::lsnd::tests::music_map());
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sound\music\test_loop") };
+    // The lines of a patch are in no order that matters.
+    let told = |app: &App| {
+        let all = app.patches_read("scratch").unwrap();
+        let of = |p: ::workspace::patches::Patch| {
+            let set: BTreeMap<String, String> = p.set.iter().map(|l| (l.path.clone(), format!("{:?}", l.value))).collect();
+            (p.id.clone(), p.block.iter().map(|b| b.path.clone()).collect::<Vec<_>>(), set)
+        };
+        all.into_iter().map(of).collect::<Vec<_>>()
+    };
+    let [alternate, track, detail] = [(Looping::track(0, true), WHOLE), (Looping::track(1, false), WHOLE), (Looping::detail(0), None)].map(|(part, marked)| {
+        let (id, saved) = save_into(&mut app, &t, into(part), marked);
+        saved.unwrap();
+        id
+    });
+    for (id, name) in [(alternate, "Take out the alternate"), (track, "Take out track 2"), (detail, "Take out now and then 1")] {
+        let was = (told(&app), mix(&app, id).project().target.clone());
+        app.mix_loop_out(id).unwrap();
+        let is = told(&app);
+        assert_ne!(is, was.0, "{name}");
+        assert_eq!(app.mix_undo_redo(id, true).unwrap().as_deref(), Some(name));
+        assert_eq!((told(&app), mix(&app, id).project().target.clone()), was, "{name}");
+        app.mix_undo_redo(id, false).unwrap();
+        assert_eq!((told(&app), mix(&app, id).project().target.as_ref()), (is, None), "{name}");
+        app.mix_undo_redo(id, true).unwrap();
+        assert_eq!(told(&app), was.0, "{name}");
+    }
+    let package = crate::app::package_doc::loaded(&app.data_root(), "scratch").unwrap();
+    assert!(::workspace::check_package(&package).is_empty());
+}
+
 #[test]
 fn a_document_reads_nothing_outside_its_folder() {
     let t = Temp::new("outside");

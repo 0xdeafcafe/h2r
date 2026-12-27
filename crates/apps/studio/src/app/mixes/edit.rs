@@ -417,7 +417,7 @@ impl Mix {
             }
             Edit::Target(target) => {
                 self.step("Goes into", run, |p| {
-                    p.target = target;
+                    (p.target, p.taken) = (target, None);
                     Ok(())
                 })?;
                 Ok(Vec::new())

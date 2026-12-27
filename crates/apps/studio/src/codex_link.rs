@@ -213,7 +213,7 @@ impl Default for CodexLink {
         } else {
             std::env::var_os("H2_CODEX")
                 .filter(|p| !p.is_empty())
-                .map_or_else(|| PathBuf::from("codex"), PathBuf::from)
+                .map_or_else(crate::imagegen::codex::installed, PathBuf::from)
         };
         CodexLink::new(program)
     }

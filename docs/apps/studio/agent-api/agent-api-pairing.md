@@ -114,10 +114,11 @@ One game session per Studio instance, launched or connected locally or through a
   so [Play and Playtest](../playtest.md#play-setup) use the new choices.
 - **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
-  paused, for the next Play), `game_start` (`background`, the default: opening
-  a map boots its game at rest so Play drops in at once; `play`: when Play is
+  paused, for the next Play), `game_start` (`auto`, the default: when something needs the game;
+  `background`: opening a map boots its game at rest; `play`: when Play is
   asked for; `never`, [level-view.md](../level-view.md#starting-the-game)),
-  `live_world` (whether `game_start` is `background`, as a switch),
+  `warm_up` (default true: under `auto` the game also starts when the machine
+  is quiet), `live_world` (whether `game_start` is `background`, as a switch),
   `game_audio` (default false: the own game opens its audio device; a game
   at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
@@ -162,11 +163,22 @@ One game session per Studio instance, launched or connected locally or through a
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.
+- **The game when it is needed.** `game.need {"for": "drive"}` starts Studio's
+  own game at rest for that need and answers at once: `ready`, and `starting`
+  with the reason the user sees. Poll `game.status` until `starting` is null
+  and `state` is `connected`. With no `for` it lists the needs, each with
+  what it runs: `picture`, `simulation` or `both`. An answer that finds the
+  game ready also keeps it for a while.
+- **What it costs.** `game.cost` reads the memory of the renderer, the game
+  and Studio, and how long each picture took
+  ([level-view.md](../level-view.md#what-it-costs)). A number nobody took is
+  null.
 - **Get in or take over**
   ([editor-play.md](../editor-play.md#get-in-or-take-over)).
   `game.possession {"op":"refresh"}` requests the live
   actor list from Studio’s own game. `{"op":"status"}` reads the last
-  result without contacting the game. Each call returns
+  result without contacting the game. `{"op":"get_in","block":"vehicles","index":0}`
+  gets into a vehicle the level places, and starts the game for it. Each call returns
   `{busy, error, snapshot, vehicle}`. Wait for `busy: false` and check `error`
   before using the snapshot, which is null before a successful refresh.
   `vehicle` is the `{unit, name}` of the one the player was put in, or null.
@@ -759,7 +771,8 @@ One game session per Studio instance, launched or connected locally or through a
   score limit). `seeds` (1 to 256) replaces the count, `minutes` (1 to
   120) the length, `bots` (2 to 16, default 4) the seats, and
   `game_types` names the ones to play (any name `h2 sim` takes); one
-  that is not ready is refused. A run with the same build, match, seeds,
+  that is not ready is refused. `script` plays a rules script in place of
+  a game type: `open`, a built-in's name or a `.rules` file. A run with the same build, match, seeds,
   bots' version and image as a finished run with no failed match answers
   with that run and `cached: true`, and starts nothing. A newer run
   cancels one still going. With no sim runner connected (none is wired
@@ -781,7 +794,16 @@ One game session per Studio instance, launched or connected locally or through a
   (its bins) or `refused`. `playtest.cancel` stops the running run, or
   the one named, and answers `{cancelled}`; what came back stays. `compare_to` on `run` is a run's
   id or `baseline` (the first run of the session with a match that
-  ended), kept on the run. `playtest.compare` compares two runs over the
+  ended), kept on the run. `playtest.matches` gives each match that ended
+  with its scores, speed and digest, and with `match` that one's players and
+  deaths; `now` names those still played that can be watched.
+  `playtest.watch` goes over one in the World with no game, with the models
+  of all that was in it when it left a film (`films` of `run`), and with
+  `pace` re-paces one that is still played. `playtest.level` runs a campaign
+  level with no picture, looks at it and puts squads, objects and shots into
+  it. `playtest.kinds` lists what runs with no picture
+  ([playtest.md](../playtest.md#what-runs-with-no-picture)).
+  `playtest.compare` compares two runs over the
   same seeds, length, seats and sides (otherwise `INVALID_PARAMS`): `a`
   defaults to the newest run's `compare_to`, else `baseline`, `b` to the
   newest run, `game_type` to the first both played. It answers `measures`

@@ -32,7 +32,7 @@ Route (a) is the design: one editor, one look, and each native part moves to the
 | `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, clipboard or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
 | `editor-core`, `workspace`, `scenario-edit` without `native-preview`, `anim-edit`, `sound-edit`, `bitmap-edit`, `geometry-edit`, `hopper-edit`, `hud-edit`, `content-kit` | the tools' documents | none in the build: files go through `hostfs`, zstd through `zstd-any`, clocks through `timeline::host_clock`; the page gives them the open map's file, with the bytes the tag document reads ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | clean |
 | `scenario-edit` with `native-preview` | the viewport | wgpu and native-render ([studio-crates.md](studio-crates.md#the-viewport)) | hard |
-| `studio` (`native`) | the rest of `h2studio` | the test engine, `rfd`, the agent API's Unix socket and threads, `libc::kill`, `std::process::Command`, `portable-pty`, `cpal`, `ureq` with TLS, `std::fs` paths, multi-viewport | gated by the `native` feature |
+| `studio` (`native`) | the rest of `h2studio` | the test engine, `rfd` (through `host-shell`), the agent API's Unix socket and threads, `libc::kill`, `std::process::Command`, `portable-pty`, `cpal`, `ureq` with TLS, `std::fs` paths, multi-viewport | gated by the `native` feature |
 
 Every crate Studio links, with its state, is in [studio-crates.md](studio-crates.md). The verdicts are read from the manifests and sources; see "Not verified".
 
@@ -220,7 +220,7 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 ## UI screens
 
-**Tools > UI Screens** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
+**Tools > Menus and HUD** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
 
 | Part | Where |
 |---|---|
@@ -409,8 +409,8 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign or Save the playlists while they are in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Skybox, Changes, Scripts, Cinematics, UI Screens, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign or Save the playlists while they are in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
 | Library | the open map's tags by folder or by words, [every level's](#every-maps-tags-at-once), and the changed ones, beside every page but Home, Games, the guide and Keyboard shortcuts |
@@ -450,6 +450,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
+| The assistant | a page cannot start the Claude or Codex on the computer, and has no safe place for a key | `h2studio` has it, with the owner's own Claude or Codex ([assistant.md](../studio/assistant.md)) |
 | New baked light in a level | `light_bake` blocks on the GPU between its steps (`Device::poll` with a wait in `gpu.rs`, `gpu_paths.rs`, `gpu_sums.rs` and `receivers.rs`), which WebGPU does not have. Its lowest profile holds 384 MiB at once (`light_bake::Memory`), it reads a level through `crates/apps/cmd-live/src/lighting/`, and only the game's Evolve renderer draws the `.h2lm` it writes | a map made here has the light of its sun and its sky when it is built (`ground.dress`, `content_kit::stage`), and Light moves and adds the level's own lights |
 | A plan drawn for a block-out, and a block-out walked in the game as it is drawn | the generator runs beside `h2studio` (`plan_gen`), and no game runs here | **Tools > Block-out** draws the shapes themselves, and **Build** puts them in the level ([a map made here](#a-map-made-here)) |
 | A structure of the game stood in a level, and a building moved by hand | the structures come from the pack that `h2 structures pack` cuts | Building makes one, stands it in [a map made here](#a-map-made-here), stands it elsewhere and takes it out again |
@@ -460,6 +461,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
+| A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New scenario** takes another name, or the name of one that was deleted on Home |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
@@ -472,7 +474,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |
-| The browser's own keys | it may keep Ctrl or Cmd W, T, N and Tab | a tab's cross and the middle button |
+| The browser's own keys | it may keep the keys that open, close and change its own tabs | a tab's cross and the middle button |
 | The computer's clipboard | dear-imgui-rs 0.23 wires none on wasm32 | copying works inside the page |
 | The layout from visit to visit | the native build's is in a file on disk | the default panes each visit |
 

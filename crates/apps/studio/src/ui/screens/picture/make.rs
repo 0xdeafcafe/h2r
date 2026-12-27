@@ -203,7 +203,7 @@ impl Make {
             "codex" => "The words, the brief and your pictures go to Codex",
             "claude" => "The words and the brief go to Claude, which draws them as shapes. It takes no pictures",
             "openai" => "The words, the brief and your pictures go to OpenAI",
-            _ => "Made on this Mac",
+            _ => host_shell::words::fixed("Made on this Mac"),
         };
         text_row(ui, w, t::DIM, goes);
         if now == "codex"

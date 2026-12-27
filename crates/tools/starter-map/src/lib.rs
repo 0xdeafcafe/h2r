@@ -59,6 +59,7 @@ pub mod navigation;
 mod navigation_tests;
 pub mod placed;
 pub mod progress;
+pub mod replaced;
 pub mod shared;
 pub mod sky;
 pub mod template;
@@ -73,7 +74,7 @@ pub use placed::load_placed;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 /// Test-only features `h2 play --level incursion --incursion-force` can turn on.
 pub const INCURSION_FORCES: [&str; 7] = ["pelican", "warthog", "marine", "island", "causeway", "carrier", "delta"];

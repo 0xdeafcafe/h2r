@@ -27,11 +27,7 @@ impl App {
             // UI Screens saves as its inspector's Save does: our screens'
             // files (typed text too), or the map for a retail screen.
             Doc::Ui => {
-                let edited = match self.ui_screens.pick.as_ref()? {
-                    super::Pick::Native { .. } => self.ui_screens.edit.dirty(),
-                    super::Pick::Retail { .. } => self.session.is_dirty(),
-                };
-                if !edited {
+                if !self.ui_unsaved() {
                     return None;
                 }
                 Action::UiEdit(super::ui_screens::edit::EditAction::Save)

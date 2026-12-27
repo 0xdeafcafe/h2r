@@ -316,6 +316,16 @@ fn level_picture_off(app: &App) -> Option<String> {
     app.picture_off().map(str::to_owned)
 }
 
+/// Runs the open level with no picture, or ends the one that runs.
+fn apart(app: &App) -> Action {
+    use crate::play::apart::Op;
+    Action::Apart(if app.apart.runs() { Op::Stop } else { Op::Start(None) })
+}
+
+fn apart_off(app: &App) -> Option<String> {
+    crate::play::apart::off(app).filter(|_| !app.apart.runs()).map(str::to_owned)
+}
+
 fn game_content(_: &App) -> Action {
     Action::GameSetup(SetupAction::Hub(true))
 }
@@ -495,9 +505,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("save-all", M::File, "Save", i::SAVE, "Save all", "Save every document with unsaved work", R::Act(save_all)).key(K::Row("save-all")).when(unsaved),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
+    def("bring-back-map", M::File, "Save", i::UNDO, "Bring back the replaced map", "The map the open one took the place of: the two swap", R::Window(W::BringBackMap)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", i::FOLDER_OPEN, "Bring in a picture...", "Put a picture's file on the one in front", R::Window(W::ImportPng)),
-    def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("export-map", M::File, "Export", i::SAVE, "Export map for this game...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("export-xbox", M::File, "Export", i::SAVE, "Export map for the original Xbox (2004)...", "Says what it leaves out, then writes the .map file", R::Window(W::ExportXbox)),
     def("share-map", M::File, "Export", i::SEND, "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
@@ -533,7 +545,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
-    def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
+    def("assistant", M::View, "Show", i::SPARKLES, "Assistant", "Ask Claude or Codex about what is open, and have it make changes", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", i::MAXIMIZE, "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
     def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
@@ -575,7 +587,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "UI screens", "Lay out and check the game's screens", R::Page("ui")),
+    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where they lead, how they move and what they are made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
@@ -587,6 +599,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("take-over", M::Game, "Run", i::USERS, "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
     def("give-back", M::Game, "Run", i::UNDO, "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
     def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("run-apart", M::Game, "Run", i::ZAP, "Run a mission with no picture", "Runs the open campaign level out of sight, or ends it", R::Act(apart)).when(apart_off),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
     def("game-content", M::Game, "Game types", i::SWORDS, "Game types", "Every game type, its presets and its script", R::Act(game_content)),
@@ -601,7 +614,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("pause-while-editing", M::Game, "Switches", i::STOP, "Pause the game while I edit", "Hold the game while an edit is in hand", R::Window(W::PauseEditing)),
     def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in ick", R::Window(W::GameAudio)),
     def("aim-select", M::Game, "Switches", i::CROSSHAIR, "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
-    def("game-start-background", M::Game, "Start the game", i::PLAY, "Start the game in the background", "At rest behind the level, ready for Play", R::Window(W::GameInBackground)),
+    def("game-start-auto", M::Game, "Start the game", i::PLAY, "Start the game when needed", "Levels are drawn alone until you play or drive one", R::Window(W::GameWhenNeeded)),
+    def("game-warm-up", M::Game, "Start the game", i::PLAY, "Get the game ready early", "Starts it quietly when this Mac is idle, so Play is quick", R::Window(W::GameWarmsUp)),
+    def("game-start-background", M::Game, "Start the game", i::PLAY, "Start the game with the level", "It always runs behind the level, ready for Play", R::Window(W::GameInBackground)),
     def("game-start-play", M::Game, "Start the game", i::PLAY, "Start the game on Play", "Opening a level draws it with no game", R::Window(W::GameOnPlay)),
     def("game-start-never", M::Game, "Start the game", i::STOP, "Never start the game", "Levels are drawn and edited with no game", R::Window(W::GameNever)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
@@ -622,6 +637,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
     def("versions", M::Tools, "", i::DIFF, "Versions", "Keep a project's folder in Git: commit, branch, look back", R::Page("history")),
     def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
+    def("settings", M::Tools, "Settings", i::COG, "Settings", "What ick tells you of when you look at something else", R::Page("settings")).key(K::Row("settings")),
     def("kit", M::Tools, "Kit", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
@@ -885,7 +901,7 @@ mod tests {
         assert_eq!(ids(Menu::Level)[20..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "versions", "training", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "versions", "training", "settings", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);

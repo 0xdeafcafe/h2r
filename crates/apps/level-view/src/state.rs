@@ -12,14 +12,16 @@ use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use level_objects::ground::Sheet;
 use level_objects::plants::{Built, Given};
 use level_picture::dress::{Dome, Dressing};
+use scenario_edit::BlockKind;
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
 use level_mist::Shown;
 use sky_edit::Veils;
 use tags::decorators::Plant;
 
+use crate::bodies::Moment;
 use crate::wire::{
-    AirParams, DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
+    AirParams, BODIES_OVER, BodiesParams, DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
     Pixels, PlaceParams, PlantsParams, State, Status,
 };
 
@@ -154,6 +156,8 @@ pub struct Wanted {
     pub look: LevelLook,
     /// The placements of the level, once a client gave them.
     pub placements: Option<Arc<Vec<Marker>>>,
+    /// What a run of the simulation has in it at this moment.
+    pub bodies: Option<Arc<Moment>>,
     /// The level's bitmaps being painted, by tag.
     pub images: Arc<BTreeMap<u32, Arc<Image>>>,
     /// What the map wears over its own picture.
@@ -186,12 +190,17 @@ struct Inner {
     /// level has its placements.
     placed: Option<Vec<Marker>>,
     life: Vec<Marker>,
+    /// The blocks the run of `wanted.bodies` moves: their placements are not
+    /// drawn beside it.
+    hides: BTreeSet<BlockKind>,
     captures: Vec<Capture>,
     status: Status,
     /// When the open level was asked for.
     opened: Instant,
     /// Set by anything the loop must look at that is not in `wanted`.
     poked: bool,
+    /// `level.spare` was asked for.
+    spare: bool,
     end: bool,
 }
 
@@ -211,6 +220,7 @@ impl Default for Shared {
                     open: None,
                     look: LevelLook::default(),
                     placements: None,
+                    bodies: None,
                     images: Arc::default(),
                     dressing: None,
                     air: None,
@@ -224,6 +234,7 @@ impl Default for Shared {
                 },
                 placed: None,
                 life: Vec::new(),
+                hides: BTreeSet::new(),
                 captures: Vec::new(),
                 status: Status {
                     size: [DEFAULT_SIZE.0, DEFAULT_SIZE.1],
@@ -231,6 +242,7 @@ impl Default for Shared {
                 },
                 opened: Instant::now(),
                 poked: false,
+                spare: false,
                 end: false,
             }),
             changed: Condvar::new(),
@@ -242,8 +254,11 @@ impl Inner {
     /// The placements and the creatures as one list, newly made: the draw
     /// loop goes by which list it is.
     fn lay(&mut self) {
-        let life = &self.life;
-        let both = |own: &Vec<Marker>| Arc::new(own.iter().chain(life).copied().collect());
+        let (life, hides) = (&self.life, &self.hides);
+        let both = |own: &Vec<Marker>| {
+            let stands = own.iter().filter(|m| !hides.contains(&m.block));
+            Arc::new(stands.chain(life).copied().collect())
+        };
         self.wanted.placements = self.placed.as_ref().map(both);
         self.wanted.rev += 1;
     }
@@ -306,6 +321,7 @@ impl Shared {
             status,
             placed,
             life,
+            hides,
             ..
         } = &mut *inner;
         if params.keep {
@@ -325,6 +341,8 @@ impl Shared {
             w.placements = None;
             *placed = None;
             life.clear();
+            hides.clear();
+            w.bodies = None;
             w.images = Arc::default();
             (w.dressing, w.air, w.mist) = (None, None, None);
             w.ground = None;
@@ -530,6 +548,33 @@ impl Shared {
         Ok(count)
     }
 
+    /// `level.bodies`: the run's moment, in place of the one before. Refused,
+    /// as the placements are, for another open.
+    pub fn bodies(&self, params: BodiesParams) -> Result<usize, RpcError> {
+        let block = |name: &String| BlockKind::from_name(name).ok_or_else(|| invalid(format!("no placement block is named {name}")));
+        let hides = params.hides.iter().map(block).collect::<Result<BTreeSet<_>, _>>()?;
+        for b in &params.bodies {
+            if !b.at.iter().chain(b.nodes.iter().flatten()).all(|v| v.is_finite()) {
+                return Err(invalid(format!("body {}: its place is not finite", b.id)));
+            }
+        }
+        let count = params.bodies.len();
+        let mut inner = self.lock();
+        inner.is_of(params.serial, "bodies")?;
+        let moment = Moment { over: Duration::from_millis(params.over_ms.min(BODIES_OVER).into()), bodies: params.bodies };
+        inner.wanted.bodies = (count > 0 || !hides.is_empty()).then(|| Arc::new(moment));
+        if inner.hides != hides {
+            // The placements are laid anew only when others are drawn.
+            inner.hides = hides;
+            inner.lay();
+        } else {
+            inner.wanted.rev += 1;
+        }
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
+    }
+
     /// `render.view`: a pose, or the level's opening camera again. A pose
     /// with no lens keeps the last one's.
     pub fn view(&self, params: &ViewParams) -> Result<(), RpcError> {
@@ -624,6 +669,19 @@ impl Shared {
         self.changed.notify_all();
     }
 
+    /// `level.spare`.
+    pub fn spare(&self) {
+        let mut inner = self.lock();
+        (inner.spare, inner.poked) = (true, true);
+        drop(inner);
+        self.changed.notify_all();
+    }
+
+    /// Whether `level.spare` was asked for since the last time.
+    pub fn take_spare(&self) -> bool {
+        std::mem::take(&mut self.lock().spare)
+    }
+
     /// Ends the draw loop.
     pub fn end(&self) {
         self.lock().end = true;
@@ -680,6 +738,14 @@ mod tests {
             objects: Vec::new(),
             keep: false,
         }
+    }
+
+    #[test]
+    fn a_spare_that_was_asked_for_is_taken_once() {
+        let s = Shared::default();
+        assert!(!s.take_spare());
+        s.spare();
+        assert!(s.take_spare() && !s.take_spare());
     }
 
     /// The open level's edited copy keeps all that was given for it, and
@@ -1025,6 +1091,46 @@ mod tests {
         assert!(s.life(&late).is_err(), "of an open that is not the level's");
         s.open(open("second")).unwrap();
         assert_eq!(at(), None);
+    }
+
+    #[test]
+    fn a_run_stands_in_for_the_placements_it_moves() {
+        use super::super::wire::{Body, Placement};
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let (scenery, vehicles) = (BlockKind::Scenery.name(), BlockKind::Vehicles.name());
+        let placed = |block: &str| Placement {
+            block: block.into(),
+            index: 0,
+            position: [0.0; 3],
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            scale: 1.0,
+            object: 7,
+        };
+        s.place(PlaceParams { serial: 1, placements: vec![placed(scenery), placed(vehicles)] }).unwrap();
+        let laid = || s.wait(0, None).wanted.placements.unwrap();
+        let run = |hides: &[&str], x: f32| BodiesParams {
+            serial: 1,
+            over_ms: 60_000,
+            hides: hides.iter().map(|h| (*h).to_owned()).collect(),
+            bodies: vec![Body { id: 1, object: 7, at: [x; 13], nodes: Vec::new(), colours: None }],
+        };
+        assert_eq!(s.bodies(run(&[vehicles], 1.0)), Ok(1));
+        let first = laid();
+        assert_eq!(first.iter().map(|m| m.block).collect::<Vec<_>>(), [BlockKind::Scenery]);
+        s.bodies(run(&[vehicles], 2.0)).unwrap();
+        assert!(Arc::ptr_eq(&first, &laid()), "nothing of the placements changed");
+        let moment = s.wait(0, None).wanted.bodies.unwrap();
+        assert_eq!((moment.bodies[0].at[0], moment.over), (2.0, Duration::from_secs(1)));
+        assert!(s.bodies(run(&["nothing"], 1.0)).is_err());
+        assert!(s.bodies(run(&[], f32::NAN)).is_err());
+        assert!(s.bodies(BodiesParams { serial: 9, ..BodiesParams::default() }).is_err());
+        s.bodies(BodiesParams { serial: 1, ..BodiesParams::default() }).unwrap();
+        assert_eq!(laid().len(), 2, "the level is its placements again");
+        assert!(s.wait(0, None).wanted.bodies.is_none());
+        s.bodies(run(&[vehicles], 1.0)).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.bodies.is_none());
     }
 
     #[test]

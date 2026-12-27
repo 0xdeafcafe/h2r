@@ -90,7 +90,9 @@ Nothing is paired until **Pair** is clicked.
 | Player | `lab://HOST/player` or `lab://HOST/player/PID` |
 | Player with controls | either player address with `?act=1` |
 
-Studio opens one [lab relay](../cli/lab-runs.md) per link on macOS.
+Studio opens one [lab relay](../cli/lab-runs.md#studio-over-the-lab) per link,
+on every system. The relay connects back to a local socket in a folder of this
+user's own, removed once it has (`play/link/lab.rs`).
 Install matching `h2-lab` binaries beside Studio and on the host.
 If the host lacks the `studio` command, the link reports which binary
 needs updating. Pair again once the host supports it.
@@ -258,16 +260,18 @@ window.
   [Live camera and latency](#live-camera-and-latency)). The frame-scene design is
   [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
   "The live camera".
-- **Local on a Mac: shared GPU surfaces.** Studio asks first for
+- **Local on a Mac or Windows: shared GPU surfaces.** Studio asks first for
   `render.picture.open {transport: "surface"}`. The game copies each
-  presented frame on the GPU into one of three IOSurfaces at the frame's
+  presented frame on the GPU into one of three IOSurfaces (Direct3D 12
+  textures on Windows) at the frame's
   own size and answers with the path of a small block they agree through
   (the pair's ids and generation, a sequence per surface, the newest
   frame, Studio's holds). Studio opens the same surfaces by id and draws
   the newest as a texture, with no readback, no CPU copy and no upload,
   at every frame the game presents (up to 240 a second). The block's
   protocol is in [agent-api-render.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture).
-- **Local: a shared-memory ring.** `render.picture.open {width?, fps?}`
+- **Local: a shared-memory ring,** on Linux and wherever a surface cannot
+  be shared. `render.picture.open {width?, fps?}`
   answers with the path of a memory-mapped file under the cache
   directory, mode 0600: a header (size, format, the newest slot, a
   sequence number per slot) and three RGBA slots. The game reads each
@@ -318,10 +322,13 @@ window.
   `render.picture.status` `frames` and `surface_copies` say how many it
   wrote). With three surfaces and Studio looping at its display rate it
   stays near zero.
-- **Falling back to the ring.** A game that refuses the surface (an older
-  game, a device that is not Metal with unified memory) is asked for the
+- **Falling back to the ring.** The ring costs a readback, a scale to at
+  most 1280 wide, two copies and an upload for every frame, at most 60 a
+  second. A game that refuses the surface (an older
+  game, a device that is neither Metal with unified memory nor Direct3D 12) is asked for the
   ring on the same connection. Surfaces Studio cannot open
-  (`IOSurfaceLookup` refuses the id) or Metal will not wrap as a texture
+  (`IOSurfaceLookup` refuses the id; on Windows, Studio and the game draw on
+  two different GPUs) or its device will not wrap as a texture
   give the ring too, once per picture, with one stderr line; the last
   frame stays on show until the ring's first. `game.status`'s `picture`
   and `view.stats`' `render_view` say which (`transport`, `source`) and
@@ -346,7 +353,7 @@ sealed scene at a tick, not whatever was last presented.
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
 | Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2studio` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
-| Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
+| Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`); on Windows it waits on Studio's process and closes as on Ctrl-C. Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
@@ -698,9 +705,10 @@ is built once, and start work only when a Forge session or a Firefight
 round does. `load.timeline`'s `launch` reads the boot phase
 by phase, up to `first level frame`.
 
-**Start the game** in the Game menu, or `game.settings {game_start}`, turns
-the start at rest off ([level-view.md](level-view.md#starting-the-game);
-off under tests). A game that does not offer `sim.mount` plays and stops
+**Start the game** in the Game menu, or `game.settings {game_start}`, says
+when it starts at rest: when something needs it, with every level, on Play
+or never ([level-view.md](level-view.md#starting-the-game); on Play under
+tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 
 The picture reaches Studio through the game's shared GPU surfaces, drawn
@@ -727,7 +735,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count. A game that was played comes back at rest, not in Play. A film, a stage and a package preview are not started again |
 | Another level | an exit belongs to its level (`Play::exited_on`): while another level loads the old one's game is not started, and the next level's first start waits for nothing and owes its own restart |
 | A stop meanwhile | `game.stop`, Shift+F5 and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
-| The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
+| The crash report | for a game stopped by a signal, or on Windows by an exception, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` (on Windows the `h2-*.json` that `h2` writes itself, `agent_proto::crash`) written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The game's log | everything the game printed, in `<data>/logs/preview/<unix>-<pid>-<n>.log` (`launch::log_file`: when this Studio first started a game, its pid, and the launch's number), beside the `logs/play` of a windowed `h2 play`. It stays after Studio closes. The newest 20 are kept (`launch::LOGS_KEPT`, pruned at each start). The crash screen and `game.status` (`exited.log`, `recovery.log`, `world.run.log`) name the path |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
 
@@ -825,8 +833,8 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 |---|---|---|
 | **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | Shift+F5's request (`Play::stop_request`), which goes to `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped. A played game whose level loads again is kept at rest ([editor-play.md](editor-play.md)) |
 | More → **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |
-| More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
-| More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
+| More → **Open log** | a run has a log | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
+| More → **Open crash report** | a crash with a report | the report's file, the same way |
 | More → **Copy log path**, **Copy crash report path** | the file is known, on any platform | its path on the clipboard |
 | More → **Copy build command**, **Copy install command** | the reason no `h2` binary, or an `h2` older than Studio | the whole command (`launch::H2_BUILD`, `launch::H2_INSTALL`) on the clipboard: the reason itself is one plain sentence (`launch::NO_H2`) |
 
@@ -1058,7 +1066,7 @@ Studio measures below the toolbar and above the footer for both launch
 and resize. The game takes the initial size in physical pixels. If the
 first frame already fits, Studio skips the initial resize request.
 
-The docked World on a Mac asks its own editor game for overscan when
+The docked World on a Mac or Windows asks its own editor game for overscan when
 using shared surfaces. The held launch and settled resize reserve a
 margin on each side (`play/pane_size.rs`, `padded`). The window takes
 even dimensions up to 8192 on each axis. Player, pinned shots, the

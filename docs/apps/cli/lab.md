@@ -1,7 +1,7 @@
 # The lab: runs on another Mac over the LAN
 
 Status: Built. See [Not verified](#not-verified) for live Mac coverage.
-Code: `crates/apps/h2-lab/src/` (the `h2-lab` binary). Tests: `crates/apps/h2-lab/tests/lab.rs`.
+Code: `crates/apps/h2-lab/src/` (the `h2-lab` binary and the host), `crates/apps/h2-lab-client/src/` (the driver). Tests: `crates/apps/h2-lab/tests/lab.rs`, `crates/apps/h2-lab-client/src/client/wire_tests.rs`.
 Switch: [Switches](../../runtime/switches.md#tools).
 
 `h2 lab` lets a driving Mac start levels on a second Mac, replay input
@@ -13,7 +13,14 @@ The lab is its own binary, `h2-lab`. `h2 lab <command>` runs the `h2-lab`
 beside `h2` with the same words (`crates/apps/cli/src/tools.rs`); `h2` does
 not link it. It is separate so the `h2` a player installs holds no
 remote-access listener: no TLS or LAN listener, discovery, transfer or
-takeover client. Build it only on the Macs that host or drive lab jobs.
+takeover client. Build it only on the machines that host or drive lab jobs.
+
+| Crate | Builds on | Holds |
+|---|---|---|
+| `h2-lab-client` | Windows, macOS, Linux | the driver: finds a host, pairs, sends jobs, fetches results, relays Studio's sessions; and the protocol both ends speak |
+| `h2-lab` | the driver's commands everywhere, the host on Unix | the job host, its listener, pairing and consent |
+
+On Windows `h2-lab.exe` is a driver only: `h2 lab host` is refused in words.
 
 ```text
 driving Mac                         playing Mac (logged-in desktop)
@@ -71,6 +78,19 @@ directly to a paired host by IP or `IP:PORT`. The host must present the
 TLS public key saved at pairing. An entry saved for that exact address
 takes precedence over pairings saved under other names.
 
+How a driver turns `--host` into an address (`discovery::resolve`):
+
+| `--host` | Looked up by |
+|---|---|
+| an IP, `IP:PORT` | nothing: used as it is, on every system |
+| `NAME:PORT` | the system's resolver; off macOS, a `.local` name by the query below |
+| a lab's name, on macOS | the system's Bonjour |
+| a lab's name, elsewhere | one multicast DNS question on each IPv4 network the machine is on (`discovery/mdns.rs`), for up to 4 s |
+
+A lookup yields an address and no trust: the pinned key decides who is
+there. The query finds IPv4 addresses only. Type the address when a host
+listens on IPv6, or when a network or firewall drops multicasts.
+
 The code pins the host's TLS public key and authorizes a single pairing
 for ten minutes. Every LAN connection proves possession of the saved
 driver key inside TLS. The host caps pending handshakes per IP and
@@ -83,10 +103,11 @@ A host that is down gets the diagnosis `host status` gives, and no code.
 A successful
 pairing replaces the previous driver. Run `h2 lab host unpair` on the
 laptop to revoke that key and any unused code. Host credentials live under
-`<root>/auth/` and the driving Mac stores its pinned peer under
-`~/Library/Application Support/h2recomp/lab/peers/`. Key files have mode
-0600. Give a code only to a driver you trust to send and build source code
-on the laptop.
+`<root>/auth/` and the driver stores its pinned peer in `lab/peers/` of the
+config directory: `~/Library/Application Support/h2recomp/lab/peers/` on a
+Mac, `%APPDATA%\h2recomp\lab\peers` on Windows. Key files have mode
+0600; on Windows they have the access list of the user's profile. Give a
+code only to a driver you trust to send and build source code on the laptop.
 
 ### Running and updating the LaunchAgent
 
@@ -249,8 +270,8 @@ that job finishes, fails, is skipped or is cancelled. Omit `--follow`
 for a snapshot of the current feed or a named job. Run the command again
 to resume following after a host restart. The stream uses the existing lab
 connection and transfer framing, with at most 64 KiB of payload per
-frame. See `crates/apps/h2-lab/src/proto.rs`,
-`crates/apps/h2-lab/src/host.rs` and `crates/apps/h2-lab/src/transfer.rs`.
+frame. See `crates/apps/h2-lab-client/src/proto.rs`,
+`crates/apps/h2-lab/src/host.rs` and `crates/apps/h2-lab-client/src/transfer.rs`.
 
 ## The agent's side
 
@@ -659,7 +680,12 @@ Unit tests cover install's path checks and the diagnosis of a
 spawn-failed job from fake `launchctl print` output; install's wait,
 bootout and retry against the real launchd are not exercised by a test.
 
-Live checks remaining include Bonjour across two Macs, macOS Firewall,
+`h2-lab-client`'s tests run the driver's calls, branch sync, fetches and
+Studio relay against a host in memory, its pairing against one on loopback,
+and its multicast DNS query on made-up packets. No test asks a real network.
+
+Live checks remaining include Bonjour across two Macs, the multicast DNS
+query from Windows or Linux to a Mac, macOS Firewall,
 LaunchAgent startup after login, and the game's window, Metal device and
 agent API under the service.
 

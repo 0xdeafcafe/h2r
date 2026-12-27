@@ -152,7 +152,7 @@ process) shares guest RAM only and needs the sections above.
 | `match.toml`, `audit.json` (audits only) | KiB | yes |
 
 No film, frame dump or telemetry file is written unless `--upload`,
-`H2_FILM_OUT` or `H2_TELEMETRY_FILE` asks. A training batch needs the
+`H2_FILM_OUT`, `H2_SIM_FILMS` on a batch or `H2_TELEMETRY_FILE` asks. A training batch needs the
 report's result, players and kills; hashes and components are for
 `h2 sim diff`.
 

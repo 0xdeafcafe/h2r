@@ -82,7 +82,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Settings | LinkPage::Packages | LinkPage::NewPicture => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -223,7 +223,7 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
-            Doc::Ui => self.own_name(doc).unwrap_or("UI screens").to_owned(),
+            Doc::Ui => self.own_name(doc).unwrap_or("Menus and HUD").to_owned(),
             Doc::Hud => self.own_name(doc).unwrap_or("HUD").to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::Skulls => "Skulls".to_owned(),
@@ -909,7 +909,7 @@ impl App {
     /// Bring the page after the one in front of the strip forward, or the
     /// one before, round its ends.
     pub(crate) fn step_page(&mut self, forward: bool) {
-        let (pages, front) = (self.strip_pages(), self.front_page());
+        let (pages, front) = (self.menus_folded(self.strip_pages()), self.front_page());
         let at = pages.iter().position(|p| *p == front).unwrap_or(0);
         let by = if forward { 1 } else { pages.len() - 1 };
         let to = (at + by) % pages.len();

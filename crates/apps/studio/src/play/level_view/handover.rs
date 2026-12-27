@@ -38,6 +38,11 @@ pub struct Handover {
 }
 
 impl Handover {
+    /// The game's picture is whole.
+    pub(in crate::play) fn is_done(&self) -> bool {
+        self.done
+    }
+
     /// The game's first frame of the level is in hand. Returns whether to
     /// ask it for its jobs.
     fn step(&mut self, now: Instant) -> bool {
@@ -76,6 +81,11 @@ impl Play {
     /// Whether the renderer's picture stays in the World though the game has
     /// one of the level.
     pub(crate) fn keeps_renderer(&self, app: &App) -> bool {
+        // A run of the simulation is the renderer's to draw: the game at
+        // rest has none of it.
+        if self.upkeep.renderer_stays() || app.run_takes_the_world() {
+            return app.pairing.level_view.shows(app.session.world_rev());
+        }
         !self.handover.done && self.renderer_stands_in(app)
     }
 
@@ -84,7 +94,7 @@ impl Play {
         if self.world_cut.waiting() {
             self.handover = Handover::default();
         }
-        if self.handover.done || !self.picture_shown(app) {
+        if self.handover.done || self.upkeep.renderer_stays() || !self.picture_shown(app) {
             return;
         }
         if !self.renderer_stands_in(app) {

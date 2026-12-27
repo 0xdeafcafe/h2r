@@ -125,9 +125,41 @@ impl App {
     /// back, as a new change (`Reverted "…"`) that names it. Refused, with
     /// why, when a later change wrote a place it wrote.
     pub fn change_revert(&mut self, pkg: &str, id: &str) -> Result<Change, String> {
+        self.change_revert_as(pkg, id, None)
+    }
+
+    /// Reverts changes `ids` of package `pkg`, the last of them first, each
+    /// as a change called `name`. `ids` are then those, so that this again is
+    /// redo. One that is refused leaves the package as it was, and `ids` the
+    /// changes that made it so. A later change that was reverted since is in
+    /// no one's way ([`journal::standing`]).
+    pub(super) fn changes_revert(&mut self, pkg: &str, ids: &mut Vec<String>, name: &str) -> Result<(), String> {
+        let mut made = Vec::new();
+        for (at, id) in ids.iter().enumerate().rev() {
+            match self.change_revert_as(pkg, id, Some(name)) {
+                Ok(change) => made.push((at, change.id)),
+                Err(why) => {
+                    for (at, id) in made.into_iter().rev() {
+                        let again = self.change_revert_as(pkg, &id, None);
+                        ids[at] = again.map_err(|e| format!("{why}. Could not put {pkg} back as it was: {e}"))?.id;
+                    }
+                    return Err(why);
+                }
+            }
+        }
+        *ids = made.into_iter().map(|(_, id)| id).collect();
+        Ok(())
+    }
+
+    /// [`Self::change_revert`], or as a step of Undo called `name`
+    /// ([`Self::changes_revert`]).
+    fn change_revert_as(&mut self, pkg: &str, id: &str, name: Option<&str>) -> Result<Change, String> {
         let data = self.data_root();
         let dir = dir_of(&data, pkg)?.ok_or_else(|| format!("{pkg} has no change {id:?}"))?;
-        let j = journal::read(&dir)?;
+        let mut j = journal::read(&dir)?;
+        if name.is_some() {
+            j = journal::standing(&j, id);
+        }
         let list = self.patches_read(pkg)?;
         let sha = |f: &str| fs::read(dir.join(f)).ok().map(|b| content_hash::Sha256::of(&b).to_string());
         let plan = journal::plan_revert(&j, id, &list, &sha)?;
@@ -143,20 +175,11 @@ impl App {
             let bytes = f.sha.as_deref().map(|s| journal::blob(&dir, s)).transpose()?;
             undo.push((f, bytes));
         }
-        // The manifest goes back between the files that come back, which its
-        // items may name, and the files that go, which none may name.
-        let (back, gone): (Vec<_>, Vec<_>) = undo.into_iter().partition(|(_, bytes)| bytes.is_some());
-        let restore = |files: Vec<(&journal::FileUndo, Option<Vec<u8>>)>| {
-            files.into_iter().try_for_each(|(f, bytes)| {
-                package_doc::restore_file(&data, pkg, &f.file, f.item.as_ref(), bytes.as_deref()).map_err(|e| e.to_string())
-            })
-        };
-        restore(back)?;
-        if let Some((manifest, _)) = &manifest {
-            package_doc::restore_manifest(&data, pkg, manifest).map_err(|e| e.to_string())?;
+        if !undo.is_empty() || manifest.is_some() {
+            // At once: a file or an item may name another that comes back.
+            package_doc::restore(&data, pkg, &undo, manifest.as_ref().map(|(m, _)| m)).map_err(|e| e.to_string())?;
         }
-        restore(gone)?;
-        let note = Note { name: Some(plan.name.clone()), reverts: Some(id.to_owned()), ..Note::default() };
+        let note = Note { name: Some(name.map_or_else(|| plan.name.clone(), str::to_owned)), reverts: Some(id.to_owned()), ..Note::default() };
         let mut files: Vec<Row> = plan.files.iter().map(|f| f.row.clone()).collect();
         files.extend(manifest.into_iter().flat_map(|(_, rows)| rows));
         let before = journal::read(&dir)?.changes.len();

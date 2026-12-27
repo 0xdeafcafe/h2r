@@ -161,6 +161,8 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             s.frames = drawn;
         });
 
+        let lets_go = level.let_go(now, shared.take_spare());
+
         // A capture is of the settled picture, or of what there is once its
         // wait is over.
         let mut again = None;
@@ -208,6 +210,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if readers == Readers::Asleep {
             until = sooner(until, Some(now + ASLEEP));
         }
+        until = sooner(until, lets_go);
     }
 }
 

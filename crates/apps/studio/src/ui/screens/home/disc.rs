@@ -316,7 +316,7 @@ impl Disc {
             .zip(&ids)
             .map(|(row, id)| start::Found { id, icon: row.icon, game: &row.game, place: &row.place, has: &row.has, act: (row.act, row.does), off: row.off })
             .collect();
-        let title = if cfg!(target_os = "macos") { "Found on this Mac" } else { "Found on this computer" };
+        let title = host_shell::words::fixed("Found on this Mac");
         let Some(row) = pen.put(ui, |w| start::found(ui, title, &shown, w)).and_then(|n| rows.get(n)) else { return };
         if row.kind == Kind::Halo2Xbox {
             self.path = row.path.display().to_string();

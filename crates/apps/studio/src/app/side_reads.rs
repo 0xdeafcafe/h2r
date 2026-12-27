@@ -199,8 +199,7 @@ impl App {
         let spawned = std::thread::Builder::new().name("studio-read".into()).spawn(move || {
             let _ = tx.send(job());
             // The window takes it on its next turn.
-            #[cfg(any(unix, windows))]
-            crate::api::server::wake();
+            super::new_map::wake();
         });
         if spawned.is_err() {
             return false;

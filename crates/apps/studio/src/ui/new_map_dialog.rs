@@ -4,9 +4,12 @@
 //! and what a map made from it holds), then **Build map**. The build runs
 //! in the background (`App::start_new_map_with`); the dialog shows its progress,
 //! closes when the new map opens, or says why it did not build. The map
-//! then opens with its first tool in hand (`App::land_new_map`).
+//! then opens with its first tool in hand (`App::land_new_map`). Under a name
+//! a map has already it says what that one holds, and builds in its place only
+//! once **Replace** is on (`app::replaced_map`).
 //! In the browser a build runs in a worker of the page's
-//! (`app/browser/made_maps.rs`), and the dialog can stop it.
+//! (`app/browser/made_maps.rs`), the dialog can stop it, and no map takes the
+//! place of another.
 //! The fields are `app.dialogs.new_map`, so an agent can set them.
 
 use std::cell::OnceCell;
@@ -24,6 +27,10 @@ pub(super) const POPUP: &str = "New scenario###new-map";
 /// A build in the browser ends with its worker. The native one is a thread,
 /// which runs to its end.
 const STOPS: bool = cfg!(not(feature = "native"));
+
+/// Whether a new map may take the place of another, which is then kept aside.
+/// A page has room for one of each name.
+const REPLACES: bool = cfg!(feature = "native");
 
 /// The kinds, as the dialog lists them, each with what it makes.
 const KINDS: [(Kind, &str, &str); 2] = [
@@ -70,11 +77,14 @@ fn glyph(name: &str) -> &'static str {
 }
 
 /// The same first step appears under the starters and on the disabled button.
-fn build_reason(title: &str, valid: bool, refusal: Option<&str>) -> Option<String> {
+/// `taken` is the map that has the name, while it is not to be replaced.
+fn build_reason(title: &str, valid: bool, taken: Option<&str>, refusal: Option<&str>) -> Option<String> {
     if title.trim().is_empty() {
         Some("Enter a scenario name".into())
     } else if !valid {
         Some("Start with a letter and use up to 31 letters, digits, spaces, underscores or hyphens".into())
+    } else if let Some(map) = taken {
+        Some(if REPLACES { format!("Give it another name, or replace {map}") } else { format!("Give it another name, or delete {map} on Home first") })
     } else {
         refusal.map(|why| controls::tooltip(why.trim_end_matches('.')))
     }
@@ -115,6 +125,16 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     theme::section(ui, "Name (required)");
     ui.set_next_item_width(width);
     tips::told(ui, ui.input_text("##new-map-name", &mut form.title).hint("Hill").build(), "Name: what the map is called in the game's menus");
+
+    let name = starter_map::template::map_name(&form.title);
+    let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();
+    if let Some(there) = there.as_ref().filter(|_| REPLACES) {
+        let _wrap = ui.push_text_wrap_pos(left + width);
+        let holds = &there.holds;
+        ui.text_colored(theme::WARN, format!("There is a map {} already. A new one in its place has none of what it has: {holds}.", there.title));
+        ui.text_disabled("The one that is there is kept: File > Bring back the replaced map swaps the two.");
+        tips::told(ui, controls::toggle(ui, &format!("Replace {}", there.title), "new-map-replace", &mut form.replace), "Builds the new map in the place of the one that has its name");
+    }
 
     theme::section(ui, "Kind");
     let labels: Vec<&str> = KINDS.iter().map(|k| k.1).collect();
@@ -177,8 +197,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             });
         });
 
-    let name = starter_map::template::map_name(&form.title);
-    let reason = build_reason(&form.title, name.is_ok(), refusal.as_deref());
+    let replaces = there.is_some() && form.replace;
+    #[cfg(feature = "native")]
+    let unsaved = name.as_deref().ok().filter(|_| replaces).and_then(|n| app.replace_refusal(n));
+    #[cfg(not(feature = "native"))]
+    let unsaved: Option<String> = None;
+    let taken = there.as_ref().filter(|_| !replaces).map(|t| t.title.as_str());
+    let reason = build_reason(&form.title, name.is_ok(), taken, unsaved.or(refusal).as_deref());
     ui.spacing();
     {
         let _wrap = ui.push_text_wrap_pos(left + width);
@@ -210,9 +235,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     };
     let cancel = (pressed || ui.is_key_pressed(Key::Escape)) && running.is_none();
     ui.same_line();
-    let build = tips::told(ui, controls::primary_action_off(ui, "Build map", "new-map-build", building.or(reason.as_deref())), "Makes the map in a package of yours and opens it");
+    let (does, says) = match replaces {
+        true => ("Replace and build", "Makes the map in the place of the one that has its name, and opens it"),
+        false => ("Build map", "Makes the map in a package of yours and opens it"),
+    };
+    let build = tips::told(ui, controls::primary_action_off(ui, does, "new-map-build", building.or(reason.as_deref())), says);
     if build {
-        actions.push(Action::NewMap { title: form.title.clone(), kind: form.kind, template: form.template });
+        actions.push(Action::NewMap { title: form.title.clone(), kind: form.kind, template: form.template, replace: replaces });
         form.built = true;
     }
 
@@ -235,11 +264,12 @@ mod tests {
     fn a_blank_name_explains_the_required_field_before_the_missing_base() {
         let missing = Some("Open the source first.");
         for title in ["", "  "] {
-            assert_eq!(build_reason(title, false, missing).as_deref(), Some("Enter a scenario name"));
+            assert_eq!(build_reason(title, false, None, missing).as_deref(), Some("Enter a scenario name"));
         }
-        assert!(build_reason("123", false, None).unwrap().starts_with("Start with a letter"));
-        assert_eq!(build_reason("Hill", true, missing).as_deref(), Some("Open the source first"));
-        assert_eq!(build_reason("Hill", true, None), None);
+        assert!(build_reason("123", false, None, None).unwrap().starts_with("Start with a letter"));
+        assert_eq!(build_reason("Hill", true, None, missing).as_deref(), Some("Open the source first"));
+        assert_eq!(build_reason("Hill", true, Some("Hill"), None).as_deref(), Some("Give it another name, or replace Hill"));
+        assert_eq!(build_reason("Hill", true, None, None), None);
     }
 
     #[test]

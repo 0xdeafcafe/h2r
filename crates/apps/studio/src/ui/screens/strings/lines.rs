@@ -162,20 +162,6 @@ pub(super) fn too_long(units: usize) -> Option<String> {
     Some(format!("{} too long. The game holds {MOST}, and Save leaves this one alone", many(over, "character")))
 }
 
-pub(super) fn language_name(language: Language) -> &'static str {
-    match language {
-        Language::English => "English",
-        Language::Japanese => "Japanese",
-        Language::German => "German",
-        Language::French => "French",
-        Language::Spanish => "Spanish",
-        Language::Italian => "Italian",
-        Language::Korean => "Korean",
-        Language::Chinese => "Chinese",
-        Language::Portuguese => "Portuguese",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

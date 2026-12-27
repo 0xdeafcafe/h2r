@@ -455,6 +455,7 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
 - That `maps.load` replaces a running game's map, and finds a package
   written after the game started.
 - The time of each step in the budget table.
+- The time the kept bitmaps save (`content_kit::stage::bitmaps`).
 - The time the base memo saves on a disc build, and what fingerprinting
   the base and shared caches costs (`content_kit::stage::memo`).
 - That the host mixer can be tapped before the device on every host,

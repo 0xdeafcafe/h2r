@@ -65,7 +65,7 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |
 | Revert | Lets the changes go | There are none |
 | Insert | Finds a script, a global, a function or a name of the level and puts it in at the cursor, a call with its first argument selected | Nothing is shown |
-| Ask AI | Sends the script and what to change to the Chat ([studio-chat.md](../studio-chat.md#ask-ai)) | Nothing is shown |
+| Ask AI | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
 | Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
 | Put it in the test | Saves, and loads the level again in the running test | No test of this level runs |
 | Save to the level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
@@ -123,6 +123,6 @@ tables when it opens, and says it is reading until they are here
 | Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
 | Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
 | A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
-| Ask AI | Not there: the Chat is a program on the computer |
+| Ask AI | Not there: the assistant is a program on the computer |
 | Put it in the test, In the game, **Play it** in Recordings | Not there: the page has no game |
 | Working copy | Not there: a page cannot follow a file on the computer |

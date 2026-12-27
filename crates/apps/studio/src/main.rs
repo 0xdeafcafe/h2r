@@ -19,6 +19,7 @@ use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{Window, WindowId};
 
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
+mod library;
 mod rules_window;
 mod side_window;
 mod splash_window;
@@ -31,7 +32,7 @@ use splash_window::SplashWindow;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
+const USAGE: &str = "usage: h2studio call <call> [args] | h2studio mcp [--help] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
        h2studio [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
@@ -41,7 +42,8 @@ const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map>
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
-`h2studio call` (or `h2 studio`) is the client.
+`h2studio call` (or `h2 studio`) is the client. --with-stdin: --serve ends when its stdin does. \
+h2studio mcp gives an AI Studio's tools (docs/apps/studio/agent-api/studio-tools.md).
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
 type <text>, key <name>[*n], wait <frames>, sleep <ms>, wheel <dy>. A target: x,y | win:<name> | \
 [<window>>]<label>[#n], each optionally @dx,dy from its top left (see studio::script).";
@@ -94,6 +96,8 @@ struct Args {
     callouts: Vec<(String, String)>,
     /// The agent API with no window.
     serve: bool,
+    /// `--serve` ends when its stdin does.
+    with_stdin: bool,
     /// Where the agent API listens.
     socket: Option<PathBuf>,
     /// The window does not listen.
@@ -143,6 +147,7 @@ fn args() -> Result<Args> {
         crop_height: None,
         callouts: Vec::new(),
         serve: false,
+        with_stdin: false,
         socket: None,
         no_listen: false,
         restore: None,
@@ -235,6 +240,7 @@ fn args() -> Result<Args> {
                 a.callouts.push((target.to_owned(), badge.to_owned()));
             }
             "--serve" => a.serve = true,
+            "--with-stdin" => a.with_stdin = true,
             "--socket" => a.socket = Some(value()?.into()),
             "--no-listen" => a.no_listen = true,
             "--scale" => a.scale = value()?.parse()?,
@@ -312,12 +318,37 @@ fn ini_path() -> PathBuf {
 }
 
 fn main() -> Result<()> {
+    // A start from ick.app's Dock tile goes through the app's script, and
+    // comes back here.
+    studio::dock_start::hand_over();
+    #[cfg(windows)]
+    if studio::console_window::leave() {
+        return Ok(());
+    }
+    let ended = run();
+    #[cfg(windows)]
+    if let Err(e) = &ended {
+        studio::console_window::tell(&format!("{e:#}"));
+    }
+    ended
+}
+
+fn run() -> Result<()> {
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
     // The agent API's client: `h2studio call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2studio call", std::env::args().skip(2).collect());
+    }
+    // Studio's tools for an AI, as an MCP server on stdio: `h2studio mcp`.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        library::install();
+        return studio_proto::mcp::run(std::env::args().skip(2).collect());
+    }
+    // A server of tools the owner added, for the assistant.
+    if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
+        return studio::assistant::serve::run(std::env::args().skip(2).collect());
     }
     // Expired captures, old bakes and dead sockets, in the background at
     // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
@@ -340,6 +371,10 @@ fn main() -> Result<()> {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    library::install();
+    if args.serve && args.with_stdin {
+        studio::stop::with_stdin();
+    }
     // The maps a killed Studio played from, each time: one is a few hundred
     // megabytes. This one's go when `main` is left, after its game.
     let _ = std::thread::Builder::new()
@@ -367,6 +402,7 @@ fn main() -> Result<()> {
     if let Some(start) = studio::play::pair::game_start_from_ini(&ini) {
         app.pairing.set_game_start(start);
     }
+    app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
     app.frame.read_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
@@ -610,15 +646,15 @@ fn main() -> Result<()> {
                 app.set_agent_socket(Some(socket.clone()));
                 app.incursion_door = Some(l.0.incursion_door());
                 studio::director::live::recover(app.data_root());
-                // The Chat's listener: the whole API but the owner's
-                // verdicts (docs/apps/studio/studio-chat.md, "Scope").
-                let chat = studio::app::chat_session::chat_socket(&socket);
+                // The listener of the assistant's tools: the whole API but the
+                // owner's verdicts (docs/apps/studio/assistant.md, "Scope").
+                let chat = studio::api::server::chat_socket(&socket);
                 match l.0.chat(&chat) {
                     Ok(c) => {
                         app.set_chat_socket(Some(chat));
                         chat_listener = Some(c);
                     }
-                    Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                    Err(e) => app.info(format!("the assistant's tools are off: {e}")),
                 }
                 // The Director's listener: director.act, director.obs, director.terrain, director.site, director.places and director.templates
                 // only (docs/apps/studio/director.md).
@@ -652,6 +688,8 @@ fn main() -> Result<()> {
     studio::api::server::set_waker(move || {
         let _ = proxy.send_event(());
     });
+    // So does a press on a notice of a job that ended.
+    host_shell::notice::on_press(studio::api::server::wake);
     let redraw = studio::perf::Redraw::from_env();
     studio::perf::with(|r| r.mode = redraw.mode());
     // The window reads levels on a worker and stays live while they load
@@ -671,6 +709,7 @@ fn main() -> Result<()> {
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
+        reach: Default::default(),
         keys: Default::default(),
         buttons: Default::default(),
     };
@@ -692,8 +731,10 @@ fn main() -> Result<()> {
 /// How long `--serve` waits for a request before running the game link.
 const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
-/// `h2studio --serve`: the agent API with no window, until killed.
+/// `h2studio --serve`: the agent API with no window, until a signal
+/// ([`studio::stop`]). What it runs is let go of on the way out.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
+    studio::stop::watch();
     let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2studio: agent API on {} (no window)", socket.display());
@@ -716,7 +757,8 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
     play.update(&mut app);
-    while api.serve_once(&mut app, &mut play, &rx, SERVE_FRAME) {}
+    while studio::stop::asked().is_none() && api.serve_once(&mut app, &mut play, &rx, SERVE_FRAME) {}
+    studio::stop::say();
     Ok(())
 }
 
@@ -774,7 +816,7 @@ struct Runner {
         studio::api::server::Listener,
         std::sync::mpsc::Receiver<studio::api::server::Incoming>,
     )>,
-    /// The Chat's listener, beside the agent API's socket on its queue.
+    /// The listener of the assistant's tools, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
     /// The Director's listener, beside the agent API's socket on its queue.
     _director_listener: Option<studio::api::server::Listener>,
@@ -783,6 +825,8 @@ struct Runner {
     /// The next frame tried while the window is covered ([`Win::covered`]).
     redraw_covered_at: std::time::Instant,
     save_session: bool,
+    /// The system's notifications, and the Dock icon or the taskbar.
+    reach: studio::app::notices::Reach,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
     /// draw at full rate until released.
     keys: std::collections::HashSet<winit::keyboard::PhysicalKey>,
@@ -840,7 +884,7 @@ impl Win {
         let window = Arc::new(event_loop.create_window(look)?);
         display_rate(&window);
         // Unbundled, the editor gives its Dock tile ick's mark, the icon
-        // ick.app carries. Run from ick.app (its launcher sets
+        // ick.app carries. Run from ick.app (its start script sets
         // H2_STUDIO_APP), the bundle's icon stays
         // (crates/apps/cli/src/studio_app.rs).
         if std::env::var_os("H2_STUDIO_APP").is_none()
@@ -1274,7 +1318,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
-        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start()));
+        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
@@ -1401,6 +1445,7 @@ impl Runner {
                     self.buttons.clear();
                 }
                 self.app.game_window.focus(*focused);
+                self.app.notices.front(*focused);
             }
             _ => {}
         }
@@ -1528,7 +1573,9 @@ impl ApplicationHandler for Runner {
                     ElementState::Pressed => self.keys.insert(key.physical_key),
                     ElementState::Released => self.keys.remove(&key.physical_key),
                 };
-                self.redraw.wake(std::time::Instant::now(), "input");
+                let now = std::time::Instant::now();
+                self.app.pairing.hand.key(now);
+                self.redraw.wake(now, "input");
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 match state {
@@ -1559,6 +1606,7 @@ impl ApplicationHandler for Runner {
             }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);
+                self.app.notices.front(focused);
             }
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
             // Files from the Finder over the window: it is outlined, with
@@ -1641,6 +1689,19 @@ impl ApplicationHandler for Runner {
                 .info("ick update ready. Restart from the bar to use it.");
             self.redraw
                 .wake(std::time::Instant::now(), "release update");
+        }
+        if let Some(win) = &self.win {
+            let back = self.reach.turn(&mut self.app);
+            if back.forward {
+                win.window.set_minimized(false);
+                win.window.focus_window();
+            }
+            if let Some(note) = &back.note {
+                studio::ui::tell_back(note);
+            }
+            if back.forward || back.note.is_some() {
+                self.redraw.wake(std::time::Instant::now(), "notice");
+            }
         }
         if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
             self.redraw.wake(std::time::Instant::now(), "menu");

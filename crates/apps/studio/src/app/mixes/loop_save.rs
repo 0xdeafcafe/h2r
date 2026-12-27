@@ -35,6 +35,7 @@ use super::super::sound_replace::{NewTake, Placing, package_dir_in};
 use super::super::{App, package_doc};
 use super::open::leaf;
 use super::save::Saved;
+use super::take_out::What;
 use super::{Around, PARTS, Takes};
 
 /// Where [`PARTS`]' sounds are in a track: as it usually goes, and the
@@ -584,7 +585,8 @@ impl App {
     /// Takes what sound `id` goes into out of its looping sound: a detail, the
     /// way out of an alternate, an alternate with its way out, or a track that
     /// the package added with all of its. The sounds themselves stay, and `id`
-    /// goes nowhere. The tracks after one are called one less.
+    /// goes nowhere. The tracks after one are called one less. It is one step
+    /// of `id`.
     pub fn mix_loop_out(&mut self, id: u64) -> Result<(), String> {
         let mix = self.mixes.get(id)?;
         let named = mix.package.clone();
@@ -602,8 +604,14 @@ impl App {
                 false => "it is the looping sound's only track".to_owned(),
             });
         }
-        let (track, alternate) = (into.goes_round() && !into.alternate, into.goes_round() && into.alternate);
-        if track {
+        let alternate = into.goes_round() && into.alternate;
+        let name = match into.detail {
+            Some(n) => format!("Take out now and then {}", n + 1),
+            None if into.way_out => "Take out the way out of the alternate".to_owned(),
+            None if alternate => "Take out the alternate".to_owned(),
+            None => format!("Take out track {}", n + 1),
+        };
+        if into.goes_round() && !alternate {
             held.file.take_row(TRACKS, rows, n);
         } else {
             let back = alternate.then_some(Slot::Piece { track: n, segment: WAY_OUT });
@@ -613,23 +621,11 @@ impl App {
                 }
             }
         }
-        self.loop_write(&package, &target.tag, &held)?;
-        self.packages_changed();
-        let now = |target_now: &mut Option<Target>| {
-            let Some(goes) = target_now.as_mut().filter(|t| t.tag.eq_ignore_ascii_case(&target.tag)) else { return };
-            let Some(l) = goes.looping.as_mut() else { return };
-            let of_track = l.detail.is_none() && l.track == n;
-            let gone = match (track, alternate) {
-                (true, _) => of_track,
-                (_, true) => of_track && l.alternate,
-                _ => *l == into,
-            };
-            if gone {
-                *target_now = None;
-            } else if track && l.detail.is_none() && l.track > n {
-                l.track -= 1;
-            }
-        };
-        self.mix_moved(&package, Vec::new(), &now, &|goes, _| Self::loop_stem(goes))
+        let what = What::Part { tag: target.tag.clone(), into };
+        self.mix_out(id, package.clone(), name, what, |app, gone| {
+            app.loop_write(&package, &target.tag, &held)?;
+            app.packages_changed();
+            Ok((app.mix_moved(&package, Vec::new(), gone, &|goes, _| Self::loop_stem(goes))?, Vec::new()))
+        })
     }
 }

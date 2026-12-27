@@ -58,10 +58,11 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Opening a map starts its game at rest, unless **Start the game** says
-otherwise. The World shows the editor camera through the renderer's own
-process, then through that game ([level-view.md](level-view.md)). Play
-mounts the simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
+Opening a map starts the renderer's own process, which draws the World.
+The game starts at rest when something needs it, unless **Start the game**
+says otherwise, and the World shows the editor camera through it from then
+on ([level-view.md](level-view.md#what-needs-the-game)). Play mounts the
+simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 The link gives a due status poll a turn between queued calls. Even when
 the poll is slow, a queued command gets a turn before the next poll.
@@ -338,8 +339,8 @@ pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/a
 
 [Play setup](playtest.md#play-setup) selects the sandbox and, on multiplayer
 maps, the starting loadout for this level. **Map native** is the default.
-Applying changes ends this level's editor game. Live World prepares the
-new game in the background. Another person's game stays connected and
+Applying changes ends this level's editor game. The next one starts with
+them. Another person's game stays connected and
 cannot take these choices.
 
 | Selection | Map and edits |
@@ -421,6 +422,9 @@ and be any character that is alive in it (`play/possession.rs`).
   take over** takes what is picked in the World, else what the player looks
   at. A squad's **Take over** takes the first of it that is alive; under
   **In the game** it takes that one.
+- **With no game yet.** **Get in** in the level's list starts the game, puts
+  you beside the vehicle and then at its wheel. It waits 20 seconds for the
+  vehicle to be there.
 - **The keys come with it.** Taking one from the window or a controller puts
   the player's view in the World and gives the game the keyboard, the mouse
   and the controller. The camera is what it was once they are let go. A take

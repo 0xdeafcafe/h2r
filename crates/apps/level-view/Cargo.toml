@@ -22,7 +22,7 @@ default = ["process"]
 # draws too (docs/apps/studio-web/viewport-desk.md, "The level's art").
 process = [
     "dep:agent-proto", "dep:agent-proto-render", "dep:background", "dep:canvas-fit", "dep:editor-core", "dep:level-picture", "dep:libc",
-    "dep:serde", "dep:serde_json", "dep:sky-edit",
+    "dep:mem-watch", "dep:serde", "dep:serde_json", "dep:sky-edit",
 ]
 
 # No game crate (`game-core`, `game-render`, `render-bridge`, `agent`,
@@ -53,6 +53,8 @@ level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which Studio and the browser draw too.
 level-picture = { path = "../../tools/level-picture", optional = true }
 map.workspace = true
+# Pages of a level that was let go, given back to the system.
+mem-watch = { workspace = true, optional = true }
 native-render = { path = "../../engine/native-render" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 # Where the game's screen fog goes, from its ported setup (src/fog.rs).

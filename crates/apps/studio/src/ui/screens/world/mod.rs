@@ -51,6 +51,8 @@ pub(super) mod sky;
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
+#[cfg(feature = "native")]
+pub(super) use squads::TEAMS;
 pub(super) mod swatch;
 pub(super) mod view;
 mod water;

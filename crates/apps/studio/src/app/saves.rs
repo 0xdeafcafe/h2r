@@ -148,6 +148,16 @@ impl App {
         self.start_save(job, Kind::Export(path.to_owned()));
     }
 
+    /// Writes the open level as it is now, unsaved edits and all, to a file
+    /// of its own at `path`. Nothing counts as saved by it.
+    pub(crate) fn write_level_copy(&mut self, path: &Path) -> Result<(), String> {
+        self.wait_saves();
+        self.push_bitmap_changes();
+        let mouths = self.mouths_exported();
+        let job = self.session.file_save(path).map_err(|e| e.to_string())?;
+        job.with_mouths(mouths).write().map(drop).map_err(|e| e.to_string())
+    }
+
     fn start_save(&mut self, job: scenario_edit::Result<SaveJob>, kind: Kind) {
         let job = match job {
             Ok(job) => job,
@@ -168,8 +178,7 @@ impl App {
             let r = job.write().map_err(|e| e.to_string());
             let _ = tx.send((job, r));
             // The window takes it on its next turn.
-            #[cfg(any(unix, windows))]
-            crate::api::server::wake();
+            super::new_map::wake();
         });
         if let Err(e) = spawned {
             return self.error(format!("the save did not start: {e}"));

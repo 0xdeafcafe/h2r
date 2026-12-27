@@ -598,6 +598,17 @@ pub struct Kept(Mutex<Vec<(Key, Arc<KeptLevel>)>>);
 const KEPT: usize = 2;
 
 impl Kept {
+    pub fn count(&self) -> usize {
+        lock(&self.0).len()
+    }
+
+    /// Lets go of every level. What is on show has its own.
+    pub fn clear(&self) {
+        let levels = std::mem::take(&mut *lock(&self.0));
+        // Dropped with the list open to the next read.
+        drop(levels);
+    }
+
     fn get(&self, key: &Key) -> Option<Arc<KeptLevel>> {
         let mut levels = lock(&self.0);
         let at = levels.iter().position(|(k, _)| k == key)?;
@@ -638,7 +649,7 @@ fn named(source: &MapSource, names: &[String]) -> Result<Vec<Result<map::TagId, 
 /// The executable's tables the materials, the sky and the objects are read
 /// with, and what is missing of them. Each is one part of the picture: the
 /// rest draws without it.
-fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
+pub(crate) fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
     let parsed = read.as_ref().map_err(Clone::clone).and_then(|bytes| {
         let xbe = xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?;

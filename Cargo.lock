@@ -139,6 +139,7 @@ name = "agent-proto"
 version = "0.1.0"
 dependencies = [
  "host-dirs",
+ "host-shell",
  "mem-watch",
  "memmap2",
  "serde",
@@ -5687,6 +5688,7 @@ dependencies = [
  "vr-tuning",
  "web-sys",
  "wgpu 30.0.2",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -6283,15 +6285,14 @@ dependencies = [
  "agent-proto-vr",
  "anyhow",
  "app",
- "bots",
  "cli-common",
  "cli-help",
  "cmd",
- "cmd-dev",
  "cmd-drive",
  "content",
  "emit",
  "film",
+ "h2-lab-client",
  "host-dirs",
  "libc",
  "live-proto",
@@ -6306,6 +6307,32 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "h2-lab-client"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "agent-proto-vr",
+ "anyhow",
+ "bots",
+ "cli-common",
+ "cli-help",
+ "cmd",
+ "cmd-dev",
+ "content",
+ "host-dirs",
+ "libc",
+ "live-proto",
+ "mem-watch",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sim-bench",
+ "toml 0.9.12+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6792,6 +6819,24 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "host-shell"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "js-sys",
+ "libc",
+ "mem-watch",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "rfd",
+ "timeline",
+ "wasm-bindgen",
+ "web-sys",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7898,6 +7943,7 @@ dependencies = [
  "level-picture",
  "libc",
  "map",
+ "mem-watch",
  "native-render",
  "scenario-edit",
  "scene-extract",
@@ -13349,6 +13395,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "host-shell",
  "hostfs",
  "hot-render",
  "hs",
@@ -13388,7 +13435,6 @@ dependencies = [
  "portable-pty",
  "reference-kit",
  "resvg",
- "rfd",
  "rules",
  "scenario-edit",
  "serde",
@@ -13429,6 +13475,7 @@ dependencies = [
  "water-edit",
  "web-sys",
  "wgpu 30.0.2",
+ "windows-sys 0.61.2",
  "winit",
  "wma",
  "workspace",

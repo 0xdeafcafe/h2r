@@ -17,6 +17,8 @@ use serde_json::{Map, Value, json};
 
 use crate::app::new_asset::{Made, TargetCheck};
 
+#[cfg(windows)]
+mod app_container;
 pub mod code;
 pub mod traits;
 
@@ -320,7 +322,7 @@ impl Maker {
     }
 }
 
-/// The message "Make with code" gives the Chat: the brief for a script, the
+/// The message "Make with code" gives the assistant: the brief for a script, the
 /// script contract, and where the script goes.
 pub fn code_request(
     name: &str,

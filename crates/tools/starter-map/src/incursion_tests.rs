@@ -246,7 +246,7 @@ fn a_place_outside_the_volume_and_a_volume_that_is_no_box_are_refused() {
 
 /// Only Incursion's build key (`build::build_key`) includes these options.
 #[test]
-fn the_other_templates_have_no_volume_and_keep_nothing() {
+fn the_other_templates_have_no_volume_and_keep_only_their_start() {
     for (name, _) in crate::TEMPLATES {
         let t = Template::named(name).unwrap();
         let text = serde_json::to_string(&t).unwrap();
@@ -259,7 +259,7 @@ fn the_other_templates_have_no_volume_and_keep_nothing() {
         }
         assert_eq!(t.volume, None, "{name}");
         assert!(t.multiplayer.keep.is_empty() && t.multiplayer.roles.is_empty(), "{name}");
-        assert!(t.kept(Kind::Multiplayer).unwrap().is_empty(), "{name}");
+        assert_eq!(t.kept(Kind::Multiplayer).unwrap(), t.multiplayer.starts().unwrap(), "{name}");
         for f in fields {
             assert!(!text.contains(f), "{name}: the build key's template text holds {f}");
         }

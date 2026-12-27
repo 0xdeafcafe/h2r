@@ -26,6 +26,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use assets::ResourceFiles;
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use game_render::native_objects_glue::host::FloorTexels;
@@ -38,6 +39,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::anim::BACKGROUND;
 use super::art_reads::MapKey;
+use super::edited_map::AnyMap;
 use super::model_view::{Posed, Shading, UNSAVED};
 use super::picture_lacks::{self, Lack};
 use crate::viewport::Gpu;
@@ -49,6 +51,7 @@ mod stood;
 mod told;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
+pub(crate) use shared::Of;
 use shared::{Missed, Read, Taken, Whole};
 pub(crate) use stood::{Floor, Picks, Shot, Stood, Worn};
 #[cfg(test)]
@@ -84,6 +87,18 @@ struct Shapes {
     changes: Option<Arc<GeometryChanges>>,
     /// Why a save would not write them, so no map can be read with them.
     refused: Option<String>,
+}
+
+/// The open level as its objects are drawn from it by whoever reads them
+/// itself ([`App::drawn_map`]).
+pub(crate) struct DrawnMap {
+    /// What is unsaved in it, but for its paint: another when that changes.
+    pub of: Of,
+    /// None while it is as it is on the disc.
+    pub opened: Option<(AnyMap, ResourceFiles)>,
+    /// Why its models have the shapes that were saved, while others can't be
+    /// written.
+    pub saved_shapes: Option<String>,
 }
 
 /// Where the objects asked for are.
@@ -418,6 +433,10 @@ impl App {
     /// The unsaved shapes of the shown map's models, as a save would write
     /// them: what the objects are read with.
     fn unsaved_shapes(&mut self) -> Option<Arc<GeometryChanges>> {
+        // Another map is shown, which has none.
+        if self.browsing().is_some() {
+            return None;
+        }
         let now = (self.session.world_rev(), self.modeling.session.rev());
         if self.object_pictures.shapes.at != Some(now) {
             let (changes, refused) = match self.model_shape_changes() {
@@ -432,7 +451,28 @@ impl App {
                 shapes.changes = changes.map(Arc::new);
             }
         }
-        self.object_pictures.shapes.changes.clone().filter(|_| self.browsing().is_none())
+        self.object_pictures.shapes.changes.clone()
+    }
+
+    /// The open level with everything in it that is not saved, opened: its
+    /// tags, its paint and the shapes of its models.
+    pub(crate) fn drawn_map(&mut self) -> Result<DrawnMap, String> {
+        let of = self.shown_objects();
+        let shapes = of.shapes().cloned();
+        let mut saved_shapes = self.object_pictures.shapes.refused.clone();
+        let map = self.painted_shown_map()?;
+        if shapes.is_none() && map.is_bare() {
+            return Ok(DrawnMap { of, opened: None, saved_shapes });
+        }
+        let shaped = shapes.is_some();
+        let opened = match map.with_shapes(shapes).open() {
+            Err(why) if shaped => {
+                saved_shapes = Some(why);
+                self.painted_shown_map()?.open()?
+            }
+            opened => opened?,
+        };
+        Ok(DrawnMap { of, opened: Some(opened), saved_shapes })
     }
 
     /// The Model screen's picture of `posed`, read back, with what moves in
@@ -512,6 +552,27 @@ mod tests {
         for line in said {
             assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
         }
+    }
+
+    /// A shape that can't be saved is not drawn from a map, and that is
+    /// said; a map with nothing unsaved in it is read as it is.
+    #[test]
+    fn a_shape_that_cannot_be_saved_is_said_with_the_map() {
+        let dir = std::env::temp_dir().join(format!("h2s-drawn-map-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("objects.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture_with_object_collision()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.join("data"));
+        app.session.build_scenes = false;
+        app.inline(|app| app.dispatch(crate::app::Action::OpenSource(path)));
+        let bare = app.drawn_map().unwrap();
+        assert!(bare.opened.is_none() && bare.saved_shapes.is_none());
+
+        let at = Some((app.session.world_rev(), app.modeling.session.rev()));
+        app.object_pictures.shapes = Shapes { at, changes: None, refused: Some("it has too many faces".into()) };
+        assert_eq!(app.drawn_map().unwrap().saved_shapes.as_deref(), Some("it has too many faces"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A region the look hides is hidden by name, not left to draw its first

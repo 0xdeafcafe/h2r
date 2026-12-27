@@ -14,6 +14,9 @@ use super::tokens::{self as t, size, space};
 use super::touch::{Touch, aside, end_at, fill, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint};
 
+mod measure;
+pub(crate) use measure::{Distance, Line, Measure, Wrong};
+
 /// The zooms the wheel steps through. A fitted picture may stand between.
 const ZOOMS: [f32; 12] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0];
 /// How much of a pinch is a step of the zoom.
@@ -29,6 +32,12 @@ const GRIP_HIT: f32 = 14.0;
 const EDGE: f32 = 16.0;
 /// A dash of a frame, and the gap after it.
 const DASH: f32 = 4.0;
+/// The mark of an edge that can be dragged: how far from it, how wide and how
+/// tall, and the strip that takes its press.
+const EDGE_GAP: f32 = 4.0;
+const EDGE_GRIP: f32 = 4.0;
+const EDGE_TALL: f32 = 48.0;
+const EDGE_HIT: f32 = 14.0;
 /// The dot where a part is held.
 const HELD: f32 = 3.0;
 
@@ -100,6 +109,10 @@ pub(crate) enum Hit {
     Open(usize),
     /// A right press, on a part or on nothing.
     Menu(Option<usize>),
+    /// Its right edge was dragged, to make it this wide ([`View::edge`]).
+    Widen { to: f32, done: bool },
+    /// One of the things that are wrong was pressed ([`Flat::wrongs`]).
+    Wrong(usize),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -110,6 +123,9 @@ enum Hand {
     /// `was` is the part's box when it was pressed, `now` the last one
     /// answered. `again` when it was picked already.
     Take { part: usize, side: Side, from: [f32; 2], was: [f32; 4], now: [f32; 4], moved: bool, again: bool },
+    /// The right edge, `off` from the pointer. It was `fitted`, and is again
+    /// once it is let go.
+    Edge { off: f32, fitted: bool },
 }
 
 /// What a picture shows, kept by the screen that shows it.
@@ -124,11 +140,15 @@ pub(crate) struct View {
     pinch: f32,
     /// What a drag snaps to is snapped to.
     pub snaps: bool,
+    /// The picture's right edge can be dragged ([`Hit::Widen`]).
+    pub edge: bool,
+    /// The part that was under the pointer in the last frame.
+    over: Option<usize>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true }
+        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true, edge: false, over: None }
     }
 }
 
@@ -147,9 +167,20 @@ impl View {
         (self.zoom, self.fitted) = (1.0, false);
     }
 
+    /// The part under the pointer.
+    pub(crate) fn over(&self) -> Option<usize> {
+        self.over
+    }
+
     /// A part is being dragged.
     pub(crate) fn drags(&self) -> bool {
         matches!(self.hand, Hand::Take { moved: true, .. })
+    }
+
+    /// Where the box `at` of the picture lies on the screen, in the `room` it
+    /// was last drawn in from `corner`: its top left and its bottom right.
+    pub(crate) fn on_screen(&self, corner: [f32; 2], room: [f32; 2], at: &[f32; 4]) -> ([f32; 2], [f32; 2]) {
+        Place { corner, room, at: self.at, zoom: self.zoom }.rect(at)
     }
 
     /// Stand so that `size` fills `room`, while it is fitted.
@@ -264,6 +295,7 @@ impl Place {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Flat<'a> {
     pub id: &'a str,
     /// The picture, or while there is none why.
@@ -281,6 +313,10 @@ pub(crate) struct Flat<'a> {
     pub beside: &'a [[f32; 4]],
     /// From where the picked part is counted, to where it is.
     pub held: Option<[[f32; 2]; 2]>,
+    /// What is wrong on it, in red over everything else.
+    pub wrongs: &'a [Wrong<'a>],
+    /// The rulers, the lines and the distances, while it is measured.
+    pub measure: Option<Measure<'a>>,
 }
 
 impl Flat<'_> {
@@ -321,7 +357,9 @@ impl Flat<'_> {
         let at = view.place(from_corner, room);
 
         // The first laid has the press: the grips, then the top part down.
+        let edge = view.edge.then(|| self.touch_edge(ui, &place)).flatten();
         let grips = self.touch_grips(ui, &place);
+        let wrongs = self.touch_wrongs(ui, &place);
         let parts = self.touch_parts(ui, &place);
         ui.set_cursor_screen_pos(corner);
         let sheet = aside(ui, || touch(ui, &format!("##{}", self.id), room, &Tip::new("Picture", "A press picks a piece")));
@@ -330,6 +368,11 @@ impl Flat<'_> {
         }
         let mut lines = [None; 2];
         if live {
+            if edge.is_some_and(|on| on.pressed) && view.hand == Hand::None {
+                view.hand = Hand::Edge { off: at[0] - self.size[0], fitted: view.fitted };
+                view.fitted = false;
+            }
+            hits.extend(wrongs.iter().position(|on| on.clicked).map(Hit::Wrong));
             self.press(ui, view, at, mouse, &grips, &parts, &sheet, hits);
             lines = self.drag(ui, view, at, mouse, hits);
             self.keys(ui, view, sheet.id, hits);
@@ -345,11 +388,28 @@ impl Flat<'_> {
             None => self.nothing(ui, &dl, corner, room),
         }
         line(&dl, [a[0] - 1.0, a[1] - 1.0], [b[0] + 1.0, b[1] + 1.0], t::LINE);
+        if let Some(on) = &edge {
+            let held = matches!(view.hand, Hand::Edge { .. });
+            let mid = (on.min[1] + on.max[1]) * 0.5;
+            let tall = (EDGE_TALL * 0.5).min((on.max[1] - on.min[1]) * 0.5);
+            let x = b[0] + EDGE_GAP;
+            fill(&dl, [x, (mid - tall).round()], [x + EDGE_GRIP, (mid + tall).round()], if held { t::ACCENT } else { on.ease(t::DISABLED, t::LINK, t::ACCENT) });
+            on.ring(ui, &dl, false);
+        }
+        if let Some(measure) = &self.measure {
+            self.paint_lines(ui, &dl, &place, measure);
+        }
         for frame in self.frames {
             self.paint_frame(ui, &dl, &place, frame);
         }
         let hovered = parts.iter().find(|(_, on)| on.hovered).map(|(i, _)| *i);
+        view.over = hovered;
         self.paint_parts(&dl, &place, hovered, &grips);
+        self.paint_wrongs(ui, &dl, &place, &wrongs);
+        if let Some(measure) = &self.measure {
+            self.paint_distances(ui, &dl, &place, measure);
+            self.paint_rulers(ui, &dl, &place, measure);
+        }
         for (i, to) in lines.into_iter().enumerate() {
             let Some(to) = to else { continue };
             let p = place.to([to, to]);
@@ -376,6 +436,25 @@ impl Flat<'_> {
     fn picked(&self) -> Option<(usize, &Part<'_>)> {
         let i = self.picked?;
         Some((i, self.parts.get(i)?))
+    }
+
+    /// The strip beside the right edge that takes hold of it.
+    fn touch_edge(&self, ui: &Ui, place: &Place) -> Option<Touch> {
+        let (a, b) = place.rect(&[0.0, 0.0, self.size[0], self.size[1]]);
+        let end = [0, 1].map(|i| place.corner[i] + place.room[i]);
+        let (top, foot) = (a[1].max(place.corner[1]), b[1].min(end[1]));
+        let (from, to) = (b[0].max(place.corner[0]), (b[0] + EDGE_HIT).min(end[0]));
+        if to <= from || foot <= top {
+            return None;
+        }
+        aside(ui, || {
+            ui.set_cursor_screen_pos([from, top]);
+            let on = touch(ui, &format!("##{}-edge", self.id), [to - from, foot - top], &Tip::new("Width", "Drag it to make the window as wide as you like"));
+            if on.hovered || on.held {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+            }
+            Some(on)
+        })
     }
 
     fn touch_grips(&self, ui: &Ui, place: &Place) -> Vec<(Side, Touch)> {
@@ -486,6 +565,18 @@ impl Flat<'_> {
                 view.fitted &= by == [0.0; 2];
                 if !ui.is_mouse_down(MouseButton::Middle) && !ui.is_mouse_down(MouseButton::Left) {
                     view.hand = Hand::None;
+                }
+                [None; 2]
+            }
+            Hand::Edge { off, fitted } => {
+                ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+                let to = (at[0] - off).round().max(1.0);
+                let done = !ui.is_mouse_down(MouseButton::Left);
+                if done {
+                    (view.hand, view.fitted) = (Hand::None, fitted);
+                }
+                if done || to != self.size[0] {
+                    hits.push(Hit::Widen { to, done });
                 }
                 [None; 2]
             }
@@ -665,6 +756,13 @@ mod tests {
         v.fit();
         v.settle([640.0, 480.0], [672.0, 900.0]);
         assert_eq!(v.zoom(), 1.0);
+    }
+
+    #[test]
+    fn a_box_is_found_on_the_screen() {
+        let mut v = View::default();
+        v.settle([640.0, 480.0], [672.0, 512.0]);
+        assert_eq!(v.on_screen([100.0, 50.0], [672.0, 512.0], &[0.0, 0.0, 640.0, 480.0]), ([116.0, 66.0], [756.0, 546.0]));
     }
 
     #[test]

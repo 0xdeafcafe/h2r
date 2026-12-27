@@ -690,7 +690,7 @@ impl App {
                 let (shown, screen) = match self.ui_screens.pick.as_ref().filter(|_| open) {
                     Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
                     Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
-                    None => ("UI screens".to_owned(), None),
+                    None => ("Menus and HUD".to_owned(), None),
                 };
                 let others: Vec<String> = self
                     .ui_screens
@@ -1695,7 +1695,7 @@ impl App {
                 return;
             }
             if !self.rules.form_step(undo) {
-                self.info("What you typed is undone in the text: click in it and press Cmd+Z");
+                self.info(host_shell::words::fixed("What you typed is undone in the text: click in it and press Cmd+Z"));
             }
             return;
         }
@@ -1730,10 +1730,10 @@ impl App {
             return;
         }
         if let Doc::Sound(id) = doc {
-            let done = self.mixes.get_mut(id).ok().and_then(|m| m.undo_redo(undo));
-            self.mix_follow(id);
-            if done.is_none() {
-                self.edit_nothing(undo);
+            match self.mix_undo_redo(id, undo) {
+                Ok(Some(_)) => {}
+                Ok(None) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
             }
             return;
         }
@@ -1772,7 +1772,19 @@ impl App {
             return;
         }
         self.sync_tags();
-        match self.doc_step(id, undo) {
+        let mut last = self.doc_next_serial(id, undo);
+        let mut done = self.doc_step(id, undo);
+        // The steps of this tag that were made together with it go along
+        // (`app::together`).
+        while matches!(done, Ok(Some(_)))
+            && let (Some(was), Some(next)) = (last, self.doc_next_serial(id, undo))
+            && next != was
+            && self.together.join(was, next)
+        {
+            done = self.doc_step(id, undo);
+            last = Some(next);
+        }
+        match done {
             Ok(Some((_, what))) => {
                 let verb = if undo { "undid" } else { "redid" };
                 self.info(format!("{verb} {what} in {}", self.doc_title(doc)));

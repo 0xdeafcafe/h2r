@@ -1,6 +1,6 @@
 # Voice cloning: new lines in a game character's voice
 
-Status: Partly built. The dataset builder, the jobs, the provider, the API and the Voice screen (setup steps, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
+Status: Partly built. The dataset builder, the jobs, the provider, the API and the Voice screen (setup steps, variants the assistant writes, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
 Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Whisper`), `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `api/voice_screen.rs`, `voice/maker.rs` (`Maker`), `ui/screens/voice/` (the [Voice screen](design/voice.md)). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_screen/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
 Switch: `H2_WHISPER_CLI`.
 
@@ -102,7 +102,7 @@ the Voice screen's Set up how far the step is.
 
 **Not available: saying and training.** `say` and `train` refuse with
 "No voice that runs on this Mac can say new lines yet"
-(`sidecar::NO_MODEL`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
+(`sidecar::no_model`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
 Rust or C++ port Studio can run, so cloning a line and the fine-tune wait
 for one. The datasets, the jobs, the provider, the API and the setup
 chain still run, over the fake sidecar in tests (`voice/fake.rs`).
@@ -236,12 +236,12 @@ clip's own text.
 ## New lines
 
 A **new line** is the whole job of "give this character a line the disc
-does not have", from the [Voice screen](design/voice.md) or from the Chat
+does not have", from the [Voice screen](design/voice.md) or from the assistant
 ([agent-api-media.md](agent-api/agent-api-media.md), "New lines").
 
 ```text
  words + scene          draft (app/new_line.rs)       takes (app/voice_takes.rs)
- typed, or the Chat --> text, how it is said,    --> one at a time on a thread,
+ typed, or the assistant --> text, how it is said,    --> one at a time on a thread,
  (voice.newline.offer)  what it becomes              each on the voice's list
                                                        |  (voices/<id>/made.json)
                                                        v
@@ -267,8 +267,8 @@ does not have", from the [Voice screen](design/voice.md) or from the Chat
    `Sidecar::stopper`); the shared model's install runs on to its end. A
    chain that did work ends by saying a first line in the new voice
    (`Setup::sample`).
-2. **The Chat.** `voice.newline.write` sends one message into the Chat's Rush
-   session (`rush session send`) with the character's name, the scene the
+2. **The assistant.** `voice.newline.write` sends the assistant one
+   message with the character's name, the scene the
    user typed and the sound's tag path, and asks it to answer with
    `voice.newline.offer`. **No dataset line, subtitle or audio is in that
    message**: the disc's text and sound stay on the machine (the owner's
@@ -397,7 +397,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 - The filters, the resampler, the manifest, the reference pick and the
   build over invented maps: **Test** `voice/dataset/tests.rs`.
 - The inventory: three games, an exact, normalised and fuzzy match, an ambiguous tag and a contested subtitle, a transcribed clip, an unmatched subtitle, the filters and paging, no text in the aggregate: **Test** `voice/inventory/tests.rs`; every file under `<data root>/voices` byte-identical after a read: **Test** `api/voice_inventory/tests.rs`.
-- New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the steps, the made list, Stop, the kept line's kind, lips and mark, the user's own voices: **Test** `api/voice_screen/tests.rs`; the tag and CSV rules: **Test** `app/new_line.rs`.
+- New lines: the setup chain end to end, the assistant's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and a fake program behind the assistant); the steps, the made list, Stop, the kept line's kind, lips and mark, the user's own voices: **Test** `api/voice_screen/tests.rs`; the tag and CSV rules: **Test** `app/new_line.rs`.
 - The jobs, the install on first use, the clone's line and loudness, the
   fine-tune record: **Test** `api/voice_clone/tests.rs` (fake sidecar).
 - The install stamp, the 16 kHz copy, `whisper-cli` and the refusal of `say` and `train`: **Test** `voice/tests.rs`
@@ -408,7 +408,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 
 ## Not verified
 
-- New lines on a real disc: the setup chain's four steps in a row, the three takes' sound, the Chat's reply through a real Rush session.
+- New lines on a real disc: the setup chain's four steps in a row, the three takes' sound, the assistant's reply from a real program.
 - That the game draws a kept line's subtitle outside a cutscene, and in a mission that was changed this way: the build is tested on invented maps only.
 - The folders and speaker codes of `CHARACTERS` against a disc.
 - That subtitle string ids are named as their sounds, and how many lines

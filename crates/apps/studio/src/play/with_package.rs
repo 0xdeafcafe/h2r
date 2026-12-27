@@ -34,7 +34,7 @@ const WITHOUT: &str = "Play's menu starts the level without the package";
 
 /// Everything a copy with the package in it was made of.
 #[derive(PartialEq)]
-struct Of {
+pub(crate) struct Of {
     with: String,
     on: Vec<PackageId>,
     /// The world, its placements, tags, geometry and pixels, and new lights.
@@ -48,9 +48,19 @@ struct Of {
 }
 
 impl Of {
+    /// The open level with the package in front of it, for a file that is
+    /// made of the two ([`App::read_play_package`] comes first).
+    pub(crate) fn level(app: &App) -> Self {
+        Self::of(app, app.level_package().map_or("", |w| w.key.as_str()), None)
+    }
+
     fn now(app: &App, with: &With, variant: Option<&str>) -> Self {
+        Self::of(app, &with.key, variant)
+    }
+
+    fn of(app: &App, with: &str, variant: Option<&str>) -> Self {
         Self {
-            with: with.key.clone(),
+            with: with.to_owned(),
             on: ids_of(&app.package_set()),
             document: [
                 app.session.world_rev(),

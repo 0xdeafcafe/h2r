@@ -72,7 +72,7 @@ impl Studio {
             cells.push((Does::Nothing, bar::Status { id: "status-nothing", words: "Nothing open", does: "Open a disc image or a game folder, then one of its maps", acts: false, icon: None, work: None }));
         }
         let info = app.said().map(plain::said).filter(|words| Some(words) != error.as_ref()).map(|words| one_line(&words));
-        let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { said.hint.clone() });
+        let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { host_shell::words::say(&said.hint).into_owned() });
         let mode = if nothing { Mode::Nothing } else { Mode::Ready };
         let shown: Vec<bar::Status<'_>> = cells.iter().map(|(_, cell)| *cell).collect();
         let hit = bar::status(ui, mode, r.size[0], &hint, &shown).map(|n| cells[n].0);

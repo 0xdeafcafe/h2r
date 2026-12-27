@@ -2406,11 +2406,11 @@ impl Editor {
                     screens::open(menu)?;
                 }
             }
-            Tools => screens::request(Kind::Tools)?,
-            Settings => screens::request(Kind::Settings)?,
+            Tools => screens::request(screens::links::page(screens::links::TOOLS)?)?,
+            Settings => screens::request(screens::links::page(screens::links::TOOL_SETTINGS)?)?,
             Overlays => screens::open(sheet::overlays_with(self.tool.overlays, self.dev_view))?,
             PieceSize { .. } => return self.open_size(),
-            Menu => screens::request(Kind::Menu)?,
+            Menu => screens::request(screens::links::page(screens::links::MENU)?)?,
             BuildGround => return self.start_ground(tick, false, None),
             GenerateNav => return self.start_nav(tick, None),
             TestWaves => return self.test_waves(tick, None),

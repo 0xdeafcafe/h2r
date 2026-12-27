@@ -802,6 +802,10 @@ impl App {
     /// reason (`drop.apply`).
     #[cfg(feature = "native")]
     pub fn take_file(&mut self, path: PathBuf) {
+        // While the assistant is typed in, it goes along with the message.
+        if self.frame.assistant.keys {
+            return self.assistant_attach(path);
+        }
         if self.frame.disc_asked && self.home_front() && is_source(&path) {
             self.frame.disc_dropped = Some(path);
             return;

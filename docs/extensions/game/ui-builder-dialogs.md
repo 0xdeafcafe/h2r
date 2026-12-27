@@ -164,7 +164,9 @@ placed over the logo, and neither is retail's. The `placement` check
 
 - the body at 72;
 - a code page's body above 45;
-- every cell at top 6;
+- every cell at top 6, or at top 24 on the `code` view, whose cells are
+  under two lines of body and over the status line, clear of both
+  ([ui-views.md](ui-views.md));
 - a one-line status under a one-line body in the band, when it fits.
 
 Longer bodies (the gamertag page, the recovery page) still run over the
@@ -299,14 +301,15 @@ rows, the way the game's own settings dialogs are. The target look is the lobby'
 |---|---|---|---|---|---|
 | `QuickOptions` | 222, `quick_options` | layout 1 | skin 2 (label and value), 11 rows at (-254, 87) | `fs_dialog`, full screen | no, `mainmenu` only |
 | `Large` | 240, `error_dialog_large` | layout 2 | skin 0 (one text), 2 rows at (-235, 30) | `dialog1`/`dialog2` and corners | yes |
+| `Small` | 33, `confirmation_dialog` | layout 3, 244 wide | skin 0, 2 rows at (-106, -20) | the same four, brought together: 283 wide | yes |
 
 Quick Options' help line (`QUICK_HELP`, above the list) is where a
 settings dialog says what the window is for; its game type picture
 (bitmap 1) is the retail dialog's content and is left out
 (`content_bitmaps`). A
 row's value goes in the skin's value column on Quick Options and after
-the label on the large dialog (`DialogBase::style`). The disc test holds
-`DialogGeometry::fallback_for` to the disc for both.
+the label on the large and small dialogs (`DialogBase::style`). The disc
+test holds `DialogGeometry::fallback_for` to the disc for each.
 
 **Quick Options inside** (read off `mainmenu.map`'s `quick_options` tag
 and its strings). It is not the Controls tag's list with the skulls

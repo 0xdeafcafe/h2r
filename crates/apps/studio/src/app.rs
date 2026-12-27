@@ -54,7 +54,7 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
-mod kept;
+pub(crate) mod kept;
 mod kept_geometry;
 mod save_to_package;
 pub(crate) mod building;
@@ -63,7 +63,10 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod replaced_map;
+pub mod notices;
 pub(crate) mod share_map;
+pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
@@ -72,6 +75,7 @@ pub mod hud_doc;
 pub mod hud_kit;
 pub mod pieces;
 pub mod package_hud;
+pub mod menus;
 pub mod shapes;
 pub mod kinds;
 pub mod live;
@@ -85,6 +89,8 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod map_undo;
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub(crate) mod together;
 pub mod side_reads;
 pub mod saves;
 pub mod field_clip;
@@ -205,6 +211,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod playtest_words;
 pub mod map_review;
+pub mod sim_work;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -302,8 +309,10 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub(crate) mod change_sets;
+pub(crate) mod assistants;
 pub mod agent_edit;
-pub mod chat_session;
+pub mod rush_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
@@ -336,6 +345,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod training;
 pub(crate) mod screen_kit;
+pub mod ui_flow;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -559,6 +569,9 @@ pub enum Action {
     /// (`play::possession`): the object handle, or with none what is picked,
     /// else what the player looks at. It comes with the keys.
     TakeOver(Option<u32>),
+    /// Get in a vehicle the level places, by its block and entry: with
+    /// nobody playing, the game is started for it (`play::need`).
+    GetIn((scenario_edit::BlockKind, usize)),
     /// Out of the vehicle, or back to the player's own body.
     GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
@@ -567,6 +580,8 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        /// In place of the map of its name (`app::replaced_map`).
+        replace: bool,
     },
     Undo,
     Redo,
@@ -577,6 +592,10 @@ pub enum Action {
     /// `doc.undo`).
     UndoIn(ToolKind),
     RedoIn(ToolKind),
+    /// Undo (`undo`) or redo the last step of the models: their meshes', with
+    /// what was painted with it, their tags' and their pictures', as their
+    /// page does, whatever is in front (the agent API's `doc.undo`).
+    StepModel { undo: bool },
     /// Set one field of a placement, checked by the scenario first. Edits
     /// with the same merge key in a row are one undo step (a drag).
     SetField {
@@ -963,8 +982,13 @@ pub enum Action {
     PackageHud(String, package_hud::PackageHudAction),
     /// Clanker training (`app::training`).
     Training(Box<training::TrainingAction>),
+    /// A level run with no picture (`play::apart`).
+    Apart(crate::play::apart::Op),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    Menus(menus::MenusAction),
     /// Write the map with the HUD edits as a new `.map`.
     HudSaveAs(PathBuf),
     /// A write from the generic field panel into the selected widget's
@@ -1168,22 +1192,22 @@ pub struct App {
     camera_fov: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Chat's listener beside it, the socket the Chat's session is
-    /// given (`app::chat_session`).
-    chat_socket: Option<PathBuf>,
+    /// The listener beside it that the assistant's tools call: the owner's
+    /// API without the owner's verdicts (`api::scope`).
+    pub(crate) chat_socket: Option<PathBuf>,
     /// The Director's listener beside it, the socket the Director's
     /// session is given (`director.act`, `director.obs`).
     director_socket: Option<PathBuf>,
-    /// The Chat's session id, kept in the workspace (`app::chat_session`).
-    chat_session: Option<String>,
-    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
-    chat_outbox: Vec<String>,
-    /// Where the Chat stands and how the last message to it went, as the
-    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
-    pub(crate) chat_link: chat_session::ChatLink,
-    pub(crate) chat_sent: Option<chat_session::ChatSend>,
-    /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
+    /// The owner's conversations with Claude or Codex.
+    pub assistant: crate::assistant::Assistant,
+    /// The Agent requests sent to the assistant, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
+    /// How assistants work here (`app::assistants`).
+    pub(crate) assistants: assistants::Assistants,
+    /// How the change set in the Review panel stands (`app::change_sets`).
+    compared: change_sets::Compared,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1234,7 +1258,7 @@ pub struct App {
     /// The packages under the data root.
     packages: Vec<editor_core::packages::PackageEntry>,
     /// The package entry open in the scenario tool.
-    opened_package: Option<String>,
+    pub(crate) opened_package: Option<String>,
     source_assets: Vec<Option<assets::SourceAsset>>,
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
@@ -1299,6 +1323,9 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// What the person is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
     /// What Halo 1 and Halo 3 have to place.
@@ -1337,6 +1364,8 @@ pub struct App {
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
     sharing: share_map::Sharing,
+    /// The level made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1443,6 +1472,8 @@ pub struct App {
     pub sim: simulation::Sim,
     /// Clanker training (docs/apps/studio/design/training.md).
     pub training: Box<training::Training>,
+    /// The level that runs with no picture, if one does.
+    pub apart: crate::play::apart::Apart,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1453,6 +1484,7 @@ pub struct App {
     pub board: pieces::Board,
     /// It in every shape of the window and of the split screen at once.
     pub shapes: shapes::Shapes,
+    pub menus: menus::Menus,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1671,21 +1703,23 @@ impl App {
             map_review: Default::default(),
             sim: Default::default(),
             training: Default::default(),
+            apart: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
             shapes: Default::default(),
+            menus: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
             chat_socket: None,
             director_socket: None,
-            chat_session: None,
-            chat_outbox: Vec::new(),
-            chat_link: Default::default(),
-            chat_sent: None,
+            assistant: Default::default(),
             agent_edits: Default::default(),
+            together: Default::default(),
+            assistants: Default::default(),
+            compared: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),
@@ -1741,6 +1775,7 @@ impl App {
             fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            notices: Default::default(),
             piece_models: Default::default(),
             other_games: Default::default(),
             building: Default::default(),
@@ -1762,6 +1797,7 @@ impl App {
             new_map_error: None,
             new_map_written: None,
             sharing: Default::default(),
+            xbox: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: Default::default(),
@@ -1873,6 +1909,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
@@ -2457,6 +2494,11 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::GetIn(entry) => {
+                if let Err(why) = crate::play::possession::get_in(self, entry) {
+                    self.error(why);
+                }
+            }
             Action::GiveBack => {
                 if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
                     self.error(why);
@@ -2470,10 +2512,10 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template } => {
+            Action::NewMap { title, kind, template, replace } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
+                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2535,6 +2577,11 @@ impl App {
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),
             Action::UndoIn(tool) => self.undo_redo(tool, true),
             Action::RedoIn(tool) => self.undo_redo(tool, false),
+            Action::StepModel { undo } => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
             Action::SetField {
                 block,
                 index,
@@ -2736,6 +2783,7 @@ impl App {
                 self.update.request_relaunch();
                 self.quit = true;
             }
+            Action::Menus(action) => self.run_menus(action),
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 // The text typed into the field is the screen's it was
@@ -2749,6 +2797,7 @@ impl App {
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
+                self.menus_shown();
                 // A retail screen shows the open menu map's edits of its
                 // tag, saved ones too.
                 if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {
@@ -2787,6 +2836,11 @@ impl App {
             }
             Action::Training(action) => {
                 if let Err(why) = self.training_act(*action) {
+                    self.error(why);
+                }
+            }
+            Action::Apart(op) => {
+                if let Err(why) = self.apart_act(op) {
                     self.error(why);
                 }
             }
@@ -3155,6 +3209,10 @@ impl App {
         })
         .map_err(|why| eprintln!("studio: no scene palette: {why}"))
         .ok()
+    }
+
+    pub(crate) fn halo2_fallback(&self) -> Option<&Path> {
+        self.halo2_fallback.as_deref()
     }
 
     /// The Halo 2 disc (an image, an extracted disc folder or its

@@ -273,7 +273,8 @@ the Game menu or with **Turn on** beside Play once a sound is saved.
 ### Taking out
 
 What was added to a sound can be taken out of it, in the package. The tracks
-on the screen stay open and go nowhere, and no undo brings the place back.
+on the screen stay open and go nowhere. It is one step of theirs, named for
+what went (**Undo Take out take 3**).
 
 | Button | Takes out | Is there for |
 |---|---|---|
@@ -286,6 +287,16 @@ The takes or tracks after it are called one less, in their files, in their
 documents and in the tabs that are open. The document of what was taken out is
 kept beside the others as `out-<its name>.mix.yaml` (`app/mixes/take_out.rs`).
 A sound that a track played stays a sound of the package.
+
+| Undo of it | How |
+|---|---|
+| puts the files back as they were, to the byte: the sounds, their settings, the documents, the looping sound and the mouths | it reverts the changes that taking out made in the package's journal, the last first, all or none ([the journal](../../../tools/workspace/package-journal.md#how-it-works), `App::changes_revert`) |
+| gives every open tab of the package its number again, at every step, and what it went into to one that went nowhere | `take_out::Gone`, `Project::taken` |
+| is refused, and changes nothing, when one of those files was written since, by a save or another taking out | the reason names the change that wrote it, or the file |
+
+Redo takes it out again the same way. The step is of the tab it was asked in
+and goes with that tab. The journal keeps the changes, and
+**Changes** can revert them later.
 
 ## Saves
 

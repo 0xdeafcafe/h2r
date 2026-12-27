@@ -277,6 +277,13 @@ struct Undone {
     at: u64,
 }
 
+/// What [`History::try_out`] set aside, for [`History::take_back`].
+#[derive(Debug)]
+pub struct Tried {
+    done: usize,
+    undone: Vec<Undone>,
+}
+
 /// Undo and redo stacks over a [`Scenario`].
 #[derive(Clone, Debug, Default)]
 pub struct History {
@@ -454,6 +461,27 @@ impl History {
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
     }
+    /// Commands from here on may be taken back whole ([`Self::take_back`]).
+    /// What Redo had is set aside, for a new command drops it.
+    pub fn try_out(&mut self) -> Tried {
+        self.seal();
+        Tried { done: self.done.len(), undone: std::mem::take(&mut self.undone) }
+    }
+
+    /// Take back every command since `tried`, as if none had been made: they
+    /// are no steps to redo, and Redo has what it had.
+    pub fn take_back(&mut self, scenario: &mut Scenario, tried: Tried) -> Result<()> {
+        while self.done.len() > tried.done {
+            let Some(applied) = self.done.pop() else { break };
+            if let Err(e) = revert(scenario, &applied.before) {
+                self.done.push(applied);
+                return Err(e);
+            }
+        }
+        self.undone = tried.undone;
+        Ok(())
+    }
+
     /// Stop the last command from merging with the next one (end of a drag).
     pub fn seal(&mut self) {
         if let Some(last) = self.done.last_mut() {

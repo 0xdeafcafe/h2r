@@ -33,7 +33,7 @@ use tags::geometry_write::{
 
 use crate::skin::Reskin;
 use crate::visibility;
-use crate::write::{SectionSource, Stream};
+use crate::write::{SectionSource, Stream, rebox_uv};
 
 /// Most vertices, or indices, a section holds (`u16` counts).
 pub(crate) const SECTION_MAX: usize = 0xffff;
@@ -45,8 +45,9 @@ const PART_KIND_DECAL: u16 = 3;
 pub(crate) struct Options<'a> {
     /// The model's compression box (possibly grown).
     pub compression: Option<&'a Compression>,
-    /// Every compressed position is quantised again (the box changed).
-    pub requantise: bool,
+    /// The box the section's bytes are in, when `compression` is another:
+    /// every vertex is then quantised again.
+    pub was: Option<&'a Compression>,
     /// The section is a sky model's: strip parts are refused.
     pub sky: bool,
     /// Rebuild the visibility code and table when the section has them.
@@ -398,7 +399,8 @@ fn row(
             }
         }
         k if k.is_position() => {
-            if d & dirty::POSITION != 0 || o.requantise {
+            let moved = || o.was.zip(o.compression).is_some_and(|(was, now)| was.position != now.position);
+            if d & dirty::POSITION != 0 || moved() {
                 let b = o
                     .compression
                     .ok_or("compressed positions without a box")?
@@ -443,6 +445,9 @@ fn row(
                     })?;
                     row[2 * axis..2 * axis + 2].copy_from_slice(&q.to_le_bytes());
                 }
+            } else if let Some((was, now)) = o.was.zip(o.compression) {
+                rebox_uv(&mut row, &was.texcoord, &now.texcoord)
+                    .ok_or_else(|| format!("vertex {i}'s texture coordinate does not fit the model's coordinate box"))?;
             }
         }
         VertexKind::LightmapTexcoord if d & dirty::LIGHTMAP != 0 => {

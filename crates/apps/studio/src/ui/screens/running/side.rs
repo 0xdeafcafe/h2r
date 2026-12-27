@@ -1,21 +1,24 @@
 //! The panes round the objects and the passes: the game's session, what it
 //! holds in memory, and the object that is picked.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 
 use super::{Does, GO, TAG, instead, lacks, old, say};
+use crate::app::App;
 use crate::play::engine::live::{Live, Selected, State, Which, bytes, span};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::live;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, fact, opens, words_in};
+use crate::ui::screens::world::TEAMS;
 use crate::ui::shell::Cx;
 
 /// A line the game gave a value for; one it has not is not shown.
@@ -102,7 +105,28 @@ fn unread(live: &Live) -> &'static str {
     }
 }
 
+/// Room for what stands under the two programs' numbers in a short pane.
+const UNDER: f32 = 160.0;
+
+/// How long a picture took.
+fn took(t: Duration) -> String {
+    format!("{:.1} s", t.as_secs_f32())
+}
+
+/// How many characters are put down at once.
+const COUNTS: [u16; 5] = [1, 2, 4, 8, 16];
+
 pub(super) struct Side {
+    cost: bool,
+    apart: bool,
+    /// What is set up in the mission: folded away or not, the squad's row in
+    /// what the mission named, how many of it, the team, and the projectile's
+    /// row in the level's.
+    setup: bool,
+    squad: usize,
+    count: usize,
+    team: usize,
+    projectile: usize,
     level: bool,
     process: bool,
     code: bool,
@@ -116,6 +140,13 @@ pub(super) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
+            cost: true,
+            apart: false,
+            setup: false,
+            squad: 0,
+            count: 2,
+            team: 0,
+            projectile: 0,
             level: true,
             process: true,
             code: true,
@@ -129,24 +160,185 @@ impl Default for Side {
 }
 
 impl Side {
+    /// What the renderer and Studio's own game cost
+    /// (docs/apps/studio/level-view.md, "What it costs"). What was not
+    /// measured has no line.
+    fn cost(&mut self, ui: &Ui, app: &mut App, now: Instant) {
+        if !app.session.is_open() || !opens(ui, "running-cost", "Renderer and game", "", &mut self.cost) {
+            return;
+        }
+        app.pairing.cost.read(now);
+        let p = &app.pairing;
+        for (id, name, side) in [("renderer", "Renderer", p.cost.renderer), ("own-game", "Game", p.cost.game)] {
+            let runs = side.pid.map_or_else(|| "Not running".to_owned(), |pid| format!("Runs, process {pid}"));
+            given(ui, id, name, "Whether ick runs it for this level", Some(runs));
+            given(ui, &format!("{id}-memory"), "Memory", "What the whole process holds", side.memory.map(bytes));
+            given(ui, &format!("{id}-first"), "First picture", "How long the level took to be there at all", side.clock.first.map(took));
+            given(ui, &format!("{id}-whole"), "Whole picture", "How long it took with every texture and light in", side.clock.whole.map(took));
+        }
+        let own = &p.game_own;
+        if p.cost.game.pid.is_none() {
+            let early = own.warm_off.unwrap_or("Soon: this Mac is idle and has room");
+            given(ui, "early", "Ready early", "Whether the game starts before you need it, or why not yet", Some(early));
+        } else {
+            given(ui, "unused", "Not used for", "It ends after a while of this, and the renderer draws on", own.unused.map(|t| span(t.as_millis() as u64)));
+            given(ui, "kept", "Kept because", "Why it does not end by itself", own.kept);
+        }
+    }
+
+    /// The mission that runs with no picture (docs/apps/studio/playtest.md,
+    /// "A campaign level with no picture"): how far it is, how fast it goes,
+    /// and a look at it in the World.
+    fn apart(&mut self, ui: &Ui, app: &mut App) {
+        use crate::play::apart::{Op, PACES, off};
+        if !opens(ui, "running-apart", "Mission with no picture", "", &mut self.apart) {
+            return;
+        }
+        app.apart.poll();
+        let (said, runs) = (app.apart.said(), app.apart.runs());
+        let mut op = None;
+        if runs {
+            let state = if said.answers { "Running" } else { "Starting" };
+            given(ui, "apart-state", app.apart.level().unwrap_or("Level"), "It has no window, no drawing and no sound", Some(state));
+            given(ui, "apart-tick", "Tick", "How far the game is, 30 to a second of its clock", said.tick);
+            given(ui, "apart-speed", "Speed", "Over the last second", said.speed.map(crate::app::playtest_words::speed));
+            given(ui, "apart-memory", "Memory", "What the whole process holds", app.apart.pid().and_then(mem_watch::footprint).map(bytes));
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let on = PACES.iter().position(|(id, _)| Some(*id) == said.pace.as_deref()).unwrap_or(0);
+            let names = PACES.map(|(_, name)| name);
+            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
+            let tip = Tip::new("Pace", "The most it may go at. It is the same game at any pace");
+            if let Some(n) = Combo::new("running-apart-pace", tip, names[on], room).choose(ui, &names, on) {
+                op = Some(Op::Pace(PACES[n].0.to_owned()));
+            }
+            end_at(ui, [x, y + space::ICON + size::FIELD]);
+            if button(ui, Button::new("apart-look", "Look at it", "Shows everything in the World as it is at this moment").icon(Icon::Target)) {
+                op = Some(Op::Look);
+            }
+            let (words, does) = if app.apart.follows {
+                ("Leave it at that", "The last look stays in the World")
+            } else {
+                ("Follow it", "Looks again and again while the World shows the level")
+            };
+            if button(ui, Button::new("apart-follow", words, does).icon(Icon::Repeat)) {
+                op = Some(Op::Follow(!app.apart.follows));
+            }
+            op = self.set_up(ui, app, &said).or(op);
+            if button(ui, Button::new("apart-stop", "Stop it", "Ends the mission. The last look stays").icon(Icon::Stop)) {
+                op = Some(Op::Stop);
+            }
+        } else {
+            let does = "Runs the open campaign level out of sight, beside any game in the World";
+            if button(ui, Button::new("apart-start", "Run it", does).icon(Icon::Play).off(off(app))) {
+                op = Some(Op::Start(None));
+            }
+        }
+        if app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the look away", "The World shows the level as it is placed again")) {
+            op = Some(Op::Forget);
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::ICON]);
+        if let Some(why) = said.refused.as_deref().or(app.apart.over().filter(|_| !runs)) {
+            words_in(ui, why);
+        }
+        if let Some(op) = op
+            && let Err(why) = app.apart_act(op)
+        {
+            app.error(why);
+        }
+    }
+
+    /// What can be put into the mission that runs: some of a squad, the
+    /// object that is picked, or a shot. What came of it is seen in a look.
+    fn set_up(&mut self, ui: &Ui, app: &App, said: &crate::play::apart::Said) -> Option<crate::play::apart::Op> {
+        use crate::play::apart::{Op, Set, drop_picked, looked_at, shot_from};
+        if !opens(ui, "running-apart-setup", "Put something in it", "", &mut self.setup) {
+            return None;
+        }
+        let list = |id: &str, tip: Tip<'_>, words: &[&str], on: &mut usize| {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
+            *on = (*on).min(words.len().saturating_sub(1));
+            if let Some(n) = Combo::new(id, tip, words.get(*on).copied().unwrap_or("None"), room).choose(ui, words, *on) {
+                *on = n;
+            }
+            end_at(ui, [x, y + space::ICON + size::FIELD]);
+        };
+        let mut op = None;
+        if said.squads.is_empty() {
+            if button(ui, Button::new("apart-squads", "Name its squads", "Asks the mission which squads it has").icon(Icon::Squad)) {
+                op = Some(Op::Squads);
+            }
+        } else {
+            let names: Vec<String> = said.squads.iter().map(|s| format!("{}, {}", s.name, s.character.as_deref().unwrap_or("no character"))).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            list("running-apart-squad", Tip::new("Squad", "Whose characters are put down"), &names, &mut self.squad);
+            let counts = COUNTS.map(|n| crate::app::frame::plural(n.into(), "character", "characters"));
+            list("running-apart-count", Tip::new("How many", "They stand round the place you look at"), &counts.each_ref().map(String::as_str), &mut self.count);
+            let mut teams = TEAMS;
+            teams[0] = "The squad's own team";
+            list("running-apart-team", Tip::new("Team", "Put two squads of two teams near each other to see them fight"), &teams, &mut self.team);
+            if button(ui, Button::new("apart-place", "Put them down", "Where the middle of the World's picture is").icon(Icon::Squad)) {
+                let squad = said.squads[self.squad].index.to_string();
+                let team = u16::try_from(self.team).ok().filter(|t| *t > 0);
+                op = Some(Op::Set(Set::Squad { squad, count: COUNTS[self.count], at: looked_at(app), team }));
+            }
+        }
+        let picked = drop_picked(app);
+        let off = picked.as_ref().err().map(String::as_str);
+        let does = "Lets a copy of it fall where the middle of the World's picture is";
+        if button(ui, Button::new("apart-drop", "Drop the picked object", does).icon(Icon::Drop).off(off)) {
+            op = picked.ok().map(Op::Set);
+        }
+        let shots: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"proj").collect();
+        if !shots.is_empty() {
+            let names: Vec<&str> = shots.iter().map(|t| crate::app::tag_tree::leaf(&t.name)).collect();
+            list("running-apart-projectile", Tip::new("Projectile", "What is shot"), &names, &mut self.projectile);
+            let camera = app.session.camera();
+            let tag = format!("{:08x}", shots[self.projectile].id.0);
+            let shot = app.apart.look.as_ref().ok_or_else(|| "Look at it first".to_owned()).and_then(|l| shot_from(l, camera.eye(), camera.forward(), tag));
+            let off = shot.as_ref().err().map(String::as_str);
+            let does = "From where you look, at the character or vehicle in the middle of the picture";
+            if button(ui, Button::new("apart-shoot", "Shoot at it", does).icon(Icon::Target).off(off)) {
+                op = shot.ok().map(Op::Set);
+            }
+        }
+        if let Some(came) = &said.came {
+            words_in(ui, &crate::play::apart::came_to(came));
+        }
+        op
+    }
+
     /// The game's level, process, code and players.
     pub(super) fn session(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
         let ui = cx.ui;
         cx.app.pairing.engine_live.want(Which::Session);
         let now = Instant::now();
+        cx.app.pairing.reads_game(now);
         if let Some(it) = instead(cx.app, Which::Session, now) {
-            say(ui, "running-no-session", &it, false, cx.room);
+            let [w, h] = cx.room;
+            scroll(ui, "##running-cost", cx.room, || {
+                let top = ui.cursor_screen_pos()[1];
+                self.cost(ui, cx.app, now);
+                self.apart(ui, cx.app);
+                let used = ui.cursor_screen_pos()[1] - top;
+                say(ui, "running-no-session", &it, false, [w, (h - used).max(UNDER)]);
+            });
             return None;
         }
         let mut said = lacks(cx.app, Which::Session, now);
         let at = cx.app.pairing.resolver.current().map(|s| (s.origin.name(), s.endpoint.to_string()));
         let live = &cx.app.pairing.engine_live;
-        let s = live.session.as_ref()?;
+        let s = live.session.clone()?;
         let gate = live.gate(Which::Session);
         // A load says its own age (`lacks`).
         said.extend(gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
         let room = live::above(ui, "running-session-said", &said, cx.room);
         scroll(ui, "##running-session", room, || {
+            self.cost(ui, cx.app, now);
+            self.apart(ui, cx.app);
             if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
                 given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());

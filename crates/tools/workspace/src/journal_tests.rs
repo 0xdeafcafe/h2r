@@ -171,6 +171,46 @@ fn revert_refuses_a_field_changed_outside_the_journal() {
 }
 
 #[test]
+fn a_line_that_says_nothing_is_told_from_one_that_is_not_there() {
+    let dir = temp("null");
+    let null = SetLine { path: "sound".into(), from: None, value: serde_yaml_ng::Value::Null };
+    let v0 = vec![set("p-0001", BR, &[line(ROF, 8.0, 10.0), SetLine { value: "a".into(), ..null.clone() }])];
+    let v1 = vec![set("p-0001", BR, &[line(ROF, 8.0, 10.0), null])];
+    save(&dir, &v0, &v1);
+    let j = journal::read(&dir).unwrap();
+    assert!(matches!(&j.changes[0].rows[..], [Row::Field(f)] if f.after == Some(serde_yaml_ng::Value::Null)), "{:?}", j.changes[0].rows);
+    let plan = plan_revert(&j, "c-0001", &v1, &no_files).unwrap();
+    assert_eq!(patch_text(&plan.patches.unwrap()), patch_text(&v0));
+    // And one that said nothing before is that again.
+    save(&dir, &v1, &v0);
+    let plan = plan_revert(&journal::read(&dir).unwrap(), "c-0002", &v0, &no_files).unwrap();
+    assert_eq!(patch_text(&plan.patches.unwrap()), patch_text(&v1));
+}
+
+#[test]
+fn a_change_that_was_reverted_is_in_no_ones_way() {
+    let change = |id: &str, reverts: Option<&str>| journal::Change {
+        id: id.into(),
+        name: id.into(),
+        at: String::new(),
+        by: String::new(),
+        reverts: reverts.map(str::to_owned),
+        moved_from: None,
+        moved_to: None,
+        rows: Vec::new(),
+    };
+    let left = |changes: &[(&str, Option<&str>)], id: &str| {
+        let j = Journal { changes: changes.iter().map(|(id, reverts)| change(id, *reverts)).collect(), ..Journal::default() };
+        journal::standing(&j, id).changes.into_iter().map(|c| c.id).collect::<Vec<_>>()
+    };
+    let undone = [("a", None), ("b", None), ("c", Some("b"))];
+    assert_eq!(left(&undone, "a"), ["a"]);
+    assert_eq!(left(&undone, "c"), ["a", "b", "c"], "the one to revert stays, and what it reverted");
+    // Reverting the revert is redo.
+    assert_eq!(left(&[undone[0], undone[1], undone[2], ("d", Some("c"))], "a"), ["a", "b"]);
+}
+
+#[test]
 fn a_removed_patch_comes_back_where_it_was() {
     let dir = temp("removed");
     let a = set("p-0001", BR, &[line(ROF, 8.0, 10.0)]);

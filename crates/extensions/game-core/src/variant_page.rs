@@ -54,6 +54,7 @@ use crate::skulls_mp::{
 };
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::ids::{self, Family};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::picker::{self, Pick};
 use crate::ui_kit::spec::{Describe, Press, RowKind, RowSpec, ScreenSpec};
 
@@ -64,6 +65,8 @@ pub const EDITED_BLOCK: u32 = EDITED_VARIANT + ext::AT as u32;
 
 /// The page's id for `Open` rows and the loader registry.
 pub const SCREEN: &str = "variant-more-options";
+/// The variant editor's More Options.
+pub const MORE_LINK: Link = Link::new("game:178", "more");
 /// The page's list class (`features.variant-more-options` switches it).
 pub const SCREEN_FEATURE: &str = "variant-more-options";
 /// The row (`features.variant-more-options-row` switches it).
@@ -801,7 +804,7 @@ fn row_chosen(c: &mut Call, request_at: u32) -> Result<Flow, GuestFault> {
     if row != Some(more_row()) {
         return Ok(Flow::Continue);
     }
-    let request = match opening(player, stack, list_class::loader_of(SCREEN)) {
+    let request = match opening(player, stack, MORE_LINK.loader()) {
         Ok(r) => r,
         Err(why) => {
             eprintln!("{why}");

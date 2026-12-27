@@ -401,6 +401,14 @@ impl State<'_> {
         })
     }
 
+    /// The names of the strings of those rows. A row whose words are the
+    /// sample's own has none.
+    pub fn row_strings(&self, list: usize) -> Vec<Option<String>> {
+        let Some(l) = self.sample.and_then(|s| s.panes.get(&self.pane)?.lists.get(&list)) else { return Vec::new() };
+        let shown = l.rows.iter().filter(|f| !f.hide && self.written(f).flatten().is_some());
+        shown.map(|f| f.string.clone().filter(|_| f.text.is_none())).collect()
+    }
+
     /// The footer's legend.
     pub fn footer(&self) -> Option<String> {
         let f = self.sample?.footer.as_ref().filter(|f| !f.hide)?;

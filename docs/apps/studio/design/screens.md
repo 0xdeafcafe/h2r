@@ -46,7 +46,7 @@ helps you work on it is a pane beside it. What stops you to ask is a dialog.
 |          | |s |                                | |  Changes, uses  |
 |          | +--+--------------------------------+ |                 |
 |          |  bottom: Problems, Output, Review,    |                 |
-|          |  Console, Chat, Timeline              |                 |
+|          |  Console, Timeline                    |                 |
 +----------+---------------------------------------+-----------------+
  status
 ```
@@ -114,7 +114,7 @@ Tools for whoever builds ick.
 | Output | Bottom | Jobs and what they print | Jobs, activity, logs |
 | Review | Bottom | Work waiting for a verdict | Review, concepts, look proposals, plan |
 | Console | Bottom | A shell, and the game's own console | Terminal |
-| Chat | Bottom | The agent | Agent, Ask |
+| Assistant | Right | Your own Claude or Codex | Ask Agent, Ask AI |
 | Timeline | Bottom | Tracks of what is open | Cinematic, clip, effect and sound timelines |
 | Events | Bottom | When this, do that | Level events |
 | Pieces that fit | Bottom | The pieces that close the picked edge, with the Building tool | |
@@ -190,7 +190,7 @@ and the file of the same name.
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | built: `screens/hud/`, `screens/fonts/` |
-| UI screens | built: `screens/ui_screens/` |
+| Menus and HUD | built: `screens/menus/`, `screens/ui_flow/` |
 | Text | built: `screens/strings/` |
 | Package | `screens/package/`, `screens/changes/`, `screens/versions/`, `patches.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
@@ -204,7 +204,7 @@ and the file of the same name.
 | Extract | `screens/extract/` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
-| Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |
+| Problems, Output, Review, Console | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |
 | Dialogs | `new_map_dialog.rs`, `new_tag.rs`, `pending_edits.rs`, `mesh_ask.rs`, `file_dialog.rs`, `about.rs` |
 
 The material and effect editors are in `crates/apps/studio/src/fields/`

@@ -724,6 +724,10 @@ fn a_share_is_checked_in_words_and_sent_as_the_signed_in_account() {
     let (c, why) = message(api.call(&mut app, m::PACKAGE_SHARE, json!({"id": "mine"})));
     assert_eq!(c, code::REFUSED);
     assert!(why.starts_with("Its description is newer here."), "{why}");
+    let sent = call(&mut api, &mut app, m::PACKAGE_SHARE_WORDS, json!({"id": "mine"}));
+    assert_eq!((&sent["sent"], &sent["package_id"]), (&json!(["description"]), &on["package_id"]));
+    let on = call(&mut api, &mut app, m::PACKAGE_SHARED, json!({"id": "mine"}));
+    assert_eq!(on["on_live"], "same");
 }
 
 #[test]

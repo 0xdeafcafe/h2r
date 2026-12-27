@@ -21,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_proto::RpcError;
+use assets::ResourceFiles;
 use map::{FourCC, TagId};
 use content_kit::Style;
 use content_kit::inject::Costs;
@@ -33,6 +34,7 @@ use studio_proto::{code, method as m};
 use tags::model::RenderModelGeometry;
 use tags::object::{Context, ObjectHeader, VariantChoice, is_object_group};
 
+use super::doing::doing;
 use super::scenario::{group_text, tag_id};
 use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
@@ -42,7 +44,9 @@ use crate::app::in_hands::{
     FIRST_PERSON_SIZE, UNIT_RIGHT_HAND, WEAP_FIRST_PERSON, fp_pose, hold, player_count, player_hands, player_unit, weapon_entry,
 };
 use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
-use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Shot, Still, Stood, told};
+use crate::app::edited_map::AnyMap;
+use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Of, Shot, Still, Stood, told};
+use crate::app::tag_browse::ShownMap;
 
 /// The `model.*` provider: the map it reads, and a GPU for renders.
 #[derive(Default)]
@@ -63,6 +67,11 @@ struct Open {
     pogo: bool,
     kit: Option<Kit>,
     ctx: Context,
+    /// The level it follows (`Session::world_rev`): the file is read again
+    /// once that was opened again.
+    world: u64,
+    /// The same map with what is not saved in it, as it was drawn last.
+    unsaved: Option<(Of, Context)>,
     meta_size: u32,
     cache_type: map::CacheType,
 }
@@ -157,8 +166,8 @@ fn methods() -> Vec<MethodDef> {
                 ),
                 def(
                     m::MODEL_RENDER,
-                    "Draw an object or standalone render model offscreen by the game's renderer, in the light of view.object_light and with the open map's unsaved edits, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview, base maps on an even background)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    "Draw an object or standalone render model offscreen by the game's renderer, in the light of view.object_light, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). The open map is drawn with its unsaved edits, plain or not, and notes says which of them can't be saved and so is left out. `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview, base maps on an even background, with the same unsaved edits)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
                     r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
@@ -218,7 +227,7 @@ impl Models {
             m::MODEL_ATTACHMENTS => self.attachments(p),
             m::MODEL_PARTS => self.parts(p),
             m::MODEL_RENDER => self.render(app, p),
-            m::MODEL_GRIP_DRAFT => self.grip_draft(p),
+            m::MODEL_GRIP_DRAFT => self.grip_draft(app, p),
             m::MODEL_CHECK => self.check(p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
@@ -253,7 +262,7 @@ impl Models {
             None => {
                 let scenario = app.loaded_map().zip(app.session.source());
                 if let Some(o) = &self.open {
-                    let same_scenario = scenario.is_some_and(|(n, _)| n == o.name);
+                    let same_scenario = scenario.is_some_and(|(n, _)| n == o.name) && o.world == app.session.world_rev();
                     if (!o.auto || same_scenario) && (!p.has("pogo") || o.pogo == pogo) {
                         return Ok(());
                     }
@@ -526,10 +535,13 @@ impl Models {
         let asked = asked(p)?;
         let size = asked.size;
         let lit = if p.has("lit") { p.bool("lit")? } else { true };
+        let _step = doing("reading the model");
+        let o = self.open.as_mut().expect("ensure opened a map");
+        let drawn = o.read_drawn(app)?;
         let o = self.open();
-        let object = find_tag(&o.ctx, p.str("tag")?)?;
+        let object = find_tag(o.drawn(), p.str("tag")?)?;
         let stem = o
-            .ctx
+            .drawn()
             .catalog
             .get(object)
             .and_then(|t| t.name.clone())
@@ -567,7 +579,7 @@ impl Models {
         {
             return Err(err(code::INVALID_PARAMS, "camera.node requires a first-person animation"));
         }
-        let scene = o.scene(p, object, view, size)?;
+        let scene = o.scene(drawn, p, object, view, size)?;
         let gpu = self
             .gpu
             .get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
@@ -626,7 +638,7 @@ impl Models {
                 _ => "the picture is empty: the camera sees none of the model".to_owned(),
             });
         }
-        let ctx = &self.open().ctx;
+        let ctx = self.open().drawn();
         let pieces: Vec<_> = scene
             .pieces
             .iter()
@@ -704,6 +716,13 @@ struct Scene {
     groups: Option<Vec<attach::Group>>,
 }
 
+/// The map a picture is read from, and what is said of it.
+struct Drawn {
+    map: AnyMap,
+    files: ResourceFiles,
+    notes: Vec<String>,
+}
+
 impl Open {
     /// `scene` as the game's renderer draws it. The map the scenario tool
     /// has open is drawn with its unsaved edits, any other as it is.
@@ -730,9 +749,39 @@ impl Open {
         };
         let Asked { size, seconds, .. } = asked;
         let shot = Shot { camera: scene.camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor };
-        let as_it_is = self.kit.as_ref().is_none_or(|kit| kit.costs.is_none());
-        let open = self.auto && as_it_is && app.browsing().is_none();
-        app.object_still((!open).then(|| (self.number, self.source.clone())), &stood, &shot)
+        let own = (!self.follows(app)).then(|| (self.number, self.source.clone()));
+        app.object_still(own, &stood, &shot)
+    }
+
+    /// Whether it is the map the scenario tool has open, which is drawn with
+    /// what is not saved in it.
+    fn follows(&self, app: &App) -> bool {
+        self.auto && self.kit.as_ref().is_none_or(|kit| kit.costs.is_none()) && app.browsing().is_none()
+    }
+
+    /// The map to draw from, opened. [`Open::drawn`] has its tags.
+    fn read_drawn(&mut self, app: &mut App) -> Result<Drawn, RpcError> {
+        let now = if self.follows(app) { Some(app.drawn_map().map_err(failed)?) } else { None };
+        let mut notes = Vec::new();
+        if let Some(now) = now {
+            if let Some(why) = now.saved_shapes {
+                notes.push(format!("the models have their saved shapes, for a change to one can't be saved: {why}"));
+            }
+            if let Some((mut map, files)) = now.opened {
+                if self.unsaved.as_ref().is_none_or(|(of, _)| *of != now.of) {
+                    self.unsaved = Some((now.of, Context::read(&mut map).map_err(failed)?));
+                }
+                return Ok(Drawn { map, files, notes });
+            }
+        }
+        self.unsaved = None;
+        let (map, files) = ShownMap::of(self.source.clone()).open().map_err(failed)?;
+        Ok(Drawn { map, files, notes })
+    }
+
+    /// The tags of the map as [`Open::read_drawn`] opened it last.
+    fn drawn(&self) -> &Context {
+        self.unsaved.as_ref().map_or(&self.ctx, |(_, ctx)| ctx)
     }
 
     /// The map the kit went into (or the map itself).
@@ -816,15 +865,13 @@ impl Open {
         }
     }
 
-    /// The pieces, camera and notes of `view` for `object`.
-    fn scene(&self, p: &P, object: TagId, view: &str, size: [u32; 2]) -> Result<Scene, RpcError> {
-        let ctx = &self.ctx;
-        let mut map = self.source.open().map_err(failed)?;
-        let mut files = scenario_edit::scene::resource_files(&self.source);
+    /// The pieces, camera and notes of `view` for `object`, read from `drawn`.
+    fn scene(&self, drawn: Drawn, p: &P, object: TagId, view: &str, size: [u32; 2]) -> Result<Scene, RpcError> {
+        let ctx = self.drawn();
+        let Drawn { mut map, mut files, mut notes } = drawn;
         let variant = p.opt_str("variant")?;
         let character = p.opt_usize("character")?.unwrap_or(0);
         let identity = Matrix::IDENTITY;
-        let mut notes = Vec::new();
         let cam = p.get("camera").map(P);
         let mut pose = None;
         let mut groups = None;
@@ -1111,7 +1158,7 @@ impl Open {
 }
 
 /// Opens map `name` from `source`, with the kit added when `pogo`.
-fn open_map(_app: &App, name: String, source: EditSource, auto: bool, pogo: bool) -> Result<Open, RpcError> {
+fn open_map(app: &App, name: String, source: EditSource, auto: bool, pogo: bool) -> Result<Open, RpcError> {
     let mut source = source;
     let mut kit = None;
     let marker = content_kit::inject::marker_string();
@@ -1195,6 +1242,8 @@ fn open_map(_app: &App, name: String, source: EditSource, auto: bool, pogo: bool
         pogo,
         kit,
         ctx,
+        world: app.session.world_rev(),
+        unsaved: None,
         meta_size: header.meta_size,
         cache_type: header.cache_type,
     })

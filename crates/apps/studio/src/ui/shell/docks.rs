@@ -11,7 +11,7 @@ use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
 use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
 use crate::app::App;
-use crate::app::panes::{LIBRARY, Layout, PAGES, Seen, WINDOW};
+use crate::app::panes::{ASSISTANT, LIBRARY, Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -299,7 +299,21 @@ impl Shell {
             self.screens[n].pressed(cell, cx);
         }
         let comes: Vec<&str> = self.shared.iter_mut().filter(|_| n.is_some()).filter_map(|p| p.follow(ui).then(|| p.pane().id)).collect();
+        cx.app.frame.assistant.out |= cx.app.frame.assistant.front;
+        cx.app.frame.assistant.keys = false;
         let items = self.items(n, cx.app, cx.page);
+        if cx.app.frame.assistant.front {
+            match items.iter().find(|i| i.pane.id == ASSISTANT) {
+                Some(item) => {
+                    // Its box takes the keyboard itself.
+                    self.show(cx, id, item);
+                    self.filled = self.filled.filter(|id| *id == ASSISTANT);
+                    self.want = None;
+                }
+                // A page with no panes: it is there on the next with some.
+                None => cx.app.frame.assistant.front = false,
+            }
+        }
         for item in items.iter().filter(|i| comes.contains(&i.pane.id)) {
             self.show(cx, id, item);
             self.filled = None;
@@ -384,13 +398,7 @@ impl Shell {
         }
 
         // What slid out from the edge, over all of it.
-        let out = self.out.and_then(|id| {
-            let wanted = match items.iter().find(|i| i.pane.id == id)?.kind {
-                Kind::Window(p) => cx.studio.window_pane_now(p).pane().id,
-                _ => id,
-            };
-            away.iter().find_map(|g| Some((g.place, *g.here.iter().find(|&&i| items[i].pane.id == wanted)?)))
-        });
+        let out = self.out.and_then(|id| away.iter().find_map(|g| Some((g.place, *g.here.iter().find(|&&i| items[i].pane.id == id)?))));
         self.out = out.map(|(_, i)| items[i].pane.id);
         if let Some((place, i)) = out {
             let column = if place == Place::Below { Place::Right } else { place };
@@ -427,12 +435,7 @@ impl Shell {
                 self.out = None;
                 self.want = Some((Part::Document, TRIES));
             } else {
-                let item = &items[edge[pick]];
-                if let Kind::Window(p) = item.kind {
-                    cx.studio.turn_console(p);
-                    self.foot = cx.studio.window_pane(cx.app);
-                }
-                self.out = Some(item.pane.id);
+                self.out = Some(items[edge[pick]].pane.id);
                 self.want = Some((Part::Out, TRIES));
             }
         }
@@ -585,7 +588,6 @@ impl Shell {
                     let at = WindowPane::ALL.iter().position(|q| *q == p).unwrap_or(0);
                     let left = WindowPane::ALL[at..].iter().chain(WindowPane::ALL[..at].iter().rev());
                     let next = left.copied().find(|q| !cx.app.frame.panes.window_shut(q.pane().id));
-                    cx.studio.leave_window_pane(p);
                     cx.studio.show_window_pane(cx.app, next);
                     self.foot = next;
                 }
@@ -593,6 +595,7 @@ impl Shell {
             Kind::Shared(n) if self.shared[n].leaves(true) => {}
             // Beside a page that has it only when it is asked for, it goes.
             _ if pane == LIBRARY && cx.app.frame.library.asked => cx.app.frame.library.asked = false,
+            _ if pane == ASSISTANT => cx.app.frame.assistant.out = false,
             _ => {
                 cx.app.frame.panes.edit(id).shut.insert(pane.to_owned());
             }

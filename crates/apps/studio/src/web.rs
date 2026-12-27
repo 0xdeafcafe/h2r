@@ -60,7 +60,7 @@ pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
 
 #[cfg(test)]
 mod tests {
-    use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
+    use super::gated::{GATED, find};
     use super::shell::{
         Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
@@ -403,7 +403,5 @@ mod tests {
             assert!(!g.why.is_empty() && !g.instead.is_empty(), "{}", g.name);
             assert_eq!(find(g.name).map(|f| f.name), Some(g.name));
         }
-        assert!(find(TOOLS_ROW).is_some());
-        assert!(TOOLS.iter().all(|tool| TOOLS_ROW.contains(tool)));
     }
 }

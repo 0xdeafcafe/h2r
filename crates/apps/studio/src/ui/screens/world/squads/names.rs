@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::ui::kit::icon::Icon;
 use crate::viewport::encounters::{area_of, squad_of};
 
-pub(super) const TEAMS: [&str; 8] = ["Default", "Player", "Human", "Covenant", "Flood", "Sentinel", "Heretic", "Prophet"];
+pub(in crate::ui::screens) const TEAMS: [&str; 8] = ["Default", "Player", "Human", "Covenant", "Flood", "Sentinel", "Heretic", "Prophet"];
 pub(super) const COMBAT: [&str; 5] = ["None", "Asleep", "Idle", "Alert", "Combat"];
 /// What an area of an order is for.
 pub(super) const KINDS: [&str; 3] = ["", "search", "goal"];

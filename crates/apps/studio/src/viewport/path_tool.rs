@@ -296,7 +296,7 @@ pub(crate) fn hint(desk: &Desk<'_>) -> String {
         return "Hold Shift to move it up or down, Esc puts it back".into();
     }
     if let Some(id) = &t.id {
-        return format!("{id}: drag a point. Cmd and a click adds one, Delete takes the picked one away");
+        return format!("{id}: drag a point. {} and a click adds one, Delete takes the picked one away", host_shell::words::command());
     }
     match (n, t.preview_made().map(|p| (p.off(), &p.layout))) {
         (0, _) => "Click the ground to start a path. Esc puts the tool away".into(),

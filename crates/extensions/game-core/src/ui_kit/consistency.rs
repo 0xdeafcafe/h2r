@@ -500,7 +500,7 @@ fn list_rules(s: &ScreenSpec, v: &View, out: &mut Vec<Finding>) {
         .filter(|w| w.id.starts_with("row.") && w.id.ends_with(".label"))
         .map(|w| w.id.clone())
         .collect();
-    if drawn.len() > laid {
+    if drawn.len() > laid * s.columns() {
         let n = drawn.len();
         flag(
             drawn,
