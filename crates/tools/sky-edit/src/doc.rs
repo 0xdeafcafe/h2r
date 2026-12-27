@@ -441,6 +441,17 @@ impl Sky {
         (1..).map(|k| format!("{kind}-{k}")).find(|id| self.find(id).is_err()).unwrap_or_default()
     }
 
+    /// `like` as a layer may be called: itself when it is free, and with a
+    /// number after it when not.
+    pub fn free_id(&self, like: &str) -> String {
+        let plain = |c: char| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' };
+        let mut name: String = like.trim().chars().map(plain).take(56).collect();
+        if name.is_empty() {
+            name = "piece".into();
+        }
+        if PARTS.contains(&&*name) || self.find(&name).is_ok() { self.new_id(&name) } else { name }
+    }
+
     fn find(&self, id: &str) -> Result<Found> {
         let layer = self.layers.iter().position(|l| l.id == id).map(Found::Layer);
         let fog = || self.fog.iter().position(|f| f.id == id).map(Found::Fog);

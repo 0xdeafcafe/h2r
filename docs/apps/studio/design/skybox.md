@@ -70,7 +70,7 @@ hides what, and a sheet of cloud over a hill has to be above it in the list.
 ## The Library
 
 Pieces cut from the game's own skies, shown by their pictures: All, Hills,
-Clouds, Bodies, Ring, Ships, Glows, Domes, Mine. Search takes the level, the
+Clouds, Bodies, Ring, Built, Glows, Domes, Mine. Search takes the level, the
 shader and the kind. **Mine** has the meshes brought in and an **Add a mesh**
 tile, which takes a `.glb`.
 

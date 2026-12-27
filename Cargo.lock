@@ -10696,6 +10696,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "skybox"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "h1-assets",
+ "h1-convert",
+ "h1-map",
+ "map",
+ "serde",
+ "sky-edit",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
