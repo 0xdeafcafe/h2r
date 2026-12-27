@@ -1229,7 +1229,7 @@ mod tests {
         app.dispatch(Action::Area(AreaAction::Edit(target)));
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Face")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-mode-Face")).unwrap();
         let mesh = app.modeling.session.mesh(target).unwrap();
         assert_eq!(mesh.selection().mode(), SelectMode::Face);
         let original = mesh.vert_count();
@@ -1237,7 +1237,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("###viewport-mesh-Extrude")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###mesh-tool-Extrude")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
