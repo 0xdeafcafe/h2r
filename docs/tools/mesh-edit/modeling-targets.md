@@ -313,6 +313,13 @@ only (above). Rewriting bucket streams is deferred.
   the edit grows it or not (`own_writes` and `grown_writes` in
   `geometry-edit/src/session.rs`). Other maps keep the shared block. It is
   refused, with the reason, where the open map can't take raw data.
+- **The disc's shape in a save.** A patch copies what is as it was from the
+  map, so an edit of a model's part holds the corners that changed and the
+  faces' lists. Two edits hold vertices nobody touched: one of a shared
+  section, and one that grows the model's box or renames its bones, which
+  writes every vertex again. Those are marked
+  ([built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)):
+  `Patches::from_disc` in `geometry-edit/src/session.rs`.
 - **Bones.** Edited through the tags that keep them (`rig.bones`,
   [the rig](../anim-edit/animation-documents.md#bones)).
 - **Deferred.** New sections, regions and permutations, the second

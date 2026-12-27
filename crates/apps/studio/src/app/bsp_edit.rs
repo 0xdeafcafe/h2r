@@ -523,8 +523,8 @@ impl App {
 
 /// The open map with `c`'s writes and no others, in the order
 /// `scenario_edit::save::write_patched` writes them: patches, region and
-/// raw patches, appended raw blocks with their pointer words, grown
-/// blocks with their pairs.
+/// raw patches, appended raw blocks with their pointer words, the disc's
+/// mark where they need it, grown blocks with their pairs.
 #[cfg(feature = "native")]
 pub fn geometry_map(source: &MapSource, c: &GeometryChanges) -> Result<Vec<u8>, String> {
     if !c.moved.is_empty() {
@@ -549,6 +549,9 @@ pub fn geometry_map(source: &MapSource, c: &GeometryChanges) -> Result<Vec<u8>, 
             Some(space) => e.patch_bsp(space, a.pointer_address, &word),
         }
         .map_err(fail)?;
+    }
+    if c.from_disc {
+        e.append_raw(&content::disc_mark::MARK, 16).map_err(fail)?;
     }
     for g in &c.grown {
         let at = e.append_metadata(&g.bytes, g.align).map_err(fail)?;

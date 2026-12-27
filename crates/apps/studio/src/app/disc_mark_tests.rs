@@ -58,6 +58,50 @@ fn a_marked_map_is_saved_with_its_mark_and_not_exported() {
     assert!(copy.is_file());
 }
 
+/// A model's shape that is the disc's (`GeometryChanges::from_disc`), saved in
+/// a package, and before it is.
+#[test]
+fn a_shape_of_the_disc_marks_the_package_it_is_saved_in() {
+    use crate::app::bsp_edit::geometry_map;
+    use crate::app::package_doc;
+    use crate::app::package_share::tests::{EDIT_ITEM, package};
+    use scenario_edit::GeometryChanges;
+
+    let t = Temp::new("mark-shape");
+    std::fs::write(t.0.join("gamma.map"), fixture::fixture_at_end()).unwrap();
+    let mut app = open(&t, "gamma");
+    let data = app.data_root();
+    package(&data, "", EDIT_ITEM);
+    let source = app.session.source().unwrap().clone();
+    let base = source.read_base().unwrap();
+    let away = [Way::Publish, Way::Upload, Way::Export, Way::Lab, Way::CloudSave];
+    let out = t.0.join("mine.h2pkg");
+    for from_disc in [false, true] {
+        let edited = geometry_map(&source, &GeometryChanges { from_disc, ..Default::default() }).unwrap();
+        let patch = content::patch::diff(&base, &edited, "gamma").bytes;
+        package_doc::put_map_patch(&data, "mine", "gamma", content_hash::Sha256::of(&base), &patch).unwrap();
+        let (loaded, _) = package_doc::loaded_local(&data, "mine").unwrap();
+        let check = |way| {
+            let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+            disc_mark::check_package(&loaded.package.manifest, files, way)
+        };
+        for way in away {
+            assert_eq!(check(way).is_err(), from_disc, "{way:?}");
+        }
+        assert_eq!(check(Way::OwnDevice), Ok(()));
+        let why = app.export_h2pkg("mine", Some(&out)).err().unwrap_or_default();
+        assert_eq!(why.contains("built from your own disc"), from_disc, "{why}");
+    }
+
+    // The same edit, not saved yet.
+    assert_eq!(app.open_map_stays(Way::Export), None);
+    app.session.set_geometry_changes(GeometryChanges { from_disc: true, ..Default::default() }).unwrap();
+    for way in away {
+        assert!(app.open_map_stays(way).is_some_and(|why| why.contains("built from your own disc")), "{way:?}");
+    }
+    assert_eq!(app.open_map_stays(Way::OwnDevice), None);
+}
+
 #[test]
 fn a_marked_map_exports_no_structure() {
     let t = Temp::new("mark-structure");

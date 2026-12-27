@@ -119,6 +119,12 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     assert_eq!(shape.refusal, None);
     assert!(!shape.raw_appends.is_empty(), "the level has a shape of its own");
     assert!(shape.raw_patches.iter().all(|p| p.block.file == map::ResourceFile::Local), "the shared file is not written");
+    // The game's own shape is in the package then, so it goes nowhere.
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let saved = app.save_mesh_edits(None).map_err(|e| anyhow!("{e}"))?;
+    let patch = std::fs::read(app.data_root().join("packages").join(&saved.package).join(&saved.patch))?;
+    assert!(content::disc_mark::holds(&patch), "the package says it is built from the disc");
+    assert!(app.open_map_stays(content::disc_mark::Way::Export).is_some());
 
     app.dispatch(Action::Model(ModelAction::Undo));
     let (near, plain) = copies(&mut app, tag).map_err(why)?;

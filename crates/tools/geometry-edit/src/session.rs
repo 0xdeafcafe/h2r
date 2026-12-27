@@ -32,7 +32,7 @@ use crate::live::LiveCollision;
 use collision_build::rebuild::{SectionEdit, Tri};
 use crate::skin::{self, Reskin};
 use crate::target::{Target, TargetKind};
-use crate::write::{SectionSource, block_runs, rewrite, whole_block};
+use crate::write::{SectionSource, block_runs, rewrite, rewrites_untouched, whole_block};
 
 /// Alignment of an appended section block in the file (`map::build` places
 /// local raw resources at least 0x200-aligned, docs/formats/map/map-builder.md).
@@ -194,6 +194,13 @@ pub struct Patches {
     /// structure whose portals or level grew, or the `coll` BSP's tag. A
     /// session with several BSPs open grows blocks in more than one.
     pub grown_tags: Vec<TagId>,
+    /// The writes hold the shape of a model of the game's where nobody
+    /// changed it: a block copied from another cache, or vertices written
+    /// again because the box or the bones round them changed. Any other edit
+    /// of a model's part holds what was changed, and the patch copies the
+    /// rest from the map. What is saved with these is built from the disc
+    /// (docs/apps/studio/structure-pack.md, "Built from your disc").
+    pub from_disc: bool,
 }
 
 impl Patches {
@@ -1861,11 +1868,12 @@ impl GeometrySession {
                 };
                 refuse(s, why.into())
             })?;
-            let mut same_size = |data: &SectionData| -> Result<(), String> {
+            let mut same_size = |data: &SectionData, corners: &[mesh_edit::Corner]| -> Result<(), String> {
                 if src.is_away() {
                     let record = model.records[s].as_ref().ok_or("its section record was not read")?;
                     return own_writes(target(s), no_append.as_deref(), src, record, data, out);
                 }
+                out.from_disc |= rewrites_untouched(src, data, corners);
                 raw_writes(target(s), src, block_runs(src, data)?, &mut out.raw);
                 Ok(())
             };
@@ -1887,6 +1895,7 @@ impl GeometrySession {
                         },
                     )
                     .map_err(|r| refuse(s, r))?;
+                    out.from_disc |= rewrites_untouched(src, &g.data, &e.corners);
                     let owner = Owner::Model(skin.as_ref());
                     grown_writes(target(s), no_append.as_deref(), src, record, &g, &owner, out)
                         .map_err(|r| refuse(s, r))?;
@@ -1895,12 +1904,12 @@ impl GeometrySession {
                     let mut data = rewrite(src, &e.positions, Some(&e.corners), compression, regrown)
                         .map_err(|r| refuse(s, r))?;
                     skin::rewrite(src, &mut data, e).map_err(|r| refuse(s, r))?;
-                    same_size(&data).map_err(|r| refuse(s, r))?;
+                    same_size(&data, &e.corners).map_err(|r| refuse(s, r))?;
                 }
                 None => {
                     let data = rewrite(src, &src.positions, None, compression, true)
                         .map_err(|r| refuse(s, r))?;
-                    same_size(&data).map_err(|r| refuse(s, r))?;
+                    same_size(&data, &[]).map_err(|r| refuse(s, r))?;
                 }
             }
         }
@@ -2094,6 +2103,7 @@ fn own_writes(
     if let Some(why) = no_append {
         return Err(format!("its raw block is in a shared cache, and this map cannot take a copy of its own: {why}"));
     }
+    p.from_disc = true;
     p.appended.push(RawAppend {
         target,
         bytes,
@@ -2176,6 +2186,7 @@ fn grown_writes(
     } else {
         return Err("the section's resource table changed length".into());
     }
+    p.from_disc |= src.is_away();
     p.appended.push(RawAppend {
         target,
         bytes: g.encoded.block.clone(),

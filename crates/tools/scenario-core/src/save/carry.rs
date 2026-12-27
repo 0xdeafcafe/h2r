@@ -14,7 +14,7 @@ use crate::scenario::{BspPatch, Changes, GeometryChanges, GeometryGrown, MovedRa
 use crate::{Error, Result};
 
 const MAGIC: &[u8; 4] = b"H2SC";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const CUT: Error = Error::Save("the carried changes are cut short");
 
 /// Whether `bytes` are carried changes.
@@ -47,6 +47,7 @@ pub fn carry_geometry(scenario: &Scenario, c: GeometryChanges) -> Result<Vec<u8>
         raw_patches: c.raw_patches,
         raw_appends: c.raw_appends,
         geometry_grown: c.grown,
+        from_disc: c.from_disc,
         geometry_refusal: c.refusal,
         ..Changes::default()
     };
@@ -169,6 +170,7 @@ fn encode(s: &PreviewSnapshot) -> Result<Vec<u8>> {
             o.bytes(&r.bytes);
         });
     });
+    o.u32(u32::from(c.from_disc));
     o.list(s.area_record.as_slice(), |o, r| o.bytes(r));
     for rows in [&s.decals.0, &s.decals.1] {
         o.list(rows, |o, r| o.0.extend_from_slice(r));
@@ -214,6 +216,7 @@ fn decode(bytes: &[u8]) -> Result<PreviewSnapshot> {
                 raw: i.list(|i| Ok(MovedRaw { align: i.u32()?, pointer: i.u32()?, bytes: i.bytes()? }))?,
             })
         })?,
+        from_disc: i.u32()? != 0,
         ..Changes::default()
     };
     let area_record = i.list(In::bytes)?.pop();

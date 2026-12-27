@@ -422,6 +422,29 @@ fn a_carried_geometry_edit_is_a_patch_of_its_own() {
     assert!(carry::carry_geometry(&s, why).unwrap_err().to_string().contains("it is off"));
 }
 
+/// The game's own geometry leaves its mark in the map it is written to, by a
+/// save and by a carried one, and in the patch a package keeps.
+#[test]
+fn geometry_of_the_disc_marks_the_map_and_its_patch() {
+    use content::disc_mark::holds;
+    let t = Temp::new("marked-geometry");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    for from_disc in [false, true] {
+        let mut s = read(&source);
+        let edit = GeometryChanges { from_disc, ..GeometryChanges::default() };
+        let edited = carry::edited(&src, &carry::carry_geometry(&s, edit.clone()).unwrap()).unwrap();
+        let (sum, patch) = carry::patch_between(&src, &edited, "geometry");
+        assert_eq!((holds(&edited), holds(&patch)), (from_disc, from_disc));
+        assert!(holds(&carry::lay_patch(src.clone(), sum, &patch).unwrap()) == from_disc);
+
+        s.set_geometry_changes(edit).unwrap();
+        let kept = t.0.join("kept.map");
+        save_as(&source, &s, &kept).unwrap();
+        assert!(std::fs::read(&kept).unwrap() == edited);
+    }
+}
+
 /// The structures' lists of the decals go with a carried save too.
 #[test]
 fn a_carried_save_takes_a_decal_out_of_its_structure() {

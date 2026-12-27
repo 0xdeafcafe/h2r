@@ -576,6 +576,7 @@ fn a_part_in_a_shared_cache_is_copied_into_the_map_as_it_is_written() {
     lift_on(&mut here, t, at, 0.5);
     let p = here.changes().unwrap();
     assert!(p.appended.is_empty() && !p.raw.is_empty());
+    assert!(!p.from_disc, "it holds the corner that was moved");
     let mut want = source.bytes.clone();
     for w in &p.raw {
         want[w.offset as usize..][..w.bytes.len()].copy_from_slice(&w.bytes);
@@ -590,6 +591,7 @@ fn a_part_in_a_shared_cache_is_copied_into_the_map_as_it_is_written() {
     let [a] = &p.appended[..] else { panic!("{:?}", p.appended) };
     assert_eq!((a.target, a.old, a.pointer_address), (t, source.block, 0x1000 + MODEL_BLOCK_INFO as u32));
     assert!(a.bytes == want && a.writes.is_empty() && !a.reload);
+    assert!(p.from_disc, "it holds the whole part");
     away.undo();
     assert!(away.changes().unwrap().is_empty());
 
@@ -603,6 +605,31 @@ fn a_part_in_a_shared_cache_is_copied_into_the_map_as_it_is_written() {
     lift_on(&mut full, t, at, 0.5);
     assert!(full.check(Some(t))[0].refused.as_ref().is_some_and(|why| why.contains("it is full")));
     assert!(full.changes().is_err());
+}
+
+/// A part of the map's own is the disc's again where the save writes
+/// vertices nobody moved.
+#[test]
+fn an_edit_that_writes_the_rest_of_a_model_again_is_from_the_disc() {
+    let (t, _, mut s) = model_in(map::ResourceFile::Local, None);
+    let at = corner(&s, t);
+    lift_on(&mut s, t, at, -5.0);
+    let p = s.changes().unwrap();
+    assert!(p.appended.is_empty() && p.from_disc, "the box grew, so every vertex is written again");
+    s.undo();
+    assert!(!s.changes().unwrap().from_disc);
+
+    // With a face taken out the block is a new one, its vertices as they were.
+    let first = s.mesh(t).unwrap().face_ids().next().unwrap();
+    let ops = [
+        MeshOp::Mode { mode: SelectMode::Face },
+        MeshOp::Select { ids: vec![first.0], how: SelectHow::Set },
+        MeshOp::Delete { what: mesh_edit::DeleteWhat::Faces },
+    ];
+    s.apply(t, &ops, None).unwrap();
+    let p = s.changes().unwrap();
+    assert_eq!(p.appended.len(), 1);
+    assert!(!p.from_disc);
 }
 
 #[test]
