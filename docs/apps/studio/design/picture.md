@@ -245,7 +245,8 @@ and the tables its programs read, are not among them.
 
 Bands of one colour across what wears the picture, as wide on it wherever they
 go. Each is cut and turned to fit every piece of the picture it meets
-([picture-document.md](../../../tools/bitmap-edit/picture-document.md)).
+([picture-document.md](../../../tools/bitmap-edit/picture-document.md)). One
+that is thinner than a pixel is as faint as the part of the pixel it covers.
 
 ```text
  Lay it [Flat|Round it|Straight through]  Wide [4.0 cm]  Edge [0%]  Along [Barrel]
