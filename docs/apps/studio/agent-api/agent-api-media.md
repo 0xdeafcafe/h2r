@@ -844,8 +844,10 @@ again, or `ids` (a done row too, asking the model again, not the cache).
 
 **`voice.batch.save {ids?, repo?, package?, replace?}`** saves done rows
 as `sound` items in the edit target or an explicit `package`. A row's
-`tag` or `clip` identifies the item to add or update. A row with neither
-fails with a reason.
+`tag` or `clip` identifies the item to add or update. A `tag` the game has is
+replaced and keeps its sound class; any other is a new line of class
+`mission_dialog` ([The batch](../voice-cloning.md#the-batch)). A row with
+neither fails with a reason.
 
 With neither a target nor a destination the rows go
 to Unsorted (`scratch`), and the reply names it as `package`. An explicit `repo` exports untagged rows to
