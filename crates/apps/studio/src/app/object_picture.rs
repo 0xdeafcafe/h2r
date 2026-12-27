@@ -42,6 +42,9 @@ use super::art_reads::MapKey;
 use super::edited_map::AnyMap;
 use super::model_view::{Posed, Shading, UNSAVED};
 use super::picture_lacks::{self, Lack};
+use super::pose_background::Backdrop;
+use super::pose_level::{PoseLevel, preview_level};
+use crate::viewport::level::Loading;
 use crate::viewport::Gpu;
 
 mod offscreen;
@@ -69,6 +72,7 @@ pub(crate) struct Pictures {
     offscreen: offscreen::Offscreen,
     shapes: Shapes,
     told: told::Told,
+    level: Option<(u64, wgpu::Device, Loading<PoseLevel>)>,
 }
 
 #[cfg(test)]
@@ -123,6 +127,7 @@ struct Shows {
     shot: Shot,
     stood: Vec<Stood>,
     floor: FloorTexels,
+    lighting: native_render::Lighting,
 }
 
 struct Target {
@@ -153,6 +158,7 @@ pub(crate) struct ObjectPicture {
     swing: Option<f64>,
     /// Why it cannot be shown as it is now, though the object itself can.
     unshown: Option<String>,
+    level_issue: Option<String>,
     /// It was asked for the last time a screen drew.
     asked: bool,
     /// What was read is of the map as it is now.
@@ -263,7 +269,7 @@ impl ObjectPicture {
             return None;
         }
         let wears = Worn { picks, far: app.model_view_far() };
-        self.posed(app, gpu, (tag, wears), posed, camera, size, (Floor::At(posed.bounds.0[2]), None))
+        self.posed(app, gpu, (tag, wears), posed, camera, size, (Floor::Fitted(posed.visible_bounds()), None))
     }
 
     /// The model of `tag` as `posed` has it, with what it carries, on a floor
@@ -291,7 +297,7 @@ impl ObjectPicture {
         if self.whole.as_ref().is_some_and(|(read, _)| read.of.shapes() != shapes.as_ref()) {
             return None;
         }
-        let shot = Shot { camera, size, seconds, flat: !app.lit(), background: BACKGROUND, floor };
+        let shot = Shot { camera, size, seconds, flat: !app.lit(), background: BACKGROUND, floor, backdrop: Some(app.model_view.backdrop) };
         self.draw(app, gpu, shot, &stood)
     }
 
@@ -318,6 +324,9 @@ impl ObjectPicture {
         if !self.asked {
             return None;
         }
+        if let Some(why) = &self.level_issue {
+            return Some(why.clone());
+        }
         match (self.unshown.as_ref().or(self.refused.as_ref().map(|(_, why)| why)), drawn) {
             (Some(why), _) => Some(picture_lacks::plainly(why)),
             (None, true) => None,
@@ -340,10 +349,27 @@ impl ObjectPicture {
     /// The picture, taken again when it is not of `stood` as `shot` has
     /// them. None before they have drawn once, or when the object stage
     /// refuses them, which the next [`Self::follow`] says.
-    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, mut shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
+        self.level_issue = None;
+        let level = if shot.backdrop == Some(Backdrop::Level) {
+            match app.preview_level(ctx) {
+                Some(Ok(level)) => Some(level),
+                Some(Err(why)) => {
+                    self.level_issue = Some(format!("Level backdrop unavailable: {why}"));
+                    shot.backdrop = Some(Backdrop::Plain);
+                    None
+                }
+                None => {
+                    self.level_issue = Some("Loading the level backdrop".to_owned());
+                    crate::perf::keep_drawing("preview level backdrop");
+                    return self.id.filter(|_| self.shows.is_some()).map(|id| id.texture_id());
+                }
+            }
+        } else { None };
         app.paint_objects(whole, &ctx.queue, false);
         let floor = app.object_light().floor;
+        let lighting = app.preview_lighting();
         let (number, painted, swing) = {
             let whole = lock(whole);
             (whole.number, whole.painted.times, whole.swing(stood))
@@ -355,9 +381,9 @@ impl ObjectPicture {
         // One in which nothing moves is the same at any time.
         let seconds = swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
-        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.floor == floor && s.stood == stood;
+        let same = |s: &Shows| (s.number, s.painted) == (number, painted) && s.shot == shot && s.floor == floor && s.stood == stood && s.lighting == lighting;
         if !self.shows.as_ref().is_some_and(same) {
-            match app.object_pictures.shared.take(ctx, whole, stood, &shot, &floor) {
+            match app.object_pictures.shared.take(ctx, whole, stood, &shot, &floor, level.as_ref(), lighting) {
                 Ok(taken) if taken.warming => {
                     // Half an object is no picture of it: the last one stays.
                     crate::perf::keep_drawing("object pipelines");
@@ -372,7 +398,7 @@ impl ObjectPicture {
                         self.told = Some(lacks);
                     }
                     self.keep(gpu, &taken, shot.size.map(|v| v.max(1)));
-                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor });
+                    self.shows = Some(Shows { number, painted, shot, stood: stood.to_vec(), floor, lighting });
                 }
                 Err(Missed::Look(why)) => {
                     app.log_refused(&why);
@@ -436,6 +462,25 @@ fn picture_texture(device: &wgpu::Device, size: [u32; 2], usage: wgpu::TextureUs
 }
 
 impl App {
+    pub(super) fn preview_lighting(&self) -> native_render::Lighting {
+        match self.pairing.engine.lighting_shown() {
+            crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
+            crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
+        }
+    }
+
+    fn preview_level(&mut self, ctx: &gfx::GfxContext) -> Option<Result<Arc<Mutex<PoseLevel>>, String>> {
+        let rev = self.session.world_rev();
+        if self.object_pictures.level.as_ref().is_none_or(|(was, device, _)| *was != rev || device != &ctx.device) {
+            let load = match preview_level(self, ctx) {
+                Ok(load) => Loading::start(load),
+                Err(why) => Loading::Done(Err(why)),
+            };
+            self.object_pictures.level = Some((rev, ctx.device.clone(), load));
+        }
+        self.object_pictures.level.as_mut()?.2.poll().cloned()
+    }
+
     /// The unsaved shapes of the shown map's models, as a save would write
     /// them: what the objects are read with.
     fn unsaved_shapes(&mut self) -> Option<Arc<GeometryChanges>> {
@@ -497,8 +542,8 @@ impl App {
         }
         let Stood { object, wears, .. } = Stood::of(&posed.piece);
         let wears = Worn { far: self.model_view_far(), ..wears.unwrap_or_default() };
-        let floor = Floor::At(posed.bounds.0[2]);
-        let shot = Shot { camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor };
+        let floor = Floor::Fitted(posed.visible_bounds());
+        let shot = Shot { camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor, backdrop: Some(self.model_view.backdrop) };
         self.object_still(None, &stood_as(object, wears, posed), &shot)
     }
 
@@ -601,6 +646,7 @@ mod tests {
             flat: false,
             background: BACKGROUND,
             floor: Floor::Under,
+            backdrop: None,
         };
         let why = App::new().object_still(None, &[Stood::alone(TagId(0xe000_0001))], &shot).unwrap_err();
         assert!(why.contains("the game's own tables did not read"), "{why}");

@@ -413,6 +413,10 @@ impl Rig {
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
         bar::gap(ui);
+        if let Some(backdrop) = super::lit_by::backdrop(cx, "rig-backdrop", super::lit_by::BACKDROP_W) {
+            cx.app.pose.background = backdrop.background();
+        }
+        bar::gap(ui);
         light_tools(cx);
     }
 
@@ -543,7 +547,7 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
+        let right = SHOW_W + super::lit_by::BACKDROP_W + 2.0 * bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

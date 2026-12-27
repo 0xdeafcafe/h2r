@@ -316,7 +316,7 @@ impl View {
         let view = cx.app.anim.bench.view;
         let camera = view.camera(model, texels);
         // His floor is where his feet are at rest, so that he can leave it.
-        let shot = Shot { camera, size: texels, seconds: None, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under };
+        let shot = Shot { camera, size: texels, seconds: None, flat: !cx.app.lit(), background: BACKGROUND, floor: Floor::Under, backdrop: Some(cx.app.model_view.backdrop) };
         let stood = Stood { nodes: Some(model.nodes.clone()), ..Stood::alone(c.object) };
         self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
         let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);

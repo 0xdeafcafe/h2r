@@ -29,11 +29,11 @@ use native_render::{HostedFrame, Lighting, RenderOptions, Renderer};
 use scenario_edit::GeometryChanges;
 use scenario_edit::native_view::preview;
 use scenario_edit::render::lock;
-use tags::model::RenderModelGeometry;
 use tags::object::Context;
 
 use super::painted::Painted;
 use super::{Floor, Shot, Stood, Worn};
+use super::stood::dressed;
 use crate::app::App;
 use crate::app::art_reads::MapKey;
 use crate::app::object_light::by_its_colours;
@@ -143,6 +143,7 @@ pub(crate) struct Shared {
     /// What all of it was made on; none before the first.
     device: Option<wgpu::Device>,
     renderers: BySize<Box<Renderer>>,
+    level_renderer: Option<Box<Renderer>>,
     /// Counts the frames of all the pictures.
     tick: u32,
     /// Those a picture still holds.
@@ -162,6 +163,7 @@ pub(super) struct Taken {
     pub size: [u32; 2],
     background: Background,
     scene: Scene,
+    level: Option<(HostedFrame, f32)>,
     /// Some of its pipelines still compile, so it does not show all.
     pub warming: bool,
     /// What of the objects it lacks, each named.
@@ -187,13 +189,14 @@ impl Missed {
 impl Shared {
     /// For pictures of `sizes` sizes at once.
     pub(super) fn of_sizes(sizes: usize) -> Self {
-        Self { device: None, renderers: BySize::new(sizes.max(1)), tick: 0, reads: Vec::new() }
+        Self { device: None, renderers: BySize::new(sizes.max(1)), level_renderer: None, tick: 0, reads: Vec::new() }
     }
 
     /// The pictures from here on are on `device`.
     fn on(&mut self, device: &wgpu::Device) {
         if self.device.as_ref() != Some(device) {
             self.renderers.kept.clear();
+            self.level_renderer = None;
             self.reads.clear();
             self.device = Some(device.clone());
         }
@@ -225,29 +228,28 @@ impl Shared {
         stood: &[Stood],
         shot: &Shot,
         floor: &FloorTexels,
+        level: Option<&Arc<Mutex<crate::app::pose_level::PoseLevel>>>,
+        lighting: Lighting,
     ) -> Result<Taken, Missed> {
         self.on(&ctx.device);
         let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
-        let mut left_out = {
+        let (mut left_out, bounds) = {
             let mut whole = lock(whole);
             whole.seconds = shot.seconds.unwrap_or(0.0);
             let missing = whole.stand(stood, (!shot.flat).then_some(floor)).map_err(Missed::Look)?;
-            let foot = match shot.floor {
-                Floor::Under => stood.first().and_then(|one| whole.bounds(one.object)).map(|round| round.0[2]),
-                Floor::At(z) => Some(z),
-                Floor::None => None,
-            };
+            let bounds = shot.bounds(stood.first().and_then(|one| whole.bounds(one.object)));
+            let foot = bounds.map(|b| b.0[2]);
             whole.objects.ground = None;
-            if let Some(z) = foot {
+            if let Some(z) = foot.filter(|_| shot.backdrop.is_none()) {
                 whole.objects.stand_on(ShadowGround::flat(z, REACH));
             }
-            missing
+            (missing, bounds)
         };
         let (background, on_floor) = behind(shot);
         let clear = on_floor.unwrap_or(background.clear());
         let look = Look {
             sky: [clear[0], clear[1], clear[2], 1.0],
-            lighting: Lighting::Retail,
+            lighting,
             // The renderer's own flat look is grey on an object.
             debug: DebugMode::default(),
             ..Look::noon()
@@ -264,7 +266,7 @@ impl Shared {
             opaque: Vec::new(),
             after_lights: Vec::new(),
             scene: vec![Arc::clone(whole) as SharedScene],
-            look,
+            look: look.clone(),
         };
         self.tick = self.tick.wrapping_add(1);
         let frame = drawn(&frame, renderer, (w, h), self.tick, options);
@@ -274,8 +276,12 @@ impl Shared {
         }
         left_out.extend(whole.left_out.iter().cloned().map(Lack::from));
         left_out.extend(whole.painted.left_out());
-        let scene = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
-        Ok(Taken { frame, size: [w, h], background, scene, warming: whole.warming, left_out })
+        let level = level.map(|level| {
+            let renderer = self.level_renderer.get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (w, h), options)));
+            lock(level).preview_frame(renderer, view, [w, h], self.tick, look, bounds)
+        });
+        let scene = Scene { view, bounds, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
+        Ok(Taken { frame, size: [w, h], background, scene, level, warming: whole.warming, left_out })
     }
 }
 
@@ -283,8 +289,9 @@ impl Taken {
     /// Lays the frame over its background into `view`, whole: the game
     /// leaves data of its own in the colour's alpha.
     pub fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-        let Self { frame, size, background, scene, .. } = self;
-        backdrop::encode(device, encoder, &frame.colour, &frame.depth, None, view, COLOUR_FORMAT, *size, background, scene);
+        let Self { frame, size, background, scene, level, .. } = self;
+        let behind = level.as_ref().map(|(level, far)| backdrop::Behind::Level { colour: &level.colour, depth: &level.depth, far: *far });
+        backdrop::encode(device, encoder, &frame.colour, &frame.depth, behind, view, COLOUR_FORMAT, *size, background, scene);
     }
 }
 
@@ -489,20 +496,6 @@ impl Whole {
 }
 
 
-/// The model of `geometry` in `wears`. The copy that is seen from further
-/// away is laid where the near one is.
-fn dressed(geometry: &mut RenderModelGeometry, wears: &Worn) -> Result<native_render::model_load::DefaultModel, String> {
-    let sections = geometry.sections.len();
-    let Some((near, far)) = wears.far.filter(|&(near, far)| near < sections && far < sections) else {
-        return preview::picked_model(geometry, &wears.picks);
-    };
-    geometry.sections.swap(near, far);
-    let built = preview::picked_model(geometry, &wears.picks);
-    geometry.sections.swap(near, far);
-    let mut built = built?;
-    built.sections.iter_mut().filter(|section| **section == near).for_each(|section| *section = far);
-    Ok(built)
-}
 
 impl SceneLayer for Whole {
     fn name(&self) -> &'static str {
@@ -623,6 +616,9 @@ fn load(
 
 /// What is behind the objects of `shot`, and the colour of its floor.
 fn behind(shot: &Shot) -> (Background, Option<[f32; 3]>) {
+    if shot.backdrop.is_some() {
+        return (shot.behind(), None);
+    }
     let wall = shot.background.map(|v| v as f32);
     if shot.flat || shot.floor == Floor::None {
         return (Background::colour(wall), None);
@@ -650,7 +646,7 @@ mod tests {
     use super::*;
 
     fn shot(flat: bool, floor: Floor) -> Shot {
-        Shot { camera: Camera::default(), size: [64, 48], seconds: None, flat, background: [0.1, 0.1, 0.12], floor }
+        Shot { camera: Camera::default(), size: [64, 48], seconds: None, flat, background: [0.1, 0.1, 0.12], floor, backdrop: None }
     }
 
     /// An object stands on a floor paler than what is behind it, so that its

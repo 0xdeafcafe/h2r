@@ -127,7 +127,7 @@ impl Shots {
             if let Some((_, was)) = self.shown.remove(name) {
                 was.forget(gpu, pictures, name);
             }
-            self.shown.insert(name, (key, render(gpu, posed, Shading::Textured, camera, size, lit)));
+            self.shown.insert(name, (key, render(gpu, posed, Shading::Textured, camera, size, lit, Default::default())));
         }
         self.shown.get(name).and_then(|(_, drawn)| drawn.uploaded(gpu, pictures, name))
     }
@@ -170,7 +170,8 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], gpu: &mut Gpu<'_>,
     let size = pixels(ui, view);
     let state = app.model_view.state.clone();
     let lit = app.lit();
-    let key = format!("{}|{lit}|{:?}|{:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
+    let backdrop = app.model_view.backdrop;
+    let key = format!("{}|{lit}|{:?}|{:?}|{backdrop:?}|{size:?}", pose_key(app, tag), state.shading, state.orbit);
     if st.shown.as_ref().map(|(k, _)| k) != Some(&key) {
         let posed = app.model_view_pose(tag);
         let reading = posed.as_ref().is_err_and(|why| is_reading(why));
@@ -191,9 +192,9 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], gpu: &mut Gpu<'_>,
 }
 
 /// The plain picture of `drawn`, uploaded.
-fn plain(drawn: &mut Drawn, shading: Shading, lit: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
+fn plain(drawn: &mut Drawn, shading: Shading, lit: bool, backdrop: crate::app::pose_background::Backdrop, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<TextureId> {
     let Drawn { posed, camera, size, texture, .. } = drawn;
-    texture.get_or_insert_with(|| render(gpu, posed, shading, camera, *size, lit)).uploaded(gpu, pictures, "model-view")
+    texture.get_or_insert_with(|| render(gpu, posed, shading, camera, *size, lit, backdrop)).uploaded(gpu, pictures, "model-view")
 }
 
 /// The model as the Tag screen's Preview pane shows it ([`look`]).
@@ -217,7 +218,7 @@ pub(crate) fn look(
         Some((_, Ok(drawn))) => {
             let whole = st.whole.model(app, gpu, (setup.target.drawn(), setup.picks()), &drawn.posed, drawn.camera, drawn.size);
             let said = st.whole.said(whole.is_some());
-            let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), gpu, pictures));
+            let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), app.model_view.backdrop, gpu, pictures));
             let picture = picture.ok_or("The picture did not upload")?;
             Ok(Look { picture, triangles: drawn.posed.piece.triangles(), camera: drawn.camera, bounds: drawn.bounds, said })
         }
@@ -246,10 +247,10 @@ pub(crate) fn turn(orbit: &mut model_view::Orbit, camera: Camera, bounds: model_
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
 /// Wireframe on the CPU (`model_view::raster`).
-fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool) -> Texture {
+fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, size: [u32; 2], lit: bool, backdrop: crate::app::pose_background::Backdrop) -> Texture {
     match shading {
         Shading::Textured => {
-            let texture = model_view::textured(gpu.device, gpu.queue, posed, camera, size, lit);
+            let texture = model_view::textured_on(gpu.device, gpu.queue, posed, camera, size, lit, backdrop);
             let view = texture.create_view(&Default::default());
             match gpu.renderer.register_external_texture(&view) {
                 Ok(id) => Texture::Gpu { id, _texture: texture },
@@ -257,8 +258,17 @@ fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, s
                 Err(_) => cpu(model_view::shaded(posed, camera, size, false)),
             }
         }
-        Shading::Shaded => cpu(model_view::shaded(posed, camera, size, false)),
-        Shading::Wireframe => cpu(model_view::shaded(posed, camera, size, true)),
+        Shading::Shaded | Shading::Wireframe => {
+            let canvas = model_view::shaded(posed, camera, size, shading == Shading::Wireframe);
+            if backdrop == crate::app::pose_background::Backdrop::Grid {
+                let bounds = posed.visible_bounds();
+                let texture = crate::app::pose_backdrop_gpu::over_canvas(gpu.device, gpu.queue, &canvas, camera, bounds);
+                if let Ok(id) = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())) {
+                    return Texture::Gpu { id, _texture: texture };
+                }
+            }
+            cpu(canvas)
+        }
     }
 }
 

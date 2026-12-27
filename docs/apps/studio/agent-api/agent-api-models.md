@@ -125,14 +125,17 @@ several tags is `INVALID_PARAMS` with the candidates.
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
 - `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?, lit?,
-  plain?, seconds?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
+  plain?, backdrop?, seconds?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
   the cache directory's `studio/model/`, never into a Git checkout
   (`REFUSED`). `NO_GPU` where there is no adapter.
 
   The picture is the game's own renderer's, as the owner's screens show it
   ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)):
-  the light `view.object_light` names, a shadow and a floor (none in
-  `first_person`). Studio draws it itself, with no game started. The first one
+  the light `view.object_light` names. Studio draws it without a game.
+  `backdrop` is `grid`, `plain` or `level` and is echoed in the reply.
+  Omitting it uses Studio's saved choice. `first_person` defaults to
+  `plain`. Grid has world-unit lines and a contact shadow. Level uses
+  the open level and requires the game-material renderer. The first one
   on a level waits for the level's light and the object's pipelines, at most
   30 s each, and for the object to be read, which takes minutes in a debug
   build. A client that takes progress is told which it is
@@ -147,9 +150,9 @@ several tags is `INVALID_PARAMS` with the candidates.
   null for the plain picture, which has no glow.
 
   Where that renderer refuses it, the picture is the quick preview
-  (`scenario_edit::native_view::preview`: base maps on an even background)
-  and `plain` says why. `plain: true` asks for that one: it is quicker and has
-  no floor, so it suits a silhouette or a row of small pictures.
+  (`scenario_edit::native_view::preview`, with the model's base maps)
+  and `plain` says why. `plain: true` asks for the quick renderer, with
+  either `backdrop: "grid"` or `backdrop: "plain"`.
 
   Both are of the open map with its unsaved edits: its tags, what is painted,
   and the shapes and the wraps of its models. A change to a model that a save

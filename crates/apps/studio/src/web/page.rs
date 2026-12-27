@@ -13,7 +13,9 @@
 //! shares with Dear ImGui's provider on the main thread (the dear-imgui-rs
 //! WASM guide, "Runtime model").
 
-use js_sys::{Array, Reflect, Uint8Array};
+use js_sys::{Array, Function, Reflect, Uint8Array};
+
+use crate::app::pose_background::Backdrop;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
@@ -23,6 +25,26 @@ use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, l
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
+const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
+
+fn storage_method(name: &str) -> Option<(JsValue, Function)> {
+    let window = web_sys::window()?;
+    let storage = Reflect::get(window.as_ref(), &JsValue::from_str("localStorage")).ok()?;
+    let method = Reflect::get(&storage, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
+    Some((storage, method))
+}
+
+pub(super) fn stored_backdrop() -> Option<Backdrop> {
+    let (storage, get) = storage_method("getItem")?;
+    let value = get.call1(&storage, &JsValue::from_str(BACKDROP_KEY)).ok()?.as_string()?;
+    Backdrop::parse(&value)
+}
+
+pub(super) fn store_backdrop(backdrop: Backdrop) {
+    if let Some((storage, set)) = storage_method("setItem") {
+        let _ = set.call2(&storage, &JsValue::from_str(BACKDROP_KEY), &JsValue::from_str(backdrop.id()));
+    }
+}
 
 #[wasm_bindgen]
 extern "C" {
