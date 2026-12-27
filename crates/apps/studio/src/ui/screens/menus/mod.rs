@@ -17,6 +17,8 @@ mod words;
 
 use super::hud::{self, Hud};
 use super::model;
+#[cfg(not(feature = "native"))]
+use super::glyphs::Icons;
 #[cfg(feature = "native")]
 use super::strings::Strings;
 use super::ui_flow::FlowView;
@@ -83,6 +85,10 @@ pub(super) struct Menus {
     designs: bool,
     #[cfg(feature = "native")]
     strings: Strings,
+    /// The game's button pictures, which the strings' own table has where
+    /// there is one.
+    #[cfg(not(feature = "native"))]
+    icons: Icons,
 }
 
 /// What a screen is called among those of its place.
@@ -254,10 +260,13 @@ impl Menus {
         }
         let words = &mut self.words;
         #[cfg(feature = "native")]
-        let glyphs = self.strings.icons(cx.app);
+        let icons = self.strings.icons(cx.app);
         #[cfg(not(feature = "native"))]
-        let glyphs = &();
-        self.hud.pane_with(PROPERTIES, cx, &mut |cx, front, piece| words.draw(cx, glyphs, front, piece));
+        let icons = {
+            self.icons.sync(cx.app);
+            &self.icons
+        };
+        self.hud.pane_with(PROPERTIES, cx, &mut |cx, front, piece| words.draw(cx, icons, front, piece));
     }
 
     /// The table at the foot: the strings of the one picked, or every one.
@@ -293,10 +302,13 @@ impl Menus {
     fn of_one(&mut self, cx: &mut Cx<'_, '_>) {
         let front = self.front(cx);
         #[cfg(feature = "native")]
-        let glyphs = self.strings.icons(cx.app);
+        let icons = self.strings.icons(cx.app);
         #[cfg(not(feature = "native"))]
-        let glyphs = &();
-        self.words.table(cx, glyphs, front.as_ref());
+        let icons = {
+            self.icons.sync(cx.app);
+            &self.icons
+        };
+        self.words.table(cx, icons, front.as_ref());
     }
 }
 

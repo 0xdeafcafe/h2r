@@ -4,8 +4,8 @@
 use dear_imgui_rs::Ui;
 use map::FourCC;
 
-use super::drawn;
 use super::lines::{MOST, many, too_long, units};
+use super::pick::pick;
 use super::{Does, Strings};
 use crate::app::glyph_set;
 use crate::app::patch_store::package_label;
@@ -21,6 +21,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, line, scroll, text};
 use crate::ui::kit::words::paragraph;
+use crate::ui::screens::glyphs;
 use crate::ui::screens::parts::{button, fact, open_tag, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -132,7 +133,7 @@ impl Strings {
                 menu::open_below(ui, ICONS, false);
             }
             if let Some(_list) = menu::popup(ui, ICONS)
-                && let Some(unit) = drawn::pick(ui, sheet, self.icons.why())
+                && let Some(unit) = pick(ui, sheet, self.icons.why())
             {
                 self.field.insert(unit);
                 changed = true;
@@ -158,7 +159,7 @@ impl Strings {
             line(&theme::paint(), a, b, t::LINE);
             for (n, row) in rows.iter().enumerate() {
                 let at = [a[0] + space::FIELD, y + space::ICON + n as f32 * size::ROW];
-                drawn::words(ui, sheet, at, size::ROW, inner - 2.0 * space::FIELD, t::TEXT, row);
+                glyphs::words(ui, sheet, at, size::ROW, inner - 2.0 * space::FIELD, t::TEXT, row);
             }
             end_at(ui, [x, b[1] + space::ICON]);
 

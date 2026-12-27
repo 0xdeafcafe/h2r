@@ -279,6 +279,8 @@ pub mod texture_editor;
 pub mod textures;
 /// The game's menus and ours, its HUDs and those packages draw.
 #[cfg(feature = "web-screens")]
+pub mod glyph_set;
+#[cfg(feature = "web-screens")]
 pub mod hud;
 #[cfg(feature = "web-screens")]
 pub mod hud_doc;

@@ -184,6 +184,11 @@ impl Fonts {
         }
     }
 
+    /// Every font file by its name, in the table's order.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.table.iter().filter_map(|name| Some((name.as_str(), self.files.get(name)?.as_slice())))
+    }
+
     /// The file for engine font `index`.
     pub fn file(&self, index: i16) -> Option<(&str, &[u8])> {
         let name = self.table.get(usize::try_from(index).ok()?)?;

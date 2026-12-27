@@ -25,9 +25,8 @@ use crate::ui::kit::row::{self, Column, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, still, text};
+use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::parts::{fact, opens, words_in};
-#[cfg(feature = "native")]
-use crate::ui::screens::strings::drawn::{self, Icons};
 use crate::ui::shell::Cx;
 
 /// Why the browser build changes none.
@@ -36,26 +35,10 @@ const WEB: &str = "A string is written to a package on the computer, which h2stu
 /// a count.
 const USES: usize = 12;
 
-/// The icons of the game's font, to draw a button as itself.
-#[cfg(feature = "native")]
-pub(super) type Glyphs<'a> = &'a Icons;
-/// The browser build has no font open beside the one it draws with.
-#[cfg(not(feature = "native"))]
-pub(super) type Glyphs<'a> = &'a ();
-
 /// `words` on one line, a button in them as its picture where there is one.
-fn line(cx: &mut Cx<'_, '_>, glyphs: Glyphs<'_>, at: [f32; 2], room: f32, ink: [f32; 4], words: &str) {
-    #[cfg(feature = "native")]
-    {
-        let sheet = glyphs.sheet(cx);
-        drawn::words(cx.ui, sheet, at, size::ROW, room, ink, words);
-    }
-    #[cfg(not(feature = "native"))]
-    {
-        let _ = glyphs;
-        let shown = theme::fit(cx.ui, &glyph_set::to_tokens(words), room);
-        text(cx.ui, &theme::paint(), at[0], at[1], size::ROW, room, ink, &shown);
-    }
+fn line(cx: &mut Cx<'_, '_>, icons: &Icons, at: [f32; 2], room: f32, ink: [f32; 4], words: &str) {
+    let sheet = icons.sheet(cx);
+    glyphs::words(cx.ui, sheet, at, size::ROW, room, ink, words);
 }
 
 struct Bands {
@@ -99,7 +82,7 @@ impl Words {
     }
 
     /// The bands of the text picked, among its values.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, glyphs: Glyphs<'_>, front: &Front, piece: &Piece) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, icons: &Icons, front: &Front, piece: &Piece) {
         let Some(text) = self.texts(cx, front).iter().find(|t| t.piece == piece.id).cloned() else { return };
         let ui = cx.ui;
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
@@ -111,7 +94,7 @@ impl Words {
                 self.typed.clear();
             }
             for language in Language::ALL {
-                self.language(cx, glyphs, &text, language);
+                self.language(cx, icons, &text, language);
             }
             if !cfg!(feature = "native") {
                 words_in(ui, WEB);
@@ -143,7 +126,7 @@ impl Words {
 
     /// Its words in one language: the field, and under it how the game writes
     /// them where a button is in them.
-    fn language(&mut self, cx: &mut Cx<'_, '_>, glyphs: Glyphs<'_>, text: &Text, language: Language) {
+    fn language(&mut self, cx: &mut Cx<'_, '_>, icons: &Icons, text: &Text, language: Language) {
         let ui = cx.ui;
         let n = language as usize;
         let now = text.words[n].clone().unwrap_or_default();
@@ -182,7 +165,7 @@ impl Words {
         if now.chars().any(glyph_set::is_icon) {
             let [x, y] = ui.cursor_screen_pos();
             let room = ui.content_region_avail()[0];
-            line(cx, glyphs, [x + space::EDGE, y], room - 2.0 * space::EDGE, t::LABEL, &now);
+            line(cx, icons, [x + space::EDGE, y], room - 2.0 * space::EDGE, t::LABEL, &now);
             end_at(ui, [x, y + size::ROW]);
         }
         if let Some(coverage) = cx.app.ui_screens.coverage(language).filter(|c| shows && c.no_font()) {
@@ -193,7 +176,7 @@ impl Words {
 
     /// The table of every text of `front`: its piece, its string ID and what it
     /// says in the language shown.
-    pub(super) fn table(&mut self, cx: &mut Cx<'_, '_>, glyphs: Glyphs<'_>, front: Option<&Front>) {
+    pub(super) fn table(&mut self, cx: &mut Cx<'_, '_>, icons: &Icons, front: Option<&Front>) {
         let (ui, room) = (cx.ui, cx.room);
         let Some(front) = front else {
             feedback::empty(ui, "menus-texts-none", Icon::Text, "No screen is picked", "Its texts are listed here once one is", None, room);
@@ -261,7 +244,7 @@ impl Words {
                     _ => t::TEXT,
                 };
                 let after = ui.cursor_screen_pos();
-                line(cx, glyphs, [x, y], w, ink, words.lines().next().unwrap_or_default());
+                line(cx, icons, [x, y], w, ink, words.lines().next().unwrap_or_default());
                 ui.set_cursor_screen_pos(after);
                 if hit.clicked {
                     cx.actions.push(Action::Menus(MenusAction::PickPiece(front.clone(), of.piece.clone())));
