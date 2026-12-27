@@ -60,6 +60,54 @@ fn a_dragged_number_goes_by_its_step_and_keeps_its_ends() {
     assert_eq!(slid(50.0, 900.0, [0.0, 100.0], 0.5), 100.0);
 }
 
+#[test]
+fn grid_cells_keep_the_table_metrics_and_inks() {
+    assert_eq!((size::ROW, size::BAND, space::EDGE), (20.0, 24.0, 8.0));
+    assert_eq!(
+        CELL_LINE.map(|channel| (channel * 255.0).round() as u8),
+        [0x2e, 0x2e, 0x31, 0xff]
+    );
+    let dim = Cell {
+        dim: true,
+        ..Cell::default()
+    };
+    assert_eq!(cell_inks(&dim, false), [t::DIM; 2]);
+    assert_eq!(cell_inks(&dim, true), [t::ON_SELECTED, t::ON_SELECTED_NOTE]);
+    let disabled = Cell {
+        off: Some("Read only".into()),
+        lit: true,
+        ..dim
+    };
+    assert_eq!(cell_inks(&disabled, true), [t::DISABLED; 2]);
+}
+
+#[test]
+fn a_read_only_cell_stays_selected_without_opening_for_edit() {
+    let heads = [Heading::default()];
+    let cell = |_| Cell {
+        takes: Takes::Choice,
+        numbers: true,
+        off: Some("Read only".into()),
+        ..Cell::default()
+    };
+    let grid = Grid {
+        id: "read-only",
+        rows: 1,
+        heads: &heads,
+        cell: &cell,
+        choices: &|_| vec![],
+        held: 0,
+        menu: None,
+        add: None,
+    };
+    let mut state = Cells::default();
+    state.put(Spot::default(), false);
+    grid.open(&mut state, None);
+    grid.open(&mut state, Some("5".into()));
+    assert!(state.typing.is_none() && state.list.is_none());
+    assert!(state.holds(Spot::default()));
+}
+
 fn page() -> (Headless, App) {
     let mut h = Headless::new(WHOLE, 1.0).unwrap();
     let mut app = App::new();
