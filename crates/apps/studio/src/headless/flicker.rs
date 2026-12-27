@@ -217,6 +217,13 @@ fn a_settled_window_asks_for_no_redraw() {
     };
     let mut app = App::new();
     h.frames(&mut app, 30).unwrap();
+    // What Home reads in the background shows its progress until it is read.
+    for _ in 0..100 {
+        if h.studio.busy().is_none() {
+            break;
+        }
+        h.step(&mut app, &Step::Sleep(50)).unwrap();
+    }
     assert_eq!(h.studio.busy(), None, "a still window idles");
     // Onto a tool of the bar: its hover fill eases in.
     let (button, at) = h.scene.find("##bar-new").unwrap();
