@@ -18,6 +18,7 @@ use agent_proto::Endpoint;
 use agent_proto::discover::{self, Found, MapMatch};
 use serde_json::Value;
 
+use super::need::Need;
 use super::{LinkState, LinkTone, LinkView, launch};
 
 /// How often the finder looks again.
@@ -319,6 +320,12 @@ pub enum Request {
     /// with its simulation mounted (docs/apps/studio/editor-play.md, "Walk
     /// here and Launch").
     WalkHere(Option<scenario_edit::geometry::Vec3>),
+    /// Into the level's own vehicle: walks to it first where nobody plays
+    /// (`play::possession`).
+    GetIn((scenario_edit::BlockKind, usize)),
+    /// The game at rest on the open level, for something that reads or
+    /// drives it (`play::need`).
+    Need(super::need::Need),
     /// Run the held level in place with the free camera and no player move.
     Simulate,
     /// The Edit/Play switch (`game.mode`, the bar's button, F6): `play` is
@@ -353,7 +360,7 @@ impl Request {
     pub fn refusal(&self, link: &LinkView) -> Option<&'static str> {
         match self {
             // Kept until the game at rest shows the level.
-            Self::Play | Self::WalkHere(_) if link.play_waits => None,
+            _ if link.waits(self) => None,
             _ if link.game_never && self.starts_game() => Some(GAME_NEVER),
             Self::Play | Self::PlayAnswer(..) | Self::StartVrScene(_)
                 if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. }) => {
@@ -363,9 +370,10 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
-            Self::WalkHere(_) | Self::Simulate | Self::Mode { .. } if !link.paired || link.own.is_none() => {
+            Self::WalkHere(_) | Self::Simulate | Self::Mode { .. } | Self::GetIn(_) if !link.paired || link.own.is_none() => {
                 Some("wait until the live view of the level is ready")
             }
+            Self::Need(_) if !link.paired => Some("no game runs for it: play the level first (F5)"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
             | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
@@ -406,7 +414,7 @@ impl Request {
     /// starting it another way.
     pub(super) fn replaces_play(&self) -> bool {
         matches!(self, Self::Stop | Self::EndGame | Self::Pair(_) | Self::PairSocket(_))
-            || (self.starts_game() && !matches!(self, Self::StartAtRest))
+            || (self.starts_game() && !matches!(self, Self::StartAtRest | Self::Need(_)))
     }
 
     /// What ends in a game of Studio's own when none runs.
@@ -416,6 +424,7 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) | Self::WalkHere(_) | Self::Simulate | Self::StartOwn | Self::StartAtRest
                 | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
                 | Self::StartPackage(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_) | Self::LaunchSimulation { .. }
+                | Self::GetIn(_) | Self::Need(_)
         )
     }
 }
@@ -481,18 +490,35 @@ pub struct Bridge {
     /// in his pose (`play::figure`); Play replaces it.
     pub figure: Option<super::figure::Figure>,
     /// Opening a map boots its game at rest in the background, which the
-    /// Play drops in at once (`Play::drive_rest`). On in the window and
-    /// `--serve`; off in tests; `game.settings {live_world}` sets it.
+    /// Play drops in at once (`Play::drive_rest`): [`GameStart::Background`].
+    /// `game.settings {live_world}` sets it.
     pub live_world: bool,
     /// With `live_world` off, Play starts no game either
     /// ([`GameStart::Never`]).
     pub game_never: bool,
+    /// With both off, whatever needs the game starts it, and it goes when
+    /// nothing has for a while ([`GameStart::Auto`]). On in the window and
+    /// `--serve`; off in tests.
+    pub game_auto: bool,
+    /// Under [`GameStart::Auto`] the game also starts behind the picture
+    /// when the machine is quiet and has room (`play::room`).
+    pub game_warms: bool,
+    /// What the user is doing, for what must not get in the way of it.
+    pub hand: super::room::Hand,
+    /// Something reads the running game: it is not ended meanwhile
+    /// (`play::need`).
+    pub game_read: Option<Instant>,
+    /// The game that starts, or was let go, on its own: `game.cost`.
+    pub game_own: super::need::Told,
+    /// The memory and the times of both processes: `game.cost`.
+    pub cost: super::cost::Cost,
     /// The level (`Session::world_rev`) whose game was asked for while
     /// opening one starts none: it rests, and is started again, as if
     /// `live_world` were on.
     pub(super) game_wanted: Option<u64>,
-    /// Play or Walk here, waiting for the game at rest to show the level
-    /// that opened at this `world_rev` (`Play::drive_play_due`).
+    /// What needs the game ([`super::need::Need`]), waiting for the game at
+    /// rest to show the level that opened at this `world_rev`
+    /// (`Play::drive_play_due`).
     pub play_due: Option<(u64, Request)>,
     /// The open level drawn by the renderer's own process
     /// (`play::level_view`).
@@ -639,8 +665,14 @@ impl Default for Bridge {
             bots_seated: false,
             held: false,
             figure: None,
-            live_world: !cfg!(test),
+            live_world: false,
             game_never: false,
+            game_auto: !cfg!(test),
+            game_warms: true,
+            hand: Default::default(),
+            game_read: None,
+            game_own: Default::default(),
+            cost: Default::default(),
             game_wanted: None,
             play_due: None,
             level_view: Default::default(),
@@ -705,8 +737,11 @@ impl Default for Bridge {
 /// "Starting the game").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GameStart {
-    /// At rest behind the level's picture, as soon as a level opens.
+    /// When something needs it ([`super::need::Need`]), and gone again when
+    /// nothing has for a while.
     #[default]
+    Auto,
+    /// At rest behind the level's picture, as soon as a level opens.
     Background,
     /// When Play is asked for.
     Play,
@@ -715,11 +750,12 @@ pub enum GameStart {
 }
 
 impl GameStart {
-    pub const ALL: [Self; 3] = [Self::Background, Self::Play, Self::Never];
+    pub const ALL: [Self; 4] = [Self::Auto, Self::Background, Self::Play, Self::Never];
 
     /// The id `game.settings` and the saved layout use.
     pub const fn id(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Background => "background",
             Self::Play => "play",
             Self::Never => "never",
@@ -736,22 +772,42 @@ pub const GAME_NEVER: &str = "ick is set never to start the game: change it unde
 
 impl Bridge {
     pub fn game_start(&self) -> GameStart {
-        match (self.live_world, self.game_never) {
-            (true, _) => GameStart::Background,
-            (false, false) => GameStart::Play,
-            (false, true) => GameStart::Never,
+        match (self.live_world, self.game_never, self.game_auto) {
+            (true, ..) => GameStart::Background,
+            (_, true, _) => GameStart::Never,
+            (.., true) => GameStart::Auto,
+            _ => GameStart::Play,
         }
     }
 
     pub fn set_game_start(&mut self, start: GameStart) {
         self.live_world = start == GameStart::Background;
         self.game_never = start == GameStart::Never;
+        self.game_auto = start == GameStart::Auto;
     }
 
     /// Whether the level that opened at `world` has a game at rest: every
     /// level does under [`GameStart::Background`], one asked for otherwise.
+    /// Under [`GameStart::Auto`] so does a level the renderer cannot draw:
+    /// the game's picture is the only one there is.
     pub(crate) fn wants_game(&self, world: u64) -> bool {
-        self.live_world || (!self.game_never && self.game_wanted == Some(world))
+        self.live_world
+            || (!self.game_never && self.game_wanted == Some(world))
+            || (self.game_start() == GameStart::Auto && self.level_view.gave_up_on(world))
+    }
+
+    /// Whether `need` starts the game where none runs.
+    pub fn starts_for(&self, need: super::need::Need) -> bool {
+        match self.game_start() {
+            GameStart::Never => false,
+            GameStart::Play => need.is_play(),
+            GameStart::Auto | GameStart::Background => true,
+        }
+    }
+
+    /// Something reads the running game now.
+    pub fn reads_game(&mut self, now: Instant) {
+        self.game_read = Some(now);
     }
 
     /// Every picture the World shows: the game's, and the renderer's own.
@@ -904,15 +960,27 @@ pub fn game_audio_from_ini(text: &str) -> bool {
     game_ini_value(text, "Audio=") == Some("1")
 }
 
-/// When the game starts, as a line that follows [`game_audio_ini`]'s in
-/// the same section.
-pub fn game_start_ini(start: GameStart) -> String {
-    format!("Start={}\n", start.id())
+/// When the game starts, as lines that follow [`game_audio_ini`]'s in the
+/// same section. What is as it comes is not written.
+pub fn game_start_ini(start: GameStart, warms: bool) -> String {
+    let mut ini = String::new();
+    if start != GameStart::default() {
+        ini.push_str(&format!("Starts={}\n", start.id()));
+    }
+    if !warms {
+        ini.push_str("Warms=0\n");
+    }
+    ini
 }
 
 /// When the game starts, where the ini text says.
 pub fn game_start_from_ini(text: &str) -> Option<GameStart> {
-    GameStart::from_id(game_ini_value(text, "Start=")?)
+    GameStart::from_id(game_ini_value(text, "Starts=")?)
+}
+
+/// Whether the game warms up on its own, as the ini text has it.
+pub fn game_warms_from_ini(text: &str) -> bool {
+    game_ini_value(text, "Warms=") != Some("0")
 }
 
 fn game_ini_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -943,15 +1011,17 @@ mod game_audio_tests {
     fn when_the_game_starts_is_saved_beside_its_sound() {
         assert_eq!(game_start_from_ini(""), None);
         for start in GameStart::ALL {
-            let ini = format!("{}{}[Studio][Workspace]\nStart=play\n", game_audio_ini(true), game_start_ini(start));
-            assert_eq!(game_start_from_ini(&ini), Some(start));
+            let ini = format!("{}{}[Studio][Workspace]\nStarts=play\n", game_audio_ini(true), game_start_ini(start, start == GameStart::Play));
+            assert_eq!(game_start_from_ini(&ini).unwrap_or_default(), start);
+            assert_eq!(game_warms_from_ini(&ini), start == GameStart::Play);
             assert!(game_audio_from_ini(&ini));
             let mut bridge = Bridge::default();
             bridge.set_game_start(start);
             assert_eq!(bridge.game_start(), start);
             assert_eq!(bridge.live_world, start == GameStart::Background);
         }
-        assert_eq!(game_start_from_ini("[Studio][Workspace]\nStart=play\n"), None);
+        assert_eq!(game_start_from_ini("[Studio][Workspace]\nStarts=play\n"), None);
+        assert_eq!(game_start_ini(GameStart::default(), true), "", "what is as it comes is not written");
     }
 
     /// One level's game, asked for while opening starts none, is that
@@ -963,8 +1033,12 @@ mod game_audio_tests {
         assert!(!bridge.wants_game(3));
         bridge.game_wanted = Some(3);
         assert!(bridge.wants_game(3) && !bridge.wants_game(4));
+        assert!(bridge.starts_for(Need::Walk) && !bridge.starts_for(Need::Drive), "Play alone starts it");
+        bridge.set_game_start(GameStart::Auto);
+        assert!(bridge.wants_game(3) && !bridge.wants_game(4));
+        assert!(bridge.starts_for(Need::Drive));
         bridge.set_game_start(GameStart::Never);
-        assert!(!bridge.wants_game(3));
+        assert!(!bridge.wants_game(3) && !bridge.starts_for(Need::Play));
         bridge.set_game_start(GameStart::Background);
         assert!(bridge.wants_game(4));
     }

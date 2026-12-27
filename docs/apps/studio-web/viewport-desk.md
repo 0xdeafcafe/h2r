@@ -325,6 +325,8 @@ pub(crate) trait MapFiles {
 | `play::select::{viewport_pick, apply}` | `viewport.rs` | `pick(ray)`, `pick_action(hit, extend)`: the action selects the placement a live object stands for, or the object itself (`SelectLive`) | the level's own picks only |
 | `shown`, `select::{matching, selected_object}`, `placement_matches`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene() -> Option<LiveScene<'_>>`, `None` when the game runs another map | an empty `Scene` |
 
+What needs the simulation ([level-view.md](../studio/level-view.md#what-needs-the-game)) is refused in a page with its reason. The renderer is the page's own and draws in it, so nothing starts, warms up or ends, `game.need` and `game.cost` are not among its calls, and the only memory to let go of is the page's.
+
 Plain data the game and the viewport share needs no trait and sits with the viewport: `viewport/{gizmo_mark,placed,live_records}.rs`, and `CameraMode` in `camera.rs`. `play/` keeps when each is sent.
 
 ## The picture

@@ -329,7 +329,7 @@ Xbox, or the level is over it.
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | Creatures | `creature.list`, `creature.kinds`, `creature.select`, `creature.edit`, `creature.tool` |
 | Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch` |
-| In the game | `game.play`, `game.possession` |
+| In the game | `game.play`, `game.possession` (`get_in` for a placed vehicle), `game.need` |
 
 ## Not verified
 

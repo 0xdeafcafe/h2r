@@ -192,6 +192,8 @@ struct Inner {
     opened: Instant,
     /// Set by anything the loop must look at that is not in `wanted`.
     poked: bool,
+    /// `level.spare` was asked for.
+    spare: bool,
     end: bool,
 }
 
@@ -231,6 +233,7 @@ impl Default for Shared {
                 },
                 opened: Instant::now(),
                 poked: false,
+                spare: false,
                 end: false,
             }),
             changed: Condvar::new(),
@@ -624,6 +627,19 @@ impl Shared {
         self.changed.notify_all();
     }
 
+    /// `level.spare`.
+    pub fn spare(&self) {
+        let mut inner = self.lock();
+        (inner.spare, inner.poked) = (true, true);
+        drop(inner);
+        self.changed.notify_all();
+    }
+
+    /// Whether `level.spare` was asked for since the last time.
+    pub fn take_spare(&self) -> bool {
+        std::mem::take(&mut self.lock().spare)
+    }
+
     /// Ends the draw loop.
     pub fn end(&self) {
         self.lock().end = true;
@@ -680,6 +696,14 @@ mod tests {
             objects: Vec::new(),
             keep: false,
         }
+    }
+
+    #[test]
+    fn a_spare_that_was_asked_for_is_taken_once() {
+        let s = Shared::default();
+        assert!(!s.take_spare());
+        s.spare();
+        assert!(s.take_spare() && !s.take_spare());
     }
 
     /// The open level's edited copy keeps all that was given for it, and

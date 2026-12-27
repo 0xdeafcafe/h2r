@@ -563,7 +563,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     if tool.hide_points {
         return;
     }
-    // Clear of the card the stage shows over the marks (Live World is off).
+    // Clear of the card the stage shows over the marks (nothing draws the level).
     let mut labels = Labels(crate::ui::controls::card_keep_out(ui).into_iter().collect());
     actors(ui, desk, cam, rect, by_game, &mut labels);
     if tool.in_shot {

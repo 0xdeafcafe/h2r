@@ -19,6 +19,7 @@ next: packages = undo a save; playing = start the game again; keys = every key
 - *Parts of a level are plain, or a thing is only a marker*: ick cannot draw them. You can still edit them.
 - *A level looks flat*: Some levels have no baked lighting. The main menu's is one.
 - *The game stopped*: Press *Restart game*, or *Details* to see why.
+- *My Mac is slow with a level open*: Look in *Game > Inspect > Session* at what the game takes. *Game > Start the game > Start the game when needed* ends it when you do not use it.
 - *A change does not show in the game*: Press *Reload map* in the toolbar, or start the game again.
 - *The game has no sound*: Press *Turn on* beside *Game audio is off* in the toolbar.
 - *The panels are in a mess*: Use *View > Layout > Reset layout*.

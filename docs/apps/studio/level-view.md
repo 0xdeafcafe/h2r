@@ -1,13 +1,13 @@
 # The level without the game
 
 Status: Partly built. Slices 1 to 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
-Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game), `play/need.rs` (what needs the game), `play/room.rs` (when the machine has room for one), `play/upkeep.rs` (its early start and its end), `play/cost.rs` (what both cost) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Setting: `game_start` in `game.settings` and the Game menu (`auto`), and `warm_up` beside it (on), saved with the layout.
 
-Opening a level starts two processes. `level-view` has the renderer and no
+Opening a level starts one process. `level-view` has the renderer and no
 simulation, and draws the level as soon as its geometry is read, then
-better as the rest comes. `h2` starts
-behind it at low priority and is needed for Play. The rule that must hold:
+better as the rest comes. `h2` has the simulation, and starts when
+[something needs it](#what-needs-the-game). The rule that must hold:
 **the World shows a picture of the open level whether or not a game runs**.
 
 ## How it works
@@ -19,9 +19,9 @@ behind it at low priority and is needed for Play. The rule that must hold:
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
    │            level.dress, level.air, level.ground, level.plants,   │
-   │            level.life                                            │
+   │            level.life, level.spare                               │
    │                                                                  │
-   └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
+   └────────> h2           lifted game + native-render  <─────────────┘  started when needed
 ```
 
 Both processes answer the same picture and camera calls on a Unix socket,
@@ -109,7 +109,8 @@ on show:
   is on show when they are ready.
 - An edited copy shows no sketch: the picture before it stays until the
   whole copy is ready, its sky, its objects and its collision with it.
-- The last two levels read stay in the process, decoded and compiled.
+- The last two levels read stay in the process, decoded and compiled, for
+  [a while](#what-it-costs).
   Opening one of them again costs its upload and the trace. A map file that
   changed is read again.
 
@@ -276,11 +277,12 @@ of that one.
 
 | Moment | World's picture | `h2` |
 |---|---|---|
-| A level is opening | the last level's frame is gone; the footer has the read's progress | starting, low priority |
-| The level is read | `level-view` | starting, low priority |
-| The game has drawn the level, its sky and objects with it | the game | at rest, normal priority |
-| Play before the game is up | `level-view`, and one line of progress with **Cancel** under it | normal priority |
+| A level is opening | the last level's frame is gone; the footer has the read's progress | none |
+| The level is read | `level-view` | none, or [warming up](#warming-up) at low priority |
+| Something needs the game before it is up | `level-view`, and one line under it: what the game starts for, its progress and **Cancel** | normal priority |
+| The game has drawn the level, its sky and objects with it, and something needed it | the game | at rest, normal priority |
 | Playing | the game | running |
+| Nothing has needed the game for a while | `level-view`, then the game ends | gone |
 | The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
 | The game is on another level | `level-view`, and `The game is on <map>: edits stay here` with **Open in ick** | left alone |
 | `level-view` is missing or dead | the game when it is up, else its waiting line | as without this feature |
@@ -312,27 +314,109 @@ comes back on Edit (**Design**).
 
 ### Starting the game
 
-| `game_start` | Opening a level | Play |
-|---|---|---|
-| `background` (default) | starts `h2` at rest, low priority | mounts it in place |
-| `play` | starts nothing | starts `h2` |
-| `never` | starts nothing | refused, naming the setting |
+| `game_start` | In the Game menu | Opening a level | What needs the game |
+|---|---|---|---|
+| `auto` (default) | **Start the game when needed** | starts nothing; the game may [warm up](#warming-up) | starts `h2`, which ends when nothing needs it |
+| `background` | **Start the game with the level** | starts `h2` at rest, low priority | mounts it in place |
+| `play` | **Start the game on Play** | starts nothing | Play, Walk here and Simulate start `h2`; the rest is refused |
+| `never` | **Never start the game** | starts nothing | refused, naming the setting |
+
+A level `level-view` cannot draw starts the game under `auto` too: its
+picture is the only one there is.
 
 The choice is **Start the game** in the Game menu. Changing it leaves a
 running game alone. `game.settings {live_world}` is the same choice as
 `background` or `play`.
 
-With the level on show and no game ready, Play and Walk here are kept
-(`Bridge::play_due`, `game.status` `play_waits`) and made when the game
-shows the level at rest. Stop, another start, another level or a start
-that fails drops them. **Launch** and **Simulate** do not wait: a launch
-starts a game of its own.
+With the level on show and no game ready, what needs the game is kept
+(`Bridge::play_due`, `game.status` `play_waits` and `starting`) and made
+when the game shows the level at rest. Stop, another start, another level
+or a start that fails drops it. **Launch** does not wait: it starts a game
+of its own.
 
 Low priority is macOS's background state for the process (`setpriority`,
 `PRIO_DARWIN_BG`). Studio takes it off when Play is asked for, when the
 game is about to show the level, or when `level-view` is not drawing and
 the game's picture is what the user waits for. Other systems start the game
 at normal priority: they do not let a process raise it again.
+
+### What needs the game
+
+The renderer and the simulation are two programs, used alone or together.
+`play::need::Need` lists what Studio does with a level, which of them it
+runs, and the line the user reads while the game starts for it.
+
+| Need | Runs | While it starts |
+|---|---|---|
+| Looking at a level, editing it (`level`) | picture | |
+| Play, Walk here, Simulate (`play`, `walk`, `simulate`) | both | Starting the game to play this level |
+| **Try it** in a tag (`drive`, `fire`, `damage`) | both | Starting the game to drive this |
+| **Get in** in the level's list (`get_in`) | both | Starting the game to get in |
+| A rules script's run (`rules`) | both, a game of its own | Starting the game to run these rules |
+| **Ask the game** in Scripts (`script`) | both | Starting the game to ask its scripts |
+| A tag's Live tab, Session, Objects, Rendering (`values`) | both | Starting the game to read its live values |
+| Warming up (`warm_up`) | both | Getting the game ready behind the picture |
+| Matches with no picture (`matches`) | simulation | Playing matches with no picture |
+
+`game.need {for}` starts the game for one of them and answers at once;
+without `for` it lists them.
+
+#### Warming up
+
+Under `auto` the game also starts unasked, once a level, so that the first
+Play is quick. `play::room::warm_up` decides, from what `host_shell::machine`
+says and what the hand does. The renderer's picture stays until something
+needs the game (`play::upkeep`).
+
+| It waits for | Until |
+|---|---|
+| The picture | the whole level has been on show for 10 s |
+| The hand | nothing dragged, typed or moved for 8 s |
+| Memory | 4 GiB free, or a quarter of the machine's when that is more, and no pressure |
+| Load | no more than half of the cores busy |
+| Power | not on battery, nor saving power |
+
+**Get the game ready early** in the Game menu, or `game.settings {warm_up}`,
+turns it off. A start that fails here is logged and shown to nobody. `game.cost`
+`own.warm_up_why` and the Session pane say why it has not happened.
+
+#### When it goes
+
+A game of Studio's own that nothing has needed for 5 minutes ends; for 20
+seconds, when the machine is short of memory. The renderer draws what the
+World looks at first, out of sight. Its picture is on show for a quarter of
+a second before the game goes, so there is no frame with neither.
+
+It stays while it plays or is paused in play, while something is tried in it
+or waits for it, while an edit has yet to reach it, while it is read,
+measured, rebuilt or shown in the Game window, and under `h2studio --serve`.
+A game paired by hand is never ended (`Play::kept_by`).
+
+### What it costs
+
+`game.cost` reads, and the Session pane shows under **Renderer and game**:
+
+| Number | Of | Counted |
+|---|---|---|
+| `memory` | `level-view`, `h2` and Studio | what the system charges the process (`mem_watch::footprint`) |
+| `first_picture_ms` | `level-view`, `h2` | from the level's opening, or the game's own start, to a picture of the level |
+| `whole_picture_ms` | `level-view`, `h2` | the same, to picture 6, or to the game having nothing left to compile |
+
+A number nobody took is `null`, and has no line in the pane. The game has no
+first picture until something shows it. `level.status` has the renderer's
+own `first_ms` and `whole_ms`, counted from `level.open`.
+
+What `level-view` holds, and when it lets go:
+
+| Held | Let go |
+|---|---|
+| The sketches' textures | when picture 6 is on show |
+| The decoded levels: the open one and the one before | 30 s after picture 6 is on show; at once by `level.spare` |
+| The open level's textures, meshes and programs, the render targets | when another level opens |
+
+Studio sends `level.spare` when its window has not been seen for 10 s, or the
+machine is short of memory. Going back to a level after that reads its map
+again, as does an edited copy.
 
 ### Edits
 
@@ -466,7 +550,7 @@ and answers one JSON-RPC line per request.
 | Method | Does |
 |---|---|
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |
-| `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without; `plants`, the sets of `level.plants` that are drawn |
+| `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `first_ms` and `whole_ms`, how long the open took to its first and to its whole picture; `kept`, the levels kept decoded; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without; `plants`, the sets of `level.plants` that are drawn |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
@@ -474,6 +558,7 @@ and answers one JSON-RPC line per request.
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
+| `level.spare` | lets go of the decoded levels it keeps for a quick open: nothing of the picture |
 | `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
@@ -507,7 +592,7 @@ and answers one JSON-RPC line per request.
   written to a file in a temporary folder that goes with the process.
 - A Halo 1 map read from its source has no Halo 2 map for the process and
   keeps its card.
-- The two levels kept hold their decoded textures in memory. A level from
+- The levels kept hold their decoded textures in memory. A level from
   Studio's memory has a new file at each open, so it is read again.
 - The traced light volume is not kept: the engine takes no volume made
   before.
@@ -529,7 +614,12 @@ and answers one JSON-RPC line per request.
 - How much longer a game takes to boot in the background state.
 - How long the sky model and the lit objects take to load, and how far they
   are from the game's.
-- The memory both processes hold with one level open.
+- The memory each process holds with one level open, and how much
+  `level.spare` gives back. `game.cost` reads it.
+- How long the first Play takes under `auto`, with the game warmed up and
+  without.
+- That nothing is seen of the change when an unused game ends.
+- What of a process's CPU and GPU time each takes: `game.cost` has neither.
 - The time from an edit to its picture.
 - The ground beside the game's, on any map.
 - The decals and the plants beside the game's, on any map.

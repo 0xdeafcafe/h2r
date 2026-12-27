@@ -9,18 +9,19 @@ use super::tag_fields::resolve;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
+use crate::play::need::{self, Need};
 use crate::play::try_it::{self, Kind, Op, Part};
 
 /// The provider.
 #[derive(Default)]
 pub struct TryIt;
 
-const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","ready":"boolean (what was asked is done)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","why":"string|null (why the last one ended, or what could not be done)"}"#;
+const STATE: &str = r#"{"on":"boolean","as":"drive|fire|damage|null","tag":"string|null","ready":"boolean (what was asked is done)","busy":"string|null (what it waits for)","stage":"boolean (the ramp, slope and drop stand)","thing":"string|null (the object in the game)","seats":"[string]","seat":"string|null","holds":"string|null (the weapon handed over)","keys":"boolean (the keyboard drives it)","why":"string|null (why the last one ended, or what could not be done)","starting":"string|null (why the game is being started, for a try that waits for it)"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::PREVIEW_TRY,
-        "Try a tag in ick's own game on the open level: drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. A stage stands in clear air over the level, with a ramp, a slope and a drop, or boards at 5, 10, 20 and 30 units for fire; with no room it happens on the ground where the World looks. Edits to the tag reach it as they are made. Answers at once: read preview.state until ready. The game is driven with input.pad on its own socket. preview.stop puts the level, the player and the camera back",
+        "Try a tag in ick's own game on the open level: drive a vehicle, fire a weapon (or the first weapon of the level that fires a projectile or shows an effect), or shoot at a vehicle, a biped, a crate or a model to see its damage. A stage stands in clear air over the level, with a ramp, a slope and a drop, or boards at 5, 10, 20 and 30 units for fire; with no room it happens on the ground where the World looks. Edits to the tag reach it as they are made. With no game running it is started for it. Answers at once: read preview.state until ready. The game is driven with input.pad on its own socket. preview.stop puts the level, the player and the camera back",
         r#"{"tag":"string","as?":"drive|fire|damage (default: the first its kind has)","seat?":"string (drive: a seat's label, default the first)"}"#,
         STATE,
         r#"{"tag":"vehi:invented\\cart"}"#,
@@ -47,7 +48,11 @@ impl Provider for TryIt {
             m::PREVIEW_TRY => start(app, &p),
             m::PREVIEW_DO => act(app, &p),
             m::PREVIEW_STOP => {
-                if app.pairing.trying.on.is_some() {
+                // One that waits for the game is called off.
+                if matches!(need::waiting(app), Some(Need::Drive | Need::Fire | Need::Damage)) {
+                    app.pairing.play_due = None;
+                    Ok(try_it::wire(app))
+                } else if app.pairing.trying.on.is_some() {
                     ask(app, Op::Stop)
                 } else {
                     Ok(try_it::wire(app))

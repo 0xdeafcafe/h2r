@@ -364,6 +364,8 @@ incursion-live = { path = "../incursion-live", optional = true }
 h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
+# How busy the machine is, before a game is started unasked (src/play/room.rs).
+host-shell = { path = "../../platform/host-shell" }
 
 # The web build's browser glue (src/web/page.rs, src/web/run.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
