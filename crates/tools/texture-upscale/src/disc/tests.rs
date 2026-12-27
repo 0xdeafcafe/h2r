@@ -215,3 +215,46 @@ fn atlas_frames_stay_with_their_image_and_repeated_frames_share_one_rect() {
     assert!(!image(0, false).wrap);
     assert_eq!(image(0, true).kind, Kind::Skip);
 }
+
+#[test]
+fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_index() -> Result<()> {
+    use crate::{Pack, Settings, run};
+    use std::cell::Cell;
+    let dir = tempfile::tempdir()?;
+    let disc = dir.path().join("test.map");
+    let data = dir.path().join("data");
+    let sibling = dir.path().join("shared.map");
+    std::fs::write(&disc, invented(false))?;
+    std::fs::write(&sibling, vec![9; 0x280])?;
+    let settings = Settings::default();
+    let estimate = run(&disc, &data, &settings, false, || false, |_| {})?;
+    assert_eq!(estimate.all.images, 2);
+    assert!(!data.exists());
+    let stop = Cell::new(false);
+    assert!(
+        run(
+            &disc,
+            &data,
+            &settings,
+            true,
+            || stop.get(),
+            |p| stop.set(p.visited == 2)
+        )
+        .is_err()
+    );
+    assert!(Pack::preview(&data)?.is_none());
+    let done = run(&disc, &data, &settings, true, || false, |_| {})?;
+    assert_eq!((done.written, done.reused), (1, 1));
+    let pack = Pack::preview(&data)?.unwrap();
+    let old = pack.lookup("test", "invented/marker", 1)?.unwrap();
+    assert_eq!(old.width, 8);
+    std::fs::write(sibling, vec![160; 0x280])?;
+    let changed = run(&disc, &data, &settings, true, || false, |_| {})?;
+    assert_eq!((changed.written, changed.reused), (1, 1));
+    let new = Pack::preview(&data)?
+        .unwrap()
+        .lookup("test", "invented/marker", 1)?
+        .unwrap();
+    assert_ne!(old.rgba(0, 0)?, new.rgba(0, 0)?);
+    Ok(())
+}

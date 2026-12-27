@@ -7,7 +7,7 @@ mod work;
 pub use disc::Normal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-pub use texture_pack::{DIR, Pack, Selection, tag_key};
+pub use texture_pack::{DIR, Pack, Selection, pixel_hash, tag_key};
 pub use work::{Cost, Progress, Report, run};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

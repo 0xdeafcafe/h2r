@@ -19,6 +19,13 @@ const LIMIT: usize = 384 << 20;
 pub fn atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let dir = path.parent().context("No folder for file")?;
     fs::create_dir_all(dir)?;
+    // A custom data root or symlink must not put disc pixels in a checkout.
+    for parent in dir.canonicalize()?.ancestors() {
+        ensure!(
+            !parent.join(".git").try_exists()?,
+            "Choose a data folder outside the Git checkout"
+        );
+    }
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
