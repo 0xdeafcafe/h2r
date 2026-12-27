@@ -27,6 +27,8 @@ use crate::settle::Settled;
 use crate::take::Taken;
 use crate::volume::{Convex, Node, Side, area, whole};
 
+pub mod plinth;
+
 /// Ends this close are one corner.
 const WELD: f32 = 0.02;
 /// How far from a flat side of the cut an edge on it may lie.
@@ -348,6 +350,18 @@ fn sections(level: &Level, recipe: &Recipe, taken: &Taken, sheets: &Sheets, sett
 }
 
 impl Section {
+    /// Nothing but its plane.
+    fn bare(plane: Plane) -> Section {
+        Section {
+            plane,
+            nodes: Vec::new(),
+            lines: Vec::new(),
+            slabs: Vec::new(),
+            lots: Vec::new(),
+            open: Vec::new(),
+        }
+    }
+
     /// An outline that does not close is left out, and so is what is solid
     /// round it where it may be a way through.
     fn new(
@@ -530,10 +544,26 @@ impl Section {
         }
         let size = [bounds[1][0] - bounds[0][0], bounds[1][1] - bounds[0][1]];
         let sheet = sheets.find(&self.plane, size, material, with)?;
+        let slabs: Vec<Slab> = mine().copied().collect();
+        let (out, done) = self.laid(sheets.level, &sheet, size, bounds[0], &slabs);
+        let all: f32 = slabs.iter().map(Slab::area).sum();
+        (done >= FULL * all).then_some(out)
+    }
+
+    /// `sheet` laid beside itself from `corner` until it covers `size`, cut
+    /// to `slabs`. The number is how much of them it covers.
+    fn laid(
+        &self,
+        level: &Level,
+        sheet: &Sheet,
+        size: [f32; 2],
+        corner: Vec2,
+        slabs: &[Slab],
+    ) -> (Vec<PatchFace>, f32) {
         let times = sheet.times(size);
         let mut out = Vec::new();
         let mut done = 0.0;
-        for slab in mine() {
+        for slab in slabs {
             let [x0, x1] = [
                 slab.left[0].min(slab.left[1]),
                 slab.right[0].max(slab.right[1]),
@@ -541,8 +571,8 @@ impl Section {
             for i in 0..times[0] {
                 for j in 0..times[1] {
                     let at = [
-                        bounds[0][0] + i as f32 * sheet.size[0],
-                        bounds[0][1] + j as f32 * sheet.size[1],
+                        corner[0] + i as f32 * sheet.size[0],
+                        corner[1] + j as f32 * sheet.size[1],
                     ];
                     let misses = at[0] >= x1
                         || at[0] + sheet.size[0] <= x0
@@ -552,13 +582,12 @@ impl Section {
                         continue;
                     }
                     for face in &sheet.faces {
-                        done += self.lay(sheets.level, &sheet, *face, at, slab, &mut out);
+                        done += self.lay(level, sheet, *face, at, slab, &mut out);
                     }
                 }
             }
         }
-        let all: f32 = mine().map(Slab::area).sum();
-        (done >= FULL * all).then_some(out)
+        (out, done)
     }
 
     /// The part of one face of `sheet`, laid with its corner `at`, that is
@@ -1129,19 +1158,12 @@ impl Sheets<'_> {
         found.sort_by(|a, b| (b.size[0] * b.size[1]).total_cmp(&(a.size[0] * a.size[1])));
         found.truncate(TRIED);
         found.retain_mut(|sheet| {
-            let plane = Section {
-                plane: Plane {
-                    n,
-                    far: dot(n, sheet.corner),
-                    u: sheet.u,
-                    v: sheet.v,
-                },
-                nodes: Vec::new(),
-                lines: Vec::new(),
-                slabs: Vec::new(),
-                lots: Vec::new(),
-                open: Vec::new(),
-            };
+            let plane = Section::bare(Plane {
+                n,
+                far: dot(n, sheet.corner),
+                u: sheet.u,
+                v: sheet.v,
+            });
             let [x, y] = plane.plane.flat(sheet.corner);
             let [w, h] = sheet.size;
             let shape = plane.outline(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
