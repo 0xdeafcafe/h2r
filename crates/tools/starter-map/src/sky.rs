@@ -67,7 +67,8 @@ pub struct Lamp {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Worn {
-    /// SHA-256 over the picture, the pieces, the light and the fog.
+    /// SHA-256 over the picture, the pieces, the light, the fog and the clouds
+    /// with depth.
     pub key: String,
     pub hour: f32,
     pub lamp: Lamp,
@@ -81,6 +82,9 @@ pub struct Dressed {
     /// cut from the disc ([`Dressed::cut`]).
     pub pieces: Option<Arc<(Sky, Arc<Files>)>>,
     pub worn: Worn,
+    /// The source of the map's clouds with depth (`Sky::depth`); empty for
+    /// none.
+    pub clouds: String,
     /// What of the document the build could not do, for the report.
     pub notes: Vec<String>,
 }
@@ -256,9 +260,20 @@ pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<D
         let of = (&stand, &sky.backdrop, sky.turn, sky.follows);
         text.extend(serde_json::to_vec(&of).map_err(|e| Error::Sky(e.to_string()))?);
     }
+    // A sky with none has the key it had before there were any.
+    text.extend_from_slice(sky.depth.as_bytes());
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     let dome = Dome { picture: Arc::new(picture), sky: None, haze, fog, beyond };
-    Ok(Dressed { dome, pieces: None, worn: Worn { key, hour, lamp }, notes })
+    Ok(Dressed { dome, pieces: None, worn: Worn { key, hour, lamp }, clouds: sky.depth.clone(), notes })
+}
+
+/// `bytes`, the map `map` as it is built, with the clouds with depth of the
+/// template's sky in it. No tag of the map names them, so a build over the
+/// last one has dropped them and they are laid each time.
+pub(crate) fn lay_clouds(bytes: Vec<u8>, template: &crate::Template, map: &str) -> Result<Vec<u8>> {
+    let Some(worn) = template.worn.as_ref().filter(|worn| !worn.clouds.is_empty()) else { return Ok(bytes) };
+    let built = workspace::lay_clouds(&bytes, map, &worn.clouds);
+    built.map(|b| b.bytes).map_err(|why| Error::Sky(format!("its clouds with depth: {why}")))
 }
 
 /// The files `sky` names, read from `sources` for its pieces.

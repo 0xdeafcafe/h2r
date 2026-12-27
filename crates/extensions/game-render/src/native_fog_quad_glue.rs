@@ -3,6 +3,10 @@
 //! colour and depth, and the other setup's texture-shader fog (view modes
 //! 1, 4 and 5) over the same targets with the rasterizer's ramp bitmap
 //! (docs/engine/native-render/world/native-water-fog.md, "The fog layers").
+//!
+//! While the volume draws the level's own mist, what either lays of the same
+//! mist's plane is left out and the sky's own air laid alone ([`air`],
+//! [`PlaneAside`]).
 
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +20,9 @@ use crate::native_targets_glue::{encoded, push};
 use frame_types::Slot;
 use native_render::program::ViewInputs;
 use native_render::{Stage, StageWork};
+
+mod air;
+use air::Laid;
 
 /// The quad's programs on the device last recorded with.
 static GPU: Mutex<Option<(wgpu::Device, FogQuadGpu)>> = Mutex::new(None);
@@ -233,18 +240,94 @@ impl Stage for FogOtherPass {
     }
 }
 
+/// The view's fog with a plane in it that may be the level's own mist's: as
+/// the game lays it, or, while the volume stands in for the plane
+/// ([`crate::level_mist::stands_in`]), without it. Which is known when the frame
+/// is recorded.
+struct PlaneAside {
+    game: Option<Box<dyn Stage>>,
+    alone: Option<Box<dyn Stage>>,
+}
+
+impl Stage for PlaneAside {
+    fn name(&self) -> &'static str {
+        "fog, plane aside"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
+
+    fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let stands_in = crate::level_mist::stands_in(t.lighting);
+        if stands_in {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            let alone = self.alone.is_some();
+            ONCE.call_once(|| logging::info!(target: "mist", "the plane of the level's mist is left out of the screen's fog, the sky's own air laid: {alone}"));
+        }
+        match if stands_in { &mut self.alone } else { &mut self.game } {
+            Some(stage) => stage.record(t, view),
+            None => crate::native_world_glue::skipped(),
+        }
+    }
+}
+
+/// Places `game` where the view has no plane of fog, and else what lets go of
+/// the plane when the volume draws it.
+fn place(mem: &dyn GuestMemory, game: impl Stage + 'static) {
+    if !(crate::level_mist::has_level_mist() && air::plane(mem)) {
+        return push(mem, Slot::AfterLights, game);
+    }
+    // In mode 3 the air is layer 16's to place ([`place_air`]), which draws
+    // whether or not the plane has a share of the screen.
+    let alone = if air::mode(mem) == 3 { None } else { air_alone(mem) };
+    push(mem, Slot::AfterLights, PlaneAside { game: Some(Box::new(game)), alone });
+}
+
+/// The sky's own air for a view over the level's mist or near its top (mode
+/// 3): there the game fogs the level at layer 16 by the plane and the air
+/// together, which the volume leaves out.
+pub(crate) fn place_air(mem: &dyn GuestMemory) {
+    if !(crate::level_mist::has_level_mist() && air::plane(mem) && air::mode(mem) == 3) {
+        return;
+    }
+    if let Some(alone) = air_alone(mem) {
+        push(mem, Slot::AfterLights, PlaneAside { game: None, alone: Some(alone) });
+    }
+}
+
+/// The stage of the view's fog with no plane in it; `None` for none.
+fn air_alone(mem: &dyn GuestMemory) -> Option<Box<dyn Stage>> {
+    use scene_extract::fog_screen::{MXCSR, X87_CONTROL};
+    let made = || -> Result<Option<Box<dyn Stage>>, &'static str> {
+        let rect = engine::planar_fog::fan_rect(mem).map_err(|_| "unread")?;
+        Ok(match air::alone(mem, rect, (MXCSR, X87_CONTROL))? {
+            None => None,
+            Some(Laid::Quad(draw)) => Some(Box::new(FogQuadPass { draw: Arc::new(draw) })),
+            Some(Laid::Other(draw)) if draw.plate => Some(Box::new(FogOtherPass { draw: Arc::new(draw), ramp: None })),
+            Some(Laid::Other(draw)) => {
+                let bitmap = native_render::fog_quad::ramp_bitmap(&|a| mem.u32(a).ok())?;
+                let ramp = Some(map_bitmap(mem, bitmap, 0)?);
+                Some(Box::new(FogOtherPass { draw: Arc::new(FogOtherDraw { ramp: Some(bitmap), ..draw }), ramp }))
+            }
+        })
+    };
+    made().unwrap_or_else(|why| {
+        render_bridge::gap::once(format_args!("fog quad: the air alone: {why}"));
+        None
+    })
+}
+
 struct Draw;
 
 impl Host for Draw {
     fn draw(&self, mem: &dyn GuestMemory, draw: &FogQuadDraw) {
-        push(mem, Slot::AfterLights, FogQuadPass { draw: Arc::new(draw.clone()) });
+        place(mem, FogQuadPass { draw: Arc::new(draw.clone()) });
     }
 
     fn draw_other(&self, mem: &dyn GuestMemory, draw: &FogOtherDraw) {
         // Stage 2's ramp bitmap (`FogOtherDraw::ramp`, image 0) from the
         // map; none for the plate.
         let ramp = draw.ramp.map(|bitmap| map_bitmap(mem, bitmap, 0).unwrap_or_else(|why| native_fog_quad::unported(why)));
-        push(mem, Slot::AfterLights, FogOtherPass { draw: Arc::new(draw.clone()), ramp });
+        place(mem, FogOtherPass { draw: Arc::new(draw.clone()), ramp });
     }
 }
 

@@ -13,7 +13,7 @@ mod source;
 mod weather;
 
 pub use edits::*;
-pub(in crate::app) use source::source_text;
+pub(in crate::app) use source::{fields_text, source_text};
 pub use weather::Weather;
 
 use sky_clouds::SkyClouds;
@@ -111,6 +111,11 @@ fn before_drag(app: &App) -> Option<SkyClouds> {
 
 /// The page's document is the only place they are.
 fn follow(_app: &mut App) {}
+
+/// The page changes no tag of a map's.
+pub(in crate::app) fn edited_in_the_map(_app: &mut App) -> Option<SkyClouds> {
+    None
+}
 
 /// Takes the last edit (a whole drag) back and forgets it, so that no Undo or
 /// Redo has it.

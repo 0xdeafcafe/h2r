@@ -240,7 +240,9 @@ Both are in [agent-api-workspace.md](agent-api/agent-api-workspace.md).
 
 ## Rules and limits
 
-- A map with no `clds` tag has **Add clouds** and nothing else.
+- A map with no `clds` tag has **Add clouds** and nothing else. A map made here
+  that a look gave clouds to shows them before its build and takes edits after
+  it: until then **Add clouds** says that a build puts them in.
 - `offset` follows the painted block in the root. A map whose tag was built
   before the field existed is not read (`sky_clouds::tag::read_root`,
   `app::clouds::find`), and the pane says to build the map again.
