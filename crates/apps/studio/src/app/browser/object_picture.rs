@@ -461,7 +461,7 @@ impl ObjectPicture {
     /// The picture, taken again when it is not of `shot`. None before the
     /// object has drawn once, or when the object stage refuses it, which the
     /// next [`Self::follow`] says.
-    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, mut shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+    pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((rev, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else {
             return None;
         };
@@ -475,7 +475,7 @@ impl ObjectPicture {
         }
         // One in which nothing moves is the same at any time.
         let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
-        let shot = Shot { seconds: Some(seconds), ..shot };
+        let mut shot = Shot { seconds: Some(seconds), ..shot };
         let bounds = shot.bounds(self.bounds());
         let set = self.set;
         self.level_issue = None;

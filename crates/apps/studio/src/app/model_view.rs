@@ -2173,7 +2173,7 @@ mod tests {
         let vehicle = ([-3.0, -1.0, 0.0], [3.0, 1.0, 2.0]);
         let turret = (vehicle.0, [3.0, 1.0, 3.5]);
         let mut orbit = Orbit::default();
-        let view = |b, o, size| fit_orbit(b, &[], o, *b"vehi", size, 0.0);
+        let view = |b, o: &Orbit, size| fit_orbit(b, &[], o, *b"vehi", size, 0.0);
         let wide = view(vehicle, &orbit, [1200, 500]);
         let tall = view(vehicle, &orbit, [260, 850]);
         assert!(tall.distance > wide.distance);
