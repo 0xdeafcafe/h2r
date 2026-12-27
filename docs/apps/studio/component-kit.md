@@ -213,6 +213,7 @@ short shows its whole name.
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |

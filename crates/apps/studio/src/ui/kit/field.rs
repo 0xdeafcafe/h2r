@@ -134,6 +134,7 @@ pub(crate) struct Combo<'a> {
     icon: Option<Icon>,
     width: f32,
     bar: bool,
+    cell: bool,
     change: Change,
     open: bool,
     ink: [f32; 4],
@@ -145,7 +146,14 @@ const LONG: usize = 14;
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, tip, shown, width, bar: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+        Self { id, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+    }
+
+    /// It is a cell of a table's row ([`super::row::choice_row`]): as tall as
+    /// the row, with no box until the pointer is on it.
+    pub(crate) fn cell(mut self) -> Self {
+        self.cell = true;
+        self
     }
 
     /// It stands among the tools of a bar, in the middle of their height.
@@ -183,21 +191,26 @@ impl<'a> Combo<'a> {
 
     fn face(&self, ui: &Ui) -> Touch {
         let _off = theme::off(ui, self.off);
-        let part = || touch(ui, &label(self.shown, self.id), [self.width, size::FIELD], &self.tip);
-        let on = if self.bar { super::bar::centred(ui, size::FIELD, part) } else { part() };
+        let h = if self.cell { size::ROW } else { size::FIELD };
+        let part = || touch(ui, &label(self.shown, self.id), [self.width, h], &self.tip);
+        let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
         let dl = theme::paint();
-        let (face, edge) = well(&on, self.change);
-        fill(&dl, on.min, on.max, face);
-        line(&dl, on.min, on.max, edge);
+        if self.cell {
+            fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
+        } else {
+            let (face, edge) = well(&on, self.change);
+            fill(&dl, on.min, on.max, face);
+            line(&dl, on.min, on.max, edge);
+        }
         let mut x = on.min[0] + space::FIELD;
         let side = 14.0;
-        let y = mid(on.min[1], size::FIELD, side);
+        let y = mid(on.min[1], h, side);
         if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, y], side, 1.0);
             x += side + space::ICON;
         }
         let arrow = on.max[0] - 16.0;
-        text(ui, &dl, x, on.min[1], size::FIELD, arrow - x, self.ink, self.shown);
+        text(ui, &dl, x, on.min[1], h, arrow - x, self.ink, self.shown);
         icon::draw_at(ui, Icon::Down, [arrow, y], side, 1.0);
         on.ring(ui, &dl, false);
         on

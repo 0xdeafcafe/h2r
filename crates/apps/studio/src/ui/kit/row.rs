@@ -7,7 +7,7 @@ use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, aside, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
@@ -359,6 +359,74 @@ pub(crate) fn table_row_with(
     }
     on.ring(ui, &dl, lit);
     on
+}
+
+/// A table's row with a choice in one of its cells.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChoiceRow<'a> {
+    pub icon: Icon,
+    pub columns: &'a [Column<'a>],
+    /// Its cells' words. The choice says its own.
+    pub cells: &'a [&'a str],
+    /// The column of the choice, never the first.
+    pub at: usize,
+    /// Nothing is chosen, and something should be: gold.
+    pub asks: bool,
+    pub selected: bool,
+    pub focused: bool,
+}
+
+impl ChoiceRow<'_> {
+    /// Draw it across `ui`'s width. `choice` draws the combo, so wide and in
+    /// that colour ([`super::field::Combo::cell`]). What is answered is of
+    /// the rest of the row.
+    pub(crate) fn show(&self, ui: &Ui, id: &str, choice: impl FnOnce(f32, [f32; 4])) -> Touch {
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0];
+        let places = columns_at(self.columns, w);
+        let (from, wide) = places[self.at];
+        let words = self.cells.first().copied().unwrap_or("");
+        let part = |id: &str, a: f32, b: f32| {
+            ui.set_cursor_screen_pos([x + a, y]);
+            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Own("Return"))))
+        };
+        let mut on = part(id, 0.0, from);
+        if from + wide < w {
+            let end = aside(ui, || part(&format!("{id}-end"), from + wide, w));
+            on.clicked |= end.clicked;
+            on.pressed |= end.pressed;
+            on.hovered |= end.hovered;
+            on.held |= end.held;
+        }
+        on.max = [x + w, y + size::ROW];
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
+        let lit = self.selected && self.focused;
+        let asks = if lit { t::ON_SELECTED } else { t::GOLD };
+        for (n, (c, (cx, cw))) in self.columns.iter().zip(places).enumerate().filter(|(n, _)| *n != self.at) {
+            let ink = match (lit, n) {
+                (true, _) => t::ON_SELECTED,
+                (_, 0) => t::TEXT,
+                _ if self.asks => asks,
+                _ => t::LABEL,
+            };
+            let mut lead = 0.0;
+            if n == 0 {
+                icon::draw(ui, self.icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
+                lead = size::ICON + space::FIELD;
+            }
+            cell(ui, c, [x + cx + lead, y], cw - lead, size::ROW, ink, self.cells.get(n).copied().unwrap_or(""));
+        }
+        if !lit {
+            line(&dl, [x, on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+        }
+        on.ring(ui, &dl, lit);
+        ui.set_cursor_screen_pos([x + from, y]);
+        let ink = if self.asks { asks } else if lit { t::ON_SELECTED } else { t::TEXT };
+        tight(ui, || choice(wide, ink));
+        end_at(ui, [x, y + size::ROW]);
+        on
+    }
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ use crate::ui::controls::popup_anchor;
 
 mod boards;
 pub(super) mod cells;
+mod choices;
 
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
@@ -694,6 +695,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    ui.dummy([1.0, space::EDGE]);
+    choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
 }
