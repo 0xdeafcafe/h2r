@@ -378,7 +378,7 @@ impl Pictures {
         let id = inner.next_id;
         let path = match transport {
             Transport::Ring | Transport::Surface => {
-                std::fs::create_dir_all(&self.dir).map_err(|e| {
+                agent_proto::picture::files_dir(&self.dir).map_err(|e| {
                     RpcError::new(
                         code::UNAVAILABLE,
                         format!("creating {}: {e}", self.dir.display()),

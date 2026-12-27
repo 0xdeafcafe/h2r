@@ -258,16 +258,18 @@ window.
   [Live camera and latency](#live-camera-and-latency)). The frame-scene design is
   [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
   "The live camera".
-- **Local on a Mac: shared GPU surfaces.** Studio asks first for
+- **Local on a Mac or Windows: shared GPU surfaces.** Studio asks first for
   `render.picture.open {transport: "surface"}`. The game copies each
-  presented frame on the GPU into one of three IOSurfaces at the frame's
+  presented frame on the GPU into one of three IOSurfaces (Direct3D 12
+  textures on Windows) at the frame's
   own size and answers with the path of a small block they agree through
   (the pair's ids and generation, a sequence per surface, the newest
   frame, Studio's holds). Studio opens the same surfaces by id and draws
   the newest as a texture, with no readback, no CPU copy and no upload,
   at every frame the game presents (up to 240 a second). The block's
   protocol is in [agent-api-render.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture).
-- **Local: a shared-memory ring.** `render.picture.open {width?, fps?}`
+- **Local: a shared-memory ring,** on Linux and wherever a surface cannot
+  be shared. `render.picture.open {width?, fps?}`
   answers with the path of a memory-mapped file under the cache
   directory, mode 0600: a header (size, format, the newest slot, a
   sequence number per slot) and three RGBA slots. The game reads each
@@ -318,10 +320,13 @@ window.
   `render.picture.status` `frames` and `surface_copies` say how many it
   wrote). With three surfaces and Studio looping at its display rate it
   stays near zero.
-- **Falling back to the ring.** A game that refuses the surface (an older
-  game, a device that is not Metal with unified memory) is asked for the
+- **Falling back to the ring.** The ring costs a readback, a scale to at
+  most 1280 wide, two copies and an upload for every frame, at most 60 a
+  second. A game that refuses the surface (an older
+  game, a device that is neither Metal with unified memory nor Direct3D 12) is asked for the
   ring on the same connection. Surfaces Studio cannot open
-  (`IOSurfaceLookup` refuses the id) or Metal will not wrap as a texture
+  (`IOSurfaceLookup` refuses the id; on Windows, Studio and the game draw on
+  two different GPUs) or its device will not wrap as a texture
   give the ring too, once per picture, with one stderr line; the last
   frame stays on show until the ring's first. `game.status`'s `picture`
   and `view.stats`' `render_view` say which (`transport`, `source`) and
@@ -346,7 +351,7 @@ sealed scene at a tick, not whatever was last presented.
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
 | Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2studio` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
-| Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
+| Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`); on Windows it waits on Studio's process and closes as on Ctrl-C. Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |

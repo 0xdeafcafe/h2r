@@ -144,7 +144,10 @@ mod pasteboard {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+use crate::os::pasteboard;
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod pasteboard {
     pub fn count() -> Option<isize> {
         None

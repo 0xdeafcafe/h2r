@@ -195,7 +195,7 @@ pub fn go_tool() -> Option<PathBuf> {
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/go/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));
-    dirs.into_iter().map(|d| d.join("go")).find(|p| p.is_file())
+    crate::os::find_program("go", &dirs, Path::is_file)
 }
 
 /// Where `go build` keeps its compiled packages, shared by every build.

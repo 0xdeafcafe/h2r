@@ -241,13 +241,9 @@ pub fn pose_params(p: Pose) -> VrPoseSetParams {
 
 /// `adb` on the PATH, or why not.
 pub fn find_adb() -> Result<PathBuf, String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("adb"))
-        .find(|p| p.is_file())
-        .ok_or_else(|| {
-            "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
-        })
+    crate::os::on_path("adb").ok_or_else(|| {
+        "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
+    })
 }
 
 /// `adb reverse tcp:<port> tcp:<port>` (or its removal), as the one line the

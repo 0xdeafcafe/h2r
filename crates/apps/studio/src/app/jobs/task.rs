@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::log::Log;
 use crate::App;
+use crate::os::Tree;
 
 pub(super) trait Job: Send {
     /// None while the job is running. On completion all output is in the log.
@@ -81,6 +82,7 @@ type Message = io::Result<(&'static str, String)>;
 
 pub(crate) struct ChildJob {
     child: Child,
+    tree: Tree,
     label: &'static str,
     rx: Receiver<Message>,
     reaped: bool,
@@ -100,20 +102,15 @@ impl ChildJob {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // A build owns its linker/workers; Stop applies to all of them.
-            cmd.process_group(0);
-        }
-        let mut child = cmd
-            .spawn()
+        // A build owns its linker/workers; Stop applies to all of them.
+        let (mut child, tree) = Tree::spawn(&mut cmd)
             .map_err(|e| format!("{}: {e}", cmd.get_program().to_string_lossy()))?;
         let (tx, rx) = mpsc::sync_channel(256);
         let out = child.stdout.take().unwrap();
         let err = child.stderr.take().unwrap();
         let job = Self {
             child,
+            tree,
             label,
             rx,
             reaped: false,
@@ -125,24 +122,9 @@ impl ChildJob {
         Ok(job)
     }
 
+    /// The child stays unreaped until both pipes close.
     fn kill_group(&mut self) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            // The group leader stays unreaped until both pipes close. Its
-            // PID therefore cannot have been reused for another job.
-            let result = unsafe { libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL) };
-            if result == -1 {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(e);
-                }
-            }
-            Ok(())
-        }
-        #[cfg(not(unix))]
-        {
-            self.child.kill()
-        }
+        self.tree.kill(&mut self.child)
     }
 
     /// The log's line for the worker's start, apart from its first output

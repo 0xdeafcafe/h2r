@@ -34,12 +34,16 @@ pub fn ago(now: u64, at: u64) -> String {
 pub fn local_time(ms: u64) -> (i64, u32, u32, u32, u32) {
     #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
     let secs = (ms / 1000) as i64;
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
-        // SAFETY: localtime_r writes the whole tm it is given.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         let t: libc::time_t = secs as libc::time_t;
-        if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        // SAFETY: both write the whole tm they are given.
+        #[cfg(unix)]
+        let read = !unsafe { libc::localtime_r(&t, &mut tm) }.is_null();
+        #[cfg(windows)]
+        let read = unsafe { libc::localtime_s(&mut tm, &t) } == 0;
+        if read {
             return (
                 i64::from(tm.tm_year) + 1900,
                 (tm.tm_mon + 1) as u32,

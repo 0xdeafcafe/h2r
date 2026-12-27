@@ -212,9 +212,12 @@ fn process_alive(pid: u32) -> bool {
         let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
         alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = pid;
+        agent_proto::process::alive(pid)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
         false
     }
 }

@@ -160,9 +160,29 @@ Studio says them beside the layer (`skybox::game::not_done`,
 |---|---|---|---|---|
 | [Apple TV](apps/h2host/tvos.md) | boots to the menu | levels and their speed measured on the device | L | hardware |
 | [Xbox Series X, Developer Mode](apps/uwp-host/xbox.md) | presents frames while booting | pads and levels verified | L | hardware |
-| [Windows](apps/app/windows.md) | the x64 desktop host | playing from a disc to the menu on real hardware | L | hardware |
+| [Windows](apps/app/windows.md) | the x64 desktop host, Studio and its renderer | playing from a disc to the menu on real hardware; [Studio](#studio-on-windows) in a window | L | hardware |
 | [Quest](apps/h2host/quest.md) | the app installs and launches on a Quest 3, marked experimental | boot, gameplay and speed confirmed on the headset | L | hardware |
 | [Browser](apps/h2-web/web-play.md) | reads a disc, browses tags, the 3D room, loads levels in the lifted game | a match played in the browser | M | browser |
+
+#### Studio on Windows
+
+Studio is built and checked on Windows, and nobody has used its window
+there ([windows.md](apps/app/windows.md#studio)). These parts have no
+Windows path:
+
+| Part | What happens | Where | Needs |
+|---|---|---|---|
+| Rebuild the game and the renderer | the linker cannot write over a program that runs, so the build fails while the game or the renderer is up | `Rebuild::start`, `crates/apps/studio/src/app/rebuild.rs` | the running one started from a copy |
+| Make: a script of your own | it says that the machine has no sandbox; a script only runs in one | `sandbox_available`, `crates/apps/studio/src/asset_maker/code.rs` | an AppContainer or a restricted job |
+| A game on a lab machine (`lab://`) | the address is refused | `crates/apps/studio/src/play/link/lab.rs` | the relay's child and pipes on Windows |
+| Devices | Apple's need Xcode. Xbox and Quest run `just`, whose recipes need a Unix shell | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask` |
+| The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
+| A crash report of the game | the exit code is named; there is no report to open | `crates/apps/studio/src/play/crash_report.rs` | a minidump written by `h2` |
+| The Terminal's `h2` completion | the shell opens without it | `crates/apps/studio/src/ui/console/completion.rs` | a PowerShell script |
+| The wider picture around the World's pane | the picture is the pane's size, so a fast turn shows an edge | `crates/apps/studio/src/play/pane_size.rs` | a try on a PC |
+| `h2 update` | it does not find the home folder's build cache, and cannot write over the `h2.exe` that runs it | `crates/apps/cli/src/update_cmd.rs` | the running file moved aside first |
+| Words | many say "this Mac", "Finder" and "Keychain" on every system | `crates/apps/studio/src/ui` | one place for the system's words |
+| A console window | one opens beside Studio's own, as `h2studio.exe` is a command too | `crates/apps/studio/src/main.rs` | a second program without one |
 
 ### Engine, renderer and recompiler
 

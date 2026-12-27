@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["gpu"]
 # Retail formats, texture decoding, state and vertex declarations are CPU-only.
-gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster", "dep:hashbrown", "mem-watch/gpu", "dep:web-sys"]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster", "dep:hashbrown", "mem-watch/gpu", "dep:web-sys", "dep:windows"]
 
 [dependencies]
 mem-watch.workspace = true
@@ -53,6 +53,12 @@ objc2 = "0.6"
 objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "objc2-io-surface", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
+
+# `SharedSurface` on Windows (src/surface_d3d12.rs): a named Direct3D 12
+# texture, wrapped for wgpu through its DX12 HAL. The version is the one
+# wgpu-hal takes its Direct3D types from.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common", "Win32_Security"], optional = true }
 
 [lints]
 workspace = true

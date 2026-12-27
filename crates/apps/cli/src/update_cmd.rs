@@ -292,8 +292,11 @@ fn app_only(o: &Opts) -> Result<()> {
     let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
     let h2 = dir.join(H2_BIN);
     ensure!(h2.is_file(), "no h2 in {}; install it first: h2 update", dir.display());
-    if !dir.join(EDITOR_BIN).is_file() {
-        eprintln!("warning: no {EDITOR_BIN} beside {}; ick.app needs both (h2 update installs them)", h2.display());
+    // Studio runs from this folder, and looks here for its renderer.
+    for name in [EDITOR_BIN, LEVEL_BIN] {
+        if !dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)).is_file() {
+            eprintln!("warning: no {name} beside {}; ick.app needs it (h2 update installs it)", h2.display());
+        }
     }
     app_steps(o, Some(&h2))
 }

@@ -582,7 +582,13 @@ fn random<const N: usize>() -> std::io::Result<[u8; N]> {
         std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
         Ok(b)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let mut b = [0u8; N];
+        crate::os::random(&mut b)?;
+        Ok(b)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,

@@ -55,7 +55,9 @@ pub(in crate::ui) fn tick(app: &mut App) {
 
 /// Opens a file that was made in its own app.
 fn open(file: &Path) {
-    let _ = std::process::Command::new("open").arg(file).spawn();
+    if let Err(why) = crate::os::open(file) {
+        crate::ui::toast::push(format!("Could not open {}: {why}", file.display()));
+    }
 }
 
 #[derive(Default)]

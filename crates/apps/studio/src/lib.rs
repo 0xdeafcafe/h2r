@@ -105,6 +105,8 @@ pub mod codex_link;
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
+pub mod os;
+#[cfg(feature = "native")]
 pub mod pads;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code))]

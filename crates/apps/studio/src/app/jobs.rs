@@ -384,16 +384,11 @@ impl App {
         self.jobs = jobs;
     }
 
-    /// Show `path` in the Finder; a failure is the editor's error line.
+    /// Show `path` in the Finder or Explorer; a failure is the editor's
+    /// error line.
     pub(crate) fn reveal_path(&mut self, path: &str) {
-        #[cfg(target_os = "macos")]
-        let spawned = std::process::Command::new("open").arg("-R").arg(path).spawn();
-        #[cfg(not(target_os = "macos"))]
-        let spawned = std::process::Command::new("xdg-open")
-            .arg(Path::new(path).parent().unwrap_or(Path::new(path)))
-            .spawn();
-        if let Err(e) = spawned {
-            self.error(format!("Reveal in Finder: {e}"));
+        if let Err(e) = crate::os::reveal(Path::new(path)) {
+            self.error(format!("Could not show {path}: {e}"));
         }
     }
 
