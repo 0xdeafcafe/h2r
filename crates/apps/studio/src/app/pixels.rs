@@ -289,6 +289,15 @@ impl Pixels {
         }
     }
 
+    /// The documents of `tag` are `to`'s: its bitmap has another name.
+    pub(super) fn called(&mut self, tag: &str, to: &str) {
+        if self.tag.as_deref() == Some(tag) {
+            self.tag = Some(to.to_owned());
+        }
+        let drafts = std::mem::take(&mut self.drafts).into_iter();
+        self.drafts = drafts.map(|((t, at), d)| ((if t == tag { to.to_owned() } else { t }, at), d)).collect();
+    }
+
     /// What the picture in front shows, the stroke in progress with it.
     pub fn canvas(&self) -> Option<&Canvas> {
         self.map.shown.as_ref().filter(|_| self.doc.is_some())

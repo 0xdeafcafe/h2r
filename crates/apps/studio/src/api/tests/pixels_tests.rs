@@ -36,7 +36,11 @@ pub(super) fn files(t: &Temp) {
 /// the import the document opened from it.
 pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     files(t);
-    if name != m::PIXELS_IMPORT {
+    if name == m::PIXELS_RENAME {
+        // A picture that the package adds itself.
+        let doc = app.own_picture_new("mine", r"textures\moss", (4, 4), &[9; 64]).unwrap();
+        app.own_picture_show(doc).unwrap();
+    } else if name != m::PIXELS_IMPORT {
         call(api, app, m::PIXELS_IMPORT, json!({"tag": TAG, "file": t.path("out/pixels.png").display().to_string()}));
     }
 }

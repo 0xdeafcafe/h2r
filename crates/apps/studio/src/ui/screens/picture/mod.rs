@@ -161,6 +161,8 @@ pub(in crate::ui) struct Picture {
     dropped: Option<usize>,
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
+    /// A name that is being typed.
+    named: Option<String>,
     ready: Option<(usize, Front)>,
 }
 
@@ -430,7 +432,7 @@ impl Screen for Picture {
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.copy, None);
-                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at.tag(), copy, &mut open, off.as_deref()));
+                self.layers.draw(cx, &mut self.run, off.as_deref(), |cx| from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref()));
                 self.folded = !open;
                 if let Some(path) = from {
                     self.bring(cx.app, &path);

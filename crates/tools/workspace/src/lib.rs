@@ -129,6 +129,7 @@ pub mod journal;
 pub mod picture_output;
 pub mod pixels;
 pub mod reach;
+pub mod rename;
 pub mod pogo_kit;
 mod primitives;
 pub mod vr_grip;

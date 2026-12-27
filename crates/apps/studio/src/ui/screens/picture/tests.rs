@@ -573,6 +573,16 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     let own = app.own_picture(doc).unwrap();
     let png = std::fs::read(dir.0.join("data/packages/mine").join(own.source)).unwrap();
     assert!(::workspace::decode_png(&png).unwrap().rgba.chunks_exact(4).any(|p| p[3] > 0));
+
+    // It is called something else, and stays in front.
+    click(&mut h, &mut app, "pane-picture-layers>##picture-name");
+    step(&mut h, &mut app, &Step::Type("_wet".into()));
+    step(&mut h, &mut app, &Step::Key(Key::Enter, 1));
+    frames(&mut h, &mut app, 3);
+    let tag = app.own_picture(doc).unwrap().tag;
+    assert!(tag.contains("_wet") && tag != own.tag, "{tag}");
+    assert_eq!(app.pixels.tag.as_deref(), Some(tag.as_str()));
+    assert!(h.scene.find(SHEET).is_ok() && !app.doc_dirty(doc));
 }
 
 #[test]

@@ -62,6 +62,13 @@ const SAVE: MethodDef = def(
     r#"{"package":"mine"}"#,
 );
 
+const RENAME: MethodDef = def(
+    m::PIXELS_RENAME,
+    "Give a picture that a package adds itself another name: its item's tag, its PNG and its layers, and every place its package names it. `name` is the last part of the path, or the whole path. What is painted and not saved stays so. Without `tag`, the picture in front. Refused for a picture of the game, and for a name its package has already",
+    r#"{"name":"string","tag?":"string (bitm:<path>; the picture in front)"}"#,
+    r#"{"tag":"string","source":"string","said":"string"}"#,
+    r#"{"name":"moss_wet"}"#,
+);
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
     "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1. Neither mode is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
@@ -72,7 +79,7 @@ const PREVIEW: MethodDef = def(
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -83,6 +90,7 @@ impl Provider for Pixels {
             m::PIXELS_LAYER => layer(app, &p),
             m::PIXELS_MIPS => mips(app, &p),
             m::PIXELS_SAVE => save(app, &p),
+            m::PIXELS_RENAME => rename(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -457,6 +465,13 @@ fn fnv(bytes: &[u8]) -> String {
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{h:016x}")
+}
+
+fn rename(app: &mut App, p: &P) -> Reply {
+    let tag = p.opt_str("tag")?.map(tag_text).or_else(|| app.pixels.tag.clone());
+    let tag = tag.ok_or_else(|| no_doc("no bitmap is open in Pixels: say which with `tag`".to_owned()))?;
+    let (own, said) = app.own_picture_called(&tag, p.str("name")?).map_err(|e| err(code::REFUSED, e))?;
+    Ok(json!({"tag": own.tag, "source": own.source, "said": said}))
 }
 
 fn save(app: &mut App, p: &P) -> Reply {

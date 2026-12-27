@@ -121,7 +121,7 @@ paint.
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
 | Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
-| A new one | `asset.new.open`, `import.bitmap` |
+| A new one | `asset.new.open`, `import.bitmap`, `pixels.rename` |
 
 ## A picture of a package
 
@@ -136,3 +136,8 @@ paint.
 The New page makes the second kind. **Start from one in the game** takes that
 picture's size and use, never its pixels, so nothing of the disc goes into a
 package.
+
+**Name**, in the Picture band, calls it something else. Its files move with
+it, and every place its own package names it follows: a shader's slot, an
+edit, a patch. What is painted and not saved stays so. When another package
+still uses the old name, Studio says which.

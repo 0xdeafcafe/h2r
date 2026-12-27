@@ -8,19 +8,20 @@ use tags::PixelFormat;
 
 use super::bring;
 use super::see::copies;
+use super::Front;
 use crate::app::pixels::Alpha;
 use crate::app::textures::BitmapAction;
-use crate::app::{Action, App};
+use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Shown};
+use crate::ui::kit::field::{Change, Combo, Shown, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// The ways a save writes a picture, the ones for colour first.
@@ -226,13 +227,16 @@ fn fourth_row(ui: &Ui, app: &mut App, off: Option<&str>) {
 }
 
 /// The band and what is under it. Answers a file that was brought in.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, tag: Option<TagId>, copy: u32, open: &mut bool, off: Option<&str>) -> Option<std::path::PathBuf> {
-    let ui = cx.ui;
+pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<String>, off: Option<&str>) -> Option<std::path::PathBuf> {
+    let (ui, tag) = (cx.ui, at.tag());
     if !opens(ui, "picture-about", "Picture", "", open) {
         return None;
     }
     let why = tag.and_then(|tag| locked(cx.app, tag));
     let fixed = why.as_deref();
+    if let Front::Own(n) = at {
+        name_row(ui, cx.app, Doc::SourceAsset(n), named);
+    }
     match tag.and_then(|tag| Is::of(cx.app, tag)) {
         None if tag.is_none() => own(ui, cx.app, off),
         Some(is) => {
@@ -273,6 +277,31 @@ pub(super) fn own_facts(ui: &Ui, [w, h]: [u32; 2]) {
     shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
     shown(ui, "picture-copies", Tip::new("Smaller copies", "A picture that a package adds has none: from far away the game draws all of it"), "None");
     shown(ui, "picture-takes", Tip::new("Takes", "What it takes of the memory of a level that has it"), &bytes(u64::from(w) * u64::from(h) * 4));
+}
+
+/// What a picture that a package adds is called.
+fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<String>) {
+    let Some(own) = app.own_picture(doc) else { return };
+    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path));
+    let does = format!("What it is called, whole {}. What names it in its package follows", own.tag);
+    let tip = Tip::new("Name", &does);
+    let mut to = None;
+    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
+        let mut text = typed.take().unwrap_or_else(|| now.to_owned());
+        TextField::new("picture-name", tip, "A name", w).show(ui, &mut text);
+        if ui.is_item_active() {
+            *typed = Some(text);
+        } else if ui.is_item_deactivated_after_edit() && text.trim() != now {
+            to = Some(text);
+        }
+    });
+    if let Some(name) = to {
+        match app.own_picture_rename(doc, &name) {
+            Ok(said) if said.is_empty() => {}
+            Ok(said) => app.info(said),
+            Err(why) => app.error(why),
+        }
+    }
 }
 
 /// The rows of a picture that a package adds.

@@ -584,6 +584,7 @@ pub mod method {
     pub const PIXELS_LAYER: &str = "pixels.layer";
     pub const PIXELS_MIPS: &str = "pixels.mips";
     pub const PIXELS_SAVE: &str = "pixels.save";
+    pub const PIXELS_RENAME: &str = "pixels.rename";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
