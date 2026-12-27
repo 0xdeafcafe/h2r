@@ -8,12 +8,16 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use editor_core::MapSource;
-use starter_map::build::SHARED;
 use starter_map::placed::Placements;
 use starter_map::{Kind, Request, Template};
 
 use super::world_tool::WorldTool;
 use super::{Action, App};
+
+mod form;
+
+pub use form::NewMapForm;
+pub(crate) use form::holds_line;
 
 /// What a finished build wrote: `starter_map::write`'s answer.
 pub type Written = starter_map::Written;
@@ -89,6 +93,13 @@ pub(super) struct Stands {
 pub(super) fn wake() {
     #[cfg(any(unix, windows))]
     crate::api::server::wake();
+}
+
+impl Running {
+    /// What it does, in words.
+    pub fn step(&self) -> String {
+        "Building the map".into()
+    }
 }
 
 impl App {

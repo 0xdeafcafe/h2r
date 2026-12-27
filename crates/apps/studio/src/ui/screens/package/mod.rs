@@ -133,10 +133,13 @@ impl Package {
             #[cfg(feature = "native")]
             let off = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
             #[cfg(not(feature = "native"))]
-            let off = Some(crate::app::packages::NO_BUILD);
+            let off = cx.app.package_build_off();
             let build = MenuRow::new("package-build", "Build every level").icon(Icon::Building).does("Builds every level it changes, and says which would not");
             if build.off(off).show(ui) {
                 command(cx, m::PACKAGE_BUILD, json!({"id": id}));
+                // The levels stand there, each to download.
+                #[cfg(not(feature = "native"))]
+                cx.show_pane("sharing");
             }
         }
     }

@@ -7,7 +7,6 @@
 
 pub(in crate::ui) mod arrange;
 mod aside;
-#[cfg(feature = "native")]
 mod blockout;
 mod building;
 #[cfg(feature = "native")]

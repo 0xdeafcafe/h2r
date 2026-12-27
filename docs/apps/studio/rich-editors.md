@@ -879,8 +879,8 @@ to a PNG and answers the drive, framing and renderer.
 
 ### Music: looping sounds
 
-An `lsnd` tag opens the **Music** window (`ui/music.rs`, `app/music.rs`;
-`lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`). The timeline is the
+An `lsnd` tag opens the **Music** window (`ui/music.rs`, `app/music.rs`,
+`app/lsnd.rs`; `lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`). The timeline is the
 page, and the plan is edited on it:
 
 ```text

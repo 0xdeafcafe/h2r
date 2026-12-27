@@ -50,6 +50,7 @@ tag_defs_data::install_for_tests!();
 pub mod ai;
 pub mod build;
 pub mod coverage;
+pub mod disc;
 pub mod fog;
 pub mod ground;
 pub mod incursion;
@@ -57,6 +58,7 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod progress;
 pub mod replaced;
 pub mod shared;
 pub mod sky;

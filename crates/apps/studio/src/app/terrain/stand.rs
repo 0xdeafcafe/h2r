@@ -3,25 +3,20 @@
 //! it"). Placements are the scenario's, so this is an edit of the level, saved
 //! with it, beside the step in the ground's own file.
 
-#[cfg(feature = "native")]
 use blockout_build::{Brush, Document, Form};
-#[cfg(feature = "native")]
 use forge_shapes::Shape;
 use ground_edit::{Edit, Ground, Look};
 
-#[cfg(feature = "native")]
 use super::sheet::Recipe;
 use crate::app::App;
 use crate::viewport::desk::DeskMut;
 
 /// A floor plate is at least this long and wide, in world units: a smaller
 /// one is a step or a roof.
-#[cfg(feature = "native")]
 const PLATE: f32 = 16.0;
 /// How far over the plate it takes the place of a ground is laid. The running
 /// game draws the plate until the map is built, and two floors at one height
 /// flicker.
-#[cfg(feature = "native")]
 const OVER: f32 = 0.02;
 
 /// What things stood on before the ground under them was another.
@@ -50,7 +45,6 @@ impl Stood {
 
 /// The floor plates of a block-out: the lowest level floors that are too
 /// large to be a part of something.
-#[cfg(feature = "native")]
 fn plates(doc: &Document) -> Vec<&Brush> {
     let flat = |b: &&Brush| {
         let floor = b.shape == Shape::FloorPlate || b.kind.as_deref() == Some("floor");
@@ -102,7 +96,6 @@ impl DeskMut<'_> {
     }
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Reads the open map's block-out, which says whether it has a floor
     /// plate. A level that is no map made here has none.
@@ -167,25 +160,6 @@ impl App {
             self.terrain_take_plates()?;
         }
         Ok(())
-    }
-}
-
-/// The browser's: only a map made here has a block-out, and one is made
-/// where the whole disc is read.
-#[cfg(not(feature = "native"))]
-impl App {
-    pub fn terrain_plates(&self) -> [&'static str; 0] {
-        []
-    }
-
-    pub(crate) fn terrain_take_plates(&mut self) -> Result<Vec<String>, String> {
-        Err("this level has no floor plate".into())
-    }
-
-    pub(crate) fn terrain_lay_first(&mut self, _take_plate: bool) -> Result<(), String> {
-        let mut desk = self.desk_mut();
-        let first = desk.terrain_first().dressed(Look::FIRST).map_err(|e| e.to_string())?;
-        desk.terrain_lay(first)
     }
 }
 

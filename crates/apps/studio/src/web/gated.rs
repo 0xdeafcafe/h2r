@@ -3,6 +3,8 @@
 //! menu item for a left-out part points at its row. A page shows these
 //! words, so they name nothing only a reader of the code knows.
 
+use crate::app::shell::LinkPage;
+
 /// One part of Studio the browser build does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gated {
@@ -13,12 +15,6 @@ pub struct Gated {
     /// What stands in for it in the browser, if anything.
     pub instead: &'static str,
 }
-
-/// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 2] = ["Playlists", "Modeling"];
-
-/// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Playlists and Modeling tools";
 
 /// Every part the web build leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
@@ -43,33 +39,38 @@ pub const GATED: &[Gated] = &[
         instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
-        name: "Block-out and baked light in a level",
-        why: "each has a document of its own that reads and writes files beside the map",
-        instead: "the level's placements, areas, collision and paths are drawn and edited",
+        name: "New baked light in a level",
+        why: "a bake stops for the graphics card's answer after each of its many steps, which a page may not do, and only h2studio's game draws what it makes",
+        instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
-        name: "Standing a building in a level",
-        why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
-        instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
+        name: "A plan drawn for a block-out, and a block-out walked in the game as it is drawn",
+        why: "a plan is made into shapes by a program that runs beside Studio, and no game runs here",
+        instead: "Tools > Block-out draws the shapes themselves, and Build puts them in the level",
     },
     Gated {
-        name: "A sky and its clouds put in a map, and other clouds for a level the game gives some",
-        why: "both are tags that h2studio puts in the map as it builds one",
-        instead: "the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for h2studio to build",
+        name: "A structure of the game stood in a level, and a building moved by hand",
+        why: "the structures come from a pack that a program on the computer cuts",
+        instead: "Building makes one, stands it in a map made with File > New scenario, stands it elsewhere and takes it out again",
     },
     Gated {
-        name: "Painting a texture on the level, and a part's own tool panel",
-        why: "the page draws the level with the disc's pictures, so paint on it would not show, and the panel is h2studio's older one",
-        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
+        name: "Other clouds for a level the game gives some",
+        why: "a level has one set of clouds, and those are in the game's own package, which h2studio changes",
+        instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
-        name: "Painting with things, and building the ground into the map",
-        why: "both read every map of the disc",
-        instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
+        name: "Painting a texture on the level",
+        why: "the page draws the level with the disc's pictures, so paint on it would not show",
+        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one, and puts any of the level's materials on a face",
     },
     Gated {
-        name: "The scene behind a menu, new screen tags and the sheet of every screen",
-        why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
+        name: "Painting with things, and new ground in a level of the disc",
+        why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
+        instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
+    },
+    Gated {
+        name: "The scene behind a menu, and the sheet of every screen",
+        why: "the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up",
         instead: "Menus and HUD shows each screen as it moves, and Export downloads the one that is picked",
     },
     Gated {
@@ -83,9 +84,9 @@ pub const GATED: &[Gated] = &[
         instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
     },
     Gated {
-        name: TOOLS_ROW,
-        why: "each keeps its work in files on the computer, or its page is not built for the browser yet",
-        instead: "their tags open from the Library",
+        name: "Playlists read from Live and published",
+        why: "Live takes them from an admin who is signed in to h2studio",
+        instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
     },
     Gated {
         name: "A campaign's missions started, and levels of Halo and Halo 3 in it",
@@ -93,14 +94,19 @@ pub const GATED: &[Gated] = &[
         instead: "Campaigns puts the levels of your disc in order and sets what each is played on, and Skulls makes the sets",
     },
     Gated {
-        name: "The values of every level's tags searched, and a tag of another level brought in",
-        why: "the search reads all of every map, more than the page can hold, and a tag is brought in as h2studio builds the level",
-        instead: "All levels in the Library lists every level's tags and opens a level that has the one you want, and the search looks through the open level's values",
+        name: "The values of every level's tags searched",
+        why: "the search reads all of every map, more than the page can hold",
+        instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package built, shared or played, and projects",
-        why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
-        instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
+        name: "A package shared or played, and projects",
+        why: "Live is reached from h2studio, a page cannot start the game, and a project is a folder on the computer",
+        instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
+    },
+    Gated {
+        name: "A new map in the place of another of its name",
+        why: "h2studio keeps the one that made way, and a page has room for one of each name",
+        instead: "New scenario takes another name, or the name of one that was deleted on Home",
     },
     Gated {
         name: "Saving over the source",
@@ -108,9 +114,59 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
+        name: "A level for the original Xbox, and its check in Problems",
+        why: "h2studio lays the whole level out again to make it, and the page holds only what it shows of a level",
+        instead: "File > Save patched copy downloads the level, which h2studio opens and exports",
+    },
+    Gated {
         name: "Play and pair",
         why: "a page cannot start the game or reach one that runs",
         instead: "none",
+    },
+    Gated {
+        name: "What a running game is doing",
+        why: "its session, its objects, its physics and its times come from a game that h2studio started",
+        instead: "none",
+    },
+    Gated {
+        name: "Matches and missions run with no picture, and bots that are trained",
+        why: "each is a game of its own, which a page cannot start",
+        instead: "none",
+    },
+    Gated {
+        name: "The game on a phone, a television, a headset or an Xbox",
+        why: "a page cannot build a program, install one or find the devices near you",
+        instead: "h2studio has it under Tools > Devices",
+    },
+    Gated {
+        name: "VR",
+        why: "how a weapon is held is set against a game that runs in a headset",
+        instead: "h2studio has it under Game > VR",
+    },
+    Gated {
+        name: "Films and pictures of a game",
+        why: "a game on the computer takes them, and keeps them in a folder there",
+        instead: "none",
+    },
+    Gated {
+        name: "Tags written out as files",
+        why: "Extract fills a folder with files, and a page may write to none",
+        instead: "a picture, a sound and a screen are downloaded from their own pages",
+    },
+    Gated {
+        name: "A picture or a sound made by a script",
+        why: "a script runs as a program of its own",
+        instead: "the Picture and the Sound pages take a file",
+    },
+    Gated {
+        name: "Fonts, a character's bones, a camera's track and the list of every game type",
+        why: "their editors are not made for the page yet",
+        instead: "h2studio has them, and Tools > Game type script opens one game type at a time",
+    },
+    Gated {
+        name: "Word of a job that ends while the tab is hidden",
+        why: "a browser stops drawing a hidden tab, so the page sees the end once you are back",
+        instead: "a window that is in view behind another is told, and Tools > Settings says of which jobs",
     },
     Gated {
         name: "Agent API socket",
@@ -121,11 +177,6 @@ pub const GATED: &[Gated] = &[
         name: "Console",
         why: "a page cannot start a shell",
         instead: "the Log pane shows what was said and done",
-    },
-    Gated {
-        name: "A sound put into the game",
-        why: "a package's build does that, and it reads the whole disc",
-        instead: "File > Save the sound downloads the finished WAV",
     },
     Gated {
         name: "Recording a sound",
@@ -163,6 +214,25 @@ pub const GATED: &[Gated] = &[
         instead: "the default panes every visit; Window > Reset the panes brings them back",
     },
 ];
+
+/// The row that says why link page `page` is not in the browser. None for one
+/// the browser has, and for the component kit, which is for whoever builds ick.
+pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
+    find(match page {
+        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
+        LinkPage::Vr => "VR",
+        LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
+        LinkPage::Pose | LinkPage::Fonts => "Fonts, a character's bones, a camera's track and the list of every game type",
+        LinkPage::Extract => "Tags written out as files",
+        LinkPage::Films => "Films and pictures of a game",
+        LinkPage::Strings => "Words typed over a menu or a HUD of the game",
+        LinkPage::Make => "A picture or a sound made by a script",
+        LinkPage::History => "A package shared or played, and projects",
+        LinkPage::GenerateLightmaps => "New baked light in a level",
+        LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
+    })
+}
 
 /// The row of [`GATED`] named `name`.
 pub fn find(name: &str) -> Option<&'static Gated> {

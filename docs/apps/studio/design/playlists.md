@@ -2,7 +2,7 @@
 
 Status: Built. The 16 playlists Xbox Live finds matches for: what each one
 plays, how many play it, and serving them on Live.
-Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps/studio/src/app/playlist_live.rs` (`PlaylistLive`), `crates/apps/studio/src/app/commands.rs` (`PlaylistEdit`), `crates/apps/studio/src/app/live_account/send.rs` (`playlists`, `replace_playlists`), `crates/apps/studio/src/api/playlists.rs`, `crates/tools/hopper-edit/src/` (`HopperSession`, `players`).
+Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps/studio/src/app/playlist_live.rs` (`PlaylistLive`), `crates/apps/studio/src/app/playlist_edit.rs` (`PlaylistEdit`), `crates/apps/studio/src/app/playlist_save.rs`, `crates/apps/studio/src/app/browser/playlists.rs`, `crates/apps/studio/src/app/live_account/send.rs` (`playlists`, `replace_playlists`), `crates/apps/studio/src/api/playlists.rs`, `crates/tools/hopper-edit/src/` (`HopperSession`, `players`).
 Tests: `crates/apps/studio/src/ui/screens/playlists/tests.rs`, `crates/apps/studio/src/app/playlist_live_tests.rs`, `crates/apps/studio/src/api/tests/playlists_tests.rs`, `crates/tools/hopper-edit/src/players.rs`.
 Switch: none.
 
@@ -91,6 +91,22 @@ one shows it.
 Publish reads what Live serves again first. When that is not what the page
 compared with, someone else published since: nothing is sent and the pane says
 so. Opening Live's playlists over unsaved ones asks first.
+
+## In the browser
+
+The page is the same one, open to anyone, with no Live
+([Playlists in the browser](../../studio-web/web-editor.md#playlists)).
+
+| Part | The browser's |
+|---|---|
+| On Live now, and the Live pane | Say "Not in the browser" |
+| Export | **Download**: the file, and beside it one of the Forge maps it plays |
+| A file | Its Forge maps are opened after it, from their own file |
+| Level | Its picture is read from the disc that is open |
+| Opening over changes that are not saved | Refused once, and done when it is asked again |
+
+What differs is in `crates/apps/studio/src/ui/screens/playlists/web.rs`, and
+h2studio's side of it in `native.rs` beside it.
 
 ## States
 

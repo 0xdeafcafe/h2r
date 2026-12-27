@@ -305,7 +305,7 @@ struct Loaded {
     /// The source and map it was read from, and the tag.
     key: (String, TagId),
     header: SoundHeader,
-    gestalt: Gestalt,
+    gestalt: Arc<Gestalt>,
     sound: Sound,
     clips: HashMap<(usize, usize), Arc<Clip>>,
     /// Mouth curves, one per permutation read (`None` is unvoiced).
@@ -325,6 +325,10 @@ pub struct Audition {
     /// The codec tables, and the source they were read for.
     tables: Option<(String, Arc<wma::Tables>)>,
     loaded: Option<Loaded>,
+    /// The sounds read before it, the newest last. What goes over the parts of
+    /// a looping sound needs them by turns, and the disc answers one at a time.
+    #[cfg(not(feature = "native"))]
+    aside: Vec<Loaded>,
     /// The reads the window does not wait for (`audition_read`).
     reads: read::Reads,
     now: Option<(TagId, usize, usize)>,
@@ -407,6 +411,10 @@ impl App {
         if self.audition.loaded.as_ref().is_some_and(|l| l.key == key) {
             return Ok(());
         }
+        #[cfg(not(feature = "native"))]
+        if self.audition.bring_back(&key) {
+            return Ok(());
+        }
         let t = self
             .shown_tags()
             .tag(id)
@@ -420,22 +428,24 @@ impl App {
         // Another sound of the same map shares its gestalt: keep it, so a
         // run over many sounds (sound.measure's reference set) reads it
         // once.
-        let kept = self.audition.loaded.as_ref().filter(|l| l.key.0 == key.0).map(|l| &l.gestalt);
+        let kept = self.audition.loaded.as_ref().filter(|l| l.key.0 == key.0).map(|l| Arc::clone(&l.gestalt));
         let (header, fresh, sound) = self.disc().read(("sound", u64::from(id.0)), || {
             let mut map = self.open_shown_map()?;
             let header = tags::sound::read_header(&mut map, id).map_err(|e| e.to_string())?;
-            let fresh = match kept {
+            let fresh = match &kept {
                 Some(_) => None,
                 None => Some(Gestalt::read(&mut map).map_err(|e| e.to_string())?),
             };
-            let gestalt = kept.or(fresh.as_ref()).expect("one of the two");
+            let gestalt = kept.as_deref().or(fresh.as_ref()).expect("one of the two");
             let sound = gestalt.resolve(&header).map_err(|e| e.to_string())?;
             Ok((header, fresh, sound))
         })?;
         let gestalt = match fresh {
-            Some(gestalt) => gestalt,
-            None => self.audition.loaded.take().expect("kept").gestalt,
+            Some(gestalt) => Arc::new(gestalt),
+            None => kept.expect("kept"),
         };
+        #[cfg(not(feature = "native"))]
+        self.audition.set_aside();
         self.audition.loaded = Some(Loaded {
             key,
             header,

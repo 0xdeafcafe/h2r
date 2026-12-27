@@ -223,7 +223,7 @@ impl App {
         for (file, stem) in files.iter().filter_map(|f| Some((f, f.strip_suffix(MIX)?))) {
             let path = dir.join(file);
             let said = |e: String| format!("{}: {e}", path.display());
-            let text = std::fs::read_to_string(&path).map_err(|e| said(e.to_string()))?;
+            let text = hostfs::read_to_string(&path).map_err(|e| said(e.to_string()))?;
             let mut project = Project::from_yaml(&text).map_err(said)?;
             let was = project.target.clone();
             gone.out(&mut project);
@@ -309,6 +309,7 @@ impl App {
         }
         out.tabs = tabs;
         self.packages_changed();
+        #[cfg(feature = "native")]
         self.play_sound_saved(&out.package);
     }
 

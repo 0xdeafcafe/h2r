@@ -6408,6 +6408,7 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content",
  "editor-core",
  "font",
  "hostfs",
@@ -6418,9 +6419,12 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "starter-map",
  "studio-proto",
  "tag-defs-data",
  "tags",
+ "tempfile",
+ "workspace",
  "xbe",
  "xiso",
 ]

@@ -58,6 +58,10 @@
 //!   of its own (`converted::store_converted`; docs/tools/workspace/asset-store.md,
 //!   slice AS10).
 //! - [`build_map`]: [`build`] on a map file's bytes, laid out again.
+//! - [`disc_assets`]: what a build asks of the game's other maps, read off a
+//!   disc for a program with no tag tree.
+//! - [`one_level`]: a package built on one level, and the row `package.build`
+//!   answers of it.
 //! - [`GameSet`]: the game's packages, baked then `<data>/packages/`, under
 //!   `set.toml` and the game's features; [`PackageRewrite`] serves each map
 //!   the game reads with the set applied, cached under
@@ -104,6 +108,7 @@ pub mod cache;
 mod convert;
 pub mod converted;
 pub mod delta;
+pub mod disc_assets;
 pub mod donor;
 mod edit;
 pub mod edits;
@@ -127,6 +132,7 @@ mod maps;
 mod model;
 mod modes;
 mod new_tags;
+pub mod one_level;
 mod onto;
 pub mod h2pkg;
 pub mod patch_layers;

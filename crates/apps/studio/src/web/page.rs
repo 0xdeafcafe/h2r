@@ -18,6 +18,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
 
+use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
@@ -47,6 +48,43 @@ fn string(o: &JsValue, name: &str) -> String {
 
 fn count(o: &JsValue, name: &str) -> usize {
     field(o, name).as_f64().unwrap_or(0.0) as usize
+}
+
+/// The map a build made (`Built`, `web/src/halo2/studio/model.ts`): the page
+/// has the map itself, and this its package's other files, one after another
+/// in one buffer.
+fn built(e: &JsValue) -> Result<Built, String> {
+    let bytes = field(e, "bytes").dyn_into::<Uint8Array>().map_err(|_| string(e, "why"))?;
+    let list = |name: &str| field(e, name).dyn_into::<Array>().map(|all| all.iter().collect::<Vec<_>>()).unwrap_or_default();
+    let words = |name: &str| list(name).iter().filter_map(JsValue::as_string).collect();
+    // Refused before it is copied into the shared memory.
+    let held = u64::from(bytes.length());
+    if let Some(why) = file_too_big("What the build made beside the map", held, memory()) {
+        return Err(why);
+    }
+    let mut at = 0;
+    let mut files = Vec::new();
+    for file in &list("files") {
+        let len = count(file, "len") as u32;
+        files.push((string(file, "path"), bytes.subarray(at, at + len).to_vec()));
+        at += len;
+    }
+    Ok(Built { name: string(e, "name"), notes: words("notes"), files, gone: words("gone"), unkept: field(e, "unkept").as_string() })
+}
+
+/// `files` as the host takes them (`OwnFile`), their bytes put after what
+/// `bytes` has.
+fn named(files: &[(String, Vec<u8>)], bytes: &mut Vec<u8>) -> Vec<serde_json::Value> {
+    let files = files.iter().map(|(path, file)| {
+        bytes.extend_from_slice(file);
+        serde_json::json!({ "path": path, "len": file.len() })
+    });
+    files.collect()
+}
+
+/// The package `own` as the host takes it (`MadeAsk`).
+fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
+    serde_json::json!({ "name": own.name, "layer": own.layer, "files": named(&own.files, bytes) })
 }
 
 /// One event from the host as the shell takes it.
@@ -145,6 +183,13 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 unkept: field(e, "unkept").as_string(),
             }
         }
+        "building" => Incoming::Building { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "built" => Incoming::Built(built(e)),
+        "packing" => Incoming::Packing { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "packed" => Incoming::Packed(match field(e, "rows").as_string() {
+            Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
+            None => Err(string(e, "why")),
+        }),
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -178,10 +223,29 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickFolder => host_request("pickFolder", "", None),
         Request::PickMap => host_request("pickMap", "", None),
         Request::ContinueLast => host_request("continue", "", None),
-        Request::OpenMap { path, lay } => {
-            let ask = serde_json::json!({ "path": path, "sha256": lay.as_ref().map(|l| &l.sha256) });
-            host_request("openMap", &ask.to_string(), lay.map(|l| Uint8Array::from(&l.patch[..])))
+        Request::OpenMap { path, lay, own } => {
+            let (sum, mut bytes) = lay.map(|l| (l.sha256, l.patch)).unzip();
+            let patch = bytes.as_ref().map_or(0, Vec::len);
+            let made = own.map(|own| package(&own, bytes.get_or_insert_default()));
+            let ask = serde_json::json!({ "path": path, "sha256": sum, "patch": patch, "made": made });
+            host_request("openMap", &ask.to_string(), bytes.map(|b| Uint8Array::from(&b[..])))
         }
+        Request::Build { ask, own } => {
+            let mut bytes = Vec::new();
+            let own = own.map(|own| package(&own, &mut bytes));
+            // It is JSON already, for the worker to read.
+            let text = format!(r#"{{"ask":{ask},"own":{}}}"#, serde_json::json!(own));
+            host_request("build", &text, Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopBuild => host_request("stopBuild", "", None),
+        Request::Pack { ask, files } => {
+            let mut bytes = Vec::new();
+            let files = serde_json::json!(named(&files, &mut bytes));
+            host_request("pack", &format!(r#"{{"ask":{ask},"files":{files}}}"#), Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopPack => host_request("stopPack", "", None),
+        Request::PackedLevel(map) => host_request("packedLevel", &map, None),
+        Request::ForgetMade(name) => host_request("forgetMade", &name, None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),

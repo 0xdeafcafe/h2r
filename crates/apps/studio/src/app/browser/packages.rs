@@ -1,8 +1,9 @@
 //! Packages in the browser (docs/apps/studio-web/web-editor.md,
 //! "Packages"): the `package.*` calls the screens make, answered from the
 //! page's own files, and where a change or a file of a package opens. The
-//! reads and writes are `app::package_doc`'s, the native build's own. What
-//! needs a whole disc or a game that runs is refused with why.
+//! reads and writes are `app::package_doc`'s, the native build's own. A build
+//! is the page's (`app::package_levels`), and answers once it is over. What
+//! needs a game that runs is refused with why.
 
 use content::package::{Item, Kind, MapScope, Maps};
 use serde_json::{Value, json};
@@ -15,8 +16,6 @@ use super::rules_edit::Replacement;
 use super::shell::{Dest, Doc};
 use super::tag_api::find_tag;
 
-/// Why no level is built here.
-pub(crate) const NO_BUILD: &str = "Not in the browser: a level is built where the whole disc can be read. Export the package and open it in h2studio";
 /// Why nothing is played here.
 pub(crate) const NO_PLAY: &str = "Not in the browser: a page cannot start the game or reach one that runs";
 
@@ -64,7 +63,7 @@ impl App {
                 package_doc::picture_of(&data, id, Some((std::path::Path::new(&name), bytes)))
             }
             m::PACKAGE_PICTURE if params["clear"] == true => package_doc::picture(&data, text(params, "id")?, None),
-            m::PACKAGE_BUILD => Err(Refusal::Refused(NO_BUILD.to_owned())),
+            m::PACKAGE_BUILD => self.build_package(text(params, "id")?, params["map"].as_str()),
             m::PACKAGE_PLAY => Err(Refusal::Refused(NO_PLAY.to_owned())),
             _ => Err(Refusal::Refused(format!("Not in the browser: {method}"))),
         }
@@ -149,6 +148,10 @@ impl App {
                 }
                 Ok(())
             }
+            (Kind::Playlist, Some(file)) => self.open_playlist_item(&dir.join(file)),
+            // A sound opens with its tracks, when it was made here, or as it is.
+            (Kind::Data, Some(file)) if file.ends_with(".mix.yaml") => self.mix_open(&dir.join(file)).map(drop),
+            (Kind::Sound, Some(file)) if !file.ends_with(::sound_edit::mouths::EXTENSION) => self.mix_open_item(package, file).map(drop),
             // One a package adds is painted with no level open.
             (Kind::Bitmap, _) => {
                 let opened = self.open_source_asset(&format!("item:{package}:{n}"), true);

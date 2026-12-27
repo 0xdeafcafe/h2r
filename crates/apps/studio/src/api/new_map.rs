@@ -110,25 +110,6 @@ pub(crate) fn holds(t: &starter_map::Template, kind: starter_map::Kind) -> Value
     }
 }
 
-/// What a map of `kind` from `t` holds, in one line, for the New map
-/// dialog.
-pub(crate) fn holds_line(t: &starter_map::Template, kind: starter_map::Kind) -> String {
-    match kind {
-        starter_map::Kind::Multiplayer => format!(
-            "Holds {} spawns, {} flags, {} equipment spawners; starts {}",
-            t.multiplayer.spawns.len(),
-            t.multiplayer.flags.len(),
-            t.multiplayer.items.len(),
-            t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>().join(", ")
-        ),
-        starter_map::Kind::Campaign => format!(
-            "Holds the player's start and a squad of {} with {} firing positions",
-            t.campaign.ai.squad.count,
-            t.campaign.ai.zone.firing_positions.len()
-        ),
-    }
-}
-
 /// `map.templates`: the starters, each with what its maps hold.
 fn templates() -> Reply {
     let mut out = Vec::new();

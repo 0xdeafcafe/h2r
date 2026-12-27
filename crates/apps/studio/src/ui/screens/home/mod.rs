@@ -9,6 +9,8 @@
 
 #[cfg(not(feature = "native"))]
 mod browser;
+#[cfg(not(feature = "native"))]
+mod made;
 #[cfg(feature = "native")]
 mod disc;
 #[cfg(feature = "native")]
