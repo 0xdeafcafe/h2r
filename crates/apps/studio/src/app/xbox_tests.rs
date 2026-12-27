@@ -63,6 +63,7 @@ fn a_marked_level_says_so_beside_the_file() {
     let mut level = fixture_retail();
     let end = level.len() - disc_mark::MARK.len();
     level[end..].copy_from_slice(&disc_mark::MARK);
+    assert!(::content::repair_checksum(&mut level));
     let t = Temp::with("xbox-marked", &level);
     let mut app = t.open();
     assert!(app.open_map_stays(Way::Export).is_some());
@@ -138,11 +139,16 @@ fn with_no_level_open_there_is_nothing_to_export() {
     app.ask_xbox_export();
     assert!(!app.xbox.asks);
     // A map whose index is not laid out as retail's is refused with why.
-    let t = Temp::with("xbox-odd", &fixture());
+    let mut level = fixture();
+    assert!(::content::repair_checksum(&mut level));
+    let t = Temp::with("xbox-odd", &level);
     let mut app = t.open();
     app.begin_xbox().unwrap();
     app.wait_xbox();
-    assert!(matches!(app.xbox_state(), State::Failed(_)));
+    let State::Failed(why) = app.xbox_state() else {
+        panic!("the non-retail index was accepted");
+    };
+    assert!(why.contains("index not at the retail base"), "{why}");
 }
 
 /// The World's switch makes the file and hands it to the game, and a level

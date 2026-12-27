@@ -51,6 +51,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const WEAPON_W: f32 = 136.0;
 const AGAINST_W: f32 = 136.0;
+const NO_HOLD: &str = "No weapon has a grip in content/vr";
 
 const VIEWS: [(&str, &str); 4] = [
     ("Look", "The open level through a headset, with comfort, the menu and the HUD (1)"),
@@ -635,7 +636,7 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let shown: Vec<&str> = names.iter().map(String::as_str).collect();
     let on = desk.hold.names.iter().position(|n| Some(n) == desk.hold.weapon.as_ref()).unwrap_or(usize::MAX);
     let tip = Tip::new("Weapon", "The weapon whose hold and scope are edited").key(Bound::Own("W"));
-    let none = shown.is_empty().then_some("No weapon has a grip in content/vr");
+    let none = shown.is_empty().then_some(NO_HOLD);
     let combo = Combo::new("vr-weapon", tip, shown.get(on).copied().unwrap_or("No weapon"), WEAPON_W).bar().off(none);
     if let Some(n) = combo.choose(ui, &shown, on) {
         let name = desk.hold.names[n].clone();
@@ -659,9 +660,14 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-moves", &MOVES, hold.moves as usize) {
         hold.play(Moves::ALL[n], Instant::now());
     }
-    ui.same_line_with_spacing(0.0, 0.0);
-    bar::gap(ui);
+    asked
+}
+
+fn hold_actions(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let mut asked = None;
     let give = cx.app.vr_desk.hold.weapon.clone().map(|name| Request::VrEditor(EditorOp::Weapon(name)));
+    let none = give.is_none().then_some(NO_HOLD);
     let off = give.as_ref().and_then(|r| why_not(cx, r));
     if Tool::new("vr-give", Icon::Weapon, "Give it to the player", "Puts it in the player's hands in the running game").key(Bound::Own("G")).off(off.as_deref().or(none)).show(ui) {
         asked = Some(Does::Give);
@@ -677,7 +683,9 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if Tool::new("vr-fit", Icon::Fit, "Fit", "Looks at the whole gun from its left side").key(Bound::Own("F")).off(none).show(ui) {
         asked = Some(Does::Fit);
     }
-    asked
+    if let Some(does) = asked {
+        run(cx, does);
+    }
 }
 
 fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
@@ -800,11 +808,17 @@ impl Screen for Vr {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let right = if cx.app.vr_desk.view == View::Speed { AGAINST_W } else { 0.0 };
-        bar::ends(cx.ui, cx.room[0], right, |end| match end {
-            bar::End::Left => self.left_tools(cx),
-            bar::End::Right if right > 0.0 => self.against_tools(cx),
-            bar::End::Right => {}
+        let view = cx.app.vr_desk.view;
+        let right = match view {
+            View::Weapons => 3.0 * size::TOOL + 2.0 * bar::NEXT,
+            View::Speed => AGAINST_W,
+            _ => 0.0,
+        };
+        bar::tools(cx.ui, "vr-more", cx.room[0], right, |end, _| match (end, view) {
+            (bar::End::Left, _) => self.left_tools(cx),
+            (bar::End::Right, View::Weapons) => hold_actions(cx),
+            (bar::End::Right, View::Speed) => self.against_tools(cx),
+            (bar::End::Right, _) => {}
         });
     }
 

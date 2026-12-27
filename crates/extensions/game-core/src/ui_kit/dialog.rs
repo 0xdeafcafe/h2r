@@ -106,14 +106,24 @@ impl DialogBase {
         Rect { left, right, ..STATUS }
     }
 
-    /// Its list with `rows` answers under its words: the last row where
-    /// `confirmation_dialog` has its second, the caps level with the title.
+    /// Its list with `rows` answers under its words. The last row sits where
+    /// `confirmation_dialog` has its second, or as low as the first cap needs
+    /// to clear the title.
     pub fn answers(self, rows: i16) -> ListLayout {
         let g = DialogGeometry::fallback_for(self);
         let left = if self == Self::Small { g.list.anchor[0] } else { ANSWERS_LEFT };
+        let art_above_anchor = g
+            .rows
+            .item_art
+            .iter()
+            .map(|a| a.at[1] + a.size[1] as i16)
+            .max()
+            .unwrap_or(0);
+        let preferred_top = ANSWERS_LAST + g.rows.item_height as i16 * (rows - 1);
+        let top = preferred_top.min(g.header.bottom - art_above_anchor);
         ListLayout {
             skin: g.list.skin,
-            anchor: [left, ANSWERS_LAST + g.rows.item_height as i16 * (rows - 1)],
+            anchor: [left, top],
             bitmaps_left_of: i16::MIN,
             visible: rows,
         }

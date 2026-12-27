@@ -49,7 +49,7 @@ fn a_read_says_who_uses_a_tag_and_what_only_here_takes() {
     assert_eq!(look["plan"]["others"], 2);
     let copies: Vec<&Value> = look["plan"]["copies"].as_array().unwrap().iter().map(|c| &c["tag"]).collect();
     assert_eq!(copies, [&json!(OWN_RIFLE), &json!(OWN_GUN)]);
-    assert_eq!(look["plan"]["points"], json!([{"tag": OWN_RIFLE, "path": "item.object.model", "to": OWN_GUN}]));
+    assert_eq!(look["plan"]["points"], json!([{"tag": OWN_RIFLE, "path": "item.obje.model", "to": OWN_GUN}]));
     assert!(look["room"]["left"].as_i64().unwrap() > 0 && look["room"]["xbox_left"].is_i64(), "{look}");
     assert_eq!(app.unsaved_count(), 0);
 

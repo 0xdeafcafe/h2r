@@ -615,7 +615,8 @@ fn a_controller_flies_the_preview() {
     let now = app.model_view.state.orbit;
     assert!(now.yaw < was.yaw, "the right stick looks to the right");
     assert!(now.zoom < was.zoom, "the left goes nearer");
-    assert!(now.on.is_some_and(|(lo, hi)| lo[2] < hi[2]), "a trigger slides it");
+    assert!(now.moved[2] > was.moved[2], "the right trigger slides the view upwards");
+    assert_eq!(now.on, was.on, "sliding keeps the box the view frames");
     let shots = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&shots);
     h.screenshot(&mut app, 4, &shots.join("tag-preview-controller.png")).unwrap();

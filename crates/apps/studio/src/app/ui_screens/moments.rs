@@ -82,8 +82,7 @@ impl UiScreens {
             }
             Pick::Native { .. } if going != Going::Pick => Ok(Vec::new()),
             Pick::Native { .. } => {
-                let docs = s.shown_docs();
-                let spec = edit::ours::with_docs(&docs, || s.spec()).context("no page")?;
+                let spec = s.spec().context("no page")?;
                 Ok(s.disc().map(|disc| disc.list_moves(spec.list)).unwrap_or_default())
             }
         });
@@ -96,7 +95,7 @@ impl UiScreens {
         let Some(Pick::Native { state, .. }) = self.pick.clone() else { return None };
         let read = self.drawn(("how a screen of ours moves", 0), |s| {
             let docs = s.shown_docs();
-            let spec = edit::ours::with_docs(&docs, || s.spec()).context("no page")?;
+            let spec = s.spec().context("no page")?;
             let from = match s.disc() {
                 Some(d) => preview::From::Disc(d),
                 None => preview::From::Synthetic,

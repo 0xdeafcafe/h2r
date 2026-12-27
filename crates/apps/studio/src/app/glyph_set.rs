@@ -309,8 +309,10 @@ impl GameGlyphs {
     }
 }
 
-#[cfg(all(test, feature = "native"))]
+#[cfg(test)]
 mod tests {
+    #![cfg(feature = "native")]
+
     use super::*;
 
     #[test]

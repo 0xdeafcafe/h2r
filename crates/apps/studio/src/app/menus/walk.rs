@@ -123,7 +123,10 @@ fn ways(graph: &Graph, front: &Front, press: &str, row: Option<&str>) -> Vec<(St
     let Some(n) = graph.find(front) else { return Vec::new() };
     let of = |row: Option<&str>| -> Vec<(String, To)> {
         let mut out: Vec<(String, To)> = Vec::new();
-        for (_, link) in graph.out(n).filter(|(_, l)| l.press == press && l.row.as_deref() == row) {
+        for (_, link) in graph.out(n).filter(|(_, l)| {
+            let at = l.row.as_deref().map(|id| id.split_once(':').map_or(id, |(row, _)| row));
+            l.press == press && at == row
+        }) {
             if out.iter().all(|(_, to)| *to != link.to) {
                 out.push((link.words.clone(), link.to.clone()));
             }
@@ -439,7 +442,11 @@ mod tests {
         assert_eq!(settings.len(), 1);
         assert!(matches!(&settings[0].1, To::Screen(n) if graph.screens[*n].id == "game:19"));
         let live = ways(&graph, &main, "A", Some("row.1"));
-        assert!(live.len() > 1, "it depends on the account: {live:?}");
+        let destinations: Vec<&str> = live.iter().map(|(_, to)| match to {
+            To::Screen(n) => graph.screens[*n].id.as_str(),
+            other => panic!("unexpected Xbox Live destination: {other:?}"),
+        }).collect();
+        assert_eq!(destinations, ["game:30", "game:20", "game:7"]);
         assert!(ways(&graph, &main, "Y", None).is_empty());
     }
 }

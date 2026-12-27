@@ -1009,6 +1009,24 @@ fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32;
 /// window and the method open and close the same dialog. `min` and `max`
 /// bound its size.
 pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], body: impl FnOnce() -> bool) {
+    dialog_with(ui, id, want, [min, max], dear_imgui_rs::WindowFlags::empty(), body);
+}
+
+/// A dialog with a fixed width that fits its changing content up to
+/// `max_height`. It scrolls when the content takes more room.
+#[cfg(feature = "native")]
+pub(crate) fn fitted_dialog(ui: &Ui, id: &str, want: &mut bool, width: f32, max_height: f32, body: impl FnOnce() -> bool) {
+    dialog_with(ui, id, want, [[width, 0.0], [width, max_height]], dear_imgui_rs::WindowFlags::ALWAYS_AUTO_RESIZE, body);
+}
+
+fn dialog_with(
+    ui: &Ui,
+    id: &str,
+    want: &mut bool,
+    [min, max]: [[f32; 2]; 2],
+    flags: dear_imgui_rs::WindowFlags,
+    body: impl FnOnce() -> bool,
+) {
     let up = ui.is_popup_open(id);
     if *want && !up {
         ui.open_popup(id);
@@ -1023,7 +1041,7 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     }
     place_dialog(ui, min, max);
     let mut open = true;
-    let Some(modal) = theme::dialog_surface(ui, id, Some(&mut open), dear_imgui_rs::WindowFlags::empty()) else {
+    let Some(modal) = theme::dialog_surface(ui, id, Some(&mut open), flags) else {
         *want = false;
         return;
     };

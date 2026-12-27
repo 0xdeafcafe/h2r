@@ -154,6 +154,15 @@ impl Write for Writes {
 }
 
 impl Writes {
+    /// Ends the sending side after its queued data. The reader can still
+    /// receive the peer's reply or EOF.
+    pub fn finish_sending(&mut self) -> io::Result<()> {
+        self.shared.tls().send_close_notify();
+        self.flush()?;
+        let out = self.shared.out.lock().unwrap_or_else(|e| e.into_inner());
+        out.shutdown(Shutdown::Write)
+    }
+
     /// Says that nothing more comes, and ends the connection.
     pub fn close(&mut self) {
         self.shared.tls().send_close_notify();

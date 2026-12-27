@@ -1222,7 +1222,7 @@ pub struct App {
     pub(crate) assistants: assistants::Assistants,
     /// How the change set in the Review panel stands (`app::change_sets`).
     compared: change_sets::Compared,
-    pub session: Session,
+    pub session: Box<Session>,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
     pub loads: loading::Loads,
@@ -1356,7 +1356,7 @@ pub struct App {
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
-    pub terrain: terrain::TerrainTool,
+    pub terrain: Box<terrain::TerrainTool>,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
     /// The tool in hand over the level (`app::world_tool`).
@@ -1447,7 +1447,7 @@ pub struct App {
     pub physics_lab: physics_lab::PhysicsLab,
     /// The Profiler: the game's frames, and the recordings kept of them.
     pub profiler: profiler::Profiler,
-    pub vr_desk: vr_desk::VrDesk,
+    pub vr_desk: Box<vr_desk::VrDesk>,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1500,7 +1500,7 @@ pub struct App {
     pub board: pieces::Board,
     /// It in every shape of the window and of the split screen at once.
     pub shapes: shapes::Shapes,
-    pub menus: menus::Menus,
+    pub menus: Box<menus::Menus>,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1653,7 +1653,7 @@ pub struct App {
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
     /// The frame: the chain of hops (`app::frame`).
-    pub frame: frame::Frame,
+    pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
     pub bench_share: bench_share::BenchShare,
     /// The patch layer's reads of the tree (`app::patch_store`).
@@ -1738,7 +1738,7 @@ impl App {
             together: Default::default(),
             assistants: Default::default(),
             compared: Default::default(),
-            session: Session::new(),
+            session: Box::default(),
             loads: Default::default(),
             reads: Default::default(),
             saves: Default::default(),

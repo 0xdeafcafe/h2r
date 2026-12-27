@@ -226,7 +226,7 @@ fn it_is_measured_by_its_button_and_by_a_key() {
 fn a_margin_moves_the_piece() {
     design(|_, app, front| {
         use crate::app::menus::measure;
-        let at = |app: &mut App| app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
+        let at = |app: &mut App| app.pieces(&front).unwrap().iter().find(|p| p.id == "description").unwrap().clone();
         let was = at(app);
         let gap = measure::gaps(was.at, &[], None, measure::SCREEN)[0];
         let put = app.piece_put(&front, &was, measure::margin(was.at, &gap, gap.px + 10.0), None, false).unwrap();
@@ -252,13 +252,13 @@ fn the_layers_come_apart_and_the_pieces_are_listed_by_them() {
 #[test]
 fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
     design(|h, app, front| {
-        let title = app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
-        let wide = title.at[2] - title.at[0];
-        let off = [-wide * 0.5, title.at[1], wide * 0.5, title.at[3]];
-        let put = app.piece_put(&front, &title, off, None, false).unwrap();
+        let description = app.pieces(&front).unwrap().iter().find(|p| p.id == "description").unwrap().clone();
+        let wide = description.at[2] - description.at[0];
+        let off = [-wide * 0.5, description.at[1], wide * 0.5, description.at[3]];
+        let put = app.piece_put(&front, &description, off, None, false).unwrap();
         app.dispatch(put);
         frames(h, app, 3);
-        let faults: Vec<_> = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.pieces.contains(&"title".to_owned())).collect();
+        let faults: Vec<_> = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.pieces.iter().any(|id| id == "description")).collect();
         assert!(!faults.is_empty(), "it is off the screen");
         let mend = faults.iter().flat_map(|c| &c.mends).next().expect("a way to put it right").clone();
         app.dispatch(Action::Menus(MenusAction::Mend(front.clone(), mend.fix)));
@@ -285,12 +285,12 @@ fn the_kit_puts_a_screen_on_a_view_and_its_options_are_among_its_values() {
         pick(app, "layout.list");
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
         kit(h, app, Tab::Views, "list");
-        assert!(h.scene.find("pane-menus-kit>###menus-kit-view-list").is_ok());
+        assert!(h.scene.find("pane-menus-design-kit>###menus-kit-view-list").is_ok());
         assert!(app.ui_screens.sample("list", &Default::default()).is_some(), "it is drawn once it is in sight");
         assert!(h.scene.items.iter().any(|i| i.label.contains("kit-open-place")), "with no piece picked its options are its values");
         app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetOption { name: "place".into(), value: Some("left".into()) }));
         frames(h, app, 3);
-        press(h, app, "pane-menus-kit>###menus-kit-use-view", Button::Left);
+        press(h, app, "pane-menus-design-kit>###menus-kit-use-view", Button::Left);
         assert_eq!(view_of(app, "layout.list"), (Some("list".to_owned()), 0), "as the view has it, with nothing tried");
         app.ui_screens.edit.ours.undo().unwrap();
         assert_eq!(view_of(app, "layout.list").1, 1, "it was one step");
@@ -328,10 +328,10 @@ fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
         app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetView { view: "list".into(), options: left }));
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
         kit(h, app, Tab::Parts, "note");
-        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_ok());
+        assert!(h.scene.find("pane-menus-design-kit>###menus-kit-part-note").is_ok());
         let key = app.ui_screens.part_key("note");
         assert!(app.ui_screens.page(&key).is_some(), "it is drawn once it is in sight");
-        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        press(h, app, "pane-menus-design-kit>###menus-kit-put-part", Button::Left);
         assert_eq!(parts_on(app, "layout.list"), 1, "{:?}", app.ui_screens.edit.last_error);
         let front = Front::Ours("layout.list".into());
         let on = app.piece_picked(&front).expect("it is picked");
@@ -357,10 +357,10 @@ fn a_part_of_a_hud_is_put_on_it_from_the_kit() {
         app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
         app.dispatch(Action::Menus(MenusAction::Design(Front::Package("tried".into()))));
         kit(h, app, Tab::Parts, "meter");
-        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-meter").is_ok());
-        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_err(), "a page's parts are not a HUD's");
+        assert!(h.scene.find("pane-menus-design-kit>###menus-kit-part-meter").is_ok());
+        assert!(h.scene.find("pane-menus-design-kit>###menus-kit-part-note").is_err(), "a page's parts are not a HUD's");
         assert!(app.package_huds.part_picture("meter", app.kit_fonts()).is_some(), "it is drawn once it is in sight");
-        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        press(h, app, "pane-menus-design-kit>###menus-kit-put-part", Button::Left);
         assert_eq!(app.package_huds.all(), ["tried.meter"]);
         assert!(h.scene.items.iter().any(|i| i.label.contains("package-part-show")), "its values say which part it is");
     });

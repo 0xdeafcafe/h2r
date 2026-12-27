@@ -77,7 +77,7 @@ pub fn with_sent(mut layout: Layout, at: &Where) -> Layout {
 }
 
 /// The environment of a game started as `level` and `play` say.
-pub fn environment(at: &Where, level: Option<&str>, play: bool) -> Vec<(&'static str, OsString)> {
+pub fn start_environment(at: &Where, level: Option<&str>, play: bool) -> Vec<(&'static str, OsString)> {
     let mut out = vec![("H2_AGENT", at.agent.clone().into_os_string())];
     if let Some(level) = level {
         out.push(("H2_LEVEL", level.into()));
@@ -176,7 +176,7 @@ mod linked {
         let Next::Go(start) = link.host.next() else {
             return Vec::new();
         };
-        super::environment(&link.at, start.level.as_deref(), start.play)
+        super::start_environment(&link.at, start.level.as_deref(), start.play)
     }
 
     /// The settings of this run only.
@@ -350,11 +350,11 @@ mod tests {
     fn a_start_says_its_level_and_maps_in_the_environment() {
         let at = Where::for_android(Path::new("/f"), Path::new("/i"));
         assert_eq!(
-            environment(&at, None, false),
+            start_environment(&at, None, false),
             [("H2_AGENT", OsString::from("/i/h2.sock"))]
         );
         assert_eq!(
-            environment(&at, Some("coagulation"), true)[1..],
+            start_environment(&at, Some("coagulation"), true)[1..],
             [
                 ("H2_LEVEL", OsString::from("coagulation")),
                 ("H2_MAP_DIR", OsString::from("/f/H2Content/play")),

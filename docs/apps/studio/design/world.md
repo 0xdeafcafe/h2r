@@ -90,8 +90,8 @@ click does. Everything else stays put. The frame round it is
 areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
 arrow shows only that one.
 
-**Preview as** picks what Play plays: this game, or the file the original
-Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
+**Preview as** picks this game or the file the original Xbox gets. In a
+narrow bar it is under **View** ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.

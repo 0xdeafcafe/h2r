@@ -1868,7 +1868,7 @@ fn a_campaigns_seats_cap_the_lobby() {
     let (alone, _) = lobby_of(zeta_with(Setup { coop: Some(1), ..Setup::default() }));
     alone.lock().role = Role::Host;
     alone.observe(Some(session(1, 1)));
-    assert!(alone.checks().blocker().unwrap().contains("single player"));
+    assert_eq!(alone.checks().blocker().as_deref(), Some("this level is for one player"));
     assert_eq!(line_for(&Role::Host, None, alone.max_players()), ONE_SEAT);
     assert!(ONE_SEAT.split("\r\n").all(|l| l.len() <= 52));
 }

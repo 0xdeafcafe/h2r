@@ -42,7 +42,7 @@ impl Delta<'_> {
         }
         fill(&dl, [x, y + DELTA - 1.0], [end, y + DELTA], t::ROW_LINE);
         let back = format!("Puts {} back to {}", self.name, nothing(self.was));
-        let act = Button::new(self.id, if self.undone { "Put back" } else { "Undo it" }, &back).tone(Tone::Link);
+        let act = Button::new(self.id, "Restore value", &back).tone(Tone::Link);
         let act = act.off(self.off.or(self.undone.then_some("It is as it was already")));
         let act_w = act.natural(ui);
         let act_x = end - space::EDGE - act_w;

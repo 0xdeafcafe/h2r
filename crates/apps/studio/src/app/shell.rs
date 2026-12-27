@@ -942,7 +942,10 @@ impl App {
                 // A map opened to show one of its tags (Open in a map, the
                 // edit line's map pick) leaves that tag's tab in front.
                 let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
-                if focus_new && !for_tag && !(doc == Doc::Map && late) {
+                // Picking the screen beside the Strings table opens its
+                // preview while the Strings page keeps focus.
+                let for_strings = doc == Doc::Ui && self.front_page() == Page::Link(LinkPage::Strings);
+                if focus_new && !for_tag && !for_strings && !(doc == Doc::Map && late) {
                     self.tabs.set_front(Some(doc));
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Playlists);

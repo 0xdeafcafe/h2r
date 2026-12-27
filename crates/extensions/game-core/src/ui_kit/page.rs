@@ -380,6 +380,11 @@ pub trait Live {
     fn specs(&self) -> Vec<(String, ScreenSpec)>;
     /// Goes to the named state; false when there is none.
     fn go(&mut self, name: &str) -> bool;
+    /// An offline preview rebuilt from a different revision of its screen
+    /// file, keeping the current interaction state where it still fits.
+    fn with_doc(&self, _doc: std::sync::Arc<crate::ui_kit::data::ScreenDoc>) -> Option<Box<dyn Live>> {
+        None
+    }
 }
 
 /// [`Live`] over a [`Page`].

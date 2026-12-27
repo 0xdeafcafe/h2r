@@ -3190,14 +3190,16 @@ mod tests {
     fn a_press_picks_a_camera_of_the_level_and_looked_through_it_goes_with_the_view() {
         use crate::app::world_tool::WorldTool;
         let Some((_turn, mut h)) = headless() else { return };
-        let (mut app, dir, _world) = over_the_world(&mut h, "world-camera", None);
+        let dir = crate::play::testing::Temp::new("world-camera");
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
         app.dispatch(Action::OpenSource(crate::app::cinematics::tests::own_camera_source(&dir.0)));
-        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0, 1.0, 0.0], yaw: 0.0, pitch: 0.8, distance: 6.0, ..Default::default() };
+        // The game publishes the view of this level. The camera point is
+        // centred, so it stays there when the square frame is cropped.
+        *app.session.camera_mut() = scenario_edit::geometry::Camera { target: [0.0; 3], yaw: 0.0, pitch: 0.8, distance: 6.0, ..Default::default() };
         app.take_world_tool(WorldTool::Camera).unwrap();
-        h.frames(&mut app, 6).unwrap();
-        let r = h.studio.viewport.shown().unwrap();
-        let at = app.session.camera().project([0.0; 3], r[2] / r[3]).expect("it is in sight");
-        for step in [Step::Move(format!("{},{}", r[0] + r[2] * at[0], r[1] + r[3] * at[1])), Step::Down, Step::Up, Step::Wait(3)] {
+        let _world = world_picture(&mut h, &mut app, "world-camera");
+        for step in [Step::Move(world_middle(&h)), Step::Down, Step::Up, Step::Wait(3)] {
             h.step(&mut app, &step).unwrap();
         }
         assert_eq!(app.cinematics.point, Some(0));
@@ -3263,10 +3265,13 @@ mod tests {
         use crate::app::world_tool::WorldTool;
         use scenario_edit::geometry::Tri;
         let Some((_turn, mut h)) = headless() else { return };
-        let (mut app, dir, _world) = over_the_world(&mut h, "world-decals", None);
+        let dir = crate::play::testing::Temp::new("world-decals");
         let map = dir.0.join("marked.map");
         std::fs::write(&map, scenario_edit::fixture::fixture_with_decals().0).unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
         app.dispatch(Action::OpenSource(map));
+        app.dispatch(Action::SetAllowGrowth(true));
         let [a, b, c, d] = [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
         let n = [0.0, 0.0, 1.0];
         app.session.set_world_for_tests(vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
@@ -3275,7 +3280,7 @@ mod tests {
         let before = laid(&app);
         app.take_world_tool(WorldTool::Decal).unwrap();
         app.world.piece = Some(r"tag:deca:invented\mark".into());
-        h.frames(&mut app, 6).unwrap();
+        let _world = world_picture(&mut h, &mut app, "world-decals");
         let r = h.studio.viewport.shown().unwrap();
         let at = |x: f32, y: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * y));
         for step in [at(0.3, 0.3), Step::Down, Step::Up, Step::Wait(30), at(0.6, 0.6), Step::Down, Step::Up, Step::Wait(3)] {
