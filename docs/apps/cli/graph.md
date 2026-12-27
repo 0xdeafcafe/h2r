@@ -153,6 +153,26 @@ lists removed, added and resized entries by guest address. `totals.tsv`
 gives counts and guest bytes for both keep digests. A renamed entry
 counts once and a change of extent only affects the byte total.
 
+### What a replacement removes
+
+Ask the discovery report before replacing anything. Entries are written as in
+`functions.tsv`:
+
+```sh
+go -C scripts/port-plan run . -discover ../../reports/lift -impact 001995a0,00199740
+go -C scripts/port-plan run . -discover ../../reports/lift -rank 50
+```
+
+`-impact` lists the functions that leave with those entries, then the ones only
+they lead to that something else still holds: a data word, a Rust call or hook,
+or a discovery root. A function in a data table of records counts when its words
+lie within 64 bytes of the held ones and nothing else calls it, so check that
+only the replaced code reads the table. If so, the range can go in
+`emit::pruned::COLD` ([lift-pruning.md](../../recompiler/emit/lift-pruning.md#cold-ranges)).
+
+`-rank` orders the functions by the bytes only they lead to. The groups
+overlap, so the rows do not add up.
+
 ## What is recorded
 
 | Table | Rows | From |

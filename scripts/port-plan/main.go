@@ -159,7 +159,26 @@ func main() {
 	targets := flag.String("targets", "", "target entry list")
 	subset := flag.Bool("subset", false, "install host-free entries in small export crates only")
 	audit := flag.Bool("audit-abi", false, "screen ABI before image return and host resolution checks")
+	impact := flag.String("impact", "", "entries to replace, comma separated: what goes and what holds the rest")
+	rank := flag.Int("rank", 0, "list this many functions by how much code replacing each removes")
 	flag.Parse()
+	if *impact != "" || *rank != 0 {
+		if *d == "" || (*impact != "" && *rank != 0) || flag.NFlag() != 2 || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "-impact ENTRIES or -rank COUNT needs only -discover DIR")
+			os.Exit(2)
+		}
+		l, err := readLift(*d)
+		if err == nil && *rank != 0 {
+			l.rank(os.Stdout, *rank)
+		} else if err == nil {
+			err = l.impact(os.Stdout, strings.Split(*impact, ","))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *audit {
 		if *d == "" || *e == "" || *out == "" || *install != "" || *verify != "" || *clean != "" || *b != "" || *tables != "" || *targets != "" || *signatures != "" || *subset || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "-audit-abi needs only -discover DIR -oxidise DIR -out NEW_DIR")
