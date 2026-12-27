@@ -78,7 +78,7 @@ pub fn sheet_sun(lit: f32, tint: [f32; 3]) -> f32 {
 /// owner's look, 2026-12-15: at `opacity` 0.9, `softness` 0.6, `style`
 /// 0.3 and `detail` 0.6 it read as crisp bright streaks): a fullest column
 /// half opaque so the sky and its stars show through, its density rising
-/// over the whole patch (`softness` 0.9), thin where little is kept
+/// over the whole patch (`softness` 0.65), thin where little is kept
 /// (`thin` 0.6), the detail's billows and edge noise taking little off the
 /// rim (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2) so there are no
 /// strands, and a stronger forward lobe and shafts so it glows towards
@@ -92,7 +92,7 @@ pub fn sheet(d: SkyClouds) -> SkyClouds {
         style: 0.0,
         curl: 0.3,
         edge: 0.2,
-        softness: 0.9,
+        softness: 0.65,
         thin: 0.6,
         ambient_bottom: 0.6,
         powder: 0.0,
@@ -475,7 +475,7 @@ mod tests {
         assert!((c.thickness - SHEET_DEPTH * height).abs() < 1e-3 && c.thickness <= 0.25 * height);
         assert!((c.shape_size - SHEET_TILE * height).abs() < 1e-3);
         assert!((c.detail_size - c.shape_size / 6.0).abs() < 1e-3);
-        assert_eq!((c.opacity, c.softness, c.paint, c.contrast, c.paint_shape), (0.5, 0.9, 0.0, 1.0, 0.0));
+        assert_eq!((c.opacity, c.softness, c.paint, c.contrast, c.paint_shape), (0.5, 0.65, 0.0, 1.0, 0.0));
         assert!(c.detail <= 0.3 && c.style == 0.0 && c.edge <= 0.2, "no strands");
         assert!(c.multi <= 0.6 && c.silver >= 0.5 && c.bounce >= 0.6 && c.powder == 0.0);
         // The tile's luma 0.79 under a tint of luma 0.98: about 0.69.
