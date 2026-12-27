@@ -374,6 +374,18 @@ impl App {
         self.start_mesh_map(&title, kind, mesh_template(&template)?, file, options, true)
     }
 
+    /// Build the open map again with its ground as it is now, and its scenario
+    /// as saved (`terrain.build`). The map must be one New map made, with no
+    /// unsaved edits.
+    pub fn build_ground(&mut self) -> Result<(), StructureError> {
+        let name = self.opened_package().map(str::to_owned);
+        let name = name.ok_or_else(|| NoDocument("no map made by map.new is open: only such a map can have its ground built in".into()))?;
+        let (_, kind) = self.made_by_new_map(&name, "terrain.build rebuilds")?;
+        self.desk_mut().terrain_ready().map_err(Refused)?;
+        self.saved_before(&name, "the ground is built")?;
+        self.start_build_again(&name, kind).map_err(Refused)
+    }
+
     /// The report and the kind of package `name`, which New map made.
     /// `does` is what can only be done to such a map.
     pub(super) fn made_by_new_map(

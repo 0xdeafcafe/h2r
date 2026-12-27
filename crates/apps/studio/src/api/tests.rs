@@ -2652,6 +2652,11 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // Both need a map made by map.new (`terrain_tests`,
+            // `app::terrain::stand`'s tests).
+            (None, Err(e))
+                if matches!(d.name, m::TERRAIN_TAKE_PLATE | m::TERRAIN_BUILD)
+                    && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))

@@ -13,6 +13,10 @@ use crate::app::blockout_bench::play_here_off;
 struct Bytes;
 
 impl Encoder for Bytes {
+    fn nothing(&self) -> Result<Blocks, String> {
+        Ok(Blocks { bsp: (0..8).map(|_| (1, vec![0])).collect(), leaves: (1, vec![0; 8]), mopp: vec![7; 4] })
+    }
+
     fn collision(&self, doc: &Document, _: &Built) -> Result<Blocks, String> {
         let n = doc.brushes.len() as u32;
         Ok(Blocks {
@@ -159,6 +163,35 @@ fn removing_a_built_brush_commits_the_collision_without_it() {
     let (mut live, mut game) = (live_of(&before, &after), Game::default());
     assert_eq!(run(&mut game, &Bytes, &mut live), names(&COLLISION));
     assert!(live.stale.contains(&gone) && live.held.is_empty());
+}
+
+#[test]
+fn the_last_brush_goes_and_nothing_is_solid() {
+    let mut before = courtyard();
+    before.brushes.truncate(first_structure(&before) + 1);
+    let mut after = before.clone();
+    after.brushes.clear();
+    let mut live = Live::default();
+    live.push(before, after, None);
+    let mut game = Game::default();
+    assert_eq!(run(&mut game, &Bytes, &mut live), names(&COLLISION));
+    let blocks = StructureEncoder.nothing().expect("a collision the game takes");
+    assert!(blocks.bsp.iter().any(|(n, _)| *n > 0) && !blocks.mopp.is_empty());
+}
+
+#[test]
+fn the_ground_of_the_built_map_is_taken_out_of_the_game_solid_and_drawn() {
+    let mut game = Game::default();
+    let solid = Bytes.nothing().unwrap();
+    take_ground_out(&mut game, "yard", Some(&solid), &[[0, 2], [0, 3]]).unwrap();
+    let mut want = COLLISION.to_vec();
+    want.extend(["render.toggle", "render.toggle"]);
+    assert_eq!(game.names(), want);
+    assert_eq!(game.params("render.toggle"), json!({"name": "structure.cluster0.part2", "on": false}));
+    // The collision went already, with a brush that did.
+    let mut game = Game::default();
+    take_ground_out(&mut game, "yard", None, &[[1, 0]]).unwrap();
+    assert_eq!(game.names(), ["render.toggle"]);
 }
 
 #[test]

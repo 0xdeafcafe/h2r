@@ -14,7 +14,7 @@ use crate::App;
 use crate::app::blockout_live::{self, Done, GameError, GameLink, StructureEncoder};
 
 /// The game's socket as [`GameLink`] takes it.
-struct Socket(Client);
+pub(super) struct Socket(pub(super) Client);
 
 impl GameLink for Socket {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, GameError> {
@@ -29,6 +29,11 @@ impl Play {
     /// Sends the edit the block-out mode noted, if there is one.
     pub(super) fn drive_blockout(&mut self, app: &mut App) {
         if app.blockout.live.pending.is_none() && !app.blockout.live.bake_pending {
+            return;
+        }
+        // The ground is being taken out of the game's collision: the edit
+        // goes after it, or the two would write over each other.
+        if self.terrain.telling() {
             return;
         }
         if !self.is_paired() {

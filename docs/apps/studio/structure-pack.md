@@ -465,7 +465,9 @@ mark, 48 bytes that no other file has (`content::disc_mark::MARK`). A picture
 has the mark in a chunk of its own and still opens as a picture. The package's
 manifest says `built_from_disc = true`. The mark is in the bytes, so a copy, a new name or
 another package keeps it: a package with one marked file in it is refused as
-the pack itself is. A map built with a structure in it holds the mark too.
+the pack itself is. A map built with a structure in it holds the mark too, and
+so does one built with ground: its pictures are made from the levels' own
+([ground.md](ground.md#in-the-built-map)).
 
 | Way out | A marked file or map | Code |
 |---|---|---|

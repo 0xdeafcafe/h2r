@@ -1498,7 +1498,7 @@ mod brushed_parts {
                 name: name.into(),
                 over: picture(name, 16).image,
                 pictures: [share.clone(), std::sync::Arc::new(picture(other, 8))],
-                times: [8, 8],
+                times: [[8, 8], [8, 4]],
                 made_of: "hard_metal_thin".into(),
             })
         };

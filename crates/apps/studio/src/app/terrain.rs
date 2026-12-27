@@ -4,9 +4,10 @@
 //!
 //! The sheet itself is `ground_edit`'s; what is here is which tool is in
 //! hand and how it is set, the gesture under way, and the file. That file is
-//! the recipe ([`sheet::Recipe`]), `sources/<map>/terrain.json` in the package
-//! edits go to. A step is written before it counts: one that cannot be
-//! written is taken back.
+//! the recipe ([`sheet::Recipe`]), `sources/<map>/terrain.json`: in the map's
+//! own package for a map made here, where a build reads it, and in the package
+//! edits go to for any other level. A step is written before it counts: one
+//! that cannot be written is taken back.
 //!
 //! The pointer is `viewport::terrain_tool`, the running game is
 //! `play::terrain`, and `terrain.*` (`api::terrain`) calls the functions here.
@@ -29,10 +30,12 @@ use crate::viewport::desk::DeskMut;
 
 pub mod coat;
 pub mod sheet;
+mod stand;
 #[cfg(test)]
 mod tests;
 
 use sheet::{Opening, Recipe, Sheet, Step};
+use stand::Stood;
 
 /// What the pointer does to the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -396,6 +399,12 @@ pub struct TerrainTool {
     pub undrawn: BTreeSet<BlockId>,
     /// What the game said of the last blocks it was sent, when it refused.
     pub game_refused: Option<String>,
+    /// Why the running game still has the ground its map was built with,
+    /// besides the one it is sent.
+    pub built_stays: Option<String>,
+    /// Goes up when a map is built here: a game that runs one has it as it
+    /// was when it loaded.
+    pub builds: u64,
     /// Paint lays things from the palettes, not a layer of the ground. When
     /// nothing was chosen it does on a level without a sheet.
     pub things: Option<bool>,
@@ -405,12 +414,20 @@ pub struct TerrainTool {
     said: Option<String>,
     sheet: Option<Sheet>,
     opening: Option<Opening>,
-    /// The package and map the sheet was read for.
+    /// Where the sheet is kept (`ToolStore::ground_home`), and its map.
     key: Option<(String, String)>,
+    /// The ground that is in the built map.
+    built: Option<Recipe>,
     /// Why there is no sheet, when there should be one.
     problem: Option<String>,
     gesture: Option<Gesture>,
     run: Option<(&'static str, Run)>,
+    /// What things stood on before the ground there is, or is to be: they are
+    /// stood on that when the step under way is laid or the sheet has opened.
+    stood: Option<Stood>,
+    /// The key of the level's step that moves what stands on the ground, so
+    /// a row of them is one.
+    carry: Option<u64>,
     under: Option<((u64, [u32; 3], usize), Under)>,
     climbers: Vec<Climber>,
     counted: BTreeMap<BlockId, Counted>,
@@ -433,15 +450,20 @@ impl Default for TerrainTool {
             outbox: BTreeSet::new(),
             undrawn: BTreeSet::new(),
             game_refused: None,
+            built_stays: None,
+            builds: 0,
             things: None,
             picked: coat::Picked::default(),
             said: None,
             sheet: None,
             opening: None,
             key: None,
+            built: None,
             problem: None,
             gesture: None,
             run: None,
+            stood: None,
+            carry: None,
             under: None,
             climbers: Vec::new(),
             counted: BTreeMap::new(),
@@ -480,6 +502,18 @@ impl TerrainTool {
 
     pub fn dragging(&self) -> bool {
         self.gesture.is_some()
+    }
+
+    /// The built map has a ground in it.
+    pub fn in_map(&self) -> bool {
+        self.built.is_some()
+    }
+
+    /// The ground is as the built map has it: a game that runs that map
+    /// draws it without being sent any.
+    pub fn as_built(&self) -> bool {
+        let still = self.gesture.is_none() && self.run.is_none();
+        still && self.sheet.as_ref().is_some_and(|s| self.built.as_ref() == Some(s.recipe()))
     }
 
     /// What a drag would do now: the line, area or path the picture shows.
@@ -828,7 +862,7 @@ impl DeskMut<'_> {
         }
         let map = self.loaded_map.or_else(|| self.session.map_name()).map(bare).filter(|m| !m.is_empty());
         let map = map.ok_or("This level has no name to keep its ground under: save it first")?;
-        Ok((self.store.package(), map))
+        Ok((self.store.ground_home(), map))
     }
 
     /// The ground of the open level, read when it is another than before.
@@ -852,6 +886,7 @@ impl DeskMut<'_> {
             Opening::new(recipe).map(Some)
         });
         self.terrain.key = Some(key);
+        self.terrain_see_built();
         match opened {
             Ok(opening) => self.terrain.opening = opening,
             Err(why) => {
@@ -862,11 +897,18 @@ impl DeskMut<'_> {
         Ok(())
     }
 
-    fn terrain_forget(&mut self) {
+    /// Reads what ground the built map has: it was built again, or another
+    /// is open.
+    pub(crate) fn terrain_see_built(&mut self) {
+        self.terrain.built = self.store.built_ground();
+    }
+
+    /// The next tick reads the open level's ground again.
+    pub(crate) fn terrain_forget(&mut self) {
         let g = &mut *self.terrain;
         (g.sheet, g.opening, g.key, g.problem) = (None, None, None, None);
         (g.gesture, g.run, g.under, g.cursor, g.source) = (None, None, None, None, None);
-        (g.game_refused, g.said, g.things) = (None, None, None);
+        (g.game_refused, g.said, g.things, g.stood) = (None, None, None, None);
         g.outbox.clear();
         g.undrawn.clear();
         g.counted.clear();
@@ -923,6 +965,7 @@ impl DeskMut<'_> {
                     Ok(true) => {
                         self.terrain.sheet = Some(opening.finish());
                         self.terrain.all_changed();
+                        self.terrain_stand();
                         break;
                     }
                     Err(why) => {
@@ -994,14 +1037,28 @@ impl DeskMut<'_> {
         Ok(())
     }
 
-    /// What is on the ground as `edit` becomes a step and goes in the file.
-    /// When it cannot be written it is taken back, and Redo tries again.
+    /// What is on the ground as `edit` becomes a step and goes in the file,
+    /// and what stands on it goes with it. When it cannot be written it is
+    /// taken back, and Redo tries again.
     fn terrain_keep(&mut self, step: Step, edit: Edit) -> Result<(), String> {
+        let back = edit.moves_ground().then(|| edit.inverse());
         let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
-        if !sheet.keep(step, edit) {
+        let kept = sheet.keep(step, edit);
+        if !kept && self.terrain.stood.is_none() {
             return Ok(());
         }
-        let Err(why) = self.terrain_write() else { return Ok(()) };
+        let Err(why) = self.terrain_write() else {
+            if self.terrain.stood.is_some() {
+                self.terrain_stand();
+            } else if let Some(back) = &back {
+                self.terrain_moved(back);
+            }
+            return Ok(());
+        };
+        self.terrain.stood = None;
+        if !kept {
+            return Err(why);
+        }
         if let Some(Ok(Some(change))) = self.terrain.sheet.as_mut().map(Sheet::undo) {
             self.terrain.changed(&change.blocks);
         }
@@ -1011,8 +1068,8 @@ impl DeskMut<'_> {
     fn terrain_write(&mut self) -> Result<(), String> {
         let (_, map) = self.terrain_target()?;
         let Some(sheet) = &self.terrain.sheet else { return Ok(()) };
-        let package = self.store.write_terrain(&map, &sheet.recipe().text()?)?;
-        self.terrain.key = Some((package, map));
+        let home = self.store.write_terrain(&map, &sheet.recipe().text()?)?;
+        self.terrain.key = Some((home, map));
         Ok(())
     }
 
@@ -1027,10 +1084,13 @@ impl DeskMut<'_> {
         let text = recipe.text()?;
         let opening = Opening::new(recipe)?;
         let (_, map) = self.terrain_target()?;
-        let package = self.store.write_terrain(&map, &text)?;
+        let home = self.store.write_terrain(&map, &text)?;
+        let was = self.terrain.sheet.as_ref().map(|s| Stood::on(s.ground()));
         self.terrain_forget();
-        self.terrain.key = Some((package, map));
+        self.terrain.key = Some((home, map));
         self.terrain.opening = Some(opening);
+        self.terrain.stood = was;
+        self.terrain_see_built();
         Ok(())
     }
 
@@ -1254,7 +1314,7 @@ impl DeskMut<'_> {
     /// Gives up what the button is doing. False when it does nothing.
     pub(crate) fn terrain_drop(&mut self) -> bool {
         let Some(gesture) = self.terrain.gesture.take() else { return false };
-        self.terrain.said = None;
+        (self.terrain.said, self.terrain.stood) = (None, None);
         let Some(sheet) = self.terrain.sheet.as_mut() else { return true };
         let put = |done: ground_edit::Result<ground_edit::Change>| done.map(|c| c.blocks).map_err(|e| e.to_string());
         let back = match gesture {
@@ -1282,6 +1342,9 @@ impl DeskMut<'_> {
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let Some(stroke) = last_hill(sheet).cloned() else { return };
         let Brush::Raise { by } = stroke.brush else { return };
+        // What stands on the hill is measured from it as it was, not from the
+        // ground without it.
+        let was = Stood::on(sheet.ground());
         let begun = sheet.undo().and_then(|undone| {
             let (drag, change) = Drag::begin(sheet.ground_mut(), stroke).map_err(|e| e.to_string())?;
             Ok((drag, [undone.map(|c| c.blocks).unwrap_or_default(), change.blocks].concat()))
@@ -1289,6 +1352,7 @@ impl DeskMut<'_> {
         match begun {
             Ok((drag, blocks)) => {
                 self.terrain.gesture = Some(Gesture::Lift { drag, from, by });
+                self.terrain.stood = Some(was);
                 self.terrain.changed(&blocks);
             }
             Err(why) => self.error(why),
@@ -1303,11 +1367,14 @@ impl DeskMut<'_> {
         let step = |sheet: &mut Sheet, undo: bool| if undo { sheet.undo() } else { sheet.redo() };
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
         let name = if undo { sheet.undo_name() } else { sheet.redo_name() }.unwrap_or_default().to_owned();
-        match step(sheet, undo) {
-            Ok(Some(change)) => self.terrain.changed(&change.blocks),
+        let edit = match step(sheet, undo) {
+            Ok(Some(change)) => {
+                self.terrain.changed(&change.blocks);
+                change.edit
+            }
             Ok(None) => return self.info(if undo { "nothing to undo" } else { "nothing to redo" }),
             Err(why) => return self.error(why),
-        }
+        };
         let layers = self.terrain.sheet.as_ref().map_or(1, |s| s.ground().paint().materials.len());
         self.terrain.layer = self.terrain.layer.min(layers - 1);
         if let Err(why) = self.terrain_write() {
@@ -1316,6 +1383,9 @@ impl DeskMut<'_> {
                 self.terrain.changed(&change.blocks);
             }
             return self.error(why);
+        }
+        if edit.moves_ground() {
+            self.terrain_moved(&edit.inverse());
         }
         self.info(format!("{} {name} in the ground", if undo { "undid" } else { "redid" }));
     }
@@ -1326,6 +1396,9 @@ impl App {
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
         if holding != Holding::Nothing {
             self.blockout_read_gauges();
+            // The pane offers to take the floor plate away; a map whose
+            // block-out does not read has none to offer.
+            let _ = self.terrain_see_plates();
         }
         self.desk_mut().terrain_hold(holding)
     }
