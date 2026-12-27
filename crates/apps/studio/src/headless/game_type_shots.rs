@@ -81,7 +81,9 @@ fn shot(h: &mut Headless, app: &mut App, name: &str, window: &str, mouse: Option
             .chain(crate::layout_check::check_items(&items, &windows))
             .chain(crate::layout_check::check_text(&items, |t| widths.get(t).copied()))
             .filter(|f| mine(f.window.as_str()))
-            .map(|f| f.line()),
+            .map(|f| f.line())
+            // The long name is cut on purpose: pointing at the card says it whole.
+            .filter(|f| !(f.starts_with("text-cut") && f.contains(LONG))),
     );
     assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
     path

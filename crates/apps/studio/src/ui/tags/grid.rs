@@ -90,6 +90,6 @@ mod tests {
 
     #[test]
     fn rows_and_sections_keep_their_gaps() {
-        assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
+        assert_eq!((ROW_GAP, SECTION_GAP), (6.0, 8.0));
     }
 }

@@ -126,7 +126,7 @@ struct State {
     popup: bool,
     popup_held_keys: bool,
     /// The frame a pane gave the keyboard back on Escape.
-    pane_escape: Option<i32>,
+    pane_escape: Option<usize>,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
     page: Option<(crate::app::shell::Page, u64)>,
