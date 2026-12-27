@@ -233,7 +233,6 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/proof"
           if ! scripts/ci/test-packages.sh docs 2>&1 | tee "$RUNNER_TEMP/docs.log"; then
-            if [[ -n $FILTER ]]; then exit 1; fi
             chmod +x "$dir/xtask"
             "$dir/xtask" ci-docs "$dir" "$RUNNER_TEMP/docs.log"
             echo 'failed=true' >> "$GITHUB_OUTPUT"
@@ -253,7 +252,7 @@ jobs:
   test:
     name: tests (${{ matrix.part }} of ${{ inputs.parts }})
     needs: [plan, selection, build]
-    if: "!cancelled() && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.build.outputs.archive != ''))"
+    if: "!cancelled() && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.build.result == 'success' && needs.build.outputs.archive != ''))"
     runs-on: *runner
     timeout-minutes: 90
     strategy:
@@ -290,7 +289,7 @@ jobs:
   record:
     name: Verify the ledger
     needs: [plan, selection, build, test]
-    if: "!cancelled() && inputs.filter == '' && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.plan.outputs.packages != ''))"
+    if: "!cancelled() && (inputs.filter == '' || inputs.docs) && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.plan.outputs.packages != ''))"
     runs-on: *runner
     timeout-minutes: 5
     steps:
@@ -313,7 +312,7 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then tool=xtask.exe; fi
           "$dir/$tool" ci-record "$dir" "$RESULT"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        if: inputs.filter == '' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         with:
           path: ${{ runner.temp }}/proof/ledger.json
           key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}

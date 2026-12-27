@@ -127,5 +127,5 @@ jobs:
           ERRORS: ${{ inputs.errors }}
         run: scripts/ci/test-packages.sh errors
       - name: Check the slim browser build
-        if: "!cancelled() && matrix.check == 'packages'"
+        if: matrix.check == 'packages'
         run: cargo check --locked --keep-going -p studio --no-default-features --features web

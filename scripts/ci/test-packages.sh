@@ -30,7 +30,7 @@ case $1 in
             mac|apple|studio|windows)
                 drawn=$(cat scripts/ci/studio-gpu.filter)
                 # The macOS modules include tests compiled only on Apple.
-                apple="($drawn) | test(/^(device_build|play::(picture|pane_size)|ui::console::terminal)::/) | test(/::(asset_maker_tests|jobs_tests)::/)"
+                apple="($drawn) | test(/^(asset_maker::code|device_build|dock_start|rules_web(_assets)?|play::(picture|pane_size)|ui::(console::terminal|native_menu|rules_slot|screens::game_type::web))::/) | test(/::(asset_maker_tests|jobs_tests)::/)"
                 case $SUITE in
                     mac|apple) FILTER="not package(=studio) | ($apple)" ;;
                     studio) FILTER="not (package(=studio) & ($apple))" ;;
