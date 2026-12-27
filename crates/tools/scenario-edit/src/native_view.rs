@@ -360,7 +360,8 @@ impl LevelLights {
 /// stored, 0 to 1, with no conversion to linear light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloorSample {
-    /// The lightmap page's texel.
+    /// The lightmap page's texel, the one the game reads
+    /// ([`game_texel`]).
     pub page: [f32; 3],
     /// The base map's texel, as fine as the load holds it.
     pub base: [f32; 3],
@@ -390,6 +391,36 @@ impl Floor<'_> {
     fn page_texel(&self) -> [u8; 3] {
         nearest(self.page, self.mix(|v| v.lightmap_uv).map(|v| v.clamp(0.0, 1.0)))
     }
+}
+
+/// The texel the game's object sample reads of a lightmap page at `uv`
+/// (`0x001362b0`): the nearest to `uv` less half a texel, its place in the
+/// page then taken as a row and a column of a page that is stored swizzled
+/// (`0x00136140` on the locked texture, whose swizzle flag is never set). So
+/// it is another texel of the same page than the one that is drawn there,
+/// and an object in a shadow may take the light of a lit place
+/// (`engine::sim_lightmap::sample::texture`).
+fn game_texel(image: &Image, uv: [f32; 2]) -> [u8; 3] {
+    let (w, h) = (image.width, image.height);
+    if !w.is_power_of_two() || !h.is_power_of_two() {
+        return nearest(image, uv.map(|v| v.clamp(0.0, 1.0)));
+    }
+    let axis = |t: f32, n: u32| (n as f32 * t - 0.5).round_ties_even() as i32 as u32 & (n - 1);
+    let [x, y] = unswizzled(axis(uv[1], h) * w + axis(uv[0], w), [w, h]);
+    let at = (y * w + x) as usize * 4;
+    [0, 1, 2].map(|k| image.rgba[at + k])
+}
+
+/// The column and row of the texel stored `index`th in a swizzled image of
+/// `size`, each a power of two (`0x000358d0` the other way): the bits of the
+/// two in turn, the column's first, as many as the shorter side has, and the
+/// longer side's rest above them.
+fn unswizzled(index: u32, [w, h]: [u32; 2]) -> [u32; 2] {
+    let bits = w.ilog2().min(h.ilog2());
+    let every_other = |v: u32| (0..bits).fold(0, |out, b| out | (v >> (2 * b) & 1) << b);
+    let rest = (index >> (2 * bits)) << bits;
+    let [x, y] = [every_other(index), every_other(index >> 1)];
+    if w > h { [x | rest, y] } else { [x, y | rest] }
 }
 
 /// The texel of `image` at `uv`, each 0 to 1. The image is not empty.
@@ -779,7 +810,13 @@ impl NativeLoad {
             .get(&floor.draw.material)
             .filter(|i| i.width > 0 && i.height > 0 && i.rgba.len() >= i.width as usize * i.height as usize * 4)
             .map_or([0.5; 3], |image| stored(nearest(image, floor.mix(|v| v.uv).map(|v| v.rem_euclid(1.0)))));
-        Some((floor.z, FloorSample { page: stored(floor.page_texel()), base, way: floor.mix(|v| v.lighting) }))
+        // A page with a palette is retail's, stored swizzled. A colour page
+        // is a converted level's, which the game reads where it is drawn.
+        let page = match floor.draw.lightmap {
+            Some(LightmapKey { palette: Some(_), .. }) => game_texel(floor.page, floor.mix(|v| v.lightmap_uv)),
+            _ => floor.page_texel(),
+        };
+        Some((floor.z, FloorSample { page: stored(page), base, way: floor.mix(|v| v.lighting) }))
     }
 
     /// The highest lightmapped floor under `p`, or just above it.
