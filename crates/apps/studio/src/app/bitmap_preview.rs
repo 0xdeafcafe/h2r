@@ -50,12 +50,15 @@ use tags::object::Context;
 
 use super::App;
 use super::anim::GraphKey;
+use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
 use super::tag_browse::AnyMap;
 
 mod shading;
+mod skin;
 pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub(crate) use skin::{Met, Skin};
 
 /// The most users listed: a bitmap such as a shared detail map can be
 /// drawn by hundreds of objects.
@@ -538,8 +541,11 @@ pub struct BitmapPreview {
     /// they changed.
     flat: Option<(Flat, Vec<u8>)>,
     changes: u64,
-    /// The last picture and what it was drawn from.
-    shown: Option<(Stamp, Arc<Shown>)>,
+    /// What wears it, laid on a picture of its size.
+    skin: Option<((GraphKey, String, [u32; 2]), Got<Arc<Skin>>)>,
+    /// The last pictures and what each was drawn from: the pane's, and the
+    /// large one that is painted on.
+    shown: Vec<(Stamp, Arc<Shown>)>,
 }
 
 /// What a picture was drawn from.
@@ -920,9 +926,7 @@ impl App {
             orbit: [o.yaw.to_bits(), o.pitch.to_bits(), o.zoom.to_bits()],
             size,
         };
-        if let Some((s, shown)) = &self.bitmap_preview.shown
-            && *s == stamp
-        {
+        if let Some((_, shown)) = self.bitmap_preview.shown.iter().find(|(s, _)| *s == stamp) {
             return Ok(shown.clone());
         }
         let user = match &subject {
@@ -1012,7 +1016,10 @@ impl App {
             covered,
             notes,
         });
-        self.bitmap_preview.shown = Some((stamp, shown.clone()));
+        let kept = &mut self.bitmap_preview.shown;
+        kept.retain(|(s, _)| s.size != stamp.size);
+        kept.insert(0, (stamp, shown.clone()));
+        kept.truncate(2);
         Ok(shown)
     }
 }

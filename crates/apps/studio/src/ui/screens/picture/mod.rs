@@ -14,6 +14,7 @@ mod see;
 mod sheet;
 mod side;
 mod tools;
+mod wrap;
 
 use std::path::Path;
 
@@ -28,6 +29,7 @@ use self::preview::Preview;
 use self::see::See;
 use self::sheet::{How, Sheet};
 use self::tools::Said;
+use self::wrap::Wrap;
 use super::parts::Run;
 use super::tag;
 use crate::app::pixels::tag_text;
@@ -97,6 +99,8 @@ pub(in crate::ui) struct Picture {
     colour: Colour,
     frames: Frames,
     preview: Preview,
+    view: View,
+    wrap: Wrap,
     said: Said,
     run: Run,
     see: See,
@@ -120,6 +124,20 @@ pub(in crate::ui) struct Picture {
     beside: tag::side::Panes,
     ready: Option<(usize, Front)>,
 }
+
+/// How the picture is worked on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Paint,
+    Wrap,
+}
+
+const VIEWS: [(&str, &str); 3] = [
+    ("Paint", "The picture, flat"),
+    ("Wrap", "What wears it beside it, to paint on both"),
+    ("Form", "Every field of the tag, by its name"),
+];
 
 impl Picture {
     /// What is in front, made ready once a frame before any part draws.
@@ -146,6 +164,7 @@ impl Picture {
         self.state = self.open(cx.app, tag);
         if self.state == State::Open && self.seen != Some((tag, self.at)) {
             self.seen = Some((tag, self.at));
+            self.wrap.leave(cx);
             self.sheet.other(cx.app);
             self.run.dragged(true);
             self.layers.other();
@@ -169,6 +188,11 @@ impl Picture {
             tools::follow_words(cx.app, &mut self.hand, &mut self.said, &mut self.run);
         }
         Some(at)
+    }
+
+    fn go(&mut self, cx: &mut Cx<'_, '_>, view: View) {
+        self.wrap.leave(cx);
+        self.view = view;
     }
 
     /// Has the picture's document in front.
@@ -209,7 +233,8 @@ impl Picture {
     /// the row of all of them when there are many.
     fn paint(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let [left, y] = ui.cursor_screen_pos();
+        let mut x = left;
         let mut room = cx.room;
         let many = cx.app.textures.open.get(&tag).is_some_and(|o| frames::all(o).len() > 1);
         if many && let Some(to) = self.frames.row(cx, tag, self.at, room[0]) {
@@ -225,6 +250,7 @@ impl Picture {
                 self.bring(cx.app, &path);
             }
         }
+        let skin = if self.view == View::Wrap { self.wrap.skin() } else { None };
         let how = How {
             see: self.see,
             copy: self.copy,
@@ -233,10 +259,18 @@ impl Picture {
             mask: self.layers.mask,
             disc: is_disc(cx.app),
             cut: self.frames.cut(cx.app, tag, self.at),
+            skin: skin.as_ref().map_or(&[][..], |s| s.outline.as_slice()),
             off: self.off.as_deref(),
         };
         if !self.sheet.busy() {
             tools::keys(cx, &mut self.hand, &mut self.sheet, &how, &mut self.run);
+        }
+        if self.view == View::Wrap {
+            let half = [((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0), room[1]];
+            self.wrap.draw(cx, half, &mut self.hand, &self.sheet, &how);
+            let on = half[0] + size::PANE_GAP;
+            (x, room[0]) = (x + on, (room[0] - on).max(1.0));
+            ui.set_cursor_screen_pos([x, y]);
         }
         let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
         if hit.touch.asks_menu(ui) && how.off.is_none() {
@@ -244,7 +278,7 @@ impl Picture {
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
         self.sheet.glass(ui, cx.app, [x, y + room[1]]);
-        ui.set_cursor_screen_pos([x, y + room[1]]);
+        ui.set_cursor_screen_pos([left, y + room[1]]);
         if let Some(to) = self.sheet.cut.take() {
             cx.actions.extend(self.frames.cut_to(cx.app, tag, self.at, to));
         }
@@ -325,7 +359,6 @@ impl Screen for Picture {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        const VIEWS: [(&str, &str); 2] = [("Paint", "The picture, flat"), ("Form", "Every field of the tag, by its name")];
         if self.ready(cx).and_then(Front::tag).is_none() {
             return;
         }
@@ -346,8 +379,11 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                if tabs::switch(ui, "picture-view", &VIEWS, 0) == Some(1) {
-                    tag::show(cx.app, "data");
+                match tabs::switch(ui, "picture-view", &VIEWS, self.view as usize) {
+                    Some(0) => self.go(cx, View::Paint),
+                    Some(1) => self.go(cx, View::Wrap),
+                    Some(_) => tag::show(cx.app, "data"),
+                    None => {}
                 }
             }
         });
@@ -401,6 +437,7 @@ impl Screen for Picture {
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
+            None if self.view == View::Wrap => wrap::HINT.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }

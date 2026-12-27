@@ -5,7 +5,7 @@
 use std::mem;
 
 use bitmap_edit::{
-    Bucket, Canvas, Combine, Document, Error, Gradient, GradientKind, LayerId, Mask, MaskStart, NodeId, Place, Rect, Sample, Select, Stop, Target,
+    Bucket, Canvas, Combine, Document, Error, Gradient, GradientKind, LayerId, Mask, MaskStart, MeshMap, NodeId, Place, Rect, Sample, Select, Stop, Target,
     Text, Warp,
 };
 use dear_imgui_rs::{Key, Ui};
@@ -49,6 +49,8 @@ pub(super) struct How<'a> {
     /// The part of the picture that is picked among its frames, by its near
     /// corner and its far one.
     pub cut: Option<Cut>,
+    /// The outline of the skin of what wears it, in pixels.
+    pub skin: &'a [[[f32; 2]; 2]],
     /// Why nothing can be painted.
     pub off: Option<&'a str>,
 }
@@ -172,6 +174,21 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
             Ok((id, Target::Pixels))
         }
     }
+}
+
+/// Starts a stroke of the tool in hand on what wears the picture, whose
+/// skin is `map`. A brush there is round, whatever its picture.
+pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap) -> Result<(), String> {
+    let (id, target) = aim(app, hand.hold, how)?;
+    let mut paint = hand.paint(doc(app).ok_or("No picture is open")?, id, target, None);
+    let brush = &mut paint.brush;
+    brush.size = hand.size / map.pixels_per_unit().max(1e-6);
+    (brush.tip, brush.roundness) = (None, 1.0);
+    app.picture_begin(&paint)?;
+    if !matches!(hand.hold, Hold::Eraser | Hold::Smooth) {
+        app.textures.remember(hand.colour());
+    }
+    Ok(())
 }
 
 /// `to`, brought level with `from`, upright over it or half way between.
@@ -344,6 +361,9 @@ impl Sheet {
         let sides = laid.map(Laid::sides).unwrap_or_default();
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
+            if !how.skin.is_empty() && how.copy == 0 {
+                marks.push(Mark::Wires { lines: how.skin, ink: t::LINK });
+            }
             if !edges.is_empty() {
                 marks.push(Mark::Dashes(edges));
             }
@@ -622,7 +642,7 @@ impl Sheet {
         Ok(())
     }
 
-    fn fill(&self, app: &mut App, hand: &Hand, how: &How<'_>, at: [f32; 2]) -> Result<(), String> {
+    pub(super) fn fill(&self, app: &mut App, hand: &Hand, how: &How<'_>, at: [f32; 2]) -> Result<(), String> {
         let Some(at) = self.inside(at) else { return Ok(()) };
         let (id, target) = aim(app, hand.hold, how)?;
         if target == Target::Mask {
@@ -636,7 +656,7 @@ impl Sheet {
     }
 
     /// The colour at `at` is the one that paints.
-    fn take(&self, app: &App, hand: &mut Hand, how: &How<'_>, at: [f32; 2]) {
+    pub(super) fn take(&self, app: &App, hand: &mut Hand, how: &How<'_>, at: [f32; 2]) {
         if let Some([r, g, b, _]) = self.inside(at).and_then(|at| colour_at(app, how.see, at)) {
             hand.colours[0] = [r, g, b];
         }

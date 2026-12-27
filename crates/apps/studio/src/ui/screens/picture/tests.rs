@@ -115,7 +115,7 @@ fn a_picture_opens_with_its_tools_and_its_layers() {
     }
     assert_eq!((shown(&app, [0, 0]), names(&app).len()), (WAS, 1));
 
-    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    click(&mut h, &mut app, "tools-picture>###picture-view-2");
     assert_eq!(front(&app, app.front_page()), None, "the tag's own fields are in front");
 }
 
@@ -173,6 +173,32 @@ fn the_preview_shows_a_stroke_while_it_is_painted() {
     app.bitmap_preview.pick(&format!("bitm:{FLOOR}"), Subject::Shape(Shape::Sphere));
     frames(&mut h, &mut app, 2);
     assert_eq!(looks(&mut app).0, Subject::Shape(Shape::Sphere));
+}
+
+#[test]
+fn a_stroke_on_what_wears_it_goes_into_the_picture() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("wrap");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    frames(&mut h, &mut app, 2);
+    let stage = "screen-picture>###picture-wrap";
+    let ([a, b, c, d], _) = h.scene.find(stage).unwrap();
+    assert!(h.scene.find(SHEET).unwrap().0[0] >= c, "the picture is beside it");
+    // Nothing wears the floor, so it is a flat sheet, seen from above.
+    let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert_eq!(names(&app)[1..], ["Paint"]);
+    let painted = |app: &App| (0..16).any(|n| shown(app, [n % 4, n / 4]) != WAS);
+    assert!(painted(&app));
+    assert!(app.pixels_undo(false).unwrap());
+    assert!(!painted(&app), "the stroke is one step");
+
+    // Beside it a drag turns it, and paints nothing.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.2, 0.05));
+    assert_ne!(app.bitmap_preview.orbit.yaw, yaw);
+    assert!(!painted(&app));
 }
 
 #[test]
