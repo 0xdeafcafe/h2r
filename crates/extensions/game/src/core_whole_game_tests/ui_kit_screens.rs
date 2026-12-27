@@ -89,6 +89,50 @@ fn every_state_draws_without_a_disc() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The faults our screens have today, `screen: kind widgets`: a picture at
+/// a size that is not its own (`soft`), one frame picture over another
+/// (`frames_overlap`), a legend that does not say how to leave
+/// (`no_back`). It only gets shorter: a new fault is mended, and one that is
+/// mended comes off.
+const FAULTS: &[&str] = &[];
+
+/// The faults of `kinds` over every state of every screen drawn from
+/// `from`, against [`FAULTS`].
+fn hold_faults(from: &crate::ui_kit::preview::From<'_>, kinds: &[&str]) {
+    let mut found = std::collections::BTreeMap::new();
+    for name in NAMES {
+        for (state, spec) in states(name).unwrap() {
+            let view = from.view(&spec, &state).unwrap();
+            for f in crate::ui_kit::findings::of_state(from, &spec, &view).unwrap().findings {
+                if kinds.contains(&f.kind.as_str()) {
+                    let fault = format!("{name}: {} {}", f.kind, f.ids.join(" "));
+                    found.entry(fault).or_insert_with(|| format!("{state}: {}", f.text));
+                }
+            }
+        }
+    }
+    let new: Vec<_> = found.iter().filter(|(fault, _)| !FAULTS.contains(&fault.as_str())).collect();
+    assert!(new.is_empty(), "mend these (docs/extensions/game/ui-builder.md \"The checks\"): {new:#?}");
+    let listed = |fault: &&&str| kinds.iter().any(|k| fault.contains(&format!(": {k} ")));
+    let mended: Vec<_> = FAULTS.iter().filter(listed).filter(|f| !found.contains_key(**f)).collect();
+    assert!(mended.is_empty(), "these are mended: take them off FAULTS: {mended:#?}");
+}
+
+/// Every screen of ours, on a view or placed by hand, says how to leave it.
+#[test]
+fn every_screen_says_how_to_leave() {
+    hold_faults(&crate::ui_kit::preview::From::Synthetic, &["no_back"]);
+}
+
+/// With the disc: no screen of ours has a picture at the wrong size, or a
+/// frame over another.
+#[test]
+fn every_picture_is_its_own_size_and_clear_of_the_others() {
+    let Some(iso) = disc_iso() else { return };
+    let disc = crate::ui_kit::preview::Disc::open(&iso).unwrap();
+    hold_faults(&crate::ui_kit::preview::From::Disc(&disc), &["soft", "frames_overlap"]);
+}
+
 /// With the disc (`disc/halo2.iso`, or `H2_DISC`): every screen checked
 /// against the real list geometry and fonts, and, with
 /// `H2_UI_PREVIEW_DIR` set, drawn there. Skipped without a disc.
