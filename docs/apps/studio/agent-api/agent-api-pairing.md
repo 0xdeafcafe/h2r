@@ -1039,15 +1039,16 @@ document open. **Open level** tries the tag in that level itself.
 
 | Call | Does |
 |---|---|
-| `preview.try {tag, as?, seat?, place?}` | Starts a try. `as` is `drive`, `fire` or `damage` and defaults to the first the tag's kind supports. `seat` selects a vehicle seat by label and defaults to the first |
+| `preview.try {tag, as?, seat?, place?, effects?}` | Starts a try. `as` is `drive`, `fire` or `damage` and defaults to the first the tag's kind supports. `seat` selects a vehicle seat by label and defaults to the first |
 | `preview.do {do, seat?, weapon?}` | `start_over` makes a new subject at the start. For `drive`, use `upright`, `seat`, `start`, `ramp`, `slope` or `drop`. For the others, `hold` hands over the named `weapon` |
 | `preview.stop` | Cancels setup, closes the range game or restores the player in the open level |
 | `preview.state` | Reads the state without changing the try |
 
-`place` takes `"range"` or `"level"`. Studio remembers the choice between
-sessions when it accepts the request. Omit `place` to use that choice.
-The initial choice is `"range"`. An invalid or refused call keeps the
-remembered choice.
+`place` takes `"range"` (the default) or `"level"`. The boolean `effects`
+sets **Ground and Chief effects** for the range and defaults to `true`.
+An accepted request remembers both choices between sessions. Omit either
+to use its saved value. An invalid or refused request keeps both settings.
+The open level always uses its own materials.
 
 All four methods answer immediately with state. Read `preview.state`
 until `ready` is true before using `preview.do`. Read `why` for an
@@ -1056,6 +1057,8 @@ explanation if a try returns to `still` before it is ready.
 | State field | Meaning |
 |---|---|
 | `place` | The active try's place, or the remembered choice when no try is active |
+| `effects` | The remembered range switch, even when the open level is selected |
+| `range_effects` | The active or next try uses `full` for armour and contact effects, `glow` for armour and faint marks with reduced motion, or `off` for the open level or a disabled switch |
 | `phase` | `still` when idle, `starting` during the wait and setup, `running` once the subject is live, or `stopping` while it is being put away |
 | `ready` | Setup or the requested action is complete. If the pane is showing the try, its first frame must also be ready |
 | `on`, `as`, `tag` | Whether a try is active, its operation and its tag |
@@ -1070,13 +1073,15 @@ Use `input.pad` on the game's own
 socket to drive it.
 
 ```sh
-h2 studio preview.try '{"tag":"vehi:objects\\vehicles\\warthog\\warthog","place":"range"}'
+h2 studio preview.try '{"tag":"vehi:objects\\vehicles\\warthog\\warthog","place":"range","effects":true}'
 h2 studio preview.state
 h2 studio preview.do '{"do":"ramp"}'
 h2 studio preview.stop
 ```
 
-The tests are in `api/try_it.rs` and `play/try_it/tests.rs`.
+The tests are in `api/try_it.rs`, `play/try_it/tests.rs` and
+`play/try_it/effects.rs`. The last reads the packed tags and starting
+location from an invented base without a disc.
 
 ## Previewing content in the session's game
 

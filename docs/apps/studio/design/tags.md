@@ -189,6 +189,29 @@ The player starts facing the targets. There are no AI squads to navigate.
 The floor tiles and sky use the grid colours, line spacing and glow from
 `app/pose_background.rs`. The game filters the tiles with distance.
 
+**Range options** beside the location picker contains **Ground and Chief
+effects**. It starts on and Studio remembers it. Reduced motion keeps the
+faint contact glow and omits the spreading rings. The range takes both
+settings at launch.
+
+`play/try_it/effects.rs` adds tags to the temporary map alone. The level,
+saved edits, packages and exports keep their own materials.
+
+* The grid inherits the floor's physical properties. Its material effects
+  add a soft decal and a sequence of widening circles in the grid colour.
+  The last fades about a second after contact. Footsteps, body hits and
+  shots use free effect slots. Landing and large impact entries have a
+  larger circle. The circles cross the lines freely. Their size comes
+  from the contact kind. Rolling tyres leave brief marks and skids are
+  brighter. Marks depend on the game reporting a contact and following
+  the wheel. A stopped wheel gives no continuous contact effect.
+* The player's body and first-person arms use private render models.
+  Thin highlights pick out texture boundaries and seams on dark plates.
+  The visor has a soft reflection. The vehicle and weapon keep their
+  materials, even if they share a shader with the player. A damage trial
+  of the player's own biped keeps that biped's original body. Use the
+  game's vehicle exit control to walk beside the vehicle in the range.
+
 `play/try_it/live.rs` finds each changed field by tag and path in the
 range's tag table and translates references for a conditional write.
 A field read at creation makes the subject again after 0.4 seconds of
