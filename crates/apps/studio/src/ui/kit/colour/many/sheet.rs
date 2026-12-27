@@ -1,7 +1,8 @@
 //! The sheet: every colour and picture there is to change, by what it is a
-//! part of, each ticked or not, with what it was beside what it is to be.
+//! part of, each ticked or not: a colour's row has what it was beside what
+//! it is to be, and a picture is a card ([`super::cards`]).
 
-use dear_imgui_rs::{MouseButton, TextureId, Ui};
+use dear_imgui_rs::{MouseButton, Ui};
 
 use super::{Faces, Item, Open, Own, Told, W, tell, with};
 use crate::theme;
@@ -15,20 +16,18 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Number, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::form::band_with;
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
 
-/// A colour's cell and a picture's: across at the least, and tall.
+/// A colour's cell: across at the least, and tall.
 const COLOUR: [f32; 2] = [196.0, 24.0];
-const PICTURE: [f32; 2] = [236.0, 48.0];
-/// What it was, and what it is to be: a colour's two, and a picture's.
+/// What it was, and what it is to be.
 const PAIR: [f32; 2] = [20.0, 24.0];
 const PAIR_H: f32 = 18.0;
-const FACE: f32 = 40.0;
 const SEARCH_W: f32 = 180.0;
 
 /// The sheet over the room a screen's pane has. `faces` has the pictures'
@@ -145,8 +144,10 @@ impl Open {
                     self.folded.push(name.clone());
                 }
             }
-            if open {
-                self.cells(ui, &here, faces);
+            if open && self.items[here[0]].picture {
+                self.cards(ui, &here, faces);
+            } else if open {
+                self.cells(ui, &here);
             }
         }
         if let Some(words) = &self.waits {
@@ -155,11 +156,10 @@ impl Open {
     }
 
     /// `here` in as many columns as there is room for.
-    fn cells(&mut self, ui: &Ui, here: &[usize], faces: &mut Faces<'_>) {
+    fn cells(&mut self, ui: &Ui, here: &[usize]) {
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0].max(1.0);
-        let pictures = here.first().is_some_and(|n| self.items[*n].picture);
-        let [least, tall] = if pictures { PICTURE } else { COLOUR };
+        let [least, tall] = COLOUR;
         let across = ((room / least).floor() as usize).max(1);
         let wide = (room / across as f32).floor();
         for (i, n) in here.iter().enumerate() {
@@ -167,13 +167,13 @@ impl Open {
             ui.set_cursor_screen_pos(at);
             // Off the screen it takes its room and no more.
             if ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
-                self.cell(ui, *n, at, [wide, tall], faces);
+                self.cell(ui, *n, at, [wide, tall]);
             }
         }
         end_at(ui, [x, y + 2.0 * space::ICON + here.len().div_ceil(across) as f32 * tall]);
     }
 
-    fn cell(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2], faces: &mut Faces<'_>) {
+    fn cell(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
         let item = self.items[n].clone();
         let dl = theme::paint();
         let (was, now) = (self.was(n), self.to_be(n, &self.last.0));
@@ -184,18 +184,17 @@ impl Open {
         let tip = Tip::new(&item.name, "Whether it changes with the others");
         tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
         let left = x + space::EDGE + size::CHECK + space::EDGE;
-        let words = if item.picture { item.note.clone() } else { format!("{} to {}. {}", was.words(), now.words(), item.note) };
-        let ([a, b], high) = if item.picture { ([FACE; 2], FACE) } else { (PAIR, PAIR_H) };
+        let words = format!("{} to {}. {}", was.words(), now.words(), item.note);
+        let ([a, b], high) = (PAIR, PAIR_H);
         let top = mid(y, h, high);
-        let [before, after] = if item.picture { faces(&item.key) } else { [None; 2] };
         ui.set_cursor_screen_pos([left, top]);
-        let on = tight(ui, || touch(ui, &format!("##colour-many-was-{n}"), [a, high], &Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words).picture(before)));
-        chip(ui, &on, was, before);
+        let on = tight(ui, || touch(ui, &format!("##colour-many-was-{n}"), [a, high], &Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words)));
+        chip(ui, &on, was);
         swatches::carry(ui, &on, was);
         ui.set_cursor_screen_pos([left + a, top]);
-        let does = if item.picture { "What it is to be. Drag it on to a colour to give it that" } else { "What it is to be. Press to pick it alone, or drag it on to a colour" };
-        let to = tight(ui, || touch(ui, &format!("##colour-many-now-{n}"), [b, high], &Tip::new("Now", does).note(&words).picture(after)));
-        chip(ui, &to, now, after);
+        let does = "What it is to be. Press to pick it alone, or drag it on to a colour";
+        let to = tight(ui, || touch(ui, &format!("##colour-many-now-{n}"), [b, high], &Tip::new("Now", does).note(&words)));
+        chip(ui, &to, now);
         line(&dl, on.min, to.max, t::FIELD_LINE);
         swatches::carry(ui, &to, now);
         let mut alone = to.clicked;
@@ -205,21 +204,14 @@ impl Open {
         let mark_w = if own { size::FIELD } else { 0.0 };
         let name_w = (x + w - name_x - mark_w).max(1.0);
         ui.set_cursor_screen_pos([name_x, y]);
-        let does = if item.picture { "Press to see where it is in the level" } else { "Press twice to pick this colour alone" };
-        let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or(does)).note(&words);
+        let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
         let on = tight(ui, || touch(ui, &format!("##colour-many-name-{n}"), [name_w, h], &tip));
         let ink = match (self.picked == Some(n), self.on[n] || own) {
             (true, _) => t::ON_SELECTED,
             (_, true) => t::TEXT,
             _ => t::DIM,
         };
-        if item.picture {
-            let half = (h * 0.5).floor();
-            text(ui, &dl, name_x, y + space::ICON, half - space::ICON, name_w, ink, &item.name);
-            text(ui, &dl, name_x, y + half, half - space::ICON, name_w, if ink == t::ON_SELECTED { t::ON_SELECTED_NOTE } else { t::DIM }, &item.note);
-        } else {
-            text(ui, &dl, name_x, y, h, name_w, ink, &item.name);
-        }
+        text(ui, &dl, name_x, y, h, name_w, ink, &item.name);
         on.ring(ui, &dl, self.picked == Some(n));
         if on.clicked {
             self.picked = Some(n);
@@ -227,17 +219,9 @@ impl Open {
         }
         alone |= on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if own {
-            ui.set_cursor_screen_pos([x + w - mark_w, mid(y, h, size::FIELD)]);
-            let tip = Tip::new("On its own", "It does not go with the others. Press to have it go with them again");
-            let mark = tight(ui, || touch(ui, &format!("##colour-many-own-{n}"), [size::FIELD; 2], &tip));
-            let at = [mid(mark.min[0], size::FIELD, size::MARKER), mid(mark.min[1], size::FIELD, size::MARKER)];
-            fill(&dl, at, [at[0] + size::MARKER, at[1] + size::MARKER], t::GOLD);
-            mark.ring(ui, &dl, false);
-            if mark.clicked {
-                self.own[n] = Own::With;
-            }
+            self.own_mark(ui, n, [x + w - mark_w, mid(y, h, size::FIELD)]);
         }
-        if !item.picture && item.off.is_none() {
+        if item.off.is_none() {
             self.alone(ui, n, &item, &to, now, alone);
             let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok(format!("Give {} this colour", item.name)));
             if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, [x, y], [x + w, y + h], takes) {
@@ -262,7 +246,7 @@ impl Open {
         }
     }
 
-    fn menu(&mut self, ui: &Ui, n: usize, item: &Item, now: Colour, parts: &[&Touch]) {
+    pub(super) fn menu(&mut self, ui: &Ui, n: usize, item: &Item, now: Colour, parts: &[&Touch]) {
         let list = format!("##colour-many-menu-{n}");
         if parts.iter().any(|p| p.asks_menu(ui)) {
             self.picked = Some(n);
@@ -303,16 +287,10 @@ fn said(ui: &Ui, words: &str) {
     end_at(ui, [x, y + size::ROW + 2.0 * space::ICON]);
 }
 
-/// A colour in its half of the pair, or the picture.
-fn chip(ui: &Ui, on: &Touch, c: Colour, picture: Option<TextureId>) {
+/// A colour in its half of the pair.
+fn chip(ui: &Ui, on: &Touch, c: Colour) {
     let dl = theme::paint();
-    match picture {
-        Some(picture) => {
-            fill(&dl, on.min, on.max, t::WELL);
-            icon::part(ui, picture, on.min, on.max, [0.0; 2], [1.0; 2]);
-        }
-        None => fill(&dl, on.min, on.max, c.ink()),
-    }
+    fill(&dl, on.min, on.max, c.ink());
     if over(ui, on.min, on.max) {
         line(&dl, on.min, on.max, t::TEXT);
     }

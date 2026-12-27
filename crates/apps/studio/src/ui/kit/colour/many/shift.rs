@@ -191,15 +191,96 @@ impl Shift {
     }
 }
 
-/// Gradients to begin from, dark to light. They are ick's own.
-pub(crate) const READY: [(&str, &[(f64, u32)]); 7] = [
-    ("Dusk", &[(0.0, 0x23304F), (50.0, 0xA5695A), (100.0, 0xE0703A)]),
-    ("Moonlit", &[(0.0, 0x070B16), (45.0, 0x2B4663), (100.0, 0xB4CEDF)]),
-    ("Cold morning", &[(0.0, 0x30405C), (50.0, 0x8CA3BC), (100.0, 0xDDE6EE)]),
-    ("Covenant", &[(0.0, 0x2A2350), (50.0, 0x7464FF), (100.0, 0x41FAF5)]),
-    ("Forerunner", &[(0.0, 0x3C4468), (50.0, 0x657396), (100.0, 0xCBCCE7)]),
-    ("Dry grass", &[(0.0, 0x2B2414), (50.0, 0x8A7440), (100.0, 0xE6D8A4)]),
-    ("Washed out", &[(0.0, 0x6C6C70), (50.0, 0xA5A5A8), (100.0, 0xDADADA)]),
+/// What a picture is of, as far as a gradient minds: leaves turn another
+/// colour than the rock behind them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Stuff {
+    /// Colours, and pictures of anything else.
+    #[default]
+    Other,
+    Ground,
+    Rock,
+    Leaves,
+    Bark,
+    /// A building, or a thing that stands in the level.
+    Made,
+}
+
+/// Places in hundredths of white and their colours.
+pub(crate) type Stops = &'static [(f64, u32)];
+
+/// Gradients to begin from, one for each kind of picture, dark to light.
+pub(crate) struct Ready {
+    pub name: &'static str,
+    /// Where the three under it say nothing.
+    pub all: Stops,
+    rock: Stops,
+    leaves: Stops,
+    bark: Stops,
+}
+
+impl Ready {
+    const fn new(name: &'static str, all: Stops) -> Self {
+        Self { name, all, rock: &[], leaves: &[], bark: &[] }
+    }
+
+    const fn with(mut self, [rock, leaves, bark]: [Stops; 3]) -> Self {
+        (self.rock, self.leaves, self.bark) = (rock, leaves, bark);
+        self
+    }
+
+    /// The one for pictures of `stuff`.
+    pub(crate) fn on(&self, stuff: Stuff) -> Stops {
+        let own = match stuff {
+            Stuff::Rock => self.rock,
+            Stuff::Leaves => self.leaves,
+            Stuff::Bark => self.bark,
+            Stuff::Other | Stuff::Ground | Stuff::Made => &[],
+        };
+        if own.is_empty() { self.all } else { own }
+    }
+}
+
+/// They are ick's own.
+pub(crate) const READY: [Ready; 10] = [
+    Ready::new("Moonlit", &[(0.0, 0x070B16), (45.0, 0x2B4663), (100.0, 0xB4CEDF)]).with([
+        &[(0.0, 0x080A14), (45.0, 0x33455F), (100.0, 0xBCC8DA)],
+        &[(0.0, 0x050C12), (45.0, 0x21444C), (100.0, 0x9CC6C6)],
+        &[(0.0, 0x05070E), (45.0, 0x22323F), (100.0, 0x8295A2)],
+    ]),
+    Ready::new("Dusk", &[(0.0, 0x23304F), (50.0, 0xA5695A), (100.0, 0xE0703A)]).with([
+        &[(0.0, 0x23274A), (50.0, 0x8A6070), (100.0, 0xE08A5A)],
+        &[(0.0, 0x1E2A2E), (50.0, 0x6B5A3C), (100.0, 0xD08A4A)],
+        &[(0.0, 0x1C1E2E), (50.0, 0x5E4440), (100.0, 0xA86A4E)],
+    ]),
+    Ready::new("Autumn", &[(0.0, 0x24160E), (50.0, 0x7A4A22), (100.0, 0xD9A45A)]).with([
+        &[(0.0, 0x2A2026), (50.0, 0x6E5652), (100.0, 0xC9A99A)],
+        &[(0.0, 0x2E120A), (50.0, 0xA8431A), (100.0, 0xF0A63C)],
+        &[(0.0, 0x1A1210), (50.0, 0x4E3A30), (100.0, 0x9C8670)],
+    ]),
+    Ready::new("Snow", &[(0.0, 0x4A5A70), (45.0, 0xB4C4D4), (100.0, 0xF4F8FC)]).with([
+        &[(0.0, 0x2E3640), (50.0, 0x7C8894), (100.0, 0xDCE4EA)],
+        &[(0.0, 0x24343A), (45.0, 0x8CA4AA), (100.0, 0xEAF2F4)],
+        &[(0.0, 0x22262C), (50.0, 0x5C6268), (100.0, 0xB8C0C6)],
+    ]),
+    Ready::new("Cold morning", &[(0.0, 0x30405C), (50.0, 0x8CA3BC), (100.0, 0xDDE6EE)]),
+    Ready::new("Dry grass", &[(0.0, 0x2B2414), (50.0, 0x8A7440), (100.0, 0xE6D8A4)]).with([
+        &[(0.0, 0x2A2620), (50.0, 0x7E7260), (100.0, 0xD8CDB8)],
+        &[(0.0, 0x26240E), (50.0, 0x86803A), (100.0, 0xD8D08A)],
+        &[(0.0, 0x1E1A14), (50.0, 0x5C5040), (100.0, 0xAA9C84)],
+    ]),
+    Ready::new("Burnt", &[(0.0, 0x0C0A0A), (50.0, 0x3A2E28), (100.0, 0x8A7668)]).with([
+        &[(0.0, 0x100E10), (50.0, 0x3E3838), (100.0, 0x867C78)],
+        &[(0.0, 0x0A0808), (50.0, 0x2E221C), (100.0, 0x6E5240)],
+        &[(0.0, 0x060505), (50.0, 0x1E1A18), (100.0, 0x4E4642)],
+    ]),
+    Ready::new("Covenant", &[(0.0, 0x2A2350), (50.0, 0x7464FF), (100.0, 0x41FAF5)]).with([
+        &[(0.0, 0x1C1838), (50.0, 0x5C4A9A), (100.0, 0xB4A8F0)],
+        &[(0.0, 0x1A1040), (50.0, 0x8A3CC8), (100.0, 0xF07CE8)],
+        &[(0.0, 0x140E24), (50.0, 0x3E2C64), (100.0, 0x8E7AC0)],
+    ]),
+    Ready::new("Forerunner", &[(0.0, 0x3C4468), (50.0, 0x657396), (100.0, 0xCBCCE7)]),
+    Ready::new("Washed out", &[(0.0, 0x6C6C70), (50.0, 0xA5A5A8), (100.0, 0xDADADA)]),
 ];
 
 /// A stop's colour out of its `0xRRGGBB`.
@@ -299,8 +380,12 @@ mod tests {
 
     #[test]
     fn the_ready_ones_go_from_dark_to_light() {
-        for (name, stops) in READY {
-            assert!(stops.windows(2).all(|w| w[0].0 < w[1].0 && luminance(ink(w[0].1)) < luminance(ink(w[1].1))), "{name}");
+        for ready in READY {
+            for stuff in [Stuff::Other, Stuff::Ground, Stuff::Rock, Stuff::Leaves, Stuff::Bark, Stuff::Made] {
+                let stops = ready.on(stuff);
+                let climbs = |w: &[(f64, u32)]| w[0].0 < w[1].0 && luminance(ink(w[0].1)) < luminance(ink(w[1].1));
+                assert!((2..=STOPS).contains(&stops.len()) && stops.windows(2).all(climbs), "{} on {stuff:?}", ready.name);
+            }
         }
         assert_eq!(ink(0xE0703A).map(|v| (v * 255.0).round()), [224.0, 112.0, 58.0]);
     }

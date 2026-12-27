@@ -95,6 +95,10 @@ Notes on some:
   every list walked as `tag.find` walks: `{colours: [{path, label, form,
   by, hex, rgba, intensity?}], truncated}`
   ([rich-editors.md](../rich-editors.md), "Colours"; `api/colours.rs`).
+  `colour.found` and `colour.shift` list and change many together, and
+  `colour.sets`, `colour.make`, `colour.change` and `colour.read_game` are
+  the picker's sets ([colour.md](../design/colour.md#for-agents);
+  `api/colour_sets.rs`).
 
   An offset path in `tag.set` addresses the typed field that starts
   there. Its row gives the width accepted for an integer or enum value.

@@ -18,7 +18,7 @@ use crate::app::edit_target::TagsOf;
 use crate::app::tag_doc::ManyWrites;
 use crate::app::{App, TagAction, tag_api};
 use crate::ui::kit::colour::Colour;
-use crate::ui::kit::colour::many::{self, Item, Scope, Shift, Told, Toward};
+use crate::ui::kit::colour::many::{self, Item, Scope, Shift, Stuff, Told, Toward};
 use crate::ui::kit::colour::swatches::Source;
 
 /// Each colour's key and what it is to be, and those to be as they were.
@@ -104,6 +104,15 @@ fn picture_item(w: &Worn, kept: Option<Recolour>, off: Option<String>) -> Item {
         most: 1.0,
         picture: true,
         // A cliff of red rock is no team's.
+        stuff: match w.kind {
+            Kind::Ground => Stuff::Ground,
+            Kind::Rock => Stuff::Rock,
+            Kind::Bark => Stuff::Bark,
+            Kind::Leaves => Stuff::Leaves,
+            Kind::Built | Kind::Prop => Stuff::Made,
+        },
+        size: w.size,
+        tones: Some(w.tones.clone()),
         team: matches!(w.kind, Kind::Prop | Kind::Built) && of_a_team(&w.name()),
         kept: kept.map(|how| shift_of(&how)),
         off,
@@ -123,6 +132,14 @@ impl App {
             Source::Level => self.colours_level(1),
             _ => Err("Only a tag's colours and a level's are changed together".into()),
         }
+    }
+
+    /// Opens the level's with its pictures ticked: what a level's Textures
+    /// row does.
+    pub(crate) fn level_textures(&mut self) -> Result<(), String> {
+        self.colours_level(1)?;
+        many::for_textures();
+        Ok(())
     }
 
     /// The level's, or with `scope` 0 those of the thing selected in it.

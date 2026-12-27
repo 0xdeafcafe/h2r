@@ -65,10 +65,12 @@ A refusal leaves the package off for that map, as any other does.
 |---|---|
 | `App::recolour_off(tag)` | why a picture cannot be recoloured, before anyone tries |
 | `App::recolour_kept(tag)`, `recolours_kept()` | the recipe the open level's package has for it, or all of them |
-| `App::recolour_keep(recipes)` | writes them at once, all or none, and is no step of Undo; a recipe that changes nothing takes the picture's out |
+| `App::recolour_keep(recipes)` | writes them at once, all or none; a recipe that changes nothing takes the picture's out. It is no step of Undo by itself: `App::pictures_change` is the same as one step |
 
-`bitmap.recolour` is the same for an agent
-([texture-editor.md](../../apps/studio/texture-editor.md#agent-api)).
+`bitmap.recolour` is the same for an agent, as one step of Undo
+([texture-editor.md](../../apps/studio/texture-editor.md#agent-api)). A person
+changes many together on a sheet of the level's pictures
+([colour.md](../../apps/studio/design/colour.md#the-levels-pictures)).
 
 A normal map kept in a colour format is refused by what the picture is for
 (`bitm` usage) and not by the build, which has only the format to go by.

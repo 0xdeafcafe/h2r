@@ -96,6 +96,7 @@ arrow shows only that one.
 | Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
+| Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes
 
@@ -208,6 +209,13 @@ Escape puts it back. An edge that opens the level to the void is red, with
 The one in hand is in the right pane, with what is wrong with it in words, and
 goes over the ground as lines until a press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
+
+### Colours
+
+**Colours**, at the bottom, has the level's colours and its pictures, and
+**Change many**, at the right, changes the ticked ones together. **Shows** over
+the picture has before, now, or both with a line to drag. They are there
+until **Keep** or **Put back** ([colour.md](colour.md#change-many)).
 
 ### Playtest
 

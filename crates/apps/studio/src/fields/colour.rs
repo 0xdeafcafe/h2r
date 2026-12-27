@@ -10,9 +10,9 @@
 //! are the screen's or light is the field's to say ([`kept`]).
 //!
 //! Every write is a same-length byte write through `TagDoc` with the
-//! field panel's merge key, so a drag is one undo step; `tag.set` takes `"#aarrggbb"` or `{rgba, intensity?}`
-//! ([`from_json`]); `tag.data` rows carry [`row_json`]; `tag.colours`
-//! lists them.
+//! field panel's merge key, so a drag is one undo step. `tag.set` takes
+//! `"#aarrggbb"` or `{rgba, intensity?}` ([`from_json`]), `tag.data` rows
+//! carry [`row_json`] and `tag.colours` lists them.
 
 use dear_imgui_rs::Ui;
 use map::TagId;

@@ -6,8 +6,7 @@
 use std::sync::Arc;
 
 use bitmap_edit::Recolour;
-use dear_imgui_rs::{TextureId, Ui};
-use map::TagId;
+use dear_imgui_rs::Ui;
 
 use super::swatch::Made;
 use crate::app::App;
@@ -18,7 +17,7 @@ use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::colour::dropper;
-use crate::ui::kit::colour::many::{self, Shows};
+use crate::ui::kit::colour::many::{self, Face, Shows, in_corner};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::split::split;
 use crate::ui::kit::tabs::{switch, switch_width};
@@ -40,8 +39,9 @@ const SHOWS: [(&str, &str); 3] = [
 
 pub(super) struct Together {
     open: bool,
-    /// The pictures of the sheet, each with a recipe laid on it.
-    faces: Made<Recolour>,
+    /// The pictures of the sheet, each with the recipe it had in its corner
+    /// and the one it is to have on the rest. All of it is the same twice.
+    faces: Made<[Recolour; 2]>,
     /// Where the line is, a share of the picture from its left.
     line: f32,
 }
@@ -111,6 +111,7 @@ impl Together {
         let open = cx.app.level_colours_open();
         if open {
             many::hold(cx.ui);
+            many::copies(cx.app.pictures_copies());
         }
         if open == self.open {
             return;
@@ -136,24 +137,22 @@ impl Together {
         true
     }
 
-    /// The picture `key` as it was, and as it is to be.
-    fn faces_of(&mut self, cx: &mut Cx<'_, '_>, key: &str) -> [Option<TextureId>; 2] {
-        let Some(tag) = picture_of(key) else { return [None; 2] };
+    /// The picture `key` as its card shows it.
+    fn faces_of(&mut self, cx: &mut Cx<'_, '_>, key: &str) -> Face {
+        let Some(tag) = picture_of(key) else { return Face::default() };
         let all = cx.app.colours.pictures.all();
-        let Some(worn) = all.iter().find(|w| w.tag == tag) else { return [None; 2] };
+        let Some(worn) = all.iter().find(|w| w.tag == tag) else { return Face::default() };
+        let elsewhere = cx.app.colours.pictures.elsewhere(tag);
         let before = cx.app.recolour_kept(tag).unwrap_or_default();
         let now = cx.app.pictures_recipe(tag);
         let same = now == before;
-        let was = self.face(cx, tag, "before", &before, &worn.small);
-        [was, if same { was } else { self.face(cx, tag, "now", &now, &worn.small) }]
-    }
-
-    fn face(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, which: &str, how: &Recolour, small: &Arc<Picture>) -> Option<TextureId> {
-        self.faces.show(cx, &format!("{}-{which}", tag.0), how, |how| {
-            let mut picture = (**small).clone();
-            how.picture(&mut picture.rgba);
-            picture
-        })
+        let whole = self.faces.show(cx, &format!("{}-now", tag.0), &[now.clone(), now.clone()], |[_, how]| recoloured(&worn.small, how));
+        let card = if same {
+            whole
+        } else {
+            self.faces.show(cx, &format!("{}-card", tag.0), &[before, now], |[before, now]| cornered(&worn.small, before, now, worn.size))
+        };
+        Face { card, now: whole, elsewhere }
     }
 
     /// The level as it was over the World's picture, whose room is `size`
@@ -198,6 +197,26 @@ impl Together {
     }
 }
 
+fn recoloured(small: &Picture, how: &Recolour) -> Picture {
+    let mut picture = small.clone();
+    how.picture(&mut picture.rgba);
+    picture
+}
+
+/// `small` as `now` makes it, but for the corner a card of a picture `size`
+/// big has as it was.
+fn cornered(small: &Picture, before: &Recolour, now: &Recolour, size: [u32; 2]) -> Picture {
+    let (was, mut out) = (recoloured(small, before), recoloured(small, now));
+    let [w, h] = [small.width.max(1), small.height.max(1)];
+    for (n, (to, from)) in out.rgba.as_chunks_mut::<4>().0.iter_mut().zip(was.rgba.as_chunks::<4>().0).enumerate() {
+        let (x, y) = (n as u32 % w, n as u32 / w);
+        if in_corner([(x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32], size) {
+            *to = *from;
+        }
+    }
+    out
+}
+
 /// `still` over the picture at `at`, `size` big, as far as `to` of its
 /// width, cut to the pane's shape as the picture itself is.
 fn lay(cx: &mut Cx<'_, '_>, name: &str, picture: &Arc<Picture>, at: [f32; 2], [w, h]: [f32; 2], to: f32) {
@@ -227,6 +246,17 @@ mod tests {
     fn with_no_level_there_is_nothing_of_it() {
         let app = App::new();
         assert!(panes(&app).is_empty() && status(&app).is_none());
+    }
+
+    #[test]
+    fn a_card_s_corner_is_as_it_was() {
+        let small = Picture { width: 16, height: 10, rgba: [200, 40, 40, 255].repeat(160) };
+        let now = Recolour { hue: 120.0, ..Recolour::default() };
+        let card = cornered(&small, &Recolour::default(), &now, [16, 10]);
+        assert_eq!(card.rgba[..4], small.rgba[..4]);
+        let end = card.rgba.len() - 4;
+        assert_eq!(card.rgba[end..], recoloured(&small, &now).rgba[end..]);
+        assert_ne!(card.rgba[end..], small.rgba[end..]);
     }
 
     #[test]

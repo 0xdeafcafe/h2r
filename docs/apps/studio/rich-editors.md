@@ -126,37 +126,24 @@ rule:
 
 ### Colours
 
-A colour well contains its swatch, hex value (`#rrggbb` or `#aarrggbb`)
-and the RGB channels where space permits. Alpha has a number box alongside
-the well (`fields::colour::row_parts`). An HDR colour's multiplier
-(`×2.50`) sits in the row's unit column.
+A colour's row has the kit's colour field: its swatch, its code, a
+**Strength** for an `hdr_rgb` field and **Amount** for a form with alpha.
+Pressing the swatch opens the picker, which every colour in Studio shares
+([colour.md](design/colour.md)): its parts, keys, swatches and eyedropper are
+there. What is the tag's own is here.
 
-Click the well to open the picker. It has a saturation and value square, a hue bar, an alpha bar over
-a checkerboard when the field has alpha, RGB, HSV and hex entry, the
-original and current values as `#aarrggbb`. **Set hex** or Enter applies
-`#aarrggbb` or opaque `#rrggbb` in the same order as `tag.set`.
-
-Click a recent or saved swatch to apply it. **Save colour** adds a
-swatch to the palette and **Remove from saved** removes it. In the
-swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
-string between colour fields. A form without alpha drops that channel
-and an `hdr_rgb` field keeps its intensity.
-
-The field previews changes live. **Done** keeps them. **Cancel**, Escape
-and closing the picker restore the value present when the picker opened,
-including unsaved edits. An intervening edit from outside the picker
-becomes the new starting value.
-
-Each drag in the picker creates one undo step and adds the result to
-recent colours. The 12 recent colours and 24 saved colours in
-`fields::Settings` persist as `RecentColour=` and `SavedColour=` lines
-of the `[Studio][Tags]` layout section.
+| In the picker | In the tag |
+|---|---|
+| A drag | one undo step, written as it moves |
+| Return, a press elsewhere | keeps it |
+| Escape | puts back what the field had when the picker opened |
+| Copy, Paste | the colour's code. A form without alpha keeps its own, and an `hdr_rgb` field its intensity |
 
 The code is `fields::colour` (`crates/apps/studio/src/fields/colour.rs`):
 `form` (a field's form), `decode` and `encode` (stored bytes and the
-picker's colour), `held` (a colour as the form holds it), `pick` and
-`finish` (the dialog's writes and the seal that ends a drag), and
-`from_json` (the values `tag.set` takes).
+colour), `held` (a colour as the form holds it), `kept` (whether its numbers
+are the screen's or light), `edit` (the field and its writes) and `from_json`
+(the values `tag.set` takes).
 
 **The data.** The definitions have no colour type. A field is a colour
 when it has a colour `view=` word, or when it is an array of three
@@ -168,14 +155,15 @@ stored form:
 | Word | Stored as | Picker |
 |---|---|---|
 | `rgb` | `f32[3]`, 0 to 1 | no alpha |
-| `argb` | `f32[4]`, alpha first | alpha bar |
+| `argb` | `f32[4]`, alpha first | **Amount** |
 | `rgb8`, `xrgb8` | packed 32-bit, top byte unused | no alpha; the top byte is kept as it is |
-| `argb8` | packed 32-bit, alpha in the top byte | alpha bar |
-| `hdr_rgb` | `f32[3]`, values above 1 allowed | an **Intensity** number beside the picker; the swatch shows the colour at intensity 1 with a `×2.5` mark |
+| `argb8` | packed 32-bit, alpha in the top byte | **Amount** |
+| `hdr_rgb` | `f32[3]`, values above 1 allowed | **Strength**, up to 16 times white; the swatch shows the colour at strength 1 |
 
 A byte form shows the value after quantisation, so the picker never
-shows a colour the field cannot hold. The picker shows stored values and
-does no colour-space conversion (**Design**). The name match stays for
+shows a colour the field cannot hold. Its numbers are the screen's unless
+the field's definition says they are light
+([colour.md](design/colour.md#how-a-colour-is-kept)). The name match stays for
 three-float fields that have no `view=`, as built. A field gets a word
 only with evidence of its form: the engine's reader (**E**), a disc check
 (**V**) or the retail reference of
@@ -183,7 +171,7 @@ only with evidence of its form: the engine's reader (**E**), a disc check
 
 **Gradients.** In a direct-output curve the range words can store
 packed ARGB instead of scalar limits. For modes 1 through 4 the curve
-dialog shows a gradient and one picker per stop. It samples
+dialog shows a gradient and one colour field per stop. It samples
 `Function::output_colour` over 0 to 1, just like `function.colours`.
 Only a colour property uses that interpretation.
 
@@ -198,7 +186,7 @@ field's effect is known.
 
 **Write.** Fixed-length, in place, through `TagDoc::write` with the
 field panel's merge key, sealed when the mouse is let go. A pick from the
-recent or saved row, a paste and a `tag.set` are one undo step each.
+swatches, a paste and a `tag.set` are one undo step each.
 Nothing is refused beyond the tag's own read-only reasons. `tag.set`
 takes `"#aarrggbb"`, `"#rrggbb"` or `{rgba, intensity?}` on a colour
 field and refuses channels outside 0 to 1, an intensity below 0, and an

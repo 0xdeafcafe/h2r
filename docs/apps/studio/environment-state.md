@@ -41,7 +41,9 @@ Cmd+Z in the Sky tool, and in the Light tool while a dial was the last thing
 changed, takes back the last of these edits, whatever kind
 (`app::environment_undo`): a dial, the time of day or sun, the map's world
 (its tag document's step, or the draft over its source) or the clouds
-(`clouds::undo`, which has no redo). The edits are listed in the order they
+(`clouds::undo`, which has no redo). Many colours
+[changed together](design/colour.md#change-many) are a step of the map's own
+Cmd+Z, and of this list too. The edits are listed in the order they
 were made; a drag is one step (changes of one control within half a second
 join), and a typed value is one step of its own the moment it commits, so
 Cmd+Z right after typing takes it back. While a field is still being typed

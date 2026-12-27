@@ -1,8 +1,9 @@
 //! `colour.*` (docs/apps/studio/design/colour.md): the sets of colours the
 //! colour picker shows, a person's own sets, and many colours of a tag or of
-//! the level changed together, with the level's pictures listed, over the functions the picker and its panes
-//! call (`app::colours`). One colour of a tag is written with `tag.set`, one
-//! of the level's sky or water with `level_sky.do` and `level_water.do`.
+//! the level changed together, with the level's pictures listed. They call
+//! what the picker and its panes do (`app::colours`). One colour of a tag is
+//! written with `tag.set`, one of the level's sky or water with
+//! `level_sky.do` and `level_water.do`.
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -70,9 +71,9 @@ const SHIFT: MethodDef = def(
 
 const PICTURES: MethodDef = def(
     m::COLOUR_PICTURES,
-    "The pictures the open level's ground, rocks, bark, leaves, buildings and props wear, the one that covers most first: `share` is how much of the level it covers, 0 to 1, null for plants that are laid, `on` the materials that have it, `colour` the one there is most light of, `recipe` what bitmap.recolour keeps of it and `off` why it cannot be recoloured. The level is read in the background the first time: ask again while `stage` is reading",
+    "The pictures the open level's ground, rocks, bark, leaves, buildings and props wear, the one that covers most first: `share` is how much of the level it covers, 0 to 1, null for plants that are laid, `on` the materials that have it, `colour` the one there is most light of, `also` the other levels that have it, which keep theirs, `size` its sides, `recipe` what bitmap.recolour keeps of it and `off` why it cannot be recoloured. The level is read in the background the first time: ask again while `stage` is reading",
     r#"{}"#,
-    r#"{"stage":"reading|read|failed","why":"string|null","pictures":"[{bitmap, name, kind: ground|rock|bark|leaves|building|prop, share, on, colour, recipe, off}]"}"#,
+    r#"{"stage":"reading|read|failed","why":"string|null","pictures":"[{bitmap, name, kind: ground|rock|bark|leaves|building|prop, share, on, also, size, colour, recipe, off}]"}"#,
     r#"{}"#,
 );
 
@@ -239,6 +240,8 @@ fn pictures(app: &mut App, _: &P) -> Reply {
             "kind": w.kind.word(),
             "share": w.share,
             "on": w.on,
+            "also": *app.colours.pictures.elsewhere(w.tag),
+            "size": w.size,
             "colour": format!("#{r:02x}{g:02x}{b:02x}"),
             "recipe": app.recolour_kept(w.tag),
             "off": off,
