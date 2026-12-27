@@ -164,17 +164,36 @@ fn the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve(
 fn as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of() {
     let (_t, mut app) = open("fog-as-in-game");
     app.set_level_mist(Some(app.usual_mist())).unwrap();
-    assert!(app.fog_as_in_game(true).is_err(), "Retail's picture is the game's");
+    assert!(app.fog_look(FogView::Game).is_err(), "Retail's picture is the game's");
     app.pairing.engine.lighting = Some(Lighting::Dynamic);
     app.take_world_tool(WorldTool::Fog).unwrap();
-    assert_eq!(app.fog_as_in_game(true).is_ok(), GAME_SKIPS_THE_DISCS);
+    assert_eq!(app.fog_look(FogView::Game).is_ok(), GAME_SKIPS_THE_DISCS);
     if GAME_SKIPS_THE_DISCS {
         let shown = app.level_haze();
         assert!(shown.mist.is_none() && shown.veils.unwrap().mists.len() == 1, "the flat one of the game");
-        app.fog_as_in_game(false).unwrap();
+        app.fog_look_or_all(FogView::Game).unwrap();
     }
     let all = app.level_haze();
     assert!(all.mist.is_some() && all.veils.is_none_or(|v| v.mists.is_empty()));
+}
+
+#[test]
+fn without_fog_the_picture_is_clear_and_the_level_keeps_its_own() {
+    let (_t, mut app) = open("fog-off");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let (had, kept) = (app.level_haze(), app.session.fog().cloned());
+    app.fog_look_or_all(FogView::Off).unwrap();
+    let clear = app.level_haze();
+    let veils = clear.veils.expect("the level's own fog is not drawn either");
+    assert!(clear.mist.is_none() && veils.is_empty() && !veils.air_is_drawn);
+    app.take_world_tool(WorldTool::Select).unwrap();
+    assert_eq!((app.fog_view(), app.level_haze()), (FogView::All, had.clone()), "its switch is the Fog tool's");
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app.fog_look_or_all(FogView::Off).unwrap();
+    assert_eq!((app.level_haze(), app.session.fog().cloned()), (had, kept));
 }
 
 #[test]

@@ -14,13 +14,13 @@ use studio_proto::{code, method as m};
 use super::level_sky::{level, refused, written};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::level_fog::{NOT_ON_THE_DISCS, shown};
+use crate::app::level_fog::{FogView, NOT_ON_THE_DISCS, shown};
 
-const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null","places_in_game":"string|null"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null","view":"all|game|off","view_shown":"all|game|off","game_view_refused":"string|null","places_in_game":"string|null"}"#;
 
 const STATE: MethodDef = def(
     m::FOG_STATE,
-    "The fog in the open level's air and the mist over it. `air` has one or two fogs by distance, `near` and `beyond` it: none up to `starts`, and `thickest` (0 to 1) from `full` on, in world units. `whose` is level (as it came), document (the level's fog document has it) or sky (a map made here: it is part of level_sky.state's sky, and is given as it is at `hour`). `sight` is how far one sees: where 0.9 of a thing is hidden, or the most there is. `mist` lies over all the level up to `height`: `sight` is how far one sees in it, `amount` how much of it there is, `deep` how far under its height it is whole, `sheets` what drifts by in it; what changes over the day is {keys:[{at,value}]}. `mist_hour` is the hour the mist is shown at: the game's own fog holds one, and has it all day. `mist_waits_for_build` says that the built map of a map made here has another mist. `like` are the drifting fogs the level came with, which sheets look like. `ground` is how low and how high players start. The three refusals say why the air, the mist and mist's `body` cannot be changed. NO_DOCUMENT with no level open",
+    "The fog in the open level's air and the mist over it. `air` has one or two fogs by distance, `near` and `beyond` it: none up to `starts`, and `thickest` (0 to 1) from `full` on, in world units. `whose` is level (as it came), document (the level's fog document has it) or sky (a map made here: it is part of level_sky.state's sky, and is given as it is at `hour`). `sight` is how far one sees: where 0.9 of a thing is hidden, or the most there is. `mist` lies over all the level up to `height`: `sight` is how far one sees in it, `amount` how much of it there is, `deep` how far under its height it is whole, `sheets` what drifts by in it; what changes over the day is {keys:[{at,value}]}. `mist_hour` is the hour the mist is shown at: the game's own fog holds one, and has it all day. `mist_waits_for_build` says that the built map of a map made here has another mist. `like` are the drifting fogs the level came with, which sheets look like. `ground` is how low and how high players start. `view` is how much of the fog fog.view has the picture show, and `view_shown` how much it shows now. The three refusals say why the air, the mist and mist's `body` cannot be changed. NO_DOCUMENT with no level open",
     r#"{}"#,
     STATE_RESULT,
     r#"{}"#,
@@ -74,6 +74,22 @@ const BRUSH: MethodDef = def(
     r#"{"dabs":[[0,0],[0.5,0]],"size":2}"#,
 );
 
+const ORDER: MethodDef = def(
+    m::FOG_ORDER,
+    "Put a mist at another place in the list, as one step of Undo. `name` is one of fog.state's `places`, and `row` the place it has afterwards, counted from 0 at the top. The order is the list's alone: mists that meet add up, whichever is higher. INVALID_PARAMS for a name there is not or a row past the last, REFUSED where the mist cannot be kept",
+    r#"{"name":"string","row":"integer"}"#,
+    STATE_RESULT,
+    r#"{"name":"mist-1","row":0}"#,
+);
+
+const VIEW: MethodDef = def(
+    m::FOG_VIEW,
+    "Set how much of the fog Studio's picture has. `view` is all, game (without what the game leaves out) or off (clear air and no mist). No document is changed. The picture goes by it while the Fog tool is in hand (world.tool {tool: fog}): `view_shown` says what it has now, and `view` what is set. REFUSED for game where the game shows all of it, for which `game_view_refused` has the words",
+    r#"{"view":"all|game|off"}"#,
+    STATE_RESULT,
+    r#"{"view":"off"}"#,
+);
+
 /// The most dabs one call makes.
 const MAX_DABS: usize = 2048;
 
@@ -81,7 +97,7 @@ pub struct FogApi;
 
 impl Provider for FogApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, PRESET, AIR, MIST, PLACE, FILL, BRUSH]
+        vec![STATE, PRESET, AIR, MIST, PLACE, FILL, BRUSH, ORDER, VIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -94,6 +110,8 @@ impl Provider for FogApi {
             m::FOG_PLACE => place,
             m::FOG_FILL => fill,
             m::FOG_BRUSH => brush,
+            m::FOG_ORDER => order,
+            m::FOG_VIEW => view,
             _ => return None,
         };
         Some(level(app).and_then(|()| {
@@ -147,6 +165,9 @@ fn state(app: &App) -> Value {
         "mist_waits_for_build": app.mist_waits_for_build(),
         "mist_refused": app.fog_refusal(),
         "volumes_refused": app.volumes_off(),
+        "view": app.fog.view.id(),
+        "view_shown": app.fog_view().id(),
+        "game_view_refused": app.as_in_game_off(),
         "places_in_game": if app.game_skips_volumes() { json!(NOT_ON_THE_DISCS) } else { Value::Null },
     })
 }
@@ -407,6 +428,25 @@ fn brush(app: &mut App, p: &P) -> Result<(), RpcError> {
     let near = near(app, p)?;
     app.fog.placing.pick(name);
     app.mist_dab(&dabs, size, near, p.bool("thin")?).map_err(refused)
+}
+
+fn order(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let (name, row) = (p.str("name")?, p.usize("row")?);
+    let all = app.placed_mists();
+    let from = all.iter().position(|m| m.id == name);
+    let from = from.ok_or_else(|| invalid(format!("name: there is no mist called {name:?}")))?;
+    if row >= all.len() {
+        return Err(invalid(format!("row: 0 to {}", all.len() - 1)));
+    }
+    // It goes before the one that is there now, or past it on the way down.
+    app.mist_to(name, row + usize::from(row > from)).map_err(refused)
+}
+
+fn view(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let id = p.str("view")?;
+    let view = FogView::ALL.into_iter().find(|v| v.id() == id);
+    let view = view.ok_or_else(|| invalid(format!("view: all, game or off, not {id:?}")))?;
+    app.fog_look(view).map_err(refused)
 }
 
 #[cfg(test)]

@@ -872,8 +872,9 @@ impl Studio {
             return Context::MeshEdit;
         }
         let in_fog = map && app.world_tool() == WorldTool::Fog;
-        if in_fog && app.fog.placing.day_has_keys(frame) {
-            return Context::Fog;
+        if map && app.fog.placing.day_has_keys(frame) {
+            // Delete there is of its keys, and not of what is picked.
+            return if in_fog { Context::Fog } else { Context::Skybox };
         }
         if map && self.viewport.hovered() {
             let fog = in_fog && app.mist_off().is_none();

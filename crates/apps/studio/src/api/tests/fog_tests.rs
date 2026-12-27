@@ -27,7 +27,7 @@ fn close(v: &Value, to: f64) -> bool {
 fn every_fog_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "fog.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 7, "{brief:?}");
+    assert_eq!(brief.len(), 9, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -101,6 +101,43 @@ fn what_is_taken_away_is_gone_and_the_level_can_have_its_own_again() {
     assert_eq!(own["air"], came["air"]);
     let none = call(&mut api, &mut app, m::FOG_MIST, json!({"off": true}));
     assert_eq!(none["mist"], Value::Null);
+}
+
+#[test]
+fn mists_are_put_in_order_by_the_row_they_end_up_in() {
+    let (_t, mut api, mut app) = open("fog-order");
+    setup(&mut app);
+    for (name, x) in [("a", 0), ("b", 10), ("c", 20)] {
+        let shape = json!({"rectangle": {"at": [x, 0], "size": [4, 4]}});
+        call(&mut api, &mut app, m::FOG_PLACE, json!({"name": name, "shape": shape}));
+    }
+    let names = |state: &Value| -> Vec<String> {
+        state["places"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect()
+    };
+    for (name, row, want) in [("a", 2, ["b", "c", "a"]), ("a", 1, ["b", "a", "c"]), ("c", 0, ["c", "b", "a"]), ("b", 1, ["c", "b", "a"])] {
+        let now = call(&mut api, &mut app, m::FOG_ORDER, json!({"name": name, "row": row}));
+        assert_eq!(names(&now), want, "{name} to {row}");
+    }
+    app.dispatch(crate::app::Action::Undo);
+    assert_eq!(names(&call(&mut api, &mut app, m::FOG_STATE, json!({}))), ["b", "a", "c"], "a call is one step");
+    for bad in [json!({"name": "a", "row": 3}), json!({"name": "nobody", "row": 0}), json!({"name": "a"})] {
+        assert_eq!(code_of(api.call(&mut app, m::FOG_ORDER, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
+#[test]
+fn how_much_of_the_fog_is_shown_is_set_and_told() {
+    let (_t, mut api, mut app) = open("fog-view");
+    let off = call(&mut api, &mut app, m::FOG_VIEW, json!({"view": "off"}));
+    assert_eq!((&off["view"], &off["view_shown"]), (&json!("off"), &json!("all")), "the Fog tool is not in hand");
+    app.take_world_tool(crate::app::world_tool::WorldTool::Fog).unwrap();
+    let now = call(&mut api, &mut app, m::FOG_STATE, json!({}));
+    assert_eq!(now["view_shown"], json!("off"));
+    assert!(now["game_view_refused"].is_string(), "Retail's picture is the game's");
+    assert_eq!(code_of(api.call(&mut app, m::FOG_VIEW, json!({"view": "game"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::FOG_VIEW, json!({"view": "none"}))), code::INVALID_PARAMS);
+    let all = call(&mut api, &mut app, m::FOG_VIEW, json!({"view": "all"}));
+    assert_eq!((&all["view"], &all["view_shown"]), (&json!("all"), &json!("all")));
 }
 
 #[test]

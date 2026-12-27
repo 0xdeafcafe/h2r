@@ -67,6 +67,30 @@ pub struct FogFile {
     pub unread: Option<String>,
 }
 
+/// How much of the level's fog is in Studio's picture. The document has all of
+/// it under each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FogView {
+    #[default]
+    All,
+    /// Without what the game leaves out ([`App::as_in_game_off`]).
+    Game,
+    /// Clear air, and no mist.
+    Off,
+}
+
+impl FogView {
+    pub const ALL: [FogView; 3] = [FogView::All, FogView::Game, FogView::Off];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            FogView::All => "all",
+            FogView::Game => "game",
+            FogView::Off => "off",
+        }
+    }
+}
+
 /// What the Fog tool keeps between frames.
 #[derive(Debug, Default)]
 pub struct FogTool {
@@ -87,8 +111,8 @@ pub struct FogTool {
     pub trying: Option<&'static str>,
     /// A distance that is pointed at, for a ring of it in the picture.
     pub ringed: Option<f32>,
-    /// Studio's picture leaves out what the game does ([`App::as_in_game_off`]).
-    pub as_in_game: bool,
+    /// How much of it Studio's picture has while the tool is in hand.
+    pub view: FogView,
     /// No light falls on the picked mist in Studio's picture.
     pub dark: bool,
     /// The mists whose keys are dragged, as they were.
@@ -252,29 +276,40 @@ impl App {
         (!differs).then_some("The game shows all of it, as the picture here does")
     }
 
-    /// The picture leaves out what the game does, or has all of the document.
-    pub fn fog_as_in_game(&mut self, on: bool) -> Result<(), String> {
-        if on && let Some(why) = self.as_in_game_off() {
+    /// Has so much of the fog in the picture while the Fog tool is in hand.
+    pub fn fog_look(&mut self, view: FogView) -> Result<(), String> {
+        if view == FogView::Game && let Some(why) = self.as_in_game_off() {
             return Err(why.to_owned());
         }
-        self.fog.as_in_game = on;
+        self.fog.view = view;
         Ok(())
     }
 
-    /// Its switch is in the Fog tool, and so is what it does.
-    fn looks_as_in_game(&self) -> bool {
-        self.fog.as_in_game && self.world_tool() == WorldTool::Fog
+    /// The same as a switch: `view`, or all of it where that is what is shown.
+    pub fn fog_look_or_all(&mut self, view: FogView) -> Result<(), String> {
+        let on = self.fog.view == view && (view != FogView::Game || self.as_in_game_off().is_none());
+        self.fog_look(if on { FogView::All } else { view })
+    }
+
+    /// How much of the fog the picture has. The switches are the Fog tool's,
+    /// so without it in hand that is all of it.
+    pub fn fog_view(&self) -> FogView {
+        match self.fog.view {
+            _ if self.world_tool() != WorldTool::Fog => FogView::All,
+            FogView::Game if self.as_in_game_off().is_some() => FogView::All,
+            view => view,
+        }
     }
 
     /// Volumes of mist are in Studio's picture.
     fn volumes_drawn(&self) -> bool {
-        self.volumes_off().is_none() && !(self.looks_as_in_game() && self.game_skips_volumes())
+        self.volumes_off().is_none() && !(self.fog_view() == FogView::Game && self.game_skips_volumes())
     }
 
     /// The fog the picture is of: the level's, or what the game has of a map
     /// made here until that is built again.
     fn fog_shown(&self) -> Option<&LevelFog> {
-        if self.looks_as_in_game() && self.mist_waits_for_build() {
+        if self.fog_view() == FogView::Game && self.mist_waits_for_build() {
             return self.pairing.environment.own.built_mist();
         }
         self.session.fog()
@@ -581,7 +616,10 @@ impl App {
     pub(crate) fn level_haze(&mut self) -> Haze {
         let trying = self.fog.trying.filter(|_| self.world_tool() == WorldTool::Fog);
         let tried = trying.and_then(|name| self.haze_of(name));
-        let (veils, mist) = tried.unwrap_or_else(|| (self.veils_now(), self.volumes_now()));
+        // Air that is the document's and has no fog in it is clear.
+        let clear = || (Some(Veils { by_depth: true, ..Veils::default() }), None);
+        let now = || if self.fog_view() == FogView::Off { clear() } else { (self.veils_now(), self.volumes_now()) };
+        let (veils, mist) = tried.unwrap_or_else(now);
         let had = std::mem::take(&mut self.fog.haze);
         self.fog.haze = Haze { veils: same(had.veils, veils), mist: same(had.mist, mist) };
         self.fog.haze.clone()

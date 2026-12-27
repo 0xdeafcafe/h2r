@@ -4,7 +4,7 @@
 //! numbers of the picked one.
 
 use content::fog_doc::place::MAX_PLACES;
-use content::fog_doc::{Clip, Place, Shape};
+use content::fog_doc::{Clip, Place, Plan, Shape};
 use dear_imgui_rs::Ui;
 use sky_edit::day;
 
