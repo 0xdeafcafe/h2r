@@ -32,7 +32,8 @@ one nearest to opening decides:
 map and game, then the levels by game, each with its picture and its state
 where it does not open. One that is in the campaign already is marked and
 can't be added again. The list stays open, so that several are added one
-after another; Return adds the first one found. Under the levels are the
+after another; Return adds the first one found, and Escape empties the
+search, then closes the list. Under the levels are the
 ways to get more: a disc or a map, a folder of maps, and **Games**.
 
 A level is in a campaign once, by its map name: the list and

@@ -6,6 +6,7 @@ use dear_imgui_rs::Key;
 use super::*;
 use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable};
 use crate::app::game_setup::skulls::SkullsEdit;
+use crate::app::shell::LinkPage;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button as Mouse, Step};
 
@@ -53,6 +54,7 @@ fn order(app: &App) -> Vec<&str> {
 #[test]
 fn a_skulls_box_puts_it_in_the_set_and_its_card_only_picks_it() {
     page("skulls", |h, app| {
+        assert!(h.scene.find("win:pane-skulls-sets").is_ok(), "the saved ones are in front of the Library");
         press(h, app, &format!("{SKULLS}###skull-card-iron"));
         assert_eq!(app.game_setup.skulls.selected, 11);
         assert!(app.game_setup.skulls.set.on.is_empty(), "one press only picks it");
@@ -100,11 +102,12 @@ fn new_asks_before_it_puts_a_changed_set_away() {
 #[test]
 fn a_campaign_with_no_level_to_play_says_where_they_come_from() {
     page("campaigns", |h, app| {
+        assert!(h.scene.find("win:pane-campaigns-saved").is_ok(), "the saved ones are in front of the Library");
         for from in ["disc", "folder", "games"] {
             assert!(h.scene.find(&format!("{MISSIONS}###campaign-from-{from}")).is_ok(), "{from}");
         }
         press(h, app, &format!("{MISSIONS}###campaign-from-games"));
-        assert_ne!(app.front_doc(), Some(Doc::Campaigns), "Games is in front");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Games), "Games is in front");
     });
 }
 
@@ -146,8 +149,15 @@ fn n_opens_the_list_of_levels_and_escape_closes_it() {
         assert!(!open(h));
         step(h, app, Step::Key(Key::N, 1));
         assert!(open(h));
+        step(h, app, Step::Type("one".into()));
+        step(h, app, Step::Key(Key::Escape, 1));
+        assert!(open(h), "with words in the search, they go first");
         step(h, app, Step::Key(Key::Escape, 1));
         assert!(!open(h));
+        step(h, app, Step::Key(Key::N, 1));
+        assert!(open(h));
+        step(h, app, Step::Key(Key::Escape, 1));
+        assert!(!open(h), "the search has the keyboard and no words");
         assert_eq!(order(app).len(), 3);
     });
 }

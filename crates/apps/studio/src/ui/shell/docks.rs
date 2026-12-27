@@ -182,6 +182,16 @@ impl Shell {
         items
     }
 
+    /// Which of `here`, the panes at `place`, is in front until another is
+    /// picked: the one page `n` names, else the first of its own, so that
+    /// the Library and the others it shares stand behind it, else the first.
+    fn starts(&self, n: Option<usize>, place: Place, items: &[Item], here: &[usize]) -> usize {
+        let named = n.and_then(|n| self.screens[n].starts_on(place));
+        let named = named.and_then(|id| here.iter().position(|&i| items[i].pane.id == id));
+        let own = || here.iter().position(|&i| matches!(items[i].kind, Kind::Own));
+        named.or_else(own).unwrap_or(0)
+    }
+
     /// The open panes by their place: those docked, and those put away.
     fn groups(&self, n: Option<usize>, layout: &Layout, items: &[Item], cx: &Cx<'_, '_>) -> (Vec<Group>, Vec<Group>) {
         let window = cx.studio.window_pane(cx.app);
@@ -198,8 +208,7 @@ impl Shell {
             let at = |id: &str| here.iter().position(|&i| items[i].pane.id == id);
             let window = window.filter(|_| place == Place::Foot).and_then(|p| at(p.pane().id));
             let kept = layout.front.get(&place).and_then(|id| at(id));
-            let first = n.and_then(|n| self.screens[n].starts_on(place)).and_then(|id| at(id));
-            let on = window.or(kept).or(first).unwrap_or(0);
+            let on = window.or(kept).unwrap_or_else(|| self.starts(n, place, items, &here));
             let own = here.iter().any(|&i| !items[i].fixed());
             let group = Group { place, here, on };
             if window.is_some() || (own && !layout.away.contains(&place)) {
