@@ -31,7 +31,7 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`: Off, On or Fast
 | Shade map | 256 by 256, every frame the level's sun casts | what the clouds let through on the way to the sun from each place on their base ([The shadow](#the-shadow)) | `fs_shade_map`, `clouds::shade` |
 | Shade | full size, scissored to the view, every frame the level's sun casts | the scene times what the shadow leaves of it, before the clouds go over it | `fs_shade` |
 | March | every frame, one texel of each 2x2 of the history (half width by half height, a third with the row at Fast, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 128 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. Under a painted mask each weather lookup reads the paint cube twice ([The painted mask](#the-painted-mask)) | `fs_march`, `march`, `march_layer`, `cirrus` |
-| Resolve | the history's size | last frame's result reprojected, clamped to the march's 3x3 neighbourhood in YCoCg; a texel marched this frame blends in its march at `HISTORY_WEIGHT`, the rest the march upsampled at a quarter of it | `fs_resolve`, `sparse_of` |
+| Resolve | the history's size | last frame's result reprojected, held near the march's 3x3 neighbourhood in YCoCg; the march under a tent over those nine texels (`TENT`) blends in at `HISTORY_WEIGHT` for a texel marched this frame, at a quarter of it for the rest | `fs_resolve`, `sparse_of` |
 | Shaft source | the march's size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
 | Shafts | the march's size | 24 filtered taps of the source from each texel towards the sun's place on the screen (one channel, `R16Float`) | `fs_shafts` |
 | Composite | full size, scissored to the view | the result upsampled over the scene, `scene * transmittance + light`, its opacity carved by the painting's full-resolution grain with `paint_grain` over 0, plus the shafts in the sun's colour | `fs_composite`, `grained`, the blend state |
@@ -112,13 +112,13 @@ The weather map, a tile of `weather_size` over ten times the shape's, places the
 | Light march | `d`, the optical depth towards the sun at the full extinction: 4 samples, each 2.4 times the last (`LIGHT_GROWTH`), over the layer's thickness along the sun (its elevation's sine counted as 0.35 at least, `LIGHT_LOW`), so the first are short enough for a billow to shade itself and the last reach the far side of a deep cloud. The first takes the cloud with its detail (`FINE_LIGHT`), the rest the shape eroded by the detail's mean. The first three take the point's own weather, the last (`OWN_WEATHER`) the weather where it is; all take the point's larger sample. The march ends where it leaves the layer | `light_depth`, `light::light_reach`, `light::light_samples` |
 | Sun through the cloud | `Σ b^i · e^(-a^i·d) · phase(cos, c^i)` over 4 octaves, `a = 0.4`, `b` the tag's `multi` (0.7 by default), `c = 0.5` (`MS_ATTEN`, `MS_ECC`): the first octave is single scattering (Beer's law), the later ones the multiply scattered light, going further, dimmer and more evenly spread, so a thick mass is shaded but keeps its form and its light. The last octave is light spread out through the body and falls as `2.6 / (1 + 0.16 d)` (`DEEP_SHARE`, `DEEP_LOSS`); a higher `multi` lifts a thick body and lets a sunward edge glow | `light::sun_scatter` |
 | Phase | `4π · mix(HG(-0.25k), HG(0.85k), silver)` (`G_BACK`, `G_FORWARD`, the tag's `silver`, 0.5 by default), `k` the octave's eccentricity: a narrow forward lobe, about 85 times the light across the sun at single scattering (the bright rims and the glow round the sun where it breaks through), and a broad back one that lights the sunlit side, over isotropic | `light::phase_k` |
-| Uneven light | the sun's light times 1.6 (`SUNLIT`), and all of it times: down to 0.62 where the detail has cut deep into the uncut lump (`CREVICE`); down to 0.5 in the hollows of a tower's base (`HOLLOW`); from 0.62 under a closed deck's rolls to 1.3 in its thin places (`ROLL_DARK`, `ROLL_LIGHT`). A closed deck's light is 0.85 the sun's hue alone (`DECK_WHITE`): grey-white at noon, amber at dusk | `march_layer` |
+| Uneven light | the sun's light times 2 (`SUNLIT`), and all of it times: down to 0.62 where the detail has cut deep into the uncut lump (`CREVICE`); down to 0.5 in the hollows of a tower's base (`HOLLOW`); from 0.62 under a closed deck's rolls to 1.3 in its thin places (`ROLL_DARK`, `ROLL_LIGHT`). A closed deck's light is 0.85 the sun's hue alone (`DECK_WHITE`): grey-white at noon, amber at dusk | `march_layer` |
 | Powder | `mix(1, 1 - e^(-2(c + d)), powder · (1 - smoothstep(0.7, 1, cos)))` on the first octave only: a point with little cloud round it has had little light scattered in, so the cracks between billows are darker wherever the view is more than about 45 degrees from the sun. The multiply scattered light is left whole, so a sunward edge glows rather than going brown | `light::powder_dim` |
 | Sky's light | `mix(mean, local, 0.5)` (`LOCAL_SKY`) times the tag's `sky_strength` (3 by default; 2 on the shipped tags): `mean` the cube's upper hemisphere (`ambient`), `local` the cube's light blurred to 2 texels a face (`LOCAL_LEVEL`) along the ray lifted half way to the zenith (`LOCAL_UP`). A cloud by the painted glow is lit by the glow and one across the sky by the sky there; the cirrus takes the same light. Its hue is whitened, half where it is cold and 0.15 where it is warm (`whitened`: the painting's display value squared is bluer than daylight), and 0.75 of it is taken (`SKY_SHARE`), as of the light from below. The tag's `ambient` with no cube | `sky_light_at`, `light::local_light` |
 | Ambient | the sky's light times `mix(ambient_bottom, 1, hl) · mix(0.6, 1, hn) · mix(0.18, 1, e^(-0.22 d_up))` (`OWN_BASE`, `SKY_FLOOR`, `SKY_ATTEN`), `d_up` the optical depth up to the cloud's own top, from the cloud at the point and 0.4 of the way up (`AMBIENT_PROBE`): the inside and the base of a deep cloud are dark, a thin veil keeps nearly all of its sky light. So a veil's underside is a soft grey-blue a little darker than the top (a shipped veil's base keeps 0.36 of the top's sky light, about fair-weather cumulus's contrast), never heavy or brown; plus the bounce, `bounce · ring · (1 - hl)` (the tag's `bounce`, 0.35 by default), `ring` the light from below times `sky_strength`: the cube's horizon ring's mean and, by half how far the ray is from the zenith, the cube's own horizon at the ray's heading (0.2 above the horizon, blurred to 4 texels a face: `GROUND_UP`, `GROUND_LEVEL`), so an underside takes the colour of the painted horizon it hangs over (the tag's `ambient` with no cube) | `ground_light_at`, `light::local_light`, `light::ambient_share`, `light::sky_occlusion`, `light::bounce` |
 | Step | `light += T · S · (1 - e^-σ·dt)`, `T *= e^-σ·dt`: energy-conserving, albedo 1 | `light::step_scatter` |
 | Exposure | the cloud's light over its cover through `1 - e^(-1.6x)` (`EXPOSURE`), as a display value like the scene's own (`Rgba8Unorm`, no sRGB view): then its luma held under `max(3 · behind, peak)`, `behind` the sky cube's blurred luma along the ray and `peak` the cube's peak luma, (`TONE_CAP`, `TONE_FLOOR`). Where a cloud in the open (`white_of`: the sun through no cloud and the whole sky) would pass the cap, the whole cloud is scaled down to it, so its shading keeps its contrast under a dim sky; the brighter rims roll off from 0.85 of the cap (`TONE_KNEE`): a lit top may stand out of the sky behind it, never glare against it, and a dim belly is left alone | `light::tone`, `tone_cap`, `tone_capped`, `light::tone_cap`, `light::white_of`, `light::toned_luma`, `light::capped_luma` |
-| Aerial perspective | `h = 0.9 · (1 - e^(-dist / (0.4 · max_distance)))` (`HAZE`, `HAZE_REACH`) by the front's distance: `h` of the cloud's colour is taken to the sky cube's blurred texel along the ray (the tag's `ambient` with no cube), and `h` of its cover taken away, so a far cloud thins into the painted sky behind it | `light::haze`, `haze_colour`, `march` |
+| Aerial perspective | `h = 0.9 · (1 - e^(-x²))`, `x = dist / (0.4 · max_distance)` (`HAZE`, `HAZE_REACH`), by the front's distance, so a cloud overhead stays white and a far one goes: `h` of the cloud's colour is taken to the sky cube's blurred texel along the ray (the tag's `ambient` with no cube), and `h` of its cover taken away, so a far cloud thins into the painted sky behind it | `light::haze`, `haze_colour`, `march` |
 
 `the_shader_constants_are_the_twins` holds the shader's constants to `light`'s; `a_cloud_takes_the_light_of_the_sky_about_it` holds the local light's mix.
 
@@ -147,16 +147,26 @@ No shipped layer grades (`paint` 0, `contrast` 1): a constant tone does not foll
 ### The cirrus
 
 ```
- cirrus_altitude ─ ─ ─ ─ ─ ─ ═══ ══  ═════ ═══  ─ ─   streaks: one plane, 3 fetches
+ cirrus_altitude ─ ─ ─ ─ ─ ─ ═══ ══  ═════ ═══  ─ ─   streaks: one plane, 4 fetches
  layer top       ──────────────────────────────────
                      ▒▒▒░    ▒▒▒▒▒▒░      ▒▒░        the volumetric layer, marched
  altitude        ──────────────────────────────────
  eye ●
 ```
 
-A thin sheet of ice cloud above the layer, where the ray crosses the plane at `cirrus_altitude` before the scene's surface (`cirrus`, then composited behind what the layer lets by in `march`). Its sheets are the weather map's broad field (a) at a quarter of the cirrus's frequency (`CIRRUS_BROAD`), about the tag's `cirrus` share of the sky; its bands are the shape's Perlin-Worley in one slice and its fibres the detail's finer octaves curled by the bands, all in the wind's frame squeezed `cirrus_stretch` times along it over a tile of `cirrus_size`, so the streaks run downwind and converge on the horizon. A full sheet hides at most 0.7 of the sky (`CIRRUS_ALPHA`).
+A thin sheet of ice cloud above the layer, where the ray crosses the plane at `cirrus_altitude` before the scene's surface (`cirrus`, then composited behind what the layer lets by in `march`). Its sheets are the weather map's broad field (a) at a quarter of the cirrus's frequency (`CIRRUS_BROAD`), about the tag's `cirrus` share of the sky. All of it lies in the wind's frame, squeezed `cirrus_stretch` times along it over a tile of `cirrus_size`, so the streaks run downwind and converge on the horizon.
 
-It is lit as a thin cloud: the sun through the single-scattering phase (bright towards the sun) plus the sky's light, through the same exposure, cap and haze as the layer, reaching twice the march's reach and fading below `horizon_fade_deg`. It costs three fetches a ray where it is, none where `cirrus` is 0.
+| Part | From |
+|---|---|
+| Bend | the weather map's two smooth fields push the streaks sideways, so none is straight (`CIRRUS_BEND`) |
+| Hooks | the shape's Worley octaves curl their ends (`CIRRUS_HOOK`) |
+| Bands | the shape's Perlin-Worley and the detail's broad octave: where the strands are thick (`CIRRUS_LOW`, `CIRRUS_HIGH`) |
+| Strands | the detail twice: broad ones, and hair-fine ones that cross them at a slant (`CIRRUS_STRANDS`) |
+| Veil | a thin even sheet between them (`CIRRUS_VEIL`) |
+
+These add up to a depth, and the sheet hides `1 - e^-depth` of the sky, at most 0.85 (`CIRRUS_ALPHA`).
+
+It is lit as a thin cloud: 1.3 of the sun whichever way it is seen (`CIRRUS_SUN`; ice is white), the sun through the single-scattering phase (bright towards the sun), and the sky's light, through the same exposure, cap and haze as the layer, reaching twice the march's reach and fading below `horizon_fade_deg`. It costs four fetches a ray where it is, none where `cirrus` is 0.
 
 The sun (`clouds::Sun`, `Walk::clouds`, `to_sun`, `sun_colour`) is, on a Halo 3 level, the sun its sky names under every Lighting value (`glamour::sky_sun`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md#the-sun)); else the frame's noted sun (`glamour::sun`: the sky tag's through the live override that Studio's Environment, `sun.time` and `render.sun` write, so the Dynamic lighting's under that row and the world's under any other); the item's `sun_azimuth_deg` and `sun_elevation_deg` only when the world has no sun. Each is lit `sun_tint * sun_strength`, from one direction over every cloud whatever the painted sky behind it, so a cloud has a lit side and a shadowed side. The sky cube never sets the sun: a painted sky with no warm patch has no lobe to find, and its brightest patch can be a painted cloud. The shafts use the same sun, the one the Sun Glare and the sky's lens flares stand at (`one_frame/lights.rs` turns the sky lights that are the tag's sun to the live sun's angles for the flares' submit `0x0003eec0`, then back). `render.clouds` reports the sun in force (`sky.sun`, `source` `sky`, `dynamic`, `world` or `item`), the frame's noted sun (`sky.noted`) and the cube's lobe (`sky.cube.lobe`), so a tag's azimuth can be set to the painted glow's heading.
 
@@ -180,16 +190,19 @@ change is the sun's direction and colour in the block.
 ### The march
 
 ```
- clear sky: coarse steps (3 fine)     cloud: fine steps
- ──o─────────o─────────o──┐  hit      ┌─o──o──o──o──o──o──o──o──── 6 empty: coarse again
-                          └─ back one ┘
+ clear sky: coarse steps (3 fine)     fine steps      the face      cloud: steps grow
+ ──o─────────o─────────o──┐  hit      ┌─o───o───o──┐  2 halvings  ┌─o─o──o────o────o── 9 empty: coarse again
+                          └─ back one ┘            └─ back ───────┘
 ```
 
-A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 3.5% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch, two where the weather is pushed aside, and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step and goes on fine, with the larger sample, the detail, the light and the cloud above; six fine steps without cloud go back to coarse. A ray takes at most 128 samples.
+A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 3.5% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch, two where the weather is pushed aside, and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step, never over ground searched already, and goes on fine, with the larger sample and the detail; nine fine steps without cloud, each 1.3 of a fine step (`EMPTY_RUN`, `EMPTY_STEP`), go back to coarse. A ray takes at most 128 samples.
+
+A fine step far off is longer than a rim is deep, so the first one that finds cloud goes back: two halvings (`FACE_HALVINGS`) find the face between it and the last clear place, and the steps start again there at 0.6 of a fine one, each twice the last up to a whole one (`FACE_STEP`, `FACE_GROWTH`). Only these steps take the light and the cloud above. So a rim is a slope, not hit or missed, and a lit face takes its light at the face.
 
 It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.05 for wisps, and a step never takes it lower), at `max_distance` along the ray, and where the coverage is gone (0.8 of `max_distance` across the ground). The cover fades below `horizon_fade_deg` of elevation (4 to 10 degrees on the shipped tags), so the painted horizon stays, by the haze's share, and, where the sky faded a painted cloud layer this frame, in over the blend band (`volume_share`, [The painted clouds](#the-painted-clouds)). The cirrus fades the same way.
 
-The dither is keyed by the ray's world direction in cells of a march texel's angle (`cone`), so each march texel has its own and both eyes share it; it moves on by the golden ratio each frame.
+The dither is a lattice over the ray's world direction in cells of a march texel's angle (`cone`, `DITHER`), so march texels side by side start evenly apart, which the resolve's tent adds up, and both eyes share it; it moves on by the golden ratio each time the texel is marched, every fourth frame.
+
 
 ### The shafts
 
@@ -229,7 +242,7 @@ A ray's `t` is view depth (`clouds::rays` scales each ray to a unit component al
 
 ### Temporal reprojection
 
-The resolve takes the march's cloud point (or, with no cloud, the march's far end) through this eye's last world-to-clip, samples last frame's result there, clamps it to the box of the march's 3x3 neighbourhood in YCoCg (luma and two chroma axes, so a clamped colour keeps its hue rather than drifting green as a per-channel RGB box lets it) and blends in the march: at `HISTORY_WEIGHT` (0.18) for the one texel of each 2x2 marched this frame, at a quarter of that for the rest, which take the march upsampled (bilinear over the march target). A texel waits four frames for its own march, so over them it keeps about 92% a frame, as a march of every texel at 0.08 does: the grain of a march with few samples goes in some thirty frames, and the clamp keeps a turning view from smearing. A new size, a new game view or the first frame resolves from the march upsampled alone.
+The resolve takes the march's cloud point (or, with no cloud, the march's far end) through this eye's last world-to-clip, samples last frame's result there, clamps it to 0.6 (`HELD`) of the way from the tent's value to the ends of the box of the march's 3x3 neighbourhood in YCoCg (luma and two chroma axes, so a clamped colour keeps its hue rather than drifting green as a per-channel RGB box lets it), so a lone bright texel does not stay, and blends in the march under a tent over those nine texels: at `HISTORY_WEIGHT` (0.18) for the one texel of each 2x2 marched this frame, at a quarter of that for the rest. A texel waits four frames for its own march, so over them it keeps about 92% a frame, as a march of every texel at 0.08 does: the grain of a march with few samples goes in some thirty frames, and the clamp keeps a turning view from smearing. A new size, a new game view or the first frame resolves from the tent alone.
 
 ## Both eyes
 
@@ -635,10 +648,10 @@ Measured with `air-view` on an M1 Max at 2560x1440 (history 1280x720, 640x360 ra
 
 | Pass | GPU |
 |---|---|
-| March: scattered cumulus | 1.1 to 1.4 ms |
+| March: scattered cumulus | 1.2 to 1.4 ms |
 | March: a closed deck over the whole view | 1.7 ms |
-| Resolve, shaft source, shafts and composite together | 0.5 ms |
-| March with the row at Fast: scattered cumulus, a closed deck | 0.6 to 1.0 ms, 1.0 ms |
+| Resolve, shaft source, shafts and composite: 0.04, 0.05, 0.07 and 0.10 | 0.3 ms |
+| March with the row at Fast: scattered cumulus, a closed deck | 0.7 to 1.0 ms, 0.9 ms |
 
 The shadow's two passes are not timed.
 

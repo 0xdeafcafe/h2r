@@ -477,11 +477,19 @@ pub mod light {
     /// (`EDGE_OFFSET`).
     pub const EDGE_REACH: f32 = 0.5;
     pub const EDGE_OFFSET: [f32; 3] = [0.29, 0.53, 0.81];
-    /// The cirrus: the weather map's frequency for its sheets over its own
-    /// (`CIRRUS_BROAD`), and the most of the sky a full cirrus hides
-    /// (`CIRRUS_ALPHA`).
+    /// The cirrus: the weather map's frequency for its sheets over its own;
+    /// how far its streaks bend and hook, in tiles; the bands that hold them;
+    /// the depth of its veil and its strands; the most of the sky it hides;
+    /// the sun it gives back whichever way it is seen (`clouds.wgsl`).
     pub const CIRRUS_BROAD: f32 = 0.25;
-    pub const CIRRUS_ALPHA: f32 = 0.7;
+    pub const CIRRUS_BEND: f32 = 0.2;
+    pub const CIRRUS_HOOK: f32 = 0.1;
+    pub const CIRRUS_LOW: f32 = 0.24;
+    pub const CIRRUS_HIGH: f32 = 0.7;
+    pub const CIRRUS_VEIL: f32 = 0.2;
+    pub const CIRRUS_STRANDS: f32 = 7.0;
+    pub const CIRRUS_ALPHA: f32 = 0.85;
+    pub const CIRRUS_SUN: f32 = 1.3;
     /// A sample's footprint's least share of its step (`FOOT_STEP`).
     pub const FOOT_STEP: f32 = 0.1;
     /// The light march's samples, each one's length over the last's, the
@@ -812,9 +820,11 @@ pub mod light {
 
     /// The haze's share of a cloud `dist` away for a march reaching `reach`:
     /// the share of its colour taken to the painted sky along the ray, and
-    /// of its cover taken away.
+    /// of its cover taken away. By the square of the distance: a cloud
+    /// overhead stays white.
     pub fn haze(dist: f32, reach: f32) -> f32 {
-        HAZE * (1.0 - (-dist / (HAZE_REACH * reach).max(1.0)).exp())
+        let x = dist / (HAZE_REACH * reach).max(1.0);
+        HAZE * (1.0 - (-x * x).exp())
     }
 
     /// The share of the coverage kept `dist` world units across the ground
@@ -1380,14 +1390,21 @@ pub mod light {
         s * (1.0 - tr)
     }
 
+    /// The steps of the dither's lattice (`DITHER`).
+    pub const DITHER: [f32; 3] = [0.8191725, 0.6710436, 0.5497005];
+
     /// The march's dither for a ray along world direction `dir` in frame
-    /// `frame`, for march texels spanning `cone` radians: keyed by the
-    /// direction in cells of a texel's angle, so each texel has its own
-    /// and both eyes, which see a distant cloud point along almost one
-    /// direction, step it alike.
+    /// `frame`, for march texels spanning `cone` radians: a lattice over
+    /// the direction in cells of a texel's angle, so texels side by side
+    /// start evenly apart and both eyes, which see a distant cloud point
+    /// along almost one direction, step it alike. It moves on each time
+    /// the texel is marched, every fourth frame.
     pub fn dither(dir: [f32; 3], frame: f32, cone: f32) -> f32 {
-        let cell = dir.map(|v| (v / cone.max(1e-5)).floor() as i32 as u32);
-        (unit(hash3(cell, 7)) + frame * 0.618_034).fract()
+        let at = |i: usize| {
+            let v = (dir[i] / cone.max(1e-5)).floor() * DITHER[i];
+            v - v.floor()
+        };
+        (at(0) + at(1) + at(2) + (frame * 0.25).floor() * 0.618_034).fract()
     }
 }
 
@@ -2947,7 +2964,14 @@ mod tests {
             ("DETAIL_GAIN", DETAIL_GAIN),
             ("EDGE_REACH", EDGE_REACH),
             ("CIRRUS_BROAD", CIRRUS_BROAD),
+            ("CIRRUS_BEND", CIRRUS_BEND),
+            ("CIRRUS_HOOK", CIRRUS_HOOK),
+            ("CIRRUS_LOW", CIRRUS_LOW),
+            ("CIRRUS_HIGH", CIRRUS_HIGH),
+            ("CIRRUS_VEIL", CIRRUS_VEIL),
+            ("CIRRUS_STRANDS", CIRRUS_STRANDS),
             ("CIRRUS_ALPHA", CIRRUS_ALPHA),
+            ("CIRRUS_SUN", CIRRUS_SUN),
             ("FOOT_STEP", FOOT_STEP),
             ("HAZE", HAZE),
             ("HAZE_REACH", HAZE_REACH),
@@ -2992,6 +3016,8 @@ mod tests {
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
         has(format!("const OWN_WEATHER: i32 = {OWN_WEATHER};"));
         has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
+        let [x, y, z] = DITHER;
+        has(format!("const DITHER: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = EDGE_OFFSET;
@@ -3216,6 +3242,7 @@ mod tests {
         assert!(tone(50.0) <= 1.0 && tone(-1.0) == 0.0);
         assert_eq!(haze(0.0, 9000.0), 0.0);
         assert!(haze(1000.0, 9000.0) < haze(5000.0, 9000.0) && haze(1e9, 9000.0) <= HAZE);
+        assert!(haze(2500.0, 40_000.0) < 0.03, "a cloud overhead stays white: {}", haze(2500.0, 40_000.0));
     }
 
     /// The sun models a cloud under a bright sky and a dim one alike: from

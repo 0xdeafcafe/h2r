@@ -99,12 +99,12 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
         // the ground.
         "graveyard" => {
             let mist = Lies {
-                sight: 9.0.into(),
-                moves: Moves { glow: 0.6, ..moves(0.3, 9.0, 20.0, 0.25) },
-                soft: 0.65,
-                ..lies(3.2, [0.13, 0.30, 0.07])
+                sight: 18.0.into(),
+                moves: Moves { glow: 1.0, ..moves(0.45, 12.0, 20.0, 0.25) },
+                soft: 1.0,
+                ..lies(2.6, [0.095, 0.12, 0.04])
             };
-            (Fog { colour: own([0.10, 0.045, 0.04]), ..air(12.0, 190.0, 0.82) }, mist)
+            (Fog { colour: own([0.065, 0.025, 0.032]), ..air(12.0, 190.0, 0.82) }, mist)
         }
         "blizzard" => {
             let mist = Lies {

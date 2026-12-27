@@ -38,6 +38,35 @@ out, least added up: 0.24 with 160x90x64 cells, 0.14 with 107x60x48. The
 composite is a pass over the picture and costs the same with both. The
 pictures differ by slightly softer shafts.
 
+## Soft rims
+
+On top of `9174a5f910`, the same bench. The rims of a cloud were stippled. Of
+the march's steps, the history's clamp, the upsample and the detail, only the
+steps did it: with fine steps of 0.8% of the distance in place of 3.5% the
+stipple is gone and the lit faces are paler, at eight times the cost; without
+the clamp nothing changes. A step of 70 units at a density of 0.04 is 2.8 of
+optical depth, so a rim is hit or missed, and a lit face takes its light half a
+step in.
+
+| March, least, ms | overhead | closed deck | wide |
+|---|---|---|---|
+| before | 1.08 | 1.72 | 1.40 |
+| short steps all through a cloud, light taken now and then | 2.5 to 2.7 | 3.5 to 3.8 | 2.8 |
+| the face by halvings, in a loop of their own | 2.2 | 3.6 | 3.3 |
+| the same in the march's own loop | 1.41 | 2.32 | 1.86 |
+| and no going back over searched ground | 1.31 | 1.94 | 1.67 |
+| and longer steps in the clear (adopted) | 1.21 | 1.67 | 1.38 |
+
+The grey of a cloud at noon was the haze: at 2500 units it took 14% of the
+cloud's colour and 14% of its cover. By the square of the distance it takes 2%
+of each. The top tenth of a cumulus across from the sun goes from 0.77 of
+display luma to 0.92.
+
+The four passes after the march, timed behind a march of no steps so that no
+clock overlaps it: 0.04, 0.05, 0.07 and 0.10. The shaft source could go into
+another pass for 0.05 at most, with the clear sky from the march in place of
+the resolved one; it stays.
+
 ## Tried and left out
 
 | Idea | Why |
@@ -52,3 +81,14 @@ pictures differ by slightly softer shafts.
 To reproduce: `air-view` with a run file for each shader, every pass each
 frame, reading the march's line alone. The run files are not in the
 repository. The game's frame has not been timed.
+
+## Cirrus
+
+The same bench and size, the march's least GPU ms over 24 frames, the two
+shaders in turn, twice each. The fourth fetch costs nothing that shows.
+
+| View | Three fetches | Four fetches, bent strands |
+|---|---|---|
+| Cirrus alone | 0.31, 0.31 | 0.29, 0.28 |
+| Towers overhead | 1.21, 1.21 | 1.21, 1.19 |
+| Wide | 1.38, 1.39 | 1.33, 1.35 |
