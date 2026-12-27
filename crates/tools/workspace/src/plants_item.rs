@@ -6,12 +6,14 @@
 //! A decomposed map's BSPs stay where they are in its file, so a changed
 //! cache goes in the ordinary metadata (`TagSet::bsp_arrays`); a BSP the
 //! build lays out itself takes it as any array of its own. A plant is laid
-//! in every BSP it stands inside of. A map takes one plants document.
+//! in every BSP it stands inside of, unless one of its set stands there: a
+//! map built with the document has its plants already. A map takes one
+//! plants document.
 use content::plants_doc::{PlantRow, PlantsDoc, SUFFIX, Stand};
 use map::build::{Block, FixupKind};
 use map::{ResourceFile, TagId};
 use tags::collision::Bsp;
-use tags::decorators::{CACHE_BLOCK, Plant, PlantGrid, RAW_ALIGN, SetLook, read_look};
+use tags::decorators::{CACHE_BLOCK, Places, Plant, PlantGrid, RAW_ALIGN, SetLook, read_look};
 use tags::geometry::RawSource;
 
 use crate::build::{Cx, Failure};
@@ -268,10 +270,24 @@ fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, stands: &[Stand]) ->
             unread: None,
         };
         for ((stand, (place, look)), inside) in stands.iter().zip(&sets.of).zip(&mut inside) {
+            let there = match grid.as_mut() {
+                Some(grid) => grid.places(*place, stand.plants.iter().map(|p| p.at), &mut raw),
+                None => Ok(Places::default()),
+            };
+            let there = match there {
+                Ok(there) => there,
+                Err(e) => {
+                    let why = raw.unread.unwrap_or_else(|| e.to_string());
+                    return Err(cx.refuse(format!("{}: {why}", stand.set)).into());
+                }
+            };
             let mut plants = Vec::new();
             for (p, inside) in stand.plants.iter().zip(inside) {
                 let Some(cluster) = level.cluster(p) else { continue };
                 *inside = true;
+                if there.has(p.at) {
+                    continue;
+                }
                 plants.push(Plant {
                     position: p.at,
                     up: p.up,

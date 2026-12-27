@@ -239,10 +239,14 @@ impl App {
         let copy = match against {
             Against::Disc => Other::Disc,
             Against::Saved => Other::Saved,
+            #[cfg(feature = "native")]
             Against::Kept(name) => match map.tag.and_then(|tag| self.checkpoint_kept(tag, name)) {
                 Some(snap) => Other::Kept(snap),
                 None => return Beside::default(),
             },
+            // The browser keeps no point of a tag.
+            #[cfg(not(feature = "native"))]
+            Against::Kept(_) => return Beside::default(),
             Against::Tag(other) => Other::Tag(*other),
         };
         beside(doc, map, &copy)

@@ -132,6 +132,7 @@ impl State {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             match &f.front {
                 Front::Hud(_) => self.hud(cx),
+                Front::Package(name) => super::package::state(cx, name),
                 _ => menu(cx),
             }
         });

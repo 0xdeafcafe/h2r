@@ -157,7 +157,7 @@ fn chain_close_refuses_to_remove_home_directly_or_by_truncation() {
     for index in [1, 0] {
         let refused = api.call(&mut app, m::CHAIN_CLOSE, json!({"index": index})).unwrap_err();
         assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+        assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
         assert_eq!(app.frame.chain, before);
         assert!(app.home_front());
     }

@@ -768,7 +768,7 @@ so the line says "Sent", not "shown".
 ## Texture editing (`bitmap-edit`)
 
 Status: built (`crates/tools/bitmap-edit`, `crates/platform/assets/src/{encode,write}.rs`,
-`tags::bitmap_grow`, `app/textures.rs`, `ui/textures.rs`, `api/bitmaps.rs`).
+`tags::bitmap_grow`, `app/textures.rs`, `ui/screens/picture/`, `api/bitmaps.rs`).
 Edits live in the
 editor until a save, which encodes what changed and writes it with the map.
 The canvas shows every edit as it is made; the 3D viewport and
@@ -996,7 +996,7 @@ the list, the hover pick and the outline are
 |---|---|
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
-| Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
+| Selected | A solid outline, and `Cluster 12 · BSP foundation_a` with its kind on the World's chip, at the bottom left. Nothing else is boxed |
 | Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP as a grid of cells (`ui/areas.rs`, `controls::size_cell`): the area's number over a bar of its face count against the BSP's biggest. **Switch BSP** frames another section. A click on a cell flies the camera to the area, a double-click opens it for editing, and the cell under the pointer is outlined in the World (`BspAreas::list_hover`). The Inspector's Modeling section and the Geometry tool show the same grid. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
@@ -1090,20 +1090,10 @@ outline in `geometry-edit/src/areas.rs`.
   and cluster colours, the collision mesh, portals, lightmap-stale and
   out-of-cluster tints, texel density and the status bar's budget line
   are design.
-- **Textures** (`ToolKind::Textures`). The outliner lists the map's
-  bitmaps, filtered by a substring, an edited one marked with an accent
-  dot (listing them by shader use of the selected object is design). The
-  centre is the 2D canvas at mip 0 under one strip of icon groups: the
-  paint tools, the two colours, the channels written, the channel view,
-  tiling, the grid and the mip, zoom (or Ctrl+wheel), and undo; the
-  scrollbars and a drag with the middle button pan, and the image, face
-  and slice are picked above the strip. The inspector shows one tab at a
-  time: the tool's options, **Adjust** (the adjustments as tiles, invert,
-  the flips and quarter turns and **Copy channel**, over the selection or
-  the whole layer), the image's size and format with their save cost,
-  **Add image** and a generated one, the sequences with their sprites,
-  and PNG in and out ("Adding images and sequences" above;
-  [texture-editor.md](../../apps/studio/texture-editor.md#layout)).
+- **Pictures** (`ToolKind::Textures` holds their edits and their undo). A
+  bitmap opens on the [Picture](../../apps/studio/design/picture.md)
+  screen; `bitmap.*` makes the same edits
+  ([texture-editor.md](../../apps/studio/texture-editor.md)).
 - **Keys.** The Blender preset, `mesh_tool::KEYMAP`, has the keyboard
   while a target is in edit mode and no text field has it (Ctrl is Cmd
   on a Mac); the scenario's W, E, R, X, F and Delete stand down.

@@ -246,6 +246,7 @@ fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
+        | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED
         | m::CHANGE_LIST | m::CHANGE_READ
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
@@ -258,6 +259,7 @@ fn inspection(method: &str) -> bool {
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::EVENTS_LIST | m::EVENTS_SELECT
+        | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
 }
 

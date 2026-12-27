@@ -79,7 +79,7 @@ pub enum Purpose {
     Rules,
     /// What the game says of its script, for the Game pane (`rules.state`).
     RulesState,
-    /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
+    /// The Light tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
     /// `host.memory`, for what the game still compiles (`play::level_view::handover`).
     Handover,
@@ -103,6 +103,8 @@ pub enum Purpose {
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
     Possession(u64),
+    /// `bots.add` of a trained clanker (`play::clankers`).
+    Seat,
     /// One call of a tag tried in the game (`play::try_it`).
     Try(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
@@ -117,7 +119,7 @@ pub enum Purpose {
     Engine,
     /// Inspect's `render.pick` and `cheat.set game_speed` (`play::inspect`).
     Inspect,
-    /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
+    /// The light inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
     /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
     WorldPick(u64),

@@ -1,6 +1,6 @@
 //! The lipsync editor as the agent API ([`super::Provider`], registered in
 //! [`super::seams`]): `lipsync.read`, `lipsync.set` and `lipsync.auto` over
-//! `app::lipsync`, the same path as the Sound window's keys track, and
+//! `app::lipsync`, the write the Lips screen (`api::lips`) makes too, and
 //! `lipsync.face` over `app::lipsync_face`, the face beside it.
 //! docs/apps/studio/rich-editors.md, "Lipsync" and "Lipsync face".
 
@@ -27,7 +27,7 @@ pub struct Lipsync {
 
 const READ: MethodDef = def(
     m::LIPSYNC_READ,
-    "A voiced permutation's mouth curve (sound.mouth's) as keys: the fewest (tick, value) points whose straight lines redraw the curve within `tolerance` of full scale (default 0.02), the shape each tick draws as (closed under 0.08, narrow under 0.33, mid under 0.66, open), and whether it is redrawn and not saved. One tick is 1/30 s. `actor` (a biped) chooses whose face the window shows for the sound (null or \"\" goes back to the one it implies); the reply names the `actor` and why (`chosen`, `dialogue`: a udlg naming the sound that the biped's dialogue_variants name, `path`: its name in the sound's path), and lists the `actors` (the shown map's bipeds and the characters whose unit is one). An unvoiced permutation is refused by name",
+    "A voiced permutation's mouth curve (sound.mouth's) as keys: the fewest (tick, value) points whose straight lines redraw the curve within `tolerance` of full scale (default 0.02), the shape each tick draws as (closed under 0.08, narrow under 0.33, mid under 0.66, open), and whether it is redrawn and not saved. One tick is 1/30 s. `actor` (a biped) chooses whose face the Lips screen shows for the sound (null or \"\" goes back to the one it implies); the reply names the `actor` and why (`chosen`, `dialogue`: a udlg naming the sound that the biped's dialogue_variants name, `path`: its name in the sound's path), and lists the `actors` (the shown map's bipeds and the characters whose unit is one). An unvoiced permutation is refused by name",
     r#"{"tag":"string","range?":"integer","permutation?":"integer","tolerance?":"number (0 to 1)","actor?":"string|null"}"#,
     r#"{"ticks":"integer","hz":30,"keys":"[{tick,value}]","shapes":"string[]","edited":"boolean","actor":"{tag,source}|null","actors":"[{tag,character}]"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster"}"#,

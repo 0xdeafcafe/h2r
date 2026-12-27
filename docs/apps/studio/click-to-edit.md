@@ -1,7 +1,7 @@
 # Click to edit: one editor for placements, tags and Halo 1 tags
 
 Status: C1 to C5 are implemented. The remaining slices are design.
-Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/inspector.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), `ui/inspector.rs` (the shared count and the Where this is used list) and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/inspector/live.rs` (the In the game section). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/inspector.rs`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
+Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/screens/world/properties.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), the tag's **Used by** pane and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/screens/world/properties/placed.rs` (`live_rows`, **In the game**). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/screens/world/properties`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
 Switch: none.
 
 The Scenario and Tags tools become one Map tool. Clicking anything in the
@@ -18,7 +18,7 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 
 | Part | State | Where |
 |---|---|---|
-| The Scenario tool: outliner, viewport picking, the placement inspector | Built | `ui/outliner.rs`, `viewport.rs`, `ui/inspector.rs`, `scenario_edit::Session` |
+| The World: the Level pane, picking in the picture, Properties | Built | `ui/screens/world`, `viewport.rs`, `scenario_edit::Session` |
 | The Tags tool: every field of every tag, blocks, string IDs, its own undo stack, saved with the map | Built | `app/tag_doc.rs` (`TagDoc`), `ui/tags.rs`, [editor.md](editor.md), "Tags" |
 | A field panel any tool can draw | Built | `fields::panel` over `tags::registry` |
 | Object to `hlmt` to `mode`, `coll`, `phmo`, `jmad` | Built | `tags::object` (`Context::resolve_object`, `resolve_model`) |
@@ -44,9 +44,12 @@ placement, and the outliner row and the viewport object light together. A
 loose one (a projectile, a dropped weapon, a player's unit) selects its
 tag, and `play::select::LiveSelection` keeps its handle until the
 selection changes, so the same tag chosen in the tree is no one object.
-The inspector (`ui/inspector.rs`) shows, top to bottom:
+**Properties** (`ui/screens/world/properties.rs`) shows, top to bottom:
 
-1. **In the game** (when a game is paired on this map): the object's state
+1. **Placement**: its typed fields ([editor-scenario.md](editor-scenario.md#properties)).
+   A piece or an item is a tag field: its folder opens the tag in a tab,
+   where every field of it is.
+2. **In the game** (when a game is paired on this map): the object's state
    in the sample the viewport draws (`play/live_object.rs`): its handle,
    tag, place in the world, speed, health and shield; for a player's unit
    the player, team and what they hold; for a carried object who or what
@@ -54,10 +57,6 @@ The inspector (`ui/inspector.rs`) shows, top to bottom:
    object is moved, removed and remade by editing its placement
    ([editor-play.md](editor-play.md)). An agent reads the same from
    `mirror.objects`.
-2. **Placement**: the typed fields the Scenario tool shows today.
-3. **Tags**: the chain as a tree. Each node is a tag; opening one draws
-   its fields with `fields::panel`, the same widgets, refusals and
-   tooltips as the Tags tool, editing the same `TagDoc`.
 
 The chain is computed by `tag_api::chain(doc, root)`, with no UI:
 

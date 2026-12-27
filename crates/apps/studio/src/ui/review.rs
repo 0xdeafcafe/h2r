@@ -20,7 +20,7 @@ use bitmap_edit::LayerId;
 use dear_imgui_rs::{TextureId, Ui};
 use map::TagId;
 
-use super::image_gen::{picture, sample};
+use super::small_picture::{picture, sample};
 use super::map_list::MapListUi;
 use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};

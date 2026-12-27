@@ -1,6 +1,7 @@
-//! The browser build's `app`: the parts of the native one that the level
-//! and the new shell are made of, and an [`App`] that holds the open level
-//! and nothing else (docs/apps/studio-web/viewport-desk.md, "The shell").
+//! The browser build's `app`: the parts of the native one that the level,
+//! the tags and the new shell are made of, and an [`App`] that holds the open
+//! map's level and its tags (docs/apps/studio-web/viewport-desk.md, "The
+//! shell").
 //!
 //! A module here is the native build's own file. What this file writes
 //! itself is what the native `App` does through documents the browser does
@@ -15,60 +16,100 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use scenario_edit::layers::Layers;
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
-use scenario_edit::session::{SlideOffsets, SlideOpts};
-use scenario_edit::volumes::Frame;
-use scenario_edit::{BlockKind, LabelKind, Session, geometry};
+use scenario_edit::session::{FieldEdit, SlideOffsets, SlideOpts};
+use scenario_edit::volumes::{BspSwitch, Frame, VolumeKind};
+use scenario_edit::{BlockKind, LabelKind, Session, Value, geometry};
 
 use crate::viewport::StageAction;
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+pub(crate) mod art_reads;
+pub mod byte_map;
+pub mod byte_place;
+pub mod crumbs;
 mod editing;
+pub(crate) mod edited_map;
+pub mod edit_lines;
+pub mod field_addr;
+pub mod field_clip;
+pub mod field_range;
+pub mod field_units;
+pub mod frame;
+pub mod graph;
+pub mod graph_picture;
+pub mod index_links;
+pub mod interact;
+pub mod kinds;
+pub mod level_tab;
+pub mod level_values {
+    mod words;
+    pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
+}
+pub mod live;
 pub mod log;
+mod map_facts;
+pub mod map_tags;
+mod map_undo;
+pub mod material;
 pub mod mesh_tool;
+pub mod navigation;
+pub mod package_journal;
 pub mod panes;
+pub mod props;
+pub mod shader;
+pub mod shader_edit;
+pub(crate) mod shader_users;
+pub mod shared_refs;
 pub mod shortcuts;
+pub mod slug;
+pub mod string_ids;
+pub mod tag_api;
+pub mod tag_changes;
+pub mod tag_doc;
+pub mod tag_record;
+pub mod tag_run;
+pub mod tag_shared;
+pub mod tag_structure;
+pub mod tag_tree;
+pub mod tag_view;
+/// The folder the Library's tree last picked.
+pub mod tags_side {
+    mod folder;
+    pub use folder::{SideView, TagsSide};
+}
+pub(crate) mod word_match;
 pub mod world_tool;
+
+/// Which of the open map's documents an edit is of.
+pub mod edit_target {
+    pub use super::tag_run::TagsOf;
+}
 
 /// The window's pages, by the native build's names.
 pub mod shell {
     pub(crate) mod page;
-    pub use page::{Doc, LinkPage, Page};
+    pub use super::pages::{Tab, Tabs, kind_here};
+    pub use page::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 }
 
-/// What the window's frame keeps, as far as the browser has it: the native
-/// build's names (`app::frame::Frame`), for `ui::shell`.
-pub mod frame {
-    use super::panes::Panes;
-
-    #[derive(Default)]
-    pub struct Frame {
-        pub panes: Panes,
-        pub widths: Widths,
-        pub panel: Panel,
-        pub library: Library,
-    }
-
-    #[derive(Default)]
-    pub struct Widths {
-        /// How tall the panes at the foot were dragged.
-        pub drawer: Option<f32>,
-    }
-
-    /// Nothing locks the layout here.
-    #[derive(Default)]
-    pub struct Panel {
-        pub locked: bool,
-    }
-
-    /// There is no tag library beside a level here.
-    #[derive(Default)]
-    pub struct Library {
-        pub focus: bool,
-        pub inside: bool,
-    }
-}
+#[path = "browser/art.rs"]
+pub(crate) mod art;
+#[path = "browser/disc.rs"]
+pub mod disc;
+#[path = "browser/documents.rs"]
+mod documents;
+#[path = "browser/links.rs"]
+pub mod links;
+#[path = "browser/materials.rs"]
+mod materials;
+#[path = "browser/object_picture.rs"]
+pub(crate) mod object_picture;
+#[path = "browser/pages.rs"]
+mod pages;
+#[path = "browser/patch_lines.rs"]
+mod patch_lines;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -82,7 +123,11 @@ pub mod map_pack {
 }
 
 use log::{Log, LogLine};
-use shell::{Doc, LinkPage, Page};
+pub use map_facts::MapFacts;
+pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub(crate) use navigation::SelectionRevision;
+pub use shell::Doc;
+pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 
 /// One command. Each does what the native build's of its name does.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +136,7 @@ pub enum Action {
     Redo,
     Select(Option<(BlockKind, usize)>),
     ToggleSelect((BlockKind, usize)),
+    SelectMany(Vec<(BlockKind, usize)>),
     SelectVolume(Option<usize>),
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
@@ -104,13 +150,49 @@ pub enum Action {
     EndGesture,
     SetArea { index: usize, area: Option<Area>, merge: Option<u64> },
     SealEdit,
+    SetField { block: BlockKind, index: usize, field: String, value: Value, merge: Option<u64> },
+    EditSelection { field: String, edit: FieldEdit, merge: u64 },
+    ConvertHill(usize),
+    SnapToGround { align: Option<bool> },
+    FacePoint(Option<[f32; 3]>),
     AddVolume { frame: Option<Frame>, kill: bool },
+    SetVolumeFrame { index: usize, frame: Frame, merge: Option<u64> },
+    RemoveVolume(VolumeKind, usize),
+    LinkBsp(BspSwitch),
+    /// Let a full list of the level grow.
+    SetAllowGrowth(bool),
+    /// A new entry where the camera looks.
+    Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     Delete,
     Duplicate,
+    DeleteEntry(BlockKind, usize),
+    DuplicateEntry(BlockKind, usize),
     SetFlySpeed(f32),
+    SetCameraFov(f32),
     SetLayers(Layers),
+    Tag(TagAction),
+    Structure(tag_structure::Command),
+    Disc(disc::DiscAction),
+    Material(material::MaterialAction),
+    Clipboard(interact::ClipAction),
+    Drop { payload: interact::Payload, target: interact::Target },
+    Navigate(NavAction),
+    Go(shell::Dest),
+    /// Bring a tag's tab to the front, opening it.
+    OpenDoc(Doc),
+    /// Open a tag in a tab behind the one in front.
+    OpenTagBeside(map::TagId),
+    FocusDoc(Doc),
+    CloseDoc(Doc),
+    /// Keep a preview tab (`true`), or make a kept one a preview.
+    PinDoc(Doc, bool),
+    CloseBatch(Option<Doc>, shell::CloseBatch),
+    ReopenClosed,
+    /// A step of one document's own edits.
+    UndoDoc(Doc),
+    RedoDoc(Doc),
 }
 
 /// Why [`App::perform`] did not do what was asked.
@@ -131,7 +213,12 @@ impl std::fmt::Display for Refused {
 /// The number the next level opened gets.
 static LEVELS: AtomicU64 = AtomicU64::new(1);
 
-/// The open level and the state of the window that shows it.
+fn next_level() -> u64 {
+    LEVELS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The open map's level and tags, and the state of the window that shows
+/// them. One is made with the page and outlives every map opened in it.
 pub struct App {
     /// Which level this is: no two opened share one.
     pub level: u64,
@@ -146,15 +233,40 @@ pub struct App {
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
-    page: Page,
+    camera_fov: f32,
+    /// What the Level pane finds rows by.
+    pub filter: String,
+    /// The open map's tags and their edits.
+    pub tags: TagDoc,
+    /// Each tag tab's view: its search, its open lists, its scroll.
+    pub tag_views: tag_view::TagViews,
+    /// The tag form's settings.
+    pub tag_fields: crate::fields::Settings,
+    /// What the edits of the tags left to say.
+    pub(crate) edits: documents::Edits,
+    pub(crate) interact: interact::Interact,
+    pub(crate) tag_run: Option<tag_record::Run>,
+    /// The materials of our own that are open.
+    pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    pub(crate) art_reads: art_reads::ArtReads,
+    tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
+    pub nav: NavHistory,
+    doc_trail: navigation::DocTrail,
+    tabs: shell::Tabs,
+    /// The open map's name.
+    map: Option<String>,
+    /// The tags opened of late, the latest first.
+    recent: Vec<map::TagId>,
+    /// What the page has to open, which Home shows.
+    pub(crate) start: crate::web::start::Start,
 }
 
 impl App {
-    /// The window on the level `session` has open.
-    pub fn on(session: Session) -> Self {
+    /// The window with no map open.
+    pub fn new() -> Self {
         Self {
-            level: LEVELS.fetch_add(1, Ordering::Relaxed),
-            session,
+            level: next_level(),
+            session: Session::new(),
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
@@ -162,22 +274,23 @@ impl App {
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
-            page: Page::World,
-        }
-    }
-
-    pub fn front_page(&self) -> Page {
-        self.page
-    }
-
-    pub fn show_page(&mut self, page: Page) {
-        self.page = page;
-    }
-
-    /// Leave tool `page` for the level.
-    pub fn close_tool_page(&mut self, page: LinkPage) {
-        if self.page == Page::Link(page) {
-            self.page = Page::World;
+            camera_fov: crate::camera::DEFAULT_FOV,
+            filter: String::new(),
+            tags: TagDoc::new(tags::registry::Registry::builtin()),
+            tag_views: Default::default(),
+            tag_fields: Default::default(),
+            edits: Default::default(),
+            interact: Default::default(),
+            tag_run: None,
+            shader_graphs: Default::default(),
+            art_reads: Default::default(),
+            tag_homes: Default::default(),
+            nav: Default::default(),
+            doc_trail: Default::default(),
+            tabs: Default::default(),
+            map: None,
+            recent: Vec::new(),
+            start: Default::default(),
         }
     }
 
@@ -192,7 +305,26 @@ impl App {
 
     /// What the status bar says of the last command, while it is news.
     pub fn said(&self) -> Option<&str> {
-        self.log.status_for(Some(Doc::Map)).map(|s| s.text())
+        self.log.status_for(Some(self.log_doc())).map(|s| s.text())
+    }
+
+    /// The newest error nobody has seen, which the status bar keeps.
+    pub fn unseen_error(&self) -> Option<&str> {
+        self.log.unseen_error()
+    }
+
+    /// It was opened in the Log, or put away.
+    pub fn error_seen(&mut self) {
+        self.log.error_seen();
+    }
+
+    /// Whether the material of our own in front, or else the map, its level
+    /// or its tags, can undo and redo.
+    pub(crate) fn can_step(&self) -> (bool, bool) {
+        if let Some(id) = self.front_material() {
+            return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
+        }
+        self.map_can()
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -203,21 +335,19 @@ impl App {
         self.log_mut().error(msg);
     }
 
+    /// The document a line is logged for: the tag in front, else the level.
+    fn log_doc(&self) -> Doc {
+        self.front_tag_doc().map_or(Doc::Map, Doc::Tag)
+    }
+
     fn log_mut(&mut self) -> &mut Log {
-        self.log.front = Some(Doc::Map);
+        self.log.front = Some(self.log_doc());
         &mut self.log
     }
 
     /// Logs an error; the caller logs success its own way.
     fn ok_or_log<T>(&mut self, r: scenario_edit::Result<T>) -> Option<T> {
         r.map_err(|e| self.error(e.to_string())).ok()
-    }
-
-    /// Changes what is selected with `pick`, or logs why it did nothing.
-    /// There is no Back to keep a step for, and no sky to let go of.
-    fn picking<T>(&mut self, _taken: bool, pick: impl FnOnce(&mut Session) -> scenario_edit::Result<T>) -> Option<T> {
-        let made = pick(&mut self.session);
-        self.ok_or_log(made)
     }
 
     fn set_highlighted_uses(&mut self, placements: Vec<(BlockKind, usize)>) {
@@ -234,21 +364,52 @@ impl App {
         }
     }
 
+    /// The page's pictures are drawn in light: nothing turns it off.
+    pub(crate) fn lit(&self) -> bool {
+        true
+    }
+
+    /// The camera's lens: horizontal degrees across 4:3.
+    pub fn camera_fov(&self) -> f32 {
+        self.camera_fov
+    }
+
+    pub(crate) fn set_camera_fov(&mut self, fov: f32) {
+        if fov.is_finite() {
+            self.camera_fov = fov.clamp(crate::camera::MIN_FOV, crate::camera::MAX_FOV);
+            self.apply_camera_lens();
+        }
+    }
+
+    /// Puts the lens on the camera, once a frame: a framing keeps it.
+    pub(crate) fn apply_camera_lens(&mut self) {
+        crate::camera::apply_lens(self.session.camera_mut(), self.camera_fov);
+    }
+
     /// Runs one command. A failure is the log's.
     pub fn dispatch(&mut self, action: Action) {
+        if !matches!(action, Action::CloseDoc(_)) {
+            self.closes_after_all();
+        }
         match action {
+            Action::Undo | Action::Redo if self.front_material().is_some() => {
+                if let Some(id) = self.front_material() {
+                    self.step_material(id, action == Action::Undo);
+                }
+            }
             Action::Undo => {
-                if !self.session.undo() {
-                    self.info("Nothing to undo");
+                if !self.map_step(true) {
+                    self.edit_nothing(true);
                 }
             }
             Action::Redo => {
-                if !self.session.redo() {
-                    self.info("Nothing to redo");
+                if !self.map_step(false) {
+                    self.edit_nothing(false);
                 }
             }
             Action::Select(entry) => self.pick_entry(entry),
             Action::ToggleSelect(entry) => self.toggle_entry(entry),
+            Action::SelectMany(all) => self.session.select_many(all),
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
@@ -264,13 +425,96 @@ impl App {
             Action::EndGesture => self.session.end_gesture(),
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::SealEdit => self.session.seal(),
+            Action::SetField { block, index, field, value, merge } => self.set_field(block, index, &field, value, merge),
+            Action::EditSelection { field, edit, merge } => {
+                if let Err(e) = self.session.edit_selection(&field, edit, merge) {
+                    self.error(e.to_string());
+                }
+            }
+            Action::ConvertHill(index) => self.convert_hill(index),
+            Action::SnapToGround { align } => self.snap_to_ground(align),
+            Action::FacePoint(point) => self.face_point(point),
             Action::AddVolume { frame, kill } => self.add_volume(frame, kill),
+            Action::SetVolumeFrame { index, frame, merge } => {
+                let r = self.session.edit_volume_frame(index, &frame, merge);
+                self.ok_or_log(r);
+            }
+            Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
+            Action::LinkBsp(link) => {
+                let r = self.session.link_bsp(link);
+                if self.ok_or_log(r).is_some() {
+                    self.info(format!("Linked BSP {} to {}", link.from, link.to));
+                }
+            }
+            Action::SetAllowGrowth(allow) => {
+                self.session.set_allow_growth(allow);
+                self.tags.allow_growth = allow;
+            }
+            Action::Add(kind) => {
+                let r = self.session.add_entry(kind, None);
+                if let Some(n) = self.ok_or_log(r) {
+                    self.info(format!("added {kind:?} {n}"));
+                }
+            }
+            Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
+            Action::DuplicateEntry(kind, i) => self.duplicate_entry(kind, i),
             Action::PlaceAt(kind, like, at) => self.place_at(kind, like, at),
             Action::PlaceLabelAt { kind, at, facing, team, phase } => self.place_label_at(kind, at, facing, team, phase),
             Action::Delete => self.delete_picked(),
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
+            Action::SetCameraFov(fov) => self.set_camera_fov(fov),
             Action::SetLayers(layers) => self.layers = layers,
+            Action::Tag(action) => self.run_map_tag(action),
+            Action::Structure(command) => self.run_structure(command),
+            Action::Clipboard(action) => self.run_clip(action),
+            Action::Drop { payload, target } => self.run_drop(payload, target),
+            Action::Navigate(action) => {
+                if let Err(why) = self.go_to_tag(action) {
+                    self.error(why);
+                }
+            }
+            Action::Go(dest) => {
+                if let Err(why) = self.go(dest) {
+                    self.error(why);
+                }
+            }
+            Action::Material(action) => self.run_material(action),
+            Action::Disc(action) => {
+                if let Err(why) = self.run_disc(action) {
+                    self.error(why);
+                }
+            }
+            Action::UndoDoc(doc) => self.step_doc(doc, true),
+            Action::RedoDoc(doc) => self.step_doc(doc, false),
+            tab => self.dispatch_tab(tab),
+        }
+        // An edited tag's tab is kept: the next tag previewed does not take it.
+        if let Some(doc) = self.front_doc().filter(|&d| self.doc_dirty(d)) {
+            self.pin_doc(doc);
+        }
+    }
+
+    /// [`Self::dispatch`], by the name the native build's own commands call
+    /// it.
+    fn run(&mut self, action: Action) {
+        self.dispatch(action);
+    }
+
+    /// One step of `doc`'s own edits: a tag's, else the map's.
+    fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if let Doc::Material(id) = doc {
+            return self.step_material(id, undo);
+        }
+        let Doc::Tag(id) = doc else {
+            return self.dispatch(if undo { Action::Undo } else { Action::Redo });
+        };
+        let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
+        self.push_tag_patches();
+        match step {
+            Ok(Some(what)) => self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(doc))),
+            Ok(None) => self.edit_nothing(undo),
+            Err(why) => self.error(why),
         }
     }
 
@@ -292,7 +536,7 @@ impl App {
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
-        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options }
+        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options, filter: &self.filter }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
@@ -301,6 +545,7 @@ impl App {
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
+            filter: &self.filter,
             tool_options: &mut self.tool_options,
             log: &mut self.log,
         }

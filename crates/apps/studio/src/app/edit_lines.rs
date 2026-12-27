@@ -21,12 +21,15 @@
 //! of the tag no line says.
 use std::collections::BTreeSet;
 
+#[cfg(feature = "native")]
 use ::workspace::{BlockLine, Op, SetLine, TagEdit, hex_text};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Kind, Layout};
 
 use super::field_addr::{FieldAddr, FieldPath};
+#[cfg(not(feature = "native"))]
+use super::patch_lines::{BlockLine, Op, SetLine, TagEdit, hex_text};
 use super::tag_api;
 use super::tag_doc::{Access, TagDoc};
 

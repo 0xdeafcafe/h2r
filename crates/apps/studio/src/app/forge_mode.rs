@@ -120,7 +120,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::NameVolume { .. }
         | Action::LinkBsp(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
-        Action::BuildGround | Action::Encounter(_) => HIDDEN[4].1,
+        Action::BuildGround | Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
         Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,

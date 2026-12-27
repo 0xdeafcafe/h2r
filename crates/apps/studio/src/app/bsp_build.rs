@@ -76,7 +76,7 @@ impl BuildOp {
             BuildOp::Bridge => "Bridge",
             BuildOp::Fill => "Fill",
             BuildOp::Mirror => "Mirror",
-            BuildOp::CopyHalf => "Copy a half over",
+            BuildOp::CopyHalf => "Copy half",
             BuildOp::Weld => "Weld",
             BuildOp::Delete => "Delete",
         }

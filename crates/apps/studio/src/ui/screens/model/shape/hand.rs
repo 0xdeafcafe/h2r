@@ -192,7 +192,7 @@ impl Shape {
     }
 
     /// The point the arms stand on.
-    fn stands(&self, mesh: &Mesh) -> Option<Vec3> {
+    pub(super) fn stands(&self, mesh: &Mesh) -> Option<Vec3> {
         let middle = mesh_tool::selection_centre(mesh)?;
         Some(match self.about {
             About::Middle => middle,

@@ -33,6 +33,7 @@ use crate::ui::tags::{TagsUi, class, disc, preview};
 /// A group shows this many until it is asked for the rest.
 const FEW: usize = 4;
 /// The rows the Index is asked for of each kind of link.
+#[cfg(feature = "native")]
 const LISTED: usize = 200;
 
 /// The two panes.
@@ -87,7 +88,7 @@ impl Target {
     /// The path a person copies.
     fn path(&self) -> String {
         match self {
-            Target::Disc { key, .. } | Target::Node(Address::Tag { key, .. }) => ::workspace::edits::key_text(key),
+            Target::Disc { key, .. } | Target::Node(Address::Tag { key, .. }) => key.to_string(),
             Target::Node(Address::Map(map)) => map.clone(),
             Target::Node(a) => a.to_string(),
         }
@@ -244,7 +245,11 @@ impl Links {
         let address = Address::tag(key);
         let map = app.shown_map_name().map(str::to_owned);
         if self.index.as_ref().is_none_or(|(a, m, data)| *a != address || *m != map || data.is_none()) {
+            #[cfg(feature = "native")]
             let data = crate::api::bench::links_up_to(app, &address, LISTED);
+            // The page has no index of every map: the open one's links are all.
+            #[cfg(not(feature = "native"))]
+            let data = None;
             self.index = Some((address.clone(), map.clone(), data));
         }
         let data = self.index.as_ref().and_then(|(_, _, data)| data.as_ref());
@@ -453,7 +458,9 @@ fn row_menu(ui: &Ui, id: &str, at: &crate::ui::kit::touch::Touch, item: &Item) -
 /// Open what a row of the tag at `from` goes to, in a tab `beside` the
 /// front one or a tab of its own. A level opens with the tag in front, but
 /// from the scenario it is the level itself.
+#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &mut Vec<Action>) {
+    #[cfg(feature = "native")]
     if let (Target::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
         && key.group.0 != *b"scnr"
     {
@@ -466,7 +473,7 @@ fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &
     let here = match target {
         _ if app.browsing().is_some() => None,
         Target::Disc { map, tag, .. } => app.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map)).then_some(TagId(*tag)),
-        Target::Node(Address::Tag { key, .. }) => tag_api::find_tag(&app.tags, &::workspace::edits::key_text(key)),
+        Target::Node(Address::Tag { key, .. }) => tag_api::find_tag(&app.tags, &key.to_string()),
         Target::Node(_) => None,
     };
     if let Some(id) = here {
@@ -481,6 +488,7 @@ fn open(app: &mut App, from: &Address, target: &Target, beside: bool, actions: &
         Target::Disc { map, tag, field, .. } => {
             actions.push(Action::Disc(DiscAction::Open { map: map.clone(), tag: TagId(*tag), field: field.clone() }));
         }
+        #[cfg(feature = "native")]
         Target::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
         // Through the one resolver of links (`App::go`), as every other is.
         Target::Node(a) => {

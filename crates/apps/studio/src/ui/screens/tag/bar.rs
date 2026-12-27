@@ -54,11 +54,16 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
         ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.id()),
         ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.id()),
     ];
-    if let Some(k) = frame::kind_tab_of(&link.address) {
+    let kind = frame::kind_tab_of(&link.address);
+    // Few of the kinds' editors are in the browser (`form` says so).
+    #[cfg(not(feature = "native"))]
+    let kind = kind.filter(|_| matches!(&link.address, Address::Tag { key, .. } if crate::app::shell::kind_here(key.group)));
+    if let Some(k) = kind {
         let at = usize::from(k.lens != "primary");
         out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
         for (n, (lens, words)) in k.views.iter().skip(1).enumerate() {
-            out.insert(at + 1 + n, (*words, "Shows how it is held in a headset", *lens));
+            let does = if *lens == "mouth" { "Shows the words of a line, and the mouth that says them" } else { "Shows how it is held in a headset" };
+            out.insert(at + 1 + n, (*words, does, *lens));
         }
     }
     if link.lens == View::Live.id() {
@@ -144,6 +149,11 @@ pub(in crate::ui::screens) fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option
         menu::open_below(ui, MORE_LIST, false);
     }
     let entry = id.and_then(|id| cx.app.shown_tags().tag(id).cloned());
+    #[cfg(not(feature = "native"))]
+    if let Some(_list) = menu::popup(ui, MORE_LIST) {
+        super::browser::whole(ui, cx.app, link, entry.as_ref(), cx.actions);
+    }
+    #[cfg(feature = "native")]
     if let Some(_list) = menu::popup(ui, MORE_LIST) {
         let maps = cx.app.index().ok().and_then(|ix| ix.reach(&link.address)).map(|m| m.len());
         let unsaved = match &entry {
@@ -189,7 +199,7 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
     };
     let mut names = vec!["Every level".to_owned()];
     if let Some(map) = &level {
-        names.push(format!("Only {}", app.halo2_card(map).map_or(map.as_str(), |card| card.name.as_str())));
+        names.push(format!("Only {}", app.name_of_map(map)));
     }
     let options: Vec<&str> = names.iter().map(String::as_str).collect();
     // The last choice made for the level holds for every tag of it.
@@ -202,6 +212,8 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
         Access::Edit if level.is_none() => Some("Open a level to keep an edit to it alone"),
         Access::Edit => None,
     };
+    #[cfg(not(feature = "native"))]
+    let off = off.or(Some("Not in the browser: an edit for one level alone is kept in a package. The copy you save here is the open map with every edit in it"));
     let tip = Tip::new(REACH_WORDS, "Which levels the edits you save to this tag change");
     let picked = Combo::new("tag-reach", tip, options[on], width)
         .bar()
@@ -209,6 +221,7 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
         .change(if only { Change::Level } else { Change::None })
         .off(off)
         .choose(ui, &options, on);
+    #[cfg_attr(not(feature = "native"), allow(unused_variables))]
     let (reach, to) = match (picked, level) {
         (Some(0), _) => (Reach::Everywhere, Scope::Everywhere),
         (Some(_), Some(map)) => (Reach::Level, Scope::Level(map)),
@@ -217,6 +230,7 @@ pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id:
     if let Err(why) = app.set_reach(reach) {
         st.panel.problem = Some(why);
     }
+    #[cfg(feature = "native")]
     if to != scope {
         st.set_scope(app, &key, to);
     }

@@ -211,24 +211,6 @@ if [[ -f "$h1" ]]; then
   detail halo1-banner --halo1 "$h1" --halo1-map bloodgulch --crop 'win:###outliner' --crop-height 260
 fi
 
-## Playlists
-
-detail hopper-list --tool playlists --hopper default --playlist 2 --crop 'win:###playlists-list'
-shot hopper-playlist --hopper default --playlist 2
-detail hopper-entries --hopper default --playlist 2 --crop 'win:###playlists-entries' --crop-height 372
-# The map picker, open.
-detail hopper-map-picker --hopper default --playlist 2 --do 'click ##map#1' \
-  --crop 'win:###playlists-entries' --crop 'win:##Combo' --crop-height 300
-# Edit hands the entry's variant to the variant tool as a copy.
-shot hopper-edit --hopper default --playlist 2 --do 'click ###playlists-entries>Edit#0'
-# A preset, the raw fields, and a validation error.
-shot hopper-preset --hopper default --playlist 1 --preset 0
-detail hopper-preset-panel --hopper default --playlist 1 --preset 0 --crop 'win:###playlists-inspector' --crop-height 560
-detail hopper-raw --hopper default --playlist 2 --do 'click Advanced: raw fields; move win:###playlists-inspector; wheel -20' \
-  --crop 'win:###playlists-inspector'
-detail hopper-error --hopper default --playlist 2 --do 'click ##hopper-title; key end; key backspace*40' \
-  --crop 'win:###playlists-entries' --crop-height 430
-
 ## HUD
 
 # Lockout's Master Chief HUD with the shield meter selected.

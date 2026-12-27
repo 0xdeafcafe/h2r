@@ -71,6 +71,9 @@ pub const SCENARIO_OWNED: &str = "the scenario tag's bytes belong to the Scenari
      placements there); shown as in the source";
 /// Why a tag has no fields here.
 pub const NO_DATA: &str = "no data in this map: the tag lives in a shared map";
+/// Why the browser shows no fields of a structure's own tags.
+#[cfg(not(feature = "native"))]
+pub const BSP_NOT_SENT: &str = "Not in the browser: it lies in a structure's own bytes, which the page is not sent";
 pub const NO_LAYOUT: &str = "no layout for this group in the registry";
 pub const TOO_SHORT: &str = "shorter than its group's root layout";
 /// Why a block may not grow past the elements it had in the source: the
@@ -859,7 +862,16 @@ impl TagDoc {
         }
         let mut bsp_regions = HashMap::new();
         for (offset, size) in bsp_sizes {
-            bsp_regions.insert(offset, map.read_file_range(offset, u64::from(size))?);
+            let region = map.read_file_range(offset, u64::from(size));
+            // The page is sent the metadata and not each structure's bytes
+            // (docs/apps/studio-web/viewport-desk.md, "What the page is sent").
+            #[cfg(not(feature = "native"))]
+            if region.is_err() {
+                let of = |t: &&mut TagEntry| t.bsp.as_ref().is_some_and(|b| b.space.file_offset == offset);
+                tags.iter_mut().filter(of).for_each(|t| t.access = Access::None(BSP_NOT_SENT));
+                continue;
+            }
+            bsp_regions.insert(offset, region?);
         }
         let by_id = tags.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let parents = map

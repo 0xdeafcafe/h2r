@@ -59,6 +59,12 @@ impl Run {
     }
 }
 
+/// A picture's texels for `room` points.
+pub(super) fn texels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
+    let scale = ui.io().display_framebuffer_scale();
+    [0, 1].map(|i| ((room[i] * scale[i].max(1.0)).round() as u32).clamp(8, 4096))
+}
+
 /// The last part of a tag's path.
 pub(super) fn leaf(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)

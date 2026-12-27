@@ -42,7 +42,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 40 pt rail (the one rail, `theme::RAIL_W`), pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
 | `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
 | `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
-| `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
+| `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels |
 
 `theme::Space` supplies the sizes. Read them through `theme::space()` at
 draw time. For a list with thumbnails, give the row, height limit and
@@ -139,8 +139,8 @@ middle when that component alone is too wide.
 | Interaction | Bare commands at rest. Hover and press are the surface's (`#262E3A`, `#212833` on the canvas). A persistent tool or view uses `#2E2D55`, then `#38366A` on hover and `#272649` while pressed. See [Control states](design-interaction.md#control-states) |
 | Accent | `#9B8AFF` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
-| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
-| Pages | **Home** stays pinned first, followed by **World**, **Scripts** and **Cinematics** while a level is open, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip, the menu that opens it, the page's header and its empty states (`theme::type_glyph::address`, `fonts_page`, `strings_page`, `tags_home`, `app::commands::catalogue`, `controls::view_state_marked`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
+| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Geometry, Playtest, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Pages | **Start** stays pinned first, followed by **World**, **Scripts** and **Cinematics** while a level is open, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip, the menu that opens it, the page's header and its empty states (`theme::type_glyph::address`, `fonts_page`, `strings_page`, `tags_home`, `app::commands::catalogue`, `controls::view_state_marked`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
 | Navigation | Selected lenses, drawer tabs and inspector section tabs (`controls::section_tabs`) use the same 2 pt accent underline and Medium label as documents, the underline whole above the hairline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb; its label sits 5 pt after the track and the switch keeps 8 pt clear after the label, so a label never reads as the next control's (`controls::switch`). In a toolbar a setting is a toggle button with its word inside, lit while on (`controls::toggle_button`), not a switch between two words. Disabled controls retain their place and expose the reason when available |
@@ -229,23 +229,20 @@ See [The form](editor-tags.md#the-form) for element controls.
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
 | A range | One bar, two handles | `range_bar` |
-| A curve | A mini graph; dragging along it scrubs | `mini_curve` |
 | A colour | A swatch that opens its picker | `swatch` |
-| A time of day | The day's sky as a bar with the sun on its arc | `sky_bar` |
-| A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
+| A choice that changes the look | Tiles that show it | `thumbnail_grid` |
 | The last operation's options | A head naming it over its values, shown only while there is one | `last_op_head` |
 | One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
-| A passive count or fact (`39 built-in`) | An outlined badge in the dim ink, no fill, so it never outweighs a control beside it; a row of them wraps each whole | `count_badge` |
 | A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `theme::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge
  [• | / | ▣]  (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)     [👁 Visual]
 
- value_bar               dial        direction_ball   sky_bar
- [Width ▓▓▓▓▓░░░░ 0.25]   ( ◜◝ )       (  ·☀  )        [night ╱ dawn ☀ noon ╲ dusk night]
-        ^ number only      Sharp        drag the         drag the sun along the day
+ value_bar               dial        direction_ball
+ [Width ▓▓▓▓▓░░░░ 0.25]   ( ◜◝ )       (  ·☀  )
+        ^ number only      Sharp        drag the
           on hover/drag                 light round
 ```
 
@@ -260,7 +257,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 
 ### Custom editors
 
-A custom editor (mesh tools, Environment, sound, music, lipsync,
+A custom editor (mesh tools, sound, music, lipsync,
 cinematics, fonts, effects, encounters, model setup, main menu, HUD) is
 designed for its subject. A lane's report carries the page's ASCII mockup
 and the page matches it.

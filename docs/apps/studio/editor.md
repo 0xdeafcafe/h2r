@@ -14,8 +14,8 @@ The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
 adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
-menu, the About window, the process name, the browser tab, Home's
-wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
+menu, the About window, the process name, the browser tab, the Start
+Page's heading and `h2 studio --help`. The docs call it
 Studio.
 
 **About.** The app menu's About ick opens ick's own About window on every
@@ -108,8 +108,8 @@ no menu bar of its own: the menus are the system's
   **Export map...**, **Share map**, open a package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
-  selection, **Editors** (start the map, playlist, UI screen,
-  HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
+  selection, **Editors** (start the map, playlist, UI screen
+  or HUD editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The title, menus and toolbar** (`ui/shell/`): the find box, every
@@ -129,7 +129,7 @@ no menu bar of its own: the menus are the system's
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Level** pane and a shared
   **World** surface (Game or Draft). **Level tools** opens Cinematics,
-  Playtests and Simulations, Pending changes or Render passes. **Playtests and Simulations** checks spawns,
+  Playtest, Pending changes or Render passes. **Playtest** checks spawns,
   objectives and routes after each edit ([playtest.md](playtest.md#level-readiness)). The Level pane has the
   placements specific to the level. The Tags home groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
@@ -177,32 +177,14 @@ no menu bar of its own: the menus are the system's
   step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
   Other selected placements ride along with the
   primary's move and turn; one drag is one undo step.
-- **Inspector** (right, `ui/inspector.rs`): the selection's typed fields
-  under Transform, Object, Spawn and Settings. Position is x, y, z;
-  rotation yaw, pitch and roll in degrees; facing in degrees; the
-  palette index and tag references are searchable combos of tag names;
-  flags are a checkbox per bit and the netgame flag type a named combo;
-  other integers are bounded drags (team, respawn time). Read-only fields
-  are disabled; each field's tooltip gives its offset and evidence. With
-  several placements selected it shows the fields they all have; a field
-  whose values differ is marked `*`, and an edit (one component, one bit
-  or the whole value) applies to all of them as one undo step
-  (`Session::edit_selection`).
-  For one placement with an object or item reference, **Tags** shows the
-  tag chain from that placement. Open a tag node to edit its fields with
-  the Tags tool's panel (`fields::panel`). Named links lead to the object
-  model and other dependencies, with other links under **All references**.
-  The **Show in** button opens a tag whose metadata lives in a shared cache
-  in the Tags tool, read-only. An edit affects every use of the tag. **Undo
-  tag edit** and **Redo tag edit** step through the tag's history, its
-  fields and its editor's steps alike ([studio-flow.md](studio-flow.md),
-  "Shared patterns"). The map save includes the tag edits alongside the
-  placement edits.
-  A reference field's **Show this tag** button focuses the target in the
-  inspector and keeps the placement selected. Breadcrumbs lead back to
-  any ancestor. **Back** and **Forward**, Alt+Left and Alt+Right, and the
-  mouse's back and forward buttons step through tag and placement
-  history. Returning to a field opens its block and scrolls to it.
+- **Properties** (right, `ui/screens/world/properties.rs`): the selection's
+  fields ([editor-scenario.md](editor-scenario.md#properties)). With several
+  placements selected it shows the fields they all have; a field whose values
+  are not the same says **differ**, and an edit (one component, one bit or the
+  whole value) applies to all of them as one undo step
+  (`Session::edit_selection`). A reference opens its tag in a tab; an edit
+  there affects every use of the tag, and the map save includes it alongside
+  the placement edits. With nothing selected it is about the level.
 - **Game** and **Log** (bottom). Game shows the session, player and
   advanced pairing controls. Log shows every action's result, with
   errors in red.
@@ -519,9 +501,9 @@ studio crate only draws them and turns input into actions.
     holds the packages, the Halo 1 source and the overlay. Tested without
     a window (`app/tests.rs`).
   - `ui.rs`: the ImGui shell and the scenario tool's windows; it only
-    turns input into `Action`s and draws `App`. `ui/inspector.rs` and
-    `ui/outliner.rs` hold the inspector's typed fields and the
-    outliner's filter and click rules; `ui/playlists.rs`, `ui/ui_screens.rs` and `ui/tags.rs` draw the
+    turns input into `Action`s and draws `App`. `ui/screens/world`
+    holds the World's panes and `ui/outliner.rs` the
+    filter and click rules of a list of placements; `ui/ui_screens.rs` and `ui/tags.rs` draw the
     other tools.
   - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;

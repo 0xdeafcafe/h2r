@@ -1,12 +1,11 @@
 //! Studio's tools as pages of the strip (docs/apps/studio/frame.md, "Tool
-//! pages"): Make, the image editor, History, Clouds, the
-//! keyboard shortcuts, New picture, Generate lightmaps and the component
-//! kit each open as one
-//! tab of the document strip, a [`LinkPage`], never as a window over the
+//! pages"): Make, History, Clouds, the keyboard shortcuts, New picture,
+//! Generate lightmaps, Bots and training and the component kit each open as
+//! one tab of the document strip, a [`LinkPage`], never as a window over the
 //! frame. A second open brings the same tab forward.
 //!
 //! Most tools keep the switch they always had (`maker.ui.open`,
-//! `image_panel.open`, `history.shown`, `environment.clouds_editor`,
+//! `history.shown`, `environment.clouds_editor`,
 //! `new_asset.form.open`, `light_bake.dialog.open`), set by
 //! the buttons and calls that open them. [`App::sync_tool_pages`] keeps
 //! each switch and its tab in step, both ways, from what changed since the
@@ -22,12 +21,12 @@ use crate::app::App;
 /// The tools that are pages.
 pub const TOOL_PAGES: [LinkPage; 8] = [
     LinkPage::Make,
-    LinkPage::ImageEditor,
     LinkPage::History,
     LinkPage::Clouds,
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
+    LinkPage::Training,
     LinkPage::Kit,
 ];
 
@@ -66,9 +65,7 @@ impl LinkPage {
         matches!(
             self,
             LinkPage::Make
-                | LinkPage::ImageEditor
                 | LinkPage::Clouds
-                | LinkPage::Textures
                 | LinkPage::Strings
                 | LinkPage::Fonts
         )
@@ -81,7 +78,6 @@ impl App {
     fn tool_switch(&self, page: LinkPage) -> Option<bool> {
         Some(match page {
             LinkPage::Make => self.maker.ui.open,
-            LinkPage::ImageEditor => self.image_panel.open,
             LinkPage::History => self.history.shown,
             LinkPage::Clouds => self.pairing.environment.clouds_editor,
             LinkPage::NewPicture => self.new_asset.form.open,
@@ -93,7 +89,6 @@ impl App {
     fn set_tool_switch(&mut self, page: LinkPage, on: bool) {
         match page {
             LinkPage::Make => self.maker.ui.open = on,
-            LinkPage::ImageEditor => self.image_panel.open = on,
             LinkPage::History => self.history.shown = on,
             LinkPage::Clouds => self.pairing.environment.clouds_editor = on,
             LinkPage::NewPicture => self.new_asset.form.open = on,

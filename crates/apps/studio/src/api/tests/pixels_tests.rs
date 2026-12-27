@@ -281,15 +281,15 @@ fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
 #[test]
 fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
     let (t, mut app, mut api) = opened("pixels-preview");
-    // No map is open: no users, so the first subject is the sphere.
+    // No map is open: no users, so the first subject is the plane.
     let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": [96, 72]}));
-    assert_eq!(v["subject"], json!({"kind": "shape", "shape": "sphere"}));
+    assert_eq!(v["subject"], json!({"kind": "shape", "shape": "plane"}));
     assert_eq!(v["users"], json!([]));
     assert_eq!(v["shapes"], json!(["sphere", "cube", "plane"]));
     assert_eq!((v["width"].as_u64(), v["height"].as_u64()), (Some(96), Some(72)));
     assert!(v["painted"].as_u64().unwrap() > 0);
     assert_eq!(v["painted"], v["triangles"], "every face of a shape shows the bitmap");
-    assert!(v["covered"].as_u64().unwrap() > 96 * 72 / 10, "the sphere fills the picture");
+    assert!(v["covered"].as_u64().unwrap() > 96 * 72 / 10, "the plane fills the picture");
 
     // The cube, written as a PNG.
     let out = t.path("out/cube.png").display().to_string();
@@ -311,9 +311,9 @@ fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
     let turned = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"yaw": 2.0, "size": [96, 72]}));
     assert_ne!(turned["sha"], painted["sha"]);
 
-    // `first` with no users is the sphere again; an unknown subject is refused by name.
+    // `first` with no users is the plane again; an unknown subject is refused by name.
     let first = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "first", "size": [96, 72]}));
-    assert_eq!(first["subject"]["shape"], "sphere");
+    assert_eq!(first["subject"]["shape"], "plane");
     for p in [json!({"subject": "weap:objects\\weapons\\nope"}), json!({"size": [4, 4]})] {
         assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, p.clone())), code::INVALID_PARAMS, "{p}");
     }
@@ -347,7 +347,7 @@ fn the_preview_shades_the_draft_in_its_slot_and_says_what_it_is_not() {
     // and `auto` leaves the choice to it.
     let from = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "auto", "from": "mode:objects/crate/crate", "size": size}));
     assert_eq!(from["from"], json!(["mode:objects\\crate\\crate"]));
-    assert_eq!(from["subject"]["shape"], "sphere");
+    assert_eq!(from["subject"]["shape"], "plane");
     assert!(from["why"].as_str().is_some_and(|w| w.contains("nothing")));
     for p in [json!({"mode": "rendered"}), json!({"from": 3})] {
         assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, p.clone())), code::INVALID_PARAMS, "{p}");

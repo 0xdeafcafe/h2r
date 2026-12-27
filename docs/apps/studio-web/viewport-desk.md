@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, the ground, water, paths, encounters, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds only under `native`: block-out, sculpt, paint, the BSP tools, the ground, water, paths, encounters, creatures, cinematics, lighting, decals, Forge. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -88,11 +88,13 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 
 | Module | Native | Browser |
 |---|---|---|
-| `app` | `app.rs` | `app/browser.rs`: the native `editing`, `log`, `mesh_tool`, `shortcuts`, `world_tool` and `shell/page`, and an `App` of one `Session`, its layers, its log and the page in front. It is the `Stage` |
-| `app::Action` | every command | the level's: picking, moving, adding, undo |
-| `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `controls::{overlay, popup_anchor}`, `frame::rect` and `interact::keys`, and a `Studio` of the viewport, the picture and the shell |
-| the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells |
-| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `crates/apps/studio/src/web/shell.rs`: the menu bar, then a level's screens (`crates/apps/studio/src/web/level.rs`) or the docked tag panels |
+| `app` | `app.rs` | `app/browser.rs`: the native files of the level's edits, the tags (`tag_doc`, `tag_api`, `tag_run`), the log, the panes and the chain, and an `App` of one `Session` and one `TagDoc`. It is the `Stage`. `app/browser/` has what differs: the open map (`documents.rs`), the tabs and pages (`pages.rs`) |
+| `app::Action` | every command | the level's, the tags' and the tabs' |
+| `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `tags`, `library`, `interact` and what they use, and a `Studio` of the viewport, the picture, the Library, the tag form and the shell |
+| Home | `ui/workspace.rs` | `ui/screens/browser_start.rs`: what to open, and the disc's maps |
+| the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Console | `ui/shell/browser_panes.rs`: Log, Not in the browser |
+| the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells, what is being read, the error nobody has seen |
+| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `crates/apps/studio/src/web/shell.rs`: the menu bar and the page's events, over `crates/apps/studio/src/web/editor.rs`, which holds the `App` and the `Studio` |
 
 A screen builds in the browser when it names only what these two files have. The compiler lists the rest. It uses `cx.studio.viewport`, not a `ViewportView` of its own, so the camera and the tool in hand outlive a change of page.
 
@@ -101,19 +103,40 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | `browser_world`, which stands in: the picture, the viewport, five tools of the strip (Select, Move, Rotate, Scale, Volume) with their keys, undo, redo, go to, duplicate, delete. `App::world_tool_off` refuses the rest. The native World screen takes its place once it builds here |
-| Tag | none: a tag opens in the docked Tag data panel |
+| World | the native one, with the tools of `world::hand::all` that need only the level: Select, Move, Rotate, Size, Place and Volume. `App::world_tool_off` refuses the rest. `World::picture` draws the page's own picture ("The picture") |
+| the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
+| Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
+| Home | `browser_start` |
+| Tag | the native one: the form, Bytes, Changes, History and Links. A part that needs a picture, a sound, the running game or a package says "Not in the browser" where it would show |
+| Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems and its preview, which the page's own device draws (`app::graph_picture`). The preview of a disc material, a picture's thumbnail and an object to stand on say "Not in the browser", and Code has no Override |
+| the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
 
 | Part | Waits for |
 |---|---|
-| the shell's rows | the title, the menus, the toolbar, the document tabs and the panes at the foot (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,window_panes,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s |
-| keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
+| the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
+| keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World | the screen itself (`ui/screens/world`): its `Hand` tools name the native `App`'s water, palettes and level tabs, and each pane needs its document (the outliner and Properties read `TagDoc`, the Library reads files and packages) |
+| World: water, sky, light, ground, paint, building, geometry, squads, events, Path | each tool's document is the native `App`'s, with files beside the map |
+| World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
+| World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
+| World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
+| Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
-| Tag | the screen itself (`ui/screens/tag`). `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
+| Material: the disc's look, thumbnails, an object to stand on | the textures and the models ("What the page is sent"). `app/browser/art.rs` answers each read of one, and `app/browser/object_picture.rs` stands for the game's object stage |
+| a tag's picture and sound | the page is not sent the raw data they are made of ("What the page is sent") |
+
+### What the page is sent
+
+The page never has the whole map. A read of anything else is an error that names its offset (`hostfs`).
+
+| Bytes | Sent | So |
+|---|---|---|
+| the header, the tag index, the strings, the metadata | with the map | every tag in it opens, with its form, its bytes and its links |
+| what the scenario document reads of the map and its shared maps | with the level | the level's shape, placements and lists |
+| a structure's own bytes | only what the level read | `TagDoc::load` leaves the region out, and its tags say why they do not open (`tag_doc::BSP_NOT_SENT`) |
+| textures, models, animation, sound | no | no preview, no player, a grey level |
 
 ### In a screen
 
@@ -160,7 +183,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `game_setup` (`siege`, `firefight`) | `game_setup` | no | host calls in `app/game_setup.rs`, `crate::play` in `firefight.rs` |
 | `playtest`, `readiness` | `placements`, `playtest`, `readiness` | no | host calls in `app/playtest_static.rs` |
 | `map_text` | `picture_marks`, `placements` | by `sync_map_text` | reads its file through `hostfs` |
-| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser keeps its tags in `WebDoc` ("Open points") |
+| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
 | `physics_lab` | `world_marks` | no | `app/physics_lab.rs` names `crate::play` |
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
 | `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made; `NavHistory` is std types |
@@ -218,7 +241,6 @@ Free functions that take the whole `App` change their parameter the same way:
 | `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | no light |
 | `ui::forge_palette::{armed, armed_block, place_at_hit}`, `forge_variants.armed` | `viewport.rs`, `tools` | `Stage::{forge_armed, forge_block, forge_place, forge_disarm}` | nothing armed |
 | `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `api::camera_track::scrub_at` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | no track is open |
-| `ui::path_tool::{panel, pieces_dialog}` | `ViewportView::draw` | `Stage::path_panel` | nothing |
 | `ui::camera_track::point_menu`, `ui::screens::cinematic::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | nothing |
 | `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::browsing`, `Desk::location`, `Desk::level_tab` | the tag form's open tag |
 | `shown_map_name`, `open_shown_map`, `shown_raw_files` | `placements` (the hill's look) | `MapFiles` | the files the worker sent |
@@ -269,7 +291,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 ## The picture
 
-`viewport/edit_picture.rs` (`EditPicture`) is the browser's. It keeps a `scenario_edit::render::Viewport` and a `LevelPicture` for the open level, draws them once a frame into one texture and answers its id; `BrowserWorld` puts it on screen as the item the viewport reads. It uploads again when the session's `markers_rev` or `placement_rev`, or the layers, change.
+`viewport/edit_picture.rs` (`EditPicture`) is the browser's. It keeps a `scenario_edit::render::Viewport` and a `LevelPicture` for the open level, draws them once a frame into one texture and answers its id; `World::picture` (`ui/screens/world/mod.rs`) puts it on screen as the item the viewport reads. It uploads again when the session's `markers_rev` or `placement_rev`, or the layers, change.
 
 | Part | Drawn |
 |---|---|
@@ -316,8 +338,7 @@ Callers that hold only `&App` pass the piece a function reads.
 | Function | Called from | Takes |
 |---|---|---|
 | `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs` | `&Modeling` |
-| `nav::label` | `api/nav_mesh.rs`, `ui/inspector.rs` | `&Session` |
-| `mirror::edited_game_type` | `ui/inspector/placement.rs` | nothing |
+| `nav::label` | `api/nav_mesh.rs` | `&Session` |
 | `playtest::{count_shown, refused_shown}` | `app/library.rs`, `api/view.rs` | `&playtest_shown::Shown` |
 
 `api/view.rs` (`draw_framed`) holds `&mut App` and makes a desk.
@@ -327,7 +348,7 @@ Callers that hold only `&App` pass the piece a function reads.
 | Need | Where | Change |
 |---|---|---|
 | the gizmo (built) | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
-| `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
+| `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` (`ui/outliner/rows.rs`) | several | built under both features |
 | the clock (built) | `viewport.rs`, `daylight`, `app/environment.rs`, `app/sky_pick.rs` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`) |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features (built) | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-picture`, `gfx`, `editor-core` and `geometry-edit` for both; `viewport`, `camera`, `perf` and `theme` under `any(native, web)`, `app` and `ui` from the browser's files. A test of the web build alone leaves them out: their tests draw through the native headless frame |
@@ -351,7 +372,7 @@ Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 
 
 ## Open points
 
-- `tags` in the browser: `WebDoc` is not `TagDoc`. The palette and the revision can come from the `Session`'s own map; the decals need `fx` over a shared tag trait, or stay off.
+- `tags` in the browser: `TagDoc` is there; the desk's decals still need `fx` to build, or stay off.
 - The size of the browser module with these crates in it.
 
 ## Not verified

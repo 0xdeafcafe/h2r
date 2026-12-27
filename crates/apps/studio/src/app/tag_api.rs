@@ -18,7 +18,8 @@ use tags::registry::{Field, Kind, Layout};
 use super::tag_doc::{Access, BlockOp, TagAction, TagDoc, TagWrite};
 
 mod names;
-pub use names::{display_name, element_name, path_leaf, path_name, placement_label, placement_name};
+pub(crate) use names::reference_target;
+pub use names::{block_name, display_name, element_name, path_leaf, path_name, placement_label, placement_name};
 
 mod chain;
 pub use chain::{Chain, DEFAULT_DEPTH, MAX_DEPTH, Node, chain, placement_root};

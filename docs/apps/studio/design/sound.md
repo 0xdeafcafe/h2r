@@ -163,4 +163,4 @@ can undo ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 
 A sound that loops with a start and an end is the music editor's (`lsnd`). The
 mouth that goes with a line is made again when the take is saved, and drawn by
-hand in the sound's own tag.
+hand on [Lips](../lips.md), beside the sound's wave.

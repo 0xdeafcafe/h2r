@@ -24,8 +24,10 @@ enum Stack {
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
+    #[cfg(feature = "native")]
     Events,
     /// Where the ready-made structures stand ([`super::standing`]).
+    #[cfg(feature = "native")]
     Structures,
 }
 
@@ -35,7 +37,9 @@ impl App {
         [
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_newest()),
+            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
         ]
         .into_iter()
@@ -54,7 +58,9 @@ impl App {
         [
             (Stack::Placements, placements),
             (Stack::Tags, self.tags.oldest_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
         ]
         .into_iter()
@@ -97,7 +103,7 @@ impl App {
         self.sync_tags();
         match self.model_next(undo) {
             None => false,
-            Some(Some(step)) => self.take_step(step, undo),
+            Some(Some(step)) => self.take_map_step(step, undo),
             Some(None) => {
                 self.run_model(if undo { ModelAction::Undo } else { ModelAction::Redo });
                 true
@@ -111,11 +117,11 @@ impl App {
     pub(super) fn map_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         let next = if undo { self.map_top() } else { self.map_redo() };
-        next.is_some_and(|step| self.take_step(step, undo))
+        next.is_some_and(|step| self.take_map_step(step, undo))
     }
 
     /// Step `serial` of `stack` back (`undo`) or again.
-    fn take_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         match stack {
             Stack::Placements => {
                 if let Some(why) = self.session.step_refusal(undo) {
@@ -128,6 +134,7 @@ impl App {
                 }
                 done
             }
+            #[cfg(feature = "native")]
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {
@@ -135,6 +142,7 @@ impl App {
                 }
                 label.is_some()
             }
+            #[cfg(feature = "native")]
             Stack::Structures => {
                 let label = self.structures_step(undo);
                 if let Some(label) = &label {

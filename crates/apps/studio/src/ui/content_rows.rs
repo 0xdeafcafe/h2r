@@ -22,12 +22,13 @@ pub enum Row {
     All,
     /// Scenario tags: the open scenario's tags.
     MapTags,
-    /// Level > Lightmaps: the World's Environment tool on its Bake section.
+    /// Level > Lightmaps: the World's Light tool on its Bake section.
     Lightmaps,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
-    /// Playtests and Simulations.
+    /// The Superbounce view of Bots and training.
     EngineSimulations,
+    /// Game > Physics: the World's physics pane.
     EnginePhysics,
     MapReview,
     /// Game > Pending edits.
@@ -65,11 +66,20 @@ pub(crate) fn run(app: &mut App, row: Row) {
         Row::MapTags => frame::show_map_tags(app),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
-        Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
+        Row::EnginePhysics => {
+            // The tab it has now: the tool in hand stays.
+            let tab = app.level_tab().unwrap_or_default();
+            app.choose_level_tab(tab);
+            app.physics_lab.open = true;
+        }
+        Row::EngineSimulations => {
+            app.training.view = crate::app::training::View::Superbounce;
+            app.dispatch(Action::OpenPage("training".into()));
+        }
+        Row::MapReview => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
-            app.physics_lab.open = matches!(row, Row::EnginePhysics);
-            app.map_review.open = matches!(row, Row::MapReview);
-            if app.map_review.open && !app.map_review.running()
+            app.map_review.open = true;
+            if !app.map_review.running()
                 && (app.review_stale() || app.map_review.report.is_none())
                 && let Err(why) = app.review_map()
             {

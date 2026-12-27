@@ -29,8 +29,8 @@ const MENU: &str = "##hud-piece-menu";
 #[derive(Default)]
 pub(super) struct Canvas {
     pub view: flat::View,
-    /// The drawing on the GPU, by which it is and its number.
-    shown: Option<((Show, u64), Arc<Picture>)>,
+    /// The drawing on the GPU, by what it is of and its number.
+    shown: Option<((Front, Show, u64), Arc<Picture>)>,
     /// A drag has sent its first step.
     dragging: bool,
 }
@@ -43,8 +43,9 @@ struct Drawn {
 }
 
 fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
-    if matches!(front, Front::Hud(_)) {
-        let r = Frame::for_mode(app.hud.state.mode).rect();
+    if front.is_hud() {
+        let mode = if let Front::Package(name) = front { app.package_mode(name) } else { app.hud.state.mode };
+        let r = Frame::for_mode(mode).rect();
         return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
     }
     let half = SIZE.map(|v| v * 0.5);
@@ -57,14 +58,18 @@ fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
 impl Canvas {
     /// Our own drawing `show`, on the GPU.
     fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
-        let hud = matches!(f.front, Front::Hud(_));
         let before = show == Show::Before;
-        let of = |rev: u64, width: u32, height: u32, rgba: &[u8], kept: &mut Option<((Show, u64), Arc<Picture>)>| {
-            if kept.as_ref().is_none_or(|(at, _)| *at != (show, rev)) {
-                *kept = Some(((show, rev), Arc::new(Picture { width, height, rgba: rgba.to_vec() })));
+        let of = |rev: u64, width: u32, height: u32, rgba: &[u8], kept: &mut Option<((Front, Show, u64), Arc<Picture>)>| {
+            if kept.as_ref().is_none_or(|((front, at, n), _)| (*at, *n) != (show, rev) || *front != f.front) {
+                *kept = Some(((f.front.clone(), show, rev), Arc::new(Picture { width, height, rgba: rgba.to_vec() })));
             }
         };
-        if hud {
+        if let Front::Package(name) = &f.front {
+            cx.app.package_draw(name, before);
+            let drawn = cx.app.package_huds.drawn(before)?.ok()?;
+            let c = &drawn.shot.canvas;
+            of(drawn.rev, c.width, c.height, &c.rgba, &mut self.shown);
+        } else if f.front.is_hud() {
             let shot = if before { cx.app.hud.before() } else { cx.app.hud.shot() }?;
             let c = &shot.picture.canvas;
             of(shot.rev, c.width, c.height, &c.rgba, &mut self.shown);
@@ -142,7 +147,7 @@ impl Canvas {
                 let put = f.pieces.get(part).and_then(|p| cx.app.piece_put(&f.front, p, at, run, self.dragging));
                 self.dragging = !done && (self.dragging || put.is_some());
                 cx.actions.extend(put);
-                if done && !matches!(f.front, Front::Hud(_)) {
+                if done && f.front.is_menu() {
                     cx.actions.push(Action::UiEdit(EditAction::Seal));
                 }
             }
@@ -202,6 +207,9 @@ impl Canvas {
                 }
             });
         }
+        if let Front::Package(name) = &f.front {
+            super::package::holds(cx, name, p, f.off());
+        }
         let off = f.off().or((!p.changed).then_some("It is as it was"));
         if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
@@ -216,11 +224,13 @@ impl Canvas {
     fn says(&self, cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2], show: Show) {
         let at = corner.map(|v| v + space::ICON);
         let say = |level: Option<Level>, words: &str| on_glass(cx.ui, "hud-says", at, level, &[(words, t::TEXT)]);
-        let hud = matches!(f.front, Front::Hud(_));
+        let hud = f.front.is_hud();
         match show {
             Show::Before => say(None, "Before any edit"),
             Show::Now => {
-                let no_fonts = if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
+                let no_fonts = if matches!(f.front, Front::Package(_)) {
+                    cx.app.source().is_none()
+                } else if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
                 if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }
@@ -242,7 +252,10 @@ impl Canvas {
 
 /// The bitmap `p` draws, by its tag's name.
 pub(super) fn bitmap_of(app: &mut App, front: &Front, p: &Piece) -> Option<String> {
-    if !matches!(front, Front::Hud(_)) {
+    if matches!(front, Front::Package(_)) {
+        return None;
+    }
+    if front.is_menu() {
         return app.ui_screens.widget_bitmap(&p.id).map(|(path, _)| path);
     }
     let bitmap = app.hud.session.as_ref()?.hud()?.widget(key_of(&p.id)?)?.bitmap()?;

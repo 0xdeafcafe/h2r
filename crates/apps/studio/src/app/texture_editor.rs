@@ -1,15 +1,13 @@
-//! The Bitmaps tab's editor beyond the paint tools
+//! What `bitmap.*` does beyond the paint tools
 //! (docs/apps/studio/texture-editor.md): the clipboard of the rectangle
-//! selection, the recent colours, the live preview of an adjustment, a PNG
-//! dropped on the canvas, the save cost of a size and format, and the save
+//! selection, the recent colours, the live preview of an adjustment, the
+//! save cost of a size and format, and the save
 //! of a painted image into a package as a `raw` patch.
 //!
 //! Every pixel edit here is a [`bitmap_edit::BitmapOp`] performed through
 //! [`super::textures::BitmapAction::Apply`], the step `bitmap.*` takes, so
 //! the level view and a paired game follow it as they follow a stroke
 //! (`viewport::paint`, `play::raw_sync`).
-
-use std::path::Path;
 
 use ::workspace::pixels as px;
 use assets::write::Reshape;
@@ -41,32 +39,6 @@ impl Textures {
         self.recent.truncate(RECENT);
     }
 
-    /// A frame begins: the layer the canvas showed in the frame before is
-    /// the one on show, and none is drawn yet in this one.
-    pub fn canvas_frame(&mut self) {
-        self.canvas_seen = self.canvas_drawing.take();
-    }
-
-    /// What a PNG dropped on the window does here: an import into the
-    /// layer on the canvas (the selection, else the whole layer) when the
-    /// canvas was drawn in the last frame, else nothing (the window's drop
-    /// takes it).
-    pub fn png_drop(&self, path: &Path) -> Option<BitmapAction> {
-        let png = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("png"));
-        let (tag, layer) = self.canvas_seen?;
-        if !png {
-            return None;
-        }
-        Some(BitmapAction::Import {
-            tag,
-            layer,
-            rect: self.selection,
-            path: path.to_path_buf(),
-        })
-    }
 }
 
 /// The bytes one image takes at `width` by `height` (`depth` slices,

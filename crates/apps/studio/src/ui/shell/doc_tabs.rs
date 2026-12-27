@@ -6,8 +6,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::chrome::row;
-use super::{Shell, tab_menu, tab_words as words};
+use super::{Shell, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -44,7 +43,7 @@ fn entries(app: &App) -> Vec<Entry> {
         .map(|page| {
             let (id, words, icon, tip) = match page {
                 Page::Link(link) => (format!("page-{}", link.key()), link.title().to_owned(), link_icon(link), link_tip(link).to_owned()),
-                Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, "The open level. File > Close scenario closes it".to_owned()),
+                Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
                 Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the tag library. Open it in a tab to keep it".to_owned()),
@@ -242,6 +241,8 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
         Doc::Sound(_) => Icon::Sound,
+        #[cfg(feature = "native")]
+        Doc::SourceAsset(_) if app.own_picture(doc).is_some() => Icon::Picture,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,
         Doc::Package => Icon::Package,
@@ -249,12 +250,12 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
     }
 }
 
-fn link_icon(link: LinkPage) -> Icon {
+pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
     match link {
         LinkPage::Home => Icon::Home,
         LinkPage::Vr => Icon::Steer,
         LinkPage::Session => Icon::Info,
-        LinkPage::Rendering | LinkPage::Textures | LinkPage::NewPicture => Icon::Picture,
+        LinkPage::Rendering | LinkPage::NewPicture => Icon::Picture,
         LinkPage::Objects => Icon::Crate,
         LinkPage::Profiler => Icon::Profile,
         LinkPage::Devices => Icon::Device,
@@ -265,10 +266,10 @@ fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Packages => Icon::Package,
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
         LinkPage::Make => Icon::Settings,
-        LinkPage::ImageEditor => Icon::Paint,
         LinkPage::History => Icon::Clock,
         LinkPage::Clouds => Icon::Sky,
         LinkPage::Shortcuts => Icon::Key,
+        LinkPage::Training => Icon::Bot,
         LinkPage::Kit => Icon::Building,
         LinkPage::GenerateLightmaps => Icon::Light,
     }
@@ -292,14 +293,13 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "The edits in your packages and their load order",
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
-        LinkPage::Textures => "The open level's bitmaps",
         LinkPage::Make => "What makes each kind of asset, and the one chosen",
-        LinkPage::ImageEditor => "Makes and edits a bitmap's picture",
         LinkPage::History => "The project's commits, branches and restores",
         LinkPage::Clouds => "The open level's cloud layers",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
+        LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Kit => "Every part of the window in every state",
-        LinkPage::NewPicture => "Makes a picture with Codex and keeps it in a package",
+        LinkPage::NewPicture => "Begins a picture: painted, brought in or made, and kept in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",
     }
 }

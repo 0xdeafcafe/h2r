@@ -28,19 +28,7 @@ pub mod png_meta;
 #[cfg(test)]
 pub mod tests;
 
-/// The browser's address kind (`films:library`).
-pub const LIBRARY: &str = "films";
-/// The player's address kind (`film:<path>`).
-pub const FILM: &str = "film";
-/// The screenshot viewer's address kind (`shot:<path>`).
-pub const SHOT: &str = "shot";
-/// The browser's address rest.
-pub const LIBRARY_REST: &str = "library";
-
-/// Whether an address kind is one of this document's.
-pub fn is_kind(kind: &str) -> bool {
-    matches!(kind, LIBRARY | FILM | SHOT)
-}
+pub use super::shell::page::{FILM, LIBRARY, LIBRARY_REST, SHOT, is_film_kind as is_kind};
 
 /// The film's speeds the player offers, slowest first.
 pub const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
@@ -785,7 +773,7 @@ pub fn local_time(ms: u64) -> (i64, u32, u32, u32, u32) {
 }
 
 /// The civil date of days since 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, u32, u32) {
+pub(super) fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

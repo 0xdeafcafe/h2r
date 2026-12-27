@@ -1,0 +1,374 @@
+//! A round that was played, watched in the World: where every bot of it
+//! stood, five times a second, out of the trace it left
+//! ([`sim_bench::spatial`]), with who was killed when.
+
+use std::path::Path;
+use std::time::Instant;
+
+use sim_bench::clanker::{Setup, Side};
+use sim_bench::spatial::{Event, SAMPLE_EVERY, TICK_RATE, Trace, V3};
+
+use super::Training;
+use crate::App;
+use crate::app::Action;
+
+/// How fast a round may be watched.
+pub const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
+/// A longer gap between two stands is a death, not a step missed.
+const GAP: u32 = SAMPLE_EVERY * 3;
+/// How long the way behind a bot is drawn, seconds.
+const TRAIL: f32 = 2.0;
+/// How long the place of a kill stays marked, seconds.
+const FELL: f32 = 3.0;
+
+/// Where a bot was at a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stand {
+    tick: u32,
+    at: V3,
+    yaw: f32,
+}
+
+/// One bot of the round.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub player: u8,
+    pub team: u8,
+    /// It is one of the learner's.
+    pub learner: bool,
+    stands: Vec<Stand>,
+}
+
+/// Who was killed, when and where.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fell {
+    /// Seconds into the round.
+    pub at_s: f32,
+    pub killer: Option<u8>,
+    pub victim: u8,
+    pub place: Option<V3>,
+}
+
+/// The round on show and where it is at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Watching {
+    pub step: u32,
+    pub round: String,
+    pub map: String,
+    pub game_type: String,
+    pub tracks: Vec<Track>,
+    pub fell: Vec<Fell>,
+    /// Seconds into the round.
+    pub at: f32,
+    /// How long it is, seconds.
+    pub long: f32,
+    pub speed: f32,
+    pub playing: bool,
+    start: u32,
+    ticked: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Op {
+    Play(bool),
+    /// To this many seconds into the round.
+    To(f32),
+    Speed(f32),
+    /// To the kill after this one, or before.
+    Kill { next: bool },
+    Close,
+}
+
+/// The learner's team in round `id` of `setup`.
+fn learner_team(setup: &Setup, id: &str) -> u8 {
+    match setup.side {
+        Side::Red => 0,
+        Side::Blue => 1,
+        Side::Both => u8::from(!id.ends_with("-swapped")),
+    }
+}
+
+impl Track {
+    /// Where it stands `tick` ticks into the game, and the way it looks;
+    /// `None` while it is dead.
+    fn at(&self, tick: f32) -> Option<(V3, f32)> {
+        let after = self.stands.partition_point(|s| s.tick as f32 <= tick);
+        let a = self.stands.get(after.checked_sub(1)?)?;
+        let Some(b) = self.stands.get(after).filter(|b| b.tick - a.tick <= GAP) else {
+            return (tick - a.tick as f32 <= SAMPLE_EVERY as f32).then_some((a.at, a.yaw));
+        };
+        let part = (tick - a.tick as f32) / (b.tick - a.tick).max(1) as f32;
+        let to = |from: f32, to: f32| from + (to - from) * part;
+        let turn = (b.yaw - a.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        Some((std::array::from_fn(|i| to(a.at[i], b.at[i])), a.yaw + turn * part))
+    }
+}
+
+impl Watching {
+    fn of(step: u32, round: &str, setup: &Setup, trace: &Trace) -> Watching {
+        let start = trace.header.start_tick;
+        let mine = learner_team(setup, round);
+        let mut tracks: Vec<Track> = Vec::new();
+        let mut track = |player: u8| {
+            tracks.iter().position(|t| t.player == player).unwrap_or_else(|| {
+                // Seats are red and blue in turn, for a bot whose spawn
+                // named no team.
+                let team = player % 2;
+                tracks.push(Track { player, team, learner: team == mine, stands: Vec::new() });
+                tracks.len() - 1
+            })
+        };
+        let mut stands: Vec<(usize, Stand)> = Vec::new();
+        let mut teams: Vec<(usize, u8)> = Vec::new();
+        let mut fell = Vec::new();
+        for event in &trace.events {
+            match event {
+                Event::Sample { tick, player, at, yaw, .. } => stands.push((track(*player), Stand { tick: *tick, at: at.pos, yaw: *yaw })),
+                Event::Spawn { player, team: Some(team), .. } => teams.push((track(*player), (*team).max(0) as u8)),
+                Event::Kill { tick, killer, victim, .. } => fell.push(Fell {
+                    at_s: tick.saturating_sub(start) as f32 / TICK_RATE,
+                    killer: killer.map(|k| k.player),
+                    victim: victim.player,
+                    place: victim.at.map(|p| p.pos),
+                }),
+                _ => {}
+            }
+        }
+        for (i, stand) in stands {
+            tracks[i].stands.push(stand);
+        }
+        for (i, team) in teams {
+            tracks[i].team = team;
+            tracks[i].learner = team == mine;
+        }
+        tracks.sort_by_key(|t| t.player);
+        for t in &mut tracks {
+            t.stands.sort_by_key(|s| s.tick);
+        }
+        let header = &trace.header;
+        Watching {
+            step,
+            round: round.to_owned(),
+            map: header.map.clone(),
+            game_type: header.game_type.clone(),
+            tracks,
+            fell,
+            at: 0.0,
+            long: header.seconds(),
+            speed: 1.0,
+            playing: true,
+            start,
+            ticked: None,
+        }
+    }
+
+    fn tick_at(&self, seconds: f32) -> f32 {
+        self.start as f32 + seconds * TICK_RATE
+    }
+
+    /// The bots that are alive now: which, where, and the way each looks.
+    pub fn now(&self) -> impl Iterator<Item = (&Track, V3, f32)> {
+        let tick = self.tick_at(self.at);
+        self.tracks.iter().filter_map(move |t| t.at(tick).map(|(at, yaw)| (t, at, yaw)))
+    }
+
+    /// The way `track` came, the oldest first.
+    pub fn trail(&self, track: &Track) -> Vec<V3> {
+        let (from, to) = (self.tick_at(self.at - TRAIL), self.tick_at(self.at));
+        let mut out: Vec<V3> = Vec::new();
+        let mut last = None;
+        for s in track.stands.iter().filter(|s| (from..=to).contains(&(s.tick as f32))) {
+            // It died in between: the way starts again.
+            if last.is_some_and(|l| s.tick - l > GAP) {
+                out.clear();
+            }
+            last = Some(s.tick);
+            out.push(s.at);
+        }
+        out
+    }
+
+    /// The kills whose places are still marked.
+    pub fn just_fell(&self) -> impl Iterator<Item = &Fell> {
+        self.fell.iter().filter(|f| (0.0..=FELL).contains(&(self.at - f.at_s)))
+    }
+
+    /// Kills of the learner's side and of the other, up to now.
+    pub fn score(&self) -> (usize, usize) {
+        let mine = |p: u8| self.tracks.iter().any(|t| t.player == p && t.learner);
+        let so_far = self.fell.iter().filter(|f| f.at_s <= self.at);
+        so_far.filter_map(|f| f.killer.filter(|k| mine(*k) != mine(f.victim))).fold((0, 0), |(a, b), k| if mine(k) { (a + 1, b) } else { (a, b + 1) })
+    }
+
+    fn to(&mut self, seconds: f32) {
+        self.at = seconds.clamp(0.0, self.long);
+    }
+
+    fn run(&mut self, by: f32) -> bool {
+        if !self.playing {
+            return false;
+        }
+        self.to(self.at + by * self.speed);
+        self.playing = self.at < self.long;
+        true
+    }
+}
+
+/// Read round `dir` of step `n`.
+fn read(dir: &Path, n: u32, round: &str, setup: &Setup) -> Result<Watching, String> {
+    let trace = Trace::read(&dir.join(sim_bench::spatial::FILE_NAME))?;
+    let watching = Watching::of(n, round, setup, &trace);
+    if watching.tracks.iter().all(|t| t.stands.is_empty()) {
+        return Err(format!("round {round} says nothing of where its bots were"));
+    }
+    Ok(watching)
+}
+
+impl Training {
+    /// The round that is watched, while `loaded` is its map.
+    pub fn round(&self, loaded: Option<&str>) -> Option<&Watching> {
+        self.watching.as_ref().filter(|w| loaded.is_some_and(|m| m.eq_ignore_ascii_case(&w.map)))
+    }
+
+    pub(super) fn watched(&mut self, op: Op) -> Result<(), String> {
+        let w = self.watching.as_mut().ok_or("no round is being watched")?;
+        match op {
+            Op::Play(on) => {
+                if on && w.at >= w.long {
+                    w.at = 0.0;
+                }
+                w.playing = on;
+            }
+            Op::To(at) => w.to(at),
+            Op::Speed(x) => w.speed = x.clamp(SPEEDS[0], SPEEDS[SPEEDS.len() - 1]),
+            Op::Kill { next } => {
+                // A second before it, to see it come.
+                let ats: Vec<f32> = w.fell.iter().map(|f| (f.at_s - 1.0).max(0.0)).collect();
+                let to = if next { ats.iter().copied().find(|a| *a > w.at + 0.05) } else { ats.iter().rev().copied().find(|a| *a < w.at - 0.05) };
+                w.to(to.ok_or(if next { "no one is killed after this" } else { "no one was killed before this" })?);
+            }
+            Op::Close => self.watching = None,
+        }
+        self.watch_rev += 1;
+        Ok(())
+    }
+
+    pub(super) fn watch_tick(&mut self, now: Instant) {
+        let Some(w) = &mut self.watching else { return };
+        let by = w.ticked.replace(now).map_or(0.0, |was| now.duration_since(was).as_secs_f32());
+        // A window that was away for a while does not jump ahead.
+        if w.run(by.min(0.25)) {
+            self.watch_rev += 1;
+        }
+    }
+}
+
+impl App {
+    /// Watch round `round` of step `n` in the World, with its map open.
+    pub fn training_watch(&mut self, n: u32, round: &str) -> Result<(), String> {
+        let rounds = self.training.rounds(n);
+        let (id, dir) = match round {
+            "" => rounds.first(),
+            id => rounds.iter().find(|(r, _)| r == id),
+        }
+        .ok_or_else(|| if rounds.is_empty() { format!("no round of step {n} is kept") } else { format!("step {n} has no round {round:?}") })?;
+        let open = self.training.open.as_ref().ok_or("no run is open")?;
+        let watching = read(dir, n, id, &open.run.setup)?;
+        let map = watching.map.clone();
+        self.training.watching = Some(watching);
+        self.training.watch_rev += 1;
+        if !self.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(&map)) {
+            // It asks about what is not saved, as any opening does.
+            self.dispatch(Action::SelectMap(map));
+            return Ok(());
+        }
+        self.open_world()
+    }
+
+    /// The round that is watched, while its map is the one open.
+    pub fn training_round(&self) -> Option<&Watching> {
+        self.training.round(self.loaded_map())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use sim_bench::metrics::KillKind;
+    use sim_bench::spatial::{Header, Party, Place};
+
+    fn place(x: f32) -> Place {
+        Place { pos: [x, 0.0, 0.0], poly: None }
+    }
+
+    /// Two bots, one each side: blue walks along X and kills red at 4 s.
+    pub(crate) fn trace(map: &str) -> Trace {
+        let mut events = Vec::new();
+        for i in 0..50u32 {
+            let tick = 300 + i * SAMPLE_EVERY;
+            events.push(Event::Sample { tick, player: 1, at: place(i as f32), yaw: 0.0, pitch: 0.0 });
+            if tick <= 420 || tick >= 510 {
+                events.push(Event::Sample { tick, player: 0, at: place(-1.0), yaw: 3.0, pitch: 0.0 });
+            }
+        }
+        let party = |player: u8, x: f32| Party { player, team: Some(player as i8), at: Some(place(x)), weapon: None };
+        events.push(Event::Kill { tick: 420, killer: Some(party(1, 20.0)), victim: party(0, -1.0), kind: KillKind::Kill });
+        let header = Header { map: map.into(), game_type: "slayer".into(), team_play: true, start_tick: 300, end_tick: 600, ..Header::default() };
+        Trace { header, events }
+    }
+
+    /// The learner is blue.
+    pub(crate) fn round() -> Watching {
+        watching(Side::Both, "lockout-s1")
+    }
+
+    fn watching(side: Side, id: &str) -> Watching {
+        Watching::of(1, id, &Setup { side, ..Setup::default() }, &trace("lockout"))
+    }
+
+    #[test]
+    fn a_bot_stands_between_its_samples_and_is_gone_while_dead() {
+        let mut w = watching(Side::Both, "lockout-s1");
+        w.to(1.1);
+        let (t, at, _) = w.now().find(|(t, ..)| t.player == 1).unwrap();
+        assert!((at[0] - 5.5).abs() < 0.01, "{at:?}");
+        assert!(t.learner, "blue learns in the round as it is");
+        assert!(w.now().any(|(t, ..)| t.player == 0));
+        w.to(5.0);
+        assert!(!w.now().any(|(t, ..)| t.player == 0), "red waits to come back");
+        w.to(8.0);
+        assert!(w.now().any(|(t, ..)| t.player == 0));
+    }
+
+    #[test]
+    fn the_learner_changes_side_with_the_round() {
+        assert!(watching(Side::Both, "lockout-s1-swapped").tracks[0].learner);
+        assert!(watching(Side::Red, "lockout-s1").tracks[0].learner);
+        assert!(watching(Side::Blue, "lockout-s1").tracks[1].learner);
+    }
+
+    #[test]
+    fn a_kill_is_counted_marked_and_gone_to() {
+        let mut t = Training { watching: Some(watching(Side::Both, "lockout-s1")), ..Training::default() };
+        assert_eq!(t.watching.as_ref().unwrap().score(), (0, 0));
+        t.watched(Op::Kill { next: true }).unwrap();
+        assert_eq!(t.watching.as_ref().unwrap().at, 3.0);
+        t.watched(Op::To(4.5)).unwrap();
+        let w = t.watching.as_ref().unwrap();
+        assert_eq!((w.score(), w.just_fell().count()), ((1, 0), 1));
+        assert!(t.watched(Op::Kill { next: true }).is_err());
+        t.watched(Op::Close).unwrap();
+        assert!(t.watched(Op::Play(true)).is_err());
+    }
+
+    #[test]
+    fn it_runs_at_its_speed_and_stops_at_the_end() {
+        let mut w = watching(Side::Both, "lockout-s1");
+        w.speed = 4.0;
+        assert!(w.run(1.0));
+        assert_eq!(w.at, 4.0);
+        assert!(w.run(5.0));
+        assert_eq!((w.at, w.playing), (10.0, false));
+        assert!(!w.run(1.0));
+    }
+}

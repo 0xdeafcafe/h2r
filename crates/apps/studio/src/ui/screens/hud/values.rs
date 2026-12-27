@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use hud_edit::layout::offset_keys;
+use hud_kit::model::HudRef;
 use hud_edit::{Mode, Value, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 use serde_json::json;
@@ -34,10 +35,10 @@ use crate::ui::shell::Cx;
 
 /// The corners of the screen a piece is held to, by their number.
 pub(super) const CORNERS: [&str; 5] = ["Top right corner", "Top left corner", "Bottom left corner", "Bottom right corner", "Middle"];
-const LINES_UP: [&str; 3] = ["Starts there", "Is centred there", "Ends there"];
+pub(super) const LINES_UP: [&str; 3] = ["Starts there", "Is centred there", "Ends there"];
 const FONTS: [&str; 3] = ["None", "Font 6", "Font 8"];
 /// The shapes as the tag names their fields, and as a row does.
-const SHAPES: [(&str, &str); 3] = [("full", "Full"), ("half", "Half"), ("quarter", "Quarter")];
+pub(super) const SHAPES: [(&str, &str); 3] = [("full", "Full"), ("half", "Half"), ("quarter", "Quarter")];
 /// How many names a search of the strings lists.
 const FOUND: usize = 200;
 
@@ -104,6 +105,10 @@ pub(super) struct Values {
     open: BTreeMap<&'static str, bool>,
     /// The picture the piece draws, by its tag's name.
     thumb: Option<(String, Option<Arc<Picture>>)>,
+    /// The line of a package's piece being typed, by its field.
+    pub(super) line: Option<(String, String)>,
+    /// The pictures the art of a piece can be, by the HUD they are of.
+    pub(super) arts: Option<(HudRef, Vec<String>)>,
 }
 
 /// A press on a row's mark puts its value back.
@@ -130,17 +135,17 @@ fn now(doc: &TagDoc, tag: TagId, path: &str) -> Option<serde_json::Value> {
 
 /// How two numbers side by side look.
 #[derive(Clone, Copy)]
-struct Look<'a> {
-    does: &'a str,
+pub(super) struct Look<'a> {
+    pub does: &'a str,
     /// How far a drag of a point goes, and the decimals shown.
-    step: (f32, usize),
-    unit: &'a str,
-    change: Change,
-    off: Option<&'a str>,
+    pub step: (f32, usize),
+    pub unit: &'a str,
+    pub change: Change,
+    pub off: Option<&'a str>,
 }
 
 /// Across and down, side by side. Whether one was changed.
-fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) -> bool {
+pub(super) fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) -> bool {
     let half = ((w - space::FIELD) * 0.5).max(1.0);
     let mut moved = false;
     for i in 0..2 {
@@ -156,7 +161,7 @@ fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) -> bool {
 
 impl Values {
     /// A band, and whether it is open. All but `folded` start open.
-    fn band(&mut self, ui: &Ui, words: &'static str, folded: bool) -> bool {
+    pub(super) fn band(&mut self, ui: &Ui, words: &'static str, folded: bool) -> bool {
         let open = self.open.entry(words).or_insert(!folded);
         opens(ui, &format!("hud-band-{words}"), words, "", open)
     }
@@ -175,6 +180,7 @@ impl Values {
             }
             match &f.front {
                 Front::Hud(_) => self.hud(cx, f, desk, piece),
+                Front::Package(name) => self.package(cx, f, desk, piece, name),
                 Front::Parts => {}
                 _ => self.menu(cx, f, desk, piece),
             }
