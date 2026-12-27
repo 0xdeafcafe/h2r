@@ -158,7 +158,19 @@ func main() {
 	signatures := flag.String("signatures", "", "raw symbol signatures")
 	targets := flag.String("targets", "", "target entry list")
 	subset := flag.Bool("subset", false, "install host-free entries in small export crates only")
+	audit := flag.Bool("audit-abi", false, "screen ABI before image return and host resolution checks")
 	flag.Parse()
+	if *audit {
+		if *d == "" || *e == "" || *out == "" || *install != "" || *verify != "" || *clean != "" || *b != "" || *tables != "" || *targets != "" || *signatures != "" || *subset || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "-audit-abi needs only -discover DIR -oxidise DIR -out NEW_DIR")
+			os.Exit(2)
+		}
+		if err := screenInstall(*d, *e, "", *out, false); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *subset && *install == "" {
 		fmt.Fprintln(os.Stderr, "-subset requires -install")
 		os.Exit(2)

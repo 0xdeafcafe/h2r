@@ -58,7 +58,6 @@ func screenDispatch(root *os.Root, index, entries map[string][]string, wide bool
 	}
 	declarations := map[string]string{}
 	unsupported := map[string]bool{}
-	var queue []string
 	for file, starts := range files {
 		f, err := root.Open(file)
 		if err != nil {
@@ -85,12 +84,20 @@ func screenDispatch(root *os.Root, index, entries map[string][]string, wide bool
 			for _, line := range body {
 				if !supportedDispatch(line, wide) {
 					unsupported[item.va] = true
-					queue = append(queue, item.va)
 					break
 				}
 			}
 			end = item.line
 		}
+	}
+	propagateUnsupported(entries, unsupported)
+	return declarations, unsupported, nil
+}
+
+func propagateUnsupported(entries map[string][]string, unsupported map[string]bool) {
+	var queue []string
+	for at := range unsupported {
+		queue = append(queue, at)
 	}
 	// Linked Rust calls use the caller's bridge. Propagate backwards even
 	// through cycles. Calls through a generated address are checked separately
@@ -111,5 +118,4 @@ func screenDispatch(root *os.Root, index, entries map[string][]string, wide bool
 			}
 		}
 	}
-	return declarations, unsupported, nil
 }

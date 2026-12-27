@@ -307,6 +307,20 @@ go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/
 ```
 
 `bindings.tsv` separates installed addresses from retained candidates.
+For exports with `abi.tsv`, the installer takes arguments in declaration
+order from their guest locations and checks result order against
+`entries.tsv`. It matches `abi-calls.tsv` to the distinct host edges in
+`bridges.tsv` and propagates unsupported frames through linked callers.
+Both ABI files and both result ledgers must come from the same export.
+Exports without either ABI file use the Rust declaration reader.
+
+Use `-audit-abi -discover DIR -oxidise DIR -out NEW_DIR` to write only
+`abi-screen.tsv`. This checks calling conventions against the supplied
+graph using the export's cleanup values. It can run without an image
+digest, return fingerprints or native host lists. Entries marked
+`pending discovery checks` still need image verification, independent
+return contracts and host resolution before installation.
+
 The generated family uses the standard boot callback installation and
 replacement plan. A body with interior entries, an unsupported register
 signature or an unknown return contract stays lifted. Discovery includes
@@ -332,6 +346,7 @@ must match the return word plus the discovered cleanup. A returned ESP
 uses the explicit post-return value instead. An `unproven` ESP keeps the
 body lifted and cannot appear as a returned register.
 
+Structured direct entries transfer XMM words as little-endian bits.
 The integer host interface cannot deliver XMM results. A callback or
 generated host target therefore needs `results-xmm.tsv` to prove all 32
 lanes unchanged. The installer checks one row per lane in register order
@@ -347,7 +362,7 @@ keep their exact callback addresses, including interior targets. Unconverted
 callees stay rooted so each removal has a matching binding.
 The install log groups candidates by export status and retention reason.
 
-These experimental bindings project integer results and guest memory.
+These experimental bindings project register results and guest memory.
 They do not establish parity for flags, fault PCs, vector state or x87.
 Keep generated bindings separate from the typed port ledger.
 

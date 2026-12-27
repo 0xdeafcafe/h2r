@@ -232,6 +232,20 @@ impl Bridge<'_> {
     }
 }
 
+// Preserve the raw bits, including signed zeros and NaN payloads.
+#[allow(dead_code)]
+fn input_lane(cpu: &CpuAbi, lane: usize) -> u32 {
+    let start = (lane % 4) * 4;
+    let bytes = &cpu.xmm[lane / 4][start..start + 4];
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+#[allow(dead_code)]
+fn output_lane(cpu: &mut CpuAbi, lane: usize, bits: u32) {
+    let start = (lane % 4) * 4;
+    cpu.xmm[lane / 4][start..start + 4].copy_from_slice(&bits.to_le_bytes());
+}
+
 fn run(pc: u32, cpu: &mut CpuAbi, ram: &mut Guest) -> Result<TransferAbi, GuestFault> {
     if cpu.eflags & 0x400 != 0 {
         return Ok(X87_UNMODELLED);
@@ -255,6 +269,18 @@ mod tests {
     use runtime::guest::Permissions;
 
     const FRAME: [u32; 12] = [1, 2, 3, 4, 0x10000, 5, 6, 7, 0x1234, 8, 1 << 5, 0x122f];
+
+    #[test]
+    fn entry_lane_words_preserve_bits_and_neighbours() {
+        let mut cpu = CpuAbi::xbox_thread();
+        for lane in 0..32 {
+            output_lane(&mut cpu, lane, 0xffc0_0000 | lane as u32);
+        }
+        assert_eq!(&cpu.xmm[7][12..], &[31, 0, 192, 255]);
+        for lane in 0..32 {
+            assert_eq!(input_lane(&cpu, lane), 0xffc0_0000 | lane as u32);
+        }
+    }
 
     #[test]
     fn generated_sites_have_unique_routes() {

@@ -32,6 +32,16 @@ func generate(discovery, export, tree, out string) error {
 }
 
 func generateInstall(discovery, export, tree, out string, subset bool) error {
+	if tree == "" {
+		return fmt.Errorf("install requires a disposable checkout")
+	}
+	return screenInstall(discovery, export, tree, out, subset)
+}
+
+// An empty checkout runs only the ABI audit. It has no authority to emit
+// bindings, even when every entry passes the calling-convention checks.
+func screenInstall(discovery, export, tree, out string, subset bool) error {
+	audit := tree == ""
 	if export == "" || discovery == "" || out == "" {
 		return fmt.Errorf("install requires -discover, -oxidise and -out")
 	}
@@ -44,18 +54,21 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		return err
 	}
 	digest, err := os.ReadFile(filepath.Join(export, "image.sha256"))
-	if err != nil {
+	if err != nil && !(audit && os.IsNotExist(err)) {
 		return err
 	}
-	if strings.TrimSpace(string(digest)) != inv.Image {
+	if err == nil && strings.TrimSpace(string(digest)) != inv.Image {
 		return fmt.Errorf("export image differs from discovery")
 	}
 	if err = joinExport(export, inv, false); err != nil {
 		return err
 	}
-	contracts, err := oxTable(discovery, "returns.tsv", "entry\tcleanup_bytes\tfnv64")
-	if err != nil {
-		return err
+	var contracts map[string][]string
+	if !audit {
+		contracts, err = oxTable(discovery, "returns.tsv", "entry\tcleanup_bytes\tfnv64")
+		if err != nil {
+			return err
+		}
 	}
 	entries, err := oxTable(export, "entries.tsv", oxEntriesHeader)
 	if err != nil {
@@ -88,7 +101,23 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	var arms, sites, ledger bytes.Buffer
 	installed := map[string]bool{}
 	fmt.Fprintln(&ledger, "entry\tstatus\tsymbol\treason")
-	declarations, unsupported, err := screenDispatch(root, index, entries, proofs != nil && lanes != nil)
+	abi, err := readEntryABI(export, entries)
+	if err != nil {
+		return err
+	}
+	var declarations map[string]string
+	var unsupported map[string]bool
+	wide := proofs != nil && lanes != nil
+	if audit && abi == nil {
+		return fmt.Errorf("ABI audit requires abi.tsv")
+	}
+	if abi == nil {
+		declarations, unsupported, err = screenDispatch(root, index, entries, wide)
+	} else if !wide {
+		return fmt.Errorf("structured ABI requires integer and XMM result ledgers")
+	} else {
+		unsupported, err = screenABICalls(export, entries, wide)
+	}
 	if err != nil {
 		return err
 	}
@@ -108,7 +137,7 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "outside host-free subset"
 			continue
 		}
-		if contract == nil || m.Bytes <= 0 || len(m.Interior) > 0 {
+		if (!audit && contract == nil) || m.Bytes <= 0 || len(m.Interior) > 0 {
 			retained[va] = "no isolated return contract"
 			continue
 		}
@@ -118,7 +147,8 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		if proofs != nil {
 			callbackSafe = !proofs[va].directOnly
 		}
-		if (m.AddressTaken || len(m.Slots) != 0) && !callbackSafe {
+		indirect := m.AddressTaken || len(m.Slots) != 0 || (abi != nil && abi[va][15] == "yes")
+		if indirect && !callbackSafe {
 			retained[va] = "incomplete callback results"
 			continue
 		}
@@ -127,12 +157,18 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			continue
 		}
 		callbackSafe = callbackSafe && lanes[va].unchanged
-		if (m.AddressTaken || len(m.Slots) != 0) && !lanes[va].unchanged {
+		if indirect && !lanes[va].unchanged {
 			retained[va] = "incomplete callback XMM results"
 			continue
 		}
-		pop, err := strconv.ParseUint(contract[1], 10, 16)
-		if err != nil || !fingerprint.MatchString(contract[2]) {
+		var pop uint64
+		if audit {
+			pop, err = strconv.ParseUint(abi[va][13], 10, 16)
+			if err != nil {
+				retained[va] = "unknown ABI cleanup"
+				continue
+			}
+		} else if pop, err = strconv.ParseUint(contract[1], 10, 16); err != nil || !fingerprint.MatchString(contract[2]) {
 			return fmt.Errorf("bad return contract at %s", va)
 		}
 		if proofs[va].unknownESP {
@@ -147,7 +183,12 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "unsupported host dispatch width"
 			continue
 		}
-		call, err := invocation(idx[1], row[7], declarations[va])
+		var call string
+		if abi != nil {
+			call, err = entryInvocation(abi[va], pop)
+		} else {
+			call, err = invocation(idx[1], row[7], declarations[va])
+		}
 		if err != nil {
 			retained[va] = err.Error()
 			continue
@@ -158,6 +199,9 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			call += fmt.Sprintf(" h.cpu.esp = h.cpu.esp.wrapping_sub(%d);", 4+pop)
 		}
 		candidates[va] = bindingCandidate{call: call, pop: pop, callbackSafe: callbackSafe}
+	}
+	if audit {
+		return reportABI(out, order, entries, retained)
 	}
 	targets, err := resolveHostTargets(discovery, export, entries, candidates)
 	if err != nil {
