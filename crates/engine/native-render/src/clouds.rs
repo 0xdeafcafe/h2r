@@ -115,11 +115,17 @@ pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u
 }
 
 /// Whether a frame drawn with `options` has the volumetric layer: the Clouds
-/// row On, and never under Retail, whose sky is the map's painted one alone.
+/// row On or Fast, and never under Retail, whose sky is the map's painted one alone.
 /// All that goes with the layer (the painted clouds' fade, the sky and paint
 /// cubes) follows this one answer.
 pub fn drawn_with(options: &crate::RenderOptions) -> bool {
-    options.clouds == crate::options::Clouds::On && options.lighting != crate::lighting::Lighting::Retail
+    options.clouds != crate::options::Clouds::Off && options.lighting != crate::lighting::Lighting::Retail
+}
+
+/// Whether a frame drawn with `options` draws the clouds and the mist the
+/// cheaper way ([`Clouds::fast`], [`crate::mist::Mists::fast`]).
+pub fn fast(options: &crate::RenderOptions) -> bool {
+    options.clouds == crate::options::Clouds::Fast
 }
 
 /// The label of the noise's passes ([`Clouds::make_noise`]), recorded
@@ -1419,14 +1425,19 @@ pub fn clock(draw: Option<u64>) -> Clock {
 }
 
 /// The march target's size for a scene of `size` when a march texel spans
-/// `scale` scene texels a side (2: half each way; 1: full size).
+/// `scale` scene texels a side (2: half each way; 3: a third; 1: full size).
 pub fn march_size(size: (u32, u32), scale: u32) -> (u32, u32) {
     (size.0.max(1).div_ceil(scale), size.1.max(1).div_ceil(scale))
 }
 
-/// The scene texels a march texel spans a side: 1 for `full_res`, else 2.
-pub fn march_scale(look: &SkyClouds) -> u32 {
-    if look.full_res { 1 } else { 2 }
+/// The scene texels a march texel spans a side: 3 where the clouds are drawn
+/// `fast`, else 1 for a `full_res` layer and 2 for any other.
+pub fn march_scale(look: &SkyClouds, fast: bool) -> u32 {
+    match (fast, look.full_res) {
+        (true, _) => 3,
+        (false, true) => 1,
+        (false, false) => 2,
+    }
 }
 
 /// The march's shortest fine step, world units: `FINE_STEPS_ACROSS` across
@@ -1556,7 +1567,7 @@ impl Params {
             sun_light: v4(tint, look.cloud_type),
             ambient: v4(look.ambient, look.ambient_bottom),
             march: [
-                march_scale(look) as f32,
+                march_scale(look, false) as f32,
                 transmittance_floor(look.style),
                 fine_step(look),
                 look.deck,
@@ -2091,6 +2102,8 @@ pub struct Clouds {
     /// one ([`Self::casting`]).
     cast: shade::Cast,
     casting: fn() -> bool,
+    /// Drawn the cheaper way ([`Self::fast`]).
+    fast: bool,
     /// The inputs groups made, by the depth texture and sky cube view
     /// they bind with the depth view made for them; the last few kept.
     inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
@@ -2425,6 +2438,7 @@ impl Clouds {
             pipes: Pipes::new(device, &inputs, &pair, &cast.layouts, &render_source()),
             cast,
             casting: || false,
+            fast: false,
             watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
             pair,
@@ -2526,6 +2540,13 @@ impl Clouds {
     /// casts one. A picture of the clouds alone has none.
     pub fn casting(mut self, on: fn() -> bool) -> Self {
         self.casting = on;
+        self
+    }
+
+    /// Marches a third of the scene each way from the next draw while `on`,
+    /// and not a half.
+    pub fn fast(&mut self, on: bool) -> &mut Self {
+        self.fast = on;
         self
     }
 
@@ -2653,7 +2674,7 @@ impl Clouds {
         let device = uploads.device;
         self.reload(device);
         let mut passes = self.make_noise(&mut *uploads.encoder, device);
-        self.sized(device, scene_size, march_scale(look));
+        self.sized(device, scene_size, march_scale(look, self.fast));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
             sized.prev = None;
@@ -2663,6 +2684,7 @@ impl Clouds {
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
         let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        params.march[0] = sized.scale as f32;
         if (self.casting)() {
             params.shade = shade::Shade::of(look, camera.position, sun);
         }
@@ -2894,6 +2916,7 @@ mod tests {
         assert!(!with(Lighting::Retail, Row::Off));
         assert!(with(Lighting::Dynamic, Row::On));
         assert!(!with(Lighting::Dynamic, Row::Off));
+        assert!(with(Lighting::Dynamic, Row::Fast) && !with(Lighting::Retail, Row::Fast));
     }
 
     /// The shader's lighting constants are the twin's.
@@ -3976,6 +3999,8 @@ mod tests {
         assert_eq!(march_size((0, 0), 2), (1, 1));
         assert_eq!(march_size((3840, 2160), 1), (3840, 2160), "full size");
         let full = SkyClouds { full_res: true, ..Default::default() };
-        assert_eq!((march_scale(&SkyClouds::default()), march_scale(&full)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), false), march_scale(&full, false)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), true), march_scale(&full, true)), (3, 3), "the player's row is over the tag's flag");
+        assert_eq!(march_size((2560, 1440), 3), (854, 480));
     }
 }

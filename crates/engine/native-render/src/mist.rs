@@ -35,6 +35,9 @@ pub const FORWARD_MAX: f32 = 0.9;
 /// Scene texels a cell spans a side, and the cells deep.
 pub const CELL: u32 = 16;
 pub const SLICES: u32 = 64;
+/// The same where the mist is drawn the cheaper way ([`Mists::fast`]).
+pub const FAST_CELL: u32 = 24;
+pub const FAST_SLICES: u32 = 48;
 /// The stored depth from which a pixel is sky.
 const SKY_DEPTH: f32 = 0.999;
 /// The sky's light on a mist before the hour's tint, the clouds' `ambient`,
@@ -348,9 +351,10 @@ impl Params {
     }
 }
 
-/// The cells of a view of `size` texels.
-pub fn cells_of(size: (u32, u32)) -> (u32, u32, u32) {
-    (size.0.max(1).div_ceil(CELL), size.1.max(1).div_ceil(CELL), SLICES)
+/// The cells of a view of `size` texels, fewer where it is drawn `fast`.
+pub fn cells_of(size: (u32, u32), fast: bool) -> (u32, u32, u32) {
+    let (cell, slices) = if fast { (FAST_CELL, FAST_SLICES) } else { (CELL, SLICES) };
+    (size.0.max(1).div_ceil(cell), size.1.max(1).div_ceil(cell), slices)
 }
 
 /// The passes [`Mists::apply`] records, in order, as `render.frame` lists
@@ -541,6 +545,8 @@ pub struct Mists {
     scenes: Vec<((wgpu::Texture, wgpu::TextureView), wgpu::BindGroup)>,
     sun: crate::sun_world::Keyed<wgpu::BindGroup>,
     frame: u32,
+    /// Drawn the cheaper way ([`Self::fast`]).
+    fast: bool,
 }
 
 impl Mists {
@@ -575,7 +581,14 @@ impl Mists {
             scenes: Vec::new(),
             sun: Default::default(),
             frame: 0,
+            fast: false,
         }
+    }
+
+    /// Draws with fewer, larger cells from the next draw while `on`.
+    pub fn fast(&mut self, on: bool) -> &mut Self {
+        self.fast = on;
+        self
     }
 
     /// Forgets every view's history (a cut, a map load).
@@ -731,7 +744,7 @@ impl Mists {
         let (device, queue) = (uploads.device, uploads.queue);
         self.reload(device);
         self.plan(device, queue, level);
-        let size = cells_of((x1 - x0, y1 - y0));
+        let size = cells_of((x1 - x0, y1 - y0), self.fast);
         let at = self.view(device, view, size, clouds);
         self.frame = self.frame.wrapping_add(1);
         let seen = Seen {
@@ -893,6 +906,12 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty())
             .validate(&module)
             .unwrap();
+    }
+
+    #[test]
+    fn a_fast_mist_has_a_third_of_the_cells() {
+        assert_eq!(cells_of((2560, 1440), false), (160, 90, 64));
+        assert_eq!(cells_of((2560, 1440), true), (107, 60, 48));
     }
 
     /// The sun's group has what the module reads there.

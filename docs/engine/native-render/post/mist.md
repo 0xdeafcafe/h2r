@@ -16,7 +16,7 @@ and none of this, whatever is in force (`mist::drawn_with`).
 
 | Part | What |
 |---|---|
-| Cells | a grid over the view, 160 by 90 by 64 as sized for 2560 by 1440. Depths follow `MIST_CURVE`: with a reach of 300 units the first cell is 0.25 deep and the last about 20 |
+| Cells | a grid over the view, 160 by 90 by 64 as sized for 2560 by 1440, or 107 by 60 by 48 with the Graphics row Clouds at Fast (`Mists::fast`). Depths follow `MIST_CURVE`: with a reach of 300 units the first cell is 0.25 deep and the last about 20 |
 | A mist | `mist::Volume`: thickness `thick * plan * min(1, (ceiling - z) / soft)` between its floor and ceiling, over its ground where it carries one |
 | Keeps others out | a mist with `keeps_out` thins the others where it lies and gives no light: clear air inside a room |
 | Towards the light | `towards` is how much brighter a mist is looking to the sun, 0 the same all round, 0.9 at most |

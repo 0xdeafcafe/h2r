@@ -21,6 +21,23 @@ the straight upright sides of its cells. At a turn of one degree a frame no
 ghost is seen; cloud that has just come into view is grainy at the picture's
 edge for a few frames.
 
+## The Fast setting
+
+On top of `0960a48524`, the same bench: a history of a third of the picture
+each way (854x480) against a half. The march's GPU milliseconds, least and
+median, the range over five runs in turn.
+
+| View | a half | a third |
+|---|---|---|
+| overhead, noon | 1.06 to 1.09, 1.16 to 1.26 | 0.57 to 0.60, 0.63 to 0.68 |
+| closed deck, noon | 1.70 to 1.72, 1.78 to 1.83 | 0.97 to 1.00, 1.06 to 1.16 |
+| wide, noon | 1.38 to 1.43, 1.43 to 1.56 | 0.96 to 0.98, 1.04 to 1.07 |
+
+The mist's three compute passes at 2560x1440, the sun's shadow lookups left
+out, least added up: 0.24 with 160x90x64 cells, 0.14 with 107x60x48. The
+composite is a pass over the picture and costs the same with both. The
+pictures differ by slightly softer shafts.
+
 ## Tried and left out
 
 | Idea | Why |

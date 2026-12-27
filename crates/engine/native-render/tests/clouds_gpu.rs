@@ -938,6 +938,11 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     let with = renderer.capture_frame_with(&mut cloud_frame(Some(told.clone())), size, on);
     let lines = told.lock().unwrap().clone();
     let without = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, off);
+    // Fast: the same passes from a smaller march, and clouds all the same.
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let quick = native_render::RenderOptions { clouds: Row::Fast, ..on };
+    let quick = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(Some(told.clone())), size, quick);
+    let quick_lines = told.lock().unwrap().clone();
     // Retail, the row On all the same: no cloud stage and the same frame.
     let retail = |clouds: Row| {
         let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -959,11 +964,16 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     assert_eq!(named.len() as u64, NOISE_PASSES + native_render::clouds::PASSES, "{named:#?}");
     assert!(named[..NOISE_PASSES as usize].iter().all(|l| l.starts_with("draw clouds Clouds noise")), "{named:#?}");
     let frame_passes: Vec<String> = named[NOISE_PASSES as usize..].iter().map(|l| l["draw clouds ".len()..].to_string()).collect();
-    for (told, (label, _)) in frame_passes.iter().zip(native_render::clouds::frame_passes(size, native_render::clouds::march_scale(&look()))) {
+    for (told, (label, _)) in frame_passes.iter().zip(native_render::clouds::frame_passes(size, native_render::clouds::march_scale(&look(), false))) {
         assert!(told.starts_with(&format!("{label} ")), "{told} is {label}");
     }
     assert!(frame_passes.last().is_some_and(|l| l.ends_with(&format!("{}x{} {:?}", size.0, size.1, COLOUR_FORMAT))), "the composite draws the scene: {frame_passes:#?}");
 
     let difference = mean_difference(&with.rgba, &without.rgba);
     assert!(difference > 0.02, "the capture holds the layer: {difference}");
+    let (apart, drawn) = (mean_difference(&quick.rgba, &with.rgba), mean_difference(&quick.rgba, &without.rgba));
+    assert!(drawn > 0.02 && apart < drawn * 0.5, "a fast layer is the same layer: {drawn} from none, {apart} from the full one");
+    let marched = native_render::clouds::frame_passes(size, 3)[2].1.expect("the march has a target").0;
+    let line = quick_lines.iter().find(|l| l.starts_with("draw clouds Clouds march ")).expect("a march");
+    assert!(line.contains(&format!("{}x{}", marched.0, marched.1)), "{line} is of {marched:?}");
 }
