@@ -679,6 +679,9 @@ mod tagdata_3;
 mod tagdata_4;
 
 #[cfg(all(test, unix))]
+mod wrap_disc;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]

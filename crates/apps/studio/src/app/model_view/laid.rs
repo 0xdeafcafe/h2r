@@ -22,6 +22,9 @@ use super::{BACKGROUND, Posed, pick, project, raster};
 use crate::app::map_pack::Picture;
 use crate::app::{App, tag_api};
 
+mod pieces;
+pub use self::pieces::{EVEN, Row, Survey};
+
 /// The one material an [`Unwrap`] of [`Laid`] has.
 const OURS: u32 = 0;
 /// A corner farther from the picture than this many copies of it is a fault
@@ -278,6 +281,11 @@ impl Skinned {
         Self { points, rest, faces, of, by, view: OnceCell::new() }
     }
 
+    /// The same faces, to be seen by another camera.
+    pub fn again(&self) -> Self {
+        Self { points: self.points.clone(), rest: self.rest.clone(), faces: self.faces.clone(), of: self.of.clone(), by: self.by.clone(), view: OnceCell::new() }
+    }
+
     fn view(&self, camera: &Camera, aspect: f32) -> &(Vec<Option<Place>>, Depth) {
         self.view.get_or_init(|| {
             let at: Vec<_> = self.points.iter().map(|&p| project(camera, aspect, p)).collect();
@@ -357,14 +365,40 @@ pub struct Shown {
 
 impl Shown {
     pub fn draw(&self, posed: &Posed, camera: &Camera, size: [u32; 2]) -> raster::Canvas {
+        let mut canvas = raster::Canvas::new(size, BACKGROUND);
+        self.paint(&mut canvas, posed, camera, self.look);
+        self.things(&mut canvas, posed, camera);
+        canvas
+    }
+
+    /// The colours at the left of a line that stands `along` the picture (0
+    /// to 1), the squares at its right.
+    pub fn split(&self, posed: &Posed, camera: &Camera, size: [u32; 2], along: f32) -> raster::Canvas {
+        let mut canvas = raster::Canvas::new(size, BACKGROUND);
+        let line = (canvas.width as f32 * along).round() as u32;
+        canvas.only(0, line);
+        self.paint(&mut canvas, posed, camera, Look::Stretch);
+        canvas.only(line, canvas.width);
+        self.paint(&mut canvas, posed, camera, Look::Checker);
+        canvas.only(0, canvas.width);
+        self.things(&mut canvas, posed, camera);
+        canvas
+    }
+
+    fn things(&self, canvas: &mut raster::Canvas, posed: &Posed, camera: &Camera) {
+        for thing in &posed.things {
+            raster::surface(canvas, &thing.piece, &thing.nodes, camera, false);
+        }
+    }
+
+    fn paint(&self, canvas: &mut raster::Canvas, posed: &Posed, camera: &Camera, look: Look) {
         let vertices = &posed.piece.model.model.vertices;
         let ours: HashMap<u32, [[f32; 2]; 3]> = triangles(&posed.piece)
             .into_iter()
             .filter(|t| t.2 == self.laid.material)
             .filter_map(|(n, t, _)| Some((n, [vertices.get(t[0] as usize)?.uv, vertices.get(t[1] as usize)?.uv, vertices.get(t[2] as usize)?.uv])))
             .collect();
-        let mut canvas = raster::Canvas::new(size, BACKGROUND);
-        raster::painted(&mut canvas, &posed.piece, &posed.nodes, camera, |n, share| match (self.look, ours.get(&n)) {
+        raster::painted(canvas, &posed.piece, &posed.nodes, camera, |n, share| match (look, ours.get(&n)) {
             (Look::Stretch, Some(_)) => self.laid.colours.get(&n).copied().unwrap_or(BESIDE),
             (Look::Checker, Some(uv)) => {
                 let at = [0, 1].map(|i| (0..3).map(|c| uv[c][i] * share[c]).sum::<f32>());
@@ -372,11 +406,16 @@ impl Shown {
             }
             _ => BESIDE,
         });
-        for thing in &posed.things {
-            raster::surface(&mut canvas, &thing.piece, &thing.nodes, camera, false);
-        }
-        canvas
     }
+}
+
+/// The colours of the stretch from the widest pixels to the narrowest, as
+/// the window draws them.
+pub fn stretch_inks() -> [[f32; 4]; 9] {
+    std::array::from_fn(|n| {
+        let [r, g, b] = unwrap::stretch_colour(2f32.powf(2.0 - n as f32 * 0.5)).map(|v| f32::from(v) / 255.0);
+        [r, g, b, 1.0]
+    })
 }
 
 /// The pixel of `picture` at `uv`, which goes round.

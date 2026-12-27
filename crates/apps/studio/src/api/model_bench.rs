@@ -18,10 +18,10 @@ pub struct ModelBench;
 
 const VIEW: MethodDef = def(
     m::MODEL_VIEW,
-    "What the Model page is set up for, and how the way a picture lies on the model is looked at there. bench is the page's tab: looks, damage, shape or bumps (benches lists the model's; a render model by itself has looks and shape). wrap is what the model and the Wrap pane show of its picture: picture, squares in its place, or stretch, each face coloured by how far it pulls the picture; saying it brings the pane to the front. brighter, 1 to 4, is how much brighter the flat picture is shown (null, which it starts as, goes by the picture); it is never saved. tag comes to the front as shell.open brings it. With nothing but tag it changes nothing else. model.setup.set has the look worn, tag.view the camera",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","bench?":"looks|damage|shape|bumps","wrap?":"picture|squares|stretch","brighter?":"number|null"}"#,
+    "What the Model page is set up for, and how the way a picture lies on the model is looked at there. bench is the page's tab: looks, damage, shape, wrap or bumps (benches lists the model's; a render model by itself has looks, shape and wrap). wrap is what the model wears where the way its picture lies is looked at: picture, squares in its place, or stretch, each face coloured by how far it pulls the picture; said with no bench it brings the wrap bench. brighter, 1 to 4, is how much brighter the flat picture is shown (null, which it starts as, goes by the picture); it is never saved. tag comes to the front as shell.open brings it. With nothing but tag it changes nothing else. model.setup.set has the look worn, tag.view the camera",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","bench?":"looks|damage|shape|wrap|bumps","wrap?":"picture|squares|stretch","brighter?":"number|null"}"#,
     r#"{"tag":"string","bench":"string","benches":"[string]","wrap":"picture|squares|stretch","brighter":"number|null"}"#,
-    r#"{"tag":"bipd:invented\\stickman","bench":"looks","wrap":"squares"}"#,
+    r#"{"tag":"bipd:invented\\stickman","bench":"wrap","wrap":"squares"}"#,
 );
 
 impl Provider for ModelBench {
@@ -37,8 +37,9 @@ impl Provider for ModelBench {
 fn view(app: &mut App, p: &P) -> Reply {
     let invalid = |why: String| err(code::INVALID_PARAMS, why);
     let tag = resolve(app, p)?;
-    let bench = p.opt_str("bench")?.map(|id| Bench::parse(id).ok_or_else(|| invalid(format!("bench: looks, damage, shape or bumps, not {id}")))).transpose()?;
+    let bench = p.opt_str("bench")?.map(|id| Bench::parse(id).ok_or_else(|| invalid(format!("bench: looks, damage, shape, wrap or bumps, not {id}")))).transpose()?;
     let wrap = p.opt_str("wrap")?.map(|id| Wearing::parse(id).ok_or_else(|| invalid(format!("wrap: picture, squares or stretch, not {id}")))).transpose()?;
+    let bench = bench.or(wrap.map(|_| Bench::Wrap));
     // Null says to go by the picture, and nothing said leaves it.
     let brighter = match p.0.get("brighter") {
         None => None,
@@ -62,9 +63,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     let on = state.bench();
     let wearing = &mut app.model_view.wearing;
-    if let Some(look) = wrap {
-        (wearing.look, wearing.asked) = (look, true);
-    }
+    wearing.look = wrap.unwrap_or(wearing.look);
     wearing.bright = brighter.unwrap_or(wearing.bright);
     let (wrap, brighter) = (wearing.look_id(), wearing.bright);
     Ok(json!({ "tag": tag_ref(app.shown_tags(), tag), "bench": on.id(), "benches": benches.iter().map(|b| b.id()).collect::<Vec<_>>(), "wrap": wrap, "brighter": brighter }))

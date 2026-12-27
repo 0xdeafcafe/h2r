@@ -57,6 +57,10 @@ fn a_model_says_what_lies_on_it() {
     assert_eq!((&lies["material"], &lies["picture"]), (&materials[0]["material"], &Value::Null));
     assert!(lies["faces"].as_u64().unwrap() > 0 && lies["pieces"].as_u64().unwrap() > 0, "{lies}");
     assert!(lies.get("at").is_none());
+    // Every corner is at one place, so none of its faces has room.
+    let check = &lies["check"];
+    assert!(check["nowhere"].as_array().is_some_and(|n| !n.is_empty()), "{check}");
+    assert_eq!((&check["far"], &check["over"], &check["around"]), (&json!([]), &json!([]), &json!([])));
 
     // A face with no room on the picture is nowhere on it.
     let there = call(&mut api, &mut app, m::MODEL_WRAP_READ, json!({ "tag": BIPED, "at": [0.0, 0.0] }));

@@ -11,7 +11,7 @@ Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim:
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Retail]
+ [Looks|Damage|Shape|Wrap|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Retail]
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -129,30 +129,50 @@ its clips, and see which bone moves which before they are made
 
 ## Wrap
 
-How a picture lies on the model, on Looks, Damage and Bumps. The picture is
-flat at the foot, with the faces that show it over it
-([component-kit.md](../component-kit.md#what-a-picture-lies-on)).
+How a material's pictures lie on the model. The picture is flat over the
+whole height, with the faces that show it over it
+([component-kit.md](../component-kit.md#what-a-picture-lies-on)). What is
+picked or under the pointer in one of the three views is lit in all of them.
 
 ```
-+-----------------------------------------------------------------------------+
-| Material  Picture | outline, every face | squares, stretch | pick, piece    |
-|                                                    look at it, open (right) |
-|          the picture, the faces that show it, the one that is picked        |
-| 512 x 512. Goes 4 times across and down. 812 faces in 36 pieces             |
-+-----------------------------------------------------------------------------+
++------------------------------------------------------------------------------+
+| Material  Wearing [Its pictures|Squares|Stretch]  Sheet [Colour|Bumps] [ ]   |
+|                                     outline, every face, open, light (right) |
++---------------------------+--------------------------------+-----------------+
+| the model, as it is worn  | the picture, solid, with the   | This piece      |
+|                           | faces that show it             | Worn in N places|
++---------------------------+                                | Check           |
+| stretch   |   squares     | ---- a line, while two are --- | Pieces          |
+| one model, a line between |      compared                  |                 |
++---------------------------+--------------------------------+-----------------+
 ```
 
 | To | Do |
 |---|---|
-| See where a face lies | Click it on the model. It is lit on the picture |
-| See what shows a place | Click it on the picture. Again goes to the next face there |
-| See the whole piece | **The whole piece**. Every face that hangs together with it is lit |
-| See how evenly it lies | **Squares** or **Stretch**, on the picture and on the model |
-| Change the picture | **Open the picture** |
+| Pick a face, then its piece | Click it in any view, and again. Again goes to the next one there |
+| See who else wears a place | Point at it: the others are lit at half, dashed. **Pick both** picks them |
+| See how evenly it lies | Drag the line between **Stretch** and **Squares** |
+| Go through the pieces | `Tab`, or **Pieces**, a card for each |
+| Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
+| See another of its pictures | **Sheet**, or `V`. **Compare**, or `Shift+V`, has two with a line to drag |
+| See a dark one | **Brighter**, on screen alone |
+| Change the picture | **Open the picture**, `Cmd+Down` |
 
+| Check says | When |
+|---|---|
+| Stretched far off | A face's pixels are over twice as wide or as narrow as usual. Usual is the mean of the doublings, each face by its size |
+| Faces with no place | They lie on a line or a point of the picture |
+| Over the edge by N dots | A piece crosses the edge by half a pixel to a sixteenth of the picture, and the picture does not repeat |
+| Pieces that share a place | A note: each covers most of the other, or they lie corner on corner |
+| Pieces that go round the picture | A note: they go past the edge farther than that, or the picture repeats |
+
+- The page has panes of its own. What the model is made of starts put away,
+  and the tables at the foot are the other benches'. The bars between the
+  three views give more room, and with little of it the picture stands under
+  the model, without the second one.
 - Picking a part brings its first material, and picking a face brings its own.
-- **Picture** has the material's pictures that lie on the faces: base, detail,
-  bump. One that shows what is round the model is not among them.
+- **Sheet** has the material's pictures that lie on the faces: base, detail,
+  bump, glow. One that shows what is round the model is not among them.
 - A model has one place on a picture for each corner. Every picture of a
   material uses it, and differs only in how often it repeats.
 - A face that lies on a later copy of the picture is drawn on the first.
@@ -160,11 +180,11 @@ flat at the foot, with the faces that show it over it
   one is shown brighter (`app/model_view/bright.rs`). Neither is saved.
 - What the model hides of a line or a tint is left out of its own picture
   (`app/model_view/depth.rs`), here and on Shape.
-- Damage hits nothing while **Pick faces** is on and the pane is open.
-- On Bumps a press on the model picks what it bumps into, not a face.
-- On Shape the pane moves the faces instead ([Shape](#shape)).
+- Shape has a pane of its own at the foot, which moves the faces
+  ([Shape](#shape)).
 
-The reading is `crates/apps/studio/src/app/model_view/laid.rs`, the pane
+The reading is `crates/apps/studio/src/app/model_view/laid.rs`, what is said
+of the pieces `app/model_view/laid/pieces.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
 ## Shape

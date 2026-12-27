@@ -154,6 +154,14 @@ impl Panes {
         self.kept.entry(screen.to_owned()).or_default()
     }
 
+    /// `screen` starts with the panes at `away` put away, for as long as
+    /// nobody has arranged it.
+    pub fn starts(&mut self, screen: &str, away: &[Place]) {
+        if !self.kept.contains_key(screen) {
+            self.edit(screen).away.extend(away);
+        }
+    }
+
     /// Whether the window's own pane `id` is closed.
     pub fn window_shut(&self, id: &str) -> bool {
         self.kept.get(WINDOW).is_some_and(|l| l.shut.contains(id))
@@ -221,6 +229,18 @@ mod tests {
         assert_eq!(bad.layout("tag"), Layout::default());
         assert!(bad.layout("world").shut.contains("level"));
         assert_eq!(Panes::restore(&Value::Null), Panes::default());
+    }
+
+    #[test]
+    fn a_start_is_for_a_screen_nobody_has_arranged() {
+        let mut panes = Panes::default();
+        panes.starts("model-wrap", &[Place::Left]);
+        assert!(panes.layout("model-wrap").away.contains(&Place::Left));
+        // Docked by hand, it stays so.
+        panes.edit("model-wrap").show("model", Place::Left);
+        panes.starts("model-wrap", &[Place::Left]);
+        assert!(panes.layout("model-wrap").away.is_empty());
+        assert!(panes.layout("model").away.is_empty());
     }
 
     #[test]

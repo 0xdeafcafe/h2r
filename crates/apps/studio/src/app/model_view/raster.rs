@@ -23,6 +23,8 @@ pub struct Canvas {
     pub height: u32,
     pub rgba: Vec<u8>,
     depth: Vec<f32>,
+    /// The columns triangles are drawn in: from the first up to the second.
+    across: [u32; 2],
 }
 
 impl Canvas {
@@ -42,7 +44,13 @@ impl Canvas {
             height: size[1],
             rgba,
             depth: vec![f32::INFINITY; n],
+            across: [0, size[0]],
         }
+    }
+
+    /// Triangles go in the columns `from` up to `to` alone, from here on.
+    pub fn only(&mut self, from: u32, to: u32) {
+        self.across = [from, to.min(self.width)];
     }
 
     fn blend(&mut self, x: i32, y: i32, c: [u8; 4]) {
@@ -81,7 +89,7 @@ impl Canvas {
         }
         let lo = |k: usize| p.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min).floor().max(0.0) as i32;
         let hi = |k: usize, max: u32| p.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max).ceil().min(max as f32 - 1.0) as i32;
-        let (x0, x1, y0, y1) = (lo(0), hi(0, self.width), lo(1), hi(1, self.height));
+        let (x0, x1, y0, y1) = (lo(0).max(self.across[0] as i32), hi(0, self.across[1]), lo(1), hi(1, self.height));
         // 1 / depth per corner, for the perspective-correct weights; a
         // corner at or behind the eye keeps the screen's weights.
         let inv = p.map(|q| if q[2] > 1e-6 { 1.0 / q[2] } else { 0.0 });
@@ -249,6 +257,21 @@ mod tests {
         c.triangle(tri(2.0), [0, 200, 0]);
         assert_eq!(&c.rgba[..3], &[0, 200, 0], "the hole");
         assert_eq!(&c.rgba[6 * 4..6 * 4 + 3], &[200, 0, 0], "beside it");
+    }
+
+    #[test]
+    fn a_triangle_stays_in_the_columns_it_is_given() {
+        let mut c = Canvas::new([8, 8], [0.0; 3]);
+        let whole = [[0.0, 0.0, 1.0], [16.0, 0.0, 1.0], [0.0, 16.0, 1.0]];
+        c.only(0, 3);
+        c.triangle(whole, [200, 0, 0]);
+        c.only(3, 8);
+        c.triangle(whole, [0, 200, 0]);
+        let at = |x: usize| [c.rgba[x * 4], c.rgba[x * 4 + 1]];
+        assert_eq!([at(0), at(2), at(3), at(7)], [[200, 0], [200, 0], [0, 200], [0, 200]]);
+        c.only(8, 8);
+        c.triangle([[0.0, 0.0, 0.5], [16.0, 0.0, 0.5], [0.0, 16.0, 0.5]], [9, 9, 9]);
+        assert!(!c.rgba.contains(&9), "no columns, nothing drawn");
     }
 
     #[test]
