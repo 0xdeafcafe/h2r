@@ -21,6 +21,7 @@ use sky_edit::day;
 
 use super::App;
 use super::day_rows::Of;
+use super::level_fog::FogView;
 use super::pools::words;
 use super::rays::ground_hit;
 use super::shortcuts::Command;
@@ -820,8 +821,8 @@ impl Mists for App {
         self.fog_said(done);
     }
 
-    fn as_in_game(&mut self) {
-        let done = self.fog_as_in_game(!self.fog.as_in_game);
+    fn look(&mut self, view: FogView) {
+        let done = self.fog_look_or_all(view);
         self.fog_said(done);
     }
 

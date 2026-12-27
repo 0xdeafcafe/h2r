@@ -41,7 +41,7 @@ and its hour are the same ones: a layer added there is in the list here.
 | The picture, its marks and what a press takes hold of | `picture.rs`, over `app/sky_screen.rs` and `app/sky_outside.rs` |
 | In this sky: the list, and the colours behind it all | `left.rs` |
 | Picked and Sky: the numbers | `side.rs` |
-| The day | `../world/day.rs`, over `app/day_rows.rs`: the Fog tool's too |
+| The day | `../world/day.rs`, over `app/day_rows.rs`: the World's Sky and Fog tools' too |
 | Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; the thread that reads them `app/sky_shelf/read.rs`, native only |
 | The window that opens a sky | `open.rs`; in the browser `no_open.rs`, which says why there is none |
 

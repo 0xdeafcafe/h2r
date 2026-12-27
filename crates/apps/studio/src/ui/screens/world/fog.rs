@@ -16,7 +16,7 @@ use super::keyed::Hour;
 use super::land;
 use super::sky::Dials;
 use crate::app::environment as env;
-use crate::app::level_fog::{Air, NO_SKY, NOT_ON_THE_DISCS, Whose};
+use crate::app::level_fog::{Air, FogView, NO_SKY, NOT_ON_THE_DISCS, Whose};
 use crate::app::mist_places::Way;
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
@@ -38,8 +38,12 @@ use starts::Starts;
 
 /// The pane under the picture.
 const DAY: &str = "fog-day";
-/// Its key, as `app::shortcuts` has it.
-const AS_IN_GAME: &str = "The mist as the game has it, or all of it";
+/// What the picture leaves out: the bar's id, icon, name, what it does, and its
+/// key as `app::shortcuts` has it.
+const VIEWS: [(FogView, &str, Icon, &str, &str, &str); 2] = [
+    (FogView::Game, "fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do", "The mist as the game has it, or all of it"),
+    (FogView::Off, "fog-off", Icon::Sun, "Without fog", "Clear air and no mist, in the picture alone. The level keeps its fog", "The level without fog, or with it"),
+];
 const START_W: f32 = 120.0;
 const SIGHT_W: f32 = 104.0;
 /// What a line of the mist's numbers starts at when nothing gives one.
@@ -598,15 +602,19 @@ impl Hand for Fog {
             let done = cx.app.set_level_mist(to);
             self.told(done);
         }
-        let off = cx.app.as_in_game_off();
-        bar::next(ui);
-        let on = cx.app.fog.as_in_game && off.is_none();
-        // The picture answers the key where it has mist in one place.
-        let key = if cx.app.mist_off().is_none() { Bound::Panel(AS_IN_GAME) } else { Bound::None };
-        let tool = Tool::new("fog-as-in-game", Icon::Controller, "As in game", "Leaves out what the game cannot do");
-        if tool.key(key).switch(on).off(off).show(ui) {
-            let done = cx.app.fog_as_in_game(!on);
-            self.told(done);
+        bar::gap(ui);
+        // The picture answers their keys where it has mist in one place.
+        let keyed = cx.app.mist_off().is_none();
+        for (n, (view, id, icon, name, does, key)) in VIEWS.into_iter().enumerate() {
+            if n > 0 {
+                bar::next(ui);
+            }
+            let off = cx.app.as_in_game_off().filter(|_| view == FogView::Game);
+            let key = if keyed { Bound::Panel(key) } else { Bound::None };
+            if Tool::new(id, icon, name, does).key(key).switch(cx.app.fog_view() == view).off(off).show(ui) {
+                let done = cx.app.fog_look_or_all(view);
+                self.told(done);
+            }
         }
     }
 

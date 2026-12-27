@@ -1,8 +1,8 @@
 //! The day under the picture (docs/apps/studio/design/fog.md, "By the hour"):
 //! a row for the air, one for each mist and one for each part of the sky, in
 //! the colours they have from one midnight to the next, with the keys that
-//! make them. The Fog tool and the Skybox both show it, each with its own rows
-//! first. What a key does is `app::day_rows`.
+//! make them. The Fog tool, the Sky tool and the Skybox show it, each with its
+//! own rows first. What a key does is `app::day_rows`.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -118,14 +118,14 @@ impl Day {
         let (ui, room) = (cx.ui, cx.room);
         self.seen = (ui.frame_count(), ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS));
         self.view.sky = whose == Whose::Sky;
-        if self.seen.1 && whose == Whose::Fog {
+        if self.seen.1 {
             cx.app.fog.placing.day_at = Some(self.seen.0);
         }
         let rows = self.rows(cx.app);
         if rows.is_empty() && !self.view.all {
             let words = match whose {
                 Whose::Fog => "The air is clear and there is no mist. Lay some in the Fog pane, and it has a row here",
-                Whose::Sky => "The sky the level was made with has no keys. Make it yours, over the picture, and any number of it can have a key at an hour",
+                Whose::Sky => "The sky the level was made with has no keys. Give the level a sky of its own, and any number of that can have a key at an hour",
             };
             land::say(ui, Level::Info, words);
             return Ok(());

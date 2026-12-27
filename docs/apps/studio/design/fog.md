@@ -90,7 +90,7 @@ Everything lower than one height is in it, over the whole level.
 ## Mist in one place
 
 ```text
- [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist] [As in game]
+ [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist] | [As in game] [Without fog]
 
               o   ^ ceiling                      Mist  3                               +
             #-----#-----#    # shapes it         [#] Over the level  up to 0.80      (eye)
@@ -144,6 +144,7 @@ round it, and a hilltop is refused.
 | K | keys all of it at this hour |
 | H | hides every other mist, then shows them |
 | G | [As in game](#in-the-picture), on and off |
+| Shift G | [Without fog](#in-the-picture), on and off |
 | F | frames it |
 | Backspace | takes the picked corner out, or the mist |
 | Cmd C, V, D | copy, paste where the pointer is, another beside it |
@@ -188,7 +189,8 @@ the one a map made here is built at (`App::mist_hour`, **Test**
 **The day** is the pane under the picture (`ui/screens/world/day.rs`,
 `app/day_rows.rs`). It has a row for the air and one for each mist, from
 midnight to midnight, in the colours they have then. The
-[Skybox](skybox.md#the-day) has the same pane with the sky's rows first.
+[Skybox](skybox.md#the-day) and the World's Sky tool have the same pane with
+the sky's rows first.
 
 | In the pane | Does |
 |---|---|
@@ -256,15 +258,16 @@ has its own air draws that itself, and only the mist is added.
 | Retail | the two fogs by the view's depth (`level_picture::air`) | the whole level's, by its sum along the way to each pixel (`Plane::veil`) |
 | Evolve | the same | every mist as a volume, by [the game's own pass](../../../engine/native-render/post/mist.md) (`level_picture::mist`) |
 
-**As in game** in the bar has the picture leave out what the game does, while
-the Fog tool is in hand (`App::fog_as_in_game`, **Test**
-`as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of`). It is off
-with the reason where the two are the same.
+Two buttons of the bar have the picture leave fog out, one or the other, while
+the Fog tool is in hand (`App::fog_view`). The document keeps all of it.
 
-| Level | The picture then has |
+| Button | The picture then has |
 |---|---|
-| of the disc, under Evolve in a native game | the whole level's mist, flat, at the hour its tags hold, and no mist in one place |
-| made here, with mist changed since its last build | the mist it was built with |
+| **As in game**, on a level of the disc under Evolve in a native game | the whole level's mist, flat, at the hour its tags hold, and no mist in one place (**Test** `as_in_game_leaves_out_the_volumes_a_map_of_the_disc_has_none_of`) |
+| **As in game**, on a map made here with mist changed since its last build | the mist it was built with |
+| **Without fog** | clear air and no mist (**Test** `without_fog_the_picture_is_clear_and_the_level_keeps_its_own`) |
+
+**As in game** is off with the reason where the picture is the game's already.
 
 Under Retail mist is close to what the game draws of a plane, and not the
 same: the game multiplies a ramp by distance with one by depth. Under Evolve
@@ -318,14 +321,14 @@ that a level takes one.
 | `fog.place {name, shape?, floor?, ceiling?, …, keeps_out?, rename?, off?}` | puts mist in one place, changes it, or takes it away |
 | `fog.fill {at, near?}` | fills a low place |
 | `fog.brush {dabs, size?, name?, thin?, near?}` | paints mist, or paints it away |
+| `fog.order {name, row}` | puts a mist at another place in the list |
+| `fog.view {view}` | how much of the fog the picture has: `all`, `game` or `off` |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
-made here by itself).
+made here by itself), but for `fog.view`, which changes no document.
 
 ## Not built
 
-- A look at the level without any of its fog.
-- The day under the World's Sky tool. The Fog tool and the Skybox have it.
 - `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
   and of the mist. Only the volumes go by keys.
 
