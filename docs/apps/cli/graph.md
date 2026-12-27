@@ -427,6 +427,12 @@ annotation names by address. The symbol mapping uses the exact C++ name
 and repository source path to distinguish records with the same name.
 Declared fields take priority over inferred names.
 
+`tables/records.awk` uses initializer allocation sizes for GameTime (36
+bytes), GameGlobals (4,608) and PlayerGlobals (304) across all aliases.
+It adds bitstream fields, three vector components and the common behaviour
+layer header. Behaviour-specific payloads require a variant discriminator.
+The D3D namespace is excluded from object types.
+
 The `storage` and `capacity` columns describe existing storage. Unknown
 values stay blank. A field's `pointee` identifies the referenced record
 while the field retains its original byte width. The tables make no

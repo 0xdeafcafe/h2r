@@ -248,3 +248,40 @@ func TestRenderOwners(t *testing.T) {
 		t.Fatal("overwriting conflicting evidence")
 	}
 }
+
+func TestRecordAllocationAndAliases(t *testing.T) {
+	dir := t.TempDir()
+	path := func(n string) string { return filepath.Join(dir, n+".tsv") }
+	write := func(n, s string) {
+		t.Helper()
+		if err := os.WriteFile(path(n), []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(n string) string {
+		t.Helper()
+		b, err := os.ReadFile(path(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"+
+		"D3d\tD3D\t\td3d\tplatform\tsymbol\t\t\nGameTime\tViewA\t12\tsim-game\tsimulation\tview\tglobal\t\nGameTime\tViewB\t12\tsim-game\tsimulation\tview\tglobal\t\nBitstream\tc_bitstream\t\t\t\tsymbol\t\t\n")
+	write("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\n")
+	run := func() error { return exec.Command("bash", "tables/records.sh", dir).Run() }
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	o, f := read("owners"), read("fields")
+	if strings.Contains(o, "D3D") || strings.Count(o, "\t36\tsim-game") != 2 || strings.Count(f, "GameTime\tspeed\t12\t4\tf32") != 1 || !strings.Contains(f, "Bitstream\tpos\t16\t4\ti32") {
+		t.Fatal(o, f)
+	}
+	if run() != nil || o != read("owners") || f != read("fields") {
+		t.Fatal("unstable record generation")
+	}
+	write("fields", f+"Bitstream\tother\t17\t1\tu8\t\tconflict\t\t\n")
+	if run() == nil {
+		t.Fatal("overlap accepted")
+	}
+}
