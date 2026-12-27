@@ -1,7 +1,8 @@
 //! Colours from a height down to another, as a sky's are: an upright bar in
 //! those colours, and beside it a mark for each with its name and its
-//! height. A mark that moves is dragged up and down; a press on one picks
-//! its colour for the field the screen shows under it.
+//! height. A mark that moves is dragged up and down, and Delete takes it
+//! out; a double click on the bar asks for one there. A press on a mark
+//! picks its colour for the field the screen shows under it.
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
@@ -39,6 +40,9 @@ pub(crate) struct Upright<'a> {
     pub id: &'a str,
     /// From the top down.
     pub stops: &'a [Stop<'a>],
+    /// The colours all the way down, as far from each other, for colours that
+    /// do not go straight from a mark to the next. Empty: they do.
+    pub colours: &'a [[f32; 3]],
     /// The height at the top of the bar and at its foot.
     pub ends: [f32; 2],
     pub high: f32,
@@ -51,6 +55,12 @@ pub(crate) struct UprightHit {
     pub picked: Option<usize>,
     /// A mark, and the height it was brought to.
     pub moved: Option<(usize, f32)>,
+    /// A mark is wanted at this height.
+    pub added: Option<f32>,
+    /// A mark that goes.
+    pub taken: Option<usize>,
+    /// One of the marks has the keyboard.
+    pub focused: bool,
 }
 
 impl Upright<'_> {
@@ -67,10 +77,14 @@ impl Upright<'_> {
     fn paint_bar(&self, [x, y]: [f32; 2]) {
         let dl = theme::paint();
         let end = [x + BAR, y + self.high];
-        let ink = |s: &Stop<'_>| [display(s.colour[0]), display(s.colour[1]), display(s.colour[2]), 1.0];
+        let ink = |c: [f32; 3]| [display(c[0]), display(c[1]), display(c[2]), 1.0];
+        let each = self.high / (self.colours.len().max(2) - 1) as f32;
+        let mut all: Vec<(f32, [f32; 4])> = self.colours.iter().enumerate().map(|(n, c)| (y + n as f32 * each, ink(*c))).collect();
+        if all.is_empty() {
+            all = self.stops.iter().map(|s| (y + self.y(s.up), ink(s.colour))).collect();
+        }
         let mut last: Option<(f32, [f32; 4])> = None;
-        for stop in self.stops {
-            let (at, now) = (y + self.y(stop.up), ink(stop));
+        for (at, now) in all {
             let (from, was) = last.unwrap_or((y, now));
             if at > from {
                 dl.add_rect_down([x, from], [end[0], at], was, now);
@@ -88,6 +102,11 @@ impl Upright<'_> {
         let [x, y] = ui.cursor_screen_pos();
         self.paint_bar([x, y]);
         let mut hit = UprightHit::default();
+        let tip = Tip::new("Its colours", "From overhead down to the horizon. Double click for another one there");
+        let bar = touch(ui, &format!("##{}-bar", self.id), [BAR, self.high], &tip);
+        if bar.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            hit.added = Some(self.up(ui.io().mouse_pos()[1] - y));
+        }
         let left = x + BAR + WORDS;
         let mut floor = f32::MIN;
         for (n, stop) in self.stops.iter().enumerate() {
@@ -111,6 +130,7 @@ impl Upright<'_> {
             text(ui, &dl, words, top, MARK, x + width - words - at_w - space::WORD, ink, stop.name);
             text(ui, &dl, x + width - at_w, top, MARK, at_w + 1.0, t::DIM, &at);
             on.ring(ui, &dl, false);
+            hit.focused |= on.focused;
             if on.pressed || on.clicked {
                 hit.picked = Some(n);
             }
@@ -128,6 +148,9 @@ impl Upright<'_> {
                     hit.moved = Some((n, stop.up + by));
                 }
             }
+            if on.key(ui, Key::Delete) || on.key(ui, Key::Backspace) {
+                hit.taken = Some(n);
+            }
         }
         end_at(ui, [x, y + self.high]);
         hit
@@ -140,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_height_and_its_place_on_the_bar_are_the_same_either_way() {
-        let bar = Upright { id: "u", stops: &[], ends: [90.0, 0.0], high: 172.0, picked: 0 };
+        let bar = Upright { id: "u", stops: &[], colours: &[], ends: [90.0, 0.0], high: 172.0, picked: 0 };
         assert_eq!((bar.y(90.0), bar.y(0.0)), (0.0, 172.0));
         for up in [0.0, 12.5, 45.0, 90.0] {
             assert!((bar.up(bar.y(up)) - up).abs() < 1e-3);

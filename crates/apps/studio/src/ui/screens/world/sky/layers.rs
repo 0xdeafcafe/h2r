@@ -10,7 +10,7 @@ use super::dials::Dials;
 use super::{art, number};
 use crate::app::shortcuts::Command;
 use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
-use crate::app::{clouds, pools};
+use crate::app::{App, clouds, pools};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
@@ -257,11 +257,23 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
     }
     drag::scroll_near_edge(ui);
     cx.app.sky_over_row(over);
+    done(cx.app, act)
+}
+
+fn done(app: &mut App, act: Option<Do>) -> Result<(), String> {
     match act {
         None => Ok(()),
-        Some(Do::Arrange(what)) => cx.app.sky_arrange(&what),
-        Some(Do::Act(what)) => cx.app.sky_act(&what),
+        Some(Do::Arrange(what)) => app.sky_arrange(&what),
+        Some(Do::Act(what)) => app.sky_act(&what),
     }
+}
+
+/// The rows of the menu of what is picked, in a menu that is open.
+pub(in crate::ui::screens) fn picked_menu(cx: &mut Cx<'_, '_>) -> Result<(), String> {
+    let rows = cx.app.sky_rows();
+    let picked = cx.app.sky_picked().clone();
+    let act = row_menu(cx.ui, &rows, &picked);
+    done(cx.app, act)
 }
 
 /// How a row was pressed, by the keys that are down.

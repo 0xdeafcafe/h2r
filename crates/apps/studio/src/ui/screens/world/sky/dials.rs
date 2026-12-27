@@ -161,6 +161,11 @@ impl<'a> Dials<'a> {
         Self { sky, hour, runs, all: sky.dials(hour) }
     }
 
+    /// Whether the dial `name` has a key at this hour.
+    pub(in crate::ui::screens) fn has_key(&self, name: &str) -> bool {
+        self.all.iter().any(|d| d.name == name && d.keys.iter().any(|k| (k - self.hour).abs() < NEAR))
+    }
+
     /// The hours anything has a key at.
     pub(in crate::ui::screens) fn keys(&self) -> Vec<f32> {
         let mut keys: Vec<f32> = self.all.iter().flat_map(|d| d.keys.iter().copied()).collect();

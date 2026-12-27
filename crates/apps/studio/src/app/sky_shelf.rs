@@ -68,6 +68,8 @@ pub struct State {
     pub read: [usize; 2],
     /// The maps that did not read, and why.
     pub trouble: Vec<String>,
+    /// The map whose sky was asked for by name: the window opens on it.
+    pub open: Option<String>,
     shelving: bool,
     looking: Option<String>,
     looked: Option<Result<Arc<Looked>, String>>,
@@ -192,7 +194,7 @@ fn look(skies: &Skies, map: &str, path: Option<String>) -> Result<Looked, String
     let mut notes = opened.notes;
     notes.extend(shown.scene.missing.iter().map(|(id, why)| format!("{id}: {why}")));
     let each = shown.scene.pieces.iter().zip(&shown.paints).filter_map(|(piece, paint)| {
-        let one = Shown { scene: skybox::Scene { pieces: vec![piece.clone()], missing: Vec::new() }, paints: vec![paint.clone()] };
+        let one = Shown { scene: skybox::Scene { pieces: vec![piece.clone()], ..skybox::Scene::default() }, paints: vec![paint.clone()] };
         Some((piece.id.clone(), Arc::new(tile_of(&one)?)))
     });
     let tiles = each.collect();

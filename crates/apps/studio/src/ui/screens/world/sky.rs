@@ -180,7 +180,7 @@ impl Sky {
             self.want = Some(Part::of(id, has));
         }
         // What is picked in the picture opens the band that has its numbers.
-        if std::mem::take(&mut cx.app.sky_list.show) {
+        if !self.beside && std::mem::take(&mut cx.app.sky_list.show) {
             self.want = Some(Part::of("clouds", has));
         }
         let on_sun = cx.app.pairing.environment.picked == Some(env::SkyPick::Sun);

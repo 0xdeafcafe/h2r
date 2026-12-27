@@ -19,7 +19,7 @@ use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
 use crate::app::sky_outside::{from_the_eye, onto};
 use crate::app::sky_scene::{Goes, New};
 use crate::app::sky_screen::{ACROSS, FAR, From, Hand, Pull};
-use crate::app::sky_shelf::{Looked, picture_named};
+use crate::app::sky_shelf::Looked;
 use crate::app::{App, pools};
 use crate::camera::Controller;
 use crate::ui::kit::card::cover;
@@ -815,7 +815,10 @@ impl Picture {
         let mut all: Vec<String> = app.level_sky_missing().to_vec();
         all.extend(app.level_sky_notes().iter().cloned());
         match app.sky_seen() {
-            Ok(shown) => all.extend(shown.scene.missing.iter().map(|(id, why)| format!("{} is not shown: {why}", pools::words(id)))),
+            Ok(shown) => {
+                all.extend(shown.scene.missing.iter().map(|(id, why)| format!("{} is not shown: {why}", pools::words(id))));
+                all.extend(shown.scene.notes.iter().map(|(id, why)| format!("{}: {why}", pools::words(id))));
+            }
             Err(why) => all.push(format!("The pieces are not shown: {why}")),
         }
         all.extend(app.level_sky_problem().map(str::to_owned));
