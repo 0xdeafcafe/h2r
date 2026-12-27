@@ -11,6 +11,39 @@ fn opaque((shape, [r, g, b]): (&'static str, [f32; 3])) -> Glyph {
     (shape, [r, g, b, 1.0])
 }
 
+/// Ick art key for a tag class, shared by the tree, tab and references.
+pub(crate) fn tag_design(group: FourCC) -> &'static str {
+    let mut code = group.0;
+    code.make_ascii_lowercase();
+    match &code {
+        b"weap" | b"proj" => "Weapon",
+        b"vehi" | b"vehc" => "Vehicle",
+        b"bipd" | b"char" | b"crea" => "Players",
+        b"scen" => "Scenery",
+        b"hlmt" | b"bloc" | b"garb" | b"itmc" | b"eqip" | b"item" => "Crate",
+        b"mode" | b"mod2" => "Mesh",
+        b"coll" => "Collide",
+        b"phmo" | b"phys" | b"pmov" | b"pphy" => "Settings",
+        b"jmad" | b"antr" | b"magy" => "Graph",
+        b"ant!" => "Film",
+        b"trak" => "Camera",
+        b"mach" | b"ctrl" | b"devi" => "Device",
+        b"sky " | b"weat" => "Sky",
+        b"fog " | b"fpch" => "Fog",
+        b"snd!" | b"ssce" | b"lsnd" | b"snde" | b"snmx" | b"sncl" | b"sfx+" | b"spk!" | b"ugh!"
+        | b"adlg" | b"mdlg" | b"udlg" => "Sound",
+        b"bitm" => "Picture",
+        b"colo" => "Colour",
+        b"shad" | b"stem" | b"spas" | b"vrtx" | b"pixl" => "Paint",
+        b"scnr" | b"sbsp" => "Level",
+        b"ltmp" | b"gldf" | b"ligh" | b"lens" => "Light",
+        b"deca" | b"decr" => "Decal",
+        b"unic" | b"hmt " => "Text",
+        b"matg" | b"mulg" => "Settings",
+        _ => "Label",
+    }
+}
+
 /// One small Lucide shape per family, case-insensitively (`BIPD` and
 /// `bipd` share one). Unknown tags keep their printed FourCC.
 pub fn tag(group: FourCC) -> Glyph {

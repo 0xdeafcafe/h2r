@@ -262,6 +262,18 @@ fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32,
     });
 }
 
+/// The drawing for a tool that has one in Ick's art.
+pub(crate) fn tool(glyph: theme::tool_glyph::ToolGlyph) -> Option<Icon> {
+    glyph
+        .design_name()
+        .map(|name| Icon::named(name).expect("the tool's design has SVG art"))
+}
+
+/// The drawing for a tag class, with the kit's label for unknown classes.
+pub(crate) fn tag(group: map::FourCC) -> Icon {
+    Icon::named(theme::type_glyph::tag_design(group)).expect("the tag's design has SVG art")
+}
+
 /// Draw on a caller's draw list. Alpha is multiplied by the style alpha.
 /// The source SVG supplies all RGB values.
 pub(crate) fn draw_on(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, alpha: f32) {
@@ -291,6 +303,33 @@ pub(crate) fn draw(ui: &Ui, icon: Icon, at: [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn design_keys_resolve_to_the_reference_drawings() {
+        use theme::tool_glyph::ToolGlyph;
+        for glyph in ToolGlyph::ALL {
+            if let Some(name) = glyph.design_name() {
+                assert!(Icon::named(name).is_some(), "{glyph:?} has no SVG");
+            }
+        }
+        assert_eq!(tool(ToolGlyph::Vertex), Some(Icon::Point));
+        assert_eq!(tool(ToolGlyph::LoopCut), Some(Icon::Loop));
+        assert_eq!(tool(ToolGlyph::Loop), Some(Icon::Repeat));
+        assert_eq!(tool(ToolGlyph::ToQuads), None);
+        for (code, icon) in [
+            (*b"VEHI", Icon::Vehicle),
+            (*b"weap", Icon::Weapon),
+            (*b"hlmt", Icon::Crate),
+            (*b"mode", Icon::Mesh),
+            (*b"coll", Icon::Collide),
+            (*b"phmo", Icon::Settings),
+            (*b"jmad", Icon::Graph),
+            (*b"trak", Icon::Camera),
+            (*b"????", Icon::Label),
+        ] {
+            assert_eq!(tag(map::FourCC(code)), icon);
+        }
+    }
 
     #[test]
     fn exact_sizes_get_their_own_texels() {
