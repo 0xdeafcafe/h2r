@@ -436,8 +436,9 @@ size stops the import. The catalog stays outside the repository.
 
 `tables/records.awk` uses initializer allocation sizes for GameTime (36
 bytes), GameGlobals (4,608) and PlayerGlobals (304) across all aliases.
-It adds bitstream fields, three vector components and the common behaviour
-layer header. Behaviour-specific payloads require a variant discriminator.
+It adds bitstream fields, vectors, matrices, datum array headers, session
+peer indices and the common behaviour layer header. Behaviour-specific
+payloads require a variant discriminator.
 The D3D namespace is excluded from object types.
 
 The `storage` and `capacity` columns describe existing storage. Unknown
