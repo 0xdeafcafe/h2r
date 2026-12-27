@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::games::What;
 use super::imports_titles::Group;
 use super::level_catalog::OpenWith;
+use super::map_cards::Seen;
 use super::map_pack::Picture;
 use super::store_levels::{self, FromStore, StoreLevels};
 use super::{Action, App};
@@ -130,11 +131,13 @@ pub struct ContentSources {
     install: Option<Arc<Mutex<Progress>>>,
     /// The last install's source and how it ended, for its row.
     last: Option<(String, Result<(), String>)>,
-    /// Each level's picture the games' finders read, by source path and
-    /// stem (`app::level_catalog`); `None` once looked for and not there.
-    pictures: HashMap<(PathBuf, String), Option<Arc<Picture>>>,
-    /// The picture reader's results, while it runs.
-    pictures_in: Option<Receiver<((PathBuf, String), Option<Arc<Picture>>)>>,
+    /// What each level's game says of it, by source path and stem: its name
+    /// and the picture the games' finders read (`app::level_catalog`).
+    seen: HashMap<(PathBuf, String), Seen>,
+    /// The reader's results, while it runs.
+    seen_in: Option<Receiver<((PathBuf, String), Seen)>>,
+    /// Goes up as a name comes in that was another one, or none.
+    named: u64,
     /// The tag store's levels (`app::store_levels`); the game's own builder
     /// until a test gives another.
     store: Option<Arc<dyn StoreLevels>>,
@@ -142,6 +145,14 @@ pub struct ContentSources {
     open_after: Option<OpenWith>,
     /// A look was asked for ([`App::content_rescan`]) and has not landed.
     rescanning: bool,
+}
+
+impl ContentSources {
+    fn see(&mut self, key: (PathBuf, String), seen: Seen) {
+        let was = self.seen.get(&key).and_then(|s| s.name.as_ref());
+        self.named += u64::from(was != seen.name.as_ref());
+        self.seen.insert(key, seen);
+    }
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -384,34 +395,29 @@ impl App {
         false
     }
 
-    /// Start reading every level's picture from the games' own files, on a
-    /// thread of its own (the last reader's results are dropped).
+    /// Start reading every level's name and picture from the games' own
+    /// files, on a thread of its own (the last reader's results are
+    /// dropped).
     fn read_level_pictures(&mut self) {
         let Some(found) = self.content.found.clone() else { return };
         let data = self.data_root();
         let (tx, rx) = mpsc::channel();
-        self.content.pictures_in = Some(rx);
+        self.content.seen_in = Some(rx);
         let _ = std::thread::Builder::new().name("studio-level-pictures".into()).spawn(move || {
             let registry = super::level_catalog::registry();
             for source in &found.levels {
-                // The game's own menu pictures come first, read from the
-                // source's menu map (Halo 1's `ui.map`, Halo 2's
-                // `mainmenu.map`) whether or not it is open or imported.
-                let menu = if source.game == h1_store::finder::GAME {
-                    let stems: Vec<&str> = source.levels.iter().map(|l| l.stem.as_str()).collect();
-                    super::map_cards::halo1_menu_pictures(&source.path, &stems)
-                } else if source.game == level_sources::host::GAME {
-                    super::map_cards::halo2_menu_pictures(&source.path)
-                } else {
-                    Default::default()
-                };
+                // The game's own menu comes first, read from the source's
+                // menu map (Halo 1's `ui.map`, Halo 2's `mainmenu.map`) or
+                // the level itself, whether or not it is open or imported.
+                let mut menu = super::map_cards::source_levels(source);
                 for level in &source.levels {
-                    let picture = menu.get(&level.stem.to_ascii_lowercase()).cloned().or_else(|| {
+                    let mut seen = menu.remove(&level.stem.to_ascii_lowercase()).unwrap_or_default();
+                    seen.picture = seen.picture.or_else(|| {
                         let bytes = registry.picture(source, &level.stem, &data)?;
                         let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
                         super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
                     });
-                    if tx.send(((source.path.clone(), level.stem.clone()), picture)).is_err() {
+                    if tx.send(((source.path.clone(), level.stem.clone()), seen)).is_err() {
                         return;
                     }
                 }
@@ -420,25 +426,44 @@ impl App {
     }
 
     fn take_level_pictures(&mut self) {
-        let Some(rx) = &self.content.pictures_in else { return };
-        while let Ok((key, picture)) = rx.try_recv() {
-            self.content.pictures.insert(key, picture);
+        let Some(rx) = self.content.seen_in.take() else { return };
+        while let Ok((key, seen)) = rx.try_recv() {
+            self.content.see(key, seen);
         }
+        self.content.seen_in = Some(rx);
     }
 
     /// Level `stem` of the source at `path`: its picture from its game's
     /// own files, once read.
     pub fn level_picture(&self, path: &Path, stem: &str) -> Option<&Arc<Picture>> {
-        self.content.pictures.get(&(path.to_path_buf(), stem.to_owned()))?.as_ref()
+        self.content.seen.get(&(path.to_path_buf(), stem.to_owned()))?.picture.as_ref()
     }
 
-    /// Wait for the picture reader to finish (tests).
+    /// The name level `stem` of the source at `path` has in its game's own
+    /// files, once read, when it has one there.
+    pub(super) fn level_seen_name(&self, path: &Path, stem: &str) -> Option<&str> {
+        self.content.seen.get(&(path.to_path_buf(), stem.to_owned()))?.name.as_deref()
+    }
+
+    /// Goes up as the names of [`Self::level_seen_name`] change.
+    pub(super) fn levels_named(&self) -> u64 {
+        self.content.named
+    }
+
+    /// Wait for the reader of names and pictures to finish (tests).
     #[cfg(test)]
     pub(crate) fn wait_level_pictures(&mut self) {
-        let Some(rx) = self.content.pictures_in.take() else { return };
-        while let Ok((key, picture)) = rx.recv() {
-            self.content.pictures.insert(key, picture);
+        let Some(rx) = self.content.seen_in.take() else { return };
+        while let Ok((key, seen)) = rx.recv() {
+            self.content.see(key, seen);
         }
+    }
+
+    /// The games' files say `seen` of level `stem` of the source at `path`
+    /// (tests).
+    #[cfg(test)]
+    pub(crate) fn level_seen_for_test(&mut self, path: &Path, stem: &str, seen: Seen) {
+        self.content.see((path.to_path_buf(), stem.to_owned()), seen);
     }
 
     /// The source `id` names: a [`source_id`], or a kind's slug when the

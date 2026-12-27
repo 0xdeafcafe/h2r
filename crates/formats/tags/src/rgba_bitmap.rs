@@ -23,7 +23,7 @@
 use std::io::{Read, Seek};
 
 use map::build::{Block, RawRef, TagPayload, TagSet};
-use map::{FourCC, Map, TagId};
+use map::{FourCC, Map, RawPointer, TagId};
 
 use crate::geometry::TagView;
 use crate::rebuild::BITMAP_RAW_ALIGN;
@@ -128,7 +128,26 @@ pub fn rgba_from_argb8888_linear(width: u16, height: u16, lod: &[u8]) -> Result<
     Ok(out)
 }
 
+/// `width` x `height` RGBA rows from `ARGB8888` bytes (B, G, R, A) with no
+/// room between the rows, as a Halo 2 Vista map has them once they are
+/// inflated.
+pub fn rgba_from_argb8888_tight(width: u16, height: u16, pixels: &[u8]) -> Result<Vec<u8>> {
+    let size = usize::from(width) * usize::from(height) * 4;
+    let pixels = pixels.get(..size).ok_or(Error::Invalid("pixels shorter than width x height"))?;
+    Ok(pixels.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect())
+}
+
 impl Template {
+    /// Where the first LOD of an `ARGB8888` image is, and how many bytes it
+    /// takes there; none for another format, or an image with no pixels.
+    pub fn argb8888_lod(&self) -> Option<(RawPointer, u32)> {
+        let word = |at: usize| Some(u32::from_le_bytes(*self.image.get(at..)?.first_chunk::<4>()?));
+        if word(at::FORMAT)? & 0xffff != u32::from(FORMAT_ARGB8888) {
+            return None;
+        }
+        Some((RawPointer::decode(word(at::LOD_POINTERS)?)?, word(at::LOD_SIZES)?))
+    }
+
     /// The template image's pixels as RGBA, when it is one linear
     /// `ARGB8888` image whose first LOD lies in `map`'s own file.
     pub fn rgba<R: Read + Seek>(&self, map: &mut Map<R>) -> Result<Vec<u8>> {

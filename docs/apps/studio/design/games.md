@@ -1,7 +1,7 @@
 # Games
 
 Status: Built. One list of every disc and folder there is, with what is in it, whether it opens, and what it needs next. "Not built" lists what is left.
-Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`. Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `app/games_away_tests.rs`, `app/games_keep_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
+Code: `crates/apps/studio/src/app/games.rs` (the list and what is done to it), `ui/screens/games/` (the page; `browser.rs` in the browser), `ui/kit/things.rs` (the rows, the banner and the level cards), `app/content_sources.rs` (the look in each place), `app/imports.rs` (what was converted), `api/games.rs` (`games.*`), `crates/tools/level-sources/src/facts.rs`, `crates/apps/ark-install/src/discovery.rs`, `crates/apps/ark-install/src/level_card.rs` (what a loose Halo 2 map says of itself). Tests: `app/games_tests.rs`, `app/games_start_tests.rs`, `app/games_away_tests.rs`, `app/games_keep_tests.rs`, `ui/screens/games/tests.rs`, `api/games.rs`.
 Switch: none.
 
 **File > Sources > Games** opens the page (`LinkPage::Games`, key `games`, body
@@ -44,9 +44,33 @@ where the game is. What a conversion writes and the `imports.*` calls are in
 | A disc or a file that is open and in no place | the open source |
 | Campaign Evolved | the folder that was added; without one, a row that asks for it |
 
+Under a game's heading the game itself is first, then the Multiplayer Map Pack,
+then downloaded levels, and what was made for Windows last
+(`Row::place_in_group`). Until one is picked, the first that needs you is; with
+none, the first of the list.
+
 The list is `<data>/studio/games.json`: the places added, what was taken off,
 and the levels left alone. Taking a game off takes nothing off the disk. The
 places are looked in at the start and every 5 seconds.
+
+## A level's name and picture
+
+Both are read from the game's files as they are, so a level has them before it
+is converted (`map_cards::source_levels`, read once for each look at the
+places). A level shows its map file's name only when nothing below names it. Its
+tooltip and the details always say the map file, and the search finds it by
+either.
+
+| Levels of | Name | Picture |
+|---|---|---|
+| Halo 2, the Map Pack | The menu's | The menu's |
+| Halo 2, downloaded or for Windows | The one in the map itself: `needle` is Uplift, `street_sweeper` is District | The one in the map. One for Windows may have it in `mainmenu.map` or `shared.map` beside it |
+| Halo | The shipped maps' (`imports_titles::known`) | `ui.map`'s |
+| Halo Custom Edition | The shipped maps'. A map somebody made is called what its file is, as it was written | `bitmaps.map`'s, beside `ui.map`, for the shipped maps. A map somebody made has none |
+| Halo 3, on the disc or downloaded | The shipped and the downloaded maps' (`imports_titles::known`) | The disc's, else the official one that comes with ick |
+| Campaign Evolved | The mission's, by the number of its container (`imports_titles::evolved_title`): `pakchunk230-windows` is The Silent Cartographer. A mission Halo has not is its number, such as E10 | None |
+
+A level with no picture has the poster of its game.
 
 ## What each part does
 

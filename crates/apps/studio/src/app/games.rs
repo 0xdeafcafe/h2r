@@ -33,7 +33,7 @@ use super::games_away::Away;
 use super::games_keep::Keep;
 use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
-use super::imports_titles::{Group, title_of};
+use super::imports_titles::{Group, evolved_title, known, pretty, title_of};
 use super::kept::Kept;
 use super::shell::LinkPage;
 use super::{Action, App, store_levels};
@@ -198,7 +198,7 @@ impl Level {
 
     /// Whether it has the `words` that are searched for in its name.
     pub fn fits(&self, words: &str) -> bool {
-        has_words(&format!("{} {}", self.title, self.stem), words)
+        has_words(&format!("{} {} {}", self.title, self.stem, self.file), words)
     }
 }
 
@@ -325,6 +325,18 @@ impl Row {
             store: None,
             levels: Vec::new(),
             state,
+        }
+    }
+
+    /// Where it stands under its game's heading: the game itself, then what
+    /// was made for it, and what was made for another computer last.
+    fn place_in_group(&self) -> u8 {
+        match self.kind {
+            None | Some(Kind::Halo2Xbox | Kind::Halo1Xbox | Kind::Halo3Xbox) => 0,
+            Some(Kind::MapPack) => 1,
+            Some(Kind::Halo2XboxDlc | Kind::Halo3XboxDlc) => 2,
+            Some(Kind::Halo2Vista | Kind::Halo1Ce) => 3,
+            Some(Kind::Halo1Pc) => 4,
         }
     }
 
@@ -500,7 +512,7 @@ struct Waiting {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Pick {
-    /// The first of the list.
+    /// The first of the list that needs somebody, else the first.
     #[default]
     First,
     Row(String),
@@ -766,8 +778,9 @@ impl App {
         let store = self.imports_read(false);
         let look = self.content_look();
         let rest = format!(
-            "{} {:?} {:?} {:?} {:?} {:?} {}",
+            "{} {} {:?} {:?} {:?} {:?} {:?} {}",
             self.games.rev,
+            self.levels_named(),
             self.games_far(),
             self.content_last_install(),
             self.source().map(|s| s.path()),
@@ -844,7 +857,7 @@ impl App {
             row.place = short_place(file.path.parent().unwrap_or(Path::new("")));
             rows.push(row);
         }
-        rows.sort_by_key(|r| (r.game.is_none(), r.game));
+        rows.sort_by_key(|r| (r.game.is_none(), r.game, r.place_in_group()));
         rows
     }
 
@@ -915,11 +928,22 @@ impl App {
         row
     }
 
+    /// What people call the map file `stem` of the source at `path`: what
+    /// its game's files call it, else the name it is known by, else its file
+    /// name as somebody wrote it.
     fn games_title(&self, kind: Kind, path: &Path, stem: &str) -> String {
         let (name, _) = self.level_name(kind, path, stem);
+        if !name.eq_ignore_ascii_case(stem) {
+            return name;
+        }
         match store_game(kind.game()) {
-            Some(game) if name.eq_ignore_ascii_case(stem) => title_of(game, stem),
-            _ => name,
+            Some(game) => match known(game, stem) {
+                Some(title) => title.to_owned(),
+                None if name != stem => name,
+                None => title_of(game, stem),
+            },
+            // A Halo 2 map whose own name is not read yet, or is not in it.
+            None => pretty(stem),
         }
     }
 
@@ -997,7 +1021,8 @@ impl App {
         for f in look.map_or(&[][..], |l| l.levels.as_slice()).iter().filter(|f| f.game == campaign_evolved_view::GAME) {
             let mut row = Row::new(format!("evolved:{}", f.path.display()), game, name, &f.path, State::Ready);
             (row.files, row.store) = (f.levels.len(), Some(store));
-            row.levels = f.levels.iter().map(|l| Level::new(&l.stem, &l.stem, Group::Campaign, LevelState::Opens)).collect();
+            let title = |stem: &str| evolved_title(stem).unwrap_or_else(|| stem.to_owned());
+            row.levels = f.levels.iter().map(|l| Level::new(&l.stem, &title(&l.stem), Group::Campaign, LevelState::Opens)).collect();
             if let Some(m) = brought {
                 let state = match m.state {
                     "converting" => LevelState::Now,
@@ -1006,7 +1031,10 @@ impl App {
                     _ => LevelState::Waits,
                 };
                 let why = (state == LevelState::Failed).then(|| failure(&m.errors, false));
-                row.levels.insert(0, Level { why, left_out: m.gaps(), ..Level::new(&m.stem, &m.title, m.group, state) });
+                // The same level is there twice: as it is in the game, and
+                // as it is brought in.
+                let title = format!("{} as a grey box", m.title);
+                row.levels.insert(0, Level { why, left_out: m.gaps(), ..Level::new(&m.stem, &title, m.group, state) });
                 row.state = match state {
                     LevelState::Now => State::Converting(self.imports_share().and_then(|s| s.trim_end_matches('%').parse().ok())),
                     LevelState::Failed => State::Failed,
@@ -1023,9 +1051,10 @@ impl App {
         rows
     }
 
-    /// The row that is picked: the first of `rows` until another is.
+    /// The row that is picked: until one is, the first of `rows` that needs
+    /// somebody, else the first.
     pub fn games_picked<'a>(&self, rows: &'a [Row]) -> Option<&'a Row> {
-        let first = || rows.iter().find(|r| r.state != State::Missing);
+        let first = || rows.iter().find(|r| r.needs()).or_else(|| rows.iter().find(|r| r.state != State::Missing));
         match &self.games.pick {
             Pick::First => first(),
             Pick::Row(id) => rows.iter().find(|r| r.id == *id).or_else(first),

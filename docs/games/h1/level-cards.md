@@ -5,8 +5,8 @@ Code: `crates/games/h1-convert/src/ui.rs` (`menu_preview`), `crates/games/h1-imp
 Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches.md](../../runtime/switches.md).
 
 Each Halo 1 level's picture is the one Halo 1's own menu shows, read from
-the disc's `ui.map`. A level the menu has no picture for (Halo PC's own
-maps, Custom Edition maps) gets a card rendered from the level itself:
+the disc's `ui.map`. A level that menu has no picture for (the maps Halo
+for Windows added, Custom Edition maps) gets a card rendered from the level itself:
 the level built from the tag store under its native sandbox, drawn by
 Studio's offscreen renderer from a camera kept as content. Studio reports
 a card render error if it has no GPU adapter.
@@ -14,6 +14,7 @@ a card render error if it has no GPU adapter.
 | Menu | Bitmap in `ui.map` | Images |
 |---|---|---|
 | Multiplayer map select | `ui\shell\bitmaps\mp_map_grafix` | 14: the 13 maps in `h1_convert::ui::MP_ORDER`, then a question mark |
+| Multiplayer map select, Halo for Windows | the same, its pixels in the `bitmaps.map` beside `ui.map` | 21: those 13, the 6 maps in `WINDOWS_ORDER`, a question mark and one more |
 | Campaign level select | `ui\shell\bitmaps\sp_levels` | 11: the 10 levels in `CAMPAIGN_ORDER`, then a padlock |
 
 Each image is 256x128 DXT1; the picture is its visible 139x113 top-left
@@ -28,7 +29,7 @@ stem.
 |---|---|
 | Select Map (`game_core::new_maps::store_packages`, `level_store::preview_path`) | `menu.png`, then the rendered `preview.png` |
 | The campaign level select (`game_core::campaign_cards::read_cards`) | `menu.png`, then the rendered `<data>/campaigns/halo1/cards/<level>.png`, then `preview.png` |
-| Studio (docs/apps/studio/editor-scenario.md, "The Maps list's cards") | the disc's `ui.map` itself, then `menu.png`, then the rendered card |
+| Studio (docs/apps/studio/editor-scenario.md, "The Maps list's cards") | the `ui.map` of the disc or folder itself, with the maps Halo for Windows added (`windows_preview`), then `menu.png`, then the rendered card |
 
 ## How it works
 

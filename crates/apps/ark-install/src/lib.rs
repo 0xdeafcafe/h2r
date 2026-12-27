@@ -18,6 +18,7 @@ pub mod away;
 pub mod discovery;
 pub mod disk_room;
 pub mod keep;
+pub mod level_card;
 pub mod prepare;
 pub mod vista;
 

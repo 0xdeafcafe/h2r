@@ -441,3 +441,35 @@ fn a_halo_1_menu_with_no_map_pictures_gives_none() {
     assert!(map_cards::halo1_menu_pictures(&disc, &["a10", "bloodgulch"]).is_empty());
     assert!(map_cards::halo1_menu_pictures(&t.0.join("missing.iso"), &["a10"]).is_empty());
 }
+
+fn found(game: &'static str, kind: cmd_import::Kind, path: &Path, stems: &[&str]) -> level_sources::Found {
+    use level_sources::{Level, Mode};
+    let levels = stems.iter().map(|s| Level { stem: (*s).to_owned(), mode: Mode::Multiplayer }).collect();
+    level_sources::Found { game, slug: kind.slug(), edition: "", path: path.to_owned(), levels }
+}
+
+/// A source's files name and picture its levels though it was never opened.
+#[test]
+fn a_source_that_is_not_open_says_what_its_levels_are() {
+    let t = Temp::new("source-levels");
+    let maps = maps_folder(&t.0);
+    let source = found(level_sources::host::GAME, cmd_import::Kind::Halo2XboxDlc, &maps, &["02_pier", "yard"]);
+    let seen = map_cards::source_levels(&source);
+    assert_eq!(seen["02_pier"].name.as_deref(), Some("The Pier"));
+    assert_eq!(seen["yard"].name.as_deref(), Some("Yard"));
+    assert_eq!(seen["yard"].picture.as_ref().map(|p| p.rgba.clone()), Some(yard_picture()));
+}
+
+/// A map somebody made for Halo is called what its file is, in the case it
+/// was written in. One in small letters says no more than its stem.
+#[test]
+fn a_custom_edition_map_is_named_as_its_file_is_written() {
+    let t = Temp::new("source-written");
+    for file in ["Old_Quarry V2.map", "plain.map"] {
+        std::fs::write(t.0.join(file), b"no map").unwrap();
+    }
+    let source = found(h1_store::finder::GAME, cmd_import::Kind::Halo1Ce, &t.0, &["old_quarry v2", "plain"]);
+    let seen = map_cards::source_levels(&source);
+    assert_eq!(seen["old_quarry v2"].name.as_deref(), Some("Old Quarry V2"));
+    assert_eq!(seen["plain"], map_cards::Seen::default());
+}
