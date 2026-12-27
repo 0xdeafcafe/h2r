@@ -74,6 +74,7 @@ mod game;
 mod shading;
 mod shared;
 mod skin;
+mod upscale;
 mod ways;
 mod worn_by;
 pub(crate) use bands::{CM, Striped};
@@ -729,6 +730,7 @@ pub struct BitmapPreview {
     /// ([`App::bitmap_both_ways`]).
     pub both: bool,
     ways_kept: both::Kept,
+    comparison: upscale::Comparison,
     /// What the bitmap was opened from, as `group:path` nearest first, set
     /// by `bitmap.preview {from}`; `None` reads the frame chain.
     pub from: Option<Vec<String>>,

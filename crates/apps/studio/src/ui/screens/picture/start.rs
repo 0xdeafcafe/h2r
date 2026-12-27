@@ -407,7 +407,7 @@ impl Screen for NewPicture {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let views = &VIEWS[..VIEWS.len() - 1];
+        let views = &VIEWS[..super::View::ALL.len()];
         let mut to = None;
         let right = tabs::switch_width(ui, views);
         let room = cx.room[0] - right - 2.0 * bar::GAP;
