@@ -16,7 +16,8 @@ use tags::repo::TagKey;
 
 use crate::importer::{ImportRefusal, clean_tag, file_stem};
 use crate::patches;
-use crate::pixels::name_of;
+use crate::picture_names::Names;
+use crate::pixels::{name_of, sidecar_path};
 
 /// The files that can name a tag.
 const TEXT: [&str; 5] = [".yaml", ".yml", ".json", ".toml", ".rules"];
@@ -148,11 +149,7 @@ pub fn rename_picture(dir: &Path, index: usize, to: &str) -> Result<Renamed, Imp
     if manifest.items.iter().any(|i| crate::added_tag(i).as_ref() == Some(&key)) {
         return Err(Refused(format!("this package has a picture called {to} already")));
     }
-    let list = if dir.join(patches::FILE).fs_exists() {
-        patches::parse(&text(read(patches::FILE)?, patches::FILE)?).map_err(Failed)?
-    } else {
-        Vec::new()
-    };
+    let names = Names::read(dir).map_err(Failed)?;
 
     let mut plan = Plan::default();
     // The PNG and what is beside it under the same name.
@@ -176,33 +173,36 @@ pub fn rename_picture(dir: &Path, index: usize, to: &str) -> Result<Renamed, Imp
         plan.gone.push(was.clone());
     }
 
-    // The layers, which are found by the tag's own name.
-    let (was, now) = (name_of(&from), name_of(&to));
-    if was != now {
-        let shared = others().any(|i| i.kind == Kind::Bitmap && i.tag.as_deref().is_some_and(|t| name_of(t) == was))
-            || list.iter().any(|p| p.raw.is_some() && name_of(&p.tag) == was);
+    // The layers, whose list says whose they are.
+    if let Some(home) = names.item(&from).filter(|h| h.ours) {
+        let was = home.name;
+        let shared = names.is_others(&was, &from);
+        let same = name_of(&from).eq_ignore_ascii_case(&name_of(&to)) && !shared;
+        let now = if same { was.clone() } else { names.unused(&to) };
         for copy in 0..=COPIES {
             let part = if copy == 0 { String::new() } else { format!(".copy{copy}") };
-            let side = |name: &str| format!("sources/{name}{part}.pixels.json");
+            let side = |name: &str| sidecar_path(&format!("{name}{part}"));
             if !dir.join(side(&was)).fs_exists() {
                 continue;
             }
-            if dir.join(side(&now)).fs_exists() {
-                return Err(Refused(format!("this package keeps another picture's layers as {now}. Choose another name")));
-            }
             let (before, after) = (format!("sources/{was}{part}."), format!("sources/{now}{part}."));
             let json = text(read(&side(&was))?, &side(&was))?;
-            let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| Failed(format!("{}: {e}", side(&was))))?;
+            let failed = |e: serde_json::Error| Failed(format!("{}: {e}", side(&was)));
+            let value: serde_json::Value = serde_json::from_str(&json).map_err(failed)?;
             let mut files = Vec::new();
             strings(&value, &mut |s| files.extend(s.strip_prefix(&before).map(str::to_owned)));
-            for rest in files {
+            for rest in files.iter().filter(|_| !same) {
                 plan.write.push((format!("{after}{rest}"), read(&format!("{before}{rest}"))?));
                 if !shared {
                     plan.gone.push(format!("{before}{rest}"));
                 }
             }
-            plan.write.push((side(&now), json.replace(&before, &after).into_bytes()));
-            if !shared {
+            let mut value: serde_json::Value = serde_json::from_str(&json.replace(&before, &after)).map_err(failed)?;
+            if let Some(list) = value.as_object_mut() {
+                list.insert("tag".to_owned(), format!("bitm:{to}").into());
+            }
+            plan.write.push((side(&now), serde_json::to_vec_pretty(&value).map_err(failed)?));
+            if !shared && !same {
                 plan.gone.push(side(&was));
             }
         }

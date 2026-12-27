@@ -18,6 +18,7 @@
 
 use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels::{self as px, Brush, Doc, Tool};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ use map::TagId;
 
 use super::bitmap_preview::{NormalAxes, Role, role_of};
 use super::picture_copies::{Own, Whole};
+use super::picture_home::{KeptSeen, PictureHome};
 use super::sound_import::package_dir;
 use super::side_reads::Want;
 use super::textures::BitmapAction;
@@ -302,6 +304,10 @@ pub struct Pixels {
     /// active. Live map handles are resolved again when the tag comes back
     /// into view.
     pub(super) drafts: BTreeMap<Key, Draft>,
+    /// Where each picture that was opened is kept: what of it is not open is
+    /// read from there.
+    pub(super) homes: BTreeMap<(String, LayerId), PictureHome>,
+    pub(super) kept_seen: RefCell<Option<KeptSeen>>,
     pub(super) map: OnMap,
     /// The map's copy of the picture at the last look for another tool's
     /// paint: its bitmap's revision.
@@ -353,6 +359,8 @@ impl Default for Pixels {
             own: None,
             alpha: Alpha::default(),
             drafts: BTreeMap::new(),
+            homes: BTreeMap::new(),
+            kept_seen: RefCell::default(),
             map: OnMap::default(),
             looked: None,
             world: None,
@@ -471,6 +479,8 @@ impl Pixels {
         }
         let drafts = std::mem::take(&mut self.drafts).into_iter();
         self.drafts = drafts.map(|((t, at, copy), d)| ((if t == tag { to.to_owned() } else { t }, at, copy), d)).collect();
+        // Its files have another name too.
+        self.homes.retain(|(t, _), _| t != tag);
     }
 
     /// What the picture in front shows, the stroke in progress with it.
@@ -495,11 +505,6 @@ impl Pixels {
     }
 }
 
-/// The name the files of image `image` of `tag` are kept under.
-pub(super) fn file_name(tag: &str, image: u32) -> String {
-    let name = px::name_of(tag);
-    if image == 0 { name } else { format!("{name}.image{image}") }
-}
 
 /// `tag` as `bitm:<path>`, a bare path taken as a bitmap.
 pub fn tag_text(tag: &str) -> String {
@@ -559,6 +564,7 @@ impl App {
         let mut next = None;
         let mut alpha = self.alpha_guess(&tag, live.map(|(id, _)| id));
         let own = if at == LayerId::default() && live.is_none() { self.own_picture_of(&tag) } else { None };
+        let mut home = self.pixels.homes.get(&(tag.clone(), at)).cloned();
         if !self.pixels.drafts.contains_key(&key) {
             if let Some(c) = &flat {
                 let rgba = c.to_rgba();
@@ -567,15 +573,25 @@ impl App {
                 doc.picture_mut().open_apart(!opaque && alpha != Alpha::Clear);
                 next = Some(doc);
             }
-            if (at.face, at.slice) == (0, 0)
-                && let Some(pkg) = package.map(str::to_owned).or_else(|| own.as_ref().map(|o| o.package.clone())).or_else(|| self.edit_target())
-                && let Ok(dir) = package_dir(&self.data_root(), &pkg)
-            {
-                let read = |p: &str| std::fs::read(dir.join(p)).ok();
-                if let Some(mut saved) = Doc::load(&file_name(&tag, at.image), &read)? {
-                    // The saved layers win over the disc's pixels: they are
-                    // what the package patches the tag to. What was painted
-                    // on the map's copy since goes over them.
+            home = self.picture_home(&tag, at, package, own.as_ref());
+            if let Some(home) = &home {
+                let saved = match (home.layers()?, home.item) {
+                    (None, false) => match home.flat() {
+                        // Another tool put it there: it has no layers.
+                        Some((w, h, rgba)) => {
+                            let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+                            let mut doc = Doc::new(w, h, rgba)?;
+                            doc.picture_mut().open_apart(!opaque && alpha != Alpha::Clear);
+                            Some(doc)
+                        }
+                        None => None,
+                    },
+                    (saved, _) => saved,
+                };
+                if let Some(mut saved) = saved {
+                    // What is saved wins over the disc's pixels: it is what
+                    // the package patches the tag to. What was painted on
+                    // the map's copy since goes over it.
                     if let Some(c) = flat.as_ref().filter(|c| same_size(&saved, c) && !edits.is_empty()) {
                         let (r, rgba) = c.read_rect(edits);
                         saved.picture_mut().take_in(ELSEWHERE, r, &rgba).map_err(|e| e.to_string())?;
@@ -600,6 +616,10 @@ impl App {
             alpha = draft.alpha;
             map = draft.map;
         }
+        match home {
+            Some(home) => px.homes.insert((tag.clone(), at), home),
+            None => px.homes.remove(&(tag.clone(), at)),
+        };
         px.tag = Some(tag);
         px.at = at;
         px.doc = next;
@@ -776,7 +796,8 @@ impl App {
         }
         if let Some((tag, at, copy)) = of_copy {
             // One that is gone from here has nothing in front.
-            let _ = self.picture_open_copy(&tag, at, copy, None);
+            let from = self.picture_package(&tag, at);
+            let _ = self.picture_open_copy(&tag, at, copy, from.as_deref());
             return;
         }
         let Some(tag) = self.pixels.tag.clone().filter(|_| !first || self.session.is_open()) else {
@@ -1272,11 +1293,16 @@ impl App {
         // nothing was done to it.
         let front = self.pixels.front();
         if self.pixels.find(tag, at, 0).is_none() {
-            self.picture_open(tag, at, package)?;
+            // Where it was, which need not be where it goes.
+            let from = self.picture_package(tag, at);
+            self.picture_open(tag, at, from.as_deref().or(package))?;
         }
         let saved = self.save_whole(tag, at, package, maps);
         let back = match front {
-            Some(f) if self.pixels.front().as_ref() != Some(&f) => self.picture_open_copy(&f.0, f.1, f.2, None),
+            Some(f) if self.pixels.front().as_ref() != Some(&f) => {
+                let from = self.picture_package(&f.0, f.1);
+                self.picture_open_copy(&f.0, f.1, f.2, from.as_deref())
+            }
             _ => Ok(()),
         };
         let saved = saved?;
@@ -1292,22 +1318,37 @@ impl App {
             self.write_own_picture(&own)?;
             return Ok((own.package, own.item));
         }
+        let pkg = self.picture_target(package)?;
+        let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
+        let (to, there) = self.picture_goes(tag, at.image, &pkg, &maps)?;
         let size = self.asked_size(tag, at.image);
         let (doc, _) = self.pixels.find(tag, at, 0).ok_or("no picture is open")?;
-        let mut files = doc.files(&file_name(tag, at.image))?;
+        let mut files = doc.files_of(&to.home.name, tag)?;
         let mut flat = kept(doc).ok_or("the picture could not be drawn")?;
-        let (png, bytes) = files.first_mut().ok_or("no picture to save")?;
+        let (_, bytes) = files.first_mut().ok_or("no picture to save")?;
         if let Some((w, h)) = size.filter(|s| *s != (flat.width(), flat.height())) {
             let apart = doc.picture().is_apart();
             let (_, rgba) = resample_part(&flat, flat.bounds(), (w, h), apart).map_err(|e| e.to_string())?;
             *bytes = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
             flat = Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         }
-        let png = png.clone();
-        let beside = self.patch_files(package, tag, at, &png, &flat)?;
-        let saved = self.put_picture(package, tag, at.image, maps, &files, beside)?;
+        // What was read before what is there: it is the one that is open.
+        let from: Vec<PictureHome> = self.picture_home_of(tag, at).into_iter().chain(there).collect();
+        let beside = self.patch_files(tag, at, &from, &to, &flat)?;
+        let id = self.put_picture(&pkg, tag, at.image, &maps, &files, beside)?;
         self.copies_saved(tag, at);
-        Ok(saved)
+        self.pixels.homes.insert((tag.to_owned(), at), to);
+        Ok((pkg, id))
+    }
+
+    /// The package that a picture is saved in, there to be written:
+    /// `package`, or the write target.
+    pub(super) fn picture_target(&self, package: Option<&str>) -> Result<String, String> {
+        let pkg = self.patch_package(package);
+        if pkg == super::patch_store::SCRATCH {
+            super::package_doc::ensure_unsorted(&self.data_root()).map_err(|e| e.to_string())?;
+        }
+        Ok(pkg)
     }
 
     /// What image `image` of `tag` is, when it is not one flat picture.
@@ -1323,46 +1364,40 @@ impl App {
         Some((r.width, r.height))
     }
 
-    /// Write `files` (the flattened PNG first) into `package` (the write
-    /// target by default) and have one `raw` patch put it in image `image` of
-    /// `tag`, in `maps` (the edit strip's scope by default), with what goes
-    /// `beside` it. The patch updates the one of the same tag, image and
-    /// maps. Answers the package and the patch's id.
+    /// Write `files` (the flattened PNG first) into `package` and have one
+    /// `raw` patch put it in image `image` of `tag`, in `maps`, with what
+    /// goes `beside` it. The patch updates the one of the same tag, image and
+    /// maps. Answers the patch's id.
     pub(super) fn put_picture(
         &mut self,
-        package: Option<&str>,
+        package: &str,
         tag: &str,
         image: u32,
-        maps: Option<Maps>,
+        maps: &Maps,
         files: &[(String, Vec<u8>)],
         beside: Files,
-    ) -> Result<(String, String), String> {
+    ) -> Result<String, String> {
         let source = files.first().ok_or("no picture to save")?.0.clone();
-        let pkg = self.patch_package(package);
-        let data = self.data_root();
-        if pkg == super::patch_store::SCRATCH {
-            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
-        }
-        let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
+        let dir = package_dir(&self.data_root(), package).map_err(|e| format!("{e:?}"))?;
         write_files(&dir, files)?;
         write_files(&dir, &beside.write)?;
         let inputs = beside.inputs;
-        let maps = maps.unwrap_or_else(|| self.picture_maps(tag, &pkg));
         let name = px::name_of(tag);
         let label = if image == 0 { format!("{name} painted") } else { format!("{name} image {image} painted") };
         let mut id = String::new();
-        self.patches_edit(&pkg, |list| {
+        self.patches_edit(package, |list| {
             let same = list.iter_mut().find(|p| {
-                p.tag == tag && p.maps == maps && p.raw.as_ref().is_some_and(|r| r.image.unwrap_or(0) == image)
+                p.tag == tag && p.maps == *maps && p.raw.as_ref().is_some_and(|r| r.image.unwrap_or(0) == image)
             });
             match same {
                 Some(p) => {
                     id = p.id.clone();
                     if let Some(r) = p.raw.as_mut() {
-                        r.source = source.clone();
                         // What it is kept as stays until something else is
                         // asked for.
-                        let said = r.inputs.iter().find(|f| f.ends_with(SUFFIX) && !beside.gone.contains(f)).cloned();
+                        let stays = r.source == source;
+                        r.source = source.clone();
+                        let said = r.inputs.iter().find(|f| stays && f.ends_with(SUFFIX) && !beside.gone.contains(f)).cloned();
                         let said = said.filter(|_| !inputs.iter().any(|f| f.ends_with(SUFFIX)));
                         r.inputs = said.into_iter().chain(inputs.iter().cloned()).collect();
                     }
@@ -1398,7 +1433,7 @@ impl App {
                 _ => {}
             }
         }
-        Ok((pkg, id))
+        Ok(id)
     }
 
     /// Save every edited picture into package `id`: the documents with their
@@ -1488,7 +1523,7 @@ pub(super) fn write_files(dir: &std::path::Path, files: &[(String, Vec<u8>)]) ->
 /// The layer that a stroke on a smaller copy goes into when none is picked.
 const PAINTED: &str = "Painted";
 /// The layer another tool's paint goes into when there are layers already.
-const ELSEWHERE: &str = "From another tool";
+pub(super) const ELSEWHERE: &str = "From another tool";
 
 /// What an image of kind `kind` is, when it is not one flat picture.
 pub(super) fn kind_words(kind: &str) -> Option<&'static str> {

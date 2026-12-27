@@ -77,6 +77,35 @@ fn what_names_a_picture_follows_its_new_name() {
 }
 
 #[test]
+fn layers_follow_to_a_folder_and_past_another_picture_of_that_name() {
+    let d = Dir::new("layers");
+    let (a, b) = (d.picture(r"walls\moss"), d.picture(r"walls\fern"));
+    fs::create_dir_all(d.0.join("sources")).unwrap();
+    let keep = |shade: u8, name: &str, tag: &str| {
+        for (file, bytes) in Doc::new(4, 4, vec![shade; 64]).unwrap().files_of(name, tag).unwrap().into_iter().skip(1) {
+            fs::write(d.0.join(file), bytes).unwrap();
+        }
+    };
+    keep(9, "moss", r"bitm:walls\moss");
+    keep(8, "fern", r"bitm:walls\fern");
+    let kept = |tag: &str| {
+        let home = Names::read(&d.0).unwrap().item(tag).unwrap();
+        let read = |file: &str| fs::read(d.0.join(file)).ok();
+        let doc = Doc::load(&home.name, &read).unwrap().unwrap();
+        (home.name, home.ours, doc.composite()[0])
+    };
+    rename_picture(&d.0, a, r"floors\moss").unwrap();
+    assert_eq!(kept(r"floors\moss"), ("moss".into(), true, 9));
+    rename_picture(&d.0, a, r"floors\fern").unwrap();
+    assert_eq!(kept(r"floors\fern"), ("fern-2".into(), true, 9));
+    assert_eq!(kept(r"walls\fern"), ("fern".into(), true, 8));
+    assert!(!d.0.join("sources/moss.pixels.json").exists());
+    rename_picture(&d.0, b, r"walls\ivy").unwrap();
+    assert_eq!(kept(r"walls\ivy"), ("ivy".into(), true, 8));
+    assert_eq!(kept(r"floors\fern").0, "fern-2");
+}
+
+#[test]
 fn a_name_that_is_taken_changes_nothing() {
     let d = Dir::new("taken");
     let (a, _) = (d.picture(r"walls\moss"), d.picture(r"walls\fern"));

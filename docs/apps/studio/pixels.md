@@ -38,6 +38,17 @@ the next save.
 
 `pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder paints the PNG over the tag's image.
 
+`<name>` is `workspace::picture_names`'s: the last part of the tag's path, and for another picture of the package that would have the same, `<name>-2`, `<name>-3` and on.
+
+| Two pictures of one name | Which files are whose |
+|---|---|
+| Bitmaps in two folders of tags | The patch names its PNG, an item the PNG it adds, and `tag` in `pixels.json` says whose the layers are |
+| One bitmap changed another way in two levels | Each patch, by its `maps`, has files of its own. The open level's opens |
+| Layers with no `tag` in their list | The only picture of that name has them; of more, the one whose PNG they make. The others open their PNG |
+| Two patches that name one PNG | Both show it, and the one that is saved gets a name of its own |
+
+A picture whose PNG another tool saved (`bitmap.save`) opens as that PNG. Where the package has layers of it, `bitmap.save` puts what is new over them as a layer.
+
 What the builder makes of it:
 
 | | A level's picture (`raw` patch) | A picture the package adds |

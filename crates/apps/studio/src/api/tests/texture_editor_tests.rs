@@ -341,3 +341,29 @@ fn bitmap_save_writes_the_png_and_one_raw_patch_into_the_package() {
         code::REFUSED
     );
 }
+
+/// What another tool paints goes over the layers the package has, and none
+/// of them is lost.
+#[test]
+fn a_bitmap_saved_over_a_layered_picture_keeps_its_layers() {
+    let t = Temp::new("tex-over-layers");
+    let (mut api, mut app) = opened(&t);
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let tag = "bitm:levels\\test\\bitmaps\\floor";
+    call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": tag}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "paint"}));
+    let dot = json!({"op": "brush", "points": [[2.5, 2.5]], "color": [0, 0, 255, 255], "size": 1, "hardness": 1});
+    call(&mut api, &mut app, m::PIXELS_STROKE, dot);
+    call(&mut api, &mut app, m::PIXELS_SAVE, json!({"package": "mine"}));
+    red_at(&mut api, &mut app, 0, 0);
+    call(&mut api, &mut app, m::BITMAP_SAVE, json!({"bitmap": "floor", "package": "mine"}));
+
+    let mut fresh = App::new();
+    fresh.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let v = call(&mut api, &mut fresh, m::PIXELS_IMPORT, json!({"tag": tag, "package": "mine"}));
+    let names: Vec<&str> = v["layers"].as_array().unwrap().iter().filter_map(|l| l["name"].as_str()).collect();
+    assert_eq!((names.len(), names[1]), (3, "paint"));
+    let shown = fresh.pixels_doc().unwrap().composite();
+    assert_eq!((&shown[..4], &shown[10 * 4..11 * 4]), (&[255, 0, 0, 255][..], &[0, 0, 255, 255][..]));
+}

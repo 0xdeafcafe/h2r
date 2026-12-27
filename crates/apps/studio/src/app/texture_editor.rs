@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use tags::{PixelFormat, TextureKind};
 
 use super::App;
-use super::pixels::tag_text;
+use super::picture_home::PictureHome;
+use super::pixels::{ELSEWHERE, kept, tag_text};
 use super::textures::{BitmapAction, Textures};
 
 /// How many recent colours the swatches keep.
@@ -237,6 +238,7 @@ impl App {
     /// `raw` patch for it in the package's list, in the edit strip's
     /// scope: `sources/<name>.png` for image 0, `sources/<name>.image<n>.png`
     /// for another. A second save rewrites the PNG and keeps the patch.
+    /// Layers that the package has of it stay, with this over them.
     pub fn save_bitmap_to_package(
         &mut self,
         tag: TagId,
@@ -263,7 +265,7 @@ impl App {
             .bitmap
             .layer(layer)
             .ok_or_else(|| format!("the bitmap has no layer {layer}"))?;
-        let canvas = self.textures.at_its_size(tag, image).unwrap_or(&l.canvas);
+        let canvas = self.textures.at_its_size(tag, image).unwrap_or(&l.canvas).clone();
         let (mut w, mut h) = (canvas.width(), canvas.height());
         let mut rgba = canvas.to_rgba();
         if let Some(r) = self.textures.wanted(tag, image).filter(|r| (r.width, r.height) != (w, h)) {
@@ -273,10 +275,33 @@ impl App {
         let png = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
         let flat = bitmap_edit::Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         let tag_key = tag_text(&open.name);
-        let source = px::source_path(&super::pixels::file_name(&tag_key, image as u32));
+        let pkg = self.picture_target(package)?;
+        let maps = self.picture_maps(&tag_key, &pkg);
+        let (to, there) = self.picture_goes(&tag_key, image as u32, &pkg, &maps)?;
+        let source = to.home.png.clone();
+        let mut files = vec![(source.clone(), png)];
+        // The layers that are there are of the picture as it was: this goes
+        // over them.
+        if let Some(mut doc) = there.as_ref().map(PictureHome::layers).transpose()?.flatten() {
+            let size = (canvas.width(), canvas.height());
+            if (doc.width(), doc.height()) == size {
+                let r = kept(&doc).map_or(canvas.bounds(), |was| canvas.changed_rect(&was));
+                if !r.is_empty() {
+                    let (r, now) = canvas.read_rect(r);
+                    doc.picture_mut().take_in(ELSEWHERE, r, &now).map_err(|e| e.to_string())?;
+                }
+            } else {
+                doc = px::Doc::new(w, h, rgba)?;
+            }
+            files.extend(doc.files_of(&to.home.name, &tag_key)?.into_iter().skip(1));
+        }
         // The smaller copies painted before are made from this picture now.
-        let beside = self.patch_files(package, &tag_key, layer, &source, &flat)?;
-        let (pkg, id) = self.put_picture(package, &tag_key, image as u32, None, &[(source.clone(), png)], beside)?;
+        let from: Vec<PictureHome> = self.picture_home_of(&tag_key, layer).into_iter().chain(there).collect();
+        let beside = self.patch_files(&tag_key, layer, &from, &to, &flat)?;
+        let id = self.put_picture(&pkg, &tag_key, image as u32, &maps, &files, beside)?;
+        if let Some(home) = self.pixels.homes.get_mut(&(tag_key, layer)) {
+            *home = to;
+        }
         Ok(PackageSave {
             package: pkg,
             patch: id,

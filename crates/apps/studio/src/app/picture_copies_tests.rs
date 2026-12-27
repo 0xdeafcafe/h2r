@@ -431,3 +431,93 @@ fn a_picture_is_changed_in_one_level_or_in_every_one() {
     app.picture_change_in(FLOOR, false).unwrap();
     assert_eq!(held(&mut app), [only]);
 }
+
+/// The package's patches: each picture's file, with the levels it is for.
+fn sources(app: &App, package: &str) -> Vec<(String, content::package::Maps)> {
+    let list = app.patches_read(package).unwrap().into_iter();
+    list.map(|p| (p.raw.unwrap().source, p.maps)).collect()
+}
+
+/// An empty package that takes the edits, and no level.
+fn takes_edits(name: &str) -> (Temp, App) {
+    let t = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.packages_changed();
+    crate::app::package_doc::edit_target(&app.data_root(), Some("mine"), false).unwrap();
+    (t, app)
+}
+
+fn grey_png() -> Vec<u8> {
+    bitmap_edit::encode_png(4, 4, &GREY.repeat(16)).unwrap()
+}
+
+#[test]
+fn two_pictures_of_one_name_are_kept_apart() {
+    let (t, mut app) = takes_edits("one-name");
+    let other = r"bitm:levels\other\bitmaps\floor";
+    let own = r"bitm:textures\floor";
+    let doc = app
+        .own_picture_new("mine", r"textures\floor", (4, 4), &GREY.repeat(16))
+        .unwrap();
+    app.own_picture_show(doc).unwrap();
+    let blue = [0, 0, 255, 255];
+    cover(&mut app, blue);
+    app.save_own_picture(doc);
+    for (tag, c) in [(FLOOR, RED), (other, GREEN)] {
+        app.pixels_import(tag, &grey_png(), None).unwrap();
+        cover(&mut app, c);
+        app.pixels_save(None, None).unwrap();
+        // Saved again it is where it was.
+        app.pixels_save(None, None).unwrap();
+    }
+    let names: Vec<String> = sources(&app, "mine").into_iter().map(|s| s.0).collect();
+    assert_eq!(names, ["sources/floor-2.png", "sources/floor-3.png"]);
+    assert_eq!(t.pixel("sources/floor-2.png", [0, 0]), RED);
+    assert_eq!(t.pixel("sources/floor-3.png", [0, 0]), GREEN);
+
+    // Each opens as it was left, with its own layers.
+    for (tag, c) in [(own, blue), (FLOOR, RED), (other, GREEN)] {
+        app.pixels.forget(tag);
+        app.picture_open(tag, LayerId::default(), None).unwrap();
+        assert_eq!((seen(&app, 0, 0), layers(&app)), (c, 2), "{tag}");
+    }
+}
+
+#[test]
+fn a_picture_changed_two_ways_in_two_levels_is_two_pictures() {
+    use content::package::Maps;
+    let (t, mut app) = takes_edits("two-levels");
+    let only = |l: &str| Maps::Names(vec![l.to_owned()]);
+    app.pixels_import(FLOOR, &grey_png(), None).unwrap();
+    cover(&mut app, RED);
+    app.pixels_save(None, Some(only("lockout"))).unwrap();
+    cover(&mut app, GREEN);
+    app.pixels_save(None, Some(only("midship"))).unwrap();
+    let both = [
+        ("sources/floor.png".to_owned(), only("lockout")),
+        ("sources/floor-2.png".to_owned(), only("midship")),
+    ];
+    assert_eq!(sources(&app, "mine"), both);
+    assert_eq!(t.pixel("sources/floor.png", [0, 0]), RED);
+    assert_eq!(t.pixel("sources/floor-2.png", [0, 0]), GREEN);
+    for (level, c) in [("lockout", RED), ("midship", GREEN)] {
+        app.show_level_for_test(level);
+        app.pixels.forget(FLOOR);
+        app.picture_open(FLOOR, LayerId::default(), None).unwrap();
+        assert_eq!(seen(&app, 0, 0), c, "{level}");
+    }
+}
+
+/// One that another tool saved has no layers, and is what the package says.
+#[test]
+fn a_picture_saved_flat_opens_as_it_was_saved() {
+    let (t, mut app) = takes_edits("flat");
+    app.pixels_import(FLOOR, &grey_png(), None).unwrap();
+    cover(&mut app, RED);
+    app.pixels_save(None, None).unwrap();
+    std::fs::remove_file(t.mine().join("sources/floor.pixels.json")).unwrap();
+    app.pixels.forget(FLOOR);
+    app.picture_open(FLOOR, LayerId::default(), None).unwrap();
+    assert_eq!((seen(&app, 0, 0), layers(&app)), (RED, 1));
+}
