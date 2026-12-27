@@ -430,6 +430,9 @@ pub fn register_core_film(
     }
     layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
     campaign_menu::install(rt, features, i.campaigns, i.vfs.clone()).context("installing the campaigns")?;
+    // Buttons of the game's own menus a package sends elsewhere: no hook
+    // when none does (docs/extensions/game/ui-game-buttons.md).
+    crate::ui_kit::game_links::install(features)?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
         .add(&ui_back::RetailBack(Arc::clone(&ui_navigation)))

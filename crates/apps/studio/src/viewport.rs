@@ -49,7 +49,6 @@ mod level_tools;
 #[path = "viewport/no_tools.rs"]
 mod level_tools;
 
-#[cfg(feature = "native")]
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
@@ -93,7 +92,6 @@ mod apart_marks;
 #[cfg(feature = "native")]
 mod round_marks;
 pub(crate) mod scatter;
-#[cfg(feature = "native")]
 pub(crate) mod sculpt;
 mod sky_tool;
 #[cfg(feature = "native")]

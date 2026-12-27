@@ -1,0 +1,306 @@
+//! History (docs/apps/studio/design/history.md): everything that was done,
+//! whoever did it. The list is at the left ([`list`]). The entry picked fills
+//! the document ([`shown`]): what it changed before and after, its values,
+//! and along the foot the strip of time. Where going back would change what
+//! changed again since, both ways stand side by side ([`settle`]).
+//!
+//! What is shown and picked is `app::past`'s, which the agent API reads and
+//! sets too. Everything a press asks for is an `app::past::Ask`.
+
+mod list;
+#[cfg(test)]
+pub(crate) mod sample;
+mod settle;
+mod shown;
+
+use std::sync::Arc;
+
+use dear_imgui_rs::{Key, Ui};
+
+use super::model::free;
+use crate::app::dates;
+use crate::app::frame::plural;
+use crate::app::past::rows::{self, Row};
+use crate::app::past::{Art, Ask, Book, Entry, Filter, Kind, Stands, Way};
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, App};
+use crate::ui::interact;
+use crate::ui::kit::card::Shown;
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::map_list::MapListUi;
+use crate::ui::shell::{Cell, Cx, Pane, Place, Screen, Status};
+use crate::viewport::Gpu;
+
+const LIST: &str = "list";
+const LIST_W: f32 = 332.0;
+
+/// The keys, as `app::shortcuts` names them.
+const KEEP_KEY: &str = "Keep what waits, or save what is not saved";
+const UNDO_KEY: &str = "Undo the entry, or discard what waits";
+const LOOK_KEY: &str = "Look at everything as it was then, or as it is";
+const POINT_KEY: &str = "Make a save point";
+const RENAME_KEY: &str = "Give the entry other words";
+const FIND_KEY: &str = "Find in History";
+
+/// Whether the keyboard is the page's.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    app.front_page() == Page::Link(LinkPage::History) && app.past.book.is_some()
+}
+
+/// The icon of a sort of thing.
+fn icon(kind: Kind) -> Icon {
+    match kind {
+        Kind::Values => Icon::Settings,
+        Kind::Level => Icon::Level,
+        Kind::Object => Icon::Crate,
+        Kind::Model => Icon::Mesh,
+        Kind::Texture => Icon::Picture,
+        Kind::Sound => Icon::Sound,
+        Kind::Script => Icon::Script,
+        Kind::Menu => Icon::Tiles,
+        Kind::Sky => Icon::Sky,
+        Kind::Words => Icon::Text,
+        Kind::Package => Icon::Package,
+    }
+}
+
+/// "14:32", on this machine's clock.
+fn hour(ms: u64) -> String {
+    let (_, _, _, h, m) = dates::local_time(ms);
+    format!("{h:02}:{m:02}")
+}
+
+/// A picture on the GPU, kept under `key` until it is another one.
+fn upload(pictures: &mut MapListUi, gpu: &mut Gpu<'_>, key: &str, art: &Art) -> Option<Shown> {
+    Some((pictures.picture(gpu, key, art)?, [art.width, art.height]))
+}
+
+/// A key as it goes down, once.
+fn pressed(ui: &Ui, key: Key) -> bool {
+    ui.is_key_pressed_with_repeat(key, false)
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct History {
+    /// The frame the rest was read in.
+    frame: Option<usize>,
+    book: Arc<Book>,
+    rows: Vec<Row>,
+    /// What the rows were made of: the book, the filter and the hour.
+    made_of: Option<(Arc<Book>, Filter, u64)>,
+    /// The book's entries from the oldest, as the strip of time has them.
+    line: Vec<usize>,
+    /// The name of the day at the first entry of each, "" at the others.
+    days: Vec<String>,
+    list: list::List,
+    front: shown::Front,
+    pictures: MapListUi,
+    /// What to do after the frame.
+    asks: Vec<Ask>,
+}
+
+impl History {
+    /// What is in front, read once a frame by whichever part draws first.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) {
+        let frame = cx.ui.frame_count();
+        if self.frame == Some(frame) {
+            return;
+        }
+        self.frame = Some(frame);
+        let past = &mut cx.app.past;
+        self.book = past.book.clone().unwrap_or_default();
+        let now = past.now_ms();
+        let hours = now / 3_600_000;
+        let fresh = self.made_of.as_ref().is_some_and(|(book, filter, at)| Arc::ptr_eq(book, &self.book) && *filter == past.page.filter && *at == hours);
+        if !fresh {
+            self.rows = rows::of(&self.book, &past.page.filter, now);
+            let stands = |n: &usize| !matches!(self.book.entries[*n].stands, Stands::Waiting | Stands::Unsaved);
+            self.line = (0..self.book.entries.len()).rev().filter(stands).collect();
+            self.days = days(&self.book, &self.line, now);
+            self.made_of = Some((self.book.clone(), past.page.filter.clone(), hours));
+        }
+        // Something is always picked: the first of what is listed.
+        if past.front().is_none()
+            && let Some(first) = self.rows.iter().find_map(Row::entry)
+        {
+            past.pick(Some(self.book.entries[first].key.clone()));
+        }
+    }
+
+    /// The page's own keys, in whichever part has the keyboard.
+    fn keys(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if !cx.focused || !free(ui) || ui.is_any_item_active() || self.book.entries.is_empty() {
+            return;
+        }
+        let io = ui.io();
+        if io.key_super() || io.key_ctrl() || io.key_alt() || io.key_shift() {
+            return;
+        }
+        let by = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
+        if by != 0 {
+            self.step(cx, by);
+        }
+        let along = i8::from(ui.is_key_pressed(Key::RightArrow)) - i8::from(ui.is_key_pressed(Key::LeftArrow));
+        if along != 0 {
+            self.front.nudge(f32::from(along));
+        }
+        for (key, way) in [(Key::Key1, Way::Line), (Key::Key2, Way::Beside), (Key::Key3, Way::Blink)] {
+            if pressed(ui, key) {
+                cx.app.past.page.way = way;
+            }
+        }
+        if pressed(ui, Key::Slash) {
+            self.list.find = true;
+        }
+        if pressed(ui, Key::S) {
+            self.asks.push(Ask::Point(String::new()));
+        }
+        let Some(entry) = cx.app.past.front().map(|(entry, _)| entry.clone()) else { return };
+        if pressed(ui, Key::F2) {
+            self.front.rename(&entry);
+        }
+        if pressed(ui, Key::K) {
+            self.asks.extend(keep(&entry));
+        }
+        if pressed(ui, Key::Delete) || pressed(ui, Key::Backspace) {
+            self.asks.extend(undo(&entry));
+        }
+        let then = cx.app.past.page.then.is_some();
+        if pressed(ui, Key::T) && (then || looks_back(&entry)) {
+            self.asks.push(Ask::Look((!then).then_some(entry.key)));
+        }
+        if pressed(ui, Key::Escape) && then {
+            self.asks.push(Ask::Look(None));
+        }
+    }
+
+    /// The entry `by` rows on from the one picked.
+    fn step(&mut self, cx: &mut Cx<'_, '_>, by: isize) {
+        let listed: Vec<usize> = self.rows.iter().filter_map(Row::entry).collect();
+        let Some(last) = listed.len().checked_sub(1) else { return };
+        let picked = cx.app.past.page.picked.as_deref();
+        let on = listed.iter().position(|n| Some(self.book.entries[*n].key.as_str()) == picked).unwrap_or(0);
+        let to = listed[on.saturating_add_signed(by).min(last)];
+        cx.app.past.pick(Some(self.book.entries[to].key.clone()));
+    }
+
+    fn send(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.actions.extend(self.asks.drain(..).map(Action::Past));
+    }
+}
+
+/// The name of its day for the first of `line` in it, "" for the others.
+fn days(book: &Book, line: &[usize], now: u64) -> Vec<String> {
+    let all: Vec<String> = line.iter().map(|n| dates::day_heading(book.entries[*n].at, now)).collect();
+    all.iter().enumerate().map(|(n, day)| if n > 0 && all[n - 1] == *day { String::new() } else { day.clone() }).collect()
+}
+
+/// What keeps an entry that is in no package yet, or takes it in again.
+fn keep(entry: &Entry) -> Option<Ask> {
+    let key = entry.key.clone();
+    match entry.stands {
+        Stands::Waiting => Some(Ask::Keep(key)),
+        Stands::Unsaved => Some(Ask::Save(key)),
+        Stands::Undone => Some(Ask::Again(key)),
+        Stands::Kept | Stands::Point { .. } => None,
+    }
+}
+
+/// What takes an entry back.
+fn undo(entry: &Entry) -> Option<Ask> {
+    let key = entry.key.clone();
+    match entry.stands {
+        Stands::Waiting => Some(Ask::Discard(key)),
+        Stands::Unsaved | Stands::Kept => Some(Ask::Undo { key, thing: None }),
+        Stands::Undone | Stands::Point { .. } => None,
+    }
+}
+
+/// Whether everything can be seen as it was after this entry.
+fn looks_back(entry: &Entry) -> bool {
+    matches!(entry.stands, Stands::Kept | Stands::Undone | Stands::Point { .. })
+}
+
+impl Screen for History {
+    fn id(&self) -> &'static str {
+        "history"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        page == Page::Link(LinkPage::History) && app.past.book.is_some()
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        interact::panel(cx.ui, interact::Panel::Page);
+        self.ready(cx);
+        self.keys(cx);
+        if self.book.entries.is_empty() {
+            let hint = "Every change is kept from the first one, with a picture of it before and after";
+            let act = Some(("Open a level", "Shows the levels to open"));
+            if feedback::empty(cx.ui, "history-first", Icon::Clock, "What you change shows here", hint, act, cx.room)
+                && let Err(why) = cx.app.open_page(LinkPage::Home.key())
+            {
+                cx.app.error(why);
+            }
+            return;
+        }
+        self.draw(cx);
+        self.send(cx);
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if app.past.book.as_ref().is_none_or(|b| b.entries.is_empty()) {
+            return Vec::new();
+        }
+        vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size(LIST_W)]
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        let waits = app.past.book.as_ref()?.count(|s| s == Stands::Waiting);
+        (id == LIST && waits > 0).then(|| format!("{waits} waiting"))
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        self.ready(cx);
+        self.keys(cx);
+        if id == LIST {
+            self.listed(cx);
+        }
+        self.send(cx);
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(book) = &app.past.book else { return Status::default() };
+        let hint = if app.past.page.then.is_some() {
+            "Everything shows as it was then. Escape goes back to now"
+        } else {
+            "The arrows go from entry to entry. Drag the strip at the foot to look at an earlier time"
+        };
+        let mut cells = Vec::new();
+        let waits = book.count(|s| s == Stands::Waiting);
+        if waits > 0 {
+            cells.push(Cell { id: "waits", words: format!("{waits} waiting for you"), does: "What an assistant made and you have not kept or discarded. Press to see it", acts: true });
+        }
+        let unsaved = book.count(|s| s == Stands::Unsaved);
+        if unsaved > 0 {
+            cells.push(Cell { id: "unsaved", words: format!("{unsaved} not saved"), does: "Edits that are not saved. Press to save them all", acts: true });
+        }
+        let kept = book.count(|s| matches!(s, Stands::Kept | Stands::Undone));
+        cells.push(Cell { id: "kept", words: plural(kept, "entry", "entries"), does: "How many saved entries there are", acts: false });
+        Status { hint: hint.to_owned(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "unsaved" => cx.actions.push(Action::SaveAll),
+            "waits" => {
+                let waits = cx.app.past.book.as_ref().and_then(|b| b.entries.iter().find(|e| e.stands == Stands::Waiting));
+                let key = waits.map(|e| e.key.clone());
+                cx.app.past.pick(key);
+            }
+            _ => {}
+        }
+    }
+}

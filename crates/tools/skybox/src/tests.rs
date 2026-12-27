@@ -295,6 +295,21 @@ fn ready(sky: &Sky, disc: &mut Disc, cutter: &mut Cutter) -> Prepared {
     prepare(sky, 12.0, None, FOLDER, cutter, disc).unwrap()
 }
 
+/// The tags the shader of a part made here names, in `set`.
+fn made_on(set: &TagSet, called: &str) -> Vec<TagKey> {
+    World::of(set).tags[&key(b"shad", &format!(r"{FOLDER}\shaders\{called}"))].references()
+}
+
+/// A map with these templates of the game and the bitmaps they take.
+fn with_templates(stems: &[&str]) -> TagSet {
+    let mut set = blank();
+    let fixed = needs().into_iter().filter(|key| key.group == FourCC(*b"bitm"));
+    for key in stems.iter().map(|path| key(b"stem", path)).chain(fixed) {
+        set.add_tag(key.group, &key.path, TagPayload::Empty).unwrap();
+    }
+    set
+}
+
 fn drawn_in(set: &TagSet) -> (World, Model) {
     let mut world = World::of(set);
     let model = Model::read(&mut world, &format!(r"{FOLDER}\sky")).unwrap();
@@ -433,6 +448,36 @@ fn paint_is_a_ball_behind_every_piece() {
     assert_eq!(built.parts.len(), 3, "it is a part the sky draws");
     let furthest = built.parts[1].shape.points.iter().map(|p| crate::shape::long(p.at)).fold(0.0, f32::max);
     assert!(built.parts[0].shape.nearest().unwrap() > furthest);
+}
+
+/// On the surfaces' template a sky is darkened by the whole of a level's fog,
+/// over black: with a fog of 0.8 it is a fifth as bright as it was painted.
+#[test]
+fn what_is_painted_is_on_the_skies_template_which_takes_no_fog() {
+    const SURFACES: &str = r"shaders\shader_templates\transparent\one_alpha_env";
+    let (mut disc, mut cutter) = (harbour(), Cutter::default());
+    let sky = Sky { layers: Vec::new(), ..Sky::default() };
+    let paint = Some(Picture::plain([100, 150, 200, 255]));
+    let mut prepared = prepare(&sky, 12.0, paint, FOLDER, &mut cutter, &mut disc).unwrap();
+    let on = |set: &TagSet, stem: &str| made_on(set, r"painted\dome").contains(&key(b"stem", stem));
+
+    // Every map has the surfaces', and most have both.
+    let mut both = with_templates(&[SURFACES, STEM]);
+    assert!(!prepared.lacks_template(&both));
+    prepared.install(&mut both, 0.0).unwrap();
+    assert!(on(&both, STEM) && !on(&both, SURFACES));
+
+    // One without the skies' draws it dimmed rather than not at all, and has
+    // it whole once the template is brought.
+    let mut without = with_templates(&[SURFACES]);
+    assert!(prepared.lacks_template(&without));
+    prepared.install(&mut without, 0.0).unwrap();
+    assert!(on(&without, SURFACES));
+    let mut brought = with_templates(&[SURFACES]);
+    prepared.bring_template(&mut disc.harbour).unwrap();
+    assert!(!prepared.lacks_template(&brought));
+    prepared.install(&mut brought, 0.0).unwrap();
+    assert!(on(&brought, STEM) && !on(&brought, SURFACES));
 }
 
 #[test]
@@ -708,7 +753,7 @@ fn a_sky_is_taken_whole_or_in_part_in_place_of_a_levels_own() {
     assert_eq!(hills.layers, opened.sky.layers[1..]);
     assert!(hills.light.keeps_level && hills.fog.is_empty());
 
-    let now = sky_edit::presets::named("harvest moon").unwrap();
+    let now = sky_edit::presets::named("golden evening").unwrap();
     let over = in_place(&opened, &some, Some(&now)).unwrap();
     assert_eq!((&over.day, &over.sun, &over.light, &over.fog), (&now.day, &now.sun, &now.light, &now.fog));
     assert!(over.layers == opened.sky.layers[1..] && over.backdrop == opened.sky.backdrop);
@@ -720,7 +765,7 @@ fn a_sky_is_taken_over_the_one_there_is_and_each_piece_is_seen_where_it_was() {
     use crate::take::{Bring, on_top};
     let (mut disc, mut cutter) = (foggy_harbour(), Cutter::default());
     let opened = open::open(&mut cutter, &mut disc, "harbour", SKY).unwrap();
-    let mut now = sky_edit::presets::named("harvest moon").unwrap();
+    let mut now = sky_edit::presets::named("golden evening").unwrap();
     now.turn = 50.0;
     now.day = sky_edit::Day { clock: sky_edit::Clock::Still { hour: 21.0 }, ..now.day };
     let (ops, notes) = on_top(&opened, &Bring::ALL, &now).unwrap();

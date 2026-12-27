@@ -316,6 +316,13 @@ and shows while Option is held. An empty state's button takes one through
 | Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
 | What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
+| Something that was done (`moment::Moment`): its picture with a badge of its kind, a sentence over at most two lines, who and when, and a dot when it waits or is not saved. 62 high. `head` is its day, `sitting` its hours, `point` a save point with a gold diamond ([History](design/history.md)) | Picks it; a right press has what can be done with it | | Return, Up and Down |
+| Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
+| Two waves on one scale (`compare::waves::waves`), each with **Play** | Plays from there | | Return |
+| A text before and after (`compare::text::lines`), in two columns or one | A fold opens its lines | | Return |
+| A value before and after (`delta::Delta`): its name, both, a small bar for a number with a scale, and its own **Undo it**. 28 high | The button does it | | Tab |
+| One of two ways (`either::Either`): how it is and how it was, each with a picture | Picks one | | Return |
+| The strip of time (`when::When`): a mark for each thing done, days, save points, and where one looks at. 52 high | Goes there | Follows | Left and Right, Home, End |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -767,8 +774,10 @@ The picker opens beside its field and starts in the search box.
 A tag belongs to every map that uses it. With a level open, an edit can also
 belong to that level alone.
 
-- The tag's header says which: **Everywhere** or **Only <level>**. It opens on
-  the last choice for that level, and the choice is a menu, never a dialog.
+- **Edits apply to** says which: **Everywhere on this map** or **In every map**.
+  It opens on the last choice for that level, and the choice is a menu, never a
+  dialog. **Only here**, first in it, is for one thing on the level
+  ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.

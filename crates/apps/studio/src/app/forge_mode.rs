@@ -125,7 +125,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
         Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
-        Action::Tag(_) | Action::Structure(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        Action::Tag(_) | Action::Structure(_) | Action::Own(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
         Action::Stand(_) => GEOMETRY,
         Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
         Action::OpenSource(_)
@@ -176,7 +176,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "script.compile" | "script.undo") {
         return Some(HIDDEN[3].1);
     }
-    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
+    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.own.make" | "tag.own.share" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
         || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "model.file.take" | "model.build" | "shader.edit")

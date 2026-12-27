@@ -361,8 +361,6 @@ fn the_new_trace_rows_round_trip() {
         cadence_s: 15,
         tuning: json!({}),
         film: None,
-        original: false,
-        stock_variant: None,
     };
     round_trip(
         &Row::Run(run),

@@ -176,8 +176,16 @@ impl App {
     }
 
     /// Makes the game variant `name`, a file of the visitor's own that holds
-    /// `bytes`, a preset of the script that is open, and shows it.
+    /// `bytes`, a preset of the script that is open, and shows it. With the
+    /// playlists in front it is one their maps can be given.
     pub(crate) fn variant_came(&mut self, name: &str, bytes: &[u8]) {
+        if self.playlists_in_front() {
+            let took = std::str::from_utf8(bytes).map_err(|_| format!("{name}: this is not a game variant")).and_then(|text| self.game_type_came(name, text));
+            return match took {
+                Ok(said) => self.info(said),
+                Err(why) => self.error(why),
+            };
+        }
         let took = if self.rules.opened {
             std::str::from_utf8(bytes).map_err(|_| format!("{name}: this is not a game variant")).and_then(|text| self.preset_take(name, text))
         } else {

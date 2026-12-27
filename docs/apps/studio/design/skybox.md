@@ -273,13 +273,11 @@ double click on the bar adds one, up to 8 between the ends, and Delete takes one
 
 ## Ready-made looks
 
-The first band of **Sky** here and of the World's Sky tool. A look is a sky,
-clouds with depth and mist that go together. A press gives the level all of it
-as one step of Undo (`App::look_give`).
+The first band of **Sky** here and of the World's Sky tool. A look sets the sky,
+clouds with depth and fog in one step of Undo (`App::look_give`).
 
 | Look | Sky | Clouds with depth | Air and mist |
 |---|---|---|---|
-| Moonlit graveyard | Harvest moon | Moonlit | Graveyard |
 | Clear noon | Clear day, at 12:00 | Cumulus | a thin haze, no mist |
 | Golden dusk | Golden evening | Torn | the sky's haze, no mist |
 | Overcast | grey, one deck of painted cloud | Overcast | a grey haze, no mist |
@@ -294,8 +292,8 @@ as one step of Undo (`App::look_give`).
   dusk hide the painted ones. So does a map made here: with no such clouds yet
   it gets new ones, which its next build puts in. Any other level with none gets
   the painted ones.
-- The mist over the whole ground is the look's. Each mist that was placed
-  stays, which the band says.
+- A ready-made look clears mist over the whole ground. Each mist that was
+  placed stays, which the band says.
 - A map saved as a file of its own takes none, since its fog has nowhere to be
   kept. The cards say so.
 
@@ -332,6 +330,15 @@ swapped keeps the very shader it had. One that is has a copy of it with its
 picture replaced, so it blends, tiles and moves as before. The renderer draws
 only a sky's transparent parts whose shader has a sky pass
 (`crates/extensions/level-objects/src/sky.rs`), and every game sky's does.
+
+A part made here, the painted dome or a mesh of the map's own, is on the
+game's sky template. A sky has its air in its picture, so its shader takes none
+of the level's fog.
+
+| Template | Past a level's fog of density 0.8 | A part made here uses it |
+|---|---|---|
+| `sky_one_alpha_env` | as it was painted | wherever the map has it. Eight of the disc's maps do not (Zanzibar is one), and a sky laid over those brings it from the tag tree (`Prepared::bring_template`) |
+| `one_alpha_env`, for surfaces | a fifth as bright, over black | on such a map, where there is no tag tree. The build says so |
 
 | Limit | Most |
 |---|---|
@@ -407,7 +414,7 @@ go to, Unsorted with none chosen, so closing the tab loses nothing
 | **Standing at** | The level's starts |
 | The level in the picture | Its own surfaces by their textures, in the light of the hour ([viewport-desk.md](../../studio-web/viewport-desk.md#the-levels-art)) |
 | The clouds with depth | As in the native window, and kept in the package with the sky. Those the game gives a level itself are shown and stay as they are ([clouds-editor.md](../clouds-editor.md#in-the-browser)) |
-| **Build** | Off: h2studio builds the package |
+| **Build** | Builds [a map made here](../../studio-web/web-editor.md#a-map-made-here) under its sky. For a level of the disc it builds the package the sky is in on that level ([A package built](../../studio-web/web-editor.md#a-package-built)), then is **Download** until the sky or a package changes. It is **Stop** meanwhile |
 
 The disc's worker sends the page the parts of a level that a sky needs
 ([Bytes read on demand](../../studio-web/web-editor.md#bytes-read-on-demand)).

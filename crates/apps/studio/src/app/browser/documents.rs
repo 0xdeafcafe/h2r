@@ -246,7 +246,8 @@ impl App {
         self.scripts.forget_level();
         self.forget_cinematics();
         self.forget_setup();
-        self.building_left();
+        let map = self.session.map_name().map(str::to_owned);
+        self.building_left(map.as_deref());
         self.sync_tags();
         self.push_tag_patches();
         self.open_saved_level();
@@ -457,13 +458,14 @@ impl App {
         crate::web::files::DATA.into()
     }
 
-    /// No map made here is open: they are built where the whole disc is read.
+    /// The package of the map that is open, when it was made here
+    /// ([`super::made_maps`]).
     pub fn opened_package(&self) -> Option<&str> {
-        None
+        self.start.made.as_deref()
     }
 
-    /// Whether what is made here can be kept beside the level: always, as
-    /// no map opens here but the disc's.
+    /// Whether what is made here can be kept beside the level: always, in
+    /// the package saves go to or in the map's own.
     pub(crate) fn kept_in_package(&self) -> bool {
         self.level_goes_to_package()
     }

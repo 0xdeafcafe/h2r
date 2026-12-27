@@ -205,6 +205,22 @@ A flag field's value is a list of its bits by name; a bit the definition
 leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
 `[bit2]` guards a field holding 4 (`edit::to_val`).
 
+#### A structure's references
+
+A level's structure (`sbsp`) stays where it is in the map's file, so a
+build cannot lay it out anew. Which tag an entry of one of its own lists
+names can change, by a `set` line in the package's entry for it:
+
+```yaml
+- tag: sbsp:scenarios\multi\example\example
+  set:
+    - {path: "materials[12].shader", from: 'shad:a\wall', value: 'shad:a\wall__example'}
+```
+
+`workspace/src/structure_edit.rs` checks `from`, then writes the eight
+bytes of the reference over. A number, a list's length, an entry of a
+list inside a list and `was` are refused by name.
+
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
 
@@ -311,8 +327,12 @@ own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-wit
 
 In the browser **New from this** copies the open map's tag with its edits, and
 files it in the package at once (`app/browser/new_tag.rs`). There is no tag
-tree to walk: the level it is for has all the tag names. **Bring into** needs
-another level's tags, so it is `h2studio`'s alone.
+tree to walk: the level it is for has all the tag names. **Bring into** counts
+by the lists of every map's tags
+([web-editor.md](../../apps/studio-web/web-editor.md#every-maps-tags-at-once))
+and writes the same `take`. What blocks one shows when the package is built,
+which reads the donor's tags off the disc (`workspace::disc_assets`). Its donors
+are the disc's levels, with no converted ones.
 
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,

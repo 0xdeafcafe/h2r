@@ -12,6 +12,8 @@ mod browser;
 mod items;
 pub(in crate::ui::screens) mod kinds;
 #[cfg(feature = "native")]
+mod notes;
+#[cfg(feature = "native")]
 mod send;
 #[cfg(feature = "native")]
 mod share;
@@ -65,6 +67,8 @@ fn read(app: &App) -> Option<Value> {
 pub(in crate::ui) struct Package {
     cards: items::Cards,
     about: about::About,
+    #[cfg(feature = "native")]
+    notes: notes::Notes,
     send: send::Send,
     /// What the last frame found of sharing it.
     check: Option<share::Check>,
@@ -129,10 +133,13 @@ impl Package {
             #[cfg(feature = "native")]
             let off = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
             #[cfg(not(feature = "native"))]
-            let off = Some(crate::app::packages::NO_BUILD);
+            let off = cx.app.package_build_off();
             let build = MenuRow::new("package-build", "Build every level").icon(Icon::Building).does("Builds every level it changes, and says which would not");
             if build.off(off).show(ui) {
                 command(cx, m::PACKAGE_BUILD, json!({"id": id}));
+                // The levels stand there, each to download.
+                #[cfg(not(feature = "native"))]
+                cx.show_pane("sharing");
             }
         }
     }
@@ -223,6 +230,8 @@ impl Screen for Package {
         let mut panes = vec![Pane::new("about", "About", Icon::Info, Place::Right)];
         if app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true) {
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
+            #[cfg(feature = "native")]
+            panes.push(Pane::new("ai-notes", "AI notes", Icon::Chat, Place::Right));
         }
         panes
     }
@@ -231,7 +240,14 @@ impl Screen for Package {
         (place == Place::Right).then_some("about")
     }
 
-    fn note(&self, _app: &App, id: &str) -> Option<String> {
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        #[cfg(not(feature = "native"))]
+        let _ = app;
+        #[cfg(feature = "native")]
+        if id == "ai-notes" {
+            let notes = app.assistants.notes(app.package_document.read.as_ref()?["id"].as_str()?).len();
+            return (notes > 0).then(|| notes.to_string());
+        }
         let stops = share::count(self.check.as_ref().filter(|_| id == "sharing")?);
         (stops > 0).then(|| format!("{stops} to put right"))
     }
@@ -241,6 +257,8 @@ impl Screen for Package {
         self.keys(cx, &read);
         match id {
             "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
+            #[cfg(feature = "native")]
+            "ai-notes" => self.notes.draw(cx, read["id"].as_str().unwrap_or_default()),
             "sharing" => {
                 if let Some(check) = &self.check {
                     share::draw(cx, check);

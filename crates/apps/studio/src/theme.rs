@@ -932,7 +932,7 @@ pub const TOOLTIP_R: f32 = 0.0;
 /// A chip's and a badge's radius: a pill, half its 18 pt height.
 pub const BADGE_R: f32 = 0.0;
 /// The scrollbar is a pill, half its width.
-const SCROLLBAR_W: f32 = 10.0;
+pub(crate) const SCROLLBAR_W: f32 = 10.0;
 pub const SCROLLBAR_R: f32 = 0.0;
 
 /// The radius of a chip, a badge, a meter and a scrollbar of `height`:
@@ -2168,7 +2168,7 @@ impl Paint {
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
         let text = text.as_ref();
-        let begin = text.as_ptr().cast::<std::os::raw::c_char>();
+        let begin = text.as_ptr().cast::<std::ffi::c_char>();
         // SAFETY: draws on the frame's live draw list; the text is read
         // between its begin and end pointers only, during the call.
         unsafe {

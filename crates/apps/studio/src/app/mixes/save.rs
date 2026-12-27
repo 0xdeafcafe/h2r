@@ -16,9 +16,15 @@
 //! `sources/sounds/<name>/`. Any other is a sound of the package's own
 //! (`package_doc::put_sound`), in `sounds/`, with its other takes beside it
 //! (`<name>-<take>.wav`), each listed in the settings of the first.
+//!
+//! The browser saves with this file too, into the package in the page's own
+//! files. A take of the level's comes from the disc there, so what needs one
+//! says [`READING`](super::super::art_reads::READING) before it writes, and is
+//! asked again a frame later.
 use std::path::{Path, PathBuf};
 
 use content::package::Kind;
+use hostfs::PathExt;
 use map::FourCC;
 use sound_edit::mixdown::mixdown_of;
 use sound_edit::{Permutation, SoundDoc, Target};
@@ -26,7 +32,8 @@ use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
 use super::super::into_package::write_file;
-use super::super::music::SND;
+use super::super::art_reads::is_reading;
+use super::super::lsnd::SND;
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::package_doc::Moved;
 use super::super::{App, package_doc};
@@ -84,7 +91,7 @@ impl NewSound {
         let stem = self.source.strip_suffix(".wav").unwrap_or(&self.source);
         let own = at.checked_sub(1).and_then(|i| self.doc.permutations.get(i)).map(|p| p.file.as_str());
         let named = |n: usize| if n < 2 { format!("{stem}-{at}.wav") } else { format!("{stem}-{at}-{n}.wav") };
-        let free = |f: &String| own == Some(f.as_str()) || self.dir.join(f).symlink_metadata().is_err();
+        let free = |f: &String| own == Some(f.as_str()) || hostfs::symlink_metadata(self.dir.join(f)).is_err();
         (1..).map(named).find(free).unwrap_or_else(|| named(1))
     }
 }
@@ -103,7 +110,7 @@ impl App {
         let stem = first.source.strip_suffix("-0.wav")?;
         let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
         let path = mix_beside(&dir.join(take_file(stem, range, permutation)));
-        path.is_file().then_some(path)
+        path.fs_is_file().then_some(path)
     }
 
     /// Where the document of the parts `target` says is kept, in a package.
@@ -133,12 +140,13 @@ impl App {
     pub(super) fn loop_saved_in(&self, package: &str, target: &Target) -> Option<PathBuf> {
         let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
         let path = dir.join(Self::loop_file(target));
-        path.is_file().then_some(path)
+        path.fs_is_file().then_some(path)
     }
 
     /// Sound `id` is what the document at `path` of `package` has.
     pub(super) fn mix_written(&mut self, id: u64, package: &str, path: &Path) -> Result<(), String> {
         self.packages_changed();
+        #[cfg(feature = "native")]
         self.play_sound_saved(package);
         let mix = self.mixes.get_mut(id)?;
         mix.saved = mix.project().clone();
@@ -170,6 +178,11 @@ impl App {
         if target.looping.is_some() {
             return self.mix_save_loop(id, &target, package.as_deref());
         }
+        #[cfg(not(feature = "native"))]
+        if let Some(tag) = sound_named(self.shown_tags(), &target.tag) {
+            self.sound_whole(tag)?;
+        }
+        let mix = self.mixes.get_mut(id)?;
         let made = {
             // A copy, so what plays goes on.
             let mixer = mix.mixer().map(|m| m.clone()).ok_or("its sounds are still being read")?;
@@ -209,7 +222,7 @@ impl App {
             let part = parts.join(&source.file);
             let name = inside(&part)?;
             // A part's name says what is in it, so one that is there is it.
-            if !part.is_file() {
+            if !part.fs_is_file() {
                 let wave = mix.waves.get(key).ok_or_else(|| format!("{key} is not read yet"))?;
                 write_file(dir, &name, &wave.to_wav())?;
             }
@@ -230,7 +243,7 @@ impl App {
         let Some((_, source)) = found else { return Ok(None) };
         let settings = dir.join(::workspace::import::sidecar_path(&source));
         let said = |e: String| format!("{}: {e}", settings.display());
-        let doc = match std::fs::read_to_string(&settings) {
+        let doc = match hostfs::read_to_string(&settings) {
             Ok(text) => SoundDoc::from_yaml(&text).map_err(said)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => SoundDoc::default(),
             Err(e) => return Err(said(e.to_string())),
@@ -274,10 +287,19 @@ impl App {
         let takes = match sound_named(self.shown_tags(), &target.tag) {
             _ if target.looping.is_some() => {
                 // Of one that can't be saved into, what the level has.
-                self.mix_loop_takes(&package, &target).unwrap_or_else(|_| self.level_loop_takes(&target))
+                match self.mix_loop_takes(&package, &target) {
+                    Ok(takes) => takes,
+                    // Known in a frame or two.
+                    Err(why) if is_reading(&why) => return Takes::default(),
+                    Err(_) => self.level_loop_takes(&target),
+                }
             }
             Some(tag) => {
-                let own = self.sound_info(tag).ok().and_then(|info| info.ranges.get(target.range).map(Vec::len));
+                let info = self.sound_info(tag);
+                if info.as_ref().is_err_and(|why| is_reading(&why.to_string())) {
+                    return Takes::default();
+                }
+                let own = info.ok().and_then(|info| info.ranges.get(target.range).map(Vec::len));
                 let has = self.sound_takes_with(tag, &package).ok();
                 let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag);
                 Takes {
@@ -293,7 +315,7 @@ impl App {
                     count: sound.takes(),
                     own: 1,
                     adds: true,
-                    saved: sound.has(target.permutation).map(|file| mix_beside(&sound.dir.join(file))).filter(|p| p.is_file()),
+                    saved: sound.has(target.permutation).map(|file| mix_beside(&sound.dir.join(file))).filter(|p| p.fs_is_file()),
                     ..Takes::default()
                 },
                 None => Takes::default(),

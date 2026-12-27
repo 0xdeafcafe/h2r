@@ -24,15 +24,19 @@ use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::map_pack::Picture;
 use crate::app::menus::elsewhere::Where;
+use crate::app::menus::kit::{Ask, IconTo};
 use crate::app::menus::measure;
 use crate::app::menus::moments::{Moment, SPEEDS};
 use crate::app::menus::places::Place;
 use crate::app::menus::texts::Text;
 use crate::app::menus::{MenusAction, Size, View};
 use crate::app::pieces::{Check, Fix, Front, Piece};
+use crate::app::screen_kit::ui_kit::icons;
 use crate::app::screen_kit::ui_kit::input::Input;
+use crate::app::screen_kit::ui_kit::views::{self, Options, ViewDef};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::tracks::Part;
+use crate::app::ui_screens::edit::view::value_of;
 use crate::app::{Action, hud_kit};
 
 #[derive(Default)]
@@ -56,8 +60,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MENUS_SET,
-        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them). In Design `measure` draws the rulers and the distances, `layers_apart` the layers apart from each other, and `pieces_by_layer` lists the pieces by what covers what",
-        r#"{"screen?":"string","view?":"string","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean"}"#,
+        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them). In Design `measure` draws the rulers and the distances, `layers_apart` the layers apart from each other, and `pieces_by_layer` lists the pieces by what covers what. `kit` brings the Kit pane in front on its views or icons, or on one of them (views:list, icons:crown)",
+        r#"{"screen?":"string","view?":"string","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean","kit?":"string"}"#,
         STATE,
         r#"{"size":"720p","language":"longest"}"#,
     ),
@@ -138,6 +142,27 @@ const METHODS: &[MethodDef] = &[
         r#"{"screen":"string","layers":"integer","pieces":"[{piece,layer,over,under}]","path":"string","width":"integer","height":"integer"}"#,
         r#"{"screen":"ours:kit.example"}"#,
     ),
+    def(
+        m::MENUS_VIEWS,
+        "The views of the kit a screen of ours can be on, as the Kit pane shows them: what each is for, its options with what each takes and has when it is left out, and what a screen has to give it. With `view` that one alone, drawn with sample words and `options` as a PNG. Nothing is changed: menus.use puts a screen on one",
+        r#"{"view?":"string","options?":"{option: value}","out?":"string"}"#,
+        r#"{"views":"[{view,name,for,options:[{option,name,does,takes,standard}],needs:[{id,words,needed}],page}]","path?":"string","width?":"integer","height?":"integer"}"#,
+        r#"{"view":"list","options":{"place":"left"},"out":"$OUT/view.png"}"#,
+    ),
+    def(
+        m::MENUS_ICONS,
+        "The icons of the catalogue by the words of `find` (all of them without it), the best match first: what each shows, what to use it for and what not, the maps that have it and the heights it is sharp at. `goes` says what menus.use would do with it on the screen and the piece picked, or `stays` why it does nothing there. `fits` leaves those out",
+        r#"{"find?":"string","fits?":"boolean","screen?":"string"}"#,
+        r#"{"icons":"[{icon,name,group,means,use,avoid,where,sizes,instead,goes,stays}]"}"#,
+        r#"{"find":"crown"}"#,
+    ),
+    def(
+        m::MENUS_USE,
+        "Use the kit on the screen picked, each part one undo step. `view` puts a screen of ours on that view, with `options`; without `view` they are options of the view it is on, and null puts one back to what the view has. `icon` goes in the header of a settings dialog of ours, on `piece` (the one picked without it) of a menu or a HUD of the game that is open, or, for a button or a mark of the game's font, at the end of the words of a text of ours. What the kit's rules refuse is not done",
+        r#"{"screen?":"string","view?":"string","options?":"{option: value|null}","icon?":"string","piece?":"string"}"#,
+        r#"{"screen":"string","view":"string|null","options":"{option: value}"}"#,
+        r#"{"screen":"ours:layout.list","options":{"place":"left"}}"#,
+    ),
 ];
 
 impl Provider for Menus {
@@ -161,6 +186,9 @@ impl Provider for Menus {
             m::MENUS_MEND => Some(mend(app, &p)),
             m::MENUS_MEASURE => Some(measured(app, &p)),
             m::MENUS_LAYERS => Some(layers(app, &p)),
+            m::MENUS_VIEWS => Some(kit_views(app, &p)),
+            m::MENUS_ICONS => Some(kit_icons(app, &p)),
+            m::MENUS_USE => Some(kit_use(app, &p)),
             _ => None,
         }
     }
@@ -294,6 +322,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let (centred, safe, all) = (flag("centred")?, flag("safe")?, flag("all_sizes")?);
     let (plays, round) = (flag("playing")?, flag("loop")?);
     let (measure, apart, by_layer) = (flag("measure")?, flag("layers_apart")?, flag("pieces_by_layer")?);
+    let kit = p.opt_str("kit")?.map(kit_ask).transpose()?;
     let (at, speed) = (p.opt_f32("at")?, p.opt_f32("speed")?);
     // Null is a value of its own: all of them.
     let alone = p.0.get("piece").map(|_| p.opt_str("piece").map(|id| id.map(str::to_owned))).transpose()?;
@@ -322,6 +351,9 @@ fn set(app: &mut App, p: &P) -> Reply {
     let view = view.unwrap_or_else(|| app.menus_view());
     if view != app.menus_view() || !app.of_menus(app.front_page()) {
         act(app, MenusAction::View(view))?;
+    }
+    if kit.is_some() {
+        app.menus.kit = kit;
     }
     if let Some(centred) = centred {
         app.shapes.centred = centred;
@@ -600,7 +632,7 @@ fn mend(app: &mut App, p: &P) -> Reply {
         let mut done: Vec<Fix> = Vec::new();
         loop {
             let next = faults(app).into_iter().find_map(|c| {
-                let by = c.mends.iter().find(|m| !matches!(m.fix, Fix::Words { .. } | Fix::Option { .. }) && !done.contains(&m.fix))?.clone();
+                let by = c.mends.iter().find(|m| !matches!(m.fix, Fix::Words { .. }) && !done.contains(&m.fix))?.clone();
                 Some((c, by))
             });
             let Some((found, by)) = next else { break };
@@ -647,6 +679,120 @@ fn layers(app: &mut App, p: &P) -> Reply {
     let rows: Vec<Value> = all.iter().enumerate().map(|(n, p)| json!({"piece": p.id, "layer": stack.level[n], "over": ids(&stack.over[n]), "under": ids(&stack.under[n])})).collect();
     let [width, height] = [apart.picture.width, apart.picture.height];
     Ok(json!({"screen": key_of(&front), "layers": stack.sheets, "pieces": rows, "path": out.display().to_string(), "width": width, "height": height}))
+}
+
+/// `views`, `icons`, or one of them by its name after a colon.
+fn kit_ask(key: &str) -> Result<Ask, RpcError> {
+    let (kind, name) = key.split_once(':').map_or((key, None), |(kind, name)| (kind, Some(name)));
+    let (icons, there) = match kind {
+        "views" => (false, name.is_none_or(|n| views::named(n).is_some())),
+        "icons" => (true, name.is_none_or(|n| icons::named(n).is_some())),
+        _ => return Err(bad(format!("kit: {kind:?} is neither views nor icons"))),
+    };
+    if !there {
+        return Err(bad(format!("kit: there is no {key:?} (menus.views and menus.icons have them)")));
+    }
+    Ok(Ask { icons, name: name.map(str::to_owned) })
+}
+
+fn view_of(name: &str) -> Result<&'static ViewDef, RpcError> {
+    views::named(name).ok_or_else(|| {
+        let all: Vec<&str> = views::all().iter().map(|v| v.name).collect();
+        bad(format!("view: {name:?} is none of {}", all.join(", ")))
+    })
+}
+
+/// The `options` of the call, each as words, or none where it is null.
+fn asked_options(p: &P) -> Result<Vec<(String, Option<String>)>, RpcError> {
+    let Some(given) = p.0.get("options") else { return Ok(Vec::new()) };
+    let given = given.as_object().ok_or_else(|| bad("options: an object of options by name".to_owned()))?;
+    let words = |(name, value): (&String, &Value)| match value {
+        Value::Null => Ok((name.clone(), None)),
+        Value::String(words) => Ok((name.clone(), Some(words.clone()))),
+        Value::Bool(_) | Value::Number(_) => Ok((name.clone(), Some(value.to_string()))),
+        _ => Err(bad(format!("options.{name}: a word, a number, true or false"))),
+    };
+    given.iter().map(words).collect()
+}
+
+/// The `options` of the call as `view` has them.
+fn options_of(view: &ViewDef, asked: &[(String, Option<String>)]) -> Result<Options, RpcError> {
+    let set = asked.iter().filter_map(|(name, words)| Some((name, words.as_ref()?)));
+    set.map(|(name, words)| value_of(view, name, words).map(|value| (name.clone(), value)).map_err(|why| bad(format!("options: {why}")))).collect()
+}
+
+fn kit_views(app: &mut App, p: &P) -> Reply {
+    let one = p.opt_str("view")?.map(view_of).transpose()?;
+    let of = |v: &ViewDef| {
+        let options: Vec<Value> = v.options.iter().map(|o| json!({"option": o.name, "name": o.words, "does": o.does, "takes": o.offers(), "standard": o.standard})).collect();
+        let needs: Vec<Value> = v.slots.iter().map(|s| json!({"id": s.id, "words": s.words, "needed": s.needed})).collect();
+        json!({"view": v.name, "name": v.words, "for": v.meaning, "options": options, "needs": needs, "page": format!("ours:{}", v.page)})
+    };
+    let Some(view) = one else {
+        return Ok(json!({"views": views::all().iter().map(of).collect::<Vec<_>>()}));
+    };
+    let options = options_of(view, &asked_options(p)?)?;
+    let out = p.opt_str("out")?.map_or_else(|| studio_proto::output_dir().join("menus").join(format!("view-{}.png", view.name)), PathBuf::from);
+    outside_git(&out)?;
+    app.sync_ui_disc();
+    if !app.ui_screens.draw_sample(view.name, &options) {
+        return Err(err(code::FAILED, "it is still being read from the disc"));
+    }
+    let drawn = app.ui_screens.sample(view.name, &options).map(|(_, drawn)| drawn.clone());
+    let picture = drawn.ok_or_else(|| err(code::FAILED, "it was not drawn"))?.map_err(|why| err(code::REFUSED, why))?;
+    write(&out, &picture)?;
+    Ok(json!({"views": [of(view)], "path": out.display().to_string(), "width": picture.width, "height": picture.height}))
+}
+
+fn kit_icons(app: &mut App, p: &P) -> Reply {
+    let fits = p.has("fits") && p.bool("fits")?;
+    if p.has("screen") {
+        pick(app, p)?;
+    }
+    let front = app.menus_picked();
+    let piece = front.as_ref().and_then(|front| app.piece_picked(front));
+    let mut out = Vec::new();
+    for icon in icons::find(p.opt_str("find")?.unwrap_or_default()) {
+        let to = app.menus_icon_to(front.as_ref(), piece.as_deref(), icon);
+        if fits && to.is_err() {
+            continue;
+        }
+        out.push(json!({
+            "icon": icon.name, "name": icon.words, "group": icon.group, "means": icon.means, "use": icon.use_for, "avoid": icon.avoid,
+            "where": icon.place.words(), "sizes": icon.sizes, "instead": icon.instead,
+            "goes": to.as_ref().ok().map(IconTo::does), "stays": to.as_ref().err(),
+        }));
+    }
+    Ok(json!({"icons": out}))
+}
+
+fn kit_use(app: &mut App, p: &P) -> Reply {
+    let front = pick(app, p)?;
+    let view = p.opt_str("view")?.map(view_of).transpose()?;
+    let asked = asked_options(p)?;
+    let icon = p.opt_str("icon")?.map(str::to_owned);
+    if view.is_none() && asked.is_empty() && icon.is_none() {
+        return Err(bad("nothing to use: give view, options or icon".to_owned()));
+    }
+    let edit = |app: &mut App, action: EditAction| app.perform(Action::UiEdit(action), false).map(drop).map_err(refused);
+    match view {
+        Some(view) => edit(app, EditAction::SetView { view: view.name.to_owned(), options: options_of(view, &asked)? })?,
+        None => {
+            for (name, value) in asked {
+                edit(app, EditAction::SetOption { name, value })?;
+            }
+        }
+    }
+    if let Some(icon) = icon {
+        let piece = p.opt_str("piece")?.map(str::to_owned).or_else(|| app.piece_picked(&front));
+        act(app, MenusAction::UseIcon(front.clone(), piece, icon))?;
+    }
+    let doc = match &front {
+        Front::Ours(screen) => app.ui_screens.edit.ours.doc(screen).ok(),
+        _ => None,
+    };
+    let (view, options) = doc.map(|doc| (doc.view.clone(), json!(doc.options))).unwrap_or((None, json!({})));
+    Ok(json!({"screen": key_of(&front), "view": view, "options": options}))
 }
 
 fn render(app: &mut App, p: &P) -> Reply {

@@ -10,9 +10,8 @@ use hopper_edit::presets::{self, PRESETS, ResolvedGame};
 use live_proto::hopper::{HopperType, MAX_DESCRIPTION, MAX_TITLE, defaults};
 
 use super::entries::{chance, plays, weigh};
-use super::{Writing, edit, pick};
+use super::{Writing, edit, own, pick};
 use crate::app::{Action, PlaylistEdit, playlist_variants};
-use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -339,7 +338,7 @@ impl About {
         if !opens(ui, "playlist-games", "Game types", &count.to_string(), &mut self.games) {
             return;
         }
-        words_in(ui, "A playlist plays the game types made from a script: the built-in ones, those saved in the game and those of a file.");
+        words_in(ui, own::GAMES);
         let notes = cx.app.hoppers.variant_choices().map(|c| c.notes.clone()).unwrap_or_default();
         for why in &notes {
             let [x, y] = ui.cursor_screen_pos();
@@ -350,10 +349,9 @@ impl About {
         let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let load = Button::new("playlist-load", "Add one from a file\u{2026}", "Reads a .h2variant, to pick it for a map");
         if button(ui, load.icon(Icon::FolderOpen).off(no_dialogs)) {
-            let asked = FileDialog::new().set_title("Add a game type").add_filter("Game type", &[variants::portable::EXTENSION]);
-            cx.actions.extend(asked.pick_file().map(Action::LoadVariantFile));
+            own::add_game(cx);
         }
-        let again = Button::new("playlist-again", "Read them again", "Looks for game types and Forge maps saved since");
+        let again = Button::new("playlist-again", "Read them again", own::AGAIN);
         if button(ui, again.icon(Icon::Refresh).tone(Tone::Plain)) {
             cx.actions.push(Action::RefreshPickerVariants);
         }

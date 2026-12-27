@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Batch } from "../../src/halo2/studio/kept";
+import { pieces } from "../../src/halo2/pieces";
+import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
+import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
@@ -32,6 +35,33 @@ describe("hostEvents", () => {
     const events = hostEvents("x", report([], [{ path: "/maps/a.map", error: "bad" }, { path: "/maps/b.map", error: "bad" }]));
     expect(events.map((e) => e.kind)).toEqual(["disc", "failed", "failed"]);
     expect(events[2]).toEqual({ kind: "failed", why: "/maps/a.map: bad (and 1 more)" });
+  });
+});
+
+describe("a map made here", () => {
+  test("its files go over as one buffer and come out of it as they were", () => {
+    const files = ["manifest.toml", "empty", "sources/hill/terrain.json"].map((name, n) => ({ path: `/data/maps/hill/${name}`, bytes: new Uint8Array(n === 1 ? 0 : n + 2).fill(n) }));
+    const { named, bytes } = joined(files);
+    expect(named.map((f) => f.len)).toEqual([2, 0, 4]);
+    expect(bytes.length).toBe(6);
+    expect(parted(named, bytes)).toEqual(files);
+  });
+
+  test("its map is in its package's folder, as h2studio has it", () => {
+    expect(layerPath("hill")).toBe("/data/maps/hill/hill.map");
+  });
+});
+
+describe("a package built", () => {
+  test("a built level is the disc's file with the build's bytes between", async () => {
+    const disc = new Blob([new Uint8Array([9, 9, 1, 2, 3, 4])]);
+    const runs = [{ len: 2 }, { at: 3, len: 2 }, { len: 1 }];
+    const level = new Blob(pieces(runs, disc, new Uint8Array([7, 8, 5])));
+    expect([...new Uint8Array(await level.arrayBuffer())]).toEqual([7, 8, 2, 3, 5]);
+  });
+
+  test("a level that is not built is not handed out", () => {
+    expect(() => builtLevel("lockout")).toThrow("build the package again");
   });
 });
 

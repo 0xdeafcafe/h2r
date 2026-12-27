@@ -3,7 +3,7 @@ Change the shape of the level itself: its walls, floors and openings. Work on it
 
 opens: *Level > Geometry*; `Tab` while a level is open
 keys: scene, mesh-edit
-next: level = place things on it; building = whole buildings; wrong = when a map will not build
+next: level = place things on it; ground = the land; wrong = when a map will not build
 
 ## What is where
 - *The tool strip*: *Geometry* changes the surface. *Ground* and *Paint* change the land
@@ -17,7 +17,7 @@ next: level = place things on it; building = whole buildings; wrong = when a map
 2. *Move it*: Drag the handle on what is picked.
 3. *Pick many*: Press `B` for a box, or `C` to paint over them.
 4. *Move gently*: Press `O`, and a move draws along what is near.
-5. *Shape the land*: Press `T` for *Ground*, then drag to raise, dig, smooth or cut.
+5. *Shape the land*: Press `T` for *Ground*. It has a page of its own.
 
 ## What Cmd+S keeps
 Your changes to the shape, in your package. Turn on *Edit > Allow unverified geometry writes* first: until then the shape is not saved. It is off each time ick starts, because no game has yet checked every shape ick can make.

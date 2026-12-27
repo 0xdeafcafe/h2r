@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use content::disc_mark::Way;
 use content_kit::stage::timing::{self, Timing};
-use starter_map::placed::{Change, Pack, Placements};
+use starter_map::placed::{Change, Pack};
 use structure_import::Options;
 use structure_import::level::ExportOptions;
 
@@ -19,8 +19,10 @@ use super::problems::Problem;
 use crate::api::checks::Severity;
 
 mod error;
+mod made;
 
 pub use error::StructureError;
+pub use made::read_report;
 
 /// The code of a Problems row an import leaves (`structure_problem_rows`).
 pub const PROBLEM_CODE: &str = "structure.import";
@@ -97,14 +99,6 @@ fn written_map(w: &super::new_map::Written) -> String {
         .unwrap_or_else(|| w.name.clone())
 }
 
-/// The package's `report.json`, null when it has none.
-pub fn read_report(dir: &Path) -> serde_json::Value {
-    std::fs::read(dir.join("report.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or(serde_json::Value::Null)
-}
-
 /// What a replace says before it runs: the structure and the level's edits
 /// made in Studio are overwritten.
 pub fn overwrite_warning(package: &str) -> String {
@@ -123,14 +117,6 @@ pub struct MeshAsk {
 }
 
 impl App {
-    /// The directory of package `name`; a name that is a path is refused.
-    pub fn structure_package_dir(&self, name: &str) -> Result<PathBuf, StructureError> {
-        if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
-            return Err(Invalid(format!("map: {name:?} is not a package name")));
-        }
-        Ok(content::store::maps_dir(&self.data_root()).join(name))
-    }
-
     /// The open package when New map made it (its directory has a
     /// `report.json`).
     pub fn structure_package(&self) -> Option<String> {
@@ -368,37 +354,6 @@ impl App {
         self.start_build_again(&name, kind).map_err(Refused)
     }
 
-    /// The report and the kind of package `name`, which New map made.
-    /// `does` is what can only be done to such a map.
-    pub(super) fn made_by_new_map(
-        &self,
-        name: &str,
-        does: &str,
-    ) -> Result<(serde_json::Value, starter_map::Kind), StructureError> {
-        let dir = self.structure_package_dir(name)?;
-        let report = read_report(&dir);
-        if report.is_null() {
-            return Err(Refused(format!(
-                "{}: no report.json; {does} a map made by map.new",
-                dir.display()
-            )));
-        }
-        let kind = starter_map::Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))
-            .map_err(|e| Refused(e.to_string()))?;
-        Ok((report, kind))
-    }
-
-    /// Refuses while package `name` is open with edits that are not saved:
-    /// `what` happens to the saved one.
-    pub(super) fn saved_before(&self, name: &str, what: &str) -> Result<(), StructureError> {
-        if self.opened_package() == Some(name) && self.structures_unsaved() {
-            return Err(Refused(format!(
-                "{name} has unsaved edits; save it first: {what} in the saved package"
-            )));
-        }
-        Ok(())
-    }
-
     /// The player's pack of structures (docs/apps/studio/structure-pack.md).
     pub fn structures_pack(&self) -> Result<Pack, StructureError> {
         let data = self.data_root();
@@ -407,12 +362,6 @@ impl App {
             true => Failed(e.to_string()),
             false => NoDocument(e.to_string()),
         })
-    }
-
-    /// The structures of the pack that stand in package `name`.
-    pub fn structures_placed(&self, name: &str) -> Result<Placements, StructureError> {
-        let dir = self.structure_package_dir(name)?;
-        starter_map::load_placed(&dir, name).map_err(|e| Failed(e.to_string()))
     }
 
     /// Start building package `name` with `change` made to the structures

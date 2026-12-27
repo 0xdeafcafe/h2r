@@ -9,7 +9,7 @@ next: model = change how a thing looks; packages = see all your changes; wrong =
 - *Form*: Every setting by name, with its value
 - *Bytes*: The same thing as raw numbers
 - *Find a field*: Search for a setting
-- *Edits apply to*: Every level, or only the open one
+- *Edits apply to*: Only here, everywhere on this map, or in every map. Press it to see what uses the tag
 - *Preview*: The thing itself, where it has a picture
 - *History*: Kept points you can compare and put back
 
@@ -19,6 +19,19 @@ next: model = change how a thing looks; packages = see all your changes; wrong =
 3. *Put it back*: Click the old value, or press `Cmd+Backspace` for the saved one.
 4. *Copy a setting*: `Cmd+C`, then `Cmd+V` on another. `Cmd` and a click pick several.
 5. *Try it*: Press *Try it* to use a weapon or drive a vehicle. `Esc` takes your keys back.
+
+## Change one thing, not all of them
+Things that look the same share one tag. Change it and they all change. *Edits apply to*, at the top of every tag, says who your change is for. `Alt+Cmd+E` opens it.
+
+- *Only here*: One thing gets a copy of its own, such as one sword or one wall. The others stay as they are
+- *Everywhere on this map*: Everything on this level that uses the tag. Other levels stay as they are
+- *In every map*: Every level that has the tag
+- *Back to shared*: Gives the thing the shared tag again and drops the copy
+
+1. *Pick the thing*: Press it in the level. *Properties* shows it.
+2. *Give it its own*: Press *Only here*. The copy opens, ready to change.
+3. *Pick several*: Open *Edits apply to* and tick each one in the list.
+4. *Change your mind*: Press *Back to shared*, or `Cmd+Z`.
 
 ## Finding anything with Cmd+K
 Begin with one of these to look for one kind of thing.
@@ -34,10 +47,14 @@ Begin with one of these to look for one kind of thing.
 ## What Cmd+S keeps
 The settings you changed, in your package. A blue bar marks a change for every level and a gold bar one for this level alone.
 
+A copy is kept too. It is made on your computer from your own disc, so your package holds none of the game.
+
 ## What the game can't do
+- A level has only so much room for tags, and each copy takes some. *Edits apply to* says how much is left, on an original Xbox too. A copy that does not fit is refused.
 - Lists have a most they can hold. *Add* turns grey and says how many. With *Edit > Allow growing full blocks* off, a list stays as big as the disc made it.
 - Some settings are read only when a thing is made, so ick makes it again while you try it.
 
 ## What ick can't do yet
+- Give a copy to what the level itself names, such as its sky or the people in a squad. Change those everywhere on the map.
 - Say what every setting is for. Some have no name.
 - Type over an address or a count in *Bytes*.

@@ -23,7 +23,9 @@ Switch: none.
 One screen for effects, particles, decals, flares and lights. One of these
 opened alone has one track, with its own curves under it. **Seen in** in the
 bar of a particle plays it in an effect that has it. **Form** is the tag's
-fields by name.
+fields by name. **Edits apply to**, first in the right pane, says whose the
+edits are: only here, everywhere on this map, or in every map
+([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 
 | Size | Points |
 |---|---|

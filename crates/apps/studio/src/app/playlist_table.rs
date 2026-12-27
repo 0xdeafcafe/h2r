@@ -39,7 +39,7 @@ impl App {
     pub(crate) fn playlist_item_over(&self, package: &str) -> Option<PathBuf> {
         let origin = self.playlist_origin()?;
         let place = package_doc::document_place(
-            &self.data_root(), package, Kind::Playlist, Some(origin), super::doc_save::PLAYLIST_SOURCE,
+            &self.data_root(), package, Kind::Playlist, Some(origin), super::playlist_save::PLAYLIST_SOURCE,
         );
         place.is_ok_and(|(_, own)| own).then(|| origin.to_owned())
     }

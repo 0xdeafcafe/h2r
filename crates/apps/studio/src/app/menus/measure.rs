@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn a_menu_is_laid_out_by_the_lines_of_the_design_file() {
-        let all = guides(&Front::Ours("account".into()), hud_edit::Mode::Full);
+        let all = guides(&Front::Ours("kit.choices".into()), hud_edit::Mode::Full);
         assert_eq!(all.len(), DESIGN.len(), "each is in the file");
         let left = all.iter().find(|g| g.name == "Page left").unwrap();
         assert!(left.down && left.at > 0.0 && left.at < 100.0);

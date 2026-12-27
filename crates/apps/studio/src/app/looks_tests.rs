@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use content::fog_doc::Shape;
 use scenario_edit::fixture;
 
@@ -7,7 +9,15 @@ use super::super::mist_places;
 use super::super::{Action, clouds_style};
 use super::*;
 
-const GRAVEYARD: &str = "moonlit graveyard";
+fn dusk_with_mist() -> &'static Look {
+    static LOOK: OnceLock<Look> = OnceLock::new();
+    LOOK.get_or_init(|| {
+        let mut look = *looks::named("golden dusk").unwrap();
+        look.name = "dusk with mist";
+        look.mist = Some("marsh");
+        look
+    })
+}
 
 fn open(name: &str) -> (Temp, App) {
     let t = Temp::with(name, &fixture::fixture_with_spare(*b"DECR"));
@@ -50,20 +60,21 @@ fn a_look_sets_the_sky_the_clouds_and_the_mist_in_one_step_and_undo_takes_it_all
     with_clouds(&t, &mut app);
     level_docs::tick(&mut app, Instant::now());
     let (sky, fog, had) = (app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app));
-    app.look_give(GRAVEYARD).unwrap();
-    let look = looks::named(GRAVEYARD).unwrap();
-    assert_eq!(app.level_sky(), Some(&look.sky(true)));
-    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("moonlit"));
+    let look = dusk_with_mist();
+    app.give_look(look).unwrap();
+    let expected_sky = look.sky(true);
+    assert_eq!(app.level_sky(), Some(&expected_sky));
+    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("torn"));
     let given = app.session.fog().cloned().unwrap();
     assert!(given.mist.is_some() && given.air.is_some(), "a level of the disc has its air with its mist");
-    assert_eq!(app.look_now(), Some(look));
+    assert!(app.fog_is_of(look));
 
     assert!(app.environment_undo_redo(true));
     assert_eq!((app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app)), (sky, fog, had));
     assert!(!app.environment_undo_redo(true), "it was the one step");
     assert!(app.environment_undo_redo(false));
-    assert_eq!((app.session.fog(), app.look_now()), (Some(&given), Some(look)));
-    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("moonlit"));
+    assert_eq!((app.session.fog(), app.level_sky()), (Some(&given), Some(&expected_sky)));
+    assert_eq!(clouds_style::matching(&layer(&mut app)), Some("torn"));
 }
 
 #[test]
@@ -72,10 +83,10 @@ fn a_look_leaves_the_mist_that_was_placed_and_says_so() {
     assert_eq!(app.look_keeps(), None);
     app.mist_new(Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 }, 0.0).unwrap();
     let placed = app.placed_mists().to_vec();
-    for name in [GRAVEYARD, "clear noon"] {
-        app.look_give(name).unwrap();
-        assert_eq!(app.placed_mists(), placed, "{name}");
-    }
+    app.give_look(dusk_with_mist()).unwrap();
+    assert_eq!(app.placed_mists(), placed, "dusk with mist");
+    app.look_give("clear noon").unwrap();
+    assert_eq!(app.placed_mists(), placed, "clear noon");
     assert!(app.level_mist().is_none(), "noon has none over the ground");
     assert!(app.look_keeps().is_some_and(|said| said.contains("stays")));
 }
@@ -85,7 +96,9 @@ fn a_level_with_no_clouds_of_depth_gets_the_painted_ones() {
     let (_t, mut app) = open("look-painted");
     assert!(!app.look_has_clouds());
     app.look_give("clear noon").unwrap();
-    assert_eq!(app.level_sky(), Some(&looks::named("clear noon").unwrap().sky(false)));
+    let look = looks::named("clear noon").unwrap();
+    assert_eq!(app.level_sky(), Some(&look.sky(false)));
+    assert_eq!(app.look_now(), Some(look));
     assert!(app.look_give("soup").unwrap_err().contains("storm"));
     app.set_level_mist(Some(app.usual_mist())).unwrap();
     assert_eq!(app.look_now(), None, "one that was changed is the level's own");
@@ -99,13 +112,13 @@ fn a_look_that_is_pointed_at_is_in_the_picture_alone() {
     level_docs::tick(&mut app, Instant::now());
     let (sky, fog, had) = (app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app));
     let (bare, air) = (app.pairing.environment.own.dressing(), app.level_haze());
-    let look = looks::named(GRAVEYARD).unwrap();
+    let look = dusk_with_mist();
     until_shown(&mut app, look);
     assert_ne!(app.pairing.environment.own.dressing(), bare, "its sky is over the level's");
     let haze = app.level_haze();
     assert!(haze != air && haze.mist.is_some_and(|m| m.fog.mist.is_some()));
-    assert!(matches!(app.pairing.environment.own.look().unwrap().light.0, SunAt::Angles(_)), "and its moon lights it");
-    assert!(app.pairing.environment.cloud_look.is_some_and(|(l, _)| clouds_style::matching(&l) == Some("moonlit")));
+    assert!(matches!(app.pairing.environment.own.look().unwrap().light.0, SunAt::Angles(_)), "and its sun lights it");
+    assert!(app.pairing.environment.cloud_look.is_some_and(|(l, _)| clouds_style::matching(&l) == Some("torn")));
     assert_eq!((app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app)), (sky, fog, had));
     assert!(!app.pairing.environment.history.can_undo());
 
@@ -121,6 +134,6 @@ fn a_map_saved_as_a_file_of_its_own_says_why_it_takes_no_look() {
     let mut app = App::new();
     app.set_data_root(t.data());
     app.dispatch(Action::OpenSource(t.data().parent().unwrap().join("example.map")));
-    assert!(app.look_off().is_some() && app.look_give(GRAVEYARD).is_err());
+    assert!(app.look_off().is_some() && app.look_give("golden dusk").is_err());
     assert!(app.level_sky().is_none(), "nothing of it is done");
 }

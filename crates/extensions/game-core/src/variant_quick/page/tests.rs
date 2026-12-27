@@ -4,7 +4,7 @@ use guest_layout::testing::FakeGuest;
 use variants::ext::{Block, Mode};
 use variants::record::{GameType, RECORD_SIZE};
 
-use crate::ui_kit::page::{Focus, ListEffect, Live, Page};
+use crate::ui_kit::page::{Focus, ListEffect, Live, Page, Samples};
 
 /// Where the setter's record is written in these tests.
 const AT: u32 = 0x8300_0000;

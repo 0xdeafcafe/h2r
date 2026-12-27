@@ -24,6 +24,7 @@ use crate::ui_kit::dialog::{BODY_TOP, DialogBase};
 use crate::ui_kit::components::{self, Screen};
 use crate::ui_kit::data::{self, ArtDoc, DataError, DesignDoc, RowDoc, ScreenDoc, WidgetDoc};
 use crate::ui_kit::input::{Glyph, Input, Prompt};
+use crate::ui_kit::parts;
 use crate::ui_kit::spec::{ListPlace, PaneText, Press, RowKind, RowSpec, ScreenSpec, ValueStyle};
 use crate::ui_kit::text_fit;
 use crate::ui_kit::view::{Art, Geometry, Justify, Opener, PaneArt};
@@ -518,6 +519,28 @@ impl Placed {
     /// Widget `id`'s rectangle, `top, left, bottom, right`.
     pub fn rect(&self, id: &str) -> Option<[i16; 4]> {
         rect_of(self.widgets.get(id)?)
+    }
+
+    /// Its pictures, in their order.
+    pub fn pictures(&self) -> Vec<PaneArt> {
+        self.widgets
+            .values()
+            .filter_map(|w| {
+                let (a, at, size) = (w.art?, w.at?, w.size?);
+                let art = Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image };
+                Some(PaneArt { art, at, size, depth: 0 })
+            })
+            .collect()
+    }
+
+    /// The widget a drawn view names `id`: its pictures are `art.0`, `art.1`
+    /// in their order here, whatever they are called.
+    pub fn piece_named(&self, id: &str) -> Option<&str> {
+        let mut pictures = self.widgets.iter().filter(|(_, w)| w.art.is_some());
+        match id.strip_prefix("art.").and_then(|k| k.parse::<usize>().ok()) {
+            Some(k) => pictures.nth(k).map(|(id, _)| id.as_str()),
+            None => self.widgets.get_key_value(id).map(|(id, _)| id.as_str()),
+        }
     }
 
     /// Widget `id` as a text block of the pane.
@@ -1080,6 +1103,9 @@ impl ScreenDoc {
         let file = format!("screens/{}.yaml", self.screen);
         let err = |at: &str, what: String| Err(DataError::new(&file, at, what));
         let Some(view) = self.view.clone() else {
+            if !self.parts.is_empty() {
+                return err("parts", "a part goes where a view leaves room, and this screen names no view: choose a view first".into());
+            }
             if !self.options.is_empty() {
                 return err("options", "options are a view's: name it (view: list), or take them out".into());
             }
@@ -1095,7 +1121,23 @@ impl ScreenDoc {
             return err("cards.layout", "the cards view gives the layout: take this line out, and write options: show: row, carousel or grid".into());
         }
         let options = self.counted(&view).map_err(|what| DataError::new(&file, "rows", what))?;
-        let placed = place(&view, &options, design).map_err(|(at, what)| DataError::new(&file, &at, what))?;
+        let mut placed = place(&view, &options, design).map_err(|(at, what)| DataError::new(&file, &at, what))?;
+        if !self.parts.is_empty() {
+            if !parts::ON.contains(&view.as_str()) {
+                return err("parts", format!("the {view} view draws all of its screen: take the parts out, or write view: list"));
+            }
+            if let Some((id, of)) = self.widgets.keys().find_map(|id| Some((id, parts::owner(&self.parts, id)?))) {
+                return err(
+                    &format!("widgets.{id}"),
+                    format!("{id} is a part's piece: word it in parts.{of}.texts, move it with parts.{of}.at, and take this out"),
+                );
+            }
+            let known = parts::active();
+            for (id, u) in &self.parts {
+                let pieces = parts::pieces(id, u, &known).map_err(|(at, what)| DataError::new(&file, &format!("parts.{id}{at}"), what))?;
+                placed.widgets.extend(pieces);
+            }
+        }
         for (id, w) in &self.widgets {
             by_hand(&placed, id, w, None).map_err(|(at, what)| DataError::new(&file, &at, what))?;
         }
@@ -1400,7 +1442,8 @@ impl ScreenDoc {
         d.finished(&data::active_design())
     }
 
-    fn finished(mut self, design: &DesignDoc) -> Result<ScreenDoc, String> {
+    /// A bare doc laid out and checked: an error is what to say of it.
+    pub(crate) fn finished(mut self, design: &DesignDoc) -> Result<ScreenDoc, String> {
         self.expand(design).and_then(|()| self.validate(design)).map_err(|e| e.what)?;
         Ok(self)
     }
@@ -1593,6 +1636,8 @@ fn drawn(doc: &ScreenDoc, focus: usize, tab: usize, full: bool, blank: Option<&s
             }
             s
         }
+        // A part alone, for its preview ([`parts::sample`]).
+        "part" => Screen::moved(name, &title, crate::skulls_menu::LIST_LAYOUT, ValueStyle::Inline),
         v => return Err(bad("view", format!("a {v} is drawn by its own screen"))),
     };
     if doc.backing.as_deref() == Some("screen")
@@ -1766,7 +1811,6 @@ pub fn sample(name: &str, options: &Options) -> Result<ScreenSpec, String> {
 /// Our screens whose docs still place what a view has. The list only gets
 /// shorter: a new screen names a view.
 pub const BY_HAND: &[&str] = &[
-    "account",
     "browser.filters",
     "campaign-rally",
     "campaigns",
@@ -1779,7 +1823,6 @@ pub const BY_HAND: &[&str] = &[
     "forge.enemy-types",
     "forge.games",
     "forge.link",
-    "forge.map-limits",
     "forge.menu",
     "forge.object-actions",
     "forge.objects",

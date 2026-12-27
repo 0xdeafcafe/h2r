@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::app::{Action, map_pack::Picture, modeling::ModelAction};
+use crate::app::{Action, art_reads::is_reading, map_pack::Picture, modeling::ModelAction};
 use crate::ui::kit::tips;
 use crate::{App, theme, viewport::Gpu};
 
@@ -150,7 +150,10 @@ impl Panel {
         );
         if !mixed {
             if self.binding.as_ref().is_none_or(|(k, _)| k != &key) {
-                self.binding = Some((key, picture(app, target, material).ok()));
+                let found = picture(app, target, material);
+                // A page asks again until it has the bytes.
+                let reading = found.as_ref().is_err_and(|why| is_reading(why));
+                self.binding = (!reading).then(|| (key, found.ok()));
             }
             if let Some((_, Some(pic))) = &self.binding {
                 if let Some(id) = pictures.picture(gpu, "uv-layout", pic) {

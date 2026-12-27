@@ -11,7 +11,10 @@ use h2_web::scenario::Session;
 use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
+use ::workspace::one_level::LevelRow;
+
 use super::files::Files;
+use super::made::Built;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
@@ -169,7 +172,9 @@ impl Editor {
     /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         if !self.app.level_changed() && !self.app.tags_changed() {
-            return Ok(None);
+            // One made here is nowhere else.
+            let made = self.app.opened_package().map(|_| h2_web::ranges::encode_patches(&[]));
+            return Ok(made);
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
@@ -238,6 +243,31 @@ impl Editor {
     /// No more lists come (`Incoming::Lists`).
     pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, unkept: Option<String>) {
         self.app.maps_listed(missing, of, failed, unkept);
+    }
+
+    /// The New scenario dialog.
+    pub fn new_map(&mut self) {
+        self.app.dialogs.new_map.get_or_insert_default();
+    }
+
+    /// The step the build of a map is at.
+    pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.map_building(doing, done, of);
+    }
+
+    /// The map that was built, or why there is none.
+    pub fn map_built(&mut self, got: Result<Built, String>) {
+        self.app.map_built(got);
+    }
+
+    /// The level the build of a package is at.
+    pub fn package_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.package_building(doing, done, of);
+    }
+
+    /// The levels a package was built on, or why there are none.
+    pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
+        self.app.package_built(got);
     }
 
     /// Whether a save may write a level's geometry.
@@ -310,6 +340,16 @@ impl Editor {
         self.app.dispatch(Action::Sky(SkyAction::Open));
     }
 
+    /// Whether the open level is worked on as a block-out.
+    pub fn blocking_out(&self) -> bool {
+        self.app.blockout.on
+    }
+
+    /// Block out the open level, or stop.
+    pub fn switch_blockout(&mut self) {
+        self.app.blockout_toggle(!self.app.blockout.on);
+    }
+
     /// Open the script whose file is `name` and holds `bytes`.
     pub fn open_script(&mut self, name: &str, bytes: &[u8]) {
         self.app.open_script(name, bytes);
@@ -379,6 +419,35 @@ impl Editor {
     /// The campaign that is open, in front.
     pub fn show_campaigns(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
+    }
+
+    /// The playlists, in front.
+    pub fn show_playlists(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Playlists));
+    }
+
+    /// Whether the playlists that are open are in front.
+    pub fn playlists_in_front(&self) -> bool {
+        self.app.playlists_in_front()
+    }
+
+    /// Save them into the package saves go to. Whether they are.
+    pub fn save_playlists(&mut self) -> bool {
+        let front = self.playlists_in_front();
+        if front {
+            self.app.dispatch(Action::SaveHopper);
+        }
+        front
+    }
+
+    /// Whether the file `name` is of playlists.
+    pub fn takes_playlists(name: &str) -> bool {
+        App::takes_playlists(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn playlists_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.playlists_came(name, bytes);
     }
 
     /// What saving the skull set or the campaign in front is called, while
@@ -500,7 +569,14 @@ impl Editor {
         self.app.mesh_came(name, bytes, asked);
     }
 
-    /// Save the sound in front. Whether there is one.
+    /// Give the visitor the sound in front as a finished file.
+    pub fn download_sound(&mut self) {
+        if let Some(id) = self.app.front_sound() {
+            self.app.dispatch(Action::Mix(MixAction::Download(id)));
+        }
+    }
+
+    /// Save the sound in front into its package. Whether there is one.
     pub fn save_sound(&mut self) -> bool {
         let front = self.app.front_sound();
         if let Some(id) = front {
@@ -559,6 +635,7 @@ impl Editor {
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
         // Once for all of them: a package is several files.
         if std::mem::take(&mut self.came_back) {
+            self.app.made_maps.look();
             self.app.lay_what_came();
         }
         self.app.read_tables();
@@ -566,6 +643,9 @@ impl Editor {
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();
+        self.app.poll_new_map();
+        self.app.poll_blockout();
+        self.app.poll_package_build();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

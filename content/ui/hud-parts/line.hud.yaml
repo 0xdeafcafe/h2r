@@ -1,0 +1,9 @@
+# Line: a line of words in the HUD's font; rows of them are 21 apart
+name: line
+elements:
+  - id: line
+    kind: text
+    font: hud
+    justify: start
+    longest: "A line of words"
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}

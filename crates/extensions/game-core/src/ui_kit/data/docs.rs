@@ -1,4 +1,4 @@
-//! The UI docs the game reads: `design.yaml`, `icons.yaml`, `links.yaml`,
+//! The UI docs the game reads: `design.yaml`, `icons.yaml`, `links.yaml`, `parts.yaml`,
 //! each `screens/<name>.yaml` and each `settings/<page>.yaml` of the `ui`
 //! content package
 //! (`content/ui/package.toml`, the `screens` and `settings` items;
@@ -27,6 +27,8 @@ pub struct UiDocs {
     pub icons: String,
     /// `links.yaml` ([`super::links`]).
     pub links: String,
+    /// `parts.yaml` ([`crate::ui_kit::parts`]).
+    pub parts: String,
     /// Each screen's name (the file stem) and its file's text, sorted by name.
     pub screens: Vec<(String, String)>,
     /// Each settings page's name and its file's text, sorted by name.
@@ -36,9 +38,9 @@ pub struct UiDocs {
 impl UiDocs {
     /// The docs from a package's files, by path in the package
     /// (`workspace::Loaded::files`): `design.yaml`, `screens/*.yaml`,
-    /// `icons.yaml`, `links.yaml`, `settings/*.yaml`. A file that is not
-    /// UTF-8, or a package without one of the first three, is an error
-    /// naming it.
+    /// `icons.yaml`, `links.yaml`, `parts.yaml`, `settings/*.yaml`. A file
+    /// that is not UTF-8, or a package without one of the four that are no
+    /// screen and no settings page, is an error naming it.
     pub fn from_files(files: &BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         let text = |path: &str, bytes: &[u8]| {
             std::str::from_utf8(bytes)
@@ -65,6 +67,7 @@ impl UiDocs {
             design: one("design.yaml")?,
             icons: one("icons.yaml")?,
             links: one("links.yaml")?,
+            parts: one("parts.yaml")?,
             screens: under("screens")?,
             pages: under("settings")?,
         })
@@ -177,12 +180,14 @@ mod tests {
     }
 
     #[test]
-    fn a_package_without_a_design_icons_or_links_is_a_named_error() {
+    fn a_package_without_a_design_icons_links_or_parts_is_a_named_error() {
         let mut files = BTreeMap::from([("screens/a.yaml".to_owned(), b"x".to_vec())]);
         assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no design.yaml");
         files.insert("design.yaml".to_owned(), b"x".to_vec());
         assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no icons.yaml");
         files.insert("icons.yaml".to_owned(), b"x".to_vec());
         assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no links.yaml");
+        files.insert("links.yaml".to_owned(), b"x".to_vec());
+        assert_eq!(UiDocs::from_files(&files).unwrap_err(), "the ui package has no parts.yaml");
     }
 }

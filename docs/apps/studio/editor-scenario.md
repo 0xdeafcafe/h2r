@@ -462,7 +462,14 @@ The agent API's `map.new` runs the same build
 `shell.dialog {id: "new-map", fields: {name, kind, starter, replace}}` opens the
 dialog with its fields set ([Dialogs](agent-api/agent-api.md#dialogs)). The build is the
 `starter_map` crate. The window runs it on a thread
-(`app/new_map.rs`) and opens the map when it is done.
+(`app/new_map.rs`) and opens the map when it is done. In the browser it runs
+in a worker, with its steps named and a **Stop**
+([web-editor.md](../studio-web/web-editor.md#a-map-made-here)).
+
+The builder reads the disc's maps through `starter_map::disc::Disc`: `Whole`
+holds each map it needs, and `Folder` reads them where they lie, for a browser.
+Both make the same map. It tells whoever listens which step it is at
+(`starter_map::progress::watched`).
 
 The package says Studio made it (`[package] tool = "studio"`), so the game
 lists it under **Custom Maps** in Select Map, apart from the Mods. A

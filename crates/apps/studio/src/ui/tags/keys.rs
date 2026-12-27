@@ -49,6 +49,7 @@ pub const TAG_PAGE: &[Key] = &[
     k("section_up", "Previous section", "⌥⌘↑"),
     k("section_down", "Next section", "⌥⌘↓"),
     k("jump", "Jump to section or field", "⌘J"),
+    k("scope", "What edits apply to", "⌥⌘E"),
     k("escape", "Cancel edit or clear cursor", "\u{238b}"),
     k("edit", "Edit, commit or toggle head", "\u{23ce}"),
     k("copy", "Copy", "\u{2318}C"),
@@ -161,7 +162,7 @@ mod tests {
             assert_eq!(TAG_PAGE.iter().filter(|k| k.keys == glyph).count(), 1, "{glyph}");
         }
         for id in ["up", "down", "left", "right", "edit", "play", "next", "previous", "escape", "menu",
-            "revert", "revert_disc", "section_up", "section_down", "jump", "find_next", "find_previous",
+            "revert", "revert_disc", "section_up", "section_down", "jump", "scope", "find_next", "find_previous",
             "add", "remove", "duplicate", "move_up", "move_down", "help"] {
             let page = TAG_PAGE.iter().find(|k| k.id == id).unwrap();
             assert!(data.iter().any(|r| glyphs(&r.chord) == page.keys), "{id}");

@@ -4,8 +4,11 @@
 use ground_edit::Op as GroundOp;
 use ground_edit::brush::{Brush, Stroke};
 
+use timeline::host_clock::Instant;
+
 use super::*;
 use crate::app::Action;
+use crate::app::environment::level_docs;
 use crate::app::shell_tests::{Temp, level_app};
 use crate::app::terrain::sheet::{Recipe, Step};
 
@@ -17,7 +20,7 @@ fn app(t: &Temp) -> App {
 /// The same with ground whose file has `steps`.
 fn app_on(t: &Temp, steps: Vec<Step>) -> App {
     let mut app = level_app(&t.0);
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps, pools: Vec::new() }).unwrap();
     for _ in 0..200 {
         app.desk_mut().terrain_tick();
         if app.terrain.opening().is_none() {
@@ -76,6 +79,43 @@ fn water_fills_a_hollow_to_its_brim_and_a_press_on_it_picks_it() {
     assert_eq!(app.pool_at(&above([20.0, 0.0]), dry), None);
     let hill = Some([0.0, 0.0, 9.0]);
     assert_eq!(app.pool_at(&above([0.0, 0.0]), hill), None, "it is behind what is over it");
+}
+
+/// Frames until the water is drawn and the ground has its shores.
+fn settle(app: &mut App) {
+    let later = Instant::now() + std::time::Duration::from_secs(5);
+    for _ in 0..4_000 {
+        level_docs::tick(app, later);
+        if !app.pairing.environment.own.drawing() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the water was never drawn");
+}
+
+#[test]
+fn a_lake_paints_its_own_beach_and_takes_it_along() {
+    let t = Temp::new("pools-shore");
+    let look = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() };
+    let look = look.dressed(ground_edit::Look::FIRST).unwrap();
+    let mut app = app_on(&t, look.steps);
+    hollow(&mut app);
+    settle(&mut app);
+    let ground = |app: &App| app.terrain.sheet().unwrap().ground().clone();
+    let changed = |a: &ground_edit::Ground, b: &ground_edit::Ground| a.block_ids().filter(|&id| a.patch(id) != b.patch(id)).count();
+    let dry = ground(&app);
+    app.pool_fill([0.0, 0.0, -1.0]).unwrap();
+    settle(&mut app);
+    let wet = ground(&app);
+    assert!(changed(&dry, &wet) > 0, "there is a beach round it");
+    assert!(!app.terrain.sheet().unwrap().recipe().pools.is_empty(), "and the file has where, for the build");
+    app.dispatch(Action::Undo);
+    settle(&mut app);
+    assert_eq!(changed(&dry, &ground(&app)), 0, "it goes with the lake, which is the one step");
+    app.dispatch(Action::Redo);
+    settle(&mut app);
+    assert_eq!(changed(&wet, &ground(&app)), 0);
 }
 
 #[test]

@@ -362,9 +362,6 @@ pub struct HeadAppliedView {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameParams {
-    /// Omit for the displayed frame. A private graph runs on an explicit lighting capture.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<crate::frame_graph::Source>,
     /// Record the next whole frame: from the next present to the one after.
     /// Replaces an arming not yet done, and forgets the last frame.
     #[serde(default)]
@@ -419,9 +416,6 @@ pub struct FrameRecord {
     /// Counters from an actual native graph presented to the display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_frame: Option<crate::frame_graph::FrameGraphStats>,
-    /// Identifies the sealed scene and the draw mode for a private-target recording.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub private_frame: Option<crate::frame_graph::FrameGraphStats>,
     /// The arming that asked for it.
     pub seq: u64,
     /// The present that began it and the one that ended it.
@@ -591,9 +585,6 @@ pub struct RenderStats {
     /// Counters from an actual native graph presented to the display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_frame: Option<crate::frame_graph::DisplayStats>,
-    /// The latest completed private-target draw while its renderer is installed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub private_frame: Option<crate::frame_graph::FrameGraphStats>,
     /// The frame owner's display-rate loop: display frames between sealed
     /// scenes (docs/engine/frame-scene/frame-scene.md, section 7). Absent without a
     /// paced frame owner.
@@ -948,15 +939,13 @@ impl CompareReply {
     }
 }
 
-/// Lighting for a private draw of one sealed scene: the renderer's
-/// lighting mode alone (`evolved` and `vibey`, the names of a removed
-/// Lighting value, read as `dynamic`); the shadows, lightmaps
-/// and ambient occlusion the row also sets come with `options.lighting`.
+/// The renderer's lighting mode a frame was drawn with, alone; the shadows,
+/// lightmaps and ambient occlusion the Lighting row also sets are among the
+/// frame's [`CaptureOptions`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CaptureLighting {
     Retail,
-    #[serde(alias = "evolved", alias = "vibey")]
     Dynamic,
     #[serde(rename = "relight-on")]
     RelightOn,
@@ -966,10 +955,7 @@ pub enum CaptureLighting {
 
 /// The Graphics rows (docs/engine/native-render/post/graphics-options.md) and the
 /// knobs the Lighting row drives (`shadows`,
-/// `lightmaps`) by name: what a private capture draws with, or what a frame
-/// was drawn with. A row left out is the setting's value, so default
-/// options are the same as none; a knob named beside `lighting` overrides
-/// what the row set.
+/// `lightmaps`) by name: what a frame was drawn with.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaptureOptions {
@@ -1021,11 +1007,6 @@ impl CaptureOptions {
         .collect()
     }
 
-    /// No row is named.
-    pub fn is_empty(&self) -> bool {
-        self.named().is_empty()
-    }
-
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
     pub const VALUES: [(&'static str, &'static [&'static str]); 12] = [
@@ -1042,19 +1023,6 @@ impl CaptureOptions {
         ("sharpen", &["off", "on"]),
         ("soft_particles", &["off", "on"]),
     ];
-
-    /// Refuses a value no row takes, naming the row and what it takes.
-    pub fn check(&self) -> Result<(), String> {
-        for (row, value) in self.named() {
-            let (_, values) = Self::VALUES.iter().find(|(r, _)| *r == row).expect("a named row has values");
-            // The removed Evolved value's names still read as Dynamic.
-            let value = if row == "lighting" && matches!(value, "evolved" | "vibey") { "dynamic" } else { value };
-            if !values.contains(&value) {
-                return Err(format!("options.{row}: {value:?} is not one of {}", values.join(", ")));
-            }
-        }
-        Ok(())
-    }
 }
 
 /// `render.capture`: the frame of a sim tick as a PNG.
@@ -1070,15 +1038,6 @@ pub struct FrameCaptureParams {
     /// instead of the presented image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<usize>,
-    /// Draw the selected sealed scene with this mode into private targets.
-    /// The tick defaults to the latest sealed scene. Excludes `pass`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lighting: Option<CaptureLighting>,
-    /// Draw the selected sealed scene with these Graphics rows into private
-    /// targets, a row left out being the setting's value. Like `lighting`
-    /// it selects a whole scene and excludes `pass` and `game_id`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<CaptureOptions>,
     /// Include the rendered package, spawn camera and PNG digest for this
     /// Live capture game. Only whole frames from a spawn view qualify.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1086,12 +1045,6 @@ pub struct FrameCaptureParams {
 }
 
 impl FrameCaptureParams {
-    /// Draws a sealed scene again into private targets: `lighting` or
-    /// `options` was given.
-    pub fn is_private(&self) -> bool {
-        self.lighting.is_some() || self.options.is_some()
-    }
-
     /// How far ahead a tick may be asked for: the answer must come within
     /// the agent's deferred-answer limit (300 ticks).
     pub const MAX_AHEAD: u64 = 240;
@@ -1112,12 +1065,6 @@ pub struct CaptureReply {
     /// The pass read back, when one was asked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass: Option<usize>,
-    /// The mode the private renderer drew, when requested.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lighting: Option<CaptureLighting>,
-    /// The rows the private renderer drew with, when `options` was given.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub options: Option<CaptureOptions>,
     /// The sealed scene's summary hash at that present (`render.scene`);
     /// `null` with no scene source.
     pub scene_hash: Option<String>,
@@ -1867,9 +1814,6 @@ pub struct SceneReply {
     /// Counters from an actual native graph presented to the display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_frame: Option<crate::frame_graph::DisplayStats>,
-    /// The last private-target draw if it used exactly this sealed scene.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub private_frame: Option<crate::frame_graph::FrameGraphStats>,
     /// False until a scene has been sealed.
     pub sealed: bool,
     pub map_epoch: u32,
@@ -2719,12 +2663,14 @@ mod tests {
         assert!(!s.dump);
         let c: FrameCaptureParams = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(c, FrameCaptureParams::default());
-        for (name, mode) in [("relight-on", CaptureLighting::RelightOn), ("relight-off", CaptureLighting::RelightOff)] {
-            let p: FrameCaptureParams = serde_json::from_value(serde_json::json!({"lighting": name})).unwrap();
-            assert_eq!(p.lighting, Some(mode));
-            assert_eq!(serde_json::to_value(p).unwrap(), serde_json::json!({"lighting": name}));
+        // A capture is of the displayed frame: no light or rows of its own.
+        for stranger in [serde_json::json!({"tik": 3}), serde_json::json!({"lighting": "retail"}), serde_json::json!({"options": {}})] {
+            assert!(serde_json::from_value::<FrameCaptureParams>(stranger).is_err());
         }
-        assert!(serde_json::from_value::<FrameCaptureParams>(serde_json::json!({"tik": 3})).is_err());
+        for (name, mode) in [("dynamic", CaptureLighting::Dynamic), ("relight-on", CaptureLighting::RelightOn), ("relight-off", CaptureLighting::RelightOff)] {
+            assert_eq!(serde_json::to_value(mode).unwrap(), name);
+        }
+        assert!(serde_json::from_value::<FrameParams>(serde_json::json!({"source": "private"})).is_err());
         assert!(serde_json::from_value::<CompareParams>(serde_json::json!({"a": "x"})).is_err());
         let v = serde_json::to_value(CaptureReply::default()).unwrap();
         assert_eq!(v["scene_hash"], Value::Null, "null, not missing");

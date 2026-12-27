@@ -39,13 +39,15 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   anchor's point), and then has no rows of its own
   ([ui-screens.md](ui-screens.md#cards-and-the-card-row)).
 
-`content/ui/icons.yaml` names every icon ([ui-icons.md](ui-icons.md)), and
+`content/ui/icons.yaml` names every icon ([ui-icons.md](ui-icons.md)),
 `content/ui/links.yaml` says where the buttons go that are on a screen with no
-file ([ui-screens.md](ui-screens.md#links)).
+file ([ui-screens.md](ui-screens.md#links)), and `content/ui/parts.yaml` holds
+the kit's parts, which a screen on a view puts on with `parts:`
+([ui-parts.md](ui-parts.md)).
 
 All are files of the `ui` content package (`content/ui/package.toml`,
-the `screens` item for `design.yaml`, `icons.yaml`, `links.yaml` and each screen, the `settings` items
-for the settings pages), and the game reads them from the package it
+the `screens` item for `design.yaml`, `icons.yaml`, `links.yaml`, `parts.yaml`
+and each screen, the `settings` items for the settings pages), and the game reads them from the package it
 loaded, not from a copy built into the crate. Boot installs them
 (`packages::read_set`, `ui_kit::data::docs::install`) before anything
 parses a screen; a doc asked for earlier is a panic naming the missing
@@ -210,7 +212,8 @@ and it has not been compiled or run in the editor yet.
 Code: `crates/apps/studio/src/app/ui_screens/edit.rs` (`edit/ours.rs`,
 `edit/retail.rs`, `edit/retail_tag.rs`),
 `crates/apps/studio/src/ui/screens/hud/` (the picture and the values),
-`crates/apps/studio/src/ui/screens/ui_screens/play.rs`,
+`crates/apps/studio/src/app/ui_screens/moments.rs`,
+`crates/apps/studio/src/ui/screens/menus/timeline.rs`,
 `crates/apps/studio/src/api/ui_edit.rs`,
 `crates/apps/studio/src/api/ui_retail.rs`,
 `crates/extensions/game-core/src/ui_kit/preview.rs` (`Disc::retail_view`,
@@ -284,6 +287,9 @@ names the owner. It is never a silent no-op.
 | a text block `text.N`, a button `button.N` | - | rect (`panes[0].text_blocks[N].rect`, `buttons[N].rect`) |
 | a bitmap `bitmap.N`, a list `list.N`, a table `table.N` | - | move only (`top_left`, `anchor`): the image or skin sets the size |
 | a row label `row.N.label` | text (`rows.row.N.text`) | - |
+| what a list says in place of its rows (`row.0.label` while it loads, is empty or failed) | text (`blank.<state>.text`) | - |
+| a card's `card.N.name`, `card.N.stats` and the shown `cards.help`; on a carousel `row.N.label` and `description` | text (`cards.items.card.N`); a card the game's code gives (`cards.bind`) is refused | - |
+| an action of a floating menu, `row.N.label` | text (`floating.actions.action.N.text`) | - |
 | a settings dialog's `header.name`, `header.about` | text (`settings.name`; `settings.about`, or `settings.caller.help` when the page takes its about from its caller) | - |
 | a settings dialog's `description` | text: the help of the row it shows (`rows.row.N.help`) | - |
 | a settings dialog's `header.*`, `art.*`, `description`, moved | refused: `design.yaml` `components.settings.*` places it | - |
@@ -335,7 +341,7 @@ file, at Quit and as the UI screens tab closes: a row's Save writes that
 file alone, Save all writes each and keeps any that fail, and Discard
 drops the screens listed ("Discard changes to 2 screens"). The tab's
 title names the edited screens other than the one shown
-(`account / focus-0 · campaign-home changed`), and the outliner marks
+(`kit.choices / focus-0 · campaign-home changed`), and the outliner marks
 each edited screen.
 
 **Shipping a retail edit.** A retail edit saved with the map is the
@@ -353,7 +359,7 @@ on the next frame.
 **Canvas interaction** (`ui/screens/hud/`). The gestures, the snapping and the
 values are in [hud-ui.md](../../apps/studio/design/hud-ui.md#the-picture).
 
-**Animation preview** (`ui/screens/ui_screens/play.rs`, `UiScreens::posed`, `animation::Transition`).
+**Animation preview** (`ui/screens/menus/timeline.rs`, `UiScreens::posed`, `animation::Transition`).
 The kit defines two transitions, **Open** (`Phase::In`) and **Close**
 (`Phase::Out`). Focus moves and page changes play the skin's native
 tracks in game, and the builder does not sample them. The page plays, pauses

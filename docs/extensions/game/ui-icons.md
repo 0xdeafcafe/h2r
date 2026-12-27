@@ -1,6 +1,6 @@
 # Icons: every picture and glyph a menu can use, by name
 
-Status: Built. Studio's picker: design.
+Status: Built. Studio's picker is the Kit pane of [Menus and HUD](../../apps/studio/design/hud-ui.md#icons).
 Code: `content/ui/icons.yaml`, `crates/extensions/game-core/src/ui_kit/icons.rs`. Tests: `ui_kit::icons::tests`, `the_catalogues_icons_are_on_the_disc_at_their_sizes`.
 
 A screen names an icon by its name in `content/ui/icons.yaml` (`crown`,

@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 
 use ground_edit::sheet::BlockId;
-use ground_edit::{Change, Edit, Ground, History, Op, Run};
+use ground_edit::{Change, Edit, Ground, History, Op, Run, Stretch};
 pub use ground_edit::{Recipe, Step};
 
 use crate::app::step_order::{Steps, next_on};
@@ -30,7 +30,8 @@ impl Sheet {
     /// `recipe`'s level ground, without its steps.
     fn bare(mut recipe: Recipe) -> Result<Sheet, String> {
         recipe.steps.clear();
-        let ground = recipe.bare().map_err(|e| e.to_string())?;
+        let mut ground = recipe.bare().map_err(|e| e.to_string())?;
+        ground.set_pools(&recipe.pools).map_err(|e| e.to_string())?;
         Ok(Sheet { ground, recipe, undone: Vec::new(), history: History::default(), order: Steps::default(), rev: 0 })
     }
 
@@ -76,6 +77,15 @@ impl Sheet {
     /// The newest number an edit has, undone or not.
     pub fn made(&self) -> Option<u64> {
         self.order.made()
+    }
+
+    /// Where the level's lakes, rivers and pools are, for the shores. It
+    /// follows from them and is no step.
+    pub fn set_pools(&mut self, pools: Vec<Stretch>) -> Result<Vec<BlockId>, String> {
+        self.rev += 1;
+        let blocks = self.ground.set_pools(&pools).map_err(|e| e.to_string())?;
+        self.recipe.pools = pools;
+        Ok(blocks)
     }
 
     /// Does `ops`, all or none, without a step for them.

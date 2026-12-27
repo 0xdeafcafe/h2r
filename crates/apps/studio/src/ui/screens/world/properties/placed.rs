@@ -13,6 +13,7 @@ use scenario_edit::session::FieldEdit;
 use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 
 use super::{Steps, area, shown};
+use crate::app::own_tags::{OwnAction, Use, shared_of};
 use crate::app::props as said;
 use crate::app::{Action, App, Doc, tag_api};
 #[cfg(feature = "native")]
@@ -636,6 +637,34 @@ impl Sheet<'_> {
                 self.asked.actions.push(Action::Delete);
             }
         });
+        self.own();
+    }
+}
+
+impl Sheet<'_> {
+    /// **Only here**: a copy of the tag for what is selected, or the shared
+    /// tag again (docs/apps/studio/click-to-edit.md).
+    fn own(&mut self) {
+        let tags_of = |(block, index): (BlockKind, usize)| self.scenario.placed_tags(block, index);
+        let named = tags_of((self.kind, self.index));
+        // What names several tags has them given a copy each from their own
+        // pages, where it is seen which.
+        let [tag] = named.as_slice() else { return };
+        let refusal = self.app.own_refusal();
+        let same = self.all.iter().all(|one| tags_of(*one).as_slice() == [*tag]);
+        let off = refusal.as_deref().or((!same).then_some("They are not all the same thing: give one of them a copy at a time"));
+        let shared = shared_of(&self.app.tags, tag.id).is_some();
+        let (id, words, icon, does) = if shared {
+            ("placed-share", "Back to shared", Icon::Undo, "Gives it the tag the others of its kind have, and drops its copy and what was changed of it")
+        } else {
+            ("placed-own", "Only here", Icon::Pin, "Gives it a copy of its tag to change, so the others of its kind stay as they are")
+        };
+        let mut hit = false;
+        land::acts(self.ui, |w| hit = Button::new(id, words, does).icon(icon).width(w).off(off).show(self.ui));
+        if hit {
+            let here = self.all.iter().map(|&(block, index)| Use::Placed { block, index }).collect();
+            self.asked.actions.push(Action::Own(if shared { OwnAction::Share(tag.id) } else { OwnAction::Make { tag: tag.id, here: Some(here) } }));
+        }
     }
 }
 

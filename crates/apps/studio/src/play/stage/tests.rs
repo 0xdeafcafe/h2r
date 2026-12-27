@@ -55,7 +55,7 @@ fn an_unknown_bay_is_named_before_any_call() {
 }
 
 #[test]
-fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
+fn shoot_takes_each_camera_in_one_light_then_the_other_and_never_pauses() {
     let t = Temp::new("stage-shoot");
     let mut game = StageGame::new(&t.0);
     let plan = plan(&t, &["ground", "front"]);
@@ -63,37 +63,39 @@ fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
     assert_eq!(
         game.names(),
         [
+            "settings.list",
             "session.wait",
-            "session.pause",
+            "settings.set",
+            "session.wait",
             "render.view",
             "render.capture",
+            "render.view",
+            "render.capture",
+            "settings.set",
+            "session.wait",
+            "render.view",
             "render.capture",
             "render.view",
             "render.capture",
-            "render.capture",
             "render.view",
-            "session.resume",
+            "settings.set",
         ]
     );
     assert_eq!(game.params("session.wait")[0]["until"]["map_ticks"], SHOT_TICK);
     // The last view call releases the private camera.
-    assert_eq!(game.params("render.view")[2], &json!({"reset": true}));
+    assert_eq!(game.params("render.view")[4], &json!({"reset": true}));
     // The camera is the layout's.
     let eye = &game.params("render.view")[0]["eye"];
     for (i, v) in eye.as_array().unwrap().iter().enumerate() {
         assert_eq!(v.as_f64().unwrap() as f32, plan.cameras[0].eye[i]);
     }
-    let lightings: Vec<&str> = game
-        .params("render.capture")
-        .iter()
-        .map(|p| p["lighting"].as_str().unwrap())
-        .collect();
-    assert_eq!(lightings, ["retail", "dynamic", "retail", "dynamic"]);
-    // Every capture asks for the tick the game paused at.
-    assert!(game.params("render.capture").iter().all(|p| p["tick"] == 91));
+    // The player's own light is back once both are shot.
+    let lightings: Vec<Value> = game.params("settings.set").iter().map(|p| p["value"].clone()).collect();
+    assert_eq!(lightings, [json!("retail"), json!("dynamic"), json!(2)]);
+    assert!(game.params("settings.set").iter().all(|p| p["key"] == "graphics.lighting"));
 
-    assert_eq!(shot["tick"], 91);
     let shots = shot["shots"].as_array().unwrap();
+    assert_eq!(shot["tick"], shots[0]["tick"]);
     let names: Vec<(String, String)> = shots
         .iter()
         .map(|s| (s["name"].as_str().unwrap().into(), s["lighting"].as_str().unwrap().into()))
@@ -114,23 +116,32 @@ fn shoot_pauses_at_one_tick_and_shoots_each_camera_in_both_lightings() {
 }
 
 #[test]
-fn a_failed_capture_still_releases_the_view_and_resumes_the_game() {
+fn a_failed_capture_still_releases_the_view_and_puts_the_light_back() {
     let t = Temp::new("stage-shoot-failed");
     let mut game = StageGame::new(&t.0);
     game.fail = Some("render.capture");
     let why = shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
     assert!(why.contains("render.capture"), "{why}");
     let names = game.names();
-    assert_eq!(&names[names.len() - 2..], ["render.view", "session.resume"]);
+    assert_eq!(&names[names.len() - 2..], ["render.view", "settings.set"]);
     assert_eq!(game.params("render.view").last().unwrap(), &&json!({"reset": true}));
+    assert_eq!(game.lighting, json!(2), "the light it was found in");
 }
 
 #[test]
-fn a_game_that_cannot_pause_is_not_shot() {
-    let t = Temp::new("stage-shoot-pause");
+fn a_light_that_cannot_be_put_back_is_not_changed() {
+    let t = Temp::new("stage-shoot-light");
     let mut game = StageGame::new(&t.0);
-    game.fail = Some("session.pause");
-    shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
+    game.fail = Some("settings.list");
+    let why = shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
+    assert!(why.contains("settings.list"), "{why}");
+    assert_eq!(game.names(), ["settings.list"]);
+
+    // A game whose light is fixed for the run says so, with no shot taken.
+    let mut game = StageGame::new(&t.0);
+    game.fail = Some("settings.set");
+    let why = shoot(&mut game, &plan(&t, &["ground"])).unwrap_err();
+    assert!(why.contains("settings.set") && why.contains("not put back"), "{why}");
     assert!(game.params("render.capture").is_empty());
 }
 
@@ -203,20 +214,27 @@ fn first_is_the_players_own_view_after_the_cameras_in_both_lightings() {
     assert_eq!(
         game.names(),
         [
+            "settings.list",
             "session.wait",
-            "session.pause",
+            "settings.set",
+            "session.wait",
             "render.view",
             "render.capture",
+            "render.view",
+            "render.capture",
+            "settings.set",
+            "session.wait",
+            "render.view",
             "render.capture",
             "render.view",
             "render.capture",
-            "render.capture",
             "render.view",
-            "session.resume",
+            "settings.set",
         ]
     );
     // The view is released before the player's own is captured.
     assert_eq!(game.params("render.view")[1], &json!({"reset": true}));
+    assert_eq!(game.params("render.view")[3], &json!({"reset": true}));
     let shots = shot["shots"].as_array().unwrap();
     assert_eq!(shots[2]["name"], FIRST_SHOT);
     assert!(shots[2]["camera"].is_null());

@@ -1,9 +1,10 @@
 //! The page in the browser (docs/apps/studio-web/viewport-desk.md, "The
 //! shell"): a disc image or a game folder to open, and the levels of the
-//! one that is open.
+//! one that is open, and the maps made here.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::made::{MadeHere, NO_DISC};
 use super::parts::{self, LEFT, Pen, RIGHT, WIDE};
 use crate::app::App;
 use crate::app::guide::START;
@@ -44,11 +45,12 @@ const STEPS: [(&str, &str); 4] = [
 ];
 
 const FACTS: [&str; 3] =
-    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Your packages stay in this browser. Playing the game, and building a level, are in ick for the computer."];
+    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Your packages and the maps you make stay in this browser. Playing the game is in ick for the computer."];
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Home {
     maps: Maps,
+    made: MadeHere,
 }
 
 /// The levels of the disc that is open, to find one and open it. Games
@@ -106,6 +108,7 @@ impl Screen for Home {
             } else {
                 first(ui, cx.app, &mut pen);
             }
+            self.made.draw(ui, cx.app, &mut pen, focused);
             if !beside {
                 parts::good_to_know(ui, &mut pen, &FACTS);
             }
@@ -162,6 +165,11 @@ fn ways(ui: &Ui, app: &mut App) {
     pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
     let mut list = pen.inside(INSET);
     list.gap(space::ICON);
+    let tip = Tip::new("New scenario\u{2026}", "Builds a map of your own out of the disc: ground to shape, a sky and its spawns");
+    let off = app.start.disc.is_none().then_some(NO_DISC);
+    if list.put(ui, |w| Link::new("home-new-map", Icon::Add, tip).off(off).show(ui, w)) {
+        app.dialogs.new_map.get_or_insert_default();
+    }
     let tip = Tip::new("Your packages", "What each one changes, and the order they load in");
     if list.put(ui, |w| Link::new("home-packages", Icon::Package, tip).show(ui, w)) {
         app.open_tool_page(LinkPage::Packages);

@@ -1768,6 +1768,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),
+            original: false,
+            stock_variant: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/b/h2"));

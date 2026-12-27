@@ -1,17 +1,15 @@
 //! The bar over a tag (docs/apps/studio/design/tags.md, "The bar"). At the
 //! left the tag and the way down to the selected field ([`super::path`]). At
-//! the right **Edits apply to** (this level alone, or every level), **Find
-//! a field**, what the form shows, the switch between the form and the
-//! bytes, and what can be done with the whole tag.
+//! the right **Edits apply to** ([`super::reach`]), **Find a field**, what
+//! the form shows, the switch between the form and the bytes, and what can
+//! be done with the whole tag.
 
 use dear_imgui_rs::Ui;
 use map::TagId;
-use tags::repo::TagKey;
 
-use super::{View, bytes::Bytes, path};
-use crate::app::frame::{self, Link, Scope};
+use super::{View, bytes::Bytes, path, reach};
+use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
-use crate::app::level_values::Reach;
 use crate::app::tag_doc::Access;
 use crate::app::tag_view::FindMode;
 use crate::app::App;
@@ -20,7 +18,7 @@ use crate::fields::form::Expand;
 use crate::fields::Compare;
 use crate::theme;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Change, Combo, search};
+use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
@@ -34,8 +32,7 @@ use crate::ui::interact;
 /// The room the parts at the bar's right take, and how little the crumbs
 /// are left before the words by the level choice go.
 const FIND_W: f32 = 180.0;
-const REACH_W: f32 = 180.0;
-pub(in crate::ui::screens) const REACH_WORDS: &str = "Edits apply to";
+const REACH_W: f32 = 200.0;
 const CRUMBS_LEAST: f32 = 260.0;
 /// Under this the views are one list, and the rest keep their icons: how
 /// wide each is then.
@@ -126,11 +123,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     let reach_w = if narrow { NARROW_REACH_W } else { REACH_W.min(width * 0.2) };
     right -= space::WORD + reach_w;
     ui.set_cursor_screen_pos([right, y0]);
-    reach(ui, app, st, id, reach_w);
-    let words_w = ui.calc_text_size(REACH_WORDS)[0].ceil() + space::FIELD;
+    reach::draw(ui, app, st, id, reach_w, keys::bound("scope"), cx.actions);
+    let words_w = ui.calc_text_size(reach::WORDS)[0].ceil() + space::FIELD;
     if right - words_w - x0 >= CRUMBS_LEAST {
         right -= words_w;
-        text(ui, &theme::paint(), right, y0, size::TOOL, words_w, k::DIM, REACH_WORDS);
+        text(ui, &theme::paint(), right, y0, size::TOOL, words_w, k::DIM, reach::WORDS);
     }
 
     let mut x = x0;
@@ -205,55 +202,6 @@ fn find(ui: &Ui, st: &mut TagsUi, width: f32) {
         st.found.shown_again = true;
     }
     st.found.typing = typing;
-}
-
-/// **Edits apply to**: this level alone, or every level that has the tag.
-pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
-    let Some((key, access)) = app.shown_tags().tag(id).map(|t| (TagKey::new(t.group, &t.name), t.access.clone())) else { return };
-    let address = Address::tag(&key);
-    let browsed = app.browsing().map(str::to_owned);
-    let set = app.frame.chain.current().filter(|l| l.address == address).map(|l| l.scope.clone());
-    let scope = match &browsed {
-        Some(map) => Scope::Level(map.clone()),
-        None => set.unwrap_or_else(|| app.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned()))),
-    };
-    let level = match &scope {
-        Scope::Level(map) => Some(map.clone()),
-        Scope::Everywhere => app.loaded_map().map(str::to_owned),
-    };
-    let mut names = vec!["Every level".to_owned()];
-    if let Some(map) = &level {
-        names.push(format!("Only {}", app.name_of_map(map)));
-    }
-    let options: Vec<&str> = names.iter().map(String::as_str).collect();
-    // The last choice made for the level holds for every tag of it.
-    let tag = crate::app::edit_lines::tag_ref(app.shown_tags(), id).unwrap_or_default();
-    let only = level.is_some() && app.reach_in_force(app.shown_of(), &tag) == Reach::Level;
-    let on = usize::from(only);
-    let off = match &access {
-        Access::Read(why) | Access::None(why) => Some(&**why),
-        Access::Edit if browsed.is_some() => Some("A tag of a level that is not open is kept for that level alone"),
-        Access::Edit if level.is_none() => Some("Open a level to keep an edit to it alone"),
-        Access::Edit => None,
-    };
-    let tip = Tip::new(REACH_WORDS, "Which levels the edits you save to this tag change");
-    let picked = Combo::new("tag-reach", tip, options[on], width)
-        .bar()
-        .icon(if only { Icon::Level } else { Icon::Package })
-        .change(if only { Change::Level } else { Change::None })
-        .off(off)
-        .choose(ui, &options, on);
-    let (reach, to) = match (picked, level) {
-        (Some(0), _) => (Reach::Everywhere, Scope::Everywhere),
-        (Some(_), Some(map)) => (Reach::Level, Scope::Level(map)),
-        _ => return,
-    };
-    if let Err(why) = app.set_reach(reach) {
-        st.panel.problem = Some(why);
-    }
-    if to != scope {
-        st.set_scope(app, &key, to);
-    }
 }
 
 /// What the form shows and what it is set beside, and the ways about it.

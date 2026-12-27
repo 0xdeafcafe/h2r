@@ -24,9 +24,6 @@ h2 agent render.capture '{}'
 h2 agent render.view '{"reset": true}'
 h2 agent render.capture '{"tick": 9000}'
 h2 agent render.capture '{"pass": 3}'          # the next tick's frame, pass 3
-h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private draw
-h2 agent render.capture '{"lighting":"dynamic","tick":42}' # use the first reply's tick
-h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.scene '{"dump": true}'
 h2 agent render.object '{"id": "scenery.e591027a"}'   # or a bare "0xe3d00161"
 h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, with ranges
@@ -52,8 +49,8 @@ h2 agent render.parity '{"arm": true}'
 | `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
 | `head.testcard` | act | `{on: bool}` | `{on, was}` |
 | `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, overtaken_yaw, overtaken_pitch, applied: [{view, player, yaw, pitch}]}` |
-| `render.capture` | read | `{tick?, pass?, lighting?, game_id?, gi?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
-| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
+| `render.capture` | read | `{tick?, pass?, game_id?}` | `{path, tick, present, pass?, scene_hash, source?}` |
+| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?}` |
 | `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?, sprites?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50); `sprites: true` adds each system's sheet and sprite table with each window's edges | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?, origin?, behind_surface?, sheet?, flags?, sequence?, sprites?}], surface_parts?}` |
@@ -239,50 +236,23 @@ h2 agent render.parity '{"arm": true}'
   Types: `HeadCurrent` and `HeadAppliedView` in
   `crates/extensions/agent-proto-render/src/render.rs`, the method in
   `crates/extensions/game-vr/src/head_look_glue.rs`.
-- **`render.capture`.** With `lighting: "retail" | "dynamic" |
-  "relight-on" | "relight-off"` (the lights alone; `evolved` and `vibey` read as
-  `dynamic`) or `options: {lighting, reflections, anti_aliasing, ...}` (each a
-  row's value name, `lighting` `retail` or `dynamic` with the
-  knobs it sets, and the knobs `shadows`, `lightmaps`
-  named apart over it, [graphics-options.md](../../engine/native-render/post/graphics-options.md),
-  "Internal knobs"; a row left
-  out is the setting's value, a bad name is `INVALID_PARAMS`, and `options`
-  also excludes `pass` and `game_id`), the native
-  renderer draws a sealed scene into a private target. The reply's
-  `options` names the rows asked for, and `render.frame`'s and
-  `render.stats`' frame stats name the `options` each frame was drawn with. The default is
-  the latest sealed scene. An explicit `tick` selects that exact scene
-  tick, up to 240 ticks ahead of the latest seal. The draw uses the
-  resolution shown for that particular present, including a frame the
-  backend showed from its 1x reference, on the display's own grid when
-  `RenderScale::replayable_display` accepts it (3440x1440 and 5120x1440
-  included; `docs/engine/native-render/post/high-resolution.md`). The answer includes the tick,
-  present, summary hash, lighting and a fresh PNG path. The most recent
-  successful private capture retains its scene for another request with
-  the same tick. A failed original Swap gives `UNAVAILABLE` with
-  `reference present failed` for that scene. Other retained ticks stay
-  available. Pass both paths to `render.compare` to compare the modes
-  while play continues.
-  A renderer reset releases the retained scene. A missing private
-  renderer or an unreplayable scene gives `UNAVAILABLE`. Combining
-  `lighting` with `pass` gives `INVALID_PARAMS`. The override applies
-  only to the private draw. The relight modes require a run started with
-  either reconstruction selected and a matching installed bake. Each
-  successfully recorded world stage counts selected ranges that bind a page
-  whose baked states differ.
-  Zero such ranges across the whole frame gives `UNAVAILABLE` with
-  `no native world range in this scene uses the installed lightmap`.
-  `lighting` in a successful reply echoes the requested state.
-  See the [three-render comparison](../../engine/native-render/lighting/relighting-review.md).
-  Tests: `private_captures_draw_the_same_pinned_scene_with_each_requested_mode`
-  and `retained_stage_uses_the_current_private_attachments_on_every_draw`.
+- **`render.capture`.** Writes a frame the game shows as a PNG, drawn as
+  the game's settings have it. To compare two lights or Graphics rows, set
+  the first with `settings.set`, let some ticks run, capture, do the same
+  for the second, and pass both paths to `render.compare`. The two are
+  frames of different ticks, so hold the camera with `render.view` and
+  choose a view where nothing moves. `render.frame`'s and `render.stats`'
+  `display_frame` names the `options` a frame was drawn with.
+
+  A held game draws no frame, so a capture asked for while the game thread
+  is paused (`session.pause`, `host.pause`) is answered once ticks run.
 
   Before the first game tick, `render.capture {}` takes the next sealed
   present, including a campaign loading frame. Empty swaps pass over the
   request. The reply gives the present number and a tick of zero if the
   game has yet to tick. The PNG is `frames/capture-<pid>-<seq>-boot.png`.
 
-  Once the game ticks, without `lighting`, the frame is taken for game tick `tick` (as `at.tick`
+  Once the game ticks, the frame is taken for game tick `tick` (as `at.tick`
   counts it; default the next one, at most 240 ahead). The frame of a
   tick is the present that follows it: the first present after the tick
   has ended. `tick` in the answer is the last tick that ended before that
@@ -328,7 +298,7 @@ h2 agent render.parity '{"arm": true}'
   `camera` gives the world-space `position`, `forward` and `up` the renderer
   uses. `digest` is the SHA-256 of the exact PNG the display writer saves.
   The Live CLI adds the capture permit when it submits the image.
-  `game_id` cannot be combined with `pass` or `lighting`.
+  `game_id` cannot be combined with `pass`.
 - **`render.object`.** Why one object is or is not drawn in the last
   sealed frame, by the stage of the native gather that decided it. Types
   in `crates/extensions/agent-proto-render/src/render.rs`
@@ -769,7 +739,7 @@ h2 agent render.parity '{"arm": true}'
   ```
 
 - **`render.scene`.** Map activation or snapshot load clears the last
-  scene and any private capture pin immediately. `sealed` stays false
+  scene immediately. `sealed` stays false
   until a frame on the new timeline seals. The last sealed `FrameScene`
   comes from the source the frame step registers (`game_render::render_agent::set_scene_source`, in boot's
   `scene_glue` over `render_bridge::scene_step`): whether
@@ -1056,11 +1026,6 @@ h2 agent render.parity '{"arm": true}'
   `history` (1x Dynamic with older pixels), `targets`, `live_views`,
   `samples` and `stages` ([framescene.md](../../engine/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
-  The private renderer reports its own publication queue in
-  `scene_private_published`, `scene_private_taken`, `scene_private_replaced`
-  and `scene_private_waiting`. In paced mode a newer seal can replace an
-  unread private scene. In locked mode at most two scenes wait and each
-  reaches the reader. These counts describe capture availability.
   With the sink and a render worker, `scene_residency_frames` counts
   presents where the worker observed a draw, a committed scene stage,
   an owned frame or a failure. `scene_unresident` counts distinct
@@ -1170,7 +1135,5 @@ h2 agent lighting.state | jq .drawn   # retail's pages under the same lights
 h2 agent render.param '{"name":"lightmap.source","value":0}'   # back to the row's
 ```
 
-A private capture (`render.capture` with `lighting`) is a walk of its
-own, so `drawn` read after one may be the capture's or the display's
-next walk. Set the rows with `settings.set` and read `drawn` from the
-display's frames.
+`drawn` is the last walk's: read it from a frame drawn after the rows were
+set.

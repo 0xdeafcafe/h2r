@@ -118,6 +118,9 @@ pub enum Purpose {
     Engine,
     /// Inspect's `render.pick` and `cheat.set game_speed` (`play::inspect`).
     Inspect,
+    /// A screen of the menus' map opened: `ui.reload`, then `ui.open`
+    /// (`play::menu_open`).
+    MenuOpen,
     /// The light inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
     /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.

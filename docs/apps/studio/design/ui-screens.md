@@ -11,7 +11,7 @@ Switch: none.
 | v Main menu    38 |  | +--------------------------------------+ |  | v Screen             |
 |   | Main menu     |  | |                                      | |  |   Tag     main_menu  |
 |   | Settings      |  | |      the one picked, large, at       | |  |   Met     Main menu  |
-|   | Account     * |  | |      that size and in those words    | |  |   Pieces  14         |
+|   | Clankers    * |  | |      that size and in those words    | |  |   Pieces  14         |
 | > Lobby        24 |  | |                                      | |  | v States           3 |
 | > Campaign     17 |  | +--------------------------------------+ |  | v Checks           2 |
 | > Forge        12 |  | [pic] [pic] [pic] [pic] [pic] [pic]  >   |  | v 3D scene           |
@@ -63,7 +63,7 @@ not saved** lists them, and **Can't be saved** says why Save is off.
 | Part | There |
 |---|---|
 | Open | As here. One of the game's needs its map to be the one that is open |
-| New screen tag | Off: a new screen is built into the main menu's map |
+| New screen tag | Copies the game's screen that is picked to a name of its own, in the package saves go to ([New from this](../../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). Its map is the one that is open. [Building the package](../../studio-web/web-editor.md#a-package-built) puts it in that map |
 | 3D scene | Says why it is not drawn |
 | Export | Downloads the picture, the pieces as JSON, and the file of a screen of ours that is changed |
 | Add one like it | Not there |

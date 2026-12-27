@@ -11,6 +11,9 @@ pub(crate) mod kit;
 /// guide.
 mod guide;
 mod screens;
+/// An invented history, for the tests that draw it.
+#[cfg(test)]
+pub(crate) use screens::history::sample as past_sample;
 #[cfg(feature = "native")]
 pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
@@ -879,6 +882,9 @@ impl Studio {
         }
         if screens::maker::has_keys(app) {
             return Context::Maker;
+        }
+        if screens::history::has_keys(app) {
+            return Context::History;
         }
         if screens::versions::has_keys(app) {
             return Context::Versions;

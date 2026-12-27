@@ -24,6 +24,7 @@ mod collision;
 mod flocks;
 mod fog;
 mod ground;
+mod halves;
 mod level;
 mod multi;
 mod names;
@@ -35,9 +36,10 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use halves::{HalfCopy, Halved};
 pub use level::LevelWrites;
 pub use multi::FieldEdit;
-pub use props::{GROUND_LIFT, yaw_towards};
+pub use props::{CARRIED, GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{
     ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
@@ -123,6 +125,12 @@ struct Doc {
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
     tag_memory: Option<(u32, u32)>,
+    /// The type of the map's cache, which its limits go by.
+    cache_type: map::CacheType,
+    /// What a build adds to the map's file, as a number that stands for it
+    /// ([`Session::set_added`]), and as it was at the last save.
+    added: u64,
+    saved_added: u64,
 }
 
 /// What [`Session::try_out`] set aside, for [`Session::take_back`].
@@ -530,7 +538,15 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         // An edit made while it is written is a step of its own.
         doc.history.seal();
-        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), mouths: Vec::new(), to })
+        Ok(SaveJob {
+            rev,
+            source: doc.source.clone(),
+            scenario: doc.scenario.clone(),
+            mouths: Vec::new(),
+            finish: None,
+            added: doc.added,
+            to,
+        })
     }
 
     /// Whether `job` is of the map open now.
@@ -559,6 +575,7 @@ impl Session {
         }
         if let Some(doc) = self.doc.as_mut() {
             doc.saved_level = SavedLevel::of(&job.scenario);
+            doc.saved_added = job.added;
         }
         true
     }
@@ -1175,7 +1192,8 @@ impl Session {
         self.doc
             .as_ref()
             .is_some_and(|d| {
-                *d.scenario.plants() != d.saved_plants
+                d.added != d.saved_added
+                    || *d.scenario.plants() != d.saved_plants
                     || *d.scenario.fog() != d.saved_fog
                     || d.scenario.flocks() != d.saved_flocks
                     || d.scenario.changes() != d.saved
@@ -1213,6 +1231,7 @@ impl Session {
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.saved_added = doc.added;
             doc.history.seal();
         }
     }
@@ -1243,6 +1262,7 @@ impl Session {
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.saved_added = doc.added;
             doc.history.seal();
         }
     }
@@ -1284,6 +1304,20 @@ impl Session {
     /// made meanwhile would be in neither.
     pub fn hold(&mut self, why: Option<&'static str>) {
         self.held = why;
+    }
+
+    /// Say what a build adds to the map's file when it is saved: `key`
+    /// stands for all of it, 0 for nothing. A map whose file lacks some of it
+    /// has unsaved changes.
+    pub fn set_added(&mut self, key: u64) {
+        if let Some(doc) = &mut self.doc {
+            doc.added = key;
+        }
+    }
+
+    /// The type of the open map's cache.
+    pub fn cache_type(&self) -> Option<map::CacheType> {
+        self.doc.as_ref().map(|d| d.cache_type)
     }
 
     /// The map's tag memory and what the edits so far append to it: the

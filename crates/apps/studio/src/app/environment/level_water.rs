@@ -7,8 +7,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ground_edit::Ground;
 use ground_edit::sheet::LATTICE;
+use ground_edit::{Ground, Stretch};
 use hostfs as fs;
 use level_packs::water_authored::Doc;
 use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
@@ -46,14 +46,16 @@ pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
 }
 
 /// All of a level's water as the game and Studio's picture draw it, in its own
-/// colours.
+/// colours; and where its bodies stand on the ground, when it was drawn fine.
 #[derive(Debug, Default)]
-pub(super) struct Drawn(Vec<Sheet>);
+pub(super) struct Drawn(Vec<Sheet>, Vec<Stretch>);
 
 /// Lays `waters` on `ground` and makes its surfaces. With no height sheet
 /// under the level, only rectangles and outlines are laid ([`lay`]).
 pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> Result<Drawn, String> {
+    let on_sheet = ground.is_some();
     let laid = lay(waters, ground)?;
+    let stands = if fine && on_sheet { laid.pools.stands(&laid.ground) } else { Vec::new() };
     let whole = if fine { TRIANGLES } else { TRIANGLES_DRAGGED };
     let each = (whole / laid.pools.all.len().max(1)).clamp(FEWEST, MAX_TRIANGLES / 2);
     let mut out = Vec::new();
@@ -84,7 +86,7 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
             triangles: mesh.triangles,
         });
     }
-    Ok(Drawn(out))
+    Ok(Drawn(out, stands))
 }
 
 /// How the pattern of body `id` goes along its texture: a river's v runs
@@ -100,6 +102,11 @@ fn drift(waters: &Waters, id: &str) -> [f32; 2] {
 }
 
 impl Drawn {
+    /// Where the bodies stand on the ground, for its shores.
+    pub fn stands(&self) -> &[Stretch] {
+        &self.1
+    }
+
     /// For Studio's picture, in the light level ground gets.
     pub fn pools(&self, light: Option<[f32; 3]>) -> Vec<Pool> {
         self.0

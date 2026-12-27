@@ -9,7 +9,7 @@ use campaign_evolved_import::{
     BspGeometry, LevelGeometry, MaterialGeometry, game, import_e10_with_scenario,
 };
 use h1_campaign::scenario::{BSPS, STARTING_LOCATIONS, TRIGGER_VOLUMES};
-use h1_convert::shad::{ONE_ALPHA_ENV, TEX_BUMP};
+use h1_convert::shad::{SKY_PICTURE, TEX_BUMP};
 use level_store::{LevelEntry, LevelKind, View};
 use map::{CacheType, FourCC};
 use tags::repo::store::Manifest;
@@ -75,7 +75,7 @@ fn fixture_store(path: &Path) -> TagKey {
         TagKey::new(kit::BIPD, "objects\\characters\\masterchief\\masterchief"),
         vec![player],
     );
-    for stem in [TEX_BUMP.stem, ONE_ALPHA_ENV.stem] {
+    for stem in [TEX_BUMP.stem, SKY_PICTURE.stem] {
         put(
             &mut repo,
             TagKey::new(kit::STEM, stem),

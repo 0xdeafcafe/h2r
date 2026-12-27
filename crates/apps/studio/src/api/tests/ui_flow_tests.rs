@@ -81,10 +81,57 @@ fn flow_link_sends_a_branch_of_a_button_on_a_screen_of_the_game() {
     assert!(app.ui_screens.edit.dirty_screens().is_empty());
 }
 
+/// A button of the game's own: a line of the package edits go to, and no
+/// file of ours. Sent back, the package has none left.
+#[test]
+fn flow_link_sends_a_button_of_the_game_through_a_package() {
+    let (_t, mut app, mut api, checkout) = ready("flow-game");
+    let split = |to: &str| json!({"from": "game:6", "button": "row.2", "to": to});
+    let folder = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None));
+    to(&mut api, &mut app, "game:6", "row.2");
+    assert!(!folder.exists(), "a look at the map makes no package");
+    let v = call(&mut api, &mut app, m::FLOW_LINK, split("video"));
+    assert_eq!((v["was"].as_str(), v["link"]["to"].as_str(), v["link"]["was"].as_str()), (Some("game:30"), Some("video"), Some("game:30")));
+    assert_eq!(v["unsaved"], json!(["game-links"]));
+    call(&mut api, &mut app, m::UI_UNDO, json!({}));
+    assert_eq!(to(&mut api, &mut app, "game:6", "row.2"), "game:30");
+    call(&mut api, &mut app, m::UI_REDO, json!({}));
+
+    let saved = call(&mut api, &mut app, m::UI_SAVE, json!({}));
+    let file = folder.join("links.yaml");
+    assert_eq!(saved["written"], json!([file.display().to_string()]));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"game:6\":\n  row.2: { text: \"Split screen\", open: video }\n"), "{text}");
+    let manifest = std::fs::read_to_string(folder.join("package.toml")).unwrap();
+    assert!(manifest.contains("kind = \"links\""), "{manifest}");
+    assert!(!checkout.join("content/ui/links.yaml").exists(), "ours are left");
+    assert!(app.ui_screens.edit.dirty_screens().is_empty());
+
+    call(&mut api, &mut app, m::FLOW_LINK, split("game:30"));
+    call(&mut api, &mut app, m::UI_SAVE, json!({}));
+    assert!(!file.exists());
+    assert!(!std::fs::read_to_string(folder.join("package.toml")).unwrap().contains("links"));
+    assert_eq!(to(&mut api, &mut app, "game:6", "row.2"), "game:30");
+}
+
+/// `flow.open` asks the game that runs, and says what stops it.
+#[test]
+fn flow_open_asks_the_game_for_a_screen() {
+    let (_t, mut app, mut api, _) = ready("flow-open");
+    assert_eq!(call(&mut api, &mut app, m::FLOW_OPEN, json!({}))["state"], "none");
+    assert_eq!(code_of(api.call(&mut app, m::FLOW_OPEN, json!({"screen": "video"}))), code::REFUSED, "no game");
+    app.pairing.published = Some(json!({"state": "connected", "phase": "menu"}));
+    assert_eq!(call(&mut api, &mut app, m::FLOW_OPEN, json!({"screen": "video"})), json!({"screen": "video", "state": "asked", "why": null}));
+    app.flow_opened(Ok(()));
+    assert_eq!(call(&mut api, &mut app, m::FLOW_OPEN, json!({}))["state"], "open");
+    assert_eq!(code_of(api.call(&mut app, m::FLOW_OPEN, json!({"screen": "campaigns"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::FLOW_OPEN, json!({"screen": "nowhere"}))), code::INVALID_PARAMS);
+}
+
 #[test]
 fn flow_link_makes_a_screen_for_a_button() {
     let (_t, mut app, mut api, checkout) = ready("flow-new");
-    call(&mut api, &mut app, m::UI_SCREEN_NEW, json!({"name": "example.menu", "title": "Menu", "actions": [{"text": "More", "open": "account"}]}));
+    call(&mut api, &mut app, m::UI_SCREEN_NEW, json!({"name": "example.menu", "title": "Menu", "actions": [{"text": "More", "open": "clankers"}]}));
     let more = json!({"from": "example.menu", "button": "action.0", "new": "More of it"});
     let v = call(&mut api, &mut app, m::FLOW_LINK, more.clone());
     assert_eq!(v["link"]["to"], "example.more-of-it");
@@ -99,7 +146,7 @@ fn flow_link_makes_a_screen_for_a_button() {
 fn flow_link_refuses_what_no_file_holds() {
     let (_t, mut app, mut api, _) = ready("flow-fixed");
     let refused = |api: &mut Api, app: &mut App, p: Value| code_of(api.call(app, m::FLOW_LINK, p));
-    assert_eq!(refused(&mut api, &mut app, json!({"from": "game:6", "button": "row.0", "to": "account"})), code::REFUSED);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": "game:6", "button": "row.0", "to": "clankers"})), code::REFUSED);
     assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "game:6"})), code::REFUSED);
     assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "mods"})), code::REFUSED, "Forge opens no menu page");
     assert_eq!(refused(&mut api, &mut app, json!({"from": "forge.object-actions", "button": "action.3", "to": "forge.tools"})), code::REFUSED);

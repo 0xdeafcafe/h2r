@@ -129,7 +129,8 @@ impl GameViewUi {
         // The original's own picture keeps its size and shape, with bars.
         let screen = app.xbox_picture();
         if let Some(px) = screen {
-            let whole = std::mem::replace(&mut room, crate::play::pane_size::letterbox(room, px));
+            let whole = room;
+            room = crate::play::pane_size::letterbox(room, px);
             pane_px = px;
             let at = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos(std::array::from_fn(|i| at[i] + ((whole[i] - room[i]) * 0.5).floor()));

@@ -10,10 +10,13 @@
 //! is never written here: [`Bind`] names a row of the one shortcut table
 //! (`app::shortcuts`), so the hint a menu shows is the chord the keyboard
 //! runs.
+use map::TagId;
+
 use super::MenuCommand;
 use super::menu_bar::WindowItem;
 use crate::app::asset_maker::New;
 use crate::app::game_setup::{MapMode, SetupAction};
+use crate::app::own_tags::{self, OwnAction};
 use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::world_tool::WorldTool;
@@ -381,6 +384,25 @@ fn new_tag(_: &App) -> Action {
     Action::New(New::Tag(None))
 }
 
+fn only_here(app: &App) -> Action {
+    Action::Own(OwnAction::Make { tag: app.own_target().unwrap_or(TagId::NULL), here: None })
+}
+
+fn back_to_shared(app: &App) -> Action {
+    Action::Own(OwnAction::Share(app.own_target().unwrap_or(TagId::NULL)))
+}
+
+fn no_own_target(app: &App) -> Option<String> {
+    app.own_refusal().or_else(|| app.own_target().is_none().then(|| "Open a tag or select something on the level first".to_owned()))
+}
+
+fn already_shared(app: &App) -> Option<String> {
+    no_own_target(app).or_else(|| {
+        let own = app.own_target().is_some_and(|tag| own_tags::shared_of(&app.tags, tag).is_some());
+        (!own).then(|| "It has the shared tag already".to_owned())
+    })
+}
+
 fn new_effect(_: &App) -> Action {
     Action::New(New::Tag(Some(map::FourCC(*b"effe"))))
 }
@@ -569,7 +591,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("place-tool", M::Level, "Add", i::BOXES, "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
     def("path-tool", M::Level, "Add", i::BOXES, "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),
     def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
-    def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Raises, digs, smooths and cuts the land", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
+    def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Shapes the land: hills, cliffs, ramps and water", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
     def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
     def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, a filled hollow or a stream", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
     def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
@@ -585,9 +607,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("tags", M::Tag, "Library", i::TREE, "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
     def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
+    def("only-here", M::Tag, "Edits apply to", i::COPY, "Only here", "Give one thing on the level a tag of its own", R::Act(only_here)).when(no_own_target),
+    def("back-to-shared", M::Tag, "Edits apply to", i::UNDO, "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where they lead, how they move and what they are made of", R::Page("ui")),
+    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
@@ -899,7 +923,7 @@ mod tests {
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
         assert_eq!(ids(Menu::Level)[20..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
-        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
+        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "versions", "training", "settings", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
@@ -975,6 +999,7 @@ mod tests {
         let app = App::new();
         assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
         assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
+        assert!(off(&app, get("only-here")).unwrap().starts_with("Open a level"));
         assert_eq!(off(&app, get("games")), None);
         // The pages of every map need no scenario: only Forge and
         // Lightmaps are the open level's. The renamed ids name the same

@@ -116,8 +116,9 @@ open while it is not.
 
 | Part | In a browser |
 |---|---|
-| Send to a game, Build every level | Off: a page can't start a game or read the whole disc |
-| Sharing | Says that Live is reached from `h2studio`, with **Export**, or why the package is not given out |
+| Send to a game | Off: a page can't start a game |
+| Build every level | Builds a level at a time out of the visitor's disc ([web-editor.md](../../studio-web/web-editor.md#a-package-built)), and opens Sharing. Off with no disc open |
+| Sharing | Says that Live is reached from `h2studio`, with **Export**, or why the package is not given out. Below it **Build every level**, or **Stop** and how far the build is, then what was built: a level a row, with **Download** or why it was not built |
 | Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |

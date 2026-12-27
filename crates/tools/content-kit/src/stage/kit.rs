@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use h1_convert::clusters::{self, Portal, Visibility};
 use h1_convert::shad::{
-    self, Bound, Fixed, Library, ONE_ALPHA_ENV, Role, TEX_BUMP, TEX_BUMP_ALPHA_TEST, TEX_BUMP_DETAIL_BLEND_DETAIL,
+    self, Bound, Fixed, Library, Role, SKY_PICTURE, TEX_BUMP, TEX_BUMP_ALPHA_TEST, TEX_BUMP_DETAIL_BLEND_DETAIL,
 };
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
@@ -77,7 +77,7 @@ const BITMAP_IMAGES: u32 = 0x44;
 
 /// The default bitmaps a shader binds where it gives none: [`TEX_BUMP`]'s
 /// flat bump, base colour, detail and fade ramp, and what the sky's
-/// [`ONE_ALPHA_ENV`] takes beside its picture.
+/// [`SKY_PICTURE`] takes beside its picture.
 pub const FIXED: [Fixed; 7] = [
     Fixed::DefaultVector,
     Fixed::ColorWhite,
@@ -300,7 +300,7 @@ impl Facts {
         if src.read(&stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {stem}")));
         }
-        let sky_stem = TagKey::new(STEM, ONE_ALPHA_ENV.stem);
+        let sky_stem = TagKey::new(STEM, SKY_PICTURE.stem);
         if src.read(&sky_stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {sky_stem}")));
         }
@@ -799,7 +799,7 @@ pub(super) fn install_with_surfaces(
         ));
     }
     let sky_stem = find(set, &facts.sky_stem)?;
-    let mut stems = vec![(TEX_BUMP.stem, stem), (ONE_ALPHA_ENV.stem, sky_stem)];
+    let mut stems = vec![(TEX_BUMP.stem, stem), (SKY_PICTURE.stem, sky_stem)];
     if let Some(blend) = &facts.blend {
         stems.push((TEX_BUMP_DETAIL_BLEND_DETAIL.stem, find(set, blend)?));
     }
@@ -933,7 +933,7 @@ pub(super) fn install_with_surfaces(
                 .map_err(|e| fail("the sky's picture", e))?;
             let lod_offset = shad::lod_offset(picture.width as u16, picture.height as u16);
             let maps = HashMap::from([(Role::Base, Bound { id: bitmap, scale: [1.0, 1.0], lod_offset })]);
-            let tree = library.build(&ONE_ALPHA_ENV, &maps).map_err(|e| fail("the sky's shader", e))?;
+            let tree = library.build(&SKY_PICTURE, &maps).map_err(|e| fail("the sky's shader", e))?;
             let shader = set
                 .add_tag(SHAD, &keys.sky_shader.path, TagPayload::Built(tree))
                 .map_err(|e| fail("the sky's shader", e))?;

@@ -10,6 +10,7 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 - *Screens*: Every menu and HUD, by where a player meets it
 - *Size, Split screen, Language*: What everything is drawn at. A warning marks one with a fault
 - *Pieces*: Every picture and text of the one that is open
+- *Kit*: Whole layouts to put a screen of ours on, and every icon with what it is for
 - *Properties*: What the picked piece says, where it is and how it looks
 - *State*: Pretend shield, rounds and grenades
 - *Checks*: Words cut off, pieces that meet or fall off the screen
@@ -23,7 +24,8 @@ next: picture = draw a new icon; packages = share it; playing = see it in the ga
 4. *Put a fault right*: Press its red mark, and pick what to do.
 5. *See how far apart things are*: Press `M`, or hold `Option` over another piece.
 6. *Go through the menus*: Press `P`, then the arrows and `Return`.
-7. *See what was there*: Hold `B`.
+7. *Put an icon on it*: Find it under *Kit > Icons* and drag it onto the picture.
+8. *See what was there*: Hold `B`.
 
 ## What Cmd+S keeps
 The pieces and words you changed, in your package. A package's own extra fields are written to their file as you make each change. A map picked under *HUD* is kept with *Save map as*, in a file of its own.

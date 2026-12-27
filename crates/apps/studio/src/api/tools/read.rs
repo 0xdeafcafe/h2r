@@ -9,7 +9,7 @@ use studio_proto::{code, library, method as m};
 use super::super::strings::MAX_TEXT;
 use super::super::{P, encounters, err, params, scenario};
 use super::ids::{self, Id};
-use super::{Answer, Desk, RpcError, cut_text, help, more, page, page_of, paged};
+use super::{Answer, Desk, RpcError, cut_text, help, more, notes, page, page_of, paged};
 use crate::app::tag_api;
 
 /// Letters of a doc one answer holds.
@@ -72,6 +72,7 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
         }
         Id::Level => level(desk),
         Id::Package(id) => package(desk, p, id),
+        Id::Notes(id) => notes::read(desk, id),
         Id::Map(map) => {
             let known = desk.app.maps().contains(&map);
             if !known {
@@ -138,7 +139,7 @@ pub(super) fn element_of(path: &str) -> &str {
 }
 
 /// Every row of `path`'s element, as the page shows them.
-fn rows_of(desk: &mut Desk, key: &str, element: &str, unnamed: bool) -> Result<Vec<Value>, RpcError> {
+pub(super) fn rows_of(desk: &mut Desk, key: &str, element: &str, unnamed: bool) -> Result<Vec<Value>, RpcError> {
     let mut params = json!({"tag": key, "unnamed": unnamed});
     if !element.is_empty() {
         params["path"] = json!(element);

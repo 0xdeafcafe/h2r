@@ -441,7 +441,7 @@ bake.
 | Part | Shows |
 |---|---|
 | A card | its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the tool never waits; Halo 3 bundles show none). Its tooltip has the size and how long ago it was baked (the bundle file's time, so an earlier session's or the CLI's bake shows) |
-| Out of date | a line over the cards (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
+| Out of date | a line over the cards (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), edits to the level's geometry or lights the background bake has not baked (`bake_dirty`), or edits not saved yet that Play or the level view showed (`light_shown_older`) |
 | Shading | the World's look, in the View menu: Game, Flat, Lightmap only, Texel density, Collision (`view.lighting`). Texel density is the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
 
 `lighting.lightmaps` answers the BSPs, the bake and the shadings in one call;
@@ -460,6 +460,30 @@ first time a debug view is asked, its world is loaded again with each batch's
 base map and lightmap page bound for the fixed pass those views draw
 (`debug_mode::take_world_reload`; [inspect.md](inspect.md#views));
 the picture keeps the lit world until that load is done.
+
+### Light in Play before a save
+
+A bundle names the map file it was baked for by its checksum, and a level with
+edits not saved yet plays from a copy with a checksum of its own. The copy is
+lit by the level's last bake wherever the BSP's structure checksum is the same
+(`app/light_bake/play_copy.rs`):
+
+```text
+ edits ─> the copy ─> which bake? ─> <data>/lightmaps/play-copies/<checksum>
+                      (last_bake)     the level's name, the bake's checksum,
+                                      the copy's file
+                                            └─> the game, the level view
+```
+
+| | |
+|---|---|
+| Which bake | one of the level's file as it is saved, else the newest of the same structure (`lightmap_bundle::last_bake`) |
+| Copies | Play's, a reload's (`map.reload`) and the level view's |
+| Older | the copy's state hash has no bundle: its lights or recipe changed. Play says so once, and **Baked light** has its "Out of date" line |
+| A new bake | the copies of the level that are still on disk take it (`App::light_copies_again`), and the running game reloads its light |
+| A saved or shared map | takes only a bake of its own file. One whose bytes are a Play copy's, to the last, is lit as the copy while that copy is on disk, or until it is baked |
+| A level built anew | a changed structure has no bake to take: the lightmap in the map |
+| The browser | has no bakes on disk, so there is no note to write: levels draw the lightmap in the map |
 
 ## Bake in the background
 

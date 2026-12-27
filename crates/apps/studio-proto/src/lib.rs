@@ -14,6 +14,7 @@ pub mod extract;
 pub mod library;
 pub mod mcp;
 mod short;
+pub mod tasks;
 pub mod tools;
 
 pub use short::{parse_call, split};
@@ -513,6 +514,13 @@ pub mod method {
     pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
     pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
     pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
+    // A tag of its own for one use on the open level, and back to the shared
+    // one (api/own_tags.rs; docs/apps/studio/click-to-edit.md, "Only here,
+    // everywhere on this map, in every map").
+    pub const TAG_OWN_READ: &str = "tag.own.read";
+    pub const TAG_OWN_LIST: &str = "tag.own.list";
+    pub const TAG_OWN_MAKE: &str = "tag.own.make";
+    pub const TAG_OWN_SHARE: &str = "tag.own.share";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
@@ -897,6 +905,7 @@ pub mod method {
     pub const FLOW_PATH: &str = "flow.path";
     pub const FLOW_CHECK: &str = "flow.check";
     pub const FLOW_LINK: &str = "flow.link";
+    pub const FLOW_OPEN: &str = "flow.open";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -1161,6 +1170,8 @@ pub mod method {
     pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
     pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_ADJUST: &str = "terrain.adjust";
+    pub const TERRAIN_AGAIN: &str = "terrain.again";
     pub const TERRAIN_LOOK: &str = "terrain.look";
     pub const TERRAIN_UNDO: &str = "terrain.undo";
     pub const TERRAIN_STOP: &str = "terrain.stop";
@@ -1659,6 +1670,9 @@ pub mod method {
     pub const MENUS_MEND: &str = "menus.mend";
     pub const MENUS_MEASURE: &str = "menus.measure";
     pub const MENUS_LAYERS: &str = "menus.layers";
+    pub const MENUS_VIEWS: &str = "menus.views";
+    pub const MENUS_ICONS: &str = "menus.icons";
+    pub const MENUS_USE: &str = "menus.use";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1714,6 +1728,8 @@ pub mod method {
     pub const COPY_SET: &str = "copy.set";
     pub const COPY_READ: &str = "copy.read";
     pub const COPY_TAKE: &str = "copy.take";
+    pub const NOTES_READ: &str = "notes.read";
+    pub const NOTES_WRITE: &str = "notes.write";
 }
 
 #[cfg(test)]

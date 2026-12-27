@@ -1,15 +1,18 @@
 //! A sound's files: the documents saved in packages, the sounds beside them,
 //! and the WAV and FLAC files of the person's own. A file is read once and
 //! never written: the document keeps a copy of what it plays, beside its
-//! `.mix.yaml` once that is saved. The browser's are
-//! `app/browser/mix_files.rs`.
+//! `.mix.yaml` once that is saved. In the browser the packages are the page's
+//! own files, and a file of the visitor's comes by the page's picker
+//! (`app/browser/mix_files.rs`).
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sound_edit::{Loading, Pool, Project, Target, Wave};
 
-use super::super::audition::wave_of;
+use hostfs::PathExt;
+
 use super::super::shell::Doc;
+use super::super::into_package::words;
 use super::super::{Action, App};
 use super::open::stem;
 use super::{Goes, MixAction};
@@ -24,7 +27,7 @@ pub(super) fn mix_beside(wav: &Path) -> PathBuf {
 
 /// Whether the package's sound at `wav` was made on the Sound screen.
 pub fn is_made(wav: &Path) -> bool {
-    mix_beside(wav).is_file()
+    mix_beside(wav).fs_is_file()
 }
 
 /// The folder of the files the document at `path` plays.
@@ -38,7 +41,7 @@ fn is_mix(path: &Path) -> bool {
 }
 
 fn read(path: &Path) -> Result<Wave, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = hostfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Wave::import(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -57,7 +60,7 @@ impl App {
 
     fn mix_load(&mut self, path: &Path) -> Result<u64, String> {
         let said = |e: String| format!("{}: {e}", path.display());
-        let text = std::fs::read_to_string(path).map_err(|e| said(e.to_string()))?;
+        let text = hostfs::read_to_string(path).map_err(|e| said(e.to_string()))?;
         let project = Project::from_yaml(&text).map_err(said)?;
         let parts = parts_of(path);
         let mut arriving = Vec::new();
@@ -86,13 +89,14 @@ impl App {
     pub fn mix_open_item(&mut self, package: &str, source: &str) -> Result<u64, String> {
         let dir = super::super::sound_replace::package_dir_in(&self.data_root(), package)?;
         let saved = mix_beside(&dir.join(source));
-        let id = if saved.is_file() {
+        let id = if saved.fs_is_file() {
             self.mix_open(&saved)?
         } else {
-            let clip = self.sound_draft_clip(package, source, None).map_err(|e| e.to_string())?;
-            let tag = super::super::package_doc::item_tag(&self.data_root(), package, source);
+            let data = self.data_root();
+            let wave = super::super::sound_edit::open(&data, package, source).and_then(|sound| sound.rendered(None, None)).map_err(words)?;
+            let tag = super::super::package_doc::item_tag(&data, package, source);
             let target = tag.map(|t| Target::new(t.strip_prefix("snd!:").unwrap_or(&t)));
-            let id = self.mix_of(&stem(Path::new(source)), wave_of(&clip), &[], target)?;
+            let id = self.mix_of(&stem(Path::new(source)), wave, &[], target)?;
             self.show_mix(id);
             id
         };

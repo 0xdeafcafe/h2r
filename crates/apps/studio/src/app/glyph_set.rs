@@ -289,6 +289,16 @@ impl GameGlyphs {
         Some(([x as f32 / w, y as f32 / h], [(x + wide) as f32 / w, (y + self.line) as f32 / h]))
     }
 
+    /// `unit`'s picture alone.
+    pub fn picture(&self, unit: u16) -> Option<Picture> {
+        let n = *self.place.get(&unit)?;
+        let (i, width, height) = (n as u32, self.wide[n], self.line.min(self.cell));
+        let (left, top) = (i % self.cols * self.cell + (self.cell - width) / 2, i / self.cols * self.cell);
+        let row = |y: u32| (((top + y) * self.sheet.width + left) * 4) as usize;
+        let rgba = (0..height).flat_map(|y| self.sheet.rgba[row(y)..row(y) + (width * 4) as usize].iter().copied()).collect();
+        Some(Picture { width, height, rgba })
+    }
+
     /// How wide `unit`'s picture is for one as tall as a line.
     pub fn shape(&self, unit: u16) -> f32 {
         self.place.get(&unit).map_or(1.0, |n| self.wide[*n] as f32 / self.line as f32)

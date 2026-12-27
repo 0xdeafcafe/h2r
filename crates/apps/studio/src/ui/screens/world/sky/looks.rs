@@ -95,15 +95,20 @@ mod tests {
 
     #[test]
     fn a_card_says_the_parts_it_sets_and_has_a_picture_of_its_own() {
-        let graveyard = &LOOKS[0];
-        assert_eq!(parts(graveyard, true), "Sky, clouds, mist");
-        assert_eq!(parts(graveyard, false), "Sky, mist");
-        let all = sets(graveyard, true);
-        assert!(["Harvest moon", "Moonlit", "Graveyard"].iter().all(|name| all.contains(name)), "{all}");
-        assert!(sets(&LOOKS[1], true).contains("no mist"));
-        let pictures: Vec<Vec<u8>> = LOOKS.iter().map(|look| picture(look).rgba).collect();
-        for (n, a) in pictures.iter().enumerate() {
-            assert!(a.iter().any(|v| *v != 0) && !pictures[..n].contains(a), "{}", LOOKS[n].name);
+        let dusk = sky_edit::looks::named("golden dusk").unwrap();
+        let mut with_mist = *dusk;
+        with_mist.name = "dusk with mist";
+        with_mist.mist = Some("marsh");
+        assert_eq!(parts(&with_mist, true), "Sky, clouds, mist");
+        assert_eq!(parts(&with_mist, false), "Sky, mist");
+        let all = sets(&with_mist, true);
+        assert!(["Golden evening", "Torn", "Marsh"].iter().all(|name| all.contains(name)), "{all}");
+        assert!(sets(dusk, true).contains("no mist"));
+        let mut pictures = Vec::new();
+        for look in LOOKS.iter().chain([&with_mist]) {
+            let rgba = picture(look).rgba;
+            assert!(rgba.iter().any(|v| *v != 0) && !pictures.contains(&rgba), "{}", look.name);
+            pictures.push(rgba);
         }
     }
 }
