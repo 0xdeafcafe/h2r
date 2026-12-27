@@ -157,6 +157,11 @@ pub struct Process {
     pub bytes: Option<u64>,
 }
 
+/// Whether what a call was given under `key` is an object of the level.
+pub fn an_object(key: &str) -> bool {
+    matches!(key, "object_a" | "object_b")
+}
+
 /// A recording being made.
 #[derive(Debug)]
 struct Making {
@@ -502,6 +507,34 @@ impl Profiler {
     /// recording's own.
     pub fn hitches(&mut self) -> Vec<Hitch> {
         if self.shown == Shown::Live { self.hitches.iter().cloned().collect() } else { self.told().hitches.clone() }
+    }
+
+    /// How many hitches of the running game are kept.
+    pub fn hitches_seen(&self) -> usize {
+        self.hitches.len()
+    }
+
+    /// The objects the longest call named `name` of frame `number` was
+    /// given.
+    pub fn objects(&self, number: u64, name: &str) -> Vec<String> {
+        let sim = self.showing().and_then(|r| r.frame(number)).and_then(|f| f.sim.as_ref());
+        let call = sim.and_then(|s| s.calls.iter().find(|p| p.name == name));
+        let given = call.into_iter().flat_map(|p| &p.given);
+        given.filter(|(key, _)| an_object(key)).map(|(_, word)| word.clone()).collect()
+    }
+
+    /// The hitch before or after the picked frame, or the last.
+    pub fn next_hitch(&mut self, back: bool) -> Option<u64> {
+        let of: Vec<u64> = {
+            let r = self.showing()?;
+            let here = perf_recording::hitches(&r.frames, 0);
+            here.iter().map(|h| h.frame.number).collect()
+        };
+        match self.picked {
+            None => of.last().copied(),
+            Some(p) if back => of.iter().rev().find(|n| **n < p).copied(),
+            Some(p) => of.iter().find(|n| **n > p).copied(),
+        }
     }
 
     pub fn clear_hitches(&mut self) {

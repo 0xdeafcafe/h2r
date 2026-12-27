@@ -88,7 +88,6 @@ pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
-mod perf_overlay;
 mod pixels;
 mod play;
 mod play_setup;
@@ -325,8 +324,6 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
-    /// View > Performance (`crate::perf`).
-    perf: perf_overlay::PerfOverlay,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -510,7 +507,6 @@ impl Studio {
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
-            perf: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -773,7 +769,6 @@ impl Studio {
         if let Some(address) = self.palette.take_reveal().or_else(shell::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
-        self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
         kit::end_frame(ui);

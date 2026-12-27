@@ -38,6 +38,7 @@ impl LinkPage {
             ("game", "session") => LinkPage::Session,
             ("game", "rendering") => LinkPage::Rendering,
             ("game", "objects") => LinkPage::Objects,
+            ("game", "profiler") => LinkPage::Profiler,
             ("devices", _) => LinkPage::Devices,
             ("imports", _) => LinkPage::Imports,
             ("games", _) => LinkPage::Games,
@@ -70,6 +71,7 @@ impl LinkPage {
             | LinkPage::Session
             | LinkPage::Rendering
             | LinkPage::Objects
+            | LinkPage::Profiler
             | LinkPage::Devices
             | LinkPage::Imports
             | LinkPage::Games
@@ -106,6 +108,7 @@ impl LinkPage {
             LinkPage::Session => other("game", "session"),
             LinkPage::Rendering => other("game", "rendering"),
             LinkPage::Objects => other("game", "objects"),
+            LinkPage::Profiler => other("game", "profiler"),
             LinkPage::Devices => other("devices", "builds"),
             LinkPage::Imports => other("imports", "Imports"),
             LinkPage::Games => other("games", "Games"),
@@ -155,6 +158,7 @@ impl Body {
             Body::Page(LinkPage::Session) => "page:session",
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
+            Body::Page(LinkPage::Profiler) => "page:profiler",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
