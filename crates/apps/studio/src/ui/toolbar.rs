@@ -1213,7 +1213,7 @@ fn step(
     value: &mut f32,
     steps: &[f32],
 ) -> bool {
-    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
+    let combo = crate::ui::kit::field::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {

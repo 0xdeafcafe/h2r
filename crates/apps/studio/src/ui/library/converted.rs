@@ -171,7 +171,7 @@ impl Results {
             }
             if hit.maps.len() > 1 {
                 if let Some(_c) =
-                    tips::told(ui, theme::combo(ui, "##source", &self.donor, ui.content_region_avail()[0]), "Source map: the map the tag is taken from")
+                    tips::told(ui, crate::ui::kit::field::combo(ui, "##source", &self.donor, ui.content_region_avail()[0]), "Source map: the map the tag is taken from")
                 {
                     for map in &hit.maps {
                         if MenuRow::from_label(map).mark(map == &self.donor)

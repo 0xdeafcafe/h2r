@@ -673,9 +673,16 @@ pub(crate) struct Search<'a> {
     pub count: &'a str,
 }
 
-impl Search<'_> {
+impl<'a> Search<'a> {
+    /// A search named by its hint, with the kit's standard explanation.
+    pub(crate) fn new(id: &'a str, hint: &'a str, width: f32) -> Self {
+        let name = hint.split("##").next().unwrap_or(hint);
+        let tip = Tip::new(name, "Lists only what has these words in it");
+        Self { id, tip, hint, width, count: "" }
+    }
+
     /// Whether the text changed and whether the search has the keyboard.
-    pub(super) fn show(&self, ui: &Ui, value: &mut String, caret: &mut bool) -> (bool, bool) {
+    pub(crate) fn show(&self, ui: &Ui, value: &mut String, caret: &mut bool) -> (bool, bool) {
         self.input(ui, value, caret, false, dear_imgui_rs::InputTextFlags::empty())
     }
 
@@ -827,7 +834,7 @@ impl<'a> Number<'a> {
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
         if let Some([lo, hi]) = self.ends.filter(|_| !well.disabled && !self.differs) {
-            range_fill(&dl, [x, y], max, theme::bar_fraction(*value, lo, hi));
+            range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is
         // a change too: it is one for the others.
@@ -849,7 +856,7 @@ impl<'a> Number<'a> {
             // Only the drawing is clipped. The whole box still scrubs.
             let clip_right = unit_x.filter(|_| !suffix).map_or(max[0], |at| at - space::ICON);
             let _clip = dl.clip([x + BORDER, y + 2.0], [(clip_right - BORDER).max(x + BORDER), max[1] - 2.0]);
-            bare(|| theme::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit))
+            bare(|| crate::ui::kit::number::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit))
         };
         if moved {
             *value = if let Some([lo, hi]) = self.ends { now.clamp(lo.min(hi), lo.max(hi)) } else { now };
@@ -998,7 +1005,7 @@ impl Slider<'_> {
         ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32,
         [lo, hi]: [f32; 2], format: dear_imgui_rs::NumericFormat<'_, f32>, flags: dear_imgui_rs::SliderFlags,
     ) -> bool {
-        Boxed { tip, width, along: Some(theme::bar_fraction(*value, lo, hi)), ..Default::default() }.show(ui, |w| {
+        Boxed { tip, width, along: Some(crate::ui::kit::number::bar_fraction(*value, lo, hi)), ..Default::default() }.show(ui, |w| {
             ui.set_next_item_width(w);
             ui.slider_config(label, lo, hi).display_format(format).flags(flags).build(value)
         })
@@ -1035,7 +1042,7 @@ impl Slider<'_> {
         }
         let dl = theme::paint();
         let mid = on.min[1] + size::FIELD * 0.5;
-        let at = left + (right - left) * theme::bar_fraction(*value, lo, hi);
+        let at = left + (right - left) * crate::ui::kit::number::bar_fraction(*value, lo, hi);
         fill(&dl, on.min, on.max, well.face());
         fill(&dl, [left, mid - 1.0], [right, mid + 1.0], t::BUTTON_LINE);
         let active = if well.disabled { t::DISABLED } else { t::ACCENT };

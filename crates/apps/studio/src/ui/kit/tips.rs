@@ -172,7 +172,7 @@ fn words(label: &str) -> &str {
 }
 
 /// A control of the old panels was drawn as `label` and is the last item
-/// (`theme::press_box`): [`says`] takes its name from here.
+/// (`crate::ui::kit::touch::press_box`): [`says`] takes its name from here.
 pub(crate) fn drawn(label: &str) {
     // SAFETY: reads the last item's id on the UI thread's context.
     let id = unsafe { sys::igGetItemID() };

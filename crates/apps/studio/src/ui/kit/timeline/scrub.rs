@@ -137,7 +137,7 @@ pub fn transport(ui: &Ui, id: &str, t: Transport<'_>, scrub: Scrub<'_>) -> Optio
     let lift = ((SCRUB_H - theme::control_h()) * 0.5).round();
     ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], top + lift]);
     let (glyph, tip) = if t.playing { (icon::STOP, "Stop (Space)") } else { (icon::PLAY, "Play (Space)") };
-    if theme::icon_button(ui, glyph, &format!("{id}-play"), tip, t.playing) {
+    if crate::ui::kit::button::icon_button_sized(ui, glyph, &format!("{id}-play"), tip, t.playing, crate::theme::control_h()) {
         hit = Some(TransportHit::Play);
     }
     ui.same_line();

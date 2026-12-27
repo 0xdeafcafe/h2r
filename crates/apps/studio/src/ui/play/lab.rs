@@ -101,7 +101,7 @@ impl super::PlayUi {
             if self.play.lab_read_only() {
                 ui.text_colored(theme::DIM, "Player · read only");
             }
-            if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, "Disconnect game##lab-disconnect"), "Lets go of the game on the other Mac. It keeps running") {
+            if tips::told(ui, crate::ui::kit::button::Button::from_label("Disconnect game##lab-disconnect", crate::ui::kit::button::ButtonKind::Secondary).show(ui), "Lets go of the game on the other Mac. It keeps running") {
                 self.play.request(Request::Unpair);
             }
             return;

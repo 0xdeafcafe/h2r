@@ -99,13 +99,7 @@ impl PackageDraft {
     fn choose(&mut self, ui: &Ui, selected: &mut String, locals: &[Local]) {
         let width = ui.content_region_avail()[0].max(1.0);
         if locals.len() > 5 || !self.query.is_empty() {
-            theme::search(
-                ui,
-                "destination-search",
-                "Search local packages",
-                &mut self.query,
-                width,
-            );
+            crate::ui::kit::field::Search::new("destination-search", "Search local packages", width).show(ui, &mut self.query, &mut false).0;
         } else {
             crate::ui::kit::words::readout(ui, "Choose a local package", None);
         }

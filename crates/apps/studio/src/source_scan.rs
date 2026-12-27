@@ -1,5 +1,5 @@
 //! Studio's own source as the tests that hold it to a rule read it ("a fold
-//! is `theme::fold`", "a colour is a token"). They look for a call by its
+//! is `kit::disclosure::fold`", "a colour is a token"). They look for a call by its
 //! words, and those stand in other places too: in a comment, in the samples
 //! a scan is tested on, in the list of what it looks for. [`code`] has the
 //! calls alone, each where it is in the file.

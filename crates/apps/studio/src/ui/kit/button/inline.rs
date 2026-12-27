@@ -11,7 +11,7 @@ use crate::ui::kit::touch::{finish, mid, touch};
 
 /// A document link with a type glyph and caption.
 pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
-    let h = theme::pill_h();
+    let h = crate::ui::kit::tokens::size::BADGE;
     let glyph_width = ui.calc_text_size(shape)[0] + space::ICON;
     let width = theme::caption_width(ui, text) + 2.0 * space::WORD + glyph_width;
     let label = format!("   {text}###{id}");
@@ -23,7 +23,7 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     let [x, y] = on.min;
     let dl = theme::paint();
     let press = Press { selected: false, hovered: on.hovered, held: on.held };
-    theme::paint_pill_face(&dl, on.min, on.max, Face::Well, press);
+    crate::theme::paint_face(&dl, on.min, on.max, Face::Well, press);
     dl.add_text([x + space::WORD, theme::text_top(ui, y, h)], theme::ink(colour), shape);
     theme::caption_text(ui, &dl, [x + space::WORD + glyph_width, y + (h - theme::CAPTION_SIZE) * 0.5], theme::ink(t::TEXT), text);
     if on.focused {

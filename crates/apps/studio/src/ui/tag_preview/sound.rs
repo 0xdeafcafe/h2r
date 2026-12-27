@@ -163,7 +163,7 @@ impl Sound {
             (false, true) => (crate::theme::icon::PLAY, "Play the loop sample"),
             (false, false) => (crate::theme::icon::PLAY, "Play the preview"),
         };
-        if crate::theme::icon_button(ui, glyph, "sound-toggle", tip, playing) {
+        if crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, crate::theme::control_h()) {
             if playing {
                 app.sound_stop();
             } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {

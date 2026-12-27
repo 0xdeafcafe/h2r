@@ -6,11 +6,13 @@ use std::f32::consts::PI;
 
 use dear_imgui_rs::{DrawFlags, TextureId, Ui};
 
+use crate::ui::kit::{feedback::badge, touch::press_box};
+
 use super::{
     ACCENT, BOLD_FONT, CAPTION_FONT, CONTAINER_R, CONTROL_BORDER, CONTROL_BORDER_HOVER, DIM, FAINT, Face,
     IMAGE, MEDIUM_FONT, PICTURE_TIP, Paint, Press, RULE, TEXT, black, caption_line, faded,
-    card_nav_ring, fit, icon_size, ink, nav_ring, paint, paint_card_face, press_box, rgb, white,
-    wrap_lines, BADGE_PAD, EDGE, TIGHT, WINDOW_PADDING,
+    card_nav_ring, fit, icon_size, ink, nav_ring, paint, paint_card_face, rgb, white,
+    wrap_lines, EDGE, TIGHT, WINDOW_PADDING,
 };
 
 /// A level card: its least width, the most to a row, the gap
@@ -53,7 +55,7 @@ pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23
 /// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,
 /// a package or any other game. Every surface that shows a level with no
 /// picture draws [`poster`] in this tone: the Games page and
-/// the Open level picker's cards (`theme::map_card`).
+/// the Open level picker's cards (`crate::ui::kit::card::level::map_card`).
 #[cfg(feature = "native")]
 pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
     use level_sources::Mode;
@@ -208,17 +210,6 @@ fn poster_name(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], name: &str) {
     }
 }
 
-/// A caption pill whose top right is `corner`: a near-black wash over a
-/// picture, its words in `colour`.
-fn pill(ui: &Ui, dl: &Paint, corner: [f32; 2], colour: [f32; 4], text: &str) {
-    let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
-    let (h, pad) = (18.0, BADGE_PAD);
-    let w = ui.calc_text_size(text)[0] + 2.0 * pad;
-    let a = [(corner[0] - w).round(), corner[1]];
-    dl.add_rect(a, [corner[0], corner[1] + h], ink(PICTURE_TIP)).rounding(h * 0.5).filled(true).build();
-    dl.add_text([a[0] + pad, a[1] + ((h - ui.text_line_height()) * 0.5).round()], ink(colour), text);
-}
-
 /// What a recent level's card shows.
 pub struct CardLook<'a> {
     /// Its picture and its size in pixels; None draws its poster.
@@ -230,7 +221,7 @@ pub struct CardLook<'a> {
     pub glyph: &'a str,
     pub title: &'a str,
     pub line: &'a str,
-    /// A caption pill at the picture's top right ("2 h ago"); empty for none.
+    /// A caption badge at the picture's top right ("2 h ago"); empty for none.
     pub badge: &'a str,
 }
 
@@ -274,7 +265,7 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
     }
     dl.add_line([a[0], b[1] + 0.5], [b[0], b[1] + 0.5], ink(black(0.35))).build();
     if !card.badge.is_empty() {
-        pill(ui, &dl, [b[0] - 8.0, a[1] + 8.0], TEXT, card.badge);
+        badge::over(ui, &dl, [b[0] - 8.0, a[1] + 8.0], TEXT, PICTURE_TIP, card.badge);
     }
     let left = x + CARD_PAD[0];
     let room = (w - 2.0 * CARD_PAD[0]).max(1.0);

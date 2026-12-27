@@ -45,7 +45,7 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
     if groups.is_empty() {
         return;
     }
-    if !theme::fold(ui, format!("BSP areas##{id}-areas"), true) {
+    if !crate::ui::kit::disclosure::fold(ui, format!("BSP areas##{id}-areas"), true) {
         return;
     }
     let selected = app.areas.selected;
@@ -64,7 +64,7 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
     let mut hovered = None;
     for g in groups.iter() {
         let holds = selected.is_some_and(|t| t.tag == g.tag);
-        let node = theme::tree_node(
+        let node = crate::ui::kit::disclosure::tree_node(
             ui,
             &format!("{id}-bsp-{:08x}", g.tag.0),
             &format!("{} \u{b7} {} clusters \u{b7} {}", g.label, g.clusters.len(), faces_label(g.faces())),

@@ -11,7 +11,7 @@ use super::row;
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, mid, tight, touch};
-use crate::theme::{self, ButtonKind};
+use crate::{theme, ui::kit::button::ButtonKind};
 use crate::ui::tags::grid;
 
 const GAP: f32 = space::EDGE;

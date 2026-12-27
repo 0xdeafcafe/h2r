@@ -56,7 +56,7 @@ impl TagRequest {
     /// The button's width as [`Self::draw_as`] draws it.
     pub(super) fn width_as(ui: &Ui, icon: bool) -> f32 {
         let label = if icon { icon::SPARKLES.to_owned() } else { ask_label() };
-        theme::action_width(ui, &label, theme::ButtonKind::Secondary)
+        crate::ui::kit::bar::action_width(ui, &label, crate::ui::kit::button::ButtonKind::Secondary)
     }
 }
 

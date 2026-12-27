@@ -26,7 +26,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             Ok(drafts) if drafts.is_empty() => ui.text_disabled("No saved drafts"),
             Ok(drafts) => {
                 for draft in drafts {
-                    if theme::MenuEntry::new(&format!("{}###draft-{}", draft.title, draft.id)).show(ui) {
+                    if crate::ui::kit::menu::rich::MenuEntry::new(&format!("{}###draft-{}", draft.title, draft.id)).show(ui) {
                         open = Some(draft);
                     }
                 }
@@ -90,7 +90,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         let _ = app.cinematic_cue_apply();
     }
     let mut source_changed = false;
-    if theme::fold(ui, "Cinematic source", false)
+    if crate::ui::kit::disclosure::fold(ui, "Cinematic source", false)
         && let Some(draft) = app.cinematic_drafts.active.as_mut()
     {
         let tip = crate::ui::kit::tips::Tip::new("Script", "The whole cutscene, in the game's script language");

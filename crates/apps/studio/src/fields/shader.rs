@@ -80,7 +80,7 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
         .flat_map(|(&l, &n)| std::iter::repeat_n(l, n))
         .collect();
     for (pass, layer) in layers.into_iter().enumerate() {
-        let Some(_node) = crate::theme::tree_node(ui, &format!("shader-code-{pass}"), &format!("Pass {pass} in layer {layer}"), dear_imgui_rs::TreeNodeFlags::empty())
+        let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &format!("shader-code-{pass}"), &format!("Pass {pass} in layer {layer}"), dear_imgui_rs::TreeNodeFlags::empty())
         else {
             continue;
         };
@@ -133,7 +133,7 @@ fn override_box(
     actions: &mut Vec<Action>,
 ) {
     let id = format!("shader-override-{}", o.key.pass);
-    let Some(_node) = crate::theme::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
+    let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
     crate::ui::kit::words::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
@@ -236,7 +236,7 @@ fn push_reason(edited: bool, valid: bool, program: bool, conflict: bool, paired:
 /// One program: its warnings, then its listing and its WGSL, each in
 /// a read-only box.
 fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
-    let Some(_node) = crate::theme::tree_node(ui, &format!("shader-program-{id}"), title, dear_imgui_rs::TreeNodeFlags::empty())
+    let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &format!("shader-program-{id}"), title, dear_imgui_rs::TreeNodeFlags::empty())
     else {
         return;
     };

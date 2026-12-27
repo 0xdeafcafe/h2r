@@ -58,7 +58,7 @@ fn maps_dialog(ui: &Ui, app: &mut App, level: bool) {
     let (title, key) = if level { (LEVELS, "pose-level") } else { (SKIES, "pose-sky") };
     crate::ui::kit::dialog::dialog(ui, title, &mut want, [380.0, 320.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, &format!("{key}-search"), "Search maps", &mut query, width);
+        crate::ui::kit::field::Search::new(&format!("{key}-search"), "Search maps", width).show(ui, &mut query, &mut false).0;
         let groups = crate::app::pose_background::sky_groups(&maps, &query);
         if groups.is_empty() {
             crate::ui::states::empty(ui, if maps.is_empty() { "Open a disc or a folder of maps first" } else { "No map matches" });
@@ -68,7 +68,7 @@ fn maps_dialog(ui: &Ui, app: &mut App, level: bool) {
         theme::bounded_list(ui, &format!("##{key}-list"), width, 38.0, rows, 12, || {
             let inner = ui.content_region_avail()[0];
             for (group, names) in &groups {
-                theme::list_caption(ui, group);
+                crate::ui::kit::disclosure::list_caption(ui, group);
                 for (stem, title) in names {
                     let item = crate::ui::kit::menu::rich::MenuItem::new((), format!("{key}-{stem}"), icon::MAP, *title, format!("{stem}.map"))
                         .current(on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(stem)));
@@ -135,7 +135,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
                 if spots.is_empty() {
                     continue;
                 }
-                theme::list_caption(ui, caption);
+                crate::ui::kit::disclosure::list_caption(ui, caption);
                 for (i, s) in spots.iter().enumerate() {
                     let at = format!("{:.1}, {:.1}, {:.1}", s.position[0], s.position[1], s.position[2]);
                     let item = crate::ui::kit::menu::rich::MenuItem::new((), format!("pose-spot-{}-{i}", s.kind.name()), icon::MAP, s.name.as_str(), at)

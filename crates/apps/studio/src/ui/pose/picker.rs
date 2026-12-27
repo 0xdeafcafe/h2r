@@ -109,7 +109,7 @@ fn catalog_rows(
     let size = if height > 0.0 { [0.0, height.max(80.0)] } else { [0.0, 0.0] };
     theme::fixed_pane(ui, &format!("##{id}-list"), size, || {
         for g in &groups {
-            theme::list_caption(ui, g.map);
+            crate::ui::kit::disclosure::list_caption(ui, g.map);
             for r in &g.rows {
                 let mut four = [b' '; 4];
                 for (o, b) in four.iter_mut().zip(r.group.bytes()) {
@@ -152,7 +152,7 @@ pub(super) fn characters_dialog(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictu
     let mut picked = None;
     crate::ui::kit::dialog::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-character-search", "Search characters", &mut query, width);
+        crate::ui::kit::field::Search::new("pose-character-search", "Search characters", width).show(ui, &mut query, &mut false).0;
         let height = ui.content_region_avail()[1].max(160.0);
         picked = catalog_list(ui, app, &query, height, "pose-character", gpu, pictures, shown);
         false
@@ -175,7 +175,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
     let mut picked = None;
     crate::ui::kit::dialog::dialog(ui, SOUNDS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-sound-search", "Search sounds", &mut query, width);
+        crate::ui::kit::field::Search::new("pose-sound-search", "Search sounds", width).show(ui, &mut query, &mut false).0;
         let rows = match &rows {
             Some(Ok(rows)) => rows.as_slice(),
             Some(Err(why)) => {
@@ -199,7 +199,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
             for (id, name) in &shown {
                 let f = folder(name);
                 if last.as_deref() != Some(f.as_str()) {
-                    theme::list_caption(ui, if f.is_empty() { "Sounds" } else { &f });
+                    crate::ui::kit::disclosure::list_caption(ui, if f.is_empty() { "Sounds" } else { &f });
                     last = Some(f);
                 }
                 let short = name.rsplit(['\\', '/']).next().unwrap_or(name);

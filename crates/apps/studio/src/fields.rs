@@ -1021,9 +1021,9 @@ impl Cx<'_, '_> {
     }
 
     /// After a widget: seal the edit when it ends (a committed typing, or
-    /// a number box's scrub, `theme::number_settled`).
+    /// a number box's scrub, `crate::ui::kit::number::number_settled`).
     fn after(&mut self) {
-        if self.ui.is_item_deactivated_after_edit() || theme::number_settled() {
+        if self.ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled() {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
     }
@@ -1108,7 +1108,7 @@ impl Cx<'_, '_> {
         self.field_key(r);
         let default = self.numeric_default(f);
         let unit = self.guide(f).and_then(|g| g.unit).and_then(|(u, _)| row::suffix(u));
-        let numbers = theme::sheet_numbers(unit, default);
+        let numbers = crate::ui::kit::number::sheet_numbers(unit, default);
         // A reference's Open works on a read-only tag, and the kit's other
         // parts say why they are off themselves.
         let typed = matches!(
@@ -1140,7 +1140,7 @@ impl Cx<'_, '_> {
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
-                if self.boxed(r, None, width, None, |w| theme::number_hex(ui, "##v", &mut v, w, 4)) { // tip: the box round it has it
+                if self.boxed(r, None, width, None, |w| crate::ui::kit::number::number_hex(ui, "##v", &mut v, w, 4)) { // tip: the box round it has it
                     self.write(a, (v as u32).to_le_bytes().to_vec(), &f.name);
                 }
                 self.after();
@@ -1254,7 +1254,7 @@ impl Cx<'_, '_> {
                 self.st.keep = Some(Keep { tag: self.tag, address: r.address, from: i * n, number, words: sheet::grouped(over) });
             }
             refused = refused.or(got.refused);
-            seal |= ui.is_item_deactivated_after_edit() || theme::number_settled();
+            seal |= ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled();
         }
         if changed {
             let mut bytes = Vec::with_capacity(b.len());
@@ -1361,9 +1361,9 @@ impl Cx<'_, '_> {
                 ui.set_cursor_screen_pos(run_at(start, i, columns, each));
                 let mut shown = if degrees { value.to_degrees() } else { *value };
                 let was = shown;
-                let along = over.map(|(lo, hi, _)| theme::bar_fraction(shown, lo as f32, hi as f32));
+                let along = over.map(|(lo, hi, _)| crate::ui::kit::number::bar_fraction(shown, lo as f32, hi as f32));
                 let changed = self.boxed(r, row::axis(f, i), each, along, |w| {
-                    theme::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
+                    crate::ui::kit::number::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision) // tip: the box round it has it
                 })
                     // Degrees typed back as the box shows them are the radians
                     // stored, not their two places.
@@ -1421,20 +1421,20 @@ impl Cx<'_, '_> {
         self.boxed(r, None, w, None, |w| match view {
             View::Float => {
                 let mut x = f32::from_bits(v);
-                if theme::number_f32(ui, "##v", &mut x, w, 0.01, 4) { // tip: the box round it has it
+                if crate::ui::kit::number::number_f32(ui, "##v", &mut x, w, 0.01, 4) { // tip: the box round it has it
                     out = Some(x.to_le_bytes().to_vec());
                 }
             }
             View::Hex => {
                 let mut x = u64::from(v);
-                if theme::number_hex(ui, "##v", &mut x, w, n) { // tip: the box round it has it
+                if crate::ui::kit::number::number_hex(ui, "##v", &mut x, w, n) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }
             View::Int => {
                 let mut x = sign(u64::from(v), n);
                 let lim = 1i64 << (8 * n - 1);
-                if theme::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) { // tip: the box round it has it
+                if crate::ui::kit::number::number_i64(ui, "##v", &mut x, w, 0.2, -lim, lim - 1) { // tip: the box round it has it
                     out = Some(x.to_le_bytes()[..n].to_vec());
                 }
             }
@@ -1578,7 +1578,7 @@ impl Cx<'_, '_> {
 /// gives it.
 fn along(f: &Field, v: f64) -> Option<f32> {
     let range = field_range::of(f)?;
-    Some(theme::bar_fraction(v as f32, range.min? as f32, range.max? as f32))
+    Some(crate::ui::kit::number::bar_fraction(v as f32, range.min? as f32, range.max? as f32))
 }
 
 /// Where box `i` of a run goes, `columns` to a line from `start`.
@@ -2269,12 +2269,12 @@ group weap 0x10
 
             h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
-            assert!(crate::theme::number_typing().is_some(), "one click puts the box in typing");
+            assert!(crate::ui::kit::number::number_typing().is_some(), "one click puts the box in typing");
             h.step(&mut app, &Step::Type("4".into())).unwrap();
-            assert_eq!(crate::theme::number_typing().as_deref(), Some("4"), "the typed text replaces the value");
+            assert_eq!(crate::ui::kit::number::number_typing().as_deref(), Some("4"), "the typed text replaces the value");
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
             h.step(&mut app, &Step::Wait(2)).unwrap();
-            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
+            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::ui::kit::number::number_typing());
 
             assert!(
                 h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4),
@@ -2282,7 +2282,7 @@ group weap 0x10
                 h.studio.tags.panel.cursor_at(),
                 h.studio.tags.panel.editing_row(),
                 h.studio.tags.panel.cursor_by_keys(),
-                crate::theme::number_typing()
+                crate::ui::kit::number::number_typing()
             );
             assert!(h.studio.tags.panel.editing_row());
             let help = &h.studio.tags.panel.help_line;

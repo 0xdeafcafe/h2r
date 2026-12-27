@@ -187,7 +187,7 @@ pub fn ready(app: &mut App) -> bool {
 pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: &str, repo: bool) {
     let avail = ui.content_region_avail()[0];
     let focus = std::mem::take(&mut app.frame.library.focus);
-    theme::search_focus(ui, &format!("##library-bible-text-{id}"), "Search cards and articles", text, avail, focus);
+    crate::ui::kit::field::Search::new(&format!("##library-bible-text-{id}"), "Search cards and articles", avail).input(ui, text, &mut false, focus, dear_imgui_rs::InputTextFlags::empty()).0;
     let entries = app.reference.entries().to_vec();
     let notes = app.reference.notes().clone();
     let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();
@@ -217,10 +217,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
             match line {
                 Line::Group { key, label, count, open: is_open, depth } => {
                     let count = count.to_string();
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-{key}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: *depth,
                             open: Some(*is_open),
                             selected: false,
@@ -238,10 +238,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                     let (glyph, colour) = state_mark(e.state);
                     let selected = st.selected.as_deref() == Some(e.id.as_str());
                     let trailing = if app.reference.plan.contains(&e.id) { "In plan" } else { bible::state_name(e.state) };
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-card-{}", e.id),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected,
@@ -260,10 +260,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                 }
                 Line::Article { slug, title, summary } => {
                     let selected = st.selected.as_deref().and_then(|s| s.strip_prefix("article:")) == Some(slug.as_str());
-                    let hit = theme::tree_row(
+                    let hit = crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-article-{slug}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 3,
                             open: None,
                             selected,
@@ -282,10 +282,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                 }
                 Line::Source { title, detail, url } => {
                     let title = plain_title(title);
-                    theme::tree_row(
+                    crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-source-{title}-{url}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected: false,
@@ -300,10 +300,10 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                     }
                 }
                 Line::Retro(note) => {
-                    theme::tree_row(
+                    crate::ui::kit::disclosure::tree_row(
                         ui,
                         &format!("##bible-{id}-retro-{note}"),
-                        theme::TreeRow {
+                        crate::ui::kit::disclosure::TreeRow {
                             depth: 1,
                             open: None,
                             selected: false,
@@ -431,10 +431,10 @@ impl CardUi {
         let entry = Entry::of("", card);
         theme::caption(ui, fonts, &subtitle(&entry), None);
         let (_, colour) = state_mark(card.state);
-        theme::badge(ui, colour, bible::state_name(card.state));
+        crate::ui::kit::feedback::badge::badge(ui, colour, bible::state_name(card.state));
         if p.stale {
             ui.same_line();
-            theme::badge(ui, theme::WARN, "Captured on another disc");
+            crate::ui::kit::feedback::badge::badge(ui, theme::WARN, "Captured on another disc");
         }
         ui.spacing();
         if let Some(verb) = actions(ui, app, p, &read.pics) {
@@ -576,15 +576,15 @@ fn review(app: &mut App, p: &Page) {
 
 /// **Evidence**: the card's local captures, shown only here.
 fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics: &HashMap<String, Option<Arc<Picture>>>, id: &str) {
-    if !theme::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Evidence##card-evidence", p.captures.len(), true) {
         return;
     }
     ui.text_disabled("Local captures stay on this machine");
     for e in &p.card.evidence {
         if let Evidence::Local { map, bsp, tags } = e {
-            theme::kv(ui, "Seen in", &format!("{map}, BSP {bsp}"));
+            crate::ui::kit::row::facts::kv(ui, "Seen in", &format!("{map}, BSP {bsp}"));
             if !tags.is_empty() {
-                theme::kv(ui, "Tags", &tags.join(", "));
+                crate::ui::kit::row::facts::kv(ui, "Tags", &tags.join(", "));
             }
         }
     }
@@ -594,7 +594,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
     }
     for c in &p.captures {
         let Some(Some(pic)) = pics.get(&c.id) else {
-            theme::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
+            crate::ui::kit::row::facts::kv(ui, &c.id, if c.png.is_some() { "does not read" } else { "not captured on this disc" });
             continue;
         };
         theme::caption_label(ui, &c.id);
@@ -608,7 +608,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
 /// **Measured values**: each with its number, and whether it was measured,
 /// estimated (`~`) or authored.
 fn measured(ui: &Ui, p: &Page) {
-    if !theme::fold_count(ui, "Measured values##card-values", p.values.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Measured values##card-values", p.values.len(), true) {
         return;
     }
     if p.values.is_empty() {
@@ -617,14 +617,14 @@ fn measured(ui: &Ui, p: &Page) {
     }
     for v in &p.values {
         let note = if v.absent { "not measured on this machine".to_owned() } else { v.source.to_owned() };
-        theme::kv(ui, &v.name, &format!("{}  ({note})", v.shown));
+        crate::ui::kit::row::facts::kv(ui, &v.name, &format!("{}  ({note})", v.shown));
     }
 }
 
 /// **Rules**: what to do (the card's rules with their numbers in), then
 /// what to avoid.
 fn rules(ui: &Ui, p: &Page) {
-    if !theme::fold_count(ui, "Rules##card-rules", p.resolved.rules.len() + p.card.avoid.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Rules##card-rules", p.resolved.rules.len() + p.card.avoid.len(), true) {
         return;
     }
     if !p.card.feels.is_empty() {
@@ -653,7 +653,7 @@ fn sources(ui: &Ui, p: &Page) {
             Evidence::Local { .. } => None,
         })
         .collect();
-    if !theme::fold_count(ui, "Sources##card-sources", published.len(), false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Sources##card-sources", published.len(), false) {
         return;
     }
     if published.is_empty() {
@@ -661,7 +661,7 @@ fn sources(ui: &Ui, p: &Page) {
     }
     for (title, author, url, section, observation) in published {
         let by = [author.as_str(), section.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
-        theme::kv(ui, title, &by);
+        crate::ui::kit::row::facts::kv(ui, title, &by);
         if ui.is_item_hovered() && !url.is_empty() {
             tips::says(ui, theme::fit(ui, url, 520.0));
         }
@@ -675,12 +675,12 @@ fn sources(ui: &Ui, p: &Page) {
 fn applications(ui: &Ui, app: &mut App, p: &Page) {
     let card = &p.card;
     let count = usize::from(card.review.application.is_some());
-    if !theme::fold_count(ui, "Applications##card-applications", count, false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Applications##card-applications", count, false) {
         return;
     }
     match &card.review.application {
         Some(a) => {
-            if theme::kv_link(ui, "card-application", "Application", a) {
+            if crate::ui::kit::row::facts::kv_link(ui, "card-application", "Application", a) {
                 app.reference_open(a);
             }
         }

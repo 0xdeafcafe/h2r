@@ -338,7 +338,7 @@ thread_local! {
 /// The right-click menu of the last item (a tab, a row, a tree item, a
 /// field): opened against that item, never over it
 /// ([`place`]), with the menus' look and padding. Its rows
-/// are [`crate::theme::MenuEntry`]s. `id` names the menu, one per item.
+/// are [`crate::ui::kit::menu::rich::MenuEntry`]s. `id` names the menu, one per item.
 pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {

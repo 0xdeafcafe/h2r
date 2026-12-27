@@ -191,6 +191,7 @@ pub(crate) mod size {
     pub(crate) const ARROW: f32 = 20.0;
     pub(crate) const ICON: f32 = 16.0;
     pub(crate) const CHIP: f32 = 24.0;
+    pub(crate) const BADGE: f32 = 18.0;
     /// A document tab, and the line under the strip.
     pub(crate) const TAB: f32 = 22.0;
     pub(crate) const TAB_LINE: f32 = 2.0;
@@ -271,6 +272,7 @@ pub(crate) mod space {
     pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;
     pub(crate) const FACT_ROW: f32 = 2.5;
     pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
+    pub(crate) const LEVEL_CARD_GAP: f32 = 12.0;
 
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;
@@ -278,6 +280,7 @@ pub(crate) mod space {
     pub(crate) const FIELD: f32 = 4.0;
     /// Beside a button's word, a tab's, a menu's.
     pub(crate) const WORD: f32 = 8.0;
+    pub(crate) const BADGE: f32 = 8.0;
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;

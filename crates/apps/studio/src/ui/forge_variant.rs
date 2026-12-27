@@ -163,7 +163,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
 /// A [`crate::ui::kit::button::picker`] in an action row.
 fn picker(row: &mut crate::ui::kit::bar::ActionGroup, text: &str, id: &str) -> bool {
     let label = format!("{text}{}", crate::theme::ELLIPSIS);
-    let width = crate::ui::kit::bar::action_width(row.ui(), &label, theme::ButtonKind::Ghost);
+    let width = crate::ui::kit::bar::action_width(row.ui(), &label, crate::ui::kit::button::ButtonKind::Ghost);
     row.item(width, |ui| crate::ui::kit::button::picker(ui, text, id)) // tip: the caller's
 }
 
@@ -179,7 +179,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
     crate::ui::kit::dialog::dialog(ui, OPEN_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
         theme::section(ui, "Forge variants");
-        if theme::search(ui, "forge-open-search", "Search variants", &mut st.query, width) {
+        if crate::ui::kit::field::Search::new("forge-open-search", "Search variants", width).show(ui, &mut st.query, &mut false).0 {
             st.listed = None;
         }
         let groups = st.listed.get_or_insert_with(|| {
@@ -212,7 +212,7 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
         theme::bounded_list(ui, "##forge-open-list", width, 36.0, count, 10, || {
             let inner = ui.content_region_avail()[0];
             for (map, rows) in groups.iter() {
-                theme::list_caption(ui, map);
+                crate::ui::kit::disclosure::list_caption(ui, map);
                 for (asset, name, what) in rows {
                     let item = crate::ui::kit::menu::rich::MenuItem::new((), asset.clone(), icon::MAP, name.clone(), what.clone());
                     if crate::ui::kit::menu::rich::rich_row(ui, &item, inner) {
@@ -328,7 +328,7 @@ fn bar(ui: &Ui, label: &str, used: u64, limit: u64) {
 /// something in, from the game's own counts (`forge::budget_of`). The full
 /// limits are `forge.budget`.
 fn budget_fold(ui: &Ui, app: &App, open: &Open) {
-    if !theme::fold(ui, "Budget##forge-budget", false) {
+    if !crate::ui::kit::disclosure::fold(ui, "Budget##forge-budget", false) {
         return;
     }
     let b = crate::app::forge_mode::budget(&open.doc);
@@ -416,12 +416,12 @@ fn field_control(ui: &Ui, st: &mut ForgeVariantUi, target: &str, field: &str, va
         let changed = match value {
             FieldValue::Int(_) => {
                 let mut i = entry.1[0] as i64;
-                let changed = tips::told(ui, theme::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000), format!("{field}: drag, or type a whole number"));
+                let changed = tips::told(ui, crate::ui::kit::number::number_i64(ui, &id, &mut i, width, 0.2, -1_000_000_000, 1_000_000_000), format!("{field}: drag, or type a whole number"));
                 entry.1[0] = i as f32;
                 changed
             }
-            FieldValue::Float(_) => tips::told(ui, theme::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3), format!("{field}: drag, or type a number")),
-            _ => tips::told(ui, theme::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true), format!("{field}: drag a number, or type it")),
+            FieldValue::Float(_) => tips::told(ui, crate::ui::kit::number::number_f32(ui, &id, &mut entry.1[0], width, 0.05, 3), format!("{field}: drag, or type a number")),
+            _ => tips::told(ui, crate::ui::kit::number::number_row_f32(ui, &id, &mut entry.1, width, 0.05, 3, true), format!("{field}: drag a number, or type it")),
         };
         if changed {
             st.pending = Some(Pending {
@@ -633,7 +633,7 @@ pub(super) fn window(
             }
             picker_dialog(ui, app, st, actions);
             live(ui, app, actions);
-            if theme::fold(ui, "Live upload##forge-live", false) {
+            if crate::ui::kit::disclosure::fold(ui, "Live upload##forge-live", false) {
                 live_account(ui, app, actions);
             }
             if let Some(open) = &app.forge_variants.open {
@@ -647,9 +647,9 @@ pub(super) fn window(
                 selected_block(ui, app, open, actions);
             }
             let Some(open) = &app.forge_variants.open else { return };
-            if theme::fold_count(ui, "Placements", rows.len(), true) {
+            if crate::ui::kit::disclosure::fold_count(ui, "Placements", rows.len(), true) {
                 let width = ui.content_region_avail()[0];
-                theme::search(ui, "forge-placement-search", "Find a placement", &mut st.placement_query, width);
+                crate::ui::kit::field::Search::new("forge-placement-search", "Find a placement", width).show(ui, &mut st.placement_query, &mut false).0;
                 let visible: Vec<_> = rows.iter().filter(|thing| placement_matches(thing, &st.placement_query)).collect();
                 if visible.is_empty() {
                     ui.text_disabled(if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." });
@@ -700,7 +700,7 @@ pub(super) fn window(
                 }
             }
             commit_pending(ui, app, st, actions);
-            if theme::fold(ui, "Add placement##forge-palette-fold", true) {
+            if crate::ui::kit::disclosure::fold(ui, "Add placement##forge-palette-fold", true) {
                 palette.inline(ui, app, gpu, pictures);
             }
         });

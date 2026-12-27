@@ -18,7 +18,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
     for (index, (directory, files)) in view.directories.iter().enumerate() {
         let label = if directory.is_empty() { "/" } else { directory };
         let shown = crate::ui::kit::overlay::fit_text(ui, label, ui.content_region_avail()[0].max(40.0));
-        let tree = theme::tree_node_with_glyph(ui, &format!("evolved-dir-{index}"), &shown, TreeNodeFlags::empty(), None);
+        let tree = crate::ui::kit::disclosure::tree_node_with_glyph(ui, &format!("evolved-dir-{index}"), &shown, TreeNodeFlags::empty(), None);
         if shown != label { tips::says(ui, label); }
         if let Some(_tree) = tree {
             let columns = section_column(ui, &[("Package", ""), ("Size", "B")]);
@@ -55,7 +55,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
     if let Some(scenario) = &view.scenario {
         theme::group_header(ui, "Decoded scenario");
         ui.text_disabled(format!("{} BSPs · {} player starts · {} trigger volumes", scenario.bsps.len(), scenario.player_starts.len(), scenario.trigger_volumes));
-        if let Some(_tree) = theme::tree_node_with_glyph(ui, "evolved-player-starts", "Player starts", TreeNodeFlags::empty(), None) {
+        if let Some(_tree) = crate::ui::kit::disclosure::tree_node_with_glyph(ui, "evolved-player-starts", "Player starts", TreeNodeFlags::empty(), None) {
             let column = section_column(ui, &[("Start", ""), ("Position", "world units")]);
             for (index, position) in scenario.player_starts.iter().enumerate() {
                 fact_row(ui, &format!("Start {index}"), "", &format!("{:.3}, {:.3}, {:.3}", position[0], position[1], position[2]), column, None);

@@ -141,7 +141,7 @@ fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
 /// The searchable multi-select of maps, grouped as the level picker
 /// groups them, each group with a select all.
 fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
-    theme::search(ui, "lq-search", "Search maps", &mut d.query, 260.0);
+    crate::ui::kit::field::Search::new("lq-search", "Search maps", 260.0).show(ui, &mut d.query, &mut false).0;
     ui.same_line();
     crate::ui::kit::words::readout(ui, &format!("{} ticked", d.picked.len()), None);
     if sections.is_empty() {

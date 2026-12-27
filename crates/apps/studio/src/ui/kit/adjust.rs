@@ -327,7 +327,7 @@ pub(crate) fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [
     for (v, this_is_upper) in [(*lo, false), (*hi, true)] {
         let held = (active || on.focused) && this_is_upper == upper;
         let colour = if held { t::ACCENT } else if hovered { t::TEXT } else { t::DIM };
-        dl.add_rect([to_x(v) - 2.0, y + 2.0], [to_x(v) + 2.0, y + h - 2.0], theme::ink(colour)).rounding(theme::pill_r(4.0)).filled(true).build();
+        dl.add_rect([to_x(v) - 2.0, y + 2.0], [to_x(v) + 2.0, y + h - 2.0], theme::ink(colour)).filled(true).build();
     }
     on.ring(ui, &dl, false);
     if hovered || active {

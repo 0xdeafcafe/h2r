@@ -37,7 +37,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
 }
 
 fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
-    if let Some(_combo) = theme::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) { // tip: the caller's
+    if let Some(_combo) = crate::ui::kit::field::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) { // tip: the caller's
         for &s in steps {
             if crate::ui::kit::row::option_row(ui, format!("{s}{suffix}"), s == *value) {
                 *value = s;
@@ -152,7 +152,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     crate::ui::kit::menu::rich::menu_group(ui, "Gravity's slope limit", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let o = &mut app.tool_options;
-    if theme::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
+    if crate::ui::kit::number::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
         o.max_slope = if o.max_slope.is_finite() { o.max_slope.clamp(0.0, 90.0) } else { 45.0 };
     }
     tips::says(ui, "With gravity, a nudge onto a surface steeper than this is refused");
@@ -165,7 +165,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
         if axis != 0 {
             ui.same_line();
         }
-        tips::told(ui, theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]), "Gives each new object a different turn this way");
+        tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]), "Gives each new object a different turn this way");
     }
 }
 

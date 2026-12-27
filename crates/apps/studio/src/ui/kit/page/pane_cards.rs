@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::ButtonKind;
+use crate::ui::kit::button::ButtonKind;
 use crate::ui::kit::drawer::Act;
 use crate::ui::kit::form::layout::field_column;
 use crate::ui::kit::number::ValueBar;

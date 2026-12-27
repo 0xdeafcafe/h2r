@@ -139,13 +139,7 @@ impl Palette {
         if app.loaded_map() != Some(open.map.as_str()) {
             ui.text_wrapped(format!("Load {} to place items on its surfaces.", open.map));
         }
-        let mut changed = theme::search(
-            ui,
-            "forge-palette-search",
-            "Search the palette",
-            &mut self.query,
-            width,
-        );
+        let mut changed = crate::ui::kit::field::Search::new("forge-palette-search", "Search the palette", width).show(ui, &mut self.query, &mut false).0;
         crate::ui::kit::bar::action_group(ui, |group| {
             for (key, label) in std::iter::once(("", "All")).chain(categories()) {
                 let w = crate::ui::kit::button::filter_chip_width(ui, None, label);
@@ -186,7 +180,7 @@ impl Palette {
             library.problems.as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
         if !problems.is_empty() {
             crate::ui::kit::words::note(ui, problem_summary(&problems), Some(theme::WARN));
-            if theme::fold(ui, "Details###forge-palette-problems", false) {
+            if crate::ui::kit::disclosure::fold(ui, "Details###forge-palette-problems", false) {
                 for problem in &problems {
                     ui.text_wrapped(problem);
                 }

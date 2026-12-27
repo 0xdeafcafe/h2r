@@ -92,7 +92,7 @@ pub(crate) fn action_group<R>(ui: &Ui, body: impl FnOnce(&mut ActionGroup<'_>) -
 }
 
 /// The width a command, including an exact-label command, takes in a group.
-pub(crate) fn action_width(ui: &Ui, label: &str, kind: theme::ButtonKind) -> f32 {
+pub(crate) fn action_width(ui: &Ui, label: &str, kind: crate::ui::kit::button::ButtonKind) -> f32 {
     Button::from_label(label, kind).natural(ui)
 }
 
@@ -112,23 +112,23 @@ impl<'ui> ActionGroup<'ui> {
         out
     }
 
-    pub(crate) fn button(&mut self, label: &str, kind: theme::ButtonKind) -> bool {
+    pub(crate) fn button(&mut self, label: &str, kind: crate::ui::kit::button::ButtonKind) -> bool {
         let button = Button::from_label(label, kind);
         self.item(button.natural(self.ui), |ui| button.show(ui))
     }
 
     pub(crate) fn action_off(&mut self, words: &str, id: &str, off: Option<&str>) -> bool {
-        let width = action_width(self.ui, words, theme::ButtonKind::Secondary);
+        let width = action_width(self.ui, words, crate::ui::kit::button::ButtonKind::Secondary);
         self.item(width, |ui| button::action_off(ui, words, id, off))
     }
 
     pub(crate) fn primary_action_off(&mut self, words: &str, id: &str, off: Option<&str>) -> bool {
-        let width = action_width(self.ui, words, theme::ButtonKind::Primary);
+        let width = action_width(self.ui, words, crate::ui::kit::button::ButtonKind::Primary);
         self.item(width, |ui| button::primary_action_off(ui, words, id, off))
     }
 
     pub(crate) fn ghost(&mut self, words: &str, id: &str) -> bool {
-        let width = action_width(self.ui, words, theme::ButtonKind::Ghost);
+        let width = action_width(self.ui, words, crate::ui::kit::button::ButtonKind::Ghost);
         self.item(width, |ui| button::ghost(ui, words, id))
     }
 }
@@ -635,7 +635,7 @@ mod tests {
 #[cfg(test)]
 mod action_tests {
     use super::*;
-    use crate::theme::ButtonKind;
+    use crate::ui::kit::button::ButtonKind;
 
     #[test]
     fn an_item_fits_up_to_the_edge_and_wraps_past_it() {

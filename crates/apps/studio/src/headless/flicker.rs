@@ -110,7 +110,7 @@ fn still_pages_draw_the_same_frame_again() {
 fn rows(ui: &dear_imgui_rs::Ui, n: usize) {
     ui.window("##flicker-rows").position([0.0, 0.0], dear_imgui_rs::Condition::Always).size([320.0, 600.0], dear_imgui_rs::Condition::Always).build(|| {
         for i in 0..n {
-            theme::tree_row(ui, &format!("##flicker-tree-{i}"), theme::TreeRow { label: "a row", ..theme::TreeRow::default() });
+            crate::ui::kit::disclosure::tree_row(ui, &format!("##flicker-tree-{i}"), crate::ui::kit::disclosure::TreeRow { label: "a row", ..crate::ui::kit::disclosure::TreeRow::default() });
         }
         for i in 0..n {
             let look = crate::ui::kit::menu::rich::MenuRowLook {

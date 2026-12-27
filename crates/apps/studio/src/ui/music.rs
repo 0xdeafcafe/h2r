@@ -23,7 +23,7 @@ use sound_edit::Looping;
 use crate::app::music::{self, PIECES, Plan, Sequenced, Span};
 use crate::app::mixes::MixAction;
 use crate::app::{Action, App};
-use crate::theme::{self, ValueBar, icon};
+use crate::{theme::{self, icon}, ui::kit::number::ValueBar};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::ui::kit::tips;

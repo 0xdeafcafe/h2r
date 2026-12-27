@@ -14,7 +14,7 @@ use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::app::App;
 use crate::app::place_tools::{AreaKind, Item};
-use crate::theme::{self, ButtonKind, ValueBar, icon};
+use crate::{theme::{self, icon}, ui::kit::button::ButtonKind, ui::kit::number::ValueBar};
 use crate::ui::kit::tips;
 use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Yaw};
@@ -42,10 +42,10 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     if app.session.scenario().is_none() {
         return;
     }
-    if theme::fold(ui, "Scatter", false) {
+    if crate::ui::kit::disclosure::fold(ui, "Scatter", false) {
         scatter_section(ui, app);
     }
-    if theme::fold(ui, "Launcher", false) {
+    if crate::ui::kit::disclosure::fold(ui, "Launcher", false) {
         launcher_section(ui, app);
     }
 }
@@ -194,7 +194,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     let palette_len = app.session.scenario().map_or(0, |s| s.block(tool.item.block).palette.len());
     if has_palette && tool.item.like.is_none() {
         let current = tool.item.palette.unwrap_or(0);
-        if let Some(_c) = tips::told(ui, theme::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0), "Object: what is placed at each point") {
+        if let Some(_c) = tips::told(ui, crate::ui::kit::field::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0), "Object: what is placed at each point") {
             for i in 0..palette_len {
                 if crate::ui::kit::row::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
                     (tool.item.palette, tool.item.tag) = (Some(i), None);
@@ -428,7 +428,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
         Err(e) => ui.text_disabled(e),
     }
     let Ok(plan) = plan else { return };
-    if tips::told(ui, theme::button(ui, "Aim launcher##launcher-apply", ButtonKind::Primary), "Sets the launcher's push so a player lands on the target") {
+    if tips::told(ui, crate::ui::kit::button::Button::from_label("Aim launcher##launcher-apply", ButtonKind::Primary).show(ui), "Sets the launcher's push so a player lands on the target") {
         match app.launcher_write(&info, &plan) {
             Ok(w) => {
                 let mut said = format!("aimed {} {index}", block.name());

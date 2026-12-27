@@ -163,7 +163,7 @@ fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if std::mem::take(&mut viewport.menus.focus) {
         ui.set_keyboard_focus_here();
     }
-    theme::search(ui, "##viewport-add-search", "Search what to add", &mut viewport.menus.query, width);
+    crate::ui::kit::field::Search::new("##viewport-add-search", "Search what to add", width).show(ui, &mut viewport.menus.query, &mut false).0;
     let mut pick = None;
     if ui.is_key_pressed(Key::Enter) {
         pick = first_pick(&rows);

@@ -70,7 +70,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let choosing = ui.is_popup_open(GROUP_POPUP);
     let mut show_group = true;
     if let Some(_list) = crate::ui::kit::dialog::auto_dialog(ui, GROUP_POPUP, Some(&mut show_group)) {
-        theme::search(ui, "create-tag-group-search", "Search the tag types", &mut draft.query, width);
+        crate::ui::kit::field::Search::new("create-tag-group-search", "Search the tag types", width).show(ui, &mut draft.query, &mut false).0;
         let words: Vec<String> = draft.query.split_whitespace().map(str::to_lowercase).collect();
         let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));

@@ -20,7 +20,7 @@ use crate::app::App;
 use crate::app::anim::{AnimError, FacePose};
 use crate::app::pose::{self, View};
 use crate::app::pose_catalog;
-use crate::theme::{self, ButtonKind, ValueBar, icon};
+use crate::{theme::{self, icon}, ui::kit::button::ButtonKind, ui::kit::number::ValueBar};
 use crate::viewport::Gpu;
 
 mod background;
@@ -274,7 +274,7 @@ pub(super) fn choose(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut M
     let mut picked = None;
     crate::ui::kit::pane::section_card::card_filling(ui, "##pose-choose-card", crate::ui::kit::pane::section_card::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-body-search", FIND, &mut query, width);
+        crate::ui::kit::field::Search::new("pose-body-search", FIND, width).show(ui, &mut query, &mut false).0;
         picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, &mut st.row_pictures);
     });
     app.pose.characters.query = query;

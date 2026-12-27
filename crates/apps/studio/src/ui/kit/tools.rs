@@ -216,12 +216,12 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
-    dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], theme::ink(colour)).rounding(theme::pill_r(h - 2.0)).filled(true).build();
-    paint_mark(ui, &dl, mark, [x + theme::BADGE_PAD + size::ICON * 0.5, y + h * 0.5], size::ICON, theme::ink(theme::geo::BADGE_INK), false);
+    dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], theme::ink(colour)).filled(true).build();
+    paint_mark(ui, &dl, mark, [x + crate::ui::kit::tokens::space::BADGE + size::ICON * 0.5, y + h * 0.5], size::ICON, theme::ink(theme::geo::BADGE_INK), false);
     theme::caption_text(
         ui,
         &dl,
-        [x + theme::BADGE_PAD + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        [x + crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
         theme::ink(theme::geo::BADGE_INK),
         text,
     );
@@ -230,7 +230,7 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
 
 /// The width a [`mark_badge`] of `text` takes.
 fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
-    2.0 * theme::BADGE_PAD + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
+    2.0 * crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
 }
 
 /// The head of a last-operation card or strip: the operation's mark and

@@ -13,7 +13,7 @@ use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::WholeAction;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
-use crate::theme::{self, ButtonKind};
+use crate::{theme, ui::kit::button::ButtonKind};
 use crate::ui::kit::view_head::HeadAction;
 use crate::ui::kit::view_head::PageHead;
 use crate::ui::kit::view_head::ViewState;

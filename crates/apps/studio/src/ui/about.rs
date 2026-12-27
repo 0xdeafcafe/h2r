@@ -54,7 +54,7 @@ use super::{interact, map_list::MapListUi};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
-use crate::theme::{self, ButtonKind, Fonts};
+use crate::{theme::{self, Fonts}, ui::kit::button::ButtonKind};
 use crate::ui::kit::card::captioned::Captioned;
 #[cfg(test)]
 use crate::ui::kit::card::cover_uv;
@@ -248,13 +248,13 @@ fn footer_row(ui: &Ui, width: f32) -> bool {
     theme::section_gap(ui);
     let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
     let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
-    let copy_w = theme::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    if tips::told(ui, ButtonKind::Secondary.draw_sized(ui, label, copy_w), "Copies the version, the commit and this Mac's details, to paste in a report") {
+    let copy_w = crate::ui::kit::bar::action_width(ui, "Copy version info", ButtonKind::Secondary);
+    if tips::told(ui, crate::ui::kit::button::Button::from_label(label.as_ref(), ButtonKind::Secondary).width(copy_w).show(ui), "Copies the version, the commit and this Mac's details, to paste in a report") {
         interact::set_system_text(ui, &version_text());
         COPIED_AT.with(|t| t.set(ui.time()));
     }
     ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
-    let ok = tips::told(ui, ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W), "Closes this window");
+    let ok = tips::told(ui, crate::ui::kit::button::Button::from_label("OK###about-ok", ButtonKind::Primary).width(OK_W).show(ui), "Closes this window");
     theme::enter_ring(ui);
     ok || crate::ui::kit::popup_anchor::enter_pressed(ui)
 }
@@ -266,7 +266,7 @@ fn words(ui: &Ui, fonts: &Fonts) {
     crate::ui::kit::words::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
     ui.dummy([0.0, 4.0]);
     for (label, value) in build_rows() {
-        theme::kv(ui, label, &value);
+        crate::ui::kit::row::facts::kv(ui, label, &value);
     }
 
     theme::group_header(ui, "After H2EK");
@@ -309,12 +309,12 @@ fn key_hints(ui: &Ui) {
     ];
     let hints: Vec<_> = hints.iter().filter(|(key, _)| !key.is_empty()).collect();
     let half = (ui.content_region_avail()[0] * 0.5).floor();
-    let pairs = hints.iter().all(|(key, what)| theme::key_hint_width(ui, key, what) <= half - 12.0);
+    let pairs = hints.iter().all(|(key, what)| crate::ui::kit::feedback::badge::key_hint_width(ui, key, what) <= half - 12.0);
     for (i, (key, what)) in hints.iter().enumerate() {
         if pairs && i % 2 == 1 {
             ui.same_line_with_pos(half);
         }
-        theme::key_hint(ui, key, what);
+        crate::ui::kit::feedback::badge::key_hint(ui, key, what);
     }
 }
 

@@ -12,7 +12,7 @@ use crate::ui::kit::row::list_row;
 use crate::ui::kit::tabs::segmented;
 use crate::ui::kit::view_head::{HeadAction, PageHead, ViewState, WriteChip, page_header, page_section, view_state};
 use crate::ui::kit::words::note;
-use crate::theme::{self, ButtonKind, Density, ValueBar};
+use crate::{theme::{self, Density}, ui::kit::button::ButtonKind, ui::kit::number::ValueBar};
 
 pub(crate) fn draw(ui: &Ui, density: Density) {
     let _density = theme::density(ui, density);
@@ -36,7 +36,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             kit_pane(ui, "##choices", column, || {
                 theme::group_header(ui, "Selection");
                 let _ = segmented(ui, &["Path", "Related", "Similar"], "catalogue-tabs", 0);
-                theme::search(ui, "catalogue-search", "Search tags", &mut String::new(), ui.content_region_avail()[0]);
+                crate::ui::kit::field::Search::new("catalogue-search", "Search tags", ui.content_region_avail()[0]).show(ui, &mut String::new(), &mut false).0;
                 for (i, name) in ["Environment", "Lighting", "Sky", "Water"].iter().enumerate() {
                     list_row(ui, name, i == 1);
                 }
@@ -53,7 +53,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                 let column = field_column(ui, &labels);
                 for ((label, unit), mut number) in labels.into_iter().zip([0.5, 2.0]) {
                     field_row(ui, label, unit, column, |width| {
-                        theme::number_f32(ui, &format!("##{label}"), &mut number, width, 0.01, 2);
+                        crate::ui::kit::number::number_f32(ui, &format!("##{label}"), &mut number, width, 0.01, 2);
                     });
                 }
                 theme::group_header(ui, "Actions");
@@ -70,7 +70,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                     ("Connected", theme::OK), ("Checking", theme::INFO),
                     ("Unsaved changes", theme::WARN), ("Failed", theme::ERROR),
                 ] {
-                    theme::badge(ui, colour, label);
+                    crate::ui::kit::feedback::badge::badge(ui, colour, label);
                 }
             });
             panels(ui, column);
@@ -217,7 +217,7 @@ fn page_specimen(ui: &Ui, i: usize) {
         value_row(ui, &id("exposure"), names[0].0, &mut exposure, bar(-4.0, 4.0, 2, "EV"), column);
         value_row(ui, &id("sun"), names[1].0, &mut sun, bar(0.0, 200_000.0, 1, "lx"), column);
         field_row(ui, names[2].0, names[2].1, column, |width| {
-            theme::number_f32(ui, &format!("##kit-fog-{i}"), &mut fog, width.min(160.0), 0.1, 1);
+            crate::ui::kit::number::number_f32(ui, &format!("##kit-fog-{i}"), &mut fog, width.min(160.0), 0.1, 1);
         });
         field_note(ui, "Fog start must be 0 m or more.", column, Some(theme::ERROR));
         action_row(ui, column, |row| {
@@ -230,10 +230,10 @@ fn page_specimen(ui: &Ui, i: usize) {
         let names = [("Weather", ""), ("Cloud layer", "")];
         let column = section_column(ui, &names);
         field_row(ui, names[0].0, names[0].1, column, |width| {
-            theme::field_button(ui, &id("weather"), "Overcast", theme::Trail::Chevron, width.min(220.0));
+            crate::ui::kit::field::launcher::field_button(ui, &id("weather"), "Overcast", crate::ui::kit::field::launcher::Trail::Chevron, width.min(220.0));
         });
         field_row(ui, names[1].0, names[1].1, column, |width| {
-            theme::field_button(ui, &id("clouds"), LONG_PATH, theme::Trail::Ellipsis, width);
+            crate::ui::kit::field::launcher::field_button(ui, &id("clouds"), LONG_PATH, crate::ui::kit::field::launcher::Trail::Ellipsis, width);
         });
         field_note(ui, "Changed. The map shipped with none.", column, None);
     }
@@ -268,7 +268,7 @@ fn states_specimen(ui: &Ui, i: usize) {
 fn bad_fixed_column(ui: &Ui) {
     let mut v = 125_000.0;
     row_label(ui, "Sun intensity, global multiplier", 104.0);
-    theme::number_f32(ui, "##kit-bad-fixed", &mut v, ui.content_region_avail()[0], 1.0, 1);
+    crate::ui::kit::number::number_f32(ui, "##kit-bad-fixed", &mut v, ui.content_region_avail()[0], 1.0, 1);
 }
 
 fn bad_cut_value(ui: &Ui) {
@@ -285,7 +285,7 @@ fn bad_error(ui: &Ui) {
 /// What the write chip replaces: a view's own save word, which can go
 /// stale and says nothing of where the edit goes.
 fn bad_own_save(ui: &Ui) {
-    theme::badge(ui, theme::OK, "Saved");
+    crate::ui::kit::feedback::badge::badge(ui, theme::OK, "Saved");
     ui.same_line();
     action(ui, "Save", "kit-bad-save");
 }

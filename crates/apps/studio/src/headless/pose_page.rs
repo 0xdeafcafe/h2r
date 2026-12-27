@@ -708,7 +708,7 @@ fn studio_list_states_2x() {
 }
 
 fn card_states_at(scale: f32, suffix: &str) {
-    use crate::theme::{self, ButtonKind, Density};
+    use crate::{theme::{self, Density}, ui::kit::button::ButtonKind};
     use crate::ui::kit::pane::section_card::CardHead;
     use crate::ui::kit::drawer::Act;
     let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -731,8 +731,8 @@ fn card_states_at(scale: f32, suffix: &str) {
                 crate::ui::kit::pane::section_card::card(ui, "##open", CardHead::new("Bone"), || {
                     crate::ui::kit::words::readout(ui, "l_forearm under l_upperarm", Some(theme::TEXT));
                     let mut v = 0.4;
-                    let bar = theme::ValueBar { label: "X", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-                    theme::value_bar(ui, "##x", &mut v, ui.content_region_avail()[0], bar);
+                    let bar = crate::ui::kit::number::ValueBar { label: "X", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+                    crate::ui::kit::number::value_bar(ui, "##x", &mut v, ui.content_region_avail()[0], bar);
                 });
                 crate::ui::kit::pane::section_card::card(ui, "##folded", CardHead::new("Face").count(2).fold(folded), || {
                     crate::ui::kit::words::readout(ui, "hidden while folded", None);

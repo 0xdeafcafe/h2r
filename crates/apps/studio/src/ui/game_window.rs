@@ -113,7 +113,7 @@ impl GameWindowUi {
 /// Snap back, the camera, Pause and Take control: the Game panel's own
 /// controls for the session, in plain widgets.
 fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Snap back") {
+    if crate::ui::kit::button::Button::from_label("Snap back", crate::ui::kit::button::ButtonKind::Secondary).show(ui) {
         let _ = app.game_window.request(Placement::Docked);
     }
     ui.set_item_tooltip("Back into ick's level view; closing this window does the same");
@@ -127,19 +127,19 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             for choice in Mode::PLAY {
                 ui.same_line();
                 let _picked = crate::theme::off_if(ui, choice == mode, "This camera is already in use");
-                if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())), choice.does()) {
+                if tips::told(ui, crate::ui::kit::button::Button::from_label(&format!("{}##game-window-camera-{}", choice.label(), choice.name()), crate::ui::kit::button::ButtonKind::Secondary).show(ui), choice.does()) {
                     app.pairing.view.choose(choice, None);
                 }
             }
         }
         ui.same_line();
         if captured {
-            if crate::theme::ButtonKind::Secondary.draw(ui, "Release##game-window-capture") {
+            if crate::ui::kit::button::Button::from_label("Release##game-window-capture", crate::ui::kit::button::ButtonKind::Secondary).show(ui) {
                 app.pairing.input.request_release();
             }
             ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to ick");
         } else {
-            if crate::theme::ButtonKind::Secondary.draw(ui, "Take control##game-window-capture") {
+            if crate::ui::kit::button::Button::from_label("Take control##game-window-capture", crate::ui::kit::button::ButtonKind::Secondary).show(ui) {
                 app.pairing.input.request_capture();
             }
             ui.set_item_tooltip("Play in this window: the keyboard, mouse and gamepad go to the game");
@@ -155,7 +155,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
         };
         let _off = crate::theme::off(ui, why);
         let (words, does) = pause_words(ask.as_ref(), view.paused);
-        if tips::told_key(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("{words}##game-window-pause")), does, Bound::Panel(PAUSE)) {
+        if tips::told_key(ui, crate::ui::kit::button::Button::from_label(&format!("{words}##game-window-pause"), crate::ui::kit::button::ButtonKind::Secondary).show(ui), does, Bound::Panel(PAUSE)) {
             studio.play.pause_or_resume(app, false);
         }
     }

@@ -293,7 +293,7 @@ impl super::Studio {
         for (label, value) in &rows {
             fact(label, value);
         }
-        if theme::fold(ui, "File###outliner-level-file", false) {
+        if crate::ui::kit::disclosure::fold(ui, "File###outliner-level-file", false) {
             for (label, value) in &file {
                 fact(label, value);
             }

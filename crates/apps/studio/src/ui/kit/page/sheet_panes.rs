@@ -185,7 +185,7 @@ fn tooltips(ui: &Ui, [x, y]: [f32; 2]) {
         if !matches!(tip.key, Bound::None) {
             let key_y = top + INSET - (theme::control_h() - LINE) * 0.5;
             ui.set_cursor_screen_pos([x + INSET + title_width + space::WORD, key_y]);
-            theme::key_hint(ui, &tip.key.chord(), "");
+            crate::ui::kit::feedback::badge::key_hint(ui, &tip.key.chord(), "");
         }
         text(ui, &dl, x + INSET, top + 29.0, LINE, WIDTH - 2.0 * INSET, ink, tip.does);
     }

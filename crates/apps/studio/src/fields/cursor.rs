@@ -400,7 +400,7 @@ impl Cx<'_, '_> {
                 let number = part.checked_sub(1).and_then(|n| self.colour_numbers(r).get(n).copied());
                 if let Some(id) = number.filter(|_| r.read_only.is_none()) {
                     self.st.cursor.edit_by_keys();
-                    theme::focus_number(self.ui, id);
+                    crate::ui::kit::number::focus_number(self.ui, id);
                 }
             }
             Some("cancel") => {
@@ -455,7 +455,7 @@ impl Cx<'_, '_> {
                             Kind::Float { .. } => format!("##v-{part}"),
                             _ => "##v".to_owned(),
                         };
-                        theme::focus_number(self.ui, &id);
+                        crate::ui::kit::number::focus_number(self.ui, &id);
                     }
                     _ => {}
                 }

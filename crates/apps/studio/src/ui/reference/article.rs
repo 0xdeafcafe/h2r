@@ -342,7 +342,7 @@ fn draw_blocks(
 
 /// **See also** and **Linked from**: each article a row that opens it.
 fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<String>) {
-    if !theme::fold_count(ui, label, rows.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, label, rows.len(), true) {
         return;
     }
     if rows.is_empty() {
@@ -350,11 +350,11 @@ fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<S
     }
     for l in rows {
         if !l.resolved {
-            theme::kv(ui, "No article", &l.slug);
+            crate::ui::kit::row::facts::kv(ui, "No article", &l.slug);
             continue;
         }
         let kind = format!("{} \u{b7} {}", capital(l.faction.as_deref().unwrap_or("")), capital(l.kind.as_deref().unwrap_or("")));
-        if theme::kv_link(ui, &format!("{id}-{}", l.slug), &kind, &l.title) {
+        if crate::ui::kit::row::facts::kv_link(ui, &format!("{id}-{}", l.slug), &kind, &l.title) {
             *open = Some(l.slug.clone());
         }
     }
@@ -362,7 +362,7 @@ fn see_also(ui: &Ui, label: &str, id: &str, rows: &[Linked], open: &mut Option<S
 
 /// **Cards**: the reference cards the article cites, each opening its page.
 fn cards(ui: &Ui, v: &View, open: &mut Option<String>) {
-    if !theme::fold_count(ui, "Cards##article-cards", v.cards.len(), true) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Cards##article-cards", v.cards.len(), true) {
         return;
     }
     if v.cards.is_empty() {
@@ -371,18 +371,18 @@ fn cards(ui: &Ui, v: &View, open: &mut Option<String>) {
     for (id, found) in &v.cards {
         match found {
             Some((name, state)) => {
-                if theme::kv_link(ui, &format!("article-card-{id}"), state, name) {
+                if crate::ui::kit::row::facts::kv_link(ui, &format!("article-card-{id}"), state, name) {
                     *open = Some(id.clone());
                 }
             }
-            None => theme::kv(ui, id, "no such card"),
+            None => crate::ui::kit::row::facts::kv(ui, id, "no such card"),
         }
     }
 }
 
 /// **Sources**: what the article cites; the address is the tooltip.
 fn sources(ui: &Ui, a: &Article) {
-    if !theme::fold_count(ui, "Sources##article-sources", a.sources.len(), false) {
+    if !crate::ui::kit::disclosure::fold_count(ui, "Sources##article-sources", a.sources.len(), false) {
         return;
     }
     if a.sources.is_empty() {
@@ -390,7 +390,7 @@ fn sources(ui: &Ui, a: &Article) {
     }
     for s in &a.sources {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
-        theme::kv(ui, &s.title, &by);
+        crate::ui::kit::row::facts::kv(ui, &s.title, &by);
         if ui.is_item_hovered() && !s.url.is_empty() {
             tips::says(ui, theme::fit(ui, &s.url, 520.0));
         }

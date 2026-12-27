@@ -54,7 +54,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     });
     crate::ui::kit::form::layout::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
     crate::ui::kit::form::layout::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
-    if theme::fold(ui, "Fill and rim directions##pose-light-more", false) {
+    if crate::ui::kit::disclosure::fold(ui, "Fill and rim directions##pose-light-more", false) {
         for (id, l) in [("fill", &mut rig.fill), ("rim", &mut rig.rim)] {
             let (mut yaw, mut pitch) = (l.yaw, l.pitch);
             if crate::ui::kit::adjust::direction_ball(ui, &format!("pose-light-{id}-ball"), &mut yaw, &mut pitch, SMALL_BALL, -90.0) {

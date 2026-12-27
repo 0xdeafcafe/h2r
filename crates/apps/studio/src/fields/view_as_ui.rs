@@ -130,7 +130,7 @@ impl Cx<'_, '_> {
             ui.text_disabled(name);
         }
         let speed = if matches!(d.kind, ViewAs::Degrees | ViewAs::Euler) { 0.5 } else { 0.01 };
-        if tips::told(ui, theme::number_row_f32(ui, "##math-values", &mut shown, BODY, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
+        if tips::told(ui, crate::ui::kit::number::number_row_f32(ui, "##math-values", &mut shown, BODY, speed, 4, false), "Value: drag a number, or type it. The tag keeps it in its own units") {
             d.set_shown(&shown);
         }
 
@@ -170,13 +170,13 @@ impl Cx<'_, '_> {
         // The operations.
         ui.separator();
         let press = |id: &str, words: &str, does: &str| Button::new(id, words, does).beside_field().show(ui);
-        tips::told(ui, theme::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3), "Scale: what every number is multiplied by when you press the button after it");
+        tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3), "Scale: what every number is multiplied by when you press the button after it");
         ui.same_line();
         if press("math-scale-go", "Scale", "Multiplies the numbers; bounds and a rect grow about their centre") {
             d.run(&Op::Scale(d.scale));
         }
         ui.same_line();
-        tips::told(ui, theme::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3), "Offset: what is added to every number when you press the button after it");
+        tips::told(ui, crate::ui::kit::number::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3), "Offset: what is added to every number when you press the button after it");
         ui.same_line();
         if press("math-offset-go", "Offset", "Adds to the numbers: bounds and a rect move, a colour's alpha stays") {
             d.run(&Op::Offset(d.offset));

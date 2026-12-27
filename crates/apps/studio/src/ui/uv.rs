@@ -75,7 +75,7 @@ impl Panel {
         pictures: &mut MapListUi,
         actions: &mut Vec<Action>,
     ) {
-        if !theme::fold(ui, "UV layout", false) {
+        if !crate::ui::kit::disclosure::fold(ui, "UV layout", false) {
             return;
         }
         let Some(mesh) = app.modeling.session.mesh(target) else {

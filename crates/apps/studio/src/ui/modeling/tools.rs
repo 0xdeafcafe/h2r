@@ -17,7 +17,7 @@ use crate::app::geometry_kind::GeometryKind;
 use crate::app::mesh_tool::{self, Dispatch, LastOp, ToolKey, ToolParams};
 use crate::app::modeling::{self as model, ModelAction};
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::theme::{self, ValueBar};
+use crate::{theme, ui::kit::number::ValueBar};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::ui::kit::tips;
@@ -460,7 +460,11 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         MeshOp::Merge { at } => {
             let names: Vec<&str> = MERGE_AT.iter().map(|(_, n)| *n).collect();
             let mut i = MERGE_AT.iter().position(|(a, _)| *a == *at).unwrap_or(usize::MAX);
-            let changed = theme::segmented(ui, "mesh-last-merge-at", &names, &["Joins them in their middle", "Joins them where the first one picked is", "Joins them where the last one picked is"], &mut i);
+            let choices: Vec<_> = names.into_iter().zip(["Joins them in their middle", "Joins them where the first one picked is", "Joins them where the last one picked is"]).collect();
+            let mut selected = None;
+            ui.group(|| selected = crate::ui::kit::tabs::switch(ui, "mesh-last-merge-at", &choices, i));
+            let changed = selected.is_some_and(|next| next != i);
+            i = selected.unwrap_or(i);
             if changed && let Some((a, _)) = MERGE_AT.get(i) {
                 *at = *a;
             }
@@ -474,7 +478,11 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         MeshOp::Delete { what } => {
             let names: Vec<&str> = DELETE.iter().map(|(_, n)| *n).collect();
             let mut i = DELETE.iter().position(|(w, _)| *w == *what).unwrap_or(usize::MAX);
-            let changed = theme::segmented(ui, "mesh-last-delete", &names, &DELETE_DOES, &mut i);
+            let choices: Vec<_> = names.into_iter().zip(DELETE_DOES).collect();
+            let mut selected = None;
+            ui.group(|| selected = crate::ui::kit::tabs::switch(ui, "mesh-last-delete", &choices, i));
+            let changed = selected.is_some_and(|next| next != i);
+            i = selected.unwrap_or(i);
             if changed && let Some((w, _)) = DELETE.get(i) {
                 *what = *w;
             }

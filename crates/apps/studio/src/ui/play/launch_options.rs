@@ -18,7 +18,7 @@ pub(super) fn bots_picker(ui: &Ui, play: &mut Play) {
     let count = play.bots.map_or(0, |b| b.count);
     let difficulty = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
-    if let Some(_combo) = theme::combo(ui, "Bots", shown(count).as_str(), 124.0) {
+    if let Some(_combo) = crate::ui::kit::field::combo(ui, "Bots", shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
             if option_row(ui, shown(n).as_str(), n == count) {
                 play.bots = Bots::new(n, difficulty).ok();
@@ -35,7 +35,7 @@ pub(super) fn bots_picker(ui: &Ui, play: &mut Play) {
     if count == 0 {
         return;
     }
-    if let Some(_combo) = theme::combo(ui, "Difficulty##bots", difficulty.label(), 124.0) {
+    if let Some(_combo) = crate::ui::kit::field::combo(ui, "Difficulty##bots", difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
             if option_row(ui, d.label(), d == difficulty) {
                 play.bots = Bots::new(count, d).ok();

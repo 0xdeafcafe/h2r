@@ -36,6 +36,15 @@ pub(crate) enum Tone {
     Ghost,
 }
 
+/// An exact-label button's density and appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ButtonKind {
+    Primary,
+    Secondary,
+    Ghost,
+    Danger,
+}
+
 /// A button with a word, and an icon before it if it has one.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Button<'a> {
@@ -46,7 +55,7 @@ pub(crate) struct Button<'a> {
     icon: Option<Icon>,
     glyph: Option<(&'a str, [f32; 4])>,
     tone: Tone,
-    kind: Option<theme::ButtonKind>,
+    kind: Option<ButtonKind>,
     switched: bool,
     width: Option<f32>,
     key: Bound,
@@ -63,13 +72,13 @@ impl<'a> Button<'a> {
 
     /// A labelled command that keeps its exact ImGui hash, including names
     /// with either a `##` or `###` suffix.
-    pub(crate) fn from_label(item_label: &'a str, kind: theme::ButtonKind) -> Self {
+    pub(crate) fn from_label(item_label: &'a str, kind: ButtonKind) -> Self {
         let words = item_label.split("##").next().unwrap_or(item_label);
         let tone = match kind {
-            theme::ButtonKind::Secondary => Tone::Plain,
-            theme::ButtonKind::Primary => Tone::Primary,
-            theme::ButtonKind::Ghost => Tone::Ghost,
-            theme::ButtonKind::Danger => Tone::Danger,
+            ButtonKind::Secondary => Tone::Plain,
+            ButtonKind::Primary => Tone::Primary,
+            ButtonKind::Ghost => Tone::Ghost,
+            ButtonKind::Danger => Tone::Danger,
         };
         Self { item_label: Some(item_label), words, tone, kind: Some(kind), height: Some(theme::control_h()), ..Self::default() }
     }
@@ -128,7 +137,7 @@ impl<'a> Button<'a> {
     fn inset(&self) -> f32 {
         if let Some(kind) = self.kind {
             let space = theme::space();
-            return if kind == theme::ButtonKind::Secondary { space.raised_button_pad } else { space.bar_control_pad };
+            return if kind == ButtonKind::Secondary { space.raised_button_pad } else { space.bar_control_pad };
         }
         match self.tone {
             Tone::Link => 0.0,
@@ -160,7 +169,7 @@ impl<'a> Button<'a> {
     }
 
     fn font<'ui>(&self, ui: &'ui Ui) -> Option<dear_imgui_rs::FontStackToken<'ui>> {
-        if self.kind == Some(theme::ButtonKind::Primary) { theme::push_medium(ui) } else { None }
+        if self.kind == Some(ButtonKind::Primary) { theme::push_medium(ui) } else { None }
     }
 
     /// Draw it at the cursor. Whether it was pressed.
@@ -249,7 +258,7 @@ fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f3
 
 /// Draw a command whose label already carries its stable item ID.
 pub(crate) fn label_action(ui: &Ui, item_label: &str, off: Option<&str>) -> bool {
-    command(ui, item_label, theme::ButtonKind::Secondary, off)
+    command(ui, item_label, ButtonKind::Secondary, off)
 }
 
 /// A verb on a raised button, with its disabled reason if it has one.
@@ -263,12 +272,12 @@ pub(crate) fn action(ui: &Ui, words: &str, id: &str) -> bool {
 
 /// A primary verb, with its disabled reason if it has one.
 pub(crate) fn primary_action_off(ui: &Ui, words: &str, id: &str, off: Option<&str>) -> bool {
-    command(ui, &label(words, id), theme::ButtonKind::Primary, off)
+    command(ui, &label(words, id), ButtonKind::Primary, off)
 }
 
 /// A toolbar verb with a bare face at rest.
 pub(crate) fn ghost(ui: &Ui, words: &str, id: &str) -> bool {
-    command(ui, &label(words, id), theme::ButtonKind::Ghost, None)
+    command(ui, &label(words, id), ButtonKind::Ghost, None)
 }
 
 /// A button that opens a picker. Its label ends with the picker mark.
@@ -276,7 +285,7 @@ pub(crate) fn picker(ui: &Ui, words: &str, id: &str) -> bool {
     ghost(ui, &format!("{words}{}", theme::ELLIPSIS), id)
 }
 
-fn command(ui: &Ui, item_label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
+fn command(ui: &Ui, item_label: &str, kind: ButtonKind, off: Option<&str>) -> bool {
     let button = Button::from_label(item_label, kind).off(off);
     let clicked = button.show(ui);
     let kind = if button.words.trim_end().ends_with(theme::ELLIPSIS) { Kind::Picker } else { Kind::Action };
@@ -286,13 +295,13 @@ fn command(ui: &Ui, item_label: &str, kind: theme::ButtonKind, off: Option<&str>
 
 /// The width of a toolbar command or picker, including the following gap.
 pub(crate) fn button_width(ui: &Ui, words: &str) -> f32 {
-    Button::from_label(words, theme::ButtonKind::Ghost).natural(ui) + ui.clone_style().item_spacing()[0]
+    Button::from_label(words, ButtonKind::Ghost).natural(ui) + ui.clone_style().item_spacing()[0]
 }
 
 /// A named tool, with its label inside the face and an edge when on.
 pub(crate) fn named_tool(ui: &Ui, words: &str, id: &str, on: bool) -> bool {
     let item_label = label(words, id);
-    let button = Button { switched: on, ..Button::from_label(&item_label, theme::ButtonKind::Ghost) };
+    let button = Button { switched: on, ..Button::from_label(&item_label, ButtonKind::Ghost) };
     let clicked = button.show(ui);
     audit::record(Kind::Tool, &item_label);
     clicked

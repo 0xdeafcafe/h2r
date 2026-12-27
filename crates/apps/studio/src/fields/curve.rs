@@ -480,7 +480,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     // The type row and the ranged switch.
     ui.text_disabled("Type");
     ui.same_line();
-    if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{}##type", type_name(f.kind)), 150.0) {
+    if Button::from_label(&format!("{}##type", type_name(f.kind)), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
         open.pick = Some(Pick::Type);
         open.problem = None;
     }
@@ -612,7 +612,7 @@ fn handle(
 ) {
     let mut x = v;
     let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
+    if crate::ui::kit::number::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
     {
         let mut next = f.clone();
         if let Some(mut values) = next.set_values(set) {
@@ -644,7 +644,7 @@ fn header(
 ) {
     let mut x = v;
     let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
+    if crate::ui::kit::number::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
     {
         let mut next = f.clone();
         put(&mut next, x);
@@ -865,11 +865,7 @@ fn selector(
     ui.text_disabled(label);
     ui.same_line();
     let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if crate::theme::ButtonKind::Secondary.draw_sized(
-        ui,
-        format!("{}##{label}-{set}", name(f.sub_types[set])),
-        150.0,
-    ) {
+    if Button::from_label(&format!("{}##{label}-{set}", name(f.sub_types[set])), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
         open.pick = Some(Pick::Selector { set });
         open.problem = None;
     }

@@ -15,7 +15,7 @@ use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::App;
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::theme::{self, ValueBar};
+use crate::{theme, ui::kit::number::ValueBar};
 use crate::app::Action;
 use crate::app::modeling::{BrushSettings, ModelAction};
 use crate::ui::kit::tips;
@@ -66,7 +66,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
         let source = st.collision_source.filter(|s| sources.contains(s));
         ui.text("Render section");
         ui.same_line();
-        if let Some(_combo) = tips::told(ui, theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
+        if let Some(_combo) = tips::told(ui, crate::ui::kit::field::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
                 if crate::ui::kit::row::option_row(ui, label(candidate), source == Some(candidate)) {
                     st.collision_source = Some(candidate);
@@ -249,8 +249,11 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     let names: Vec<String> = Brush::ALL.iter().map(|x| x.name().to_string()).collect();
     let shown: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut at = Brush::ALL.iter().position(|x| *x == b.brush).unwrap_or(0);
-    if theme::segmented(ui, "sculpt-brush", &shown, &BRUSH_DOES, &mut at) {
+    let at = Brush::ALL.iter().position(|x| *x == b.brush).unwrap_or(0);
+    let choices: Vec<_> = shown.into_iter().zip(BRUSH_DOES).collect();
+    let mut selected = None;
+    ui.group(|| selected = crate::ui::kit::tabs::switch(ui, "sculpt-brush", &choices, at));
+    if let Some(at) = selected.filter(|i| *i != at) {
         b.brush = Brush::ALL[at];
         if b.brush.fractional() {
             b.strength = b.strength.min(1.0);

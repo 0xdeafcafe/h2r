@@ -421,11 +421,11 @@ pub(crate) fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: boo
     theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], theme::ink(colour), text);
     let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
-    dl.add_rect([bx, by], [bx + span, by + 4.0], theme::ink(theme::RULE)).rounding(theme::pill_r(4.0)).filled(true).build();
+    dl.add_rect([bx, by], [bx + span, by + 4.0], theme::ink(theme::RULE)).filled(true).build();
     let fill = span * share.clamp(0.0, 1.0);
     if fill > 0.0 {
         let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
-        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], theme::ink(bar)).rounding(theme::pill_r(4.0)).filled(true).build();
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], theme::ink(bar)).filled(true).build();
     }
     on.ring(ui, &dl, false);
     record(Kind::Tool, &label);
