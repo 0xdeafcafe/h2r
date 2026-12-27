@@ -144,6 +144,13 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 			it.reason = "partial-paths"
 		default:
 			it.reason = cleanSourceReason(string(source), name)
+			if it.reason == "" && p.ScalarResult != "" {
+				code, _ := cleanCode(string(source))
+				signature, _, _ := strings.Cut(code, "{")
+				if !matchesScalarResult(signature, p.ScalarResult) || !matchesScalarResult(r[2], p.ScalarResult) {
+					it.reason = "review-scalar-result"
+				}
+			}
 			if it.reason == "" {
 				it.location = filepath.Join(p.Crate, "src", p.Folder, name+".rs")
 				if !filepath.IsLocal(it.location) {

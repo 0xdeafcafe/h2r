@@ -14,6 +14,8 @@ func TestCleanIntake(t *testing.T) {
 	for _, tc := range []struct{ kind, decision string }{
 		{"pointer", "review-pointer-result"},
 		{"taken", "review-callers"}, {"legacy", "review-callers"},
+		{"unsigned", "review-scalar-result"}, {"manifest-result", "review-scalar-result"},
+		{"source-result", "review-scalar-result"}, {"scalar", "candidate"},
 		{"missing", ""}, {"badFlag", ""}, {"legacyExtra", ""},
 		{"good", "candidate"}, {"partial", "partial-paths"}, {"existing", "review-existing"}, {"unknown", "unplaced"}, {"collision", "destination-conflict"},
 		{"tamper", ""}, {"order", ""}, {"escape", ""}, {"failed", ""}, {"empty", ""}, {"crlf", ""}, {"target", ""}, {"duplicate", ""}, {"digestLF", ""},
@@ -34,6 +36,16 @@ func TestCleanIntake(t *testing.T) {
 			place := cleanPlace{Crate: "sim-ai", Folder: "actor"}
 			allowed := map[string]bool{"00012000": true, "00012001": true}
 			switch tc.kind {
+			case "scalar":
+				place.ScalarResult = "u32"
+			case "unsigned":
+				place.ScalarResult = "i16"
+			case "manifest-result":
+				place.ScalarResult = "u32"
+				manifest = strings.Replace(manifest, "-> u32", "-> i32", 1)
+			case "source-result":
+				place.ScalarResult = "i32"
+				manifest = strings.Replace(manifest, "-> u32", "-> i32", 1)
 			case "taken":
 				manifest = strings.Replace(manifest, "\t0\n", "\t1\n", 1)
 			case "legacy":

@@ -609,7 +609,10 @@ trusted producer.
 The command joins raw signatures to `modules.tsv` and checks `native.tsv`.
 It records every decision in `intake.tsv`. A pointer or reference in the
 demangled declaration before the argument list requires review even when
-the Rust body returns an integer. Existing claims, incomplete path
+the Rust body returns an integer. For known integer and boolean returns,
+the manifest and source must both match the symbol's signedness and width.
+A mismatch requires review even when the current callers use only the low
+bits. Existing claims, incomplete path
 coverage, missing placements, destination collisions and lexical screening
 failures stay out of the candidate tree. Review each candidate's types,
 callees and live callers before integrating it. Staging changes no game

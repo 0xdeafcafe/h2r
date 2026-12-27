@@ -13,6 +13,35 @@ import (
 type cleanPlace struct {
 	Crate, Folder, Existing string
 	PointerResult           bool
+	ScalarResult            string
+}
+
+// Match only unambiguous scalar declarations in the 32-bit MSVC symbols.
+// In particular, long has the same width as int even on a 64-bit host.
+var scalarDeclaration = regexp.MustCompile(`^(?:(?:public|protected|private):\s+)?(?:(?:static|virtual)\s+)?(.+?)\s+__(?:stdcall|cdecl|thiscall|fastcall)\s+`)
+
+func scalarResult(declaration string) string {
+	m := scalarDeclaration.FindStringSubmatch(declaration)
+	if m == nil {
+		return ""
+	}
+	switch m[1] {
+	case "short":
+		return "i16"
+	case "unsigned short":
+		return "u16"
+	case "int", "long":
+		return "i32"
+	case "unsigned int", "unsigned long":
+		return "u32"
+	case "signed char":
+		return "i8"
+	case "unsigned char":
+		return "u8"
+	case "bool":
+		return "bool"
+	}
+	return ""
 }
 
 var (
@@ -49,6 +78,7 @@ func cleanPlacements(signatures, modules, native string) (map[string]cleanPlace,
 		// Keep them out of owned code even when no memory operation is visible.
 		declaration, _, _ := strings.Cut(symbols[entry][3], "(")
 		p.PointerResult = strings.ContainsAny(declaration, "*&")
+		p.ScalarResult = scalarResult(declaration)
 		places[entry] = p
 	}
 	// A ledger claim blocks duplicate work even without proof or a signature.

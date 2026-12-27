@@ -101,6 +101,16 @@ func cleanCode(source string) (string, bool) {
 }
 
 // tail begins at the opening parenthesis. The outer body must close at EOF.
+func matchesScalarResult(signature, want string) bool {
+	_, args, found := strings.Cut(signature, "(")
+	if !found {
+		return false
+	}
+	_, rest, ok := abiFields("(" + args)
+	result, arrow := strings.CutPrefix(rest, "->")
+	return ok && arrow && strings.TrimSpace(result) == want
+}
+
 func cleanFunctionShape(tail string) string {
 	params, rest, ok := abiFields(tail)
 	if !ok {

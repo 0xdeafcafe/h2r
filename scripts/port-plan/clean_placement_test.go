@@ -78,3 +78,19 @@ func TestCleanPointerResults(t *testing.T) {
 		t.Fatalf("incorrect pointer return classification: %#v", got)
 	}
 }
+
+func TestScalarResultFromSymbols(t *testing.T) {
+	for declaration, want := range map[string]string{
+		"short __stdcall select_list":                     "i16",
+		"long __stdcall sort_layer":                       "i32",
+		"public: static unsigned long __cdecl C::convert": "u32",
+		"private: virtual bool __thiscall C::enabled":     "bool",
+		"unsigned short __fastcall size":                  "u16",
+		"short * __stdcall find":                          "",
+		"enum item __stdcall item":                        "",
+	} {
+		if got := scalarResult(declaration); got != want {
+			t.Errorf("%s: got %q, want %q", declaration, got, want)
+		}
+	}
+}
