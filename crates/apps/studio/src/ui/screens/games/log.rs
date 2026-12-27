@@ -113,7 +113,7 @@ impl Games {
                 t::LABEL
             };
             let lit = picked.as_deref().is_some_and(|p| is(&shown[n], p)) && line.head;
-            lines::line(ui, "games-log", n, pick, "", &line.words, ink, lit);
+            lines::line(ui, "games-log", n, pick, &line.time, &line.words, ink, lit);
         });
         // A press on a line that went wrong picks its level.
         let line = log.pick.range().filter(|r| log.pick.range() != before && r.0 == r.1).and_then(|r| all.get(*shown.get(r.0)?))?;

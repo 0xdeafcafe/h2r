@@ -12,6 +12,7 @@ use cmd_h1::h3_store_import::package::Defer;
 use cmd_import::{Event, Install, Installer, Kind};
 use discovery::Snapshot;
 use prepare::Opts;
+pub use workspace::Told;
 
 pub mod discovery;
 pub mod prepare;
@@ -27,6 +28,32 @@ pub fn default_folder(fallback: impl FnOnce() -> PathBuf) -> PathBuf {
     }
 }
 
+/// The version this build converts the levels of `game` under; none for a
+/// game it does not convert level by level.
+pub fn converter_of(game: h1_store::key::Game) -> Option<String> {
+    use h1_store::key::Game;
+    match game {
+        Game::Halo1 => Some(cmd_h1::h1_store_import::converter_version()),
+        Game::Halo3 => Some(cmd_h1::h3_store_import::converter_version()),
+        Game::Registered(_) => None,
+    }
+}
+
+/// The levels of `game` that the store under `data` has whole, as this
+/// build converts them: converted by it under the version it has, with
+/// their textures there. The others it holds could be made better.
+pub fn current_levels(data: &Path, game: h1_store::key::Game) -> BTreeSet<String> {
+    let Some(version) = converter_of(game) else { return BTreeSet::new() };
+    let dir = content::store::tags_root(data).join(game.dir());
+    let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    if text("converter").trim() != version {
+        return BTreeSet::new();
+    }
+    let whole = |stem: &str| game != h1_store::key::Game::Halo3 || cmd_h1::h3_store_import::packs_present(data, stem);
+    // Kind, hash, file and levels, a tab between them (`h1_store::store`).
+    text("sources.txt").lines().filter_map(|l| l.split('\t').nth(3)).flat_map(|l| l.split(',')).filter(|l| !l.is_empty() && whole(l)).map(str::to_owned).collect()
+}
+
 /// Shared work for launch, source-specific commands and the picker.
 pub struct Import {
     pub disc: PathBuf,
@@ -37,6 +64,13 @@ pub struct Import {
     halo3_maps: Option<Vec<PathBuf>>,
     /// The folder of Halo 2 Vista maps the scan found.
     halo2_vista: Option<PathBuf>,
+    /// The Halo 1 disc and the folders of its maps for Windows the scan
+    /// found.
+    halo1_iso: Option<PathBuf>,
+    halo1_maps: Vec<PathBuf>,
+    /// Only these levels ([`Opts::only`]).
+    only: BTreeSet<String>,
+    told: Told,
     force: bool,
     /// The stale Halo 3 maps this import leaves for later: the start of
     /// `h2 play`, `run` and `serve` sets [`Defer::Stale`].
@@ -54,6 +88,10 @@ impl Import {
             halo3_iso,
             halo3_maps: None,
             halo2_vista: None,
+            halo1_iso: None,
+            halo1_maps: Vec::new(),
+            only: BTreeSet::new(),
+            told: Told::default(),
             force: false,
             halo3_defer: Defer::Nothing,
             deferred: BTreeSet::new(),
@@ -69,6 +107,10 @@ impl Import {
         );
         import.halo3_maps = Some(snapshot.halo3_maps.clone());
         import.halo2_vista = snapshot.halo2_vista.clone();
+        let of = |kind| snapshot.scan.sources.iter().filter(move |s| s.kind == kind).map(|s| s.path.clone());
+        import.halo1_iso = of(Kind::Halo1Xbox).next();
+        // Not `Kind::Halo1Pc`: no converter reads that build of the maps.
+        import.halo1_maps = of(Kind::Halo1Ce).collect();
         import
     }
 
@@ -83,6 +125,9 @@ impl Import {
             halo3_iso: self.halo3_iso.clone(),
             halo3_maps: self.halo3_maps.clone(),
             halo3_defer: if part == Part::Halo3 { self.halo3_defer.clone() } else { Defer::Nothing },
+            halo1_iso: self.halo1_iso.clone(),
+            halo1_maps: self.halo1_maps.clone(),
+            only: if matches!(part, Part::Halo1 | Part::Halo3) { self.only.clone() } else { BTreeSet::new() },
         }
     }
 
@@ -174,7 +219,7 @@ impl Work for Import {
             .map(|_| Vec::new())
             .map_err(|e| format!("store: {e:#}"));
         }
-        let out = prepare::prepare(&self.disc, &self.data, &self.opts(part), say);
+        let out = prepare::prepare_told(&self.disc, &self.data, &self.opts(part), &self.told, say);
         self.deferred.extend(deferred_units(&out));
         let lines = prepare::summary(&out, true);
         if out.failed.is_empty() {
@@ -195,6 +240,11 @@ pub struct Ark {
     work: Import,
     states: BTreeMap<Part, OnceCell<Install>>,
     pub force: bool,
+    /// Convert only these levels of a Halo 1 or Halo 3 source, by map name
+    /// (`guardian`), again though they failed before. None is all.
+    pub only: BTreeSet<String>,
+    /// Told as each of them starts.
+    pub told: Told,
 }
 
 impl Ark {
@@ -223,6 +273,7 @@ impl Ark {
             Kind::Halo2Xbox => ark.work.disc = picked.path.clone(),
             Kind::Halo3Xbox => ark.work.halo3_iso = Some(picked.path.clone()),
             Kind::Halo2Vista => ark.work.halo2_vista = Some(picked.path.clone()),
+            Kind::Halo1Xbox => ark.work.halo1_iso = Some(picked.path.clone()),
             _ => {}
         }
         Ok(ark)
@@ -242,6 +293,8 @@ impl Ark {
             work,
             states,
             force: false,
+            only: BTreeSet::new(),
+            told: Told::default(),
         }
     }
 
@@ -272,8 +325,11 @@ impl Installer for Ark {
     ) -> Result<Vec<String>, String> {
         self.snapshot.recheck(picks)?;
         self.work.force = self.force;
+        self.work.only = self.only.iter().map(|l| l.to_ascii_lowercase()).collect();
+        self.work.told = self.told.clone();
         let mut report = run_picks(picks, &mut self.work, progress);
         report.lines.extend(self.work.finish(progress));
+        self.work.only.clear();
         for state in self.states.values_mut() {
             state.take();
         }
@@ -421,6 +477,48 @@ mod tests {
         let o = run.opts(Part::Halo2Vista);
         assert!(o.halo2_vista && !o.map_pack && !o.halo1 && !o.halo3);
         assert_eq!(o.halo2_vista_dir, Some(PathBuf::from("vista")));
+    }
+
+    #[test]
+    fn a_few_levels_are_asked_of_the_games_that_convert_level_by_level() {
+        let mut run = Import::new("halo2.iso".into(), "data".into(), None);
+        run.only = BTreeSet::from(["guardian".to_owned()]);
+        assert_eq!(run.opts(Part::Halo3).only, run.only);
+        assert_eq!(run.opts(Part::Halo1).only, run.only);
+        assert!(run.opts(Part::MapPack).only.is_empty(), "the Map Pack installs whole");
+    }
+
+    #[test]
+    fn a_level_is_current_under_this_version_with_its_textures() {
+        use h1_store::key::Game;
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let write = |game: &str, version: &str| {
+            let dir = content::store::tags_root(data).join(game);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("converter"), version).unwrap();
+            std::fs::write(dir.join("sources.txt"), "disc\tab\ta10.map\ta10\ndisc\tcd\tb30.map\tb30\n").unwrap();
+        };
+        assert!(current_levels(data, Game::Halo1).is_empty());
+        write("halo1", "0.0.0");
+        assert!(current_levels(data, Game::Halo1).is_empty(), "an older version made them");
+        write("halo1", &cmd_h1::h1_store_import::converter_version());
+        assert_eq!(current_levels(data, Game::Halo1), BTreeSet::from(["a10".to_owned(), "b30".to_owned()]));
+        write("halo3", &cmd_h1::h3_store_import::converter_version());
+        assert!(current_levels(data, Game::Halo3).is_empty(), "with no textures they are made again");
+    }
+
+    #[test]
+    fn a_folder_of_custom_maps_is_read_wherever_the_scan_found_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mine = temp.path().join("anything");
+        std::fs::create_dir(&mine).unwrap();
+        let mut head = vec![0; 2048];
+        head[..4].copy_from_slice(b"daeh");
+        head[4..8].copy_from_slice(&0x261u32.to_le_bytes());
+        std::fs::write(mine.join("timberland.map"), &head).unwrap();
+        let import = Import::from_snapshot(&Snapshot::gather(temp.path(), None), "data".into());
+        assert_eq!(import.opts(Part::Halo1).halo1_maps, [mine]);
     }
 
     #[test]

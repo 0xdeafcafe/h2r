@@ -6,7 +6,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Go, Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, level_drag, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -190,6 +190,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, r: Rect, focused: bool, actions: &mut
         });
         ui.set_cursor_screen_pos([x, y + size::TAB]);
         tabs::doc_line(ui, w, focused);
+        if let Some(open) = level_drag::land(ui, r.pos, [x + w, top + h]) {
+            level_drag::open(app, actions, open);
+        }
         done = asked.map(|(i, did)| Asked { page: entries[i].page, preview: entries[i].preview, did });
     });
     done

@@ -12,18 +12,19 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::games::What;
 use crate::app::imports;
 
 pub struct GamesApi;
 
-const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why}]}]","picked":"string|null","adding":"string|null","waiting":"[string]","taken_off":"[string]","said":"string|null"}"#;
+const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why}]}]","picked":"string|null","adding":"string|null","waiting":"[string]","time_left":"string|null","taken_off":"[string]","said":"string|null"}"#;
 
 impl Provider for GamesApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
                 m::GAMES_LIST,
-                "The Games page's list: each disc and folder of maps, with its `state` (ready, in_game, new, part, converting, next, older, failed, stopped, unchecked, gone, kept, unread or missing), what it `says`, the one thing it needs `next` and its levels with why one failed. `waiting` are those that are converted after the one that runs, `adding` is being looked at, and `said` is what came of the last thing asked",
+                "The Games page's list: each disc and folder of maps, with its `state` (ready, in_game, new, part, converting, next, older, failed, stopped, unchecked, gone, kept, unread or missing), what it `says`, the one thing it needs `next` and its levels with why one failed. `waiting` are those that are converted after the one that runs, `time_left` is said once two levels of the one that runs are done, `adding` is being looked at, and `said` is what came of the last thing asked",
                 "{}",
                 LIST,
                 "{}",
@@ -44,8 +45,8 @@ impl Provider for GamesApi {
             ),
             def(
                 m::GAMES_CONVERT,
-                "Convert the game `id`, or with `force` every level of it again. While another is converted it waits its turn: one runs at a time, and it can't stop part way. The files of Halo 2 that every game stands on are made before it when they are missing. imports.list has how far it is. REFUSED for a game that needs no conversion",
-                r#"{"id":"string","force?":"boolean"}"#,
+                "Convert the game `id`, or with `levels` only those, by map name, which also tries one again that failed. With `force` it is done from the start though it is done. While another is converted it waits its turn: one runs at a time, and it can't stop part way. The files of Halo 2 that every game stands on are made before it when they are missing. imports.list has how far it is. REFUSED for a game that needs no conversion",
+                r#"{"id":"string","levels?":"[string]","force?":"boolean"}"#,
                 LIST,
                 r#"{"id":"halo3:/discs/halo3.iso"}"#,
             ),
@@ -90,8 +91,10 @@ fn add(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
 }
 
 fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
-    let (id, force) = (p.str("id")?, p.bool("force")?);
-    app.games_convert(id, force).map_err(|why| err(code::REFUSED, why))
+    let id = p.str("id")?;
+    let levels = p.0["levels"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(Value::as_str).map(str::to_lowercase);
+    let what = What { levels: levels.collect(), again: p.bool("force")? };
+    app.games_convert(id, what).map_err(|why| err(code::REFUSED, why))
 }
 
 fn leave_alone(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {

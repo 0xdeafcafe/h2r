@@ -4,7 +4,7 @@ use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
 
 use super::{Ask, Games};
 use crate::app::films::size_line;
-use crate::app::games::{Next, Row, Said, Show, State};
+use crate::app::games::{Next, Row, Said, Show, State, What};
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
@@ -180,7 +180,7 @@ impl Games {
             }
         }
         if row.converts() && MenuRow::new("games-again", "Convert it again").icon(Icon::Repeat).does(AGAIN).off(converting(&row.state)).show(ui) {
-            ask = Some(Ask::Convert(id(), true));
+            ask = Some(Ask::Convert(id(), What::all()));
         }
         if row.store.is_some() && MenuRow::new("games-log", "Its log").icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
             ask = Some(Ask::Show(super::LOG));

@@ -15,15 +15,16 @@ next: level = change one of the levels; playing = play one; packages = where you
 
 ## Things people do first
 1. *Add a game*: Press *Add a game...* and pick the .iso, or drop it on the page. *Look in a folder...* lists every game in one.
-2. *Open a level*: Pick its game and double-click its picture.
+2. *Open a level*: Pick its game and double-click its picture, or drag it onto the tabs over the page.
 3. *Convert Halo or Halo 3*: Press *Convert* in its row, or `U`. It is done once, and you can work while it runs.
-4. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
-5. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
+4. *Convert one level*: Pick its picture and press *Convert it*, or `U`.
+5. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
+6. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
 
 ## What is kept
 - *What was converted*: Stays when you take the game off the list or move the disc.
 - *Your own levels*: Stay as they are when you press *Update* or *Do all again*.
-- *A conversion that stopped*: Keeps the levels that were done. *Try again* goes on from there.
+- *A conversion that stopped*: Keeps the levels that were done. *Try again* does those that failed.
 
 ## What the game can't do
 - Halo and Halo 3 levels are not read as they are. They are made into Halo 2's own form first, and that copy is what opens.
@@ -31,5 +32,5 @@ next: level = change one of the levels; playing = play one; packages = where you
 
 ## What ick can't do yet
 - Stop a conversion part way, or run two at once. The second waits its turn.
-- Convert one level alone. A game is converted whole.
+
 - Open the levels of Halo 2 for Windows. They can be converted for the game to play, and that is all.

@@ -21,7 +21,7 @@ use dear_imgui_rs::{Key as K, Ui};
 
 use super::model::free;
 use crate::app::frame::plural;
-use crate::app::games::{Next, Row, Show, State};
+use crate::app::games::{Next, Row, Show, State, What};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::controls;
@@ -41,6 +41,9 @@ const DETAILS: &str = "details";
 const LEFT_OUT: &str = "left-out";
 /// Two rows of cards, under their tools.
 const LEVELS_H: f32 = 238.0;
+/// Under this wide the window has no room for a column at the right: what
+/// is there stands under the list, beside its levels.
+const NARROW: f32 = 900.0;
 const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
 
 /// The page is in front, so its keys are the keyboard's.
@@ -71,6 +74,12 @@ fn pressed(ui: &Ui, key: K) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
+/// What Try again does to a game: the levels that failed and no others.
+/// One that stopped goes on from where it was.
+fn again(row: &Row) -> What {
+    What::levels(row.failed().map(|l| l.stem.clone()))
+}
+
 /// What a part of the page asks the page for. A game is by its row's id.
 #[derive(Clone, Debug, PartialEq)]
 enum Ask {
@@ -85,8 +94,8 @@ enum Ask {
     Do(String, Next),
     /// A level of it, or the one that was open last.
     Open(String, Option<String>),
-    /// Convert it, or with true all of it again.
-    Convert(String, bool),
+    /// Convert this much of it.
+    Convert(String, What),
     TakeOff(String),
     PutBack,
     Reveal(PathBuf),
@@ -134,6 +143,8 @@ pub(in crate::ui) struct Games {
     shut: BTreeSet<&'static str>,
     reasons: BTreeSet<String>,
     asked: Option<Asked>,
+    /// Half the window's height, while it is [`NARROW`].
+    half: Option<f32>,
 }
 
 impl Games {
@@ -145,6 +156,8 @@ impl Games {
             return;
         }
         self.frame = Some(now);
+        let [wide, tall] = cx.ui.io().display_size();
+        self.half = (wide < NARROW).then(|| (tall * 0.5).floor());
         cx.app.poll_content();
         self.read(cx.app);
         if cx.app.games_adding().is_some() || cx.app.content_scanning() {
@@ -244,10 +257,10 @@ impl Games {
             }
         }
         if pressed(ui, K::U) && matches!(row.next(), Some(Next::Convert | Next::Update)) {
-            return Some(Ask::Convert(id(), false));
+            return Some(Ask::Convert(id(), What::rest()));
         }
         if pressed(ui, K::R) && matches!(row.state, State::Failed | State::Stopped(_)) {
-            return Some(Ask::Convert(id(), false));
+            return Some(Ask::Convert(id(), again(&row)));
         }
         (pressed(ui, K::Delete) || pressed(ui, K::Backspace)).then(|| Ask::TakeOff(id()))
     }
@@ -274,8 +287,8 @@ impl Games {
             }
             Ask::Do(id, next) => self.do_next(cx, id, next),
             Ask::Open(id, stem) => self.open(cx, &id, stem),
-            Ask::Convert(id, again) => {
-                if let Err(why) = cx.app.games_convert(&id, again) {
+            Ask::Convert(id, what) => {
+                if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
                 }
             }
@@ -314,7 +327,7 @@ impl Games {
         self.go = true;
         match next {
             Next::Open => self.open(cx, &id, None),
-            Next::Convert | Next::Update => self.answer(cx, Ask::Convert(id, false)),
+            Next::Convert | Next::Update => self.answer(cx, Ask::Convert(id, What::rest())),
             Next::Fix => {
                 let failed = self.row(&id).and_then(|r| r.failed().next()).map(|l| l.stem.clone());
                 if failed.is_some() {
@@ -338,7 +351,7 @@ impl Games {
         let Some(stem) = stem.or_else(|| cx.app.games_first(&row)) else { return };
         match cx.app.games_open(&row, &stem) {
             Some(action) => cx.actions.push(action),
-            None => cx.app.info("It opens once it is converted"),
+            None => cx.app.info(levels::SHUT),
         }
     }
 
@@ -405,17 +418,23 @@ impl Screen for Games {
         self.question(cx);
     }
 
+    /// A narrow window's panes are kept apart, so that moving one there
+    /// leaves the wide window's where they were.
+    fn kept_as(&self, _app: &App) -> &'static str {
+        if self.half.is_some() { "games-narrow" } else { self.id() }
+    }
+
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let evolved = app.campaign_evolved_scan().is_some();
-        let mut panes = vec![
-            Pane::new(LEVELS, "Levels", Icon::Level, Place::Foot).size(LEVELS_H),
-            Pane::new(LOG, "Log", Icon::Console, Place::Foot).size(LEVELS_H),
-            Pane::new(DETAILS, "Details", Icon::Info, Place::Right).size(size::RIGHT.0),
-            Pane::new(LEFT_OUT, "Left out", Icon::Remove, Place::Right).size(size::RIGHT.0),
-        ];
-        if evolved {
-            panes.insert(1, Pane::new(FILES, "Files", Icon::Bytes, Place::Foot).size(LEVELS_H));
+        let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(self.half.unwrap_or(LEVELS_H));
+        let side = |id, words, icon| match self.half {
+            Some(_) => foot(id, words, icon),
+            None => Pane::new(id, words, icon, Place::Right).size(size::RIGHT.0),
+        };
+        let mut panes = vec![foot(LEVELS, "Levels", Icon::Level)];
+        if app.campaign_evolved_scan().is_some() {
+            panes.push(foot(FILES, "Files", Icon::Bytes));
         }
+        panes.extend([side(DETAILS, "Details", Icon::Info), side(LEFT_OUT, "Left out", Icon::Remove), foot(LOG, "Log", Icon::Console)]);
         panes
     }
 

@@ -111,6 +111,27 @@ fn a_press_picks_a_game_and_the_arrows_go_on_to_its_levels() {
 }
 
 #[test]
+fn a_level_let_go_on_the_tabs_opens_and_one_that_waits_does_not() {
+    page("games-drag", three(), |h, app, ids| {
+        let drag = |h: &mut Headless, app: &mut App, level: usize, to: &str| {
+            for step in [Step::Hover(format!("###games-level-{level}")), Step::Down, Step::Move(to.into()), Step::Up, Step::Wait(2)] {
+                h.step(app, &step).unwrap();
+            }
+        };
+        drag(h, app, 1, LIST);
+        assert!(app.recent_levels().is_empty(), "the list takes nothing");
+        drag(h, app, 1, "win:##document-tabs");
+        let opened: Vec<String> = app.recent_levels().iter().map(|r| r.with.to_json_pub()["map"].to_string()).collect();
+        assert!(opened.len() == 1 && opened[0].contains("lockout"), "{opened:?}");
+        app.open_page("games").unwrap();
+        frames(h, app, 3);
+        press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
+        drag(h, app, 0, "win:##document-tabs");
+        assert_eq!(app.recent_levels().len(), 1, "it opens once it is converted");
+    });
+}
+
+#[test]
 fn a_search_finds_a_level_and_its_game() {
     page("games-find", three(), |h, app, ids| {
         app.imports.query = "zanzi".into();
@@ -151,6 +172,31 @@ fn a_level_that_failed_says_why_and_can_be_left_alone() {
             assert_eq!(app.games.said, None);
         },
     );
+}
+
+#[test]
+fn a_level_that_is_picked_can_be_converted_by_itself() {
+    page("games-one", three(), |h, app, ids| {
+        // Another game is on, so what is asked for waits.
+        app.install_for_test(&ids[1], None);
+        press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
+        key(h, app, K::RightArrow);
+        assert!(has(h, "###games-level-convert"), "its details offer it");
+        press(h, app, "###games-level-convert", Button::Left);
+        assert_eq!(app.games_json()["waiting"], serde_json::json!([ids[2]]));
+        assert!(!has(h, "###games-level-leave"), "it did not fail");
+    });
+}
+
+#[test]
+fn try_again_is_only_what_failed() {
+    let t = Temp::new("games-again");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    failed_import_fixture(&mut app);
+    let store = app.games_rows()[0].store.unwrap();
+    app.games_leave_alone(store, "010_jungle", false);
+    assert_eq!(again(&app.games_rows()[0]), What::levels(["020_base", "030_outskirts"]));
 }
 
 #[test]
@@ -200,7 +246,7 @@ fn a_folder_dropped_on_the_page_is_one_more_game() {
 }
 
 #[test]
-fn in_a_narrow_window_the_rows_take_two_lines_and_still_say_everything() {
+fn in_a_narrow_window_the_details_are_under_the_list() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([700.0, 780.0], 1.0).unwrap();
     let t = Temp::new("games-narrow");
@@ -211,5 +257,14 @@ fn in_a_narrow_window_the_rows_take_two_lines_and_still_say_everything() {
     app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
     app.open_page("games").unwrap();
     frames(&mut h, &mut app, 4);
-    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")));
+    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")), "two lines still say everything");
+    let at = |h: &Headless, part: &str| h.scene.find(part).unwrap().0;
+    let list = at(&h, LIST);
+    let foot = at(&h, "win:pane-games-narrow-levels");
+    assert!(foot[1] >= list[3], "under the list, not beside it: {foot:?} {list:?}");
+    assert!(list[2] - list[0] > 650.0, "which has the whole width: {list:?}");
+    for (n, pane) in ["levels", "details", "left-out", "log"].iter().enumerate().rev() {
+        press(&mut h, &mut app, &format!("###games-narrow-foot-{n}"), Button::Left);
+        assert_eq!(at(&h, &format!("win:pane-games-narrow-{pane}")), foot, "they are tabs of one part: {pane}");
+    }
 }

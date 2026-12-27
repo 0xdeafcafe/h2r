@@ -31,6 +31,7 @@ use hostfs::PathExt;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use content_hash::Sha256;
 use content::package::Kind;
@@ -116,6 +117,23 @@ pub struct Unit {
     pub output: Option<PathBuf>,
 }
 
+/// Who is told as a converter starts each level: how many it has done, of
+/// how many, and the one it starts. Called from the thread that converts.
+#[derive(Clone, Default)]
+pub struct Told(Option<Arc<dyn Fn(usize, usize, &str) + Send + Sync>>);
+
+impl Told {
+    pub fn new(told: impl Fn(usize, usize, &str) + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(told)))
+    }
+
+    pub fn starts(&self, done: usize, total: usize, name: &str) {
+        if let Some(told) = &self.0 {
+            told(done, total, name);
+        }
+    }
+}
+
 /// A converter: the code a recipe names. It finds its input, lists the
 /// units, and converts those it is given in any order and on any threads,
 /// saying each as it finishes.
@@ -144,6 +162,16 @@ pub trait Converter {
     /// ([`Converted::deferred`]): it is not converted and its stamp line is
     /// left as it was, so it is still to convert next time. None by default.
     fn defers(&self, _unit: &Unit) -> bool {
+        false
+    }
+    /// Whether a forced run forgets the stamp line of `unit`. A run asked
+    /// for a few levels forgets theirs alone, so the rest stay as they are.
+    fn again(&self, _unit: &str) -> bool {
+        true
+    }
+    /// Whether the stamp line of `unit`, which this run's input does not
+    /// give, stays: what it was made from is not in every run's reach.
+    fn keeps(&self, _unit: &str) -> bool {
         false
     }
     /// Convert `todo`, calling `done` with each unit's name and outcome as
@@ -470,8 +498,8 @@ fn convert_item(
     };
     let at = stamp.slot(index, &spec.converter);
     if force {
-        stamp.items[at].done.clear();
-        stamp.items[at].failed.clear();
+        stamp.items[at].done.retain(|n, _| !conv.again(n));
+        stamp.items[at].failed.retain(|n, _| !conv.again(n));
     }
     let input = match conv.input(&spec) {
         Ok(i) => i,
@@ -516,8 +544,8 @@ fn convert_item(
     let mut again = 0;
     {
         let st = &mut stamp.items[at];
-        st.done.retain(|n, _| keys.contains_key(n));
-        st.failed.retain(|n, _| keys.contains_key(n));
+        st.done.retain(|n, _| keys.contains_key(n) || conv.keeps(n));
+        st.failed.retain(|n, _| keys.contains_key(n) || conv.keeps(n));
         for u in &units {
             let key = &keys[&u.name];
             let made = u.output.as_deref().is_none_or(|o| conv.output_exists(o));

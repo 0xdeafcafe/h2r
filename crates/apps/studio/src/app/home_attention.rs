@@ -9,7 +9,7 @@ use h1_store::key::Game;
 use super::assets::AssetId;
 use super::content_sources::{opens, source_id};
 use super::game_setup::game_type::Lens;
-use super::games::Show;
+use super::games::{Show, What};
 use super::{App, rules_edit};
 use crate::api::checks::Severity;
 
@@ -61,10 +61,7 @@ impl Repair {
             }
             Self::Retry(id) | Self::Update(id) => {
                 app.games_show(&id);
-                // A failed forced reconversion can still have an older
-                // installed version. A retry in that case must force it too.
-                let installed = app.content_source(&id).is_ok_and(|s| app.content_state(&s) == "installed");
-                if let Err(why) = app.content_install_with(&id, installed) {
+                if let Err(why) = app.games_convert(&id, What::rest()) {
                     app.error(why);
                 }
             }
@@ -196,7 +193,7 @@ impl App {
                 ("installation failed", Repair::Retry(id))
             } else if state == "probe_failed" {
                 ("the installation could not be checked", Repair::Recheck(id))
-            } else if state == "stale" {
+            } else if self.imports_older(s) {
                 ("the installation is out of date", Repair::Update(id))
             } else {
                 continue;

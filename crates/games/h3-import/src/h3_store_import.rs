@@ -1861,7 +1861,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         objects: report.level.object_methods.iter().cloned().collect(),
         water: false,
     }));
-    say(report.console_line(map_started.elapsed(), run.console.listed(&report)));
+    let took = map_started.elapsed();
+    run.console.took(&report.stem, took);
+    say(report.console_line(took, run.console.listed(&report)));
     Ok(report)
 }
 

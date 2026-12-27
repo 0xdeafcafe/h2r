@@ -38,6 +38,15 @@ fn an_error_is_printed_once_per_import() {
 }
 
 #[test]
+fn the_log_says_how_long_a_map_took_under_its_heading() {
+    let mut c = Console::default();
+    c.took("guardian", Duration::from_millis(312_400));
+    let log = c.digest(&report("guardian"), false).log;
+    assert_eq!(log[..2], ["== guardian ==", "  took 312.4 s"]);
+    assert_ne!(c.digest(&report("chill"), false).log[1], "  took 312.4 s", "a map with no time says none");
+}
+
+#[test]
 fn a_different_reason_for_the_same_tag_is_new() {
     let mut c = Console::default();
     let mut a = report("a");

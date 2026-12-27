@@ -96,14 +96,142 @@ fn a_second_conversion_waits_and_says_after_what() {
     let (mut app, [_, custom, halo3]) = three(&t);
     app.install_for_test(&halo3, None);
     assert_eq!(row(&mut app, &halo3).state, State::Converting(None));
-    app.games_convert(&custom, false).unwrap();
-    app.games_convert(&custom, false).unwrap();
+    app.games_convert(&custom, What::rest()).unwrap();
+    app.games_convert(&custom, What::rest()).unwrap();
     assert_eq!(app.games_json()["waiting"], json!([custom]), "asked for twice it waits once");
     assert_eq!(row(&mut app, &custom).says(), "Next, when Halo 3 is done");
     assert_eq!(row(&mut app, &custom).next(), None);
     assert!(app.games_take_off(&halo3).is_err(), "it can't stop part way");
     app.games_take_off(&custom).unwrap();
     assert_eq!(app.games_json()["waiting"], json!([]), "off the list it is not converted");
+}
+
+/// The store of `game` as a conversion under `converter` left it: `opens`
+/// are in it, and `failed` could not be converted.
+pub(crate) fn stored(app: &mut App, game: StoreGame, converter: &str, opens: &[&str], failed: &[&str]) {
+    let dir = ::content::store::tags_root(&app.data_root()).join(game.dir());
+    std::fs::create_dir_all(dir.join("levels")).unwrap();
+    std::fs::write(dir.join("converter"), converter).unwrap();
+    let source = |stem: &&str| format!("disc\tab\t{stem}.map\t{stem}\n");
+    std::fs::write(dir.join("sources.txt"), opens.iter().map(source).collect::<String>()).unwrap();
+    for stem in opens {
+        let entry = format!("stem = \"{stem}\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"{0}\"\nscenario = \"scnr:{0}\\\\levels\\\\{stem}\"\n", game.dir());
+        std::fs::write(dir.join(format!("levels/{stem}.toml")), entry).unwrap();
+    }
+    let error = |stem: &&str| format!("error\t{stem}\tscnr\tlevels/{stem}\tMissing structure data\n");
+    std::fs::write(dir.join("errors.txt"), failed.iter().map(error).collect::<String>()).unwrap();
+    app.imports_forget();
+}
+
+fn halo1_app(t: &Temp, maps: &[&str]) -> (App, String) {
+    let mut app = app(t);
+    let sources = vec![source(Kind::Halo2Xbox, "/discs/halo2.iso", &["lockout"]), source(Kind::Halo1Ce, "/discs/custom", maps)];
+    let id = source_id(&sources[1]);
+    let found = Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]);
+    app.set_content_for_shot(found.with_state(Kind::Halo2Xbox, Install::UpToDate).with_state(Kind::Halo1Ce, Install::Stale));
+    (app, id)
+}
+
+/// What waits to be converted, while something else is.
+fn asked(app: &App) -> Vec<What> {
+    app.games.queue.iter().map(|w| w.what.clone()).collect()
+}
+
+#[test]
+fn one_level_is_converted_alone_and_a_second_goes_with_it() {
+    let t = Temp::new("games-one-level");
+    let (mut app, [_, _, halo3]) = three(&t);
+    let busy = source_id(&app.content().unwrap().scan.sources[1]);
+    app.install_for_test(&busy, None);
+    app.games_convert(&halo3, What::levels(["010_jungle"])).unwrap();
+    app.games_convert(&halo3, What { again: true, ..What::levels(["guardian"]) }).unwrap();
+    assert_eq!(asked(&app), [What { again: true, ..What::levels(["010_jungle", "guardian"]) }]);
+    app.games_convert(&halo3, What::rest()).unwrap();
+    assert_eq!(asked(&app).len(), 1, "asked for the rest while it waits, it still waits once");
+    app.games_convert(&halo3, What::all()).unwrap();
+    assert_eq!(asked(&app), [What::all()], "all of it has those two in it");
+}
+
+#[test]
+fn a_level_that_is_not_there_and_a_game_done_whole_are_refused() {
+    let t = Temp::new("games-no-level");
+    let (mut app, [halo2, custom, _]) = three(&t);
+    assert!(app.content_install_with(&custom, &What::levels(["nowhere"])).unwrap_err().contains("no level nowhere"));
+    assert!(app.content_install_with(&halo2, &What::levels(["lockout"])).unwrap_err().contains("whole"));
+    assert_eq!(app.games_todo(&custom, &What::rest()), [("timberland".to_owned(), Group::Multiplayer)]);
+}
+
+#[test]
+fn the_rest_of_a_game_is_what_is_missing_then_what_failed() {
+    let t = Temp::new("games-rest");
+    let (mut app, id) = halo1_app(&t, &["timberland", "infinity", "icefields"]);
+    let source = app.content_source(&id).unwrap();
+    stored(&mut app, StoreGame::Halo1, "0.0.0", &["timberland"], &["icefields"]);
+    assert_eq!(row(&mut app, &id).state, State::Failed);
+    assert_eq!(app.games_rest(&source), What::rest(), "infinity, and timberland that an older ick made");
+    let version = ark_install::converter_of(StoreGame::Halo1).unwrap();
+    stored(&mut app, StoreGame::Halo1, &version, &["timberland", "infinity"], &["icefields"]);
+    assert_eq!(app.games_rest(&source), What::levels(["icefields"]), "with nothing else left, only the one that failed");
+    stored(&mut app, StoreGame::Halo1, &version, &["timberland", "infinity", "icefields"], &[]);
+    assert_eq!((row(&mut app, &id).state, app.games_rest(&source)), (State::Ready, What::rest()), "the installer has something to look at, and no level is older for it");
+}
+
+#[test]
+fn a_map_file_with_a_space_in_its_name_is_the_level_the_store_has() {
+    let t = Temp::new("games-space");
+    let (mut app, id) = halo1_app(&t, &["death island"]);
+    stored(&mut app, StoreGame::Halo1, "0.0.0", &["death_island"], &[]);
+    let level = row(&mut app, &id).levels[0].clone();
+    assert_eq!((level.stem.as_str(), level.file.as_str(), level.state), ("death_island", "death island", LevelState::Older));
+}
+
+#[test]
+fn the_maps_of_the_first_halo_for_windows_say_what_is_read_instead() {
+    let t = Temp::new("games-pc");
+    let mut app = app(&t);
+    let sources = vec![source(Kind::Halo1Pc, "/discs/pc", &["bloodgulch"])];
+    let id = source_id(&sources[0]);
+    app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
+    let row = row(&mut app, &id);
+    assert!(matches!(&row.state, State::Unread(why) if why.contains("Custom Edition")), "{:?}", row.state);
+    assert!(!row.converts() && row.next().is_none());
+    assert!(app.content_install_with(&id, &What::all()).is_err());
+}
+
+/// A conversion of five levels, each started this many seconds in.
+fn run(starts: &[(&str, u64)]) -> (Progress, Instant) {
+    let from = Instant::now();
+    let todo = [("a10", Group::Campaign), ("b30", Group::Campaign), ("x", Group::Multiplayer), ("y", Group::Multiplayer), ("z", Group::Multiplayer)];
+    let starts = starts.iter().map(|(l, s)| ((*l).to_owned(), from + Duration::from_secs(*s))).collect();
+    let todo = todo.map(|(l, g)| (l.to_owned(), g)).to_vec();
+    (Progress { source: "halo1".into(), todo, starts, ..Progress::default() }, from)
+}
+
+fn left(starts: &[(&str, u64)], after: u64) -> Option<String> {
+    let (p, from) = run(starts);
+    time_left(&p, str::to_owned, from + Duration::from_secs(after)).map(left_words)
+}
+
+#[test]
+fn how_long_is_left_is_said_from_two_levels_on() {
+    assert_eq!(left(&[("a10", 0), ("b30", 300)], 310), None, "one level is too few to judge by");
+    // Two of the story took five minutes each: no word yet of the others.
+    assert_eq!(left(&[("a10", 0), ("b30", 300), ("x", 600)], 600).as_deref(), Some("About 15 minutes left"));
+    // The first of the others took one minute, and so will the two left.
+    assert_eq!(left(&[("a10", 0), ("b30", 300), ("x", 600), ("y", 660)], 660).as_deref(), Some("About 2 minutes left"));
+    assert_eq!(left(&[("a10", 0), ("b30", 300), ("x", 600), ("y", 660), ("z", 720)], 900).as_deref(), Some("Nearly done"));
+    // One that was done before the run is not judged by.
+    assert_eq!(left(&[("old", 0), ("a10", 1), ("b30", 300)], 300), None);
+    assert_eq!(left_words(Duration::from_secs(4_500)), "About 1 hour and 10 minutes left");
+    assert_eq!(left_words(Duration::from_secs(7_200)), "About 2 hours left");
+}
+
+#[test]
+fn the_share_is_of_the_levels_that_were_to_be_done() {
+    let far = |starts: &[(&str, u64)]| far_of(&run(starts).0, str::to_owned);
+    assert_eq!((far(&[]).share, far(&[("a10", 0)]).share), (None, None), "nothing is done");
+    let two = far(&[("old", 0), ("a10", 1), ("b30", 2)]);
+    assert_eq!((two.share, two.now.as_deref(), two.done.len()), (Some(20), Some("b30"), 2));
 }
 
 #[test]
@@ -113,7 +241,7 @@ fn halo_2s_files_come_first_and_what_stands_on_them_stops_with_them() {
     let found = app.content().unwrap().clone().with_state(Kind::Halo2Xbox, Install::New);
     app.set_content_for_shot(found);
     app.install_for_test(&custom, None);
-    app.games_convert(&halo3, false).unwrap();
+    app.games_convert(&halo3, What::rest()).unwrap();
     assert_eq!(app.games_json()["waiting"], json!([halo2, halo3]));
     app.games_converted(&halo2, false);
     assert_eq!(app.games_json()["waiting"], json!([halo2]), "without them it would only fail as well");
@@ -125,7 +253,7 @@ fn a_game_with_no_halo_2_says_what_it_needs() {
     let mut app = app(&t);
     failed_import_fixture(&mut app);
     let id = source_id(&app.content().unwrap().scan.sources[0]);
-    assert!(app.games_convert(&id, false).unwrap_err().contains("Add your Halo 2 disc first"));
+    assert!(app.games_convert(&id, What::rest()).unwrap_err().contains("Add your Halo 2 disc first"));
 }
 
 #[test]

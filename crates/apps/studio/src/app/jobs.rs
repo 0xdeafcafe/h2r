@@ -324,9 +324,10 @@ impl App {
                 let source = params["source"].as_str().unwrap_or_default();
                 log.line("system", format!("install {source}"));
                 let job = self.jobs.last_id;
-                let force = params["force"].as_str() == Some("true");
-                self.begin_content_install(source, job, force).and_then(|(picked, snapshot, data, progress)| {
-                    install::InstallJob::spawn(picked, snapshot, data, Arc::clone(&progress), force)
+                let levels = params["levels"].as_str().unwrap_or_default().split(',').map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty());
+                let what = crate::app::games::What { levels: levels.collect(), again: params["force"].as_str() == Some("true") };
+                self.begin_content_install(source, job, &what).and_then(|(picked, snapshot, data, progress)| {
+                    install::InstallJob::spawn(picked, snapshot, data, Arc::clone(&progress), what)
                         .map(|j| Box::new(j) as Box<dyn Job>)
                         .inspect_err(|e| {
                             progress.lock().unwrap_or_else(|p| p.into_inner()).finished = Some(Err(e.clone()));

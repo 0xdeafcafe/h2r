@@ -74,7 +74,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback, keys};
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status, level_drag};
 use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 #[cfg(not(feature = "native"))]
@@ -320,6 +320,10 @@ impl World {
     /// Something of the window is carried over the picture.
     fn landing(&mut self, cx: &mut Cx<'_, '_>, a: [f32; 2], b: [f32; 2]) {
         if !drag::carrying() {
+            return;
+        }
+        if let Some(open) = level_drag::land(cx.ui, a, b) {
+            level_drag::open(cx.app, cx.actions, open);
             return;
         }
         let app = &*cx.app;
