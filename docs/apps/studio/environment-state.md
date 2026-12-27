@@ -38,15 +38,26 @@ tag edit from the Tags tool reach the sky too.
 ## Undo
 
 Cmd+Z in the Sky tool takes back the last of these edits, whatever kind
-(`app::environment_undo`): a dial, the time of day or sun, the map's world
-(its tag document's step, or the draft over its source) or the clouds
-(`clouds::undo`, which has no redo). Many colours
+(`App::environment_step`): a dial, the time of day or sun, the map's world or
+the clouds. Many colours
 [changed together](design/colour.md#change-many) are a step of the map's own
 Cmd+Z, and of this list too. The edits are listed in the order they
 were made; a drag is one step (changes of one control within half a second
 join), and a typed value is one step of its own the moment it commits, so
 Cmd+Z right after typing takes it back. While a field is still being typed
 in, Cmd+Z is the text's own.
+
+Each edit is one step of one list:
+
+| Edit | Its step is in |
+|---|---|
+| Clouds or world, on an open map that holds the `clds` or `wrld` tag | the tag document's steps. They are in the map's timeline whatever tool is in hand, and the Sky tool takes them in their turn |
+| Clouds or world, on a map with no such tag | the Sky tool's list (`app::environment_undo`), which keeps the draft before it |
+| Every other edit of the sky | the Sky tool's list |
+
+A cloud drag that is put back is no step (`clouds::take_back`). The unsaved
+clouds, which are what differs from the source, follow the tag's Undo and Redo
+(`clouds::sync`).
 
 Some tools change more than one document:
 
@@ -73,7 +84,13 @@ for it.
 `undo_with_the_light_tool_takes_a_dial_in_its_turn`,
 `undo_with_the_water_tool_takes_the_three_documents_in_the_order_they_were_changed`,
 `a_change_of_one_of_the_three_drops_what_was_undone_of_all`,
-`the_steps_the_ground_s_file_has_are_before_all_that_are_made`.
+`the_steps_the_ground_s_file_has_are_before_all_that_are_made`,
+`each_undo_takes_one_change_of_the_clouds_back_whatever_tool_is_in_hand`,
+`the_clouds_and_the_level_s_own_steps_are_taken_in_the_order_they_were_made`,
+`a_dial_and_the_clouds_are_taken_in_turn_and_a_new_change_drops_what_was_undone`,
+`a_drag_that_is_put_back_leaves_no_step_and_takes_no_other`,
+`the_unsaved_clouds_go_with_undo_and_redo`,
+`a_change_of_the_world_is_one_step_whatever_tool_is_in_hand`.
 
 ## Time of day
 

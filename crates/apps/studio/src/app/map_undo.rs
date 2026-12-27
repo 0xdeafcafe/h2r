@@ -5,7 +5,10 @@
 //! ([`super::events`]), the moves of its ready-made structures
 //! ([`super::standing`]), the changes of its picture and words
 //! ([`super::map_picture`]), and its colours and its pictures changed
-//! together ([`super::colours`]), newest first wherever each was made. With the
+//! together ([`super::colours`]), newest first wherever each was made. The
+//! clouds and the world of a map that holds their tag are its tags', and the
+//! Sky tool takes those in their turn with its own list
+//! ([`App::environment_step`]). With the
 //! Fog, the Light or the Water tool in hand the sky's, the dials' and the
 //! level's own water's changes are in it too ([`super::environment_undo`]),
 //! and with the Water tool the rectangles of water ([`super::water`]) and the
@@ -31,6 +34,12 @@ use super::terrain::sheet::Sheet;
 /// The number of a step that has its name with it.
 fn number<T>((number, _): (u64, T)) -> u64 {
     number
+}
+
+/// Whether the Sky tool changes the tags of `group`: the clouds and the world
+/// of a map that holds them. The page keeps a level's clouds itself.
+pub(super) fn of_the_sky(group: [u8; 4]) -> bool {
+    cfg!(feature = "native") && [sky_clouds::tag::GROUP, sky_light::world::tag::GROUP].contains(&group)
 }
 
 /// Which stack a step of the map is on.
@@ -96,14 +105,13 @@ impl App {
     /// is any: one the ground's file had is before all others, at 0.
     fn map_redo_over(&self, floor: u64) -> Option<(Stack, u64)> {
         let over = |serial: &u64| floor == 0 || *serial > floor;
+        let made = self.map_made();
         [
-            (Stack::Placements, self.session.steps(false, self.map_made()).next().map(number).filter(over)),
-            // Before the tags': a step that is a tag's own has its number, and
-            // takes it along, as in `map_top`, where the last of two is taken.
+            (Stack::Placements, self.session.steps(false, made).next().map(number).filter(over)),
             (Stack::Environment, self.environment_next(false).filter(over)),
             (Stack::Water, self.sheets_steps(false).next().map(number).filter(over)),
             (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
-            (Stack::Tags, self.tags.oldest_undone(floor)),
+            (Stack::Tags, self.tags.steps_in_turn(false, made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
@@ -145,9 +153,58 @@ impl App {
             return 0;
         }
         let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).map(number).max();
+        let tags = self.tags.steps_in_turn(true, 0).chain(self.tags.steps_in_turn(false, 0)).map(number).max();
         let water = self.water.made().filter(|_| self.water_in_turn());
         let ground = self.terrain.sheet().and_then(Sheet::made).filter(|_| self.water_in_turn());
-        placed.max(self.environment_made()).max(water).max(ground).unwrap_or(0)
+        placed.max(tags).max(self.environment_made()).max(water).max(ground).unwrap_or(0)
+    }
+
+    /// The number of the newest step the Sky tool's Undo or Redo has, undone or
+    /// not. What was undone before that step was made is gone.
+    pub(super) fn sky_made(&self) -> u64 {
+        let tags = self.tags.group_steps(true, 0, of_the_sky).chain(self.tags.group_steps(false, 0, of_the_sky));
+        tags.map(number).max().max(self.environment_list_made()).unwrap_or(0)
+    }
+
+    /// The step the Sky tool's Undo takes next, and its number: of its own
+    /// list, or the step of a tag it changes.
+    fn sky_top(&self) -> Option<(Stack, u64)> {
+        let listed = self.environment_list(true, 0).map(number).next();
+        let tags = self.tags.group_steps(true, 0, of_the_sky).map(number).max();
+        [(Stack::Environment, listed), (Stack::Tags, tags)]
+            .into_iter()
+            .filter_map(|(stack, serial)| Some((stack, serial?)))
+            .max_by_key(|(_, serial)| *serial)
+    }
+
+    /// The step the Sky tool's Redo takes next, and its number.
+    fn sky_redo(&self) -> Option<(Stack, u64)> {
+        let (floor, made) = (self.sky_newest(), self.sky_made());
+        let over = |serial: &u64| floor == 0 || *serial > floor;
+        let listed = self.environment_list(false, made).map(number).next().filter(over);
+        let tags = self.tags.group_steps(false, made, of_the_sky).map(number).filter(over).min();
+        [(Stack::Environment, listed), (Stack::Tags, tags)]
+            .into_iter()
+            .filter_map(|(stack, serial)| Some((stack, serial?)))
+            .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// The number of the step the Sky tool's Undo takes next; 0 with none.
+    pub(super) fn sky_newest(&self) -> u64 {
+        self.sky_top().map_or(0, |(_, serial)| serial)
+    }
+
+    /// Whether the Sky tool can undo (`undo`), or redo.
+    pub(crate) fn environment_can_undo(&self, undo: bool) -> bool {
+        if undo { self.sky_top().is_some() } else { self.sky_redo().is_some() }
+    }
+
+    /// One step of the Sky tool back (`undo`) or again. `false` with none to
+    /// take (the map's own Undo follows).
+    pub(crate) fn environment_step(&mut self, undo: bool) -> bool {
+        self.sync_tags();
+        let next = if undo { self.sky_top() } else { self.sky_redo() };
+        next.is_some_and(|(stack, serial)| self.map_step_of(stack, serial, undo))
     }
 
     /// The number of the step Undo takes next.

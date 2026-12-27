@@ -400,7 +400,7 @@ impl App {
             }
             Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
-                self.environment_undo_redo(undo);
+                self.environment_step(undo);
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),

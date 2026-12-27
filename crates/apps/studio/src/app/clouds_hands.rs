@@ -377,8 +377,10 @@ impl App {
     /// The drag is over. `put_back`: all of it is as it was before.
     pub fn clouds_let_go(&mut self, put_back: bool) {
         let Some(held) = self.pairing.environment.cloud_hold.take() else { return };
-        if put_back && held.begun && clouds::undo(self) {
-            super::environment_undo::forget_clouds(self);
+        if put_back && held.begun
+            && let Err(why) = clouds::take_back(self)
+        {
+            self.error(why);
         }
     }
 }

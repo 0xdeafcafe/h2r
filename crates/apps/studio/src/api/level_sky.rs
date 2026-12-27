@@ -149,8 +149,8 @@ fn state(app: &mut App, p: &P) -> Reply {
         "looks": LOOKS.iter().map(|look| json!({"name": look.name, "about": look.about, "sky": look.sky, "clouds": look.clouds, "mist": look.mist})).collect::<Vec<_>>(),
         "look": app.look_now().map(|look| look.name),
         "problem": app.level_sky_problem(),
-        "can_undo": app.pairing.environment.history.can_undo(),
-        "can_redo": app.pairing.environment.history.can_redo(),
+        "can_undo": app.environment_can_undo(true),
+        "can_redo": app.environment_can_undo(false),
     });
     if dials {
         out["dials"] = json!(sky.map(|s| s.dials(hour.unwrap_or_else(|| s.day.hour(0.0)))).unwrap_or_default());
@@ -212,7 +212,7 @@ fn picture(app: &mut App, p: &P) -> Reply {
 
 fn undo(app: &mut App, p: &P) -> Reply {
     let undo = !p.get("redo").and_then(Value::as_bool).unwrap_or(false);
-    if !app.environment_undo_redo(undo) {
+    if !app.environment_step(undo) {
         return Err(refused(if undo { "Nothing to undo" } else { "Nothing to do again" }));
     }
     written(app);

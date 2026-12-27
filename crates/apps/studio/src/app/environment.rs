@@ -224,10 +224,10 @@ pub struct EnvState {
     /// The map's world as the preview draws it, by map and the tag
     /// document's revision ([`world`]).
     pub world: Option<((String, u64), World)>,
-    /// The cloud layer before each cloud edit, newest last
-    /// (`app::clouds::undo`).
+    /// The cloud layer the last cloud edit began on, and the number the map's
+    /// newest step had then (`app::clouds::take_back`).
     #[cfg(feature = "native")]
-    pub cloud_undo: Vec<sky_clouds::SkyClouds>,
+    pub cloud_began: Option<(sky_clouds::SkyClouds, u64)>,
     /// The tool's edits in the order made, for Cmd+Z
     /// (`app::environment_undo`).
     pub history: crate::app::environment_undo::History,
@@ -813,7 +813,7 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         env.map = Some(map.clone());
         #[cfg(feature = "native")]
         {
-            env.cloud_undo.clear();
+            env.cloud_began = None;
             env.clouds_tag = None;
             env.world_tag = None;
         }

@@ -7,7 +7,7 @@ use std::time::Duration;
 use sky_clouds::SkyClouds;
 use timeline::host_clock::Instant;
 
-use super::{CloudTag, Layer, Weather, Wrote, before_drag, find, none, note, now, put};
+use super::{CloudTag, Layer, Weather, Wrote, before_drag, find, follow, none, note, now, put};
 use crate::app::{App, clouds_style};
 
 /// The cloud field that is the cover: the share of the sky that is cloud,
@@ -57,7 +57,7 @@ pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, be
     let named: Vec<&str> = fields.iter().map(|f| f.0).collect();
     after.check().map_err(|e| format!("clouds {}: {e}", named.join(", ")))?;
     if begin {
-        note(app, before);
+        note(app, &t, before);
     }
     put(app, &t, after, How::Step(label, begin))
 }
@@ -68,7 +68,7 @@ pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, 
     layer.check().map_err(|e| format!("{label}: {e}"))?;
     let t = open(app)?;
     let before = now(app, &t).ok_or_else(|| none(&t))?;
-    note(app, before);
+    note(app, &t, before);
     put(app, &t, layer, How::Step(label, true))
 }
 
@@ -253,6 +253,7 @@ pub fn sync(app: &mut App) {
         app.pairing.environment.cloud_look = None;
     }
     sky_clouds::set_alone(alone);
+    follow(app);
     let layer = drawn(app);
     if sky_clouds::loaded() != layer {
         publish(layer);

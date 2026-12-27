@@ -101,7 +101,7 @@ fn put(app: &mut App, _tag: &CloudTag, layer: SkyClouds, _how: How<'_>) -> Resul
     Ok(Wrote)
 }
 
-fn note(app: &mut App, before: SkyClouds) {
+fn note(app: &mut App, _tag: &CloudTag, before: SkyClouds) {
     environment_undo::note_level_clouds(app, Some(before));
 }
 
@@ -109,13 +109,17 @@ fn before_drag(app: &App) -> Option<SkyClouds> {
     environment_undo::last_level_clouds(app).flatten()
 }
 
-/// Takes back the last edit, a whole drag. Its step stays in the list
-/// (`environment_undo::forget_clouds`).
-pub(in crate::app) fn undo(app: &mut App) -> bool {
-    let Some(before) = environment_undo::last_level_clouds(app) else { return false };
-    level_clouds::swap(app, before);
-    publish(before);
-    true
+/// The page's document is the only place they are.
+fn follow(_app: &mut App) {}
+
+/// Takes the last edit (a whole drag) back and forgets it, so that no Undo or
+/// Redo has it.
+pub(in crate::app) fn take_back(app: &mut App) -> Result<(), String> {
+    if let Some(before) = environment_undo::take_clouds(app) {
+        level_clouds::swap(app, before);
+        publish(before);
+    }
+    Ok(())
 }
 
 pub fn add(app: &mut App) -> Result<String, String> {

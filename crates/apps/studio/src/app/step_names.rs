@@ -21,6 +21,7 @@ use shader_edit::graph::Graph;
 use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
 use super::game_setup::game_type::Lens;
+use super::map_undo::of_the_sky;
 use super::{Action, App, Doc, ToolKind, commands};
 
 /// How many steps a held list shows.
@@ -102,7 +103,7 @@ impl App {
                 .collect(),
             EditOwner::Terrain => self.terrain.sheet().map_or_else(Vec::new, |sheet| own(sheet.names(undo), most)),
             EditOwner::Building => own(self.building.steps(undo), most),
-            EditOwner::Environment => self.pairing.environment.history.names(undo).take(most).collect(),
+            EditOwner::Environment => self.sky_steps(undo, most),
             EditOwner::Font => self.font_edit.open.as_ref().map_or_else(Vec::new, |font| own(font.steps(undo), most)),
             EditOwner::Cinematic => own(self.cinematic_steps(undo), most),
             EditOwner::Model => self.map_steps(undo, true, most),
@@ -235,13 +236,22 @@ impl App {
         in_order(steps, undo, floor, most)
     }
 
+    /// The Sky tool's: its own list, with the steps of the tags it changes in
+    /// their place in it.
+    fn sky_steps(&self, undo: bool, most: usize) -> Vec<String> {
+        let made = self.sky_made();
+        let mut steps: Vec<Numbered<'_>> = self.environment_list(undo, made).map(|(serial, does)| (serial, does.into())).collect();
+        steps.extend(self.tags.group_steps(undo, made, of_the_sky).map(|(serial, label)| (serial, label.into())));
+        in_order(steps, undo, self.sky_newest(), most)
+    }
+
     /// The steps of the map's timeline (`app::map_undo`), with the open
     /// meshes' in their place in it, and what was painted on a picture since
     /// one of those repainted it (`meshes`), on a model's page.
     fn map_steps(&self, undo: bool, meshes: bool, most: usize) -> Vec<String> {
         let made = self.map_made();
         let mut steps: Vec<Numbered<'_>> = self.session.steps(undo, made).map(|(serial, label)| (serial, spoken(label))).collect();
-        steps.extend(self.tags.steps(undo, None).map(|(serial, label)| (serial, label.into())));
+        steps.extend(self.tags.steps_in_turn(undo, made).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.events_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.structures_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.picture_steps(undo).map(|(serial, label)| (serial, label.into())));

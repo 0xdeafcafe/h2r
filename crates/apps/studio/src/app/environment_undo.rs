@@ -4,9 +4,14 @@
 //! Cmd+Z in the Sky tool takes back its own last edit, whatever
 //! kind: a dial, the time of day or sun (the draft), the map's world, or
 //! the clouds. Each kind lives in a different place (the renderer's
-//! parameters, [`EnvState::draft`], the `wrld` tag document, the cloud
-//! layer's stack), so the edits are listed here in the order they were
+//! parameters, [`EnvState::draft`], the drafts over the sources of the world
+//! and the clouds), so the edits are listed here in the order they were
 //! made and each step puts its own kind back.
+//!
+//! An edit of the clouds or the world of an open map that holds their tag is
+//! not listed: it is the tag document's own step, which the Sky tool takes in
+//! its turn ([`App::environment_step`]) and the map's timeline has whatever
+//! tool is in hand. One edit is one step in one list.
 //!
 //! A drag is one step: a change of the same control within [`MERGE`] of its
 //! last change joins the step before it. A typed value commits as one
@@ -23,7 +28,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ::content::fog_doc::LevelFog;
-use map::TagId;
 use sky_edit::Sky;
 use sky_light::world::SkyWorld;
 use timeline::host_clock::Instant;
@@ -49,12 +53,10 @@ pub enum Step {
     /// The time of day, the sun or the sky: the draft and the hour before,
     /// and which kind of edit it was (only the same gesture joins a step).
     Draft { doc: Box<EnvDoc>, hour: f32, edit: DraftEdit },
-    /// The map's world, in its `wrld` tag document.
-    WorldTag(TagId),
     /// The map's world, in the draft over its source (the world before).
     WorldDraft(Option<SkyWorld>),
-    /// The cloud layer (`app::clouds::undo` takes it back; no redo).
-    Clouds,
+    /// The cloud layer, in the draft over its source (the layer before).
+    Clouds(clouds::Layer),
     /// The clouds with depth the page keeps for the level, or none of them.
     LevelClouds(Option<clouds::Layer>),
     /// The level's own sky, with the light it had set.
@@ -129,8 +131,8 @@ impl Step {
         match self {
             Step::Dial { name, .. } => format!("the {name} dial"),
             Step::Draft { edit, .. } => edit.word(),
-            Step::WorldTag(_) | Step::WorldDraft(_) => "the world".into(),
-            Step::Clouds | Step::LevelClouds(_) => "the clouds".into(),
+            Step::WorldDraft(_) => "the world".into(),
+            Step::Clouds(_) | Step::LevelClouds(_) => "the clouds".into(),
             Step::LevelSky(_) => "the level's sky".into(),
             Step::LevelWater(_) => "the level's water".into(),
             Step::LevelColours(many) => many.what.into(),
@@ -234,11 +236,6 @@ impl History {
         self.steps.steps(undo).map(|made| &made.step)
     }
 
-    /// What each step Undo (`undo`), or Redo, takes does, the next one first.
-    pub fn names(&self, undo: bool) -> impl Iterator<Item = String> {
-        self.steps(undo).map(Step::does)
-    }
-
     /// The steps the map's Undo, or Redo, takes in their turn, each with its
     /// number: `all` of them, or the changes of colours it can take before it
     /// meets another of the sky's edits. `made` is the number of the newest
@@ -317,19 +314,14 @@ pub fn note_draft_as(app: &mut App, edit: DraftEdit) {
     note(app, step);
 }
 
-/// Notes an edit of the map's world: its tag document's, or (no such tag
-/// in the open map) the draft's `before`.
-pub fn note_world(app: &mut App, tag: Option<TagId>, before: Option<SkyWorld>) {
-    let Some(tag) = tag else { return note_alone(app, Step::WorldDraft(before)) };
-    // It is the tag's own step, which was made just before, so it has the
-    // number of that one: a new one would end the tag's drag.
-    let serial = app.tags.step_clock().load(Ordering::Relaxed);
-    app.pairing.environment.history.push(Step::WorldTag(tag), serial, Instant::now());
+/// Notes an edit of the draft of the map's world, which was `before`.
+pub fn note_world(app: &mut App, before: Option<SkyWorld>) {
+    note_alone(app, Step::WorldDraft(before));
 }
 
-/// Notes a cloud edit (`app::clouds`' own stack holds the layer before).
-pub fn note_clouds(app: &mut App) {
-    note_alone(app, Step::Clouds);
+/// Notes an edit of the draft of the map's clouds, which were `before`.
+pub fn note_clouds(app: &mut App, before: clouds::Layer) {
+    note_alone(app, Step::Clouds(before));
 }
 
 /// Notes an edit of the clouds the page keeps for the level, which were
@@ -348,12 +340,17 @@ pub(super) fn last_level_clouds(app: &App) -> Option<Option<clouds::Layer>> {
     }
 }
 
-/// Drops the clouds' last step, which was taken back where it was made.
-pub(super) fn forget_clouds(app: &mut App) {
+/// Takes the newest step out of the list, when it is one of the clouds', for
+/// who puts them back: the clouds it goes back to.
+pub(super) fn take_clouds(app: &mut App) -> Option<Option<clouds::Layer>> {
     let history = &mut app.pairing.environment.history;
-    if matches!(history.steps(true).next(), Some(Step::Clouds | Step::LevelClouds(_))) {
-        history.steps.take(true);
-    }
+    let before = match history.steps(true).next()? {
+        Step::Clouds(before) => Some(*before),
+        Step::LevelClouds(before) => *before,
+        _ => return None,
+    };
+    history.steps.take(true);
+    Some(before)
 }
 
 impl App {
@@ -416,10 +413,19 @@ impl App {
     }
 
     /// The number of each of those steps, the next one first, and what it does.
-    /// One that is a tag's own step is in the tags' list.
     pub(super) fn environment_steps(&self, undo: bool) -> impl Iterator<Item = (u64, String)> {
-        let own = |(_, step): &(u64, &Step)| !matches!(step, Step::WorldTag(_));
-        self.environment_in_turn(undo, self.map_made()).filter(own).map(|(number, step)| (number, step.does()))
+        self.environment_in_turn(undo, self.map_made()).map(|(number, step)| (number, step.does()))
+    }
+
+    /// The same of every step of the list, whatever tool is in hand. `made` is
+    /// the number of the newest step of the timeline it is asked for.
+    pub(super) fn environment_list(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, String)> {
+        self.pairing.environment.history.in_turn(undo, true, made).map(|(number, step)| (number, step.does()))
+    }
+
+    /// The newest number a step of the list has, undone or not.
+    pub(super) fn environment_list_made(&self) -> Option<u64> {
+        self.pairing.environment.history.steps.made()
     }
 
     /// Whether many colours of the level's sky or water are being changed
@@ -539,13 +545,10 @@ impl App {
         Ok(true)
     }
 
-    pub(super) fn environment_can_undo(&self, undo: bool) -> bool {
-        self.pairing.environment.history.steps.can(undo)
-    }
-
-    /// One step of the Sky tool's history. `false` with none to
-    /// take (the map's own undo follows).
-    pub(crate) fn environment_undo_redo(&mut self, undo: bool) -> bool {
+    /// One step of the list, with none of the tags' own
+    /// ([`Self::environment_step`] has them in their turn). `false` with none
+    /// to take.
+    pub(super) fn environment_undo_redo(&mut self, undo: bool) -> bool {
         // A step is of the level that is open.
         let _ = env::level_docs::follow(self);
         let Some(taken) = self.pairing.environment.history.steps.take(undo) else { return false };
@@ -583,14 +586,6 @@ impl App {
                 env::apply(self)?;
                 now
             }
-            #[cfg(feature = "native")]
-            Step::WorldTag(id) => {
-                self.sync_tags();
-                self.doc_step(id, undo).map(|_| ())?;
-                self.pairing.environment.world = None;
-                env::sync_world(self);
-                Step::WorldTag(id)
-            }
             Step::WorldDraft(before) => {
                 let env = &mut self.pairing.environment;
                 let now = Step::WorldDraft(env.world_draft);
@@ -599,19 +594,8 @@ impl App {
                 env::sync_world(self);
                 now
             }
-            #[cfg(feature = "native")]
-            Step::Clouds => {
-                if !undo {
-                    return Err("the clouds' undo has no redo".into());
-                }
-                if !super::clouds::undo(self) {
-                    return Err("nothing to undo in the clouds".into());
-                }
-                return Ok(());
-            }
-            // The browser makes neither.
-            #[cfg(not(feature = "native"))]
-            Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no world tag, and keeps a level's clouds itself".into()),
+            // `None` is that they are the same already.
+            Step::Clouds(before) => Step::Clouds(clouds::put_unlisted(self, before)?.unwrap_or(before)),
             Step::LevelClouds(before) => Step::LevelClouds(env::level_clouds::swap(self, before)),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),

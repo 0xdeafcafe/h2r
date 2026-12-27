@@ -846,7 +846,7 @@ impl App {
                 }
             }
             Steps::Environment => {
-                self.environment_undo_redo(undo);
+                self.environment_step(undo);
             }
         }
     }
