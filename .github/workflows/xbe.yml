@@ -89,7 +89,7 @@ jobs:
       group: xbe-oxidise-${{ github.ref }}
       cancel-in-progress: true
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: ./.github/actions/lfs
@@ -116,7 +116,7 @@ jobs:
           mv .converter "$RUNNER_TEMP/oxidise-source"
           cargo build --release --target-dir "$RUNNER_TEMP/converter" --manifest-path "$RUNNER_TEMP/oxidise-source/Cargo.toml"
       - name: Build h2 for discovery
-        run: cargo build --locked --profile play -p cli --bin h2
+        run: cargo build --locked -p cli --bin h2
       - name: Fetch the retail image
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
@@ -126,7 +126,7 @@ jobs:
       - name: Export the remaining lifted functions
         run: |
           export_dir="$RUNNER_TEMP/oxidised"
-          target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/discovery"
+          target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/discovery"
           tail -n +2 "$RUNNER_TEMP/discovery/functions.tsv" | cut -f1 > "$RUNNER_TEMP/target.txt"
           test -s "$RUNNER_TEMP/target.txt"
           "$RUNNER_TEMP/converter/release/oxidise" binary disc/default.xbe --entries "$RUNNER_TEMP/target.txt" --profile scripts/port-plan/max-budget.toml --hooks --learned-reconstruction --out "$export_dir"
@@ -145,18 +145,12 @@ jobs:
           fi
       - name: Build h2 with the exported functions
         run: |
-          # Only generated dependencies need cheaper codegen. Keep the
-          # baseline game profile and its already-built dependencies intact.
-          awk -F '"' '/^name = "ox_[a-zA-Z0-9_]+"$/ {
-            print "[profile.play.package." $2 "]"
-            print "opt-level = 0"
-            print "incremental = false"
-          }' "$RUNNER_TEMP"/oxidised/crates/*/Cargo.toml > "$RUNNER_TEMP/generated.toml"
-          test -s "$RUNNER_TEMP/generated.toml"
-          cargo --config "$RUNNER_TEMP/generated.toml" build -j 2 --profile play -p cli --bin h2
+          # Keep the same profile and memory limit for the test build.
+          echo 'CARGO_BUILD_JOBS=2' >> "$GITHUB_ENV"
+          cargo build -j 2 -p cli --bin h2
       - name: Confirm installed entries leave the lifted image
         run: |
-          target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
+          target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
           go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv" > "$RUNNER_TEMP/verified.log"
           cat "$RUNNER_TEMP/verified.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Exercise boot registration and image differentials
