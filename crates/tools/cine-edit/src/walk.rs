@@ -8,7 +8,8 @@
 //!
 //! No call opens a mouth either. The build lays the shapes a Face clip keys
 //! over the same animation, and makes one that stays in place where the
-//! actor stands.
+//! actor stands. Over a line, the clip's shapes are the mouth, and the
+//! sound's own is left out ([`Say`]).
 
 use key_curves::mouth::Amounts;
 
@@ -71,6 +72,93 @@ pub struct Pose {
     pub frame: f64,
     /// How much of it is over the poses before it, 0 to 1.
     pub weight: f64,
+}
+
+/// A line with Face clips over it that shape its speaker's mouth. One of the
+/// two has the say, for the whole line: a sound either moves the mouth or
+/// doesn't.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Say {
+    /// The Dialogue clip.
+    pub line: u64,
+    /// The Face clips, by when they start.
+    pub faces: Vec<u64>,
+    /// Where over the line they move the mouth, from one tick to another.
+    pub laid: Vec<(u32, u32)>,
+    /// How many ticks of the line they leave it shut for.
+    pub shut: u32,
+    /// The place of the line among the clips laid out.
+    pub(crate) nth: usize,
+}
+
+impl Say {
+    /// Whether the Face clips have the say. They have it once they move the
+    /// mouth anywhere over the line. The sound's own mouth has it where the
+    /// Body track plays nothing for them to be laid over.
+    pub fn face(&self) -> bool {
+        !self.laid.is_empty()
+    }
+}
+
+impl Player {
+    /// Who has the say in every line that has a Face clip over it, in the
+    /// lines' order.
+    pub fn says(&self) -> Vec<Say> {
+        says(self, &ways(self))
+    }
+}
+
+pub(crate) fn says(player: &Player, ways: &[Way<'_>]) -> Vec<Say> {
+    let mut found = Vec::new();
+    for (nth, f) in player.flat().iter().enumerate() {
+        let What::Dialogue(l) = &f.clip.what else {
+            continue;
+        };
+        let speaker = l.speaker.as_deref().or(f.actor.as_deref());
+        let (from, to) = (tick(f.start), tick(f.end));
+        let mut say = Say {
+            line: f.clip.id,
+            nth,
+            ..Say::default()
+        };
+        let mut left = vec![(from, to)];
+        for face in clips(player.flat(), speaker, Kind::Face).filter(|f| talks(f)) {
+            let (a, b) = (tick(face.start).max(from), tick(face.end).min(to));
+            if a >= b {
+                continue;
+            }
+            say.faces.push(face.clip.id);
+            let bare = standing(ways, speaker, a, b);
+            let laid = bare.iter().fold(vec![(a, b)], |l, s| without(l, *s));
+            left = laid.iter().fold(left, |l, s| without(l, *s));
+            say.laid.extend(laid);
+        }
+        say.shut = left.iter().map(|(a, b)| b - a).sum();
+        if !say.faces.is_empty() {
+            found.push(say);
+        }
+    }
+    found
+}
+
+/// What is left of `spans` without what is from one tick to another.
+fn without(spans: Vec<(u32, u32)>, (from, to): (u32, u32)) -> Vec<(u32, u32)> {
+    let parts = |(a, b): (u32, u32)| [(a, b.min(from)), (a.max(to), b)];
+    let parts = spans.into_iter().flat_map(parts);
+    parts.filter(|(a, b)| a < b).collect()
+}
+
+/// What of `from` to `to` the animations the build makes of an actor leave.
+pub(crate) fn standing(
+    ways: &[Way<'_>],
+    actor: Option<&str>,
+    from: u32,
+    to: u32,
+) -> Vec<(u32, u32)> {
+    let mine = |w: &&Way<'_>| w.flat.actor.as_deref() == actor && w.walked();
+    ways.iter()
+        .filter(mine)
+        .fold(vec![(from, to)], |left, way| way.leaves(left))
 }
 
 /// The game leaves an animation by itself once it is over. A few frames more
@@ -201,9 +289,7 @@ impl Way<'_> {
 
     /// The parts of `spans` it leaves.
     pub fn leaves(&self, spans: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
-        let parts = |(a, b): (u32, u32)| [(a, b.min(self.from)), (a.max(self.to), b)];
-        let parts = spans.into_iter().flat_map(parts);
-        parts.filter(|(a, b)| a < b).collect()
+        without(spans, (self.from, self.to))
     }
 
     /// Where the actor is at a tick of it, and which way it faces. One that

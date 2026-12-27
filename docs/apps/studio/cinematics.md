@@ -456,6 +456,7 @@ map's own scripts teach it the rest.
 | A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
 | An actor's way along a path | an animation of its own, `walk` in a `jmad` at `cinematics\<script>\<actor>_walk` ([below](#an-actor-on-its-way)) |
 | The mouth of a Face clip | the same kind of animation, with the shapes in its poses, for as long as the Body track plays under it ([below](#a-mouth-on-the-timeline)) |
+| A line under a Face clip that moves the mouth | a copy of its `snd!` that moves none, at `cinematics\<script>\<line>` ([below](#a-mouth-on-the-timeline)) |
 | Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
 
 | `start` | What runs it |
@@ -468,7 +469,8 @@ A cinematic goes in whole or not at all. These stop it, and the error names
 every one of them at once:
 
 - a sound, effect, animation graph, weapon or actor's tag the map hasn't got. An item
-  that adds it goes before the cinematic in the package
+  that adds it goes in the same package, or in one before it: a package's
+  cinematics go in after the rest of it
 - an object, camera point, flag or recording the script names and the map
   hasn't got
 - a mix the package hasn't got, a sound file the mix plays, or a clip that starts
@@ -558,7 +560,9 @@ for [an actor on its way](#an-actor-on-its-way).
 | Where the actor stands, all the Body track plays in one go is baked | nothing starts over when the mouth does |
 | Two actors who do the same share a clip only with the same face | each has its own shapes |
 | With no animation under it, or one longer than an animation can be | the mouth stays shut there, and the build's report says so |
-| A line whose sound has a mouth of its own | the game plays that as well, so the jaw opens further than the keys say |
+| Over a line, the Face clip has the say (`Player::says`) | the script plays the line from a copy at `cinematics\<script>\<line>`, the same audio with no extra info (`+0xe` is `ffff`, as in every sound without a mouth), so the jaw opens once. The line's fields and the clip's say so. The sound itself is left as it is |
+| It has the say for the whole line, however little of it the clip covers | the mouth is shut for the rest, and a limit of the line says so |
+| Where the clip moves nothing, as no animation is under it | the line's own mouth has the say |
 | A body animation that moves the actor itself | the baked clip moves him as far, a step a frame, turned and blended as the poses are (`tags::anim_move`). One that carries him with its first bone does too, and the next animation starts where that bone got to |
 
 ## The screen

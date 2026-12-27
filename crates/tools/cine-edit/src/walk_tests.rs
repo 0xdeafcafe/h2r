@@ -2,6 +2,7 @@ use key_curves::mouth::Shape;
 use key_curves::{Ease, Keyed};
 
 use crate::doc::Cinematic;
+use crate::play::Player;
 use crate::timeline::*;
 use crate::timeline_tests::{add, blank, mouth, ramp, travel};
 use crate::walk::{Pose, Walk};
@@ -240,6 +241,63 @@ fn a_mouth_with_nothing_under_it_stays_shut_and_says_so() {
         add(l, MAIN, 0, 10, what);
     });
     assert!(said(&empty).is_empty());
+}
+
+#[test]
+fn over_a_line_the_face_clip_has_the_say() {
+    let line = || {
+        What::Dialogue(Line {
+            sound: r"sound\lake\hello".into(),
+            speaker: Some("chief".into()),
+            subtitle: String::new(),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 60, body("walk", true));
+        add(l, MAIN, 10, 20, line());
+        add(l, MAIN, 10, 15, talk(15.0));
+        add(l, MAIN, 40, 10, line());
+        add(l, MAIN, 45, 15, talk(15.0));
+        add(l, MAIN, 60, 10, line());
+    });
+    let says = Player::new(&doc).unwrap().says();
+    let told: Vec<_> = says
+        .iter()
+        .map(|s| (s.face(), s.laid.clone(), s.shut))
+        .collect();
+    // The third has nothing over it, and is in no list.
+    assert_eq!(told, [(true, vec![(10, 25)], 5), (true, vec![(45, 50)], 5)]);
+    let out = doc.compiled();
+    // One copy for both lines, and the sound itself for the third.
+    assert_eq!(out.quiet.len(), 1);
+    let (tag, of) = (&out.quiet[0].tag, &out.quiet[0].of);
+    assert_eq!(
+        (tag.as_str(), of.as_str()),
+        (r"cinematics\test\hello", r"sound\lake\hello")
+    );
+    let count = |path: &str| out.source.matches(path).count();
+    assert_eq!(count(r"cinematics\\test\\hello"), 2, "{}", out.source);
+    assert_eq!(count(r"sound\\lake\\hello"), 1, "{}", out.source);
+    let lines = || out.limits.iter().filter(|l| l.kind == Some(Kind::Dialogue));
+    assert_eq!(lines().filter(|l| l.why.contains("stays shut")).count(), 2);
+}
+
+#[test]
+fn a_face_clip_that_moves_nothing_leaves_the_line_its_mouth() {
+    let line = What::Dialogue(Line {
+        sound: r"sound\lake\hello".into(),
+        speaker: Some("chief".into()),
+        subtitle: String::new(),
+    });
+    let doc = with(|l| {
+        add(l, MAIN, 0, 20, line);
+        add(l, MAIN, 0, 20, talk(20.0));
+    });
+    let says = Player::new(&doc).unwrap().says();
+    assert_eq!(says.len(), 1);
+    assert_eq!((says[0].face(), says[0].shut), (false, 20));
+    assert_eq!(says[0].faces.len(), 1);
+    assert!(doc.compiled().quiet.is_empty());
 }
 
 #[test]

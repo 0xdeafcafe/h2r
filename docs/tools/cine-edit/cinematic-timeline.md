@@ -165,7 +165,7 @@ weapons the build placed (`ending::undoing`).
 | Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
 | Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
-| Face | an expression, and the mouth's shapes over the animation the Body track plays ([mouth keys](mouth-keys.md)) | move a mouth while no animation plays under it, or over one longer than an animation can be. A line with a mouth of its own opens the jaw as well |
+| Face | an expression, and the mouth's shapes over the animation the Body track plays ([mouth keys](mouth-keys.md)) | move a mouth while no animation plays under it, or over one longer than an animation can be. The mouth a line's sound has is left out under it |
 | Weapon | a weapon of the map in the right hand, for as long as the clip | fire or reload it. Empty hands: whoever has a weapon of its own in the map keeps it |
 | Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |
 | Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |

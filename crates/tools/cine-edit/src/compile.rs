@@ -24,15 +24,15 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::doc::{
-    Cinematic, Compiled, Flag, Held, Mixed, NAME_MAX, Point, SAMPLE, Subtitle, Title, end_of,
-    script_name, script_of,
+    Cinematic, Compiled, Flag, Held, Mixed, NAME_MAX, Point, Quiet, SAMPLE, Subtitle, Title,
+    end_of, script_name, script_of,
 };
 use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
 use crate::timeline::{
     Actor, Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What,
 };
-use crate::walk::{Walk, Way, talks, ways};
+use crate::walk::{Say, Walk, Way, says, standing, talks, ways};
 use key_curves::{Ease, Keyed};
 
 /// The game's own field of view across, degrees.
@@ -67,7 +67,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Face,
-        "The build lays the mouth over what the Body track plays, so it moves only while an animation does, and an animation that moves the actor by itself then plays in place. A line that brings its own mouth opens the jaw on top. An expression is set and cleared.",
+        "The build lays the mouth over what the Body track plays, so it moves only while an animation does. Over a line it has the say: the sound's own mouth is left out for as long as the line lasts. An expression is set and cleared.",
     ),
     (
         Kind::Weapon,
@@ -146,7 +146,9 @@ struct Writer<'a> {
     titles: Vec<Title>,
     subtitles: Vec<Subtitle>,
     sounds: Vec<Mixed>,
+    quiet: Vec<Quiet>,
     ways: Vec<Way<'a>>,
+    says: Vec<Say>,
     walks: Vec<Walk>,
     held: Vec<Held>,
     shot_of: Vec<usize>,
@@ -168,6 +170,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
                 titles: Vec::new(),
                 subtitles: Vec::new(),
                 sounds: Vec::new(),
+                quiet: Vec::new(),
                 walks: Vec::new(),
                 held: Vec::new(),
                 limits: vec![Limit {
@@ -179,6 +182,8 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
             };
         }
     };
+    let ways = ways(&player);
+    let says = says(&player, &ways);
     let mut w = Writer {
         doc,
         player: &player,
@@ -189,7 +194,9 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         titles: Vec::new(),
         subtitles: Vec::new(),
         sounds: Vec::new(),
-        ways: ways(&player),
+        quiet: Vec::new(),
+        ways,
+        says,
         walks: Vec::new(),
         held: Vec::new(),
         shot_of: Vec::new(),
@@ -199,8 +206,8 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
     w.camera();
     w.moves();
     w.weapons();
-    for f in player.flat() {
-        w.clip(f);
+    for (nth, f) in player.flat().iter().enumerate() {
+        w.clip(nth, f);
     }
     // Stable: calls of one tick and turn stay in the order of their rows.
     w.calls.sort_by_key(|(tick, turn, ..)| (*tick, *turn));
@@ -231,6 +238,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         titles: w.titles,
         subtitles: w.subtitles,
         sounds: w.sounds,
+        quiet: w.quiet,
         walks: w.walks,
         held: w.held,
         limits: w.limits,
@@ -691,7 +699,8 @@ impl Writer<'_> {
 
     // The rest.
 
-    fn clip(&mut self, f: &Flat) {
+    /// `f` is the `nth` of the clips laid out.
+    fn clip(&mut self, nth: usize, f: &Flat) {
         let (from, to) = (tick(f.start), tick(f.end));
         let object = self.object(f);
         // The content time it starts at.
@@ -727,10 +736,24 @@ impl Writer<'_> {
                 let object = speaker
                     .and_then(|s| cast.clone().find(|a| a.name == s))
                     .map_or("none", |a| a.object.as_str());
+                let by_face = self.says.iter().find(|s| s.nth == nth && s.face());
+                let sound = match by_face.map(|s| s.shut) {
+                    Some(shut) => {
+                        if shut > 0 {
+                            self.limit(
+                                clip,
+                                false,
+                                "a Face clip has the say in the mouth, which stays shut for the rest of the line",
+                            );
+                        }
+                        self.quiet(&l.sound)
+                    }
+                    None => l.sound.clone(),
+                };
                 self.call(
                     from,
                     Turn::Start,
-                    format!("(sound_impulse_start {} {object} 1)", quoted(&l.sound)),
+                    format!("(sound_impulse_start {} {object} 1)", quoted(&sound)),
                 );
                 self.whole_sound(f, begins, own_speed);
                 if !l.subtitle.trim().is_empty() {
@@ -922,7 +945,30 @@ impl Writer<'_> {
         let file = sound.file();
         let leaf = file.rsplit(['/', '\\']).next().unwrap_or(&file);
         let leaf = script_name(leaf.split('.').next().unwrap_or(leaf));
-        self.path(&leaf, |path| self.sounds.iter().any(|s| s.tag == path))
+        self.path(&leaf, |path| self.has_sound(path))
+    }
+
+    /// Whether the build makes a sound of this path already.
+    fn has_sound(&self, path: &str) -> bool {
+        let made = self.sounds.iter().map(|s| &s.tag);
+        made.chain(self.quiet.iter().map(|q| &q.tag))
+            .any(|tag| tag == path)
+    }
+
+    /// The path of a sound like `of` that moves no mouth: one for as many
+    /// lines as say it.
+    fn quiet(&mut self, of: &str) -> String {
+        let same = |q: &&Quiet| q.of.eq_ignore_ascii_case(of);
+        if let Some(made) = self.quiet.iter().find(same) {
+            return made.tag.clone();
+        }
+        let leaf = script_name(of.rsplit(['/', '\\']).next().unwrap_or(of));
+        let tag = self.path(&leaf, |path| self.has_sound(path));
+        self.quiet.push(Quiet {
+            tag: tag.clone(),
+            of: of.to_owned(),
+        });
+        tag
     }
 
     /// A path in the script's folder that isn't taken.
@@ -994,13 +1040,7 @@ impl Writer<'_> {
     /// What of `from` to `to` an actor's walks leave: a body clip plays it
     /// by itself, and a mouth stays shut there.
     fn standing(&self, actor: Option<&str>, from: u32, to: u32) -> Vec<(u32, u32)> {
-        let mut left = vec![(from, to)];
-        for way in &self.ways {
-            if way.flat.actor.as_deref() == actor && way.walked() {
-                left = way.leaves(left);
-            }
-        }
-        left
+        standing(&self.ways, actor, from, to)
     }
 
     fn body(&mut self, f: &Flat, body: &Body, who: &str, from: u32, to: u32, own_speed: bool) {

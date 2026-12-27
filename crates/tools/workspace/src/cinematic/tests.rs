@@ -304,7 +304,7 @@ fn everything_the_map_has_not_got_is_named_at_once() {
         "`absent_call`",
         "no tag invented\\absent\\absent.bipd",
         "no script \"absent_intro\"",
-        "goes before the cinematic",
+        "goes in the same package",
     ] {
         assert!(why.contains(says), "{says} isn't in: {why}");
     }
@@ -958,6 +958,59 @@ fn an_actors_mouth_moves_as_he_goes_and_as_he_stands() {
             "{what}: at {x}, want {along} within 0.01"
         );
     }
+}
+
+/// The hero says the same line on his way under a Face clip, and again with
+/// none over it.
+#[test]
+fn a_line_under_a_face_clip_is_a_copy_that_moves_no_mouth() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let line = set.find(cc(b"snd!"), LINE).unwrap();
+    let mut doc = talking();
+    put(&mut doc, 15, 10, say(LINE));
+    put(&mut doc, 52, 8, say(LINE));
+    let build_in = |set: &mut TagSet, doc: &Cinematic| {
+        build(set, &[talking_package(doc, true)], &target(), None)
+    };
+    let report = build_in(&mut set, &doc).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let quiet = set.find(cc(b"snd!"), r"cinematics\scene\line").unwrap();
+    let header = |id| tags::sound::SoundHeader::decode(&block(&set, id).bytes).unwrap();
+    let (of, copy) = (header(line), header(quiet));
+    assert_eq!((of.extra_info, copy.extra_info), (0, u16::MAX));
+    let extra_info = of.extra_info;
+    assert_eq!(tags::sound::SoundHeader { extra_info, ..copy }, of);
+
+    let found = scripts(&set);
+    let sounds = found.nodes().iter().filter(|n| n.atom() && !n.global());
+    let played: Vec<u32> = sounds
+        .filter(|n| n.opcode() == 32)
+        .map(|n| n.data())
+        .collect();
+    assert_eq!(played, [quiet.0, line.0]);
+
+    // A line the map hasn't got is still named.
+    let mut set = empty_map();
+    give_model(&mut set);
+    let mut doc = talking();
+    put(&mut doc, 15, 10, say("invented\\snd\\absent"));
+    let why = build_in(&mut set, &doc).unwrap_err().why;
+    assert!(why.contains("no sound \"invented"), "{why}");
+}
+
+/// A cinematic takes sounds and animations as the package leaves them, so
+/// where it is in the manifest makes no difference.
+#[test]
+fn a_cinematic_goes_in_after_what_its_package_brings() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let mut package = talking_package(&talking(), true);
+    package.package.manifest.items.reverse();
+    let report = build(&mut set, &[package], &target(), None).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let walk = set.find(cc(b"jmad"), r"cinematics\scene\hero_walk");
+    assert!(walk.is_some());
 }
 
 /// Two strides one after the other, with a mouth over them. Each takes the

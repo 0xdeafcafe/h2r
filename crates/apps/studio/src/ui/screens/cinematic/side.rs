@@ -11,7 +11,7 @@ use ::workspace::cinematic::key_curves::mouth::Shape;
 use ::workspace::cinematic::timeline::{
     Actor, Body, Camera, Clip, Colour, Effect, Event, Face, Fade, Kind, Light, Line, Look, Prop, Sound, SoundSource, Spot, Stand, Timeline, TitleCard, Weapon, What, mouth_prop,
 };
-use ::workspace::cinematic::{Change, Cinematic as Document, Ease, Keyed, Ripple, Start, Watcher, Watching};
+use ::workspace::cinematic::{Change, Cinematic as Document, Ease, Keyed, Player, Ripple, Start, Watcher, Watching};
 use dear_imgui_rs::Ui;
 
 use super::menus::{EASES, STYLES};
@@ -168,6 +168,27 @@ fn mute(line: &Timeline, clip: &Clip) -> Option<&'static str> {
             mouth::says(line, actor, clip.at, clip.end()).is_empty().then_some("They say nothing while its bar lasts. Put a line of theirs under it")
         }
     }
+}
+
+/// Which of two mouths has the say, for a line with a Face clip over it and
+/// for the Face clip. None where there is only the one.
+fn who_says(doc: &Document, line: &Timeline, clip: &Clip) -> Option<String> {
+    let says = Player::new(doc).ok()?.says();
+    let mine: Vec<_> = says.iter().filter(|s| s.line == clip.id || s.faces.contains(&clip.id)).collect();
+    let first = mine.first()?;
+    let Some(by_face) = mine.iter().find(|s| s.face()) else {
+        return Some("The sound's own mouth has the say: the Face clip moves nothing, as the Body track has no animation under it".into());
+    };
+    if first.line != clip.id {
+        return Some("This has the say over the lines under it: the mouth their sound has is left out".into());
+    }
+    let face = by_face.faces.first().and_then(|id| line.main.clip(*id).ok()).map(clip_name);
+    let name = face.map_or(String::new(), |n| format!(" {n:?}"));
+    let rest = match by_face.shut {
+        0 => String::new(),
+        shut => format!(". It leaves the mouth shut for {} of the line", seconds(shut)),
+    };
+    Some(format!("The Face clip{name} has the say: the mouth the sound has is left out{rest}"))
 }
 
 /// A value of the document in the unit its field has, and back.
@@ -1021,6 +1042,9 @@ fn speaks(cx: &mut Cx<'_, '_>, of: &Of<'_>, clip: &Clip, words: &str) {
     let key = Bound::Panel("Shape the mouth of the picked line or face");
     if Button::new("cine-mouth", words, does).icon(Icon::Mouth).key(key).width(w).off(mute(of.line, clip)).show(ui) {
         cx.actions.push(act(CinematicAction::Mouth(clip.id)));
+    }
+    if let Some(who) = who_says(of.doc, of.line, clip) {
+        land::say(ui, Level::Info, &who);
     }
 }
 

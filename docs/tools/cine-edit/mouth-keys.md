@@ -77,7 +77,9 @@ every tick. A line has as many ticks as its sound, rounded up.
 | A character's face shapes | not here: they are poses, beside the animation graph they are for |
 
 A Face clip without `mouth` leaves the line's own. With one, it has the say
-for as long as it shows, and of two at once the later one has it.
+for as long as it shows, and of two at once the later one has it. Under one
+the build can lay over an animation, a line's own mouth isn't played at all
+([cinematics.md](../../apps/studio/cinematics.md#a-mouth-on-the-timeline)).
 
 ## Who does what
 
@@ -95,4 +97,3 @@ for as long as it shows, and of two at once the later one has it.
 |---|---|
 | Are five shapes enough? | start with five. Another is a new row here and a new name in the enum |
 | The jaw each shape opens, without a pose to read it from | the defaults above are a first guess, to be set by looking at a face |
-| A line that already has bytes and gets a Face clip in a cutscene | the game plays both, so the jaw opens twice. The build could write the line again with no curve, under a path of its own |

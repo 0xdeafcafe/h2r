@@ -69,6 +69,41 @@ fn a_mouth_waits_for_somebody_to_say_something() {
     assert_eq!(both.get(Shape::Round), None);
 }
 
+/// A line with a Face clip over it says whose mouth it is, and so does the
+/// clip. Without an animation for the clip to be laid over, it is the
+/// sound's.
+#[test]
+fn the_pane_says_which_mouth_has_the_say() {
+    let mut doc = Document::new("Lake", "example");
+    let cast = acts::cast(&doc.to_timeline(), "miranda", [0.0; 3], 0.0).unwrap();
+    let theirs = |mut put: Change| {
+        if let Change::AddClip { actor, .. } = &mut put {
+            *actor = Some("miranda".into());
+        }
+        put
+    };
+    let says = What::Dialogue(Line { sound: "line".into(), speaker: Some("miranda".into()), subtitle: String::new() });
+    let face = shaped(&Face { mouth: None, expression: None }, Shape::Open, 0.5).unwrap();
+    let changes = [cast, line::put(None, "line", 0, 60, says), theirs(line::put(None, "talks", 0, 30, What::Face(face)))];
+    line::change(&mut doc, &changes).unwrap();
+    let told = |doc: &Document, kind: Kind| {
+        let line = doc.to_timeline();
+        let clip = line::clips(&line, kind)[0].clone();
+        who_says(doc, &line, &clip).unwrap()
+    };
+    for kind in [Kind::Dialogue, Kind::Face] {
+        let words = told(&doc, kind);
+        assert!(words.starts_with("The sound's own mouth has the say"), "{words}");
+    }
+    let body = What::Body(Body::Animation { graph: "graph".into(), animation: "idle".into(), looped: true });
+    line::change(&mut doc, &[theirs(line::put(None, "stands", 0, 60, body))]).unwrap();
+    let words = told(&doc, Kind::Dialogue);
+    assert!(words.starts_with("The Face clip \"talks\" has the say") && words.ends_with("shut for 1.0 s of the line"), "{words}");
+    assert!(told(&doc, Kind::Face).starts_with("This has the say"));
+    let line = doc.to_timeline();
+    assert_eq!(who_says(&doc, &line, line::clips(&line, Kind::Body)[0]), None);
+}
+
 #[test]
 fn a_part_that_gets_another_name_keeps_its_tracks() {
     let mut doc = Document::new("Lake", "example");
