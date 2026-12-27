@@ -5,6 +5,7 @@
 
 mod arrange;
 mod building;
+mod creatures;
 mod events;
 mod geometry;
 mod ground;
