@@ -1,0 +1,538 @@
+//! A HUD a package draws over the game's, in front on the HUD and menu
+//! screen (docs/apps/studio/design/hud-ui.md, "A package's HUD"): its file
+//! read and drawn again as it changes, the piece picked, and its edits.
+//!
+//! An edit writes the file at once, as every source of a package is
+//! written (docs/apps/studio/benches.md, "One shape"), and Undo puts back
+//! the text it had. A file changed by anything else starts its steps again,
+//! so Undo never takes away what somebody else wrote.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use hud_edit::Mode;
+use hud_edit::place::Frame;
+use hud_kit::layout::Profile;
+use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
+use hud_kit::{data, views};
+use serde_json::{Value as Json, json};
+
+use super::App;
+use super::pieces::{Check, Piece, SIZE, Sort};
+use crate::api::hud_kit as kit;
+
+/// The layouts a HUD can be placed by, as the files name them.
+pub const LAYOUTS: [&str; 3] = ["halo1", "halo2", "halo3"];
+/// The fields that place a piece in each shape of the screen.
+pub const PLACES: [&str; 3] = ["at.full", "at.half", "at.quarter"];
+/// The corners as the file names them, by their number.
+const ANCHORS: [(Anchor, &str); 5] = [
+    (Anchor::TopRight, "top-right"),
+    (Anchor::TopLeft, "top-left"),
+    (Anchor::BottomLeft, "bottom-left"),
+    (Anchor::BottomRight, "bottom-right"),
+    (Anchor::Centre, "centre"),
+];
+/// Steps kept for a HUD.
+const STEPS: usize = 200;
+/// How long a file that could not be found is left before another look.
+const AGAIN: Duration = Duration::from_secs(1);
+/// Why the one that puts several together can't be changed.
+const TOGETHER: &str = "It puts several HUDs together and has no file of its own";
+const GAME_PLACES: &str = "The game places it where it places its own";
+const NOT_IN_SHAPE: &str = "It is not drawn in this shape of the screen";
+
+/// What is done to the HUD in front.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PackageHudAction {
+    Pick(Option<String>),
+    /// Sets fields of a piece as one step. Steps with the same number are
+    /// one.
+    Set { piece: String, fields: Vec<(String, Json)>, run: Option<u64> },
+    /// Puts a piece back as it was when the HUD was first opened.
+    PutBack(String),
+    /// One of [`LAYOUTS`].
+    Layout(usize),
+    State(String),
+}
+
+/// A file as it was last read.
+type Stamp = Option<(u64, Option<SystemTime>)>;
+
+fn stamp(path: &Path) -> Stamp {
+    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+}
+
+/// The HUD of a file.
+#[derive(Clone)]
+pub struct Read {
+    pub hud: Hud,
+    whys: Vec<(String, String)>,
+    /// Where it is not as the pieces of the game it copies.
+    departs: Vec<kit::Departure>,
+    pub states: Vec<String>,
+}
+
+impl Read {
+    fn of(text: &str) -> Result<Self, String> {
+        let hud = data::parse(text).map_err(|e| e.to_string())?;
+        Ok(Self { whys: data::whys(text), departs: kit::departed(&hud), states: kit::state_names(&hud), hud })
+    }
+
+    fn built_in(hud: Hud) -> Self {
+        Self { whys: Vec::new(), departs: Vec::new(), states: kit::state_names(&hud), hud }
+    }
+
+    pub fn why(&self, piece: &str) -> Option<&str> {
+        self.whys.iter().find(|(id, _)| id == piece).map(|(_, why)| why.as_str())
+    }
+}
+
+struct Open {
+    name: String,
+    /// The one put together from others has no file.
+    path: Option<PathBuf>,
+    stamp: Stamp,
+    text: String,
+    read: Result<Read, String>,
+    /// A new number each time the text is another.
+    rev: u64,
+    looked: Instant,
+}
+
+/// What a drawing is of.
+#[derive(Clone, PartialEq)]
+struct Asked {
+    name: String,
+    rev: u64,
+    layout: usize,
+    state: String,
+    mode: Mode,
+    fonts: bool,
+}
+
+/// The HUD drawn.
+pub struct Drawn {
+    pub rev: u64,
+    pub shot: hud_kit::preview::Shot,
+    /// It as the layout places it.
+    placed: Hud,
+}
+
+type Shown = Option<(Asked, Result<Drawn, String>)>;
+
+struct Step {
+    from: String,
+    to: String,
+    run: Option<u64>,
+}
+
+struct History {
+    /// It as it was when it was first opened.
+    first: Read,
+    /// The text it is known to have.
+    now: String,
+    past: Vec<Step>,
+    future: Vec<Step>,
+}
+
+impl History {
+    fn new(text: &str, first: Read) -> Self {
+        Self { first, now: text.to_owned(), past: Vec::new(), future: Vec::new() }
+    }
+
+    /// `to` was written. A step with the number of the last one joins it.
+    fn add(&mut self, to: &str, run: Option<u64>) {
+        let from = std::mem::replace(&mut self.now, to.to_owned());
+        self.future.clear();
+        match self.past.last_mut().filter(|last| run.is_some() && last.run == run) {
+            Some(last) => last.to = to.to_owned(),
+            None => self.past.push(Step { from, to: to.to_owned(), run }),
+        }
+        let over = self.past.len().saturating_sub(STEPS);
+        self.past.drain(..over);
+    }
+}
+
+/// The HUDs of packages that were opened, and the one in front.
+pub struct PackageHuds {
+    open: Option<Open>,
+    pub picked: Option<String>,
+    /// One of [`LAYOUTS`].
+    pub layout: usize,
+    pub state: String,
+    shown: Shown,
+    before: Shown,
+    histories: BTreeMap<String, History>,
+    count: u64,
+}
+
+impl Default for PackageHuds {
+    fn default() -> Self {
+        Self {
+            open: None,
+            picked: None,
+            layout: 1,
+            state: String::new(),
+            shown: None,
+            before: None,
+            histories: BTreeMap::new(),
+            count: 0,
+        }
+    }
+}
+
+impl PackageHuds {
+    pub fn read(&self, name: &str) -> Option<&Read> {
+        self.open.as_ref().filter(|o| o.name == name)?.read.as_ref().ok()
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.open.as_ref()?.path.as_deref()
+    }
+
+    pub fn piece(&self, name: &str, piece: &str) -> Option<&Element> {
+        self.read(name)?.hud.element(piece)
+    }
+
+    /// What the last call of [`App::package_draw`] drew.
+    pub fn drawn(&self, before: bool) -> Option<Result<&Drawn, &str>> {
+        let shown = if before { &self.before } else { &self.shown };
+        shown.as_ref().map(|(_, drawn)| drawn.as_ref().map_err(String::as_str))
+    }
+
+    /// The HUD as it was when it was first opened.
+    fn first(&self, name: &str) -> Option<&Read> {
+        self.histories.get(name).map(|h| &h.first)
+    }
+
+    pub fn can(&self, name: &str) -> (bool, bool) {
+        self.histories.get(name).map_or((false, false), |h| (!h.past.is_empty(), !h.future.is_empty()))
+    }
+
+    fn hold(&mut self, name: &str, path: Option<PathBuf>, text: String, read: Result<Read, String>) {
+        self.count += 1;
+        let stamp = path.as_deref().and_then(stamp);
+        self.open = Some(Open { name: name.to_owned(), path, stamp, text, read, rev: self.count, looked: Instant::now() });
+        let states = self.read(name).map(|r| r.states.clone()).unwrap_or_default();
+        if !states.contains(&self.state) {
+            self.state = states.into_iter().next().unwrap_or_default();
+        }
+    }
+}
+
+/// What the origin of a piece's place is in a shape of the screen.
+fn origin(e: &Element, mode: Mode) -> Origin {
+    if mode == Mode::Full { e.at.origin } else { e.at.split_origin.unwrap_or(e.at.origin) }
+}
+
+fn sort_of(kind: &Kind) -> Sort {
+    match kind {
+        Kind::Text { .. } => Sort::Text,
+        Kind::Navpoint { .. } | Kind::WorldMark { .. } => Sort::Mark,
+        k if k.is_lines() => Sort::Message,
+        _ => Sort::Picture,
+    }
+}
+
+fn anchor_name(a: Anchor) -> &'static str {
+    ANCHORS.iter().find(|(at, _)| *at == a).map_or("top-left", |(_, name)| name)
+}
+
+/// A field of a piece as the file has it, `null` where it has none.
+pub fn field(e: &Element, why: Option<&str>, name: &str) -> Json {
+    let place = |at: Option<(i16, i16)>| at.map_or(Json::Null, |(x, y)| json!([x, y]));
+    match name {
+        "at.anchor" => json!(anchor_name(e.at.anchor)),
+        "at.full" => place(Some(e.at.full)),
+        "at.half" => place(e.at.half),
+        "at.quarter" => place(e.at.quarter),
+        // As it is typed, not as a float is kept.
+        "at.registration" => json!(e.at.registration.map(|v| (f64::from(v) * 1000.0).round() / 1000.0)),
+        "longest" => json!(e.kind.longest()),
+        "font" => match e.kind {
+            Kind::Text { font: Font::Hud, .. } => json!("hud"),
+            Kind::Text { font: Font::Lcd, .. } => json!("lcd"),
+            _ => Json::Null,
+        },
+        "justify" => match e.kind {
+            Kind::Text { justify: Justify::Start, .. } => json!("start"),
+            Kind::Text { justify: Justify::Centre, .. } => json!("centre"),
+            Kind::Text { justify: Justify::End, .. } => json!("end"),
+            _ => Json::Null,
+        },
+        "art.name" => match e.kind.art() {
+            Some(Art::Widget { name, .. }) => json!(name),
+            _ => Json::Null,
+        },
+        "why" => json!(why),
+        _ => Json::Null,
+    }
+}
+
+/// Every field [`field`] knows: what putting a piece back sets.
+const FIELDS: [&str; 10] = ["at.anchor", "at.full", "at.half", "at.quarter", "at.registration", "longest", "font", "justify", "art.name", "why"];
+
+/// What an art is, in words.
+pub fn art_words(art: &Art) -> String {
+    match art {
+        Art::StripMeter => "The game's bar".into(),
+        Art::StripMeterEnd(_) => "The end of the game's bar".into(),
+        Art::WaypointArrow => "The game's waypoint arrow".into(),
+        Art::NavpointArrow => "The arrow over a place of the game".into(),
+        Art::GrenadePill(_) => "A part of the grenade count's plate".into(),
+        Art::Widget { hud: HudRef::Player, name } => format!("{name} of the player's HUD"),
+        Art::Widget { hud: HudRef::Named(hud), name } => format!("{name} of {hud}"),
+    }
+}
+
+/// A departure from the piece it copies, in words.
+fn departed(d: &kit::Departure) -> String {
+    let what = if d.field == "at.anchor" { "It is held to" } else { "The point it hangs by is" };
+    format!("{what} {}, and the piece it copies has {}", d.kit, d.template)
+}
+
+/// The fields that hold `e` to corner `to` and leave it where it is.
+/// Nothing when no corner places it.
+pub fn held_to(e: &Element, to: usize) -> Option<Vec<(String, Json)>> {
+    let (_, name) = ANCHORS.get(to)?;
+    if e.kind.is_channel() || Mode::ALL.iter().any(|m| origin(e, *m) != Origin::Anchor) {
+        return None;
+    }
+    let mut out = vec![("at.anchor".to_owned(), json!(name))];
+    for (mode, field) in Mode::ALL.into_iter().zip(PLACES) {
+        let Some((x, y)) = e.at.offset(mode) else { continue };
+        let frame = Frame::for_mode(mode);
+        let from = frame.anchor_point(e.at.anchor as u16)?;
+        let at = frame.anchor_point(to as u16)?;
+        let on = |v: i16, i: usize| i64::from(v) + (from[i] - at[i]).round() as i64;
+        out.push((field.to_owned(), json!([on(x, 0), on(y, 1)])));
+    }
+    Some(out)
+}
+
+impl App {
+    /// Has the HUD `name` in hand as its file is now.
+    pub fn package_follow(&mut self, name: &str) -> Result<(), String> {
+        if let Some(open) = self.package_huds.open.as_ref().filter(|o| o.name == name) {
+            let same = match &open.path {
+                Some(path) => open.stamp.is_some() && stamp(path) == open.stamp,
+                None => open.read.is_ok() || open.looked.elapsed() < AGAIN,
+            };
+            if same {
+                return open.read.as_ref().map(drop).map_err(Clone::clone);
+            }
+        } else {
+            self.package_huds.picked = None;
+        }
+        if name == views::superbounce_all::NAME {
+            use hud_kit::Describe;
+            let read = Read::built_in(views::superbounce_all::All.hud());
+            self.package_huds.hold(name, None, String::new(), Ok(read));
+            return Ok(());
+        }
+        let (path, text, read) = match kit::found(self, name) {
+            Ok((_, path, text)) => {
+                let read = Read::of(&text);
+                (Some(path), text, read)
+            }
+            Err(why) => (None, String::new(), Err(why)),
+        };
+        if let Ok(read) = &read {
+            let huds = &mut self.package_huds;
+            let history = huds.histories.entry(name.to_owned()).or_insert_with(|| History::new(&text, read.clone()));
+            if history.now != text {
+                // Somebody else wrote it.
+                (history.past, history.future) = (Vec::new(), Vec::new());
+                history.now = text.clone();
+            }
+        }
+        let said = read.as_ref().map(drop).map_err(Clone::clone);
+        self.package_huds.hold(name, path, text, read);
+        said
+    }
+
+    /// The shape of the screen `name` is drawn in: the one put together
+    /// from others has one.
+    pub fn package_mode(&self, name: &str) -> Mode {
+        if name == views::superbounce_all::NAME { Mode::Full } else { self.hud.state.mode }
+    }
+
+    /// Draws `name`, or as it was when it was first opened, unless it is
+    /// drawn already. The number of the drawing.
+    pub fn package_draw(&mut self, name: &str, before: bool) -> Option<u64> {
+        self.package_follow(name).ok()?;
+        let huds = &self.package_huds;
+        let open = huds.open.as_ref()?;
+        let asked = Asked {
+            name: name.to_owned(),
+            rev: if before { 0 } else { open.rev },
+            layout: huds.layout.min(LAYOUTS.len() - 1),
+            state: huds.state.clone(),
+            mode: self.package_mode(name),
+            fonts: self.source().is_some(),
+        };
+        let kept = if before { &huds.before } else { &huds.shown };
+        let fresh = kept.as_ref().is_some_and(|(of, _)| *of == asked);
+        if !fresh {
+            let first = before.then(|| huds.first(name)).flatten();
+            let read = first.or(open.read.as_ref().ok())?;
+            let state = (!asked.state.is_empty()).then_some(asked.state.as_str());
+            let drawing = Profile::named(LAYOUTS[asked.layout])
+                .ok_or_else(|| "There is no such layout".to_owned())
+                .and_then(|profile| kit::shoot(self, &read.hud, profile, asked.mode, state).map_err(|e| e.message));
+            let huds = &mut self.package_huds;
+            huds.count += 1;
+            let rev = huds.count;
+            let drawn = drawing.map(|d| Drawn { rev, shot: d.shot, placed: d.hud });
+            *(if before { &mut huds.before } else { &mut huds.shown }) = Some((asked, drawn));
+        }
+        self.package_huds.drawn(before)?.ok().map(|d| d.rev)
+    }
+
+    /// Why `name` is not drawn.
+    pub fn package_why(&self) -> Option<&str> {
+        let huds = &self.package_huds;
+        let read = huds.open.as_ref().and_then(|o| o.read.as_ref().err()).map(String::as_str);
+        read.or_else(|| huds.drawn(false)?.err())
+    }
+
+    /// Why nothing of `name` can be changed.
+    pub fn package_refusal(name: &str) -> Option<&'static str> {
+        (name == views::superbounce_all::NAME).then_some(TOGETHER)
+    }
+
+    pub(super) fn package_pieces(&self, name: &str) -> Option<Vec<Piece>> {
+        const EMPTY: f32 = 6.0;
+        let huds = &self.package_huds;
+        let read = huds.read(name)?;
+        let first = huds.first(name);
+        let drawn = huds.drawn(false)?.ok()?;
+        let mode = drawn.shot.mode;
+        let piece = |d: &hud_kit::preview::Drawn| {
+            let e = read.hud.element(d.id)?;
+            let channel = e.kind.is_channel();
+            let corner = drawn.shot.frame.anchor_point(e.at.anchor as u16).filter(|_| !channel && origin(e, mode) == Origin::Anchor);
+            let offset = drawn.placed.element(d.id).and_then(|p| p.at.offset(mode));
+            let held = corner.zip(offset).map(|(from, (x, y))| [from, [from[0] + f32::from(x), from[1] + f32::from(y)]]);
+            let point = held.map_or([SIZE[0] * 0.5, SIZE[1] * 0.5], |[_, to]| to);
+            let at = d.rect.as_ref().map_or([point[0] - EMPTY, point[1] - EMPTY, point[0] + EMPTY, point[1] + EMPTY], |r| [r.x0, r.y0, r.x1, r.y1]);
+            let sort = sort_of(&e.kind);
+            let stays = if channel { Some(GAME_PLACES) } else { offset.is_none().then_some(NOT_IN_SHAPE) };
+            Some(Piece {
+                id: e.id.to_owned(),
+                name: e.id.to_owned(),
+                sort,
+                at: at.map(f32::round),
+                drawn: d.drawn,
+                changed: first.is_some_and(|f| f.hud.element(e.id) != Some(e) || f.why(e.id) != read.why(e.id)),
+                stays,
+                keeps: Some(if sort == Sort::Picture { "A picture is as big as its image" } else { "It is as big as its words" }),
+                held,
+                text: d.text.clone(),
+                notes: read.departs.iter().filter(|x| x.element == e.id).map(departed).collect(),
+            })
+        };
+        Some(drawn.shot.elements.iter().filter_map(piece).collect())
+    }
+
+    /// Where a piece is not as the one it copies and nobody says why. The
+    /// rest of the kit's checks draw every state: `check.run`.
+    pub(super) fn package_checks(&self, name: &str) -> Vec<Check> {
+        let Some(read) = self.package_huds.read(name) else { return Vec::new() };
+        let found = |d: &kit::Departure| Check { warning: true, text: format!("{}. Its file does not say why", departed(d)), pieces: vec![d.element.clone()] };
+        read.departs.iter().filter(|d| read.why(&d.element).is_none()).map(found).collect()
+    }
+
+    /// The fields that move `piece` by whole pixels.
+    pub(super) fn package_moved(&self, name: &str, piece: &str, by: [f32; 2]) -> Option<(String, Json)> {
+        let mode = self.package_mode(name);
+        let (x, y) = self.package_huds.piece(name, piece)?.at.offset(mode)?;
+        let on = |v: i16, by: f32| (i64::from(v) + by.round() as i64).clamp(i16::MIN.into(), i16::MAX.into());
+        Some((PLACES[mode as usize].to_owned(), json!([on(x, by[0]), on(y, by[1])])))
+    }
+
+    /// A field of `piece` as it was when `name` was first opened.
+    pub fn package_was(&self, name: &str, piece: &str, field_name: &str) -> Option<Json> {
+        let first = self.package_huds.first(name)?;
+        Some(field(first.hud.element(piece)?, first.why(piece), field_name))
+    }
+
+    pub fn package_act(&mut self, name: &str, action: PackageHudAction) -> Result<(), String> {
+        match action {
+            PackageHudAction::Pick(piece) => self.package_huds.picked = piece,
+            PackageHudAction::Layout(to) => self.package_huds.layout = to.min(LAYOUTS.len() - 1),
+            PackageHudAction::State(to) => self.package_huds.state = to,
+            PackageHudAction::Set { piece, fields, run } => self.package_put(name, &piece, &fields, run)?,
+            PackageHudAction::PutBack(piece) => self.package_put_back(name, &piece)?,
+        }
+        Ok(())
+    }
+
+    /// Sets fields of `piece` in the file, as one step.
+    pub fn package_put(&mut self, name: &str, piece: &str, fields: &[(String, Json)], run: Option<u64>) -> Result<(), String> {
+        self.package_follow(name)?;
+        let mut text = self.package_huds.open.as_ref().map(|o| o.text.clone()).unwrap_or_default();
+        if let Some(why) = Self::package_refusal(name) {
+            return Err(why.to_owned());
+        }
+        for (field, value) in fields {
+            text = data::edit(&text, piece, field, &value.to_string()).map_err(|e| e.to_string())?;
+        }
+        self.package_write(name, text, run)
+    }
+
+    /// Puts `piece` back as it was when `name` was first opened.
+    pub fn package_put_back(&mut self, name: &str, piece: &str) -> Result<(), String> {
+        self.package_follow(name)?;
+        let huds = &self.package_huds;
+        let (Some(first), Some(read)) = (huds.first(name), huds.read(name)) else { return Err("It could not be read".into()) };
+        let (Some(was), Some(now)) = (first.hud.element(piece), read.hud.element(piece)) else {
+            return Err(format!("{piece} was not in it when it was opened"));
+        };
+        let (old, new) = (first.why(piece), read.why(piece));
+        let changed = FIELDS.into_iter().map(|f| (f, field(was, old, f), field(now, new, f))).filter(|(_, was, now)| was != now);
+        let fields: Vec<_> = changed.map(|(f, was, _)| (f.to_owned(), was)).collect();
+        self.package_put(name, piece, &fields, None)
+    }
+
+    fn package_write(&mut self, name: &str, text: String, run: Option<u64>) -> Result<(), String> {
+        let Some(open) = self.package_huds.open.as_ref() else { return Err("It is not open".into()) };
+        if open.text == text {
+            return Ok(());
+        }
+        let read = Read::of(&text)?;
+        let path = open.path.clone().ok_or(TOGETHER)?;
+        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        if let Some(history) = self.package_huds.histories.get_mut(name) {
+            history.add(&text, run);
+        }
+        self.package_huds.hold(name, Some(path), text, Ok(read));
+        Ok(())
+    }
+
+    /// Takes a step back, or takes it again.
+    pub fn package_step(&mut self, name: &str, undo: bool) -> Result<bool, String> {
+        self.package_follow(name)?;
+        let huds = &mut self.package_huds;
+        let Some(path) = huds.path().map(Path::to_path_buf) else { return Ok(false) };
+        let Some(history) = huds.histories.get_mut(name) else { return Ok(false) };
+        let Some(step) = (if undo { history.past.last() } else { history.future.last() }) else { return Ok(false) };
+        let text = if undo { step.from.clone() } else { step.to.clone() };
+        let read = Read::of(&text)?;
+        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        history.now = text.clone();
+        if undo {
+            history.future.extend(history.past.pop());
+        } else {
+            history.past.extend(history.future.pop());
+        }
+        huds.hold(name, Some(path), text, Ok(read));
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+#[path = "package_hud_tests.rs"]
+mod tests;

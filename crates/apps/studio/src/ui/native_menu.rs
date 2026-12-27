@@ -263,6 +263,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "light-tool" => Icon::Light,
         "geometry-tool" => Icon::Mesh,
         "squad-tool" => Icon::Squad,
+        "creature-tool" => Icon::Creature,
         "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
         "text" => Icon::Text,
@@ -791,7 +792,7 @@ mod tests {
             assert_eq!(menu_of(id), Some("File"), "{id}");
         }
         // Game > Inspect: the running game's pages and VR.
-        for id in ["engine-session", "engine-rendering", "engine-objects", "profiler", "engine-vr"] {
+        for id in ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"] {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
         // View owns Home, the history and the layout; the tabs are Window's.

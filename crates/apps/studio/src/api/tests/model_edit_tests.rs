@@ -1,4 +1,4 @@
-//! The model editor's methods (docs/apps/studio/model-editor.md) on the
+//! A render model's mesh methods (docs/apps/studio/model-editor.md) on the
 //! invented textured map's floor cluster (four verts, two triangles, from
 //! the origin to `(4, 4, 0)`): selection by mode, box and grow, each named
 //! op as one undo step, the live counts, and a save into the edit target

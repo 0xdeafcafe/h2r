@@ -55,15 +55,11 @@ pub(super) struct Keys {
     panels: [Panels; 5],
     pub scripts: WindowKey,
     pub playtest: WindowKey,
-    /// The level's Environment tool (`ui/light.rs`).
-    pub light: WindowKey,
     pub render_passes: WindowKey,
     /// The Engine bench (`ui/bench.rs`).
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    pub package: WindowKey,
-    pub playlists: ToolWindows,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
 }
@@ -76,19 +72,12 @@ impl Keys {
     pub fn new() -> Self {
         Self {
             panels: Scope::ALL.map(Panels::new),
-            package: key("package", icon::PACKAGE, "Package"),
             scripts: key("scripts", icon::FILE, "Scripts"),
-            playtest: key("playtest", icon::CROSSHAIR, "Playtests and Simulations"),
-            light: key("level-light", icon::EYE, "Environment"),
+            playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("bench-bytes", icon::INFO, "Bytes"),
-            playlists: ToolWindows::new(
-                ("playlists-list", "Playlists"),
-                ("playlists-entries", "Entries"),
-                "playlists-inspector",
-            ),
             screens: ToolWindows::new(
                 ("screens-list", "Screens"),
                 ("screens-preview", "Preview"),
@@ -123,16 +112,14 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.playlists, &keys.screens, &keys.hud];
+        let tools = [&keys.screens, &keys.hud];
         let own = [
             &keys.scripts,
             &keys.playtest,
-            &keys.light,
             &keys.render_passes,
             &keys.bench,
             &keys.cinematics,
             &keys.bytes,
-            &keys.package,
         ];
         let tools = tools.into_iter().flat_map(|t| [&t.list, &t.center, &t.inspector]);
         for key in own.into_iter().chain(tools) {

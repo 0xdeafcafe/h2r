@@ -1,6 +1,6 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Written, not yet compiled or run: the HUD and Screen benches' frame lens (`ui/frame/stage_lens.rs`: the Draft | Game | Diff strip, Draft by default, and the `nhdt`, `wgit`, `hud:` and `screen:` arms of `link_body` and `sync_bench`); the old HUD and UI screens entries of the View menu are gone; HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: Game and Diff start no job from the strip (`bench.stage` does), `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), generated icons into a sprite (H5), and the old HUD and UI Screens tools' windows, which the benches still use for their pictures and rails
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). The HUD and Screen benches are one screen, for `nhdt`, `wgit`, `hud:` and `screen:` alike ([hud-ui.md](design/hud-ui.md)); HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `revert`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), and generated icons into a sprite (H5). The HUD and UI Screens tools' own windows stay for a map that is not the open level
 Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
@@ -9,10 +9,10 @@ Switch: none.
 | 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD tool (`ui/hud.rs`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI Screens (`ui/ui_screens/`) | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
-| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
-| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
+| 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
+| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
-| 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
+| 7 | [Light](#7-light) | `L`, the Light and the Sky tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
 Mockups use invented names, counts and values.
 
@@ -71,8 +71,8 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
-elements in one picture and never offers a blank element. A retail HUD opens on
-the [HUD and menu screen](design/hud-ui.md); this page is a package's.
+elements in one picture and never offers a blank element. Both open on
+the [HUD and menu screen](design/hud-ui.md), which is the page as built.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -101,7 +101,7 @@ the [HUD and menu screen](design/hud-ui.md); this page is a package's.
 | A retail widget | `nhdt` bitmap and text widgets: anchor, offset and registration per screen mode, sequence, bitmap, shader, inputs, the gate's show and hide words, thresholds, justification, font ([hud-editor.md](../../tools/hud-edit/hud-editor.md)) | `set` (`HudSession::write` hands its run to `patches.add`) | Field, next tick |
 | A widget added or removed | the `nhdt` widget blocks | `block` | Shape, reload |
 | Messages, training, waypoints | `hudg` | `set` | Field |
-| An element of ours | `content/<package>/huds/<hud>.yaml`: kind, template, place, states, inputs | the YAML, a source of the write target | Host, `hud.kit.reload` |
+| An element of ours | `content/<package>/huds/<hud>.hud.yaml`: kind, template, place, states, inputs | the YAML, a source of the write target | Host, `hud.kit.reload` |
 | Art | a `bitm` sequence or sprite, in Pixels | `raw` | Raw, next frame at the same size |
 | Text | `unic` | `set`; a new string is Shape | reload |
 
@@ -123,7 +123,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 | API | Methods |
 |---|---|
 | Have | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
-| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
+| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
 | Slice | What | Proof |
@@ -428,15 +428,15 @@ weights over the drawn curve.
 
 | AI tool | Does | Through |
 |---|---|---|
-| Align | words and phonemes from the line's text and audio by the local Whisper the voice dataset uses; the jaw closes on closures and opens by vowel | `sound.mouth.align`, local only: disc audio is not sent |
+| Align | the line's words where they are said, by their spelling and the audio, and a shape for each part of them (built; no model and nothing sent) | `lips.do` `fit`, `from_words` |
 | From the sound | loudness per tick with a gain and a smoothing (built) | `sound.mouth` |
-| Line from text | the cloned voice says it, Align draws its curve, the face plays it | `voice.clone.say`, then Align |
+| Line from text | the cloned voice says it, its loudness draws the curve, the face plays it | `voice.clone.say`, then `lips.do` `from_sound` with `line` |
 | Check | a jaw open in silence, flat over speech, a length that is not the sound's | `sound.mouth.check` |
 
 | API | Methods |
 |---|---|
-| Have | `sound.read`, `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`, `sound.measure`, `voice.*`, `anim.pose`, `game.preview {what: "sound"}`, `game.audio` |
-| Add to Studio | `sound.mouth.align`, `sound.mouth.check`, `dialogue.list`, `game.preview {what: "speech"}` |
+| Have | `sound.read`, `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`, `sound.measure`, `lips.*`, `voice.*`, `anim.pose`, `game.preview {what: "sound"}`, `game.audio` |
+| Add to Studio | `sound.mouth.check`, `dialogue.list`, `game.preview {what: "speech"}` |
 | Add to the game | `audio.speak {object, sound}`; the jaw's weight in `world.object` |
 
 | Slice | What | Proof |
@@ -519,7 +519,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | Task | Where | Effect |
 |---|---|---|
-| Set the time and sun | [Environment](light-lens.md) | Preview the light in the World or the paired game |
+| Set the time and sun | [The Sky tool](light-lens.md) | Preview the light in the World or the paired game |
 | Edit cloud cover and layers | [Sky and clouds](light-lens.md#clouds-and-the-world-as-tags) | Save the map’s `clds` and `wrld` tags |
 | Inspect a fixture | [Per-light inspector](light-lens.md#per-light-inspector) | Inspect the selected light and its source |
 | Check the lightmaps | [Lightmaps](light-lens.md#lightmaps) | See each BSP’s bundle and edits awaiting a bake |
@@ -548,7 +548,7 @@ pages when a source moves. The manual job and queue take priority.
 | 1 | Screen | most of it is built; the gap is four methods | `ui.reload`, `ui.open` |
 | 2 | HUD | the tool is built; H1 and H2 are re-homing | `hud.kit.reload` |
 | 3 | Effect | the one kind with no preview at all | `effect.play` |
-| 4 | Light | Environment, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
+| 4 | Light | the Sky and the Light tool, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
 | 5 | Motion | Animate is built; Grip serves the VR work, so M4 can go first | nothing |
 | 6 | Lip sync | small, and Cutscene's dialogue track needs it | Motion's face, voice cloning |
 | 7 | Cutscene | uses Motion, Lip sync and Light; C1 and C2 (Plan) need none of them and can start at once | the Scripts compiler for C5 |

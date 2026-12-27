@@ -1,0 +1,53 @@
+//! What the page has to open (docs/apps/studio-web/web-editor.md, "The
+//! window"): the disc and its maps, what is being read, and what the Home
+//! page was asked to open. The shell fills it from the page's host and
+//! turns what was asked into requests; Home draws it.
+
+use super::shell::DiscMap;
+
+/// The open disc image or game folder.
+#[derive(Clone, Debug, Default)]
+pub struct Disc {
+    pub name: String,
+    pub maps: Vec<DiscMap>,
+}
+
+/// What a page asked for, Home's the most of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The picker for a disc image.
+    Disc,
+    /// The picker for a game folder.
+    Folder,
+    /// The picker for loose `.map` files.
+    Files,
+    /// The disc or folder the site remembers.
+    Last,
+    /// The map at this [`DiscMap::path`].
+    Map(String),
+    /// Give the visitor a file of this name.
+    Download { name: String, bytes: Vec<u8> },
+}
+
+#[derive(Debug, Default)]
+pub struct Start {
+    pub disc: Option<Disc>,
+    /// The disc or folder the site remembers.
+    pub remembered: Option<String>,
+    /// What is being read or written: its name.
+    pub reading: Option<String>,
+    /// The open map's file name.
+    pub file: Option<String>,
+    asks: Vec<Ask>,
+}
+
+impl Start {
+    pub fn ask(&mut self, ask: Ask) {
+        self.asks.push(ask);
+    }
+
+    /// What was asked since the last time, in order.
+    pub fn take(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+}

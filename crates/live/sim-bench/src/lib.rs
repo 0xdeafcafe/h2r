@@ -1,7 +1,8 @@
 //! Sim mode's pure parts (docs/live/sim-bench/sim.md): match, batch and bot
 //! tuning files ([`config`]), pacing and speed-up ([`clock`]), the metrics
 //! tally and the match report ([`metrics`]), the superbounce practice's
-//! tally ([`bounce`]), the A/B comparison of a batch ([`compare`]) and
+//! tally ([`bounce`]), a clanker's training ([`clanker`]), the A/B
+//! comparison of a batch ([`compare`]) and
 //! the bounce tuning sweep ([`sweep`]) and its bot-parameter form ([`tune`]), the bounce site training's
 //! plan and report ([`train`]), the seam drops ([`drops`]) and the forked
 //! bounce search ([`bounces`]; docs/live/bots/training/bounce-search-fork.md), a
@@ -16,6 +17,7 @@ pub mod batch;
 pub mod blind;
 pub mod bounce;
 pub mod bounces;
+pub mod clanker;
 pub mod clock;
 pub mod compare;
 pub mod config;

@@ -1051,4 +1051,4 @@ fn layers_json(d: &compare::Diff) -> Value {
 #[cfg(test)]
 pub mod fake;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

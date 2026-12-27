@@ -14,23 +14,42 @@
 //! A click shows the tag, Enter or a double-click keeps its tab, Alt shows
 //! its fields; rows offer the shared hover card (`tags::preview::offer`).
 //! The tree follows the chain: the tag in front is the one selected, its
-//! folders open.
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+//! folders open. The browser lists the open map's tags alone: no packages,
+//! no other map's.
+#[cfg(feature = "native")]
+use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
 
+mod words;
+pub(crate) use words::{group_code, grouped};
+pub(super) use words::{editor_lens, open_editor, open_fields};
+
+#[cfg(feature = "native")]
 use super::kit::button::{Button, Tone};
 use super::kit::icon::Icon;
+#[cfg(feature = "native")]
 use super::kit::menu::{self, MenuRow};
 use super::kit::row::{self, Row};
+#[cfg(feature = "native")]
 use super::kit::tips::Tip;
-use super::kit::tokens::{self as t, size, space};
+use super::kit::tokens::size;
+#[cfg(feature = "native")]
+use super::kit::tokens::{self as t, space};
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::{Touch, scroll};
-use super::kit::{field, keys, words};
-use super::tag_explorer::{self, Ask};
+#[cfg(not(feature = "native"))]
+use super::kit::feedback::{self, Level};
+use super::kit::keys;
+#[cfg(feature = "native")]
+use super::kit::{field, words::paragraph};
+#[cfg(feature = "native")]
+use super::tag_explorer::Ask;
+use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
 use crate::app::frame::{LibraryScope, NodeType, TagsHome};
@@ -39,6 +58,7 @@ use crate::app::kinds;
 use crate::app::{Action, App};
 use crate::theme;
 
+#[cfg(feature = "native")]
 pub(super) mod converted;
 mod row_menu;
 
@@ -57,6 +77,7 @@ const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map
 
 
 /// What the enabled packages do to the tags, of one reading of them.
+#[cfg(feature = "native")]
 struct PackageMarks {
     set: Arc<::workspace::GameSet>,
     /// Your own packages: how each tag is changed.
@@ -79,6 +100,7 @@ enum View {
 
 #[derive(Default)]
 pub struct LibraryUi {
+    #[cfg(feature = "native")]
     converted: converted::Results,
     text: String,
     ty: usize,
@@ -89,6 +111,7 @@ pub struct LibraryUi {
     /// Only visible rows ask the live document about changed bytes.
     level_tags: HashMap<String, map::TagId>,
     level_rev: Option<u64>,
+    #[cfg(feature = "native")]
     package_marks: Option<PackageMarks>,
     /// The changed tags: those your own packages change or add and those
     /// edited in the open level; how often they were read, and at what
@@ -114,10 +137,13 @@ pub struct LibraryUi {
     /// hover card; a pointer movement takes it back.
     keyboard: bool,
     /// The Art bible list shows in place of the tags.
+    #[cfg(feature = "native")]
     bible: bool,
     /// The repository's sidebar drew the Art bible list last frame (the
     /// mode can be on while the list is not offered).
+    #[cfg(feature = "native")]
     bible_shown: bool,
+    #[cfg(feature = "native")]
     bible_state: super::reference::BibleUi,
     /// A row's **What uses it**: the tag that opens shows that pane in
     /// front, once.
@@ -127,6 +153,7 @@ pub struct LibraryUi {
 impl LibraryUi {
     /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
+        #[cfg(feature = "native")]
         if converted::game(&self.text).is_some() {
             return self.converted.shown();
         }
@@ -150,17 +177,20 @@ impl LibraryUi {
 
     /// Whether the sidebar shows the art bible's list in place of the
     /// tags, so the empty bench asks for a card, not a tag.
+    #[cfg(feature = "native")]
     pub(super) fn showing_bible(&self) -> bool {
         self.bible_shown
     }
 
     /// Show the art bible's list in place of the tags, or the tags.
+    #[cfg(feature = "native")]
     pub(super) fn show_bible(&mut self, on: bool) {
         self.bible = on;
     }
 
     /// Draw the art bible's list, `height` high, when it is `offered` and
     /// shown. Whether it was.
+    #[cfg(feature = "native")]
     pub(super) fn art_bible(&mut self, ui: &Ui, app: &mut App, offered: bool, height: f32) -> bool {
         self.bible_shown = offered && self.bible;
         if self.bible_shown {
@@ -174,17 +204,34 @@ impl LibraryUi {
     /// Every tag again: the words, the class, the origin and the levels go.
     fn show_all(&mut self, app: &mut App) {
         self.text.clear();
-        (self.ty, self.origin, self.bible) = (0, 0, false);
+        (self.ty, self.origin) = (0, 0);
+        #[cfg(feature = "native")]
+        {
+            self.bible = false;
+        }
         app.frame.tags_home.maps.clear();
     }
 
+    #[cfg(feature = "native")]
     fn package_mark(&self, address: &str) -> Option<&'static str> {
         self.package_marks.as_ref().and_then(|m| m.own.get(address).copied())
     }
 
     /// The package of the game's own that changes the tag.
+    #[cfg(feature = "native")]
     fn shipped_by(&self, address: &str) -> Option<&str> {
         self.package_marks.as_ref().and_then(|m| m.shipped.get(address)).map(String::as_str)
+    }
+
+    /// The browser reads no packages.
+    #[cfg(not(feature = "native"))]
+    fn package_mark(&self, _address: &str) -> Option<&'static str> {
+        None
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn shipped_by(&self, _address: &str) -> Option<&str> {
+        None
     }
 
     /// Read what marks the rows again when the level or the packages
@@ -192,25 +239,32 @@ impl LibraryUi {
     /// a drag does not read them every frame. Answers how many there are.
     pub(super) fn read_marks(&mut self, app: &mut App, held: bool) -> usize {
         let name = address_of;
-        if self.level_rev != Some(app.session.world_rev()) {
+        let level = level_rev(app);
+        if self.level_rev != Some(level) {
             app.sync_tags();
             self.level_tags = app.tags.tags().iter().map(|t| (name(t), t.id)).collect();
-            self.level_rev = Some(app.session.world_rev());
+            self.level_rev = Some(level);
         }
         // An edit makes a new set too: both wait for a held mouse.
         if held && self.changed_rev.is_some() {
             return self.changed.len();
         }
-        let set = app.package_set();
-        if self.package_marks.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.set, &set)) {
-            let (own, shipped) = (crate::app::assets::package_tag_marks(&set), crate::app::assets::shipped_tag_marks(&set));
-            self.package_marks = Some(PackageMarks { set, own, shipped });
-            self.changed_rev = None;
+        #[cfg(feature = "native")]
+        {
+            let set = app.package_set();
+            if self.package_marks.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.set, &set)) {
+                let (own, shipped) = (crate::app::assets::package_tag_marks(&set), crate::app::assets::shipped_tag_marks(&set));
+                self.package_marks = Some(PackageMarks { set, own, shipped });
+                self.changed_rev = None;
+            }
         }
         let rev = app.tags.rev();
         if self.changed_rev != Some(rev) {
             self.changed_rev = Some(rev);
+            #[cfg(feature = "native")]
             let mut found: BTreeSet<String> = self.package_marks.iter().flat_map(|m| m.own.keys().cloned()).collect();
+            #[cfg(not(feature = "native"))]
+            let mut found = BTreeSet::<String>::new();
             found.extend(app.tags.tags().iter().filter(|t| app.tags.is_changed(t.id)).map(name));
             if self.changed.iter().map(|t| &t.address).ne(found.iter()) {
                 self.changed = found.into_iter().filter_map(tag_at).collect();
@@ -277,6 +331,9 @@ impl LibraryUi {
                 tags.retain(|t| tag_type.is_none_or(|ty| ty.starts_with(NodeType::of_group(&t.group).mark)));
                 Ok(tags)
             }
+            #[cfg(not(feature = "native"))]
+            None => Err("Not in the browser: the tag library is read from every map of a disc on this computer".to_owned()),
+            #[cfg(feature = "native")]
             None => crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
                 .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect()),
         };
@@ -309,12 +366,14 @@ impl LibraryUi {
     }
 
     /// Why the art bible list beside shows no row, if it shows none.
+    #[cfg(feature = "native")]
     pub(super) fn bible_empty(&self) -> Option<&'static str> {
         self.bible_state.empty
     }
 
     /// The tag library as the list finds it: listed, missing, building or
     /// failed (`app::tags_side::Library`).
+    #[cfg(feature = "native")]
     pub(super) fn library(&self) -> crate::app::tags_side::Library<'_> {
         crate::app::tags_side::Library::of(match &self.read {
             Some((_, Err(e))) => Some(e.as_str()),
@@ -379,6 +438,15 @@ impl LibraryUi {
         self.reveal = Some(address.clone());
         self.selected = Some(address);
     }
+}
+
+/// Changes with the level the tags are of.
+fn level_rev(app: &App) -> u64 {
+    #[cfg(feature = "native")]
+    return app.session.world_rev();
+    // The browser lists a map's tags before its level is read.
+    #[cfg(not(feature = "native"))]
+    app.level
 }
 
 /// The address the library lists `t` by.
@@ -455,6 +523,7 @@ fn has_group(tag_group: &str, wanted: &str) -> bool {
 /// What New tag opens with from the tree: the selected tag's folder and
 /// type, else the type a `bipd:` search token names. The package is the
 /// page in front's ([`super::new_tag::open_with`]).
+#[cfg(feature = "native")]
 fn new_tag_context(selected: Option<&str>, group: Option<&str>) -> crate::app::assets::NewTagContext {
     let mut context = selected.map(crate::app::assets::NewTagContext::of_tag).unwrap_or_default();
     if context.group.is_none() {
@@ -568,6 +637,7 @@ fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
 
 /// Draw the tags of `scope` under the pane's title, and leave `foot` under
 /// them. `count` is how many are changed.
+#[cfg(feature = "native")]
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
@@ -641,6 +711,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
     if std::mem::take(&mut app.frame.tags_show_all) {
         st.show_all(app);
     }
+    #[cfg(feature = "native")]
     if let Some(game) = converted::game(&st.text) {
         st.read = None;
         theme::inset_pane(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui, foot)], || {
@@ -648,7 +719,10 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
         });
         return;
     }
-    st.converted = Default::default();
+    #[cfg(feature = "native")]
+    {
+        st.converted = Default::default();
+    }
     let index = app.index_now();
     let tk = tokens(&st.text);
     let home = app.frame.tags_home.clone();
@@ -665,7 +739,10 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
         None => return,
         Some((_, Err(why))) => {
             let why = why.clone();
+            #[cfg(feature = "native")]
             return failed(ui, app, &why, actions);
+            #[cfg(not(feature = "native"))]
+            return feedback::explain(ui, Level::Warning, &why, ui.content_region_avail()[0]);
         }
         Some((_, Ok(View::Search { .. }))) => results(ui, app, st, height),
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
@@ -683,10 +760,12 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
     }
 }
 
+#[cfg(feature = "native")]
 const LEVELS: &str = "##tag-explorer-levels";
 
 /// The rows of the filter's menu: how the tags are arranged, and the
 /// classes and origins that show.
+#[cfg(feature = "native")]
 fn filters(ui: &Ui, st: &mut LibraryUi, home: &mut TagsHome, searching: bool, changed: bool) {
     menu::group(ui, "Arrange");
     if searching || changed {
@@ -736,6 +815,7 @@ fn filters(ui: &Ui, st: &mut LibraryUi, home: &mut TagsHome, searching: bool, ch
 }
 
 /// The levels to list the tags of, found by name.
+#[cfg(feature = "native")]
 fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[String]) {
     const WIDTH: f32 = 240.0;
     const ROWS: usize = 14;
@@ -776,6 +856,7 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[String]) 
 /// With no tag open the centre says it (`Studio::bench_body`,
 /// `app::tags_side::TagsEmpty`) and the list stays quiet, so the two never
 /// disagree.
+#[cfg(feature = "native")]
 fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     use crate::app::tags_side::{EmptyAction, Library, TagsEmpty};
     let level = app.session.is_open().then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()))).flatten();
@@ -788,8 +869,8 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
     let mut pressed = None;
     ui.group(|| {
-        words::paragraph(ui, &state.title(), t::TEXT, width);
-        words::paragraph(ui, &state.hint(false), t::DIM, width);
+        paragraph(ui, &state.title(), t::TEXT, width);
+        paragraph(ui, &state.hint(false), t::DIM, width);
         for (k, (label, act)) in state.actions().into_iter().enumerate() {
             let (text, id) = label.split_once("###").unwrap_or((label.as_str(), "tags-empty"));
             let does = match act {
@@ -1042,24 +1123,6 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
     (!writable && mark.is_none(), mark)
 }
 
-/// Catalogues encode groups containing spaces (including sky) as eight hex digits.
-pub(crate) fn group_code(group: &str) -> map::FourCC {
-    tags::defs::parse_fourcc(&kinds::normalise_group(group)).unwrap_or(map::FourCC(*b"????"))
-}
-
-/// `n` with a comma between thousands (`25,009`).
-pub(crate) fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The row just drawn is under the pointer: it is what Space peeks (a sound
 /// auditions instead) and it offers the hover card, with how it is changed.
 fn row_peek(ui: &Ui, app: &mut App, raw: &str, mark: Option<&'static str>, shipped: Option<&str>) {
@@ -1083,38 +1146,6 @@ fn keyboard_peek(ui: &Ui, raw: &str) {
     if let Ok(Address::Tag { key, .. }) = Address::parse(raw) {
         preview::offer_keyboard(ui, &key, "");
     }
-}
-
-pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
-    open_lens(app, address, map, "data");
-}
-
-/// The tag in its own editor (the bench's primary lens), which is the field
-/// form where its group has no other. What a click in a tag list does.
-pub(super) fn open_editor(app: &mut App, address: &str, map: Option<&str>) {
-    let Ok(parsed) = Address::parse(address) else { return };
-    open_lens(app, address, map, editor_lens(&parsed));
-}
-
-/// A scenario's primary lens is the level itself, which a tag list sits
-/// beside already, so picking its tag shows its fields.
-pub(super) fn editor_lens(address: &Address) -> &'static str {
-    match address {
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "data",
-        _ => "primary",
-    }
-}
-
-fn open_lens(app: &mut App, address: &str, map: Option<&str>, lens: &str) {
-    let Ok(address) = Address::parse(address) else { return };
-    use crate::app::frame::Scope;
-    let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
-    app.frame.chain.open(crate::app::frame::Link {
-        address,
-        lens: lens.into(),
-        selection: None,
-        scope,
-    });
 }
 
 #[cfg(test)]

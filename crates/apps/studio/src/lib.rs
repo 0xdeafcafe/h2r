@@ -89,7 +89,8 @@ pub mod device_discovery;
 pub mod look;
 #[cfg(feature = "native")]
 pub mod extract_cli;
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+#[cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 pub mod fields;
 #[cfg(feature = "native")]
 pub mod headless;
@@ -108,6 +109,10 @@ pub mod pads;
 #[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod perf;
 #[cfg(feature = "native")]
+pub mod play;
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "play/browser.rs"]
+#[allow(dead_code, unused_imports)]
 pub mod play;
 #[cfg(feature = "native")]
 pub mod probe;
@@ -136,6 +141,8 @@ pub mod web;
 
 #[cfg(feature = "native")]
 pub use app::{Action, Answer, App, ToolKind};
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+pub use app::App;
 
 /// Registers the leaves' screens (Forge, Theater) when this crate's test
 /// binary starts, before any test, as `main` does at start

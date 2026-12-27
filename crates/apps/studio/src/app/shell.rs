@@ -45,7 +45,7 @@ use super::{Action, App, Pick, TagAction, ToolKind};
 pub(crate) mod page;
 mod tool_pages;
 mod view;
-pub use page::Doc;
+pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
 
@@ -394,14 +394,6 @@ pub struct Tab {
     /// A tag's preview tab: the next tag previewed takes its place. An
     /// edit, a double-click or a keeping open makes it a kept tab.
     pub preview: bool,
-}
-
-/// A tab menu's batch close ([`App::batch_close`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseBatch {
-    Others,
-    Right,
-    Saved,
 }
 
 /// The open tabs, in order, the one in front, and the order they were
@@ -1844,37 +1836,4 @@ mod front_tests {
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
     }
-}
-
-/// Tab names told apart: a name two tabs share gains the nearest part of
-/// its key that differs from the others' (`kit · test` beside
-/// `kit · other`), so two tags of one name, or one tag of two groups,
-/// read apart. A name no other tab shares stays as it is.
-pub fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
-    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
-            if twins.is_empty() {
-                return name.clone();
-            }
-            let mine = &parts[i];
-            // The part nearest the end, counted from the end, where every
-            // twin's key differs from this one, else where one of them does.
-            let differ = |j: usize, back: usize| {
-                let theirs = &parts[j];
-                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
-            };
-            let differs = (1..=mine.len())
-                .find(|&back| twins.iter().all(|&j| differ(j, back)))
-                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
-            match differs.map(|back| &mine[mine.len() - back]) {
-                Some(part) if part != name => format!("{name} \u{b7} {part}"),
-                _ => name.clone(),
-            }
-        })
-        .collect()
 }

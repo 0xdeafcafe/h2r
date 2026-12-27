@@ -7,21 +7,26 @@
 
 use std::path::PathBuf;
 
+#[cfg(feature = "native")]
 use content::package::Kind;
 use map::TagId;
 use shader_edit::graph::{Op, Template};
 use shader_edit::instance::Edit;
 
+#[cfg(feature = "native")]
 use super::shader_edit::GRAPH_FILE;
 use super::shell::Doc;
-use super::{App, package_doc};
+use super::App;
+#[cfg(feature = "native")]
+use super::package_doc;
 
 /// What the Material screen does to a material.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MaterialAction {
     /// A new one, from a template or a surface alone, in front.
     New(Option<Template>),
-    /// A saved one, in front.
+    /// A saved one, in front. The browser's is handed in as text.
+    #[cfg(feature = "native")]
     Open(PathBuf),
     Save(u64),
     /// A graph made from a material of the disc, in front.
@@ -49,6 +54,7 @@ impl App {
                 .shader_graphs
                 .start(template, None)
                 .map(|id| self.show_material(id)),
+            #[cfg(feature = "native")]
             MaterialAction::Open(path) => self
                 .shader_graphs
                 .load(&path)
@@ -68,13 +74,14 @@ impl App {
     }
 
     /// Bring graph `id`'s tab to the front.
-    fn show_material(&mut self, id: u64) {
+    pub(super) fn show_material(&mut self, id: u64) {
         self.sync_tabs();
         self.open_tab(Doc::Material(id));
     }
 
     /// Writes graph `id` where it was saved before, or into the package
     /// Studio saves to.
+    #[cfg(feature = "native")]
     pub(super) fn save_material(&mut self, id: u64) -> Result<PathBuf, String> {
         let open = self.shader_graphs.get(id)?;
         let packages = self.data_root().join(::workspace::PACKAGES_DIR);

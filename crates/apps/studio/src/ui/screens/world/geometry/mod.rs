@@ -4,6 +4,7 @@
 //! keys are `viewport::bsp_whole`'s; the pane is [`form`]'s.
 
 mod form;
+mod looks;
 
 use std::sync::Arc;
 
@@ -301,7 +302,12 @@ impl Hand for Geometry {
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
-        let s = self.now.status.as_ref()?;
+        let Some(s) = &self.now.status else {
+            // One room or piece that a call opened on its own.
+            let picked = app.areas.selected?;
+            let kind = app.desk().geometry_kind(picked);
+            return Some((app.areas.chip(picked)?, kind.label().to_owned()));
+        };
         let mut facts = Vec::new();
         if let Some(health) = &self.now.health {
             facts.push(sealed(health));
@@ -345,7 +351,7 @@ impl Hand for Geometry {
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.op = GizmoOp::Translate;
         self.now = Now::default();
-        self.form.forget();
+        self.form.forget(cx.gpu);
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {

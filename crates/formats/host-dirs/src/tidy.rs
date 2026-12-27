@@ -69,7 +69,8 @@ pub const OUTPUT: &[&str] = &[
 
 /// Cache dirs that are state or tools, never swept: the job pool, cargo
 /// slots, test ledgers, the code graph, the Linux sysroot, installed
-/// helpers, and the lab driver's own dir (the lab prunes it).
+/// helpers, trained models (days of work, and made once), and the lab
+/// driver's own dir (the lab prunes it).
 pub const KEPT: &[&str] = &[
     "bin",
     "cargo-slots",
@@ -77,6 +78,7 @@ pub const KEPT: &[&str] = &[
     "jobpool",
     "lab",
     "linux-sysroot",
+    "models",
     "test-ledger",
 ];
 

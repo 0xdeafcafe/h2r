@@ -366,23 +366,19 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 | Raw pointers | Carried when they point into a shared cache and the build matches, or into the map itself and it is the same map; otherwise the map's own pointer and size stay (counted in `raw_kept`). Blobs are not written into maps. |
 | `snd!`, `ugh!` | Imported only into the map they came from: they index the map's sound gestalt. |
 
-### The side inspector
+### Beside the World
 
-Beside the World, the side panel's Inspector edits the tags of the
-selection in place (`ui/inspector.rs` `tags`): a placement's **Referenced
-tag** chain, or a tag selected there. Its fields are the Tags page's
-panel (`fields::panel_with_marks`, `PanelRoot::Inspector`) over the same
-document, `App::tags`, so both views show one draft.
+A tag is changed on its page. The World's **Properties** names the tag of what
+is picked, as a tag field that opens it
+([world.md](design/world.md#select)), and its tab can stand beside the World
+([frame.md](frame.md#docking)).
 
 | Part | Rule |
 |---|---|
-| Edit | `Action::InspectorTag` runs as the Tags page's `Action::Tag` does (`App::run_map_tag`): one draft, one undo stack per tag (`Doc::Tag`, the row's Undo and Redo), one Save |
 | Live | Each write reaches the paired game as it is made, by the same diff of the document (`play/edits.rs` `refresh_pending`) |
-| Focus | No edit changes the page, the tab, the focus or the selection. A reference followed goes along the inspector's trail, with Back to the field |
-| Shared data | A write into bytes another tag holds asks here: **Edit both** or **Cancel** (`App::shared_ask`, `App::answer_shared`), as on the tag's page |
-| Refused | Any other refusal (scenario-owned bytes, a layout too short, a read-only tag) is said under the chain, whole (`App::tag_refusal`); the next edit made clears it. A raw Halo 1 map's Inspector says **read only** in its own head (`ui.rs` `halo1_inspector`) |
-| World pick | A click in the World on a cluster, instance, water, light, flare or decal selects its tag here, under a **Picked in the World** head ([world-pick.md](world-pick.md)) |
-| Open in Tags | The one way to the full page: the tag's tab through `App::go` (`tag:<group>:<path>`), the World kept beside it ([frame.md](frame.md#docking)) |
+| Focus | No edit changes the page, the tab, the focus or the selection of the level (`Action::InspectorTag` writes to the open level's tags from anywhere) |
+| Shared data | A write into bytes another tag holds asks on the page: **Edit both** or **Cancel** (`App::shared_ask`, `App::answer_shared`) |
+| Refused | Any other refusal (scenario-owned bytes, a layout too short, a read-only tag) is said over the page, whole (`App::tag_refusal`); the next edit made clears it |
 
 ### The side
 
@@ -397,7 +393,7 @@ and a lower-case code for a group with no word ([The tag library sidebar](frame.
 [Tag browser](frame-content.md#tag-browser)).
 
 [`tags.side`](agent-api/agent-api-workspace.md) reads the selection
-(`app/tags_side.rs` `TagsSide::view`) and recent levels.
+(`app/tags_side/folder.rs` `TagsSide::view`) and recent levels.
 Its `view` is `empty`, `folder` or `tag`. A folder selection lasts until
 a tag is picked, the front tag changes or the caller clears the selection.
 The API lists the folder's tags as `gallery` data, with direct children

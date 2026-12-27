@@ -20,6 +20,7 @@ crate_tree(
         ":src",
         "//:.claude",
         "//:content",
+        "//crates/formats/content:src",
         "//crates/formats/tag-defs-data:src",
     ],
 )
@@ -30,6 +31,7 @@ crate_tree(
         ":all",
         "//:.claude",
         "//:content",
+        "//crates/formats/content:src",
         "//crates/formats/tag-defs-data:src",
     ],
 )

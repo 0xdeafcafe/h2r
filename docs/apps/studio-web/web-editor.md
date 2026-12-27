@@ -1,10 +1,10 @@
 # The editor in the browser
 
-Status: Partly built; the disc path is not yet run in a browser ("Not verified"). live.forbes.red/couch/halo2/edit/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over the visitor's disc image or game folder, which the site's worker reads where it is, with the disc's maps, the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits").
-Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `files.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
+Status: Partly built; the disc path is not yet run in a browser ("Not verified"). live.forbes.red/couch/halo2/edit/ is Studio itself, built for `wasm32-unknown-unknown`, over the visitor's disc image or game folder, which the site's worker reads where it is: Home with the disc's maps, the Library, the tag screen, the level with its tools, undo, and a patched copy to download. The native-only tools are gated (see "Limits").
+Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `editor.rs`, `start.rs`, `files.rs`, `gated.rs`, `page.rs`, `run.rs`), `src/app/browser.rs` and `src/ui/browser.rs`, `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../../runtime/switches.md)).
 
-Studio is one crate with two builds. The `native` feature (the default) is `h2studio`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles `theme`, `context()` and `web` only; every native dependency is optional and belongs to `native`. The web build's tag document is the web editor's `WebDoc` and its methods are `h2_web::api`'s, Studio's agent API methods by the same names, params and value forms.
+Studio is one crate with two builds. The `native` feature (the default) is `h2studio`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles the native build's own files of the shell, the kit, the tag screen and the level's viewport ([viewport-desk.md](viewport-desk.md#the-shell)); every native dependency is optional and belongs to `native`. Its tag document is Studio's `TagDoc`. The worker's is the web editor's `WebDoc`, with `h2_web::api`'s methods: Studio's agent API methods by the same names, params and value forms.
 
 Nothing is uploaded and nothing from the game is hosted: the visitor's disc is read in their browser, where it is, and the patched copy is written there.
 
@@ -89,18 +89,18 @@ sequenceDiagram
     H->>H: download <map>.edited.map
 ```
 
-- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and the Maps panel's button, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
-- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them in the Maps panel. A disc with one map opens it at once.
-- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which the same document opens by its path: the same reads, the same answers, and a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
-- **A level.** Tools > Scenario, or the Viewport panel's **Open the level**, asks the worker for the open map's scenario document (`h2w_scenario_open`): it opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)).
-- **Unsaved edits.** Picking another map while the open one has edits warns in the log; picking it again opens it and drops them.
+- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
+- **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. A disc with one map opens it at once.
+- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
+- **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
+- **Unsaved edits.** Picking another map while the open one has edits warns; picking it again opens it and drops them. One thing is read at a time.
 
 Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `file {name, bytes: Uint8Array}`, `remembered {name \| null}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches), `pickMaterial`, `download` (the file name, its bytes) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -117,20 +117,23 @@ File > Save patched copy (Ctrl or Cmd S) sends the changes to the disc worker, w
 - The level's edits count as saved when the copy is written (`Session::landed`).
 - A map with no edits is not saved. A change the native save refuses is refused before anything is sent, and a buffer of another version is refused by the worker.
 
+A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
+
 ## The window
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, Continue with *name*, Open package or project (gated), Save patched copy, Close map, Back to h2r), Edit (Undo, Redo), View (the panels, Unnamed fields, Reset layout), Tools (each gated tool, with why), Help; the status at its right |
-| Maps | the open disc's maps by file and kind, the open one selected, the path, scenario and size as a tooltip; with no disc, Continue with *name* and the two pickers |
-| Tags | a filter on `group:path`, or the tree by group and folder (`tree::TagTree`) |
-| Tag data | breadcrumbs, then the rows of `tag.data`: lists open their elements, enums are combos, flags are checkboxes, the rest is typed text written by `tag.set` on Enter; read-only rows say why |
-| Viewport | the open map's level: a button that opens it, its triangle and placement counts, and what a level lacks here |
-| Scenario (Tools > Scenario) | the level in the new shell's screens, over the panels: the picture, the gizmo, picking, the camera, undo, duplicate, delete, volumes ([viewport-desk.md](viewport-desk.md#the-shell)). Tools > Tags goes back. Help > Keyboard shortcuts opens in the same place |
-| Log | each open, write, undo, save, refusal and failure |
-| Not in the browser | the table of `gated::GATED` |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, Continue with *name*, Open or Show the level, Save the material, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag and each material of your own, with the native tabs' menu |
+| Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
+| Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
+| A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
+| A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
+| The level | the native World screen: picking, Move, Rotate, Size, Place and Volume, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
+| Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
+| Status bar | the page's hint, what is being read, the newest error nobody has seen |
 
-The layout is `Keys::layout` in `shell.rs` (Maps over Tags on the left), applied with `DockLayoutApply::IfMissing` on the first frame (always, as nothing is saved) and with `Replace` on View > Reset layout. Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They change the level while it is in front, and the tags otherwise. The panels keep their places while the level is in front.
+Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; a material of your own in front has a timeline of its own. The panes start in the same places every visit.
 
 ## One command set
 
@@ -149,16 +152,21 @@ The names are `studio_proto::method`'s; the test `the_names_are_studios` fails w
 
 ## Limits
 
-Every native part the web build leaves out is a row of `gated::GATED`, shown in the **Not in the browser** panel and named where the native menu would offer it.
+Every native part the web build leaves out is a row of `gated::GATED`, shown in the **Not in the browser** pane and named where the native menu would offer it.
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
-| Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
-| HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
+| Block-out, cinematics, encounters, creatures and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
+| Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
+| A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |
+| HUD editor | its picture needs the game's textures, which the page is not sent; `hud-edit` itself builds for wasm32 | the HUD's tags |
+| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags |
+| Game types | the script editor reads and watches files ([game-types.md](../studio/design/game-types.md)) | `h2 rules`, the VS Code extension |
+| Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
-| Native file dialogs | `rfd` | the browser's file and folder pickers, or a drop |
+| A value for one level alone | it is kept in a package | the edit is the tag's |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
@@ -166,15 +174,15 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Sound audition | `cpal` | none |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
-| Windows outside the main window | no multi-viewport on one canvas | panels dock inside the page |
-| Clipboard | dear-imgui-rs 0.23 wires none on wasm32 | copying works inside the page |
-| Saved layout | the ini file on disk | the default layout each visit |
+| Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |
+| The browser's own keys | it may keep Ctrl or Cmd W, T, N and Tab | a tab's cross and the middle button |
+| The computer's clipboard | dear-imgui-rs 0.23 wires none on wasm32 | copying works inside the page |
+| The layout from visit to visit | the native build's is in a file on disk | the default panes each visit |
 
 The document's own rules:
 
-- Writes are fixed length and in the ordinary metadata only: a list's count and address, data lengths and raw pointers are shown and refused (`api::STRUCTURAL`).
-- The scenario tag is read only (`doc::SCENARIO_OWNED`); tags in a structure BSP region and tags with no data here show no fields.
-- A string ID takes only a string the map has; the web editor does not add strings (`MapEditor::add_string` is the later path).
+- A list grows, and a name the map has not got is added, only while the level is open: they are written with it. Without it a write keeps its length.
+- The scenario tag is read only (its level edits it); tags in a structure's own bytes and tags with no data here show no fields.
 - WebAssembly memory does not shrink, and Studio's is fixed, so a map whose tags take over 32 MiB is refused before they are copied in, and so is a level whose files are too big for the memory ([studio-crates.md](studio-crates.md#memory)). Its log line gives both sizes. The largest retail map sends 8.5 MiB ([document-memory.md](notes/document-memory.md)).
 - The download is `<map>.edited.map`, so it never replaces the visitor's file by its name alone.
 - The renderer is WebGPU only. A browser without `navigator.gpu` gets the page's message.
@@ -199,8 +207,8 @@ Live reuses a complete Pages bundle from the same master commit ([deploy from CI
 
 | Slice | What | Needs |
 |---|---|---|
-| 1 | Studio's shell, tag tree and fields over one map | dear-imgui-rs 0.23's wasm provider, `h2-web` without `module` |
-| 2 | move `TagDoc` and `tag_api` into a UI-free crate both builds use; `WebDoc` goes | `scenario_edit::{BspPatch, layout}` moved down to `map` or `tags` |
+| 1 | Studio's shell and one map's tags | dear-imgui-rs 0.23's wasm provider, `h2-web` without `module` |
+| 2 | Studio's `TagDoc`, `tag_api` and tag screen in the browser build; the worker keeps `WebDoc`, whose load says what is sent | host calls gated in `crates/apps/studio/src/app` |
 | 3 | disc images and game folders in Studio through the site's worker, the recorded load and the worker's save, the disc remembered with the game's (this page) | `h2-web`'s `ranges` |
 | 3b | the loose tag repository in the browser ("The tag repository in the browser"), and Studio reading tags from it | slice 2 |
 | 4 | list add, remove, duplicate and growth; new strings | slice 2 |

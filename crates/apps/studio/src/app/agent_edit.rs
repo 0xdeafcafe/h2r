@@ -246,6 +246,7 @@ fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
+        | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED
         | m::CHANGE_LIST | m::CHANGE_READ
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
@@ -253,11 +254,12 @@ fn inspection(method: &str) -> bool {
         | m::TAG_USES | m::STRING_ID_LIST | m::STRING_ID_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
         | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
         | m::ANIM_GRAPH | m::ANIM_GRAPH_FIND | m::ANIM_GRAPH_CLIP | m::ANIM_MOUTH_AUTO | m::RIG_READ
-        | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ | m::MIX_READ
+        | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::MODEL_LOOK_USERS | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ | m::MIX_READ
         | m::EFFECT_TIMELINE | m::EFFECT_ITEM | m::EFFECT_FIT | m::EFFECT_KINDS | m::EFFECT_COPY | m::SHADER_VIEW
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::EVENTS_LIST | m::EVENTS_SELECT
+        | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
 }
 
@@ -285,7 +287,7 @@ fn is_edit(method: &str) -> bool {
 fn is_document_edit(method: &str) -> bool {
     matches!(
         method,
-        m::ANIM_GRAPH_EDIT | m::RIG_BONES | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
+        m::ANIM_GRAPH_EDIT | m::RIG_BONES | m::RIG_MARKERS | m::MODEL_DAMAGE_SET | m::MODEL_LOOK_OWN_HEALTH | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START
             | m::SHADER_EDIT
     )
 }

@@ -16,9 +16,9 @@ use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
+    building::BuildingTool, cinematics::CinematicsTool, creatures::CreaturesTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
     lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, training::Watching, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
@@ -32,7 +32,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     /// The outliner's filter.
-    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
     /// The playtest result on show.
     #[cfg(feature = "native")]
@@ -40,6 +39,9 @@ pub(crate) struct Desk<'a> {
     /// The level check.
     #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    /// The training round that is watched, of the open level.
+    #[cfg(feature = "native")]
+    pub(crate) round: Option<&'a Watching>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -86,6 +88,8 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
+    pub(crate) creatures: &'a CreaturesTool,
+    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
@@ -114,10 +118,7 @@ impl<'a> Desk<'a> {
 
     /// What the outliner finds rows by; empty finds none.
     pub(crate) fn filter(&self) -> &'a str {
-        #[cfg(feature = "native")]
-        return self.filter;
-        #[cfg(not(feature = "native"))]
-        ""
+        self.filter
     }
 
     /// Rises when the open map's tags change.
@@ -197,12 +198,14 @@ pub(crate) struct DeskMut<'a> {
     /// The placements a tag's uses name, squared on the ground.
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
-    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
     #[cfg(feature = "native")]
     pub(crate) playtest: &'a Shown,
     #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    /// The training round that is watched, of the open level.
+    #[cfg(feature = "native")]
+    pub(crate) round: Option<&'a Watching>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -248,6 +251,8 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
+    pub(crate) creatures: &'a CreaturesTool,
+    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
@@ -274,12 +279,13 @@ impl DeskMut<'_> {
             session: self.session,
             highlighted: self.highlighted,
             layers: self.layers,
-            #[cfg(feature = "native")]
             filter: self.filter,
             #[cfg(feature = "native")]
             playtest: self.playtest,
             #[cfg(feature = "native")]
             readiness: self.readiness,
+            #[cfg(feature = "native")]
+            round: self.round,
             #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]
@@ -316,6 +322,8 @@ impl DeskMut<'_> {
             surgery: self.surgery,
             #[cfg(feature = "native")]
             encounters: self.encounters,
+            #[cfg(feature = "native")]
+            creatures: self.creatures,
             #[cfg(feature = "native")]
             cinematics: self.cinematics,
             #[cfg(feature = "native")]

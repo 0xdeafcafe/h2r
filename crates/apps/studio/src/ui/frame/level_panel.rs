@@ -85,7 +85,6 @@ impl Studio {
             LevelTab::Cinematics => self.cinematics_tool(ui, app, body),
             _ => {
                 let key = match tab {
-                    LevelTab::Environment => Some(self.keys.light.clone()),
                     LevelTab::Playtest => Some(self.keys.playtest.clone()),
                     _ => None,
                 };
@@ -103,13 +102,13 @@ impl Studio {
     /// being drawn. The others have panels or a page of their own.
     pub(in crate::ui) fn level_tool_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, tab: LevelTab, actions: &mut Vec<Action>) {
         match tab {
-            LevelTab::Environment => super::super::light::draw(ui, app, &mut self.light, gpu, &mut self.tags.clouds),
             LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
             LevelTab::Encounters => self.level_encounters(ui, app),
-            LevelTab::Playtest => super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions),
-            // Firefight and Siege are set up in the World (`screens::world::mode`).
-            LevelTab::Firefight | LevelTab::Siege => {}
-            LevelTab::Outliner | LevelTab::Lighting | LevelTab::Scripts | LevelTab::Cinematics => {}
+            // Of a level of Halo 2 these are the World's (`screens::world`).
+            LevelTab::Environment | LevelTab::Lighting | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => {
+                super::super::controls::note(ui, "This tool is for the levels of Halo 2", None);
+            }
+            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics => {}
         }
     }
 

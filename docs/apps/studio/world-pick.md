@@ -1,7 +1,7 @@
 # World pick: hover and click anything drawn
 
 Status: Partly built. Clusters, instances, water, objects, lights, lens flares, decals and the sky are picked through the game's CPU pick; the GPU pick target is not built (see "Rules and limits"). Not run against a game yet.
-Code: `crates/apps/studio/src/app/world_pick.rs` (`WorldPicks`, `App::world_pick_source`, `App::select_world_pick`), `play/world_pick.rs` (the pump), `viewport/world_pick.rs` (`overlay`, `click`), `ui/screens/world/properties.rs` (the pane), `ui/world_pick.rs` (the old page's head and rows), `api/world_pick.rs` (`world.pick`); the game's `crates/extensions/game-render/src/world_pick_agent.rs` and `crates/extensions/agent-proto-render/src/world_pick.rs` (`PickId`, `PickRecord`, `compose_picks`). Tests: `studio::api::tests::world_pick_tests`, `studio::app::world_pick::tests`, `agent_proto_render::world_pick::tests`.
+Code: `crates/apps/studio/src/app/world_pick.rs` (`WorldPicks`, `App::world_pick_source`, `App::select_world_pick`), `play/world_pick.rs` (the pump), `viewport/world_pick.rs` (`overlay`, `click`), `ui/screens/world/properties.rs` (the pane), `api/world_pick.rs` (`world.pick`); the game's `crates/extensions/game-render/src/world_pick_agent.rs` and `crates/extensions/agent-proto-render/src/world_pick.rs` (`PickId`, `PickRecord`, `compose_picks`). Tests: `studio::api::tests::world_pick_tests`, `studio::app::world_pick::tests`, `agent_proto_render::world_pick::tests`.
 Switch: none.
 
 In the objects mode with no tool armed, whatever the game drew under the
@@ -22,7 +22,7 @@ is picked only while it is what is worked on: **Structure** in the Level pane,
 | a lens flare's point | `Lens flare · sun` | its lens |
 | a decal quad | `Decal · bitmap name` | its bitmap |
 | an object's sphere (when Studio's own pick has none) | `Object · column` | its definition |
-| open sky | Studio's own sky hover ([light-lens.md](light-lens.md)) | the Sky panels |
+| open sky | Studio's own sky hover ([light-lens.md](light-lens.md)) | the sky, its clouds or its sun; Properties has the way to the Sky tool |
 
 ## How it works
 

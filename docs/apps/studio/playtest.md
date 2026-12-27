@@ -1,7 +1,7 @@
-# Playtests and Simulations: headless matches on the map being edited
+# Playtests and simulations: headless matches on the map being edited
 
 Status: Design, in part built. `h2 sim`, its match and batch files, its reports, the spatial trace and its measures, and the bots are built ([sim.md](../../live/sim-bench/sim.md), "The spatial trace"; [bots.md](../../live/bots/bots.md)), and so are the static checks and `playtest.static`, and the runner's logic and `playtest.run`, `status`, `result` and `cancel` over a `Source` (the build, the bots' mesh and the sim) that tests fake. The overlays and the panel are built over the result the runner publishes, and so are `playtest.compare` and the difference layers. The real `Source` is built (`SimSource`: a headless `h2 sim batch` child), so `playtest.run` plays a saved map; the run on save and the pool are not built.
-Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/apps/studio/src/app/playtest_sim.rs` (the real `Source`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/playtest.rs` (the panel), `crates/apps/studio/src/ui/simulation.rs` and `crates/apps/studio/src/app/simulation.rs` (the superbounce simulation). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `app::playtest_sim::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `ui::playtest::tests`, `ui::simulation::tests`, `app::simulation::tests`.
+Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/apps/studio/src/app/playtest_sim.rs` (the real `Source`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/screens/training/` (the pages of a result and of the superbounce simulation), `crates/apps/studio/src/app/playtest_ask.rs` (what the page asks for), `crates/apps/studio/src/app/playtest_words.rs` (a result in words), `crates/apps/studio/src/ui/screens/world/playtest.rs` (the World's pane) and `crates/apps/studio/src/app/simulation.rs` (the superbounce simulation). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `app::playtest_sim::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `app::playtest_ask::tests`, `app::playtest_words::tests`, `app::simulation::tests`, `app::simulation::said::tests`, `ui::screens::training::tests`, `ui::screens::world::playtest::tests`.
 Switch: none.
 
 While a map is being made, Studio plays it: bot matches on the current
@@ -17,8 +17,7 @@ the dice's.
 
 ## Play setup
 
-**Sandbox and loadout** in the toolbar's **Played as** list and the **Setup**
-button in **Playtests and Simulations** edit
+**Sandbox and loadout** in the toolbar's **Played as** list edits
 one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
 or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
 choose a primary, secondary and starting grenades or leave each to the
@@ -29,13 +28,14 @@ prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
 leaves the current setup alone. The source variant and player settings
 stay unchanged.
 
-These choices apply to interactive Play and Playtest launches. Recorded
-matches and the simulation panel keep their own match inputs.
+These choices apply to interactive Play and to a game type played from the
+World's Playtest pane. Recorded matches and the superbounce simulation keep
+their own match inputs.
 See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
 
 `shell.dialog {id:"play-setup"}` queues the popup, which opens under
-**Played as** once the panes stand, or beside Setup with Playtest in
-front. Use `shell.capture` with the default settling frames to
+**Played as** once the panes stand. Use `shell.capture` with the default
+settling frames to
 inspect the form without starting Play.
 
 ## How it works
@@ -111,10 +111,9 @@ Parallel matches are half the cores, at most four. The run's `playtest.status`,
 
 ### Superbounce as a game type
 
-In **Playtests and Simulations**, **Headless practice** runs 1–256 seeds
-with 2–16 bots for 1–120 game minutes each. **Run practice** uses the
-saved level and opens **Match results**. Use **Stop practice** to keep
-finished matches, or **Level and simulations** to return to the live trials.
+The **Playtest** view of [Bots and training](design/training.md) runs
+**Superbounce practice** over 1–256 seeds with 2–16 bots for 1–120 game
+minutes each, on the saved level. **Stop** keeps the finished matches.
 
 `game_types: ["superbounce"]` plays the bounce practice on the map: the
 match file has `[rules] script = "superbounce"`, `team_play`, a tick limit
@@ -123,7 +122,7 @@ the bots practise the map's spots instead of fighting. It is played alone,
 on the map's spots the bots know (`playtest.static`'s `superbounce.known`),
 never by a preset's default, and a soak does not swap its sides.
 
-The Playtest panel and `playtest.result`'s `bounce` block pool
+The Playtest view and `playtest.result`'s `bounce` block pool
 [practice reports](../../live/sim-bench/sim-bounce.md#bounce-practice)
 by batch and stand point. Failed matches appear separately.
 
@@ -164,9 +163,10 @@ on invented traces:
 | Weapon use | per item placement: pickups a minute, time to first pickup, kills made with it | each placement sized by use; never-picked items ringed |
 | Stuck spots and nav holes | stuck and failed-path events; mesh islands no spawn reaches | marks at the spots; the unreachable islands outlined |
 
-### The layers and the panel
+### The layers and the page
 
-**Code**, `viewport::playtest` and `ui::playtest`. Each `playtest.*` call
+**Code**, `viewport::playtest`, `app::playtest_words` and
+`ui::screens::training`'s `matches`. Each `playtest.*` call
 publishes the newest run's measures for one game type to
 `App::playtest` (`app::playtest_shown::Shown`); the viewport draws a
 layer from them when it is shown, in the colour of `theme::playtest_color`:
@@ -188,27 +188,28 @@ A measure refused for too few events draws nothing and `view.layers`
 gives its text in `refused`. A result marked stale keeps its marks at
 40% strength.
 
-The **Playtests and Simulations** panel lists
+The **Playtest** view of [Bots and training](design/training.md) lists
 the run, its flags, each refusal, the spawn rows, the distance histogram
-per weapon and a summary of flow, items and stuck, with a switch for each
-layer. A layer's marks are the bins of the measure, not the game's
+per weapon and a summary of flow, items and stuck, and the matches that
+failed. A run of several game types has a list to pick whose result is on
+show. The World's **Playtest** pane has a switch for each layer, with how
+many marks it has, under **Marks of the matches**. A layer's marks are the bins of the measure, not the game's
 polygons, so a bin off the mesh still draws at its mean place.
 
 ### Map Review
 
-Open **Playtest → Map Review** before a long simulation. The review runs
-without starting a game, writing a map or baking lightmaps. Choose **Go to**
-on a finding to frame it in World. When several checks have findings,
-filter by **Starts**, **BSP**, **Light** or **Nav**.
+**Map Review** is a band of the World's **Playtest** pane. Opening it runs the
+review, without starting a game, writing a map or baking lightmaps. A press
+of a finding frames it. They are listed under **Starts**, **Surfaces**,
+**Light** and **Ways through**, errors first.
 
-**Check again** refreshes the results
-after an edit. **Back to Playtest** returns to readiness or the current run.
+**Review again** refreshes the results after an edit.
 
 | Check | What the result means |
 |---|---|
 | Player starts | The first 512 current placements are checked for overlap, missing or steep floors, a high drop, low ceilings and nearby walls. Rays test level collision. Objects such as scenery and crates can change the result in play. |
-| BSP | Collision surfaces with missing, invalid, degenerate or warped geometry are grouped by BSP. The review also flags unreadable sections and nonfinite render vertices. It uses the loaded BSP. Unsaved mesh edits need a save and reopen before measurement. |
-| Navigation | The [static checks](#static-checks) supply reachability and off-floor findings. A missing mesh leaves this check incomplete. Game type requirements remain on the readiness cards. |
+| Surfaces | Collision surfaces with missing, invalid, degenerate or warped geometry are grouped by BSP. The review also flags unreadable sections and nonfinite render vertices. It uses the loaded BSP. Unsaved mesh edits need a save and reopen before measurement. |
+| Navigation | The [static checks](#static-checks) supply reachability and off-floor findings. A missing mesh leaves this check incomplete. Game type requirements are listed under **Game types**. |
 | Dark areas | Up to 50,000 floor samples use the stored lightmap pages. A patch needs at least four square world units and a brightness below both 0.06 and a quarter of the level median. A low median also gets a level warning. Starts use local floor samples. |
 
 Dark areas are places to inspect. These thresholds are heuristics.
@@ -272,35 +273,35 @@ are constants of `app::playtest_static`; none is measured yet.
 
 ### Level readiness
 
-**Code**, `ui::playtest` (the panel), `app::playtest_static::Readiness`
-(when it runs) and `viewport::readiness` (the marks). With no playtest
-result on show, the **Playtests and Simulations** tab is the level check, in plain words:
+**Code**, `ui::screens::world::playtest` (the pane), `app::playtest_static::Readiness`
+(when it runs) and `viewport::readiness` (the marks). The World's
+**Playtest** pane is the level check, in plain words:
 
-```
- F5 to play. Setup applies to every Play button below.
- ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
- Game types
- ┌──────────────────────────────┐ ┌──────────────────────────────┐
- │ ✕ Capture the Flag Can't run │ │ ✓ Slayer               Ready │
- │ No flag for the Red team     │ │ Nothing missing. Bots can    │
- │ [Add flag]                   │ │ play it.            [Play]   │
- └──────────────────────────────┘ └──────────────────────────────┘
- In the level
- ▾ Spawns in sight of an enemy spawn  2
-   ⌖ A spawn that sees an enemy spawn 22 units away   3: red_spawn
- ▸ Places no one can reach  1
+```text
+ again | matches superbounces                 physics
+ ! Ready for 6 of 9 game types, 4 things to look at
+ v Game types                               6 of 9 ready
+   x Capture the Flag                          Can't run
+     x No flag for the Red team
+       Add one
+   / Slayer                                   Ready  [>]
+ v In the level                                        4
+   Spawns in sight of an enemy spawn: 2
+   ! A spawn that sees an enemy spawn 22 units away
+ > Map Review
+ > Marks of the matches                         run r3
 ```
 
 | Part | What it shows |
 |---|---|
-| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again**. Before the first answer: the accent spinner of pending work and `Checking the level…`, with no time (`ui::playtest::summary_line`); the triangle is only for a returned warning |
-| Card, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Can't run cards come first |
-| Play | a **Play** button on each **Ready** card launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged. The line over the summary says how to play: Walk here or F5 |
-| A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
-| Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
+| Summary | game types ready out of all built-in ones, and how many findings; when the check ran. **Check again** is the pane's first tool |
+| Row, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Those that can't run come first |
+| Play | the play button of a **Ready** row launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged |
+| A need | a line in plain words with its technical text (the gate's, the script's error) under it, and a link when one placement fixes it |
+| Findings | a group per kind with its count, a row each, up to 40; a press flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
 | Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off; blue: floor the map has by design, dimmer); the picked one ringed with its line beside it |
 
-Superbounce has a card beside the game types (`Superbounce` in
+Superbounce has a row beside the game types (`Superbounce` in
 `app::playtest_static`; `Report::superbounce`, `playtest.static`'s
 `superbounce`). It is no built-in game type, so the summary does not count
 it. It reads the bots' spot files: the spots known (the scan and the
@@ -325,12 +326,12 @@ The plain words live beside the agent API's: `Problem::plain`,
 
 ### The superbounce simulation
 
-In **Playtests and Simulations**, choose **Superbounce simulation** to
-watch the open level in the World. Pick **Selected spot** for one seam,
+The **Superbounce** view of [Bots and training](design/training.md) has a
+game of its own try the open level's spots. Pick **Selected spot** for one seam,
 **Unproven spots** for discovery or **All known spots** to retest.
 Drops, Chains and Monster cover both single creases and two-joint slots.
-`app::simulation` plans the run and `ui::simulation` draws it.
-
+`app::simulation` plans the run, `app::simulation::said` puts it in words and
+`ui::screens::training`'s `proving` draws it.
 | Kind | Trials per spot | What to look for |
 |---|---:|---|
 | Drops | 15 | Five offsets at heights 3.40, 3.45 and 3.50 |
@@ -359,12 +360,12 @@ game's `--speed` changes pacing and keeps 30 physics ticks per game
 second. Throughput depends on the machine. Stop the accelerated game
 to return to ordinary Play.
 
-Set **Spots per page** to 2 for a 30-drop check on two strips, or
-choose **Max** for the largest batch that fits 32,768 trials.
+Set **Spots at a time** to 2 for a 30-drop check on two strips. Its most is
+the largest batch that fits 32,768 trials.
 
 In a multi-page **Unproven spots**
-run the list stays fixed as results come in. **Refresh spots** starts
-at page one and removes saved successes. Replacing an unsaved run
+run the list stays fixed as results come in. **Leave out those now proven**
+starts at page one and removes saved successes. Replacing an unsaved run
 restores the previous map colours.
 
 Studio asks for one scan match per stand and shows unmatched spots. It polls `superbounce.verify_status`
@@ -374,13 +375,13 @@ The **Bot superbounce spots** layer marks training, proven
 and failed spots. Select a result to frame it. Setup errors do not count
 as failed landings.
 
-The altitude graph replays measured samples from the longest chain,
+The height graph replays measured samples from the longest chain,
 breaking ties by peak launch. The final ascent runs to the apex or 600 ticks.
 
 Scrub, pause or replay at 1x, 2x or 4x.
 Graph speed is independent of game speed.
 
-**Stop** in the simulation panel cancels the trials.
+**Stop** cancels the trials.
 Only **Save** writes a finished run's verdicts to the verified file.
 A failed retest leaves a proven spot intact.
 
@@ -434,14 +435,13 @@ for apart from the seats.
 
 #### Failure details
 
-Both panels keep the short error visible and put the record under a
-**Failure details** disclosure, closed by default. A field the record does
-not know is left out.
+Both views say the short error and list the record under it. A field the
+record does not know is left out.
 
-| Panel | Short error | Under **Failure details** | Code |
+| View | Short error | The record | Code |
 |---|---|---|---|
-| Superbounce simulation (a failed live run) | The status line; the seat rows go away | Kind, job, trial, phase, tick, trials done of planned, seconds into the run | `failure_details` (`ui/simulation.rs`) |
-| Headless practice (failed matches) | `Seed 3 failed · <game type> · swapped leg · <why>` | Per match, named `slayer s3` or `slayer s3 swapped`: phase, tick, outcome, run directory, seconds from the batch's start | `failure_details`, `failures` (`ui/playtest.rs`) |
+| Superbounce simulation (a failed live run) | The status line; the seat rows go away | Kind, job, trial, phase, tick, trials done of planned, seconds into the run | `failure_details` (`app/simulation/said.rs`) |
+| Playtest (failed matches) | **Why**, in **Matches that failed**. Practice also has `Seed 3 failed · <game type> · swapped leg · <why>` among its lines | Per match, named `slayer s3` or `slayer s3 swapped`: phase, tick, outcome, run directory, seconds from the batch's start | `failure_details`, `failures` (`app/playtest_words.rs`) |
 
 The practice rows name the game type and the swapped leg, so two failed legs
 of one seed read apart. A phase of `ended` (a source that said only why) and
@@ -620,7 +620,7 @@ child's world stream as it takes a paired game's.
 | PT2 | The spatial trace: `detail = "spatial"`, the observers, the file | `crates/live/sim-bench/src/{spatial.rs, config.rs}`, `crates/extensions/game-core/src/sim_glue.rs`, [sim.md](../../live/sim-bench/sim.md) | the file round-trips; over fake guest memory each event is written once with its places; the tally is unchanged with the trace on | a sim match writes a trace whose kills are the report's |
 | PT3 | The measures | `sim-bench/src/spatial/{heat.rs, spawns.rs, flow.rs, sight.rs, items.rs, stuck.rs}` | each measure on invented traces, with too few events refused | `h2 sim` prints the measures of a trace |
 | PT4 (the runner, its API, its tests and its real `Source` are built; the save hook is not) | The runner: build, nav, the batch, the gather, the cache, `playtest.run`, `status`, `result`, `cancel`, on save | `studio/src/app/playtest.rs`, `studio/src/api/playtest.rs` | a fake batch: the files written, partial results, a cancel, a stale mark on a new build key, a cache hit | `playtest.run` on a retail map gives a result |
-| PT5 (built) | The overlays and the panel | `studio/src/viewport/playtest.rs`, `studio/src/ui/playtest.rs`, `view.layers` | each layer counts its marks and changes the snapshot's pixels on an invented result | the layers draw over a map in the window |
+| PT5 (built) | The overlays and the page | `studio/src/viewport/playtest.rs`, `studio/src/app/playtest_words.rs`, `view.layers` | each layer counts its marks and changes the snapshot's pixels on an invented result | the layers draw over a map in the window |
 | PT6 (built) | Before and after: `playtest.compare`, difference layers, the baseline, swapped sides | `sim-bench/src/spatial/compare.rs`, `studio/src/app/playtest.rs` | two invented results: a change inside the spread is not called out and one outside it is | moving a spawn shows its fairness change |
 | PT7 | The pool: `match.start`, kept children, the sizing, the measured speeds | `crates/extensions/game-core/src/sim_glue.rs`, `crates/apps/cli/src/sim_cmd.rs`, `studio/src/app/playtest.rs`, `docs/editor/notes/playtest.md` | a second match on a fake sim starts from a clean tally; the pool is sized from cores and memory | the note has matches a minute, cold and warm |
 | PT8 | Fresh maps: the readiness list, the mesh on a hand-made level, the stage as the test | `studio/src/app/playtest_static.rs`, the bots' mesh builder, `content-kit` (its `stage` module) (a playable bay) | the stage's ramps and ledges give the links the layout expects | a probe plays on the stage |

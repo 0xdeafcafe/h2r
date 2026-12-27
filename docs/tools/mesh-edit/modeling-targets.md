@@ -336,7 +336,7 @@ only (above). Rewriting bucket streams is deferred.
   `Overlap` error (`tree2d.rs`). The session opens a BSP as `coll_bsp:<tag>:<n>`
   (`geometry-edit/src/coll_target.rs`); modeling.md, "The collision
   compiler", has its write.
-- **`phmo`.** The Modeling panel and `model.physics.set` edit the local
+- **`phmo`.** The World's physics pane and `model.physics.set` edit the local
   physics model's spheres, pills, boxes and polyhedra. A primitive edit
   patches the selected radius, half extents, capsule endpoint or
   transform. A hull vertex edit patches its transposed slot and refits
@@ -346,25 +346,22 @@ only (above). Rewriting bucket streams is deferred.
   stale and preserves those fields. The patches save with the map and
   form one step in the tag document's undo history.
 
-  The **Physics shapes** page (`ui/modeling/physics.rs`) is the shapes
-  drawn as tiles, the shape's fields, and bars:
+  **Shapes it falls by** (`ui/screens/world/physics/shapes.rs`) lists the shapes of
+  the physics model picked, and the fields of the one pressed:
 
   ```text
-  Physics shapes
-  [ model: crate_phmo  v ]
-  [ (o) ][ [=] ][ (o) ][ /\ ]        tiles: Sphere 0, Pill 0, Box 0, Polyhedron 0
-  Radius | Translation | Rotation      segments (a hull: a Vertex bar)
-  [Radius ▓▓▓░░░░ 0.250]               a bar per number, the number on hover
-  [X ░░▓▓░░] [Y ▓▓▓░░░] [Z ░░░▓▓▓]
-  [v apply] [<- put back]              icon strip, off until something changed
+  v Shapes it falls by
+    Model    crate_phmo                v
+    Ball 1
+    Box 1
+    Radius                 0.250 units
+    Place     X 0.000  Y 0.000  Z 0.100
+    Turned    X 0.0    Y 0.0    Z 30.0
   ```
 
-  A radius is one bar; a point (translation, half extents, endpoints, a
-  hull vertex) is three short bars sharing one span that widens when a
-  value outgrows it; a rotation is three rows of three bars between -1
-  and 1. A double-click types an exact value, held to the bar's span.
-  **Apply** pushes `TagAction::SetPhysicsShape`; **Put back** drops the
-  draft.
+  A turn is shown in degrees and written as the rotation it is. A number is
+  written when it is let go of (`TagAction::SetPhysicsShape`), as one step of
+  Undo ([physics-lab.md](../../apps/studio/physics-lab.md#editing-shapes)).
 
 ## Evidence
 

@@ -1352,7 +1352,7 @@ tool of the World runs there.
 | Part | How |
 |---|---|
 | Camera | `ui::game_view::picture_camera` uses the frame’s own pose, lens and crop to place the gizmo and unproject clicks. On older feeds it reconstructs the camera from the last pose sent. |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **Show** holds whose markers stay drawn. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **Show** holds whose markers stay drawn. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Light tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::gizmo` runs the gizmo with its operation, axes and snapping, and the game draws its handles ([The gizmo is the game's](#the-gizmo-is-the-games)); G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
@@ -1683,7 +1683,7 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 #### Sun
 
 The map's time of day is set first on the level viewport's time-of-day bar,
-shown with the Lighting and Environment tools,
+shown with the Light and Sky tools,
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
 the game's live sun for a look that is not saved with the map. Under
@@ -1698,7 +1698,7 @@ Studio's own background bake of the level
 ([light-bake-background.md](light-bake-background.md)) is unaffected; a
 finished bake still swaps in.
 
-The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
+The sun is the **Sky** tool's ([light-lens.md](light-lens.md#sun)); the viewport's menus hold none of it.
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
 The settings apply to the current editor session. Each value is dragged

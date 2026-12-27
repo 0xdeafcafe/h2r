@@ -1,0 +1,75 @@
+//! The Creature tool in the World, over an invented level with one creature.
+use scenario_edit::fixture;
+use scenario_edit::volumes::Frame;
+
+use super::*;
+use crate::app::shell_tests::Temp;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+use crate::ui::screens::world::tests::window;
+
+fn level(t: &Temp) -> App {
+    let map = t.0.join("arena.map");
+    std::fs::write(&map, fixture::fixture_with_spare(*b"crea")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.edits_to_target();
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
+    app
+}
+
+fn put(app: &mut App) {
+    let area = Frame { origin: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], size: [12.0, 10.0, 4.0] };
+    app.creature_apply(CreatureAction::Add { name: Some("herd".into()), area }).unwrap();
+}
+
+fn click(h: &mut Headless, app: &mut App, target: &str) {
+    h.step(app, &Step::Click(target.into(), Button::Left)).unwrap_or_else(|e| panic!("{target}: {e}"));
+    h.step(app, &Step::Wait(3)).unwrap();
+}
+
+#[test]
+fn a_picked_flock_has_its_rows_and_its_graph() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("creature-hand-pick");
+    let mut app = level(&t);
+    let mut h = window(&mut app, WorldTool::Creature);
+    assert!(app.creatures.on);
+    assert!(h.scene.find("pane-world-flock>###flock-manner").is_ok(), "what the next one is");
+    put(&mut app);
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    assert!(h.scene.find("pane-world-flock>###flock-creature").is_ok());
+    assert!(h.scene.find("pane-world-behaviour>###creature-node-2").is_ok(), "Turn is in the graph");
+    // Its area is drawn again from the pane, and a second press puts it back.
+    click(&mut h, &mut app, "pane-world-flock>##flock-draw");
+    assert_eq!(app.creatures.placing, Some(Put::Area));
+    click(&mut h, &mut app, "pane-world-flock>##flock-draw");
+    assert_eq!(app.creatures.placing, None);
+    // Escape: what is picked, then the tool.
+    app.dispatch(Action::StepOut);
+    assert_eq!((app.creatures.selected, app.world_tool()), (None, WorldTool::Creature));
+    app.dispatch(Action::StepOut);
+    assert_eq!((app.world_tool(), app.creatures.on), (WorldTool::Select, false));
+}
+
+#[test]
+fn the_status_says_what_a_press_does_and_the_facts_what_is_picked() {
+    let t = Temp::new("creature-hand-status");
+    let mut app = level(&t);
+    app.take_world_tool(WorldTool::Creature).unwrap();
+    let hand = Creatures::default();
+    assert!(hand.status(&app).hint.contains("a new flock of kit"), "{}", hand.status(&app).hint);
+    assert_eq!(put_off(&app, Put::Source), Some("Pick a flock first"));
+    put(&mut app);
+    assert_eq!(put_off(&app, Put::Source), None);
+    app.creature_apply(CreatureAction::Arm(Some(Put::Sink))).unwrap();
+    assert!(hand.status(&app).hint.contains("a place herd goes to"));
+    assert_eq!(hand.facts(&app).map(|f| f.0), Some("herd".into()));
+    assert!(hand.status(&app).cells.iter().any(|c| c.words == "1 flock"));
+    // One with nowhere to come from is counted, and the pane says it.
+    app.creature_apply(CreatureAction::Remove(Pick::Source(0, 0))).unwrap();
+    assert!(hand.status(&app).cells.iter().any(|c| c.words == "1 problem"));
+}

@@ -1,0 +1,222 @@
+//! The lines of the level, in the Lines pane: under their scene or under who
+//! says them. A press shows one's mouth.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use dear_imgui_rs::{ListClipper, StyleVar};
+use map::TagId;
+
+use super::super::model::parts::tools;
+use super::{tag, toggle};
+use crate::app::lips::{Line, Showing};
+use crate::app::{Action, App, NavAction};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::search;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::{bar, feedback, tabs};
+use crate::ui::shell::Cx;
+
+const BY: [(&str, &str); 2] = [("By scene", "The lines of one scene together"), ("By speaker", "The lines one person says together")];
+
+/// A row of the list, by where it is in the level's lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum At {
+    Group { name: String, lines: usize },
+    Line(usize),
+}
+
+/// What the rows were made from.
+struct Made {
+    lines: Arc<[Line]>,
+    typed: String,
+    by_speaker: bool,
+    folded: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Lines {
+    typed: String,
+    /// The groups a press folded.
+    folded: BTreeSet<String>,
+    rows: Option<(Made, Vec<At>)>,
+    /// The line shown last: another is brought into sight.
+    was: Option<TagId>,
+}
+
+fn group(line: &Line, by_speaker: bool) -> &str {
+    if by_speaker { &line.who } else { &line.scene }
+}
+
+/// The lines `fits` takes under their groups, those of one that is folded
+/// left out. What was searched for is never folded away.
+fn laid(lines: &[Line], by_speaker: bool, folded: &BTreeSet<String>, searched: bool, fits: impl Fn(usize) -> bool) -> Vec<At> {
+    let mut found: Vec<usize> = (0..lines.len()).filter(|n| fits(*n)).collect();
+    // In a group they stay by their paths.
+    found.sort_by_key(|n| group(&lines[*n], by_speaker));
+    let mut out = Vec::new();
+    for some in found.chunk_by(|a, b| group(&lines[*a], by_speaker) == group(&lines[*b], by_speaker)) {
+        let name = group(&lines[some[0]], by_speaker).to_owned();
+        let open = searched || !folded.contains(&name);
+        out.push(At::Group { name, lines: some.len() });
+        if open {
+            out.extend(some.iter().map(|n| At::Line(*n)));
+        }
+    }
+    out
+}
+
+/// Show `line` on this page.
+fn show(app: &mut App, line: &Line) {
+    app.lips_stop(true);
+    app.dispatch(Action::Navigate(NavAction::Go { tag: line.id, path: None, element: None }));
+    tag::show(app, "mouth");
+}
+
+impl Lines {
+    fn rows(&mut self, app: &mut App, lines: &Arc<[Line]>) -> &[At] {
+        let typed = self.typed.trim().to_lowercase();
+        let by_speaker = app.lips.by_speaker;
+        let same = |(f, _): &(Made, Vec<At>)| Arc::ptr_eq(&f.lines, lines) && f.typed == typed && f.by_speaker == by_speaker && f.folded == self.folded;
+        if !self.rows.as_ref().is_some_and(same) {
+            // Its name, who says it, or what is said in any language.
+            let said: Vec<bool> = if typed.is_empty() {
+                Vec::new()
+            } else {
+                lines
+                    .iter()
+                    .map(|l| {
+                        let named = l.name.to_lowercase().contains(&typed) || l.who.to_lowercase().contains(&typed);
+                        named || app.lips_texts(&l.name).iter().any(|(_, t)| t.to_lowercase().contains(&typed))
+                    })
+                    .collect()
+            };
+            let rows = laid(lines, by_speaker, &self.folded, !typed.is_empty(), |n| typed.is_empty() || said[n]);
+            self.rows = Some((Made { lines: lines.clone(), typed, by_speaker, folded: self.folded.clone() }, rows));
+        }
+        self.rows.as_ref().map_or(&[], |r| &r.1)
+    }
+
+    /// `s` is none while the sound in front has no mouth.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<TagId>, s: Option<&Showing>) {
+        let (ui, room) = (cx.ui, cx.room);
+        tools(ui, || self.tools(cx, s));
+        search(ui, "lines-find", Tip::new("Search the lines", "Shows only the lines with this in their name, in who says them or in what is said"), "Search lines or words", &mut self.typed, room[0]);
+        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        let lines = match cx.app.lips_lines() {
+            Ok(lines) => lines,
+            Err(why) => {
+                feedback::empty(ui, "lines-unread", Icon::Warning, "The level's lines could not be read", &why, None, [room[0], h]);
+                return;
+            }
+        };
+        let moved = self.was != front;
+        self.was = front;
+        let mut folds = None;
+        let mut goes = None;
+        let searched = !self.typed.trim().is_empty();
+        let folded = self.folded.clone();
+        let rows = self.rows(cx.app, &lines);
+        scroll(ui, "##lips-lines", [room[0], h], || {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            if rows.is_empty() {
+                let (words, hint) = if searched { ("No line like that", "Search for a word that is said, or part of a name") } else { ("No lines", "Nobody says anything in this level") };
+                feedback::empty(ui, "lines-none", Icon::Search, words, hint, None, [room[0], h]);
+                return;
+            }
+            if moved && let Some(at) = rows.iter().position(|r| matches!(r, At::Line(n) if Some(lines[*n].id) == front)) {
+                let y = at as f32 * size::ROW;
+                let top = ui.scroll_y();
+                if y < top || y + size::ROW > top + h {
+                    ui.set_scroll_y((y - h * 0.5).max(0.0));
+                }
+            }
+            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
+            for row in seen.iter().filter_map(|n| rows.get(n)) {
+                match row {
+                    At::Group { name, lines } => {
+                        let open = searched || !folded.contains(name);
+                        let icon = if open { Icon::FolderOpen } else { Icon::Folder };
+                        let (id, note) = (format!("lines-of-{name}"), lines.to_string());
+                        let hit = Row::new(&id, name).icon(icon).note(&note).tree(0, Some(open)).does("Folds its lines away, or shows them").show(ui);
+                        if hit.clicked || hit.fold.is_some() {
+                            folds = Some(name.clone());
+                        }
+                    }
+                    At::Line(n) => {
+                        let line = &lines[*n];
+                        let (id, note) = (format!("line-{:08x}", line.id.0), format!("{:.1} s", line.ms as f32 / 1000.0));
+                        let does = format!("{}. A press shows its mouth", line.who);
+                        if Row::new(&id, &line.name).icon(Icon::Mic).note(&note).tree(1, None).selected(front == Some(line.id), cx.focused).does(&does).show(ui).clicked {
+                            goes = Some(*n);
+                        }
+                    }
+                }
+            }
+        });
+        if let Some(name) = folds
+            && !self.folded.remove(&name)
+        {
+            self.folded.insert(name);
+        }
+        if let Some(n) = goes {
+            show(cx.app, &lines[n]);
+        }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>) {
+        let ui = cx.ui;
+        let app = &mut *cx.app;
+        if Tool::new("lines-new", Icon::Add, "New line", "Goes to New line under this sound's wave, where a voice says what you write").show(ui) {
+            tag::show(app, "primary");
+        }
+        bar::next(ui);
+        let off = match s {
+            None => Some("Nothing here has a mouth"),
+            Some(s) => s.wave.as_ref().err().map(String::as_str),
+        };
+        let playing = app.lips_playing();
+        let (icon, name) = if playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+        if Tool::new("lines-play", icon, name, "Says the line shown, on the face").key(Bound::Panel("Play it here, or stop")).off(off).show(ui) {
+            toggle(app);
+        }
+        bar::gap(ui);
+        if let Some(n) = tabs::switch(ui, "lines-by", &BY, usize::from(app.lips.by_speaker)) {
+            app.lips.by_speaker = n == 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(n: u32, scene: &str, name: &str, who: &str) -> Line {
+        Line { id: TagId(n), path: format!("{scene}\\{name}"), name: name.to_owned(), scene: scene.to_owned(), who: who.to_owned(), ms: 700 }
+    }
+
+    fn of(name: &str, lines: usize) -> At {
+        At::Group { name: name.to_owned(), lines }
+    }
+
+    #[test]
+    fn lines_are_under_their_scene_or_who_says_them() {
+        let lines = [line(1, "x05", "x05_0010_mir", "Miranda"), line(2, "c05", "c05_0010_jon", "Johnson"), line(3, "x05", "x05_0080_jon", "Johnson")];
+        let none = BTreeSet::new();
+        let all = |by| laid(&lines, by, &none, false, |_| true);
+        assert_eq!(all(false), [of("c05", 1), At::Line(1), of("x05", 2), At::Line(0), At::Line(2)]);
+        assert_eq!(all(true), [of("Johnson", 2), At::Line(1), At::Line(2), of("Miranda", 1), At::Line(0)]);
+    }
+
+    #[test]
+    fn a_folded_scene_opens_for_what_is_searched_for() {
+        let lines = [line(1, "x05", "x05_0010_mir", "Miranda"), line(2, "x05", "x05_0080_jon", "Johnson")];
+        let folded = BTreeSet::from(["x05".to_owned()]);
+        assert_eq!(laid(&lines, false, &folded, false, |_| true), [of("x05", 2)]);
+        assert_eq!(laid(&lines, false, &folded, true, |n| lines[n].name.ends_with("jon")), [of("x05", 1), At::Line(1)]);
+    }
+}

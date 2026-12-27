@@ -651,6 +651,9 @@ mod tag_head_shots;
 mod hud_screen_shots;
 
 #[cfg(all(test, unix))]
+mod training_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]
@@ -1137,7 +1140,6 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.live_account = crate::app::live_account::tests::admin();
         let workspaces = [
-            (Surface::Playlists, "playlists", ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
             (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
         ];
@@ -1523,19 +1525,19 @@ mod tests {
             "##pane-sky",
             "##pane-light",
             "##level-rows",
-            "##world-properties",
             "##world-properties-level",
             "##world-properties-piece",
             "##world-properties-placed",
+            "##world-properties-seen",
+            "##world-properties-structure",
             "##world-properties-volume",
             "##water-pane",
             "##sky-pane",
             "##light-pane",
-            "##old-path",
+            "##path-pane",
             "##old-playtest",
             "##blockout-pane",
             "##mode-pane",
-            "##old-environment",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
@@ -1571,7 +1573,11 @@ mod tests {
             "##log-lines",
             "##map-grid",
             "##variant-list",
+            // The Playlists screen's list, its document and its two panes.
             "##playlist-list",
+            "##playlist-entries",
+            "##playlist-about",
+            "##playlist-live",
             // The command pane's list, and the picked one's side of it.
             "##command-pane-list",
             "##command-pane-well",
@@ -1579,8 +1585,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
-            // The Playtest lens's readiness report (`ui/playtest.rs`).
-            "##playtest-readiness",
+            // The World's Playtest pane.
+            "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
             // themselves.
             "##pane-problems",
@@ -3213,13 +3219,12 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.live_account = crate::app::live_account::tests::admin();
-        app.dispatch(Action::OpenPage("playlists".into()));
+        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for panel in [Panel::PlaylistList, Panel::PlaylistEntries, Panel::PlaylistInspector] {
-            assert!(seen.contains(&(Scope::Engine, panel)), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), Kind::Empty);
+        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
+            assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
+            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 

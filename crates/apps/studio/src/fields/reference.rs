@@ -13,6 +13,7 @@ use tags::registry::Kind;
 use tags::repo::TagKey;
 
 use super::{Cx, Row, picker, reference_jump, row, rows};
+#[cfg(feature = "native")]
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
@@ -31,6 +32,10 @@ pub const NO_TAG: &str = "The reference names no tag.";
 pub const MISSING: &str = "The tag it names is not in this scenario.";
 /// Why Import is off where no file dialog can open.
 pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or with tag.import.";
+
+/// Why Import is off in the browser.
+#[cfg(not(feature = "native"))]
+const NOT_IN_BROWSER: &str = "Not in the browser: a bundle is a folder of files, which the page cannot open. Import it in h2studio.";
 
 /// Why every action is off on a reserved zero: the format keeps a zero
 /// word there, which names no tag (finding 14).
@@ -205,6 +210,7 @@ pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
 }
 
 /// The file a bundle is imported from: the Tags tool's own dialog.
+#[cfg(feature = "native")]
 fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
     crate::ui::tags::import_dialog(dialogs)
 }
@@ -306,7 +312,7 @@ impl Cx<'_, '_> {
                     self.actions.push(if io.key_ctrl() || io.key_super() {
                         Action::OpenTagBeside(target.id)
                     } else {
-                        reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing)
+                        reference_jump(doc, None, &self.prefix, &r.field.name, target.id, self.st.browsing)
                     });
                 }
             }
@@ -338,8 +344,11 @@ impl Cx<'_, '_> {
         let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width()) else { return };
         let Some(id) = datum(&r.field.kind, &bytes) else { return };
         let doc = self.doc;
+        #[cfg(feature = "native")]
         let target = doc.tag(TagId(id));
         let mut b = buttons(self.doc, r.read_only, id);
+        #[cfg(not(feature = "native"))]
+        MenuRow::new("ref-import", "Import...").does("Replaces this tag from a bundle in one undo step").icon(Icon::Package).off(Some(NOT_IN_BROWSER)).show(ui);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
@@ -354,6 +363,7 @@ impl Cx<'_, '_> {
             self.actions.push(Action::Tag(action));
             self.actions.push(Action::Tag(TagAction::Seal));
         }
+        #[cfg(feature = "native")]
         if MenuRow::new("ref-import", "Import...").does("Replaces this tag from a bundle in one undo step").icon(Icon::Package).off(b.import).show(ui)
             && let Some(target) = target.map(|t| t.id)
             && let Some(path) = import_file(self.st.dialogs)

@@ -89,8 +89,8 @@ the variant. Save leaves hidden regions unchanged.
 | Usual (`model.setup.set {usual}`) | the object's `default_variant`. A `hlmt` alone has none and is refused |
 | Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
 | New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
-| Delete | removes the variant element. The object that starts as it starts as the first one left |
-| Rename | the variant's `name` string ID, and the object's `default_variant` when it names it |
+| Delete | removes the variant element. Every object of the map that names it in `default_variant` starts as the first one left. `model.look.users` (`app/model_view/users.rs`) lists what else names it: placements, squads, collections, characters and colours, which keep the name |
+| Rename | the variant's `name` string ID, and the `default_variant` of every object that names it. What else names it keeps the old name |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
 `App::tag_step`. A browsed map is refused. A choice is written with its
@@ -166,6 +166,31 @@ The tag does not change.
 - `left` wears every part down evenly. `mend` makes a part new and gives the
   whole back what its hits took.
 - `model.setup.set {keep}` keeps what the picture shows as a look.
+
+### A look with its own health
+
+The health and the damage are in the `hlmt` alone, so its looks share them.
+`App::own_health` (`app/model_view/own_health.rs`, `model.look.own_health`)
+makes a look a thing of its own, in one step of Undo:
+
+| Copy | Of | Then |
+|---|---|---|
+| `hlmt` `<path>_<look>` | the model | |
+| the object `<path>_<look>` | the object in front | `model` names the copied `hlmt`, `default_variant` the look |
+
+- A copy is in the tag document (`TagDoc::copy_tag`,
+  `app/tag_doc/copies.rs`), its lists and data laid past the metadata, so
+  every read and edit works on it as on a tag of the map. It has the edits of
+  the tag it is of, saved or not.
+- A save writes a `new` patch for each, first in the package's list, then the
+  copy's own lines. Opening the map makes the copies again
+  (`edit_target::open_copy`).
+- A play copy gets each whole, as lines over an empty tag
+  (`edit_lines::whole`), when the level places one.
+- The map file never holds a copy, so a tag of the map can't name one
+  (`TagDoc::naming_refusal`): the level places it, or another copy names it.
+- `App::wear_own_health` gives the level's placements in the look the copy's
+  palette entry. It is a step of the level's Undo.
 
 ### Playing
 
@@ -272,4 +297,4 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
 
 - [rich-editors.md](rich-editors.md): the tag-view seam.
 - [agent-api-models.md](agent-api/agent-api-models.md): `anim.*` and `model.*`.
-- [model-editor.md](model-editor.md): editing a render model's geometry.
+- [model-editor.md](model-editor.md): editing a render model's mesh.

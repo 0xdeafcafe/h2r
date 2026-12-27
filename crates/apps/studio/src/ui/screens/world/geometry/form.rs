@@ -5,17 +5,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TextureId, Ui};
 use geometry_edit::mesh_edit::{MeshOp, SliceKeep};
 use geometry_edit::{CollisionState, SnipKind, TargetKind, move_matrix};
 use map::TagId;
 
+use super::looks::{Look, Looks};
 use super::{FALLOFFS, Now, collision, count, sealed, selected, whole};
 use crate::app::assets::shrink;
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
 use crate::app::bsp_surgery::SurgeryAction;
-use crate::app::bsp_whole::{WholeAction, WholeSelect, WholeShape, WholeStatus, WholeTools};
+use crate::app::bsp_whole::{WholeAction, WholeMaterial, WholeSelect, WholeShape, WholeStatus, WholeTools};
 use crate::app::geometry_kind::CollisionView;
 use crate::app::level_tab::LevelTab;
 use crate::app::map_pack::Picture;
@@ -37,9 +38,10 @@ use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::world::land::{self, Draft};
 use crate::ui::screens::world::parts;
 use crate::ui::shell::Cx;
+use crate::viewport::Gpu;
 use crate::viewport::mesh_tool::mesh_target;
 
-/// How long a side of a material's picture is, in pixels.
+/// How long a side of a texture's picture is, in pixels.
 const PICTURE: u32 = 128;
 /// The materials that have a card.
 const CARDS: usize = 4;
@@ -88,7 +90,9 @@ pub(super) struct Form {
     go: Go,
     texture_size: Draft<f32>,
     texture_turn: Draft<f32>,
-    /// The pictures of the materials, one more each frame.
+    /// What the materials look like.
+    looks: Looks,
+    /// The textures of the materials that have no look, one more each frame.
     pictures: HashMap<TagId, Option<Arc<Picture>>>,
     /// The checks come into view the next time the pane is drawn.
     seek: bool,
@@ -101,6 +105,7 @@ impl Default for Form {
             go: Go::default(),
             texture_size: Draft::default(),
             texture_turn: Draft::default(),
+            looks: Looks::default(),
             pictures: HashMap::new(),
             seek: false,
         }
@@ -307,8 +312,9 @@ fn texture(size: f32, degrees: f32) -> MeshOp {
 }
 
 impl Form {
-    pub(super) fn forget(&mut self) {
+    pub(super) fn forget(&mut self, gpu: &mut Gpu<'_>) {
         self.go = Go::default();
+        self.looks.forget(gpu);
         self.pictures.clear();
     }
 
@@ -407,6 +413,22 @@ impl Form {
         self.pictures.get(&base).cloned().flatten()
     }
 
+    /// What a material's card shows: how the material looks, the picture of
+    /// its texture when it has no look, and nothing while it is read.
+    fn swatch(&mut self, cx: &mut Cx<'_, '_>, m: &WholeMaterial, width: f32, read: &mut bool) -> Option<TextureId> {
+        // Two pixels to a point, for a sharp picture on every display.
+        let size = [width, card::SMALL_PICTURE[1]].map(|v| (v * 2.0) as u32);
+        match m.shader.map_or(Look::None, |shader| self.looks.show(cx.app, cx.gpu, shader, size)) {
+            Look::Drawn(picture) => Some(picture),
+            Look::Reading => None,
+            Look::None => {
+                let base = m.base?;
+                let picture = self.picture(cx.app, base, read)?;
+                cx.studio.map_list.picture(cx.gpu, &format!("geometry:{:08x}", base.0), &picture)
+            }
+        }
+    }
+
     fn surface(&mut self, cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
         let ui = cx.ui;
         let materials = cx.app.bsp.whole.as_ref().map(|w| w.materials.clone()).unwrap_or_default();
@@ -423,8 +445,7 @@ impl Form {
         let mut read = false;
         for (n, (index, faces)) in now.materials.iter().take(CARDS).enumerate() {
             let Some(m) = materials.iter().find(|m| m.index == *index) else { continue };
-            let picture = m.base.and_then(|base| Some((base, self.picture(cx.app, base, &mut read)?)));
-            let picture = picture.and_then(|(base, p)| cx.studio.map_list.picture(cx.gpu, &format!("geometry:{:08x}", base.0), &p));
+            let picture = self.swatch(cx, m, w, &mut read);
             let id = format!("geometry-material-{index}");
             let note = count(*faces, "face", "faces");
             ui.set_cursor_screen_pos([x + space::ICON + n as f32 * (w + space::ICON), y + space::ICON]);
@@ -887,7 +908,9 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
         land::say(ui, Level::Warning, &format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
         land::acts(ui, |room| {
             if Button::new("geometry-bake", "Go to Bake", "Brings the tool that bakes the level's light").width(room).show(ui) {
-                cx.app.choose_level_tab(LevelTab::Environment);
+                if let Err(why) = cx.app.show_lightmaps() {
+                    cx.app.error(why);
+                }
             }
         });
     }

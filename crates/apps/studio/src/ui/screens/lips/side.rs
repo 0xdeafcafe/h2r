@@ -1,0 +1,210 @@
+//! The Properties pane: the mouth at the playhead, what is said, and the
+//! whole line.
+
+use std::collections::BTreeMap;
+
+use dear_imgui_rs::{StyleVar, Ui};
+use map::TagId;
+use sound_edit::words::Shape;
+use tags::localization::Language;
+
+use super::super::model::parts::{property, words_in};
+use super::tracks::named;
+use super::{act, said_here};
+use crate::app::App;
+use crate::app::lips::{self, Act, By, MOST, SOFTEST, Showing, Take, language};
+use crate::ui::kit::button::Button;
+use crate::ui::kit::field::{Combo, Slider, area};
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::shell::Cx;
+
+/// How long after the last letter the words are fitted, in seconds.
+const STOPPED: f64 = 0.6;
+const WORDS_H: f32 = 72.0;
+
+const NO_SHAPE: &str = "No word is said here. Pick a shape, or put the playhead on one";
+
+#[derive(Default)]
+pub(super) struct Side {
+    /// The bands a press opened or folded.
+    open: BTreeMap<&'static str, bool>,
+    /// The words while they are typed, and when the last letter was.
+    typed: Option<(TagId, Take, String, f64)>,
+}
+
+/// `in 9 languages`.
+fn languages(count: usize) -> String {
+    match count {
+        0 => "Nowhere".to_owned(),
+        1 => "in 1 language".to_owned(),
+        n => format!("in {n} languages"),
+    }
+}
+
+/// A button as wide as the pane.
+fn button(ui: &Ui, id: &str, words: &str, does: &str, icon: Icon, off: Option<&str>) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let wide = ui.content_region_avail()[0] - space::EDGE;
+    let hit = Button::new(id, words, does).icon(icon).width(wide).beside_field().off(off).show(ui);
+    end_at(ui, [x, y + size::FIELD + 2.0 * space::ICON]);
+    hit
+}
+
+impl Side {
+    fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str) -> bool {
+        let open = self.open.entry(id).or_insert(true);
+        form::band(ui, id, words, note, open);
+        *open
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let (ui, room) = (cx.ui, cx.room);
+        scroll(ui, "##lips-side", room, || {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            let app = &mut *cx.app;
+            self.mouth(ui, app, s);
+            self.words(ui, app, s);
+            self.whole(ui, app, s);
+        });
+    }
+
+    /// The mouth at the playhead.
+    fn mouth(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        let at = app.lips.head;
+        if !self.band(ui, "lips-here", "Mouth", &format!("at {at:.2} s")) {
+            return;
+        }
+        let off = s.why.as_deref();
+        let run = Some(app.lips.run());
+        let mut open = s.open(at) * 100.0;
+        let tip = Tip::new("Open", "How far open the mouth is here. Changing it keys it");
+        property(ui, "lips-open-row", tip, "", off, |w| {
+            if (Slider { id: "lips-open-field", tip, width: w, ends: [0.0, 100.0], decimals: 0, unit: "%", usual: 0.0, off }).show(ui, &mut open) {
+                let _said = app.lips_act_in(&Act::Open { at: None, open: (open / 100.0).clamp(0.0, 1.0) }, run);
+            }
+        });
+        let here = said_here(app, s);
+        let piece = here.map(|(word, piece)| &s.sheet.words[word].pieces[piece]);
+        let off = off.or(here.is_none().then_some(NO_SHAPE));
+        let on = piece.and_then(|p| Shape::ALL.iter().position(|s| *s == p.shape));
+        let names = Shape::ALL.map(|s| named(s).0);
+        let does = piece.map_or("What the lips do here", |p| named(p.shape).2);
+        let tip = Tip::new("Shape", does);
+        property(ui, "lips-shape-row", tip, "", off, |w| {
+            let picked = Combo::new("lips-shape-field", tip, on.map_or("None", |n| names[n]), w).icon(Icon::Mouth).off(off).choose(ui, &names, on.unwrap_or(names.len()));
+            if let (Some(n), Some((word, piece))) = (picked, here) {
+                act(app, &Act::Shape { word, piece, shape: Some(Shape::ALL[n]), much: None, from: None, to: None });
+            }
+        });
+        let mut much = piece.map_or(0.0, |p| p.much as f32 * 100.0);
+        let tip = Tip::new("How much", "How much of the shape there is: a word said under the breath needs less");
+        property(ui, "lips-much-row", tip, "", off, |w| {
+            let changed = (Slider { id: "lips-much-field", tip, width: w, ends: [0.0, 100.0], decimals: 0, unit: "%", usual: 100.0, off }).show(ui, &mut much);
+            if let (true, Some((word, piece))) = (changed, here) {
+                let much = Some(f64::from(much / 100.0).clamp(0.0, 1.0));
+                let _said = app.lips_act_in(&Act::Shape { word, piece, shape: None, much, from: None, to: None }, run);
+            }
+        });
+        if here.is_some() && s.sheet.by != By::Words {
+            words_in(ui, "The shapes are not the mouth's yet: From the words draws it from them.");
+        }
+    }
+
+    /// What is said.
+    fn words(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        if !self.band(ui, "lips-words", "The words", "") {
+            return;
+        }
+        let off = s.why.as_deref();
+        let now = ui.time();
+        self.typed.take_if(|t| (t.0, t.1) != (s.id, s.take));
+        let mut text = self.typed.as_ref().map_or_else(|| s.sheet.text.clone(), |t| t.2.clone());
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        let wide = ui.content_region_avail()[0] - space::EDGE;
+        let tip = Tip::new("The words", off.unwrap_or("What is said. The words are fitted to the sound again as you stop"));
+        let changed = area(ui, "lips-text", tip, &mut text, [wide, WORDS_H]);
+        end_at(ui, [x, y + WORDS_H + 2.0 * space::ICON]);
+        if changed && off.is_none() {
+            self.typed = Some((s.id, s.take, text, now));
+        }
+        if let Some((.., last)) = &self.typed {
+            if now - last > STOPPED || !ui.is_any_item_active() {
+                let text = self.typed.take().map(|t| t.2).unwrap_or_default();
+                if text != s.sheet.text {
+                    act(app, &Act::Words { text });
+                }
+            } else {
+                crate::perf::keep_drawing("words typed");
+            }
+        }
+        let none = off.or(s.sheet.text.trim().is_empty().then_some("Write what is said first")).or(s.wave.as_ref().err().map(String::as_str));
+        if button(ui, "lips-fit-words", "Fit the words to the sound", "Puts each word where it is heard again. Words that were moved go back", Icon::Text, none) {
+            act(app, &Act::Fit {});
+        }
+        let shown = app.lips_texts(s.name());
+        let said: Vec<String> = shown.iter().map(|(l, text)| format!("{}: {text}", language(*l))).collect();
+        let does = if said.is_empty() { "The level has no words to show for this line".to_owned() } else { said.join("\n") };
+        let tip = Tip::new("Shown", &does);
+        property(ui, "lips-shown", tip, "", None, |w| {
+            Combo::new("lips-shown-field", tip, &languages(shown.len()), w).off(shown.is_empty().then_some("The level has no words to show for this line")).list(ui, || {
+                for (l, text) in &shown {
+                    if MenuRow::new(language(*l), language(*l)).does(text).off(off).show(ui) {
+                        act(app, &Act::Words { text: text.clone() });
+                    }
+                }
+            });
+        });
+        let english = shown.iter().find(|(l, _)| *l == Language::English);
+        if english.is_some_and(|(_, text)| *text != s.sheet.text) {
+            words_in(ui, "The level still shows its own words. Its strings change them.");
+        }
+    }
+
+    /// The whole curve.
+    fn whole(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
+        if !self.band(ui, "lips-whole", "Whole line", s.sheet.by.words()) {
+            return;
+        }
+        let off = s.why.as_deref();
+        let run = Some(app.lips.run());
+        for (id, field, name, does, value, most, unit, usual, first) in [
+            ("lips-gain-row", "lips-gain-field", "Mouth", "How much further it opens than was drawn, all through", s.sheet.gain, MOST, "\u{d7}", 1.0, true),
+            ("lips-softer-row", "lips-softer-field", "Softer", "How slowly it opens and closes, all through", s.sheet.softer, SOFTEST, "", 0.0, false),
+        ] {
+            let tip = Tip::new(name, does);
+            let mut value = value;
+            property(ui, id, tip, "", off, |w| {
+                if (Slider { id: field, tip, width: w, ends: [0.0, most], decimals: 2, unit, usual, off }).show(ui, &mut value) {
+                    let value = Some(value.clamp(0.0, most));
+                    let finish = if first { Act::Finish { gain: value, softer: None } } else { Act::Finish { gain: None, softer: value } };
+                    let _said = app.lips_act_in(&finish, run);
+                }
+            });
+        }
+        let own = off.or((s.sheet.by == By::Sound && s.sheet.gain == 1.0 && s.sheet.softer == 0.0).then_some("It is the one the sound came with"));
+        if button(ui, "lips-revert", "The mouth it came with", "Puts back the curve the sound came with. The words stay", Icon::Undo, own) {
+            act(app, &Act::Revert {});
+        }
+        let long = lips::secs(s.ticks() as f64);
+        if s.length - long > 0.5 {
+            words_in(ui, &format!("The mouth ends at {long:.2} s, before the sound does: the game shuts it there."));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_a_line_is_shown_is_said_in_words() {
+        assert_eq!([0, 1, 9].map(languages), ["Nowhere", "in 1 language", "in 9 languages"]);
+    }
+}

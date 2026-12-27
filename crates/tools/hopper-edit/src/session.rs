@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use editor_core::{MapSource, UndoStack, variant_sources};
 use live_proto::hopper::map_variants::{Table, read_beside, write_beside};
-use live_proto::hopper::{HopperFile, INFLATED_SIZE, MAX_FILE};
+use live_proto::hopper::{HopperFile, INFLATED_SIZE, MAX_FILE, defaults};
 use variants::GameVariant;
 use variants::save::SaveStore;
 
@@ -318,6 +318,33 @@ impl HopperSession {
         Ok((self.format().expect("just opened"), left_out))
     }
 
+    /// Starts from the playlists a Live server serves: the file's `bytes`
+    /// and its entries' map variants. Nothing changes when either can't be
+    /// read.
+    pub fn open_served(&mut self, bytes: &[u8], table: &Table) -> Result<(), String> {
+        let (file, format) = read_file(bytes).map_err(|e| e.to_string())?;
+        map_variants::give(&mut model::load(&file), table)?;
+        self.adopt(file, format, None);
+        self.adopt_map_variants(table)
+    }
+
+    /// What a Live server is given to serve the working copy: the file, and
+    /// its entries' map variants beside it. Refused for what the server
+    /// would refuse.
+    pub fn to_serve(&self) -> Result<(Vec<u8>, Table)> {
+        let file = self.build()?;
+        let wrong = file.problems(&defaults::retail_map_ids());
+        if !wrong.is_empty() {
+            let each = wrong.iter().map(|p| match p.entry {
+                Some(j) => format!("Playlist {}: entry {}: {}", p.hopper + 1, j + 1, p.what),
+                None => format!("Playlist {}: {}", p.hopper + 1, p.what),
+            });
+            return Err(Error::Invalid(each.collect::<Vec<_>>().join("; ")));
+        }
+        let bytes = write_file(&file, Format::Envelope)?;
+        Ok((bytes, self.hoppers().map(map_variants::table).unwrap_or_default()))
+    }
+
     /// The file just opened with `table`'s map variants on its entries, as
     /// it was saved.
     fn adopt_map_variants(&mut self, table: &Table) -> Result<(), String> {
@@ -524,7 +551,7 @@ impl HopperSession {
     pub fn catalog_note(&self) -> Option<String> {
         match &self.catalog {
             CatalogState::None => {
-                Some("Presets cannot fill a playlist and maps show as numbers until a disc is open.".to_string())
+                Some("An old playlist can fill this one once your disc is open.".to_string())
             }
             CatalogState::Failed(_, e) => Some(format!("No map list from the disc ({e}).")),
             CatalogState::Loaded(..) => None,

@@ -32,6 +32,7 @@ undo steps.
 | The Clip screen, `clip.*` and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
 | Arms and legs that reach a point, a held hand, look, mirror | `anim_edit::ik`, `anim_edit::mirror` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose; a clip uses them frame by frame |
 | A mouth curve from audio | `sound_edit::lipsync` | how far the jaw is open at each tick |
+| A line's words where they are said | `sound_edit::words` ([lips.md](../../apps/studio/lips.md)) | a shape for each part of a word, and the jaw's curve for them |
 | A mesh's own weights through a cut, a copy or a new level of detail | `mesh_edit`, `geometry-edit/src/grow.rs` ([modeling.md](../mesh-edit/modeling.md)) | interpolated, and the strongest kept where a vertex has room for fewer |
 | Keys and curves | `key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)) | the one curve type |
 
@@ -397,6 +398,30 @@ A vowel is as strong as it is loud. Straight lines join the keys, as few as
 keep near every tick. It hears no words: a hum, an "m" inside a word and a
 "sh" are taken for their nearest. Audio under 8 kHz gives `open` alone, by
 loudness.
+
+### A line's words
+
+`sound_edit::words::fit` puts the words of a written line where they are said
+and gives each part of them a shape. It is our own method (**Design**), and a
+start for a hand to finish.
+
+| Step | Does |
+|---|---|
+| Spell (`spell`) | takes a word apart by how English is spelt, the longest spelling first, into pieces that are each a vowel, a voice, a hiss or a stop, with a shape and how much of it. A letter twice is said once, and the "e" that ends "gone" is not said |
+| Listen | `sound_edit::lipsync` puts each tick in a class: a voice, a hiss, a stop's silence or nothing |
+| Lay (`lay`) | finds the cheapest way to lay the pieces over the ticks in order. A piece costs more on a class that is not its own and the further it is from as long as its kind usually is. Nothing may be said between two words |
+
+- A vowel's shape is as strong as it is loud, 0.35 of it at the least.
+- A word is `heard` when half of its vowels' ticks have something said in
+  them, or when a person put it there.
+- More pieces than ticks are refused.
+- `curve` turns the pieces into the game's curve: one shape turns into the
+  next over a tick, and each opens the jaw by its part (`Amounts::JAW`).
+- `place` and `place_piece` move a word and a piece. Neither crosses the one
+  beside it.
+
+The same line gives the same words each time. A number is a vowel for each
+digit, and another language is read as if it were English.
 
 ### Where it goes
 

@@ -332,9 +332,8 @@ connected, with the game always a separate process.
 
 ## Step
 
-Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
-In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
-body or a contact. The Game and Session menus step the number of ticks set
+Open **Game > Inspect > Physics** for [the physics pane](physics-lab.md).
+Pause there and press **One tick** to inspect a moving body or a contact. The Game and Session menus step the number of ticks set
 in Inspect. The editor camera stays live when the simulation is held.
 
 Studio uses `cinematic.step` for its own held game and `session.step`
@@ -402,9 +401,9 @@ giving the mode back to the game type.
 The **Bot superbounce spots** layer
 stays drawn while playing: over the editor camera's picture and over the
 Spartan's own view (`viewport::spots_overlay`, within 70 units of the
-eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
+eye). The level check of the World's Playtest pane has a Superbounce row beside the
 game types, with the spots the bots know and the spots proven
-([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
+([playtest.md](playtest.md), "Level readiness"); the Superbounce view of [Bots and training](design/training.md) runs the spots
 with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); its Run turns the mode on in Studio's game itself.
 
 ## Start mode
@@ -433,131 +432,64 @@ bot_difficulty}` seats bots in whatever mode starts, and `game.start
 
 ## Playlists
 
-The native form of the web admin's playlist builder (docs/live/live-server/admin/live-admin.md
-§3, `web/src/admin/HopperBuilder.tsx`), working on a file instead of the
-server's copy. Playlists are a Live admin's tool: the page opens from the bar's
-**Live** menu, whose **Playlists...** row only a signed-in Live admin sees
-(`LiveAccount::is_admin`, `ui/bar.rs`), or by its key
-(`shell.open {page: "playlists"}`). For anyone else the command pane hides
-`Open editor: Playlists` and its panels, and every way in refuses with
-`why: not_admin` (`App::playlists_refusal`): every `playlist.*` call,
-`shell.open`, `doc.open` and `shell.panel`, and `--hopper` at launch
-([agent-api.md](agent-api/agent-api.md#live-account)). No File or Content
-menu row opens it.
+[Playlists](design/playlists.md) is the page: the 16 playlists of a
+`multiplayer_hopper.dat`, their maps, game types and sizes, and serving them
+on Live. The web admin's builder
+([live-admin.md](../../live/live-server/admin/live-admin.md),
+`web/src/admin/HopperBuilder.tsx`) edits the server's copy in the same terms.
 
-- **Playlists** (the outliner's place): a strip of icons, **New** (an
-  all-zero image, every playlist empty), **Default lineup** (the playlists a
-  Live server serves before any file is published) and **Open** (either
-  form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
-  caches, or the download envelope (header, size, zlib) the server
-  publishes), then the 16 playlists as painted rows: number, title, its entry
-  count faint at the right, and a mark on those that would not save; a
-  removed playlist keeps its name (`Rumble Pit · removed on save`), and
-  the tooltip gives the whole title, kind and entry count. The document
-  header's **Save** writes that form as a `playlist` item in the edit
-  target: the open file's own item when it is one there, else a new
-  `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
-  the file it was opened from, the pane says which (`Save: <file> in
-  <package>`, or `Save copy to:` for a file read from elsewhere), from the
-  same reading the save makes (`App::playlist_save_place`,
-  `package_doc::document_place`). The command pane's **Export playlist file...**
-  writes a copy. An envelope
-  larger than the game's 128 KiB download buffer is refused (the game would
-  keep its built-in playlists). With no file open the entries pane asks
-  for one, once; the list and the inspector wait quietly, the tab says
-  **Playlists**, and File > Save is off with the reason Save playlist file
-  gives (`Open a playlist file first`, `shell::NO_PLAYLIST_FILE`).
-- **Entries** (centre): a type badge and a bar of the entries used with
-  its count (`3/100`), the playlist's title (15 bytes) and description
-  (127 bytes), each with its `used/max` byte budget beside it (UTF-8
-  bytes, so an accented letter takes two), and its entries. Text past the
-  room stays as typed, with why Save waits and **Shorten to "..."**
-  offering what fits; Save refuses it until it fits, and `playlist.set`
-  refuses it whole (`PlaylistEdit::text_refusal`), never cutting it short.
-  An empty title says **Enter a playlist title** beside the field. Then the entries,
-  one row each: the map (a picker of the disc's multiplayer maps, by name;
-  numbers without a disc), the game variant, the weight (1..1000) as a bar
-  with its number alone under the **Weight** heading, the resulting
-  chance as a 6 pt share bar with its percentage to one decimal in a well
-  at its right (`ui::playlists::share_bar`), and the row's icons (move up, move down,
-  duplicate, remove). The map and variant pickers fill their columns,
-  each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
-  `ui/playlists.rs`); a pane too narrow for both side by side stacks them
-  in one column and puts the row's tools in one menu, each with why it is
-  off. **Add an entry** is an
-  icon under the table (it copies the last). A playlist keeps 1..100
-  entries. An unused slot offers its kinds as tiles; a removed one offers
-  **Undo removal** first (`PlaylistEdit::Restore`, `playlist.set {restore}`),
-  which brings it back whole until the file is saved. Validation errors are
-  listed below. Each edit's receipt names the playlist and the change
-  (`PlaylistEdit::receipt`: "Rumble Pit: removed when the file is saved"),
-  and Undo and Redo say what they took back and where ("Undid Description
-  change in Rumble Pit", `commands::playlist_change`) and bring that
-  playlist forward.
-- **Inspector**: start from a historical preset (its **Fill** icon applies
-  it), the variant picker's sources (badges of the built-in, saved and file
-  counts; icons to browse for a `.h2variant` file, load the typed path and
-  re-read the saves), and **Advanced: raw fields** (the raw name, type,
-  status, the three range fields, each entry's raw string, flags and second
-  dword). The raw fields keep their number boxes: they are the file's
-  bytes, as the tag's Tag data page is.
+**The file.** Either form opens: the raw 0x162cc0-byte image the console
+caches, or the download envelope (header, size, zlib) the server publishes.
+Save writes that form as a `playlist` item in the edit target: the open file's
+own item when it is one there, else a new `playlists/multiplayer_hopper.dat`
+or its first free `-<n>` (`App::playlist_save_place`,
+`package_doc::document_place`). An envelope larger than the game's 128 KiB
+download buffer is refused: the game would keep its built-in playlists. With
+no file open the tab says **Playlists** and Save is off with the reason
+(`shell::NO_PLAYLIST_FILE`).
 
-```text
- Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector
- (+)(✦)(📂)            Title        [ Team Slayer                ]    Start from a preset
- 1  Social Slayer   4  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
- 2  Team Slayer     8  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
- 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░ 25.0%  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
-                       (+)                                        (📂) │ (📦)(↻)
-```
+**Undo.** Each change is one step, a run of typing or a drag is one, and undo
+walks back past a save. A receipt names the playlist and the change
+(`PlaylistEdit::receipt`), and Undo and Redo say what they took back and where
+("Undid Description change in Rumble Pit", `commands::playlist_change`) and
+bring that playlist forward.
 
-**Game variants.** Each entry shows its game variant (name, game type,
-teams), decoded from the 0x130 bytes its slot will carry, with
-"(picked)" once changed. Its combo offers the default lineup's
-matchmaking variants (the records of scripts,
-`live_proto::hopper::defaults`), your saved variants (the runtime's save
-storage, re-read with the **Refresh** icon) and `.h2variant` files loaded
-this session (a typed path and the **Load** icon, or the **Browse** icon), each only when
-it runs a rules script (mode 2): a hopper plays scripted variants only,
-so the disc's built-in variants are not offered and
-`model::set_variant` refuses a record with no script. Picking one copies its `GameVariant::to_bytes()` over
-the slot's `+0x24c..+0x37c`; the map id, weight and every byte before
-the variant stay as they were. A variant the game's clean-up would
-change (`variants::record::check`) is disabled with the reasons on hover,
-and is refused if picked another way. An entry runs a rules script:
-`playlist.entry_variant {playlist, entry, script}` gives it the variant
-record of the script open in the script editor (`script: "open"`) or of
-a starter by name (`rules_edit::find_starter`, `variants::portable::record_for_named`);
-a script made elsewhere is written as a `.h2variant` with `h2 variants
-from-script` (a preset with `--preset NAME`) and loaded into the picker
-as a file.
+**Game variants.** An entry's game type is decoded from the 0x130 bytes its
+slot will carry. The list offers the default lineup's matchmaking variants
+(the records of scripts, `live_proto::hopper::defaults`), the built-in
+Firefight sets, the variants of the runtime's save storage and `.h2variant`
+files loaded this session, each only when it runs a rules script (mode 2) or
+names a built-in set: a hopper plays no others, so the disc's built-in
+variants are not offered and `model::set_variant` refuses a record with no
+script. Picking one copies its `GameVariant::to_bytes()` over the slot's
+`+0x24c..+0x37c`; the map id, weight and every byte before the variant stay
+as they were. A variant the game's clean-up would change
+(`variants::record::check`) is off with the reasons, and is refused if picked
+another way. `playlist.entry_variant {playlist, entry, script}` gives an entry
+the record of the script open in the script editor (`script: "open"`) or of a
+starter by name (`rules_edit::find_starter`,
+`variants::portable::record_for_named`); a script made elsewhere is written as
+a `.h2variant` with `h2 variants from-script` (a preset with `--preset NAME`)
+and loaded as a file.
 
-**Map variants.** Under an entry's map, a second combo names the Forge map
-variant the entry plays the map as, or **No map variant**: the
-`map-variant` items of the packages that are on, and the variants saved in
-the game or fetched from Live (`app/playlist_variants.rs`), of the entry's
-own map. The combo is there for a map with variants, and for an entry that
-has one. It follows the entry through moves and copies, and giving the entry
-another map drops it. The `.dat` has no room for it, so Save and **Export
-playlist file...** keep the entries' map variants in
+**Map variants.** The Forge maps an entry can have are the `map-variant` items
+of the packages that are on, and the variants saved in the game or fetched
+from Live (`app/playlist_variants.rs`), of the entry's own map. The `.dat` has
+no room for them, so Save and Export keep them in
 `<file>.map-variants.json` beside it (`live_proto::hopper::map_variants`),
 which names the file by hash: opened beside another version of the file, it
 is left out and the log says so. A save or an export that would replace such
 a file asks first, names it, and saves on **Replace and save**
 (`app/playlist_table.rs`); `doc.save` and `doc.save_as` refuse until they
 are given `replace_map_variants`. Two entries of a playlist with the same map
-and game variant must have the same map variant; the table names the pair and
-Save waits. `playlist.entry {op: "map_variant"}` gives or takes one
+and game variant must have the same map variant; the page names the pair and
+Save waits
 ([live-admin-api.md](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)).
 
-**Start from a preset**: the web builder's historical lineups, resolved
-against the disc's maps and the entries already in the file (each new
-entry copies a whole published entry of the same game type, preferring
-the named variant, then the same team play). What does not resolve is
-listed as unavailable.
-
-Each change is one undo step (typing in a field or dragging a weight is
-one), and undo walks back past a save.
+**Old playlists.** The web builder's historical lineups, resolved against the
+disc's maps and the entries already in the file (each new entry copies a whole
+published entry of the same game type, preferring the named variant, then the
+same team play).
 
 The editing logic (`crates/tools/hopper-edit/src/model.rs`, driven through
 `hopper_edit::HopperSession`) mirrors the server's `apply_patch`: every
@@ -573,19 +505,21 @@ validated, with the server's rules.
 A picked game variant is kept as the whole 0x130-byte record beside the
 entry's source slot; `model::slot_bytes` builds the slot (source bytes,
 then the picked variant over the tail, then the editable fields) both
-for the save and for what the table shows. The raw string, flags and
-second dword of **Advanced: raw fields** lie inside the variant (at its
-`+0x00`, `+0x48` and `+0x58`), so picking re-reads them from the new
-record, and editing them afterwards edits the picked variant: the save
-then checks the result with the clean-up rules again. Variants that came
-with the file are written back as they are, never judged.
+for the save and for what the page shows. The record's string, flags and
+second dword lie inside the variant (at its `+0x00`, `+0x48` and `+0x58`),
+so picking re-reads them from the new record. Variants that came with the
+file are written back as they are, never judged.
 
-Map names come from the disc's main menu map (the globals' multiplayer
-level list, as `h2 live assets extract` reads it for `catalog.json`).
+Level names are the ones every client has
+(`live_proto::hopper::defaults::RETAIL_MAPS`, `MAP_PACK_MAPS`); the old
+playlists look theirs up in the disc's main menu map (the globals'
+multiplayer level list, as `h2 live assets extract` reads it for
+`catalog.json`).
 The presets' playlist texts are the preset's own; the disc's
 `matchmaking_hopper_descriptions` strings are not read yet.
 
-To put a saved file on a Live server, run `h2 live hopper import <file>`
-on the server's machine (docs/live/live-server/admin/live-admin.md): it publishes the
-file, then the map variants beside it. The editor does not publish by
-itself.
+**Publish** in the page's Live pane serves the open playlists
+([Live](design/playlists.md#live)). `h2 live hopper import <file>` does it on
+the server's own machine from a saved file
+(docs/live/live-server/admin/live-admin.md): the file, then the map variants
+beside it.

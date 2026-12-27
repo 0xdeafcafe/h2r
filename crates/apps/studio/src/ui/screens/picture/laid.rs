@@ -95,7 +95,7 @@ fn letters(words: &str, colour: [u8; 4]) -> Result<Clip, String> {
     let mut d = Document::new(wide, SIDE).map_err(|e| e.to_string())?;
     let hand = Hand { words: words.to_owned(), letters: high, ..Hand::default() };
     let text = bitmap_edit::Text { colour, ..hand.text([high * 0.25, SIDE as f32 * 0.75]) };
-    let id = d.add_text(&text, &Inter::new()?, Place::Top).map_err(|e| e.to_string())?;
+    let id = Document::add_text(&mut d, &text, &Inter::new()?, Place::Top).map_err(|e| e.to_string())?;
     let r = covered(&d, id);
     let cut = d.node(id).and_then(|n| n.canvas()).filter(|_| !r.is_empty()).map(|c| c.read_rect(r).1);
     Ok(Clip { width: r.w, height: r.h, rgba: cut.ok_or("Type a number for the mark")? })

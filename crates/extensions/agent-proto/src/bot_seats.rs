@@ -27,6 +27,15 @@ pub struct AddParams {
     /// host balances them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<u8>,
+    /// The numbers they play by, over their skill's: a sim's bot tuning
+    /// (docs/live/sim-bench/sim.md, "Bot parameters from a file"). Its
+    /// `skill` is theirs when `difficulty` is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<serde_json::Value>,
+    /// The first's gamertag, 1 to 12 characters; the others have it with a
+    /// number after it. None: drawn from the host's roster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// One seated bot.
@@ -74,7 +83,7 @@ mod tests {
     #[test]
     fn add_params_take_a_count_and_refuse_unknown_fields() {
         let p: AddParams = serde_json::from_value(json!({"count": 3})).unwrap();
-        assert_eq!(p, AddParams { count: 3, difficulty: None, team: None });
+        assert_eq!(p, AddParams { count: 3, ..AddParams::default() });
         let p: AddParams =
             serde_json::from_value(json!({"count": 2, "difficulty": "heroic", "team": 1})).unwrap();
         assert_eq!(p.difficulty.as_deref(), Some("heroic"));

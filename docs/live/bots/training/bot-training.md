@@ -6,6 +6,9 @@ provide match runners. The training search, service API and admin
 page below describe proposed interfaces.
 Switch: none. The design needs a per-process table-file override.
 
+Studio trains one clanker at a time on the owner's machine with its own search
+(`sim_bench::clanker`, [training.md](../../../apps/studio/design/training.md)).
+
 **Can the sim train the bots, fast, and show it on the Live admin? Yes.**
 One Mac plays about 300 to 450 three-minute 2 v 2 matches an hour, which is
 15 to 22 hours of play per hour ([Throughput](#throughput), an estimate

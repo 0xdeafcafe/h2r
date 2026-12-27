@@ -1,8 +1,8 @@
-//! The Sky section's preset picker (docs/apps/studio/light-lens.md, "Original
-//! sky or 3D sky"; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+//! The kept skies a level's bodies can be from (docs/apps/studio/light-lens.md,
+//! "Original sky or 3D sky"; docs/engine/native-render/notes/2026-12-07-3d-sky.md,
 //! "Presets"): every `sky-preset` item of the `content/sky` package as a row
-//! of a grouped, searchable dialog (`ui::light_sky3d`). The rows and their
-//! grouping and filtering are here, so the dialog and `env.sky`'s `presets`
+//! of the Sky tool's list (`ui::screens::world::sky::own`). The rows and their
+//! grouping and filtering are here, so the list and `env.sky`'s `presets`
 //! answer alike; a pick is [`super::sky3d::choose_preset`].
 use level_light::sky_preset_package::Presets;
 use sky_light::preset::Family;
@@ -10,23 +10,16 @@ use sky_light::sky3d::BodyKind;
 
 use super::App;
 
-/// What the dialog keeps between frames.
+/// What the list keeps between frames.
 #[derive(Clone, Debug, Default)]
 pub struct Picker {
-    /// The dialog is up.
-    pub open: bool,
-    /// The search box's text.
-    pub query: String,
-    /// The package's rows as [`open`] read them (why they did not read).
+    /// The package's rows as [`refresh`] read them (why they did not read).
     pub rows: Option<Result<Vec<Entry>, String>>,
     /// The level the rows were read for.
     pub map: Option<String>,
-    /// Which items of the package did not read, each with its reason: shown
-    /// in the dialog, so a broken package is not "No preset matches".
+    /// Which items of the package did not read, each with its reason: said
+    /// over the list, so a broken package is not a short list.
     pub problems: Vec<String>,
-    /// Why the last pick was refused: the dialog stays up, with the query,
-    /// and says it.
-    pub refusal: Option<String>,
 }
 
 /// The package's items that did not read.
@@ -76,21 +69,7 @@ pub fn current(app: &App) -> Option<&Entry> {
     }
 }
 
-/// Opens the dialog with a fresh search and the package read again.
-pub fn open(app: &mut App) {
-    let rows = rows_for(app);
-    let problems = problems_for(app);
-    let map = super::sky3d::open_map(app).ok();
-    let p = &mut app.pairing.environment.sky_picker;
-    p.map = map;
-    p.open = true;
-    p.query.clear();
-    p.rows = Some(rows);
-    p.problems = problems;
-    p.refusal = None;
-}
-
-/// One preset as a row of the dialog.
+/// One preset as a row of the list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// The item's source name (`delta_halo`).
@@ -116,7 +95,7 @@ pub struct Entry {
     pub held: Vec<String>,
 }
 
-/// A group of the dialog: a family's rows that match the search.
+/// A group of the list: a family's rows that match the search.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub family: Family,
@@ -143,30 +122,6 @@ pub fn entries_of(found: &Presets, map: &str) -> Vec<Entry> {
             held: l.preset.support().unwrap_or_default(),
         })
         .collect()
-}
-
-/// The seed sky's last path segment: `coagulation` for
-/// `scenarios\skies\multi\halo\coagulation`.
-pub fn seed_name(seed: &str) -> &str {
-    seed.rsplit(['\\', '/']).next().unwrap_or(seed)
-}
-
-/// What a row says under its label: the bodies and layers it has, then the
-/// seed sky it is read from.
-pub fn summary(e: &Entry) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let names: Vec<&str> = e.bodies.iter().filter_map(|k| BodyKind::parse(k)).map(BodyKind::label).collect();
-    parts.push(if names.is_empty() { "no bodies".to_owned() } else { names.join(", ") });
-    if !e.layers.is_empty() {
-        parts.push(e.layers.join(", "));
-    }
-    if let Some(seed) = &e.seed {
-        parts.push(format!("from {}", seed_name(seed)));
-    }
-    if let Some(why) = &e.unavailable {
-        parts.push(format!("unavailable: {why}"));
-    }
-    parts.join(" \u{b7} ")
 }
 
 /// Whether `e` matches the search `query`: every word of it is in the
@@ -255,12 +210,10 @@ mod tests {
         let delta = &rows[0];
         assert!(delta.own && !rows[1].own && !rows[2].own);
         assert_eq!((delta.family, delta.bodies.clone(), delta.layers.clone()), (Family::Halo2, vec!["ring", "planet", "moon"], vec!["clouds"]));
-        assert_eq!(summary(delta), "Ring, Planet, Moon \u{b7} clouds \u{b7} from coagulation");
-        assert_eq!(summary(&rows[1]), "Ring, Planet");
     }
 
     #[test]
-    fn the_dialog_groups_by_family_in_order_and_the_search_narrows_it() {
+    fn the_list_groups_by_family_in_order_and_the_search_narrows_it() {
         let rows = entries_of(&package(), "coagulation");
         let families = |q: &str| grouped(&rows, q).iter().map(|g| g.family).collect::<Vec<_>>();
         assert_eq!(families(""), [Family::Halo1, Family::Halo2, Family::Earth]);
@@ -290,6 +243,5 @@ mod tests {
         assert!(matches(&rows[0], "halo-2"), "punctuation aside");
         rows[1].unavailable = Some("it is flat cards and mattes alone".into());
         assert!(matches(&rows[1], "unavailable") && !matches(&rows[0], "unavailable"));
-        assert!(summary(&rows[1]).contains("unavailable: it is flat cards"));
     }
 }

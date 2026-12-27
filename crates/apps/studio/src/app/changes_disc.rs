@@ -100,12 +100,13 @@ pub struct DiscKey {
 fn against_disc(list: &[Patch], items: &[Item], world: &World, tree: bool, guard: &mut Guard<'_>) -> DiscView {
     let mut maps: BTreeMap<String, MapDiff> = BTreeMap::new();
     let mut out = DiscView { tree, ..DiscView::default() };
+    let mut made = patches::Made::default();
     for p in list {
         if !p.on {
             out.off += 1;
             continue;
         }
-        let resolved = match patches::resolve(p, world, guard) {
+        let resolved = match patches::resolve_after(p, world, &made, guard).and_then(|r| made.note(p, &r).map(|()| r)) {
             Ok(r) => r,
             Err(e) => {
                 out.errors.push(format!("{}: {e}", p.id));

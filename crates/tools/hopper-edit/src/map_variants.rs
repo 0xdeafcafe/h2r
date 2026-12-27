@@ -60,6 +60,17 @@ pub fn set_map(r: &mut EditRecord, level: u32) {
     }
 }
 
+/// The levels an entry can be on, by map id and name: the disc's, then the
+/// Map Pack's.
+pub fn levels() -> impl Iterator<Item = (u32, &'static str)> {
+    defaults::RETAIL_MAPS.iter().chain(&defaults::MAP_PACK_MAPS).copied()
+}
+
+/// The name of the level with map id `id`.
+pub fn level_name(id: u32) -> String {
+    levels().find(|(level, _)| *level == id).map_or_else(|| format!("Level {id}"), |(_, name)| name.to_owned())
+}
+
 /// The table to save beside the file `hoppers` is written to. A playlist
 /// being removed keeps none.
 pub fn table(hoppers: &[EditHopper]) -> Table {

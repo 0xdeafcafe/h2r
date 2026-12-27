@@ -214,6 +214,7 @@ impl App {
     pub fn play_copy_made(&mut self) {
         let play = &mut self.lighting_tool.in_play;
         play.copied = Some(play.rev);
+        self.creatures_copied();
         // Another map's things go in after the copy is written
         // (`place_bring::play`), which says so when they cannot.
         let brought = self.brought_placed();
