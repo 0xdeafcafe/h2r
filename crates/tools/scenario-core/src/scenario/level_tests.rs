@@ -219,3 +219,139 @@ fn a_level_that_does_not_fit_changes_nothing() {
     assert!(!moved.is_modified());
     assert_eq!(moved.changes(), before);
 }
+
+/// The spare character listed, a squad of it with one start, and a zone's
+/// position taken off: each block changed in its own way.
+fn fight(s: &Scenario) -> crate::encounters::Encounters {
+    use crate::encounters::{AreaSet, Limits, Target, Val};
+    let mut e = s.encounters().now.clone();
+    e.characters.push(TagRef { group: FourCC(*b"char"), id: id(3) });
+    let limits = Limits { characters: 3, weapons: s.block(WEAPONS).palette.len() };
+    let squad = e.add_squad("brutes").unwrap();
+    e.set(Target::Squad(squad), "character", Val::Int(2), &limits).unwrap();
+    e.set(Target::Squad(squad), "initial_zone", Val::Int(0), &limits).unwrap();
+    e.add_start(squad, [1.0, 2.0, 3.5], 0.5).unwrap();
+    e.remove_start(0, 0).unwrap();
+    e.remove_position(0, 0).unwrap();
+    let area = e.add_area(0, "roof").unwrap();
+    e.add_position(0, area, [9.0, 9.0, 1.0]).unwrap();
+    e.add_order_area(0, AreaSet::Secondary, 0, area, 1).unwrap();
+    e
+}
+
+#[test]
+fn squads_and_where_they_fight_come_back() {
+    let bytes = fixture_with_spare_character();
+    let mut s = read(&bytes);
+    let mut h = History::default();
+    let next = fight(&s);
+    run(&mut h, &mut s, vec![Op::Encounters(Box::new(next.clone()))]);
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    assert!(doc.blocks.is_empty(), "the placements are the map's own");
+    let said = doc.encounters.as_ref().unwrap();
+    assert_eq!(said.characters.len(), 1);
+    assert_eq!(said.lists["squads"].changed.len(), 2, "one new, and one that lost a start");
+    assert_eq!(back.encounters().now, next);
+    assert_eq!(back.changes(), s.changes());
+    assert_eq!(back.edits_beyond_lines(), ["encounters"]);
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc, "saved again it is the same");
+    assert!(back.load_level(&doc).is_err(), "it has edits");
+
+    // Undone, there is nothing to keep.
+    assert!(h.undo(&mut s).unwrap().is_some());
+    assert_eq!(s.level_doc("example").unwrap(), None);
+}
+
+#[test]
+fn encounters_that_do_not_fit_change_nothing() {
+    let bytes = fixture_with_spare_character();
+    let mut s = read(&bytes);
+    let next = fight(&s);
+    s.set_encounters(next).unwrap();
+    let doc = s.level_doc("example").unwrap().unwrap();
+    // The same map with one squad's team changed.
+    let mut other = bytes.clone();
+    other[sfile(encounters_at::SQUADS) + 0x24] ^= 1;
+    let mut other = read(&other);
+    let was = other.encounters().now.clone();
+    let why = other.load_level(&doc).unwrap_err().to_string();
+    assert!(why.contains("encounters"), "{why}");
+    assert_eq!(other.encounters().now, was);
+}
+
+#[test]
+fn the_areas_of_the_flags_come_back() {
+    use game_markers::Area;
+    let flags = BlockKind::NetgameFlags;
+    let bytes = fixture_at_end();
+    let mut s = read(&bytes);
+    let mut h = History::default();
+    let like = s.new_entry(flags, Some(0), Some([5.0, 6.0, 0.0])).unwrap();
+    run(&mut h, &mut s, vec![Op::Add { block: flags, entry: like }]);
+    let new = s.block(flags).len() - 1;
+    run(&mut h, &mut s, vec![Op::Area { index: new, area: Some(Area::boxed([2.0, 1.5])) }]);
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let areas = doc.areas.as_ref().unwrap();
+    assert_eq!(areas.len(), 1);
+    assert!(areas[0].flag.starts_with('+'), "{areas:?}");
+    assert_eq!(back.area(new), Some(&Area::boxed([2.0, 1.5])));
+    assert_eq!(back.changes(), s.changes());
+    assert_eq!(back.edits_beyond_lines(), ["placements", "areas"]);
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+
+    // An area alone is a level too, and the last one gone is the map's own.
+    let mut s = read(&bytes);
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: Some(Area::sphere(2.0)) }]);
+    let (doc, _) = reopened(&bytes, &mut s);
+    assert!(doc.blocks.is_empty());
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+
+    // A map that carries areas of its own: taking one off is said.
+    let mut own = read(&bytes);
+    run(&mut h, &mut own, vec![Op::Area { index: 0, area: Some(Area::sphere(2.0)) }]);
+    let rows = own.area_rows();
+    let mut s = read(&bytes);
+    assert_eq!(s.load_areas(&rows), 0);
+    assert_eq!(s.level_doc("example").unwrap(), None);
+    run(&mut h, &mut s, vec![Op::Area { index: 0, area: None }]);
+    let doc = s.level_doc("example").unwrap().unwrap();
+    assert_eq!(doc.areas.as_deref(), Some(&[][..]));
+    let mut back = read(&bytes);
+    back.load_areas(&rows);
+    back.load_level(&doc).unwrap();
+    assert_eq!(back.area(0), None);
+}
+
+#[test]
+fn what_a_flag_marks_comes_back_with_it() {
+    use super::ground::{FlagLabel, LabelKind};
+    let flags = BlockKind::NetgameFlags;
+    let bytes = fixture_at_end();
+    let mut s = read(&bytes);
+    let mut h = History::default();
+    let entry = s.new_entry(flags, None, Some([5.0, 6.0, 0.0])).unwrap();
+    let new = s.block(flags).len();
+    let line = FlagLabel { kind: LabelKind::Line, phase: 2 };
+    let base = FlagLabel { kind: LabelKind::Base, phase: 0 };
+    run(
+        &mut h,
+        &mut s,
+        vec![
+            Op::Add { block: flags, entry },
+            Op::Label { index: new, label: Some(line) },
+            Op::Label { index: 0, label: Some(base) },
+        ],
+    );
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let said: Vec<_> = doc.labels.iter().map(|l| (l.label.as_str(), l.phase)).collect();
+    assert_eq!(said, [("ff_base", None), ("siege_line", Some(2))]);
+    assert_eq!(back.flag_labels(), [(0, base), (new, line)]);
+    assert_eq!(back.edits_beyond_lines(), ["placements", "AI marks"]);
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+
+    let mut other = doc.clone();
+    other.labels[0].label = "ff_hat".into();
+    let why = read(&bytes).load_level(&other).unwrap_err().to_string();
+    assert!(why.contains("ff_hat"), "{why}");
+}

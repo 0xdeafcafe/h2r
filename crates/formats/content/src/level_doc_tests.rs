@@ -375,3 +375,34 @@ fn an_inner_list_stays_with_its_row() {
     lost.blocks[at("scenery")].elements[0].lists.insert(0x50, 7);
     assert!(lost.over(&source).unwrap_err().contains("pathfinding"));
 }
+
+#[test]
+fn the_flags_areas_are_said_by_row() {
+    let source = level();
+    let mut now = source.clone();
+    let flags = &mut now.blocks[at("netgame_flags")];
+    flags.ids = vec![RowId::Added(4), RowId::Added(7)];
+    flags.elements = vec![element("netgame_flags"); 2];
+    let mut made = doc(&source, &now);
+    assert_eq!(made.flag_areas(&now).unwrap(), None, "the map's own");
+    let area = |flag: &str| AreaDoc {
+        flag: flag.into(),
+        area: "sphere 2".into(),
+    };
+    made.areas = Some(vec![area("+7")]);
+    let read = LevelDoc::parse(&made.to_toml().unwrap()).unwrap();
+    assert_eq!(read, made);
+    let level = read.apply(&source).unwrap();
+    assert_eq!(read.flag_areas(&level).unwrap(), Some(vec![(1, "sphere 2")]));
+
+    made.areas = Some(vec![area("3")]);
+    assert!(made.flag_areas(&now).is_err(), "no such flag");
+    made.areas = Some(vec![area("+7"), area("+7")]);
+    let why = LevelDoc::parse(&made.to_toml().unwrap()).unwrap_err();
+    assert!(why.contains("two areas"), "{why}");
+    // None of its own left is not the same as the map's.
+    let mut none = LevelDoc::blank("example", "scnr:a", 0);
+    none.areas = Some(Vec::new());
+    assert!(!none.is_empty());
+    assert_eq!(LevelDoc::parse(&none.to_toml().unwrap()).unwrap(), none);
+}

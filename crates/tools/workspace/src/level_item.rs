@@ -9,10 +9,12 @@
 //! rows from the map as shipped.
 use std::collections::BTreeMap;
 
+use content::level_doc::encounters::{CHARACTERS, Encounters, List, Palettes, Row as Entry, lists};
 use content::level_doc::{Element, Level, LevelDoc, RowId, Rows, SUFFIX, Shape, shapes};
+use forge_doc::game_markers::{self, record};
 use map::TagId;
 use map::build::{Block, Fixup, FixupKind, TagSet};
-use map::scenario_layout::{FieldType, OBJECT_NAMES};
+use map::scenario_layout::{BlockKind, FieldType, OBJECT_NAMES};
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
@@ -82,10 +84,33 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(now) => now,
         Err(why) => return Err(cx.refuse(why).into()),
     };
+    let areas = match area_rows(&doc, &now) {
+        Ok(areas) => areas,
+        Err(why) => return Err(cx.refuse(why).into()),
+    };
+    // A label marks a flag for the AI ground, which is built from its own
+    // file ([`crate::GroundFile`]): the map has no place for it.
+    for l in &doc.labels {
+        if let Err(why) = LevelDoc::flag_at(&now, &l.flag) {
+            return Err(cx.refuse(why).into());
+        }
+    }
     let before = decals(&block)?;
-    if let Err(why) = write(&mut block, &was, &now, &|tag| {
-        parse_key(tag).ok().and_then(|k| cx.find(&k))
-    }) {
+    let find = |tag: &str| parse_key(tag).ok().and_then(|k| cx.find(&k));
+    let written = write(&mut block, &was, &now, &find).and_then(|()| match &doc.encounters {
+        Some(said) => {
+            said.check_source(&encounters_of(cx.set, &base)?)?;
+            let was = encounters_of(cx.set, &block)?;
+            let palettes = Palettes {
+                characters: &[],
+                weapons: now.palette(BlockKind::Weapons),
+                vehicles: now.palette(BlockKind::Vehicles),
+            };
+            write_encounters(&mut block, &was, &said.apply(&was, palettes)?, &find)
+        }
+        None => Ok(()),
+    });
+    if let Err(why) = written {
         return Err(cx.refuse(why).into());
     }
     match lay_decals(cx, &block, &before) {
@@ -97,9 +122,43 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Err(why) => return Err(cx.refuse(why).into()),
     }
     cx.write_block(id, &key, block)?;
+    if !areas.is_empty() {
+        cx.set_tail(record::encode(&areas));
+    }
     let package = cx.package.to_owned();
     cx.state.levels.insert(key, package);
     Ok(())
+}
+
+// -------------------------------------------------------------- areas
+
+/// The rows of the areas record for the flags `doc` gives an area, over the
+/// level it makes. A flag has no bytes for one, so the game finds each by
+/// the flag's type, identifier and position
+/// (docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
+fn area_rows(doc: &LevelDoc, now: &Level) -> Result<Vec<record::Row>, String> {
+    let kind = BlockKind::NetgameFlags;
+    let Some(areas) = doc.flag_areas(now)? else {
+        return Ok(Vec::new());
+    };
+    let flags = shapes().iter().position(|s| s.kind == Some(kind)).ok_or("a level has no flags")?;
+    let word = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
+    let float = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let mut out = Vec::with_capacity(areas.len());
+    for (index, text) in areas {
+        let area = text.parse::<game_markers::Area>().map_err(|e| format!("the area of flag {index}: {e}"))?;
+        let flag = &now.blocks[flags].elements[index].bytes;
+        out.push(record::Row {
+            index: index as u32,
+            flag_type: word(flag, 0x10),
+            identifier: word(flag, 0x14),
+            at: [float(flag, 0), float(flag, 4), float(flag, 8)],
+            area: Some(area),
+            show: false,
+        });
+    }
+    out.sort_by_key(|r| r.index);
+    Ok(out)
 }
 
 // ------------------------------------------------------------- decals
@@ -271,18 +330,53 @@ fn level_of(set: &TagSet, root: &Block) -> Result<Level, String> {
             .enumerate()
             .map(|(i, (bytes, fixups))| element(set, shape, i as u32, bytes, &fixups))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut palette = Vec::new();
-        if let Some((at, stride)) = shape.palette {
-            if let Some((count, list)) = array(root, at)? {
-                for i in 0..count as u32 {
-                    let id = list.tag_at(i * stride).filter(|id| set.tag(*id).is_some());
-                    palette.push(id.map(|id| tag_text(set, id)).transpose()?);
-                }
-            }
-        }
+        let palette = match shape.palette {
+            Some((at, stride)) => palette_of(set, root, at, stride)?,
+            None => Vec::new(),
+        };
         out.blocks.push(Rows::shipped(rows, palette));
     }
     Ok(out)
+}
+
+/// The tags of the palette at `at`; none for an entry that names no tag of
+/// the map.
+fn palette_of(set: &TagSet, root: &Block, at: u32, stride: u32) -> Result<Vec<Option<String>>, String> {
+    let Some((count, list)) = array(root, at)? else {
+        return Ok(Vec::new());
+    };
+    let tag = |i: u32| list.tag_at(i * stride).filter(|id| set.tag(*id).is_some());
+    (0..count as u32).map(|i| tag(i).map(|id| tag_text(set, id)).transpose()).collect()
+}
+
+/// The rows of `list` in `at`, the scenario or the row the list is in.
+fn entries(list: &List, at: &Block) -> Result<Vec<Entry>, String> {
+    let shape = &list.shape;
+    let mut out = Vec::new();
+    for (i, (mut bytes, fixups)) in elements(at, shape.root, shape.stride)?.into_iter().enumerate() {
+        let mut texts = BTreeMap::new();
+        for f in &fixups {
+            if let FixupKind::StringId(text) = &f.kind {
+                bytes[f.offset as usize..][..4].fill(0);
+                texts.insert(f.offset, text.clone());
+            }
+        }
+        let text = |at: u32| texts.get(&at).filter(|t| !t.is_empty()).cloned();
+        let element = list.element(&bytes, &text);
+        let row = Block { fixups, ..Block::new(bytes) };
+        let nested = list.nested.iter().map(|l| entries(l, &row)).collect::<Result<_, _>>()?;
+        out.push(Entry { id: RowId::Source(i as u32), element, nested });
+    }
+    Ok(out)
+}
+
+/// The encounters of the scenario tree `root`.
+fn encounters_of(set: &TagSet, root: &Block) -> Result<Encounters, String> {
+    let (at, stride) = CHARACTERS;
+    Ok(Encounters {
+        characters: palette_of(set, root, at, stride)?,
+        lists: lists().iter().map(|l| entries(l, root)).collect::<Result<_, _>>()?,
+    })
 }
 
 // ------------------------------------------------------- level to tree
@@ -322,6 +416,99 @@ pub(crate) fn put_array(root: &mut Block, at: u32, count: usize, bytes: Vec<u8>,
     }
 }
 
+/// The rows of an array to write, end to end.
+#[derive(Default)]
+struct Run {
+    count: usize,
+    bytes: Vec<u8>,
+    fixups: Vec<Fixup>,
+}
+
+impl Run {
+    fn push(&mut self, bytes: &[u8], own: impl IntoIterator<Item = Fixup>) {
+        let from = self.bytes.len() as u32;
+        self.count += 1;
+        self.bytes.extend_from_slice(bytes);
+        self.fixups.extend(own.into_iter().map(|f| Fixup {
+            offset: from + f.offset,
+            kind: f.kind,
+        }));
+    }
+
+    fn put(self, root: &mut Block, at: u32) {
+        put_array(root, at, self.count, self.bytes, self.fixups);
+    }
+}
+
+/// List `more` after the tags of the palette at `at`.
+fn more_palette(
+    root: &mut Block,
+    (at, stride): (u32, u32),
+    more: &[Option<String>],
+    tag: &dyn Fn(&str) -> Result<TagId, String>,
+) -> Result<(), String> {
+    if more.is_empty() {
+        return Ok(());
+    }
+    let mut run = Run::default();
+    for (bytes, own) in elements(root, at, stride)? {
+        run.push(&bytes, own);
+    }
+    for text in more {
+        let text = text.as_deref().ok_or("a new palette entry names no tag")?;
+        let kind = FixupKind::TagRef(tag(text)?);
+        run.push(&vec![0; stride as usize], [Fixup { offset: 0, kind }]);
+    }
+    run.put(root, at);
+    Ok(())
+}
+
+/// Make the rows of `list` in `at` those of `now`; `was` is what they are.
+/// What of a row the document does not say stays the map's.
+fn put_entries(list: &List, at: &mut Block, was: &[Entry], now: &[Entry]) -> Result<(), String> {
+    if was == now {
+        return Ok(());
+    }
+    let shape = &list.shape;
+    let source = elements(at, shape.root, shape.stride)?;
+    let mut run = Run::default();
+    for row in now {
+        let own = match row.id {
+            RowId::Source(n) => Some((&was[n as usize], &source[n as usize].1)),
+            RowId::Added(_) => None,
+        };
+        let mut block = Block::new(list.bytes(&row.element)?);
+        let said = |f: &Fixup| matches!(f.kind, FixupKind::StringId(_)) && list.strings().any(|at| at == f.offset);
+        block.fixups.extend(own.iter().flat_map(|(_, f)| f.iter()).filter(|f| !said(f)).cloned());
+        for text in list.strings().filter_map(|at| Some((at, row.element.texts.get(&at)?))) {
+            block.string_id(text.0, text.1);
+        }
+        for (i, inner) in list.nested.iter().enumerate() {
+            let was = own.map_or(&[][..], |(row, _)| &row.nested[i]);
+            put_entries(inner, &mut block, was, &row.nested[i])?;
+        }
+        block.fixups.sort_by_key(|f| f.offset);
+        run.push(&block.bytes, block.fixups);
+    }
+    run.put(at, shape.root);
+    Ok(())
+}
+
+/// Make `root`'s encounters `now`; `was` is what they are.
+fn write_encounters(
+    root: &mut Block,
+    was: &Encounters,
+    now: &Encounters,
+    find: &dyn Fn(&str) -> Option<TagId>,
+) -> Result<(), String> {
+    let tag = |text: &str| find(text).ok_or_else(|| format!("a squad is of {text}, which the map does not have"));
+    more_palette(root, CHARACTERS, &now.characters[was.characters.len()..], &tag)?;
+    for (list, (was, now)) in lists().iter().zip(was.lists.iter().zip(&now.lists)) {
+        put_entries(list, root, was, now)?;
+    }
+    Ok(())
+}
+
 /// Make `root`'s placements `now`; `was` is what they are.
 fn write(
     root: &mut Block,
@@ -342,33 +529,9 @@ fn write(
         );
     }
     for ((shape, was), now) in shapes().iter().zip(&was.blocks).zip(&now.blocks) {
-        if let Some((at, stride)) = shape.palette
-            && now.palette.len() > was.palette.len()
-        {
-            let mut bytes = Vec::new();
-            let mut fixups = Vec::new();
-            let mut push = |b: Vec<u8>, own: Vec<Fixup>| {
-                let from = bytes.len() as u32;
-                bytes.extend(b);
-                fixups.extend(own.into_iter().map(|f| Fixup {
-                    offset: from + f.offset,
-                    kind: f.kind,
-                }));
-            };
-            for (b, own) in elements(root, at, stride)? {
-                push(b, own);
-            }
-            for text in &now.palette[was.palette.len()..] {
-                let text = text.as_deref().ok_or("a new palette entry names no tag")?;
-                push(
-                    vec![0; stride as usize],
-                    vec![Fixup {
-                        offset: 0,
-                        kind: FixupKind::TagRef(tag(text)?),
-                    }],
-                );
-            }
-            put_array(root, at, now.palette.len(), bytes, fixups);
+        if let Some(palette) = shape.palette {
+            let more = now.palette.get(was.palette.len()..).unwrap_or_default();
+            more_palette(root, palette, more, &tag)?;
         }
         if was.ids == now.ids && was.elements == now.elements {
             continue;

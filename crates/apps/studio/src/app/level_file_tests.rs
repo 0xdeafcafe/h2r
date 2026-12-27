@@ -264,3 +264,89 @@ fn a_level_takes_the_recipes_of_its_paths_to_another_package() {
     app.move_rows("other", "mine", &[level_row()]).unwrap();
     assert!(!recipes("mine").exists());
 }
+
+/// The squads' names and how many starts each has.
+fn squads(app: &App) -> Vec<(String, usize)> {
+    let now = &app.session.encounters().unwrap().now;
+    now.squads.iter().map(|s| (s.name(), s.starts.len())).collect()
+}
+
+#[test]
+fn squads_and_their_starts_are_kept_moved_and_taken_out() {
+    let t = Temp::with("squads", &fixture::fixture_with_encounters_at_end());
+    let mut app = t.open();
+    let was = squads(&app);
+    app.session
+        .edit_encounters("add a squad", None, |e, _| {
+            let squad = e.add_squad("brutes")?;
+            e.add_start(squad, [1.0, 2.0, 3.0], 0.5)?;
+            e.add_start(0, [4.0, 5.0, 6.0], 0.0)
+        })
+        .unwrap();
+    let now = squads(&app);
+    assert_ne!(now, was);
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("squads in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let changes = app.session.scenario().unwrap().changes();
+
+    let mut again = t.open();
+    assert_eq!(squads(&again), now);
+    assert_eq!(again.session.scenario().unwrap().changes(), changes);
+    assert!(!again.is_dirty(), "what was opened is saved");
+    let rows = again.package_rows("mine");
+    assert_eq!(rows.items.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), [level_row()]);
+
+    t.package("other");
+    again.packages_changed();
+    let moved = again.move_rows("mine", "other", &[level_row()]).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    let mut there = t.open();
+    assert_eq!(squads(&there), now);
+    assert_eq!(there.level_file.package.as_deref(), Some("other"));
+    assert_eq!(there.revert_rows("other", &[level_row()]).unwrap(), 1);
+    assert_eq!(squads(&t.open()), was);
+}
+
+#[test]
+fn the_area_of_a_flag_is_kept_with_it() {
+    use scenario_edit::marker_view::game_markers::Area;
+    let t = Temp::new("areas");
+    let mut app = t.open();
+    let area = |app: &App| app.session.scenario().unwrap().area(0).cloned();
+    app.dispatch(Action::SetArea { index: 0, area: Some(Area::radius(3.0)), merge: None });
+    assert!(app.edits_beyond_lines().is_empty(), "nothing needs a copy");
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("areas in mine"), "{}", said(&app));
+    let mut again = t.open();
+    assert_eq!(area(&again), Some(Area::radius(3.0)));
+    assert!(!again.is_dirty());
+    again.dispatch(Action::SetArea { index: 0, area: None, merge: None });
+    again.dispatch(Action::Save);
+    assert!(again.package_rows("mine").items.is_empty(), "the level is the map's own again");
+    assert_eq!(area(&t.open()), None);
+}
+
+#[test]
+fn what_is_marked_for_the_ai_is_kept() {
+    let t = Temp::new("marks");
+    let mut app = t.open();
+    let marks = |app: &App| app.session.scenario().unwrap().flag_labels();
+    app.dispatch(Action::PlaceLabelAt {
+        kind: scenario_edit::LabelKind::Line,
+        at: [3.0, 4.0, 1.0],
+        facing: 0.25,
+        team: 1,
+        phase: 2,
+    });
+    let placed = marks(&app);
+    assert_eq!(placed.len(), 1);
+    assert!(!said(&app).contains("not what it marks"), "{}", said(&app));
+    assert!(app.edits_beyond_lines().is_empty());
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("placements and AI marks in mine"), "{}", said(&app));
+    let again = t.open();
+    assert_eq!(marks(&again), placed);
+    assert!(!again.is_dirty());
+}

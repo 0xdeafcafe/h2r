@@ -21,6 +21,7 @@ pub mod flocks;
 pub mod fog;
 pub mod ground;
 pub mod level;
+mod level_encounters;
 #[cfg(test)]
 mod level_tests;
 pub mod names;
@@ -1159,11 +1160,12 @@ impl Scenario {
 
     /// The kinds of edit the map holds that no edit line says, by name. A
     /// local package holds the tag editor's changes as edit lines and the
-    /// Modeling tool's geometry as a map patch. It holds "placements" as a
-    /// level document ([`level`]), and "plants", "fog" and "creatures" as
-    /// documents of their own ([`plants`], [`fog`], [`flocks`]), which the
-    /// whole map does not write. The rest (the
-    /// encounters, the resized data, the areas, and the recordings,
+    /// Modeling tool's geometry as a map patch. It holds "placements",
+    /// "areas", "AI marks" (the flags' labels, [`ground`], which the whole
+    /// map does not write) and "encounters" as a level document ([`level`]),
+    /// and "plants", "fog" and "creatures" as documents of their own
+    /// ([`plants`], [`fog`], [`flocks`]), which the whole map does not
+    /// write. The rest (the resized data, and the recordings,
     /// scripts, cinematics, bitmaps and sounds written into the map) saves
     /// only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
@@ -1194,8 +1196,11 @@ impl Scenario {
         if self.data_modified() {
             out.push("resized data");
         }
-        if self.area_record().unwrap_or_default() != self.areas_loaded {
+        if self.areas_modified() {
             out.push("areas");
+        }
+        if !self.flag_labels().is_empty() {
+            out.push("AI marks");
         }
         if !self.recording_patches.is_empty() || !self.recording_grown.is_empty() {
             out.push("recordings");

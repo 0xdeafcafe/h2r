@@ -1147,6 +1147,7 @@ impl super::App {
             level.points = before;
             return Err(Refusal::Refused(e.to_string()));
         }
+        self.say_beyond_package("a change to the map's own camera points");
         Ok(before)
     }
 

@@ -325,6 +325,7 @@ impl super::App {
         self.scripts_hold_names();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
+        self.say_beyond_package("a change to the map's scripts");
         Ok(report)
     }
 

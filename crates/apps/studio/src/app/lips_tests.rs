@@ -313,6 +313,18 @@ fn a_curve_another_call_draws_keeps_the_words() {
 }
 
 #[test]
+fn a_mouth_the_map_has_says_that_no_package_keeps_it() {
+    let t = Temp::new("lips-beyond");
+    let mut app = bench(&t);
+    app.edits_to_target();
+    let id = app.lips_sound().unwrap();
+    let said = |app: &App| app.log().iter().filter(|l| l.status.text().starts_with("Save does not keep a redrawn mouth")).count();
+    app.sound_mouth_write(id, 0, 0, &[9; TICKS]).unwrap();
+    app.sound_mouth_write(id, 0, 0, &[8; TICKS]).unwrap();
+    assert_eq!(said(&app), 1);
+}
+
+#[test]
 fn saved_words_are_there_when_the_line_is_opened_again() {
     let t = Temp::new("lips-save");
     let mut app = bench(&t);

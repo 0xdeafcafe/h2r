@@ -46,6 +46,10 @@ pub struct LevelFile {
     pub fog: super::level_fog::FogFile,
     /// Where its flocks are kept ([`super::creatures::file`]).
     pub creatures: super::creatures::file::CreaturesFile,
+    /// The kinds of edit said to go into no package
+    /// ([`App::say_beyond_package`]), each once while the map is open.
+    #[cfg(feature = "native")]
+    pub(super) said_beyond: Vec<&'static str>,
 }
 
 impl LevelFile {
@@ -63,6 +67,19 @@ fn patch_text(p: &Patch) -> String {
 /// "1 placement patch", "3 placement patches".
 fn patches_word(n: usize) -> String {
     if n == 1 { "1 placement patch".to_owned() } else { format!("{n} placement patches") }
+}
+
+/// What of a level `doc` keeps, for the line a save says.
+fn kept(doc: &LevelDoc) -> String {
+    let placed = doc.names.is_some() || !doc.named.is_empty() || !doc.blocks.is_empty();
+    let parts = [
+        (placed, "placements"),
+        (doc.areas.is_some(), "areas"),
+        (!doc.labels.is_empty(), "AI marks"),
+        (doc.encounters.is_some(), "squads"),
+    ];
+    let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
+    has.join(" and ")
 }
 
 /// What a level save did.
@@ -84,9 +101,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, AI marks, squads, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
@@ -306,7 +323,7 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements as a level document: in the package
+    /// Save the open level's placements, areas and squads as a level document: in the package
     /// that has it, else in `target`. The patches read into it leave their
     /// packages then. Answers what to say of it; none when there was
     /// nothing to write.
@@ -388,6 +405,7 @@ impl App {
         } else {
             Did::TookOut
         };
+        let what = doc.as_ref().map(kept).unwrap_or_default();
         let text = doc.map(|d| d.to_toml()).transpose()?.unwrap_or_default();
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {
@@ -427,9 +445,9 @@ impl App {
             return Ok(Some(format!("saved {map}'s paths in {shown}")));
         }
         Ok(changed.then(|| match did {
-            Did::Wrote => format!("saved {map}'s placements in {shown}"),
+            Did::Wrote => format!("saved {map}'s {what} in {shown}"),
             Did::TookOut => {
-                format!("{map}'s placements are the map's own again: took them out of {shown}")
+                format!("{map} is as the map has it again: took its level out of {shown}")
             }
         }))
     }

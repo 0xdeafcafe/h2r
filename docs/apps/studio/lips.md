@@ -43,7 +43,7 @@ words and their shapes are Studio's own (`Sheet`).
 
 | Part | Kept in | Reaches the game |
 |---|---|---|
-| The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`) | with the map that is exported |
+| The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`). No package keeps it: the pane says so, and so does the first change | with the map that is exported |
 | The curve of a line that came without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`) | with the level that is built. The sound's audio is not touched |
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
