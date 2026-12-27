@@ -30,6 +30,7 @@ use crate::app::screen_kit::ui_kit::view::{View, Widget};
 
 use super::{Pick, UiScreens, place_of};
 use crate::App;
+use crate::app::screen_kit::ui_kit::data::game_links;
 use crate::app::ui_flow::sites;
 
 /// What an edit sets on a widget, in UI units (640 by 480, origin at the
@@ -529,9 +530,38 @@ impl App {
     /// files written. Text the sink refuses stops the save and stays.
     pub(crate) fn ui_save_ours(&mut self) -> Result<Vec<std::path::PathBuf>, String> {
         self.ui_commit_text()?;
-        let written = self.ui_screens.edit.ours.save()?;
+        self.ui_written(ours::Ours::save)
+    }
+
+    /// Runs `save`, with the package there that the game's buttons are sent
+    /// elsewhere by, when it is to be written.
+    fn ui_written(&mut self, save: impl FnOnce(&mut ours::Ours) -> Result<Vec<std::path::PathBuf>, String>) -> Result<Vec<std::path::PathBuf>, String> {
+        let ours = &self.ui_screens.edit.ours;
+        let home = ours.home().filter(|_| ours.edited(ours::SENT)).map(|home| home.id.clone());
+        if let Some(id) = &home {
+            self.save_package(Some(id))?;
+        }
+        let written = save(&mut self.ui_screens.edit.ours);
+        if home.is_some() {
+            self.packages_changed();
+        }
         self.ui_screens.redraw();
-        Ok(written)
+        written
+    }
+
+    /// The buttons of the game's menus that go elsewhere are read from, and
+    /// kept in, the package edits go to.
+    pub(crate) fn ui_links_home(&mut self) {
+        let home = ours::Home { data: self.data_root(), id: self.patch_package(None) };
+        if self.ui_screens.edit.ours.set_home(home) {
+            self.ui_screens.forget_flow();
+        }
+    }
+
+    /// How the screens link together now.
+    pub fn ui_flow(&mut self) -> std::sync::Arc<crate::app::ui_flow::Graph> {
+        self.ui_links_home();
+        self.ui_screens.flow()
     }
 
     /// Why Save is off for the screen shown, when it is one of ours with
@@ -540,7 +570,8 @@ impl App {
     pub fn ui_save_off(&self) -> Option<&'static str> {
         let ours = self.ui_sink() == Some(Sink::Ours);
         let edit = &self.ui_screens.edit;
-        (ours && edit.dirty() && edit.ours.checkout_path().is_none()).then_some(
+        let dirty = edit.dirty_screens().iter().any(|s| s != ours::SENT);
+        (ours && dirty && edit.ours.checkout_path().is_none()).then_some(
             "Our screens save into the h2recomp checkout ick was started from, and it was not \
              started from one: the edits stay in memory",
         )
@@ -561,9 +592,7 @@ impl App {
         if self.typed_screen() == Some(screen) {
             self.ui_commit_text()?;
         }
-        let written = self.ui_screens.edit.ours.save_screen(screen)?;
-        self.ui_screens.redraw();
-        Ok(written)
+        self.ui_written(|ours| ours.save_screen(screen))
     }
 
     /// Drops `screen`'s edits alone, its typed text with them.
@@ -576,9 +605,11 @@ impl App {
     }
 
     /// Sends the button `id` of `screen` to `to`: a screen of ours, and one
-    /// the button may open.
+    /// the button may open. A button of the game's may go to a few of the
+    /// game's own too.
     fn ui_set_open(&mut self, screen: &str, id: &str, to: &str) -> Result<String, String> {
-        let ours = ui_kit::screens::NAMES.contains(&to)
+        let ours = game_links::find(screen, id).is_some()
+            || ui_kit::screens::NAMES.contains(&to)
             || self.ui_screens.made.iter().any(|n| n == to)
             || ui_kit::screen_registry::is_sheet_screen(to)
             || ui_kit::data::links::opened(to);
@@ -592,8 +623,13 @@ impl App {
     }
 
     /// The doc and the entry of it that say where the button `id` of `screen`
-    /// goes: the screen's own file, or `links.yaml` for a screen with none.
+    /// goes: the screen's own file, `links.yaml` for a screen with none, or
+    /// the package's for a button of the game's.
     fn ui_link_site(&mut self, screen: &str, id: &str) -> Result<(String, sites::Site), String> {
+        if game_links::find(screen, id).is_some() {
+            self.ui_links_home();
+            return Ok((ours::SENT.to_owned(), sites::Site::Game(format!("{screen} {id}"))));
+        }
         let own = ui_kit::data::baked(screen).is_some() || self.ui_screens.made.iter().any(|n| n == screen);
         let (file, entry) = if own { (screen, id.to_owned()) } else { (ours::SHARED, format!("{screen} {id}")) };
         let found = sites::find(self.ui_screens.edit.ours.doc(file)?, &entry);

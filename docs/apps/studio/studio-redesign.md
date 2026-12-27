@@ -826,7 +826,7 @@ packages, in order, to a map's `map::build::TagSet` for one `Target` (the
 map's name and class). An item runs when its `maps` takes the target;
 its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
-`screen-edits`, `skin`, `settings`, `rules`, `variant`,
+`screen-edits`, `skin`, `links`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
 `map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-light`, `sandbox`, `card`, `lightmap`, `cinematic`, `level`; the other kinds stop the build with "no
 builder"). The `map` and

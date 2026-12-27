@@ -173,6 +173,8 @@ pub struct UiScreens {
     pub made: Vec<String>,
     /// How the screens link, as it was read last ([`UiScreens::flow`]).
     pub(super) flow: super::ui_flow::Kept,
+    /// The screen the game was asked to open.
+    pub in_game: super::ui_flow::in_game::InGame,
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
@@ -224,6 +226,7 @@ impl Default for UiScreens {
             edit: edit::UiEdit::default(),
             made: Vec::new(),
             flow: super::ui_flow::Kept::default(),
+            in_game: super::ui_flow::in_game::InGame::default(),
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),

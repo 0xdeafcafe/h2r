@@ -1278,6 +1278,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FLOW_PATH
         | m::FLOW_CHECK
         | m::FLOW_LINK
+        | m::FLOW_OPEN
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
         | m::MENUS_TYPE

@@ -14,7 +14,7 @@ use crate::app::menus::MenusAction;
 use crate::app::pieces::Front;
 use crate::app::ui_flow::check::{self, Finding};
 use crate::app::ui_flow::paths::{self, Ways};
-use crate::app::ui_flow::{AREAS, Graph, How, Kind, UNOPENED, area, sites};
+use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, UNOPENED, area, sites};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App};
 use crate::theme;
@@ -140,7 +140,9 @@ fn sends(graph: &Graph, link: usize, n: usize) -> Result<String, String> {
     if let Some(why) = link.fixed() {
         return Err(why);
     }
-    if screen.tag.is_some() || screen.kind == Kind::Place {
+    // One of the game's own may go to a few of the game's screens too.
+    let game = matches!(link.site, Some(sites::Site::Game(_)));
+    if screen.kind == Kind::Place || (screen.tag.is_some() && !game) {
         return Err(format!("A button of ours opens a screen of ours, and {} is the game's", screen.name));
     }
     if let Some(site) = &link.site {
@@ -153,7 +155,7 @@ impl FlowView {
     /// Takes in what changed since the last frame: the links, and the screen
     /// the workspace has picked.
     fn follow(&mut self, app: &mut App) {
-        let graph = app.ui_screens.flow();
+        let graph = app.ui_flow();
         if !Arc::ptr_eq(&graph, &self.graph) {
             // The places in the graph are other ones: what is picked is found
             // again by its name.
@@ -170,7 +172,11 @@ impl FlowView {
             self.found = check::check(graph);
             self.moved = moved.into_iter().filter_map(|(id, at)| Some((node_of(graph.at(&id)?), at))).collect();
             self.order = was.iter().filter_map(|id| graph.at(id).map(node_of)).collect();
-            self.edge = edge.and_then(|(from, port, how)| graph.links.iter().position(|l| graph.screens[l.from].id == from && l.port() == port && l.how == how));
+            // A button of the game's is a file's once it is sent elsewhere.
+            self.edge = edge.and_then(|(from, port, how)| {
+                let same = |l: &Link| graph.screens[l.from].id == from && l.port() == port;
+                graph.links.iter().position(|l| same(l) && l.how == how).or_else(|| graph.links.iter().position(same))
+            });
             self.view.pick(self.order.iter().copied());
             if let Some((from, to)) = route.and_then(|(from, to)| Some((graph.at(&from)?, graph.at(&to)?))) {
                 self.go(from, to);
@@ -423,7 +429,7 @@ impl FlowView {
         }
     }
 
-    /// Sends the button of `link` to our screen `to`, and picks the one it is
+    /// Sends the button of `link` to the screen `to`, and picks the one it is
     /// on.
     fn send(&mut self, cx: &mut Cx<'_, '_>, link: usize, to: String) {
         let l = &self.graph.links[link];
@@ -624,6 +630,7 @@ impl FlowView {
         if MenuRow::new("flow-design", "Open in Design").icon(Icon::Open).key(Bound::Own("Double click")).off(place).show(ui) {
             self.open_in_design(cx, n);
         }
+        self.in_game_row(cx, n);
         menu::rule(ui);
         let start = self.graph.at(crate::app::ui_flow::START).filter(|s| *s != n);
         if MenuRow::new("flow-from-start", "Ways here from the start").icon(Icon::Path).off(start.is_none().then_some("It is the start")).show(ui)
@@ -660,12 +667,28 @@ impl FlowView {
         };
         let why = self.graph.links[link].fixed();
         let send = MenuRow::new("flow-send", "Send it elsewhere\u{2026}").icon(Icon::Link).off(why.as_deref()).show(ui);
-        if let crate::app::ui_flow::To::Screen(to) = self.graph.links[link].to
-            && MenuRow::new("flow-follow", "Go where it goes").icon(Icon::Forward).show(ui)
-        {
-            self.pick(cx, to);
+        if let Some(was) = self.graph.links[link].was {
+            let does = self.graph.at(was).map_or(was, |n| self.graph.screens[n].name.as_str());
+            if MenuRow::new("flow-reset", "Send it where the game does").icon(Icon::Back).does(does).show(ui) {
+                self.send(cx, link, was.to_owned());
+            }
+        }
+        if let crate::app::ui_flow::To::Screen(to) = self.graph.links[link].to {
+            if MenuRow::new("flow-follow", "Go where it goes").icon(Icon::Forward).show(ui) {
+                self.pick(cx, to);
+            }
+            self.in_game_row(cx, to);
         }
         send.then_some(link)
+    }
+
+    /// Opens screen `n` in the game that runs.
+    fn in_game_row(&self, cx: &mut Cx<'_, '_>, n: usize) {
+        let screen = &self.graph.screens[n];
+        let off = cx.app.flow_open_off(screen);
+        if MenuRow::new("flow-in-game", "Open it in the game").icon(Icon::Play).does(&screen.name).off(off.as_deref()).show(cx.ui) {
+            cx.actions.push(Action::Menus(MenusAction::InGame(screen.id.clone())));
+        }
     }
 
     /// The screens the button of `link` can go to under a search, and a new

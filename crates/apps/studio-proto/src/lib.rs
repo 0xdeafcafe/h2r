@@ -877,6 +877,7 @@ pub mod method {
     pub const FLOW_PATH: &str = "flow.path";
     pub const FLOW_CHECK: &str = "flow.check";
     pub const FLOW_LINK: &str = "flow.link";
+    pub const FLOW_OPEN: &str = "flow.open";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";

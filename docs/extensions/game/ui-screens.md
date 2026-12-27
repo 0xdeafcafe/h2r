@@ -259,7 +259,9 @@ links:
 
 A button on a screen with no file (one of the game's, Forge's place in a level,
 a page Rust draws) is in `content/ui/links.yaml`, under the screen it is on:
-`game:186`, `place:forge`, `pause-game-setup`.
+`game:186`, `place:forge`, `pause-game-setup`. Those are buttons of ours. A few
+of the game's own go elsewhere by a package's file
+([ui-game-buttons.md](ui-game-buttons.md)).
 
 Rust names the button once and asks it where to go
 (`crates/extensions/game-core/src/ui_kit/links.rs`):
