@@ -160,6 +160,9 @@ impl Studio {
         self.keys(ui, app, &mut actions);
         self.turn_to_half(ui, app);
         let page = app.front_page();
+        if page != Page::World {
+            app.cancel_picture_frame();
+        }
         // The Skybox stands in the level to look at its sky.
         if page != Page::Sky {
             screens::skybox::rest(app, &mut self.viewport.camera);
@@ -262,6 +265,12 @@ impl Studio {
                 continue;
             }
             if typing {
+                continue;
+            }
+            if world && app.map_picture.framing() {
+                if chord.key == "Escape" {
+                    app.cancel_picture_frame();
+                }
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.

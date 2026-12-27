@@ -84,11 +84,6 @@ pub const GATED: &[Gated] = &[
         instead: "New scenario builds a level from its own ground, and Geometry changes the walls of one",
     },
     Gated {
-        name: "The picture the game lists a level by",
-        why: "the frame it is taken in is not made for the page yet",
-        instead: "none",
-    },
-    Gated {
         name: "A camera, a marker or a bone put in its place over the model",
         why: "Steer in 3D is not made for the page yet",
         instead: "the tag's own fields take the numbers, and Pose a character moves a character's bones",

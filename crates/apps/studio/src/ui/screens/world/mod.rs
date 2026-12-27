@@ -27,7 +27,6 @@ pub(super) mod land;
 mod lay;
 mod light;
 pub(super) mod level;
-#[cfg(feature = "native")]
 mod level_picture;
 mod marks;
 mod materials;
@@ -128,7 +127,6 @@ pub(super) struct World {
     asides: aside::Asides,
     beside: Vec<aside::Aside>,
     /// The frame of the level's picture as the last frame left it.
-    #[cfg(feature = "native")]
     framing: Option<crate::viewport::framing::Framing>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
@@ -155,7 +153,6 @@ impl Default for World {
             bring: None,
             asides: Default::default(),
             beside: Vec::new(),
-            #[cfg(feature = "native")]
             framing: None,
             carried: None,
             properties: Properties::default(),
@@ -476,8 +473,11 @@ impl Screen for World {
             cx.studio.play.prepare_world(cx.app);
             self.follow_tab(cx);
         }
+        #[cfg(feature = "native")]
         self.follow_asides(cx);
         self.settle(cx);
+        #[cfg(not(feature = "native"))]
+        self.follow_asides(cx);
         // Tab takes the Geometry tool here, and puts it away.
         if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
@@ -612,7 +612,6 @@ impl Screen for World {
     fn status(&self, app: &App) -> Status {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
-        #[cfg(feature = "native")]
         let hint = level_picture::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
@@ -683,6 +682,7 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
     let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
+        framed: cx.studio.viewport.framing.is_some(),
         art: cx.app.read_level_art(cx.gpu.ctx),
         objects: cx.app.read_level_objects(cx.gpu.ctx),
         scenery: cx.app.read_level_scenery(cx.gpu.ctx),
@@ -706,7 +706,11 @@ impl World {
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        if !page_level(cx) {
+        level_picture::lend(cx, self.framing.take());
+        let drawn = page_level(cx);
+        level_picture::take_back(cx, &mut self.framing);
+        cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn);
+        if !drawn {
             return false;
         }
         self.gaps = cx.studio.picture.gaps.len();

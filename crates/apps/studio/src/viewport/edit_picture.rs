@@ -83,6 +83,8 @@ pub(crate) enum Art {
 
 /// What of the level's own documents lies over it, and how it is shown.
 pub(crate) struct Land<'a> {
+    /// A frame for the level's listing omits editor glyphs.
+    pub(crate) framed: bool,
     /// The level's art, when more of it is read.
     pub(crate) art: Option<Art>,
     /// The objects that stand in it, as far as they are read.
@@ -179,6 +181,7 @@ impl EditPicture {
         open.follow_ground(gpu, desk, land.dug);
         let day = land.day.filter(|_| land.lit);
         open.vp.set_day(day);
+        open.vp.set_overlays(!land.framed);
         if day.is_some() {
             open.lay_light(gpu);
         }
@@ -199,6 +202,11 @@ impl EditPicture {
                 None
             }
         }
+    }
+
+    /// The same colour target the World shows, before ImGui adds the frame.
+    pub(crate) fn level_picture_texture(&self) -> Option<&wgpu::Texture> {
+        self.open.as_ref()?.vp.color_texture()
     }
 
     /// No level is open: its memory goes.

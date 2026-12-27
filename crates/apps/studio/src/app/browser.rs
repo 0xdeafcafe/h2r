@@ -161,6 +161,7 @@ pub mod level_file;
 mod level_patches;
 mod save_to_package;
 mod map_facts;
+pub(crate) mod map_picture;
 pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
@@ -506,6 +507,7 @@ pub enum Action {
     SetAllowUnverifiedGeometry(bool),
     /// Open the level again as the disc has it, without its saved geometry.
     OpenOwnShape,
+    LevelPicture,
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -792,6 +794,7 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
+    pub(crate) map_picture: map_picture::MapPicture,
     pub(crate) colours: colours::Colours,
     /// The tags' draft: which package it goes to, and what a save of it said.
     pub(crate) edits: edit_target::EditState,
@@ -947,6 +950,7 @@ impl App {
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
             tag_fields: Default::default(),
+            map_picture: Default::default(),
             colours: Default::default(),
             edits: Default::default(),
             interact: Default::default(),
@@ -1442,6 +1446,11 @@ impl App {
                 self.tags.allow_growth = allow;
             }
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
+            Action::LevelPicture => {
+                if let Err(why) = self.show_picture(true) {
+                    self.info(why);
+                }
+            }
             Action::OpenOwnShape => self.start.ask(crate::web::start::Ask::Bare),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);

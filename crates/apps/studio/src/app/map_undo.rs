@@ -67,7 +67,6 @@ enum Stack {
     #[cfg(feature = "native")]
     Pictures,
     /// The level's picture and words ([`super::map_picture`]).
-    #[cfg(feature = "native")]
     Picture,
     /// What was painted on a picture since it was repainted with a mesh's
     /// step ([`super::textures`]). On a model's page alone.
@@ -88,7 +87,6 @@ impl App {
             (Stack::Ground, self.ground_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
-            #[cfg(feature = "native")]
             (Stack::Picture, self.picture_newest()),
         ]
         .into_iter()
@@ -117,7 +115,6 @@ impl App {
             (Stack::Structures, self.structures_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
-            #[cfg(feature = "native")]
             (Stack::Picture, self.picture_undone(floor)),
         ]
         .into_iter()
@@ -407,7 +404,6 @@ impl App {
                 }
                 true
             }
-            #[cfg(feature = "native")]
             Stack::Picture => {
                 match self.level_picture_step(undo) {
                     Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),
