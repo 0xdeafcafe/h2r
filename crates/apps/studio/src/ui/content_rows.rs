@@ -1,7 +1,7 @@
 //! What the bar's and menus' rows do that no [`Action`] of its own does:
 //! the Games page, the tag views, the lightmaps section, the game type
 //! editors and the engine's tests of the open level. The pages (Tag
-//! library, Imports, the Inspect pages) are [`Action::OpenPage`]. The bar
+//! library, Games, the Inspect pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
 //! (docs/apps/studio/frame.md, "Menus").

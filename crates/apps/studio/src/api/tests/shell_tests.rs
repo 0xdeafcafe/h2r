@@ -447,7 +447,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let rows = all["items"].as_array().unwrap();
     let item = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("missing {id}"));
     for (menu, ids) in [
-        ("File", &["open-source", "codex", "games", "imports"][..]),
+        ("File", &["open-source", "codex", "games"][..]),
         ("Level", &["maps", "lightmaps"][..]),
         ("Game", &["skulls", "playlists"][..]),
         ("Tag", &["tags"][..]),
@@ -1028,7 +1028,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
+        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "films",
         "guide",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];

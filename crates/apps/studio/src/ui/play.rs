@@ -141,7 +141,7 @@ pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>)
         Halo1Way::Importing => card(
             format!("{name}: importing"),
             "The live view plays the imported level. Open it from here when the import ends.",
-            Some(("Show Imports", "world-h1-imports")),
+            Some(("Show Games", "world-h1-imports")),
         ),
         Halo1Way::Import => card(
             format!("{name}: read only"),

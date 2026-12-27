@@ -505,7 +505,7 @@ impl Studio {
             Body::Cinematics => self.cinematics_document(ui, app, gpu, r, actions),
             Body::Bench => self.bench(ui, app, gpu, r, actions),
             Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
-            Body::Page(page) => self.page(ui, app, gpu, page, r),
+            Body::Page(page) => self.page(ui, app, page, r),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r, actions);
@@ -514,16 +514,14 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Games, Imports and Pose
+    /// the dock holds or hides: the Engine pages, Games and Pose
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
     /// nothing to show (no game paired, no character) and says what to do.
-    fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
+    fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
-        // Games has two inset panes below its head. They own the page edges.
-        let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, dialogs, map_list) = (&mut self.workspace, self.dialogs, &mut self.map_list);
+        let dialogs = self.dialogs;
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -535,12 +533,6 @@ impl Studio {
                     _ => super::engine_objects::draw(ui, app),
                 }
             }
-            LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
-            LinkPage::Games => {
-                let _usual = theme::popup_padding(ui);
-                super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
-            }
-
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
@@ -1162,9 +1154,9 @@ mod page_tests {
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
         agrees(&app, "dock");
 
-        // The Engine pages, Devices and Imports draw their own page, whatever the
+        // The Engine pages, Devices and Games draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Extract] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

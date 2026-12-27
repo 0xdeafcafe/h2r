@@ -261,9 +261,9 @@ enemies remain the level's cast. This does not port vehicles or enemies.
 
 Studio exposes the same installer through `campaign-evolved.content.import`.
 Poll `campaign-evolved.import.progress` for its `content` report, then open the
-reported tags through the content browser. The Campaign Evolved Imports page
-has **Import weapons and player**, using the open folder's shared container
-or a file picker.
+reported tags through the content browser. **Weapons and player**, in the details
+of Campaign Evolved on the [Games](../../apps/studio/design/games.md#campaign-evolved)
+page, uses the folder's shared container or a file picker.
 
 `sandbox.preview` builds a source-weapon/player mix on an
 existing store level through the regular facet resolver for Studio rendering
@@ -347,11 +347,11 @@ builds omit the checker. [Runtime switches](../../runtime/switches.md)
 
 ## Studio import
 
-On the Imports page, choose Campaign Evolved and select E10. **Import**
-uses the discovered source `.utoc` or asks for it, and asks for the
+On the [Games](../../apps/studio/design/games.md#campaign-evolved) page, pick
+Campaign Evolved. **Bring e10 in** uses the discovered source `.utoc` or asks for it, and asks for the
 definitions directory on first use. The path is remembered in the selected
-data root. The list and the selected level show the background stages,
-counts, losses and errors.
+data root. The status bar shows how far it is, and the level's details show what
+was left out and why it failed.
 
 **Open** opens a completed level from the store
 over Halo 2 shared maps. The socket methods and their responses are in the

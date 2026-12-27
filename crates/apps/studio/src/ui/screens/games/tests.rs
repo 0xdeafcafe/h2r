@@ -1,0 +1,215 @@
+//! The Games page as a person works it: what stands in it in each state,
+//! and what a press and a key do. No disc is read and nothing is converted.
+
+use cmd_import::{Install, Kind, Scan, Source};
+
+use super::*;
+use crate::app::content_sources::{Found, source_id};
+use crate::app::games::tests::source;
+use crate::app::home_attention::failed_import_fixture;
+use crate::app::map_cards_tests::Temp;
+use crate::app::shortcuts::Context;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+
+const LIST: &str = "win:screen-games";
+
+fn frames(h: &mut Headless, app: &mut App, count: usize) {
+    for _ in 0..count {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
+    h.step(app, &Step::Click(part.to_owned(), button)).unwrap();
+    frames(h, app, 3);
+}
+
+fn key(h: &mut Headless, app: &mut App, key: K) {
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+fn has(h: &Headless, part: &str) -> bool {
+    h.scene.find(part).is_ok()
+}
+
+/// `test` on the page over `sources`, with Halo 2 as it was converted.
+fn page(name: &str, sources: Vec<Source>, test: impl FnOnce(&mut Headless, &mut App, Vec<String>)) {
+    with(
+        name,
+        move |t, app| {
+            let ids = sources.iter().map(source_id).collect();
+            let found = Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]);
+            app.set_content_for_shot(found.with_state(Kind::Halo2Xbox, Install::UpToDate));
+            ids
+        },
+        test,
+    );
+}
+
+fn with<T>(name: &str, ready: impl FnOnce(&Temp, &mut App) -> T, test: impl FnOnce(&mut Headless, &mut App, T)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let t = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let out = ready(&t, &mut app);
+    app.open_page("games").unwrap();
+    frames(&mut h, &mut app, 4);
+    test(&mut h, &mut app, out);
+}
+
+fn three() -> Vec<Source> {
+    vec![
+        source(Kind::Halo2Xbox, "/discs/halo2.iso", &["ascension", "lockout", "zanzibar"]),
+        source(Kind::Halo1Ce, "/discs/custom", &["timberland"]),
+        source(Kind::Halo3Xbox, "/discs/halo3.iso", &["010_jungle"]),
+    ]
+}
+
+fn on(app: &mut App) -> Option<String> {
+    let rows = app.games_rows();
+    app.games_picked(&rows).map(|r| r.id.clone())
+}
+
+#[test]
+fn the_page_has_its_list_its_levels_and_its_panes() {
+    page("games-parts", three(), |h, app, ids| {
+        for part in [LIST, "win:pane-games-levels", "win:pane-games-details", "###games-add", "###games-look", "##games-find", "###games-show-0"] {
+            assert!(has(h, part), "{part}");
+        }
+        for id in &ids {
+            assert!(has(h, &format!("###games-row-{id}")), "{id}");
+        }
+        for n in 0..3 {
+            assert!(has(h, &format!("###games-level-{n}")), "the levels of the first, {n}");
+        }
+        assert!(has_keys(app) && Context::ALL.contains(&Context::Games));
+    });
+}
+
+#[test]
+fn a_press_picks_a_game_and_the_arrows_go_on_to_its_levels() {
+    page("games-pick", three(), |h, app, ids| {
+        press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
+        assert_eq!(on(app).as_ref(), Some(&ids[1]));
+        assert!(has(h, "###games-convert"), "what it needs is said at the right");
+        assert!(app.content_progress().is_none(), "a pick starts nothing");
+        key(h, app, K::UpArrow);
+        assert_eq!(on(app).as_ref(), Some(&ids[0]));
+        key(h, app, K::RightArrow);
+        assert_eq!(app.imports.picked.as_deref(), Some("ascension"));
+        key(h, app, K::RightArrow);
+        assert_eq!(app.imports.picked.as_deref(), Some("lockout"));
+        key(h, app, K::LeftArrow);
+        key(h, app, K::LeftArrow);
+        assert_eq!(app.imports.picked, None, "left of the first is the list again");
+        key(h, app, K::DownArrow);
+        assert_eq!(on(app).as_ref(), Some(&ids[1]));
+    });
+}
+
+#[test]
+fn a_search_finds_a_level_and_its_game() {
+    page("games-find", three(), |h, app, ids| {
+        app.imports.query = "zanzi".into();
+        frames(h, app, 3);
+        assert!(has(h, &format!("###games-row-{}", ids[0])) && !has(h, &format!("###games-row-{}", ids[2])));
+        assert!(has(h, "###games-level-0") && !has(h, "###games-level-1"), "only the level that fits");
+        app.imports.query = "nothing at all".into();
+        frames(h, app, 3);
+        press(h, app, "###games-everything", Button::Left);
+        assert!(app.imports.query.is_empty() && has(h, &format!("###games-row-{}", ids[2])));
+    });
+}
+
+#[test]
+fn a_level_that_failed_says_why_and_can_be_left_alone() {
+    with(
+        "games-red",
+        |_, app| failed_import_fixture(app),
+        |h, app, ()| {
+            for part in ["###games-retry", "###games-leave", "###games-show-log"] {
+                assert!(has(h, part), "{part}");
+            }
+            press(h, app, "###games-show-log", Button::Left);
+            assert!(has(h, "win:pane-games-log"));
+            press(h, app, "###games-show-1", Button::Left);
+            assert_eq!(app.imports.show, Show::Needs);
+            for _ in 0..3 {
+                press(h, app, "###games-leave", Button::Left);
+            }
+            assert!(app.games_rows().iter().all(|r| !r.needs()));
+            assert!(has(h, "###games-everything"), "nothing needs anybody any more");
+            // It would only fail: there is no Halo 2 to stand on.
+            app.imports.show = Show::All;
+            frames(h, app, 2);
+            key(h, app, K::U);
+            assert!(has(h, "###games-heard"), "why it did not start is said over the list");
+            press(h, app, "###games-heard", Button::Left);
+            assert_eq!(app.games.said, None);
+        },
+    );
+}
+
+#[test]
+fn a_conversion_that_runs_can_not_be_taken_off() {
+    page("games-runs", three(), |h, app, ids| {
+        app.install_for_test(&ids[2], None);
+        press(h, app, &format!("###games-row-{}", ids[2]), Button::Left);
+        assert!(!has(h, "###games-convert"), "it is under way");
+        key(h, app, K::Delete);
+        assert!(!has(h, "###games-take-off-ok"));
+        press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
+        press(h, app, &format!("###games-row-{}-act", ids[1]), Button::Left);
+        assert_eq!(app.games_json()["waiting"], serde_json::json!([ids[1]]), "a second one waits");
+    });
+}
+
+#[test]
+fn a_game_goes_off_the_list_once_it_is_said_yes_to() {
+    page("games-off", three(), |h, app, ids| {
+        for answer in ["cancel", "ok"] {
+            press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
+            key(h, app, K::Delete);
+            press(h, app, &format!("###games-take-off-{answer}"), Button::Left);
+            assert_eq!(app.games_taken_off(), usize::from(answer == "ok"));
+        }
+        press(h, app, "###games-put-back", Button::Left);
+        assert_eq!(app.games_taken_off(), 0);
+    });
+}
+
+#[test]
+fn with_no_game_the_page_asks_for_the_disc() {
+    page("games-none", Vec::new(), |h, app, _| {
+        assert!(has(h, "###games-add") && !has(h, "###games-row-evolved"), "one empty page, not a list of what is missing");
+        assert!(on(app).is_none());
+    });
+}
+
+#[test]
+fn a_folder_dropped_on_the_page_is_one_more_game() {
+    page("games-drop", three(), |h, app, _| {
+        let folder = crate::app::games::tests::custom_edition(&app.data_root().join("dropped"), &["timberland"]);
+        app.take_file(folder.clone());
+        frames(h, app, 2);
+        assert_eq!(app.games_adding(), Some(folder.as_path()));
+    });
+}
+
+#[test]
+fn in_a_narrow_window_the_rows_take_two_lines_and_still_say_everything() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([700.0, 780.0], 1.0).unwrap();
+    let t = Temp::new("games-narrow");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let sources = three();
+    let id = source_id(&sources[1]);
+    app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
+    app.open_page("games").unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")));
+}

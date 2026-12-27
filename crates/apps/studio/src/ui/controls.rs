@@ -943,9 +943,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     // Breadcrumbs name assets: two open tags can share a leaf name.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")
-        // So are the Imports page's: Halo 1 and Halo 3.
-        && !d.label.contains("###imports-game-")) {
+        && !d.label.contains("###here-tabs-")) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;

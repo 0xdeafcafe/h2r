@@ -45,7 +45,7 @@ fn every_panel_sits_in_one_region() {
     assert_eq!(Panel::Bench.region(), Region::Side);
     assert_eq!(Panel::Library.region(), Region::Library, "the Library has a region of its own");
     assert_eq!(Panel::Review.region(), Region::Drawer, "Review is one of the window's own");
-    assert_eq!(Panel::parse("imports"), None, "Imports is a page of the strip, not a panel");
+    assert_eq!(Panel::parse("imports"), None, "the conversions are on the Games page, not in a panel");
 }
 
 #[test]

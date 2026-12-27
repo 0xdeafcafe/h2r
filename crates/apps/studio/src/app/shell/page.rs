@@ -143,11 +143,9 @@ pub enum LinkPage {
     /// The guide, on one of its pages (`guide:sound`): Getting started
     /// first (docs/apps/studio/design/guide.md).
     Guide,
-    /// The Halo 1, Halo 3 and Campaign Evolved conversions
-    /// (`imports:Imports`; docs/apps/studio/imports.md).
-    Imports,
-    /// The disc folder's games and the packages: sources with their maps
-    /// (`games:Games`; docs/apps/studio/home.md, "Games").
+    /// Every disc and folder of maps, what became of its levels, and the
+    /// conversions (`games:Games`, and `imports:Imports` as it was;
+    /// docs/apps/studio/design/games.md).
     Games,
     /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
     Pose,
@@ -198,8 +196,8 @@ impl LinkPage {
             ("game", "objects") => LinkPage::Objects,
             ("game", "profiler") => LinkPage::Profiler,
             ("devices", _) => LinkPage::Devices,
-            ("imports", _) => LinkPage::Imports,
-            ("games", _) => LinkPage::Games,
+            // The conversions had a page of their own.
+            ("games" | "imports", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
             ("pkg" | "patch", _) => LinkPage::Packages,
@@ -231,7 +229,6 @@ impl LinkPage {
             LinkPage::Objects => other("game", "objects"),
             LinkPage::Profiler => other("game", "profiler"),
             LinkPage::Devices => other("devices", "builds"),
-            LinkPage::Imports => other("imports", "Imports"),
             LinkPage::Games => other("games", "Games"),
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
@@ -250,7 +247,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 24] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -259,7 +256,6 @@ impl LinkPage {
         LinkPage::Objects,
         LinkPage::Profiler,
         LinkPage::Devices,
-        LinkPage::Imports,
         LinkPage::Games,
         LinkPage::Pose,
         LinkPage::Extract,
@@ -295,7 +291,6 @@ impl LinkPage {
             LinkPage::Objects => "objects",
             LinkPage::Profiler => "profiler",
             LinkPage::Devices => "devices",
-            LinkPage::Imports => "imports",
             LinkPage::Games => "games",
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
@@ -315,6 +310,8 @@ impl LinkPage {
     }
 
     pub fn from_key(key: &str) -> Option<LinkPage> {
+        // The conversions had a page of their own.
+        let key = if key == "imports" { LinkPage::Games.key() } else { key };
         Self::ALL.into_iter().find(|p| p.key() == key)
     }
 
@@ -334,7 +331,6 @@ impl LinkPage {
             LinkPage::Objects => "Objects",
             LinkPage::Profiler => "Profiler",
             LinkPage::Devices => "Devices",
-            LinkPage::Imports => "Imports",
             LinkPage::Games => "Games",
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",

@@ -22,13 +22,26 @@ use super::{Action, App};
 /// How often the worker looks at the folder again.
 const RESCAN: Duration = Duration::from_secs(5);
 
+/// Where else the games are, besides the disc folder (`app::games`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    /// Discs and folders somebody added.
+    pub added: Vec<PathBuf>,
+    /// Those of any place they took off the list.
+    pub away: Vec<PathBuf>,
+}
+
 /// One look at the folder.
+#[derive(Clone)]
 pub struct Found {
     snapshot: Arc<Snapshot>,
     states: Vec<(Kind, Install)>,
     /// An unreadable folder and an empty folder both produce an empty
     /// scan. Keep the worker's result so the UI can tell them apart.
     pub(super) folder_error: Option<std::io::ErrorKind>,
+    /// The places it looked in, and which of those added were not there.
+    pub(super) places: Places,
+    pub(super) gone: Vec<PathBuf>,
 }
 
 impl std::ops::Deref for Found {
@@ -47,7 +60,14 @@ impl Found {
         snapshot.folder = folder;
         snapshot.scan = scan;
         snapshot.levels = levels;
-        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None }
+        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None, places: Places::default(), gone: Vec::new() }
+    }
+
+    /// `path` was added, and nothing is there any more (tests).
+    #[cfg(test)]
+    pub fn without(mut self, path: PathBuf) -> Self {
+        self.gone.push(path);
+        self
     }
 
     /// Set a kind's install state (tests).
@@ -85,6 +105,7 @@ pub struct Progress {
 enum Ask {
     Rescan,
     Folder(PathBuf),
+    Places(Places),
 }
 
 struct Watch {
@@ -96,8 +117,6 @@ struct Watch {
 #[derive(Default)]
 pub struct ContentSources {
     folder: Option<PathBuf>,
-    /// A repair from Home brings this source into view on the Games page.
-    pub(super) reveal: Option<String>,
     found: Option<Arc<Found>>,
     watch: Option<Watch>,
     install: Option<Arc<Mutex<Progress>>>,
@@ -150,17 +169,18 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
 
 /// The worker: look now, then every [`RESCAN`], and send a look whose
 /// fingerprint differs from the last one sent (or when asked).
-fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<Found>) {
+fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<Ask>, found: Sender<Found>) {
     let mut last = None;
     let mut force = true;
     loop {
-        let snapshot = Arc::new(Snapshot::gather(&folder, None));
+        let snapshot = Arc::new(Snapshot::gather_with(&folder, None, &places.added, &places.away));
         let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
-        let fp = (snapshot.scan.fingerprint(), folder_error);
-        if force || last != Some(fp) {
+        let gone: Vec<PathBuf> = places.added.iter().filter(|p| !p.exists()).cloned().collect();
+        let fp = (snapshot.scan.fingerprint(), folder_error, gone.clone());
+        if force || last.as_ref() != Some(&fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
             let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
-            let look = Found { snapshot, states, folder_error };
+            let look = Found { snapshot, states, folder_error, places: places.clone(), gone };
             if found.send(look).is_err() {
                 return;
             }
@@ -171,6 +191,10 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
             Ok(Ask::Rescan) => force = true,
             Ok(Ask::Folder(f)) => {
                 folder = f;
+                force = true;
+            }
+            Ok(Ask::Places(p)) => {
+                places = p;
                 force = true;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -197,8 +221,17 @@ impl App {
         }
     }
 
-    /// Ask the worker to look at the folder again now (the Games page's
-    /// **Rescan**); its look replaces the last one when it lands.
+    /// Look in `places` too from now on.
+    pub(super) fn set_content_places(&mut self, places: Places) {
+        if let Some(w) = &self.content.watch
+            && w.ask.send(Ask::Places(places)).is_ok()
+        {
+            self.content.rescanning = true;
+        }
+    }
+
+    /// Ask the worker to look at the folder again now (Games' **Look
+    /// again**); its look replaces the last one when it lands.
     pub fn content_rescan(&mut self) {
         if let Some(w) = &self.content.watch
             && w.ask.send(Ask::Rescan).is_ok()
@@ -225,8 +258,9 @@ impl App {
         self.content.found.as_deref()
     }
 
-    pub(crate) fn take_games_source(&mut self) -> Option<String> {
-        self.content.reveal.take()
+    /// The same, held: what is made from a look is made again after the next.
+    pub(super) fn content_look(&self) -> Option<Arc<Found>> {
+        self.content.found.clone()
     }
 
     /// The install in flight.
@@ -249,9 +283,10 @@ impl App {
             let (ask_tx, ask_rx) = mpsc::channel();
             let (found_tx, found_rx) = mpsc::channel();
             let data = self.data_root();
+            let places = self.games.places();
             let started = std::thread::Builder::new()
                 .name("studio-content".into())
-                .spawn(move || watch(folder, data, ask_rx, found_tx));
+                .spawn(move || watch(folder, places, data, ask_rx, found_tx));
             match started {
                 Ok(_) => self.content.watch = Some(Watch { found: found_rx, ask: ask_tx }),
                 Err(e) => {
@@ -276,6 +311,7 @@ impl App {
             self.imports.home_rows = None;
             self.content.rescanning = false;
             self.read_level_pictures();
+            self.games_looked();
         }
         self.take_level_pictures();
         let ended = self.content.install.as_ref().and_then(|p| {
@@ -293,29 +329,34 @@ impl App {
                 }
             }
             self.other_games_installed(&source, result.as_ref().err().map(String::as_str));
+            self.games_converted(&source, result.is_ok());
             self.content.last = Some((source, result.map(|_| ())));
             if let Some(w) = &self.content.watch {
                 let _ = w.ask.send(Ask::Rescan);
             }
         }
+        self.games_next();
     }
 
-    /// Block until the first look lands, up to `timeout` (the agent API's
-    /// `wait`, tests). Whether one is in.
+    /// Block until a look at the folder and every place of now lands, up to
+    /// `timeout` (the agent API's `wait`, tests). Whether one is in.
     pub fn content_wait(&mut self, timeout: Duration) -> bool {
         self.poll_content();
-        if self.content.found.is_some() {
+        let places = self.games.places();
+        if self.content.found.as_ref().is_some_and(|f| f.places == places) {
             return true;
         }
         let deadline = std::time::Instant::now() + timeout;
         while let Some(w) = &self.content.watch {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             let Ok(look) = w.found.recv_timeout(left) else { return false };
-            if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
+            if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) && look.places == places {
                 self.content.found = Some(Arc::new(look));
+                self.content.rescanning = false;
                 self.other_games.changed();
                 self.imports.home_rows = None;
                 self.read_level_pictures();
+                self.games_looked();
                 self.poll_content();
                 return true;
             }
@@ -424,7 +465,7 @@ impl App {
     }
 
     /// [`Self::content_install`], converting every unit again when `force`
-    /// (the Imports view's Convert again); a source up to date is then
+    /// (Games' Convert again); a source up to date is then
     /// accepted.
     pub fn content_install_with(&mut self, id: &str, force: bool) -> Result<u64, String> {
         self.content_check(id, force)?;
@@ -605,27 +646,12 @@ impl App {
         move || matches!(requests.try_recv(), Ok(Ask::Rescan))
     }
 
-    /// A first look at `folder` that has not landed (shot tests): the page
-    /// says it is reading the folder.
+    /// Which level an install in flight says it is on (tests).
     #[cfg(test)]
-    pub(crate) fn set_scanning_for_shot(&mut self, folder: PathBuf) {
-        let (ask, _) = mpsc::channel();
-        let (_, look) = mpsc::channel();
-        self.content.watch = Some(Watch { found: look, ask });
-        self.content.folder = Some(folder);
-        self.content.found = None;
-    }
-
-    /// Give level `stem` of the source at `path` a picture (shot tests).
-    #[cfg(test)]
-    pub(crate) fn level_picture_for_test(&mut self, path: &Path, stem: &str, picture: Picture) {
-        self.content.pictures.insert((path.to_path_buf(), stem.to_owned()), Some(Arc::new(picture)));
-    }
-
-    /// An install in flight with `progress` (shot tests).
-    #[cfg(test)]
-    pub(crate) fn install_progress_for_test(&mut self, progress: Progress) {
-        self.content.install = Some(Arc::new(Mutex::new(progress)));
+    pub(crate) fn install_line_for_test(&mut self, line: &str) {
+        if let Some(p) = &self.content.install {
+            p.lock().unwrap().line = line.to_owned();
+        }
     }
 
     /// An install of `source` in flight (`finished` None) or just ended with

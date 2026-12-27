@@ -640,12 +640,6 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
-mod games_tab_shots;
-
-#[cfg(all(test, unix))]
-mod imports_shots;
-
-#[cfg(all(test, unix))]
 mod pose_page;
 
 #[cfg(all(test, target_os = "macos"))]

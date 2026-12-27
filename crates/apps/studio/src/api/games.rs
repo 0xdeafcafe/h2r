@@ -1,0 +1,129 @@
+//! `games.*`: the Games page's list as socket calls
+//! (docs/apps/studio/design/games.md): the discs and folders of maps there
+//! are, how each stands and what it needs, and what the page does with one.
+//! What a conversion made and its log are `imports.*`. The window runs the
+//! same `App` functions (`app::games`).
+
+use std::path::PathBuf;
+
+use agent_proto::RpcError;
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::imports;
+
+pub struct GamesApi;
+
+const LIST: &str = r#"{"games":"[{id,game,kind,name,path,bytes,state,says,next,needs_you,levels:[{map,title,group,state,left_out,why}]}]","picked":"string|null","adding":"string|null","waiting":"[string]","taken_off":"[string]","said":"string|null"}"#;
+
+impl Provider for GamesApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![
+            def(
+                m::GAMES_LIST,
+                "The Games page's list: each disc and folder of maps, with its `state` (ready, in_game, new, part, converting, next, older, failed, stopped, unchecked, gone, kept, unread or missing), what it `says`, the one thing it needs `next` and its levels with why one failed. `waiting` are those that are converted after the one that runs, `adding` is being looked at, and `said` is what came of the last thing asked",
+                "{}",
+                LIST,
+                "{}",
+            ),
+            def(
+                m::GAMES_ADD,
+                "Add the disc image, the folder or the .map file at `path` to the list, or with `put_back` list again what was taken off. It is looked at in the background: games.list has it in `adding` until then, and says so in `said` when there is no game in it. Nothing is copied. REFUSED for a path with nothing at it",
+                r#"{"path?":"string","put_back?":"boolean"}"#,
+                LIST,
+                r#"{"put_back":true}"#,
+            ),
+            def(
+                m::GAMES_TAKE_OFF,
+                "Take the game `id` (from games.list) off the list. Its disc, the levels converted from it and every package stay. REFUSED while it is converted, and for one that is only open or only kept",
+                r#"{"id":"string"}"#,
+                LIST,
+                r#"{"id":"halo3:/discs/halo3.iso"}"#,
+            ),
+            def(
+                m::GAMES_CONVERT,
+                "Convert the game `id`, or with `force` every level of it again. While another is converted it waits its turn: one runs at a time, and it can't stop part way. The files of Halo 2 that every game stands on are made before it when they are missing. imports.list has how far it is. REFUSED for a game that needs no conversion",
+                r#"{"id":"string","force?":"boolean"}"#,
+                LIST,
+                r#"{"id":"halo3:/discs/halo3.iso"}"#,
+            ),
+            def(
+                m::GAMES_LEAVE_ALONE,
+                "Leave the level `map` of `game`, which failed, out of what needs somebody, or with `back` count it again",
+                r#"{"game":"halo1|halo3|campaign-evolved","map":"string","back?":"boolean"}"#,
+                LIST,
+                r#"{"game":"halo1","map":"infinity"}"#,
+            ),
+        ]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        let done = match method {
+            m::GAMES_LIST => Ok(()),
+            m::GAMES_ADD => add(app, &p),
+            m::GAMES_TAKE_OFF => p.str("id").and_then(|id| app.games_take_off(id).map_err(|why| err(code::REFUSED, why))),
+            m::GAMES_CONVERT => convert(app, &p),
+            m::GAMES_LEAVE_ALONE => leave_alone(app, &p),
+            _ => return None,
+        };
+        Some(done.map(|()| {
+            app.poll_content();
+            app.games_json()
+        }))
+    }
+}
+
+fn add(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
+    if p.bool("put_back")? {
+        app.games_put_back();
+        return Ok(());
+    }
+    let path = PathBuf::from(p.str("path")?);
+    if !path.exists() {
+        return Err(err(code::REFUSED, format!("there is nothing at {}", path.display())));
+    }
+    app.games_add(&path);
+    Ok(())
+}
+
+fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
+    let (id, force) = (p.str("id")?, p.bool("force")?);
+    app.games_convert(id, force).map_err(|why| err(code::REFUSED, why))
+}
+
+fn leave_alone(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
+    let id = p.str("game")?;
+    let game = imports::game_named(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("game {id:?}: halo1, halo3 or evolved")))?;
+    app.games_leave_alone(game, p.str("map")?, p.bool("back")?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::Api;
+    use crate::app::map_cards_tests::Temp;
+
+    #[test]
+    fn a_folder_is_added_listed_and_taken_off() {
+        let t = Temp::new("games-api");
+        let (mut app, mut api) = (App::new(), Api::new());
+        app.set_data_root(t.0.join("data"));
+        let folder = crate::app::games::tests::custom_edition(&t.0.join("mine"), &["timberland"]);
+        let mut call = |app: &mut App, method: &str, params: Value| api.call(app, method, params);
+        call(&mut app, m::GAMES_ADD, json!({"path": folder})).unwrap();
+        assert!(app.content_wait(std::time::Duration::from_secs(10)));
+        let list = call(&mut app, m::GAMES_LIST, json!({})).unwrap();
+        let row = list["games"].as_array().unwrap().iter().find(|g| g["state"] == "new").unwrap_or_else(|| panic!("{list}")).clone();
+        assert_eq!((&list["picked"], &row["levels"][0]["map"]), (&row["id"], &json!("timberland")));
+        let after = call(&mut app, m::GAMES_TAKE_OFF, json!({"id": row["id"]})).unwrap();
+        assert_eq!(after["taken_off"], json!([folder]));
+        let why = call(&mut app, m::GAMES_TAKE_OFF, json!({"id": "nothing"})).unwrap_err();
+        assert_eq!(why.code, code::REFUSED);
+        assert_eq!(call(&mut app, m::GAMES_ADD, json!({"path": t.0.join("no.iso")})).unwrap_err().code, code::REFUSED);
+        assert_eq!(call(&mut app, m::GAMES_LEAVE_ALONE, json!({"game": "halo9", "map": "a"})).unwrap_err().code, code::INVALID_PARAMS);
+    }
+}

@@ -88,7 +88,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | [Devices](devices.md) | A phone, an Apple TV, a Quest or an Xbox | | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Extract, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Extract, Campaign Evolved scan |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
 Two more open as tabs and are not screens of their own. **Reading** shows
@@ -194,7 +194,7 @@ and the file of the same name.
 | VR | `screens/vr/`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
 | Pictures | `screens/captures/` |
-| Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Games | `screens/games/`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
 | Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |

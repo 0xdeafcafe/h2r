@@ -9,7 +9,7 @@ use crate::app::guide::START;
 use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, frame};
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::games_page;
+use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::icon::Icon;
@@ -144,7 +144,7 @@ fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Optio
         let command = if let Goes::Run(id) = way.goes { Some(catalogue::get(id)) } else { None };
         let off = match way.goes {
             _ if way.disc && no_disc => Some(NO_DISC.to_owned()),
-            Goes::File if !cx.studio.dialogs => Some(games_page::NO_WINDOW.to_owned()),
+            Goes::File if !cx.studio.dialogs => Some(NO_WINDOW.to_owned()),
             _ => command.and_then(|d| catalogue::off(cx.app, d)),
         };
         let does = match way.goes {
