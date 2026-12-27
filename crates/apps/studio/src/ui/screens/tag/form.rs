@@ -50,8 +50,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         }
         return;
     }
+    // Its dialog is the tag's in front.
     #[cfg(feature = "native")]
-    steer::draw(cx, t);
+    if !cx.app.rests() {
+        steer::draw(cx, t);
+    }
     #[cfg(feature = "native")]
     let dialogs = cx.studio.dialogs;
     #[cfg(not(feature = "native"))]
@@ -177,7 +180,7 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
         // Space is the outlined row's (a switch, a sound). With no row
         // outlined the pointer drives the page: it peeks what is under it.
         "play" if !st.panel.cursor_by_keys() => {
-            let (hovered, current) = (app.frame.hovered_before.clone(), app.frame.chain.current().map(|l| l.address.clone()));
+            let (hovered, current) = (app.frame.hovered_before.clone(), app.drawn_link().map(|l| l.address.clone()));
             crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
         }
         _ => {}

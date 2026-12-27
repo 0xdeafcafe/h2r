@@ -148,7 +148,7 @@ impl Way {
     fn slope(&self, skin: &Skin, met: &Met, along: [f32; 3]) -> Option<[f32; 2]> {
         match self {
             Way::Picture => skin.map.way_on(met.hit.face, along),
-            Way::Thing { orbit, size, room } => skin.drag_along(orbit, *size, *room, met.at, along),
+            Way::Thing { orbit, size, room } => skin.drag_along(orbit, *size, *room, met.at, met.facing, along),
         }
     }
 }

@@ -8,6 +8,7 @@ use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, MouseButton
 use crate::app::rules_edit::{self, LensAction, MenuKind, RulesEditor};
 use crate::app::{Action, App, Doc};
 use crate::theme::{self, Fonts};
+use crate::ui::interact;
 use crate::ui::kit::code::{
     Caret, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, draw_notes, follow_caret, frame, gutter_width,
     highlight, line_numbers, note_width, paint, popup_width, underline,
@@ -199,6 +200,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             .build();
     }
     r.typing = ui.is_item_active();
+    interact::document_text(r.typing);
     let hovered = ui.is_item_hovered();
     let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
     r.drawn = Some([min[0], min[1], max[0] - min[0], max[1] - min[1]]);

@@ -30,6 +30,8 @@ fn open(name: &str) -> (Temp, App, Front) {
     let id = crate::app::tag_api::find_tag(app.shown_tags(), &format!("nhdt:{PLAYER}")).expect("the map has it");
     let address = app.tag_address(id).unwrap();
     app.hop_to(address, "primary");
+    // Its page does this as it is drawn.
+    assert!(app.hud_show_tag(PLAYER));
     let front = app.flat_front().expect("it is in front");
     assert!(app.pieces(&front).is_some(), "{:?}", app.hud.why);
     (Temp(dir), app, front)

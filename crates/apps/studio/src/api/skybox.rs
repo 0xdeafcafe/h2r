@@ -26,7 +26,7 @@ const LIBRARY: MethodDef = def(
 
 const OPEN: MethodDef = def(
     m::SKYBOX_OPEN,
-    "One of the game's skies as a sky of pieces: each part of its model a piece where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. Nothing changes: skybox.take puts it, or some of its layers, on the level. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
+    "One of the game's skies as a sky of pieces, each where it is, with the level's light. The open level's own sky with nothing given, the first of `map` with no `sky`. Nothing changes: skybox.take puts it, or some of its layers, on the level. `notes` says what did not come across. REFUSED for a map or a sky that is not there",
     r#"{"map?":"string","sky?":"string (a sky tag's path)"}"#,
     r#"{"sky":"object","notes":"[string]"}"#,
     r#"{}"#,
@@ -34,7 +34,7 @@ const OPEN: MethodDef = def(
 
 const PIECES: MethodDef = def(
     m::SKYBOX_PIECES,
-    "The pieces of the level's own sky at `hour` (the hour it stands at with none), the furthest first, which is the order they are drawn in: the game draws a sky with no depth. `from` says what each is cut from, `azimuth`, `up` and `distance` where its middle is seen, `across` how many degrees of the view it takes, `strength` how much of it shows. A hidden one has none of these. `missing` says why one is not drawn. REFUSED on a level with no sky of its own",
+    "The pieces of the level's own sky, the furthest first. That is the order they are drawn in: the game draws a sky with no depth. `hour` is the hour they are told for, the one the sky stands at with none. `from` says what each is cut from, `azimuth`, `up` and `distance` where its middle is seen, `across` how many degrees of the view it takes, `strength` how much of it shows. A hidden one has none of these. `missing` says why one is not drawn. REFUSED on a level with no sky of its own",
     r#"{"hour?":"number"}"#,
     r#"{"pieces":"[{id,order,from,cut?,mesh?,hidden,azimuth?,up?,distance?,across?,triangles?,strength?,missing?}]"}"#,
     r#"{}"#,
@@ -42,7 +42,7 @@ const PIECES: MethodDef = def(
 
 const ADD: MethodDef = def(
     m::SKYBOX_ADD,
-    "Put a piece in the level's own sky, as one step of Undo: a `cut` skybox.library lists, or a `mesh` skybox.mesh put in the package. It stands as its own sky has it, or `azimuth` and `up` degrees from the eye, `distance` units off, with the same side to the eye. `order` is its place among the layers, the nearest with none. Every other number of it is level_sky.do's. INVALID_PARAMS for neither or both, REFUSED for a piece this disc does not have",
+    "Put a piece in the level's own sky, as one step of Undo. It is a `cut` skybox.library lists, or a `mesh` skybox.mesh put in the package. It stands as its own sky has it, or `azimuth` and `up` degrees from the eye, `distance` units off, with the same side to the eye. `order` is its place among the layers, the nearest with none. Every other number of it is level_sky.do's. INVALID_PARAMS for neither or both, REFUSED for a piece this disc does not have",
     r#"{"cut?":"{map,model,section,part,bit?,shader}","mesh?":"string","azimuth?":"number","up?":"number","distance?":"number","order?":"integer","id?":"string"}"#,
     r#"{"id":"string"}"#,
     r#"{"mesh":"spire","azimuth":40,"up":8,"distance":3000}"#,
@@ -50,7 +50,7 @@ const ADD: MethodDef = def(
 
 const SPLIT: MethodDef = def(
     m::SKYBOX_SPLIT,
-    "Make the piece `id` one piece for each of its bits that touch nowhere, each where it was, as one step of Undo. REFUSED for one that is a single bit, falls into more than 64, is a mesh of the maker's own, or has keys on its turn or size",
+    "Make a piece for each bit of the piece `id` that touches no other, as one step of Undo. Each is where it was. REFUSED for one that is a single bit, falls into more than 64, is a mesh of the maker's own, or has keys on its turn or size",
     r#"{"id":"string"}"#,
     r#"{"ids":"[string]"}"#,
     r#"{"id":"spire"}"#,
@@ -66,7 +66,7 @@ const MESH: MethodDef = def(
 
 const RENDER: MethodDef = def(
     m::SKYBOX_RENDER,
-    "Draw the level's own sky to a PNG as the game draws one: its paint, then its pieces over each other in their order. It looks from the level's own eye, or from `eye`, `azimuth` degrees round from north and `up` degrees over the horizon, `across` degrees wide (75). `marked` washes pieces over to show which they are. `notes` names what is left out. REFUSED on a level with no sky of its own",
+    "Draw the level's own sky to a PNG as the game draws one. Its paint is first, then its pieces over each other in their order. It looks from the level's own eye, or from `eye`, `azimuth` degrees round from north and `up` degrees over the horizon, `across` degrees wide (75). `marked` washes pieces over to show which they are. `notes` names what is left out. REFUSED on a level with no sky of its own",
     r#"{"azimuth?":"number","up?":"number","across?":"number","eye?":"[x,y,z]","size?":"[width,height] (up to 2048)","hour?":"number","marked?":"[string]","out?":"path"}"#,
     r#"{"png":"string","width":"integer","height":"integer","notes":"[string]"}"#,
     r#"{"azimuth":40,"up":10,"size":[96,54],"out":"$OUT/sky-view.png"}"#,
@@ -74,7 +74,7 @@ const RENDER: MethodDef = def(
 
 const PICK: MethodDef = def(
     m::SKYBOX_PICK,
-    "The pieces a click at `at` in a picture of skybox.render would pick, given the same way and size: the nearest first, each with how far off it is there. A place where a piece's picture is clear is not on it",
+    "The pieces a click at `at` in a picture of skybox.render would pick, the nearest first. Give it the way and the size the picture was drawn with. Each piece has how far off it is there. A place where a piece's picture is clear is not on it",
     r#"{"at":"[x,y] (pixels from the top left)","azimuth?":"number","up?":"number","across?":"number","eye?":"[x,y,z]","size?":"[width,height]","hour?":"number"}"#,
     r#"{"pieces":"[{id,distance}]"}"#,
     r#"{"at":[48,27],"azimuth":40,"up":10,"size":[96,54]}"#,
@@ -82,7 +82,7 @@ const PICK: MethodDef = def(
 
 const CHECK: MethodDef = def(
     m::SKYBOX_CHECK,
-    "Whether the level's own sky goes into a sky the game draws, short of building it: `fits`, or `refused` with why not; how many pieces and triangles it has; and in `notes` what the built sky leaves out or does otherwise",
+    "Whether the level's own sky goes into a sky the game draws, short of building it. It answers `fits`, or `refused` with why not, how many pieces and triangles it has, and in `notes` what the built sky leaves out or does otherwise",
     r#"{}"#,
     r#"{"fits":"boolean","refused":"string|null","pieces":"integer","triangles":"integer","notes":"[string]"}"#,
     r#"{}"#,

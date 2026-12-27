@@ -12,7 +12,7 @@ mod history;
 mod levels;
 pub(in crate::ui) mod moving;
 mod packages;
-mod parts;
+pub(in crate::ui::screens) mod parts;
 mod rows;
 mod side;
 mod table;

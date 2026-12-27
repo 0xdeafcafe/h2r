@@ -15,6 +15,7 @@ use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagRepo, Tree, sha256};
 
 use super::*;
 use crate::assets::{Assets, OfMap, SharedPlace};
+use crate::far_copies::RECORD as FAR;
 use crate::bitmap_images::tests::retail;
 use crate::tests::{base, cc, pkg, target};
 use crate::{Loaded, build, build_map_settled, check_package};
@@ -125,14 +126,15 @@ fn a_small_copy_for_far_away_is_a_new_one() {
     let id = set.add_raw(region.clone(), 0x200);
     set.low_detail = Some(id);
     let far = [0x40u32.to_le_bytes(), 0x20u32.to_le_bytes()].concat();
-    images(&mut set).bytes[FAR..FAR + 8].copy_from_slice(&far);
+    let place = FAR.start..FAR.start + 8;
+    images(&mut set).bytes[place.clone()].copy_from_slice(&far);
     build(&mut set, &[package(&doc(night()))], &target(), None).unwrap();
     assert_eq!(set.low_detail, Some(id));
     let bytes = &set.raw[id.0].bytes;
     assert_eq!(bytes[..0x90], region, "another picture may have the copy too");
     assert_eq!(bytes[0x100..], turned(region[0x40..0x60].to_vec()));
     let record = &images(&mut set).bytes;
-    assert_eq!(record[FAR..FAR + 8], [0x100u32.to_le_bytes(), 0x20u32.to_le_bytes()].concat());
+    assert_eq!(record[place], [0x100u32.to_le_bytes(), 0x20u32.to_le_bytes()].concat());
 }
 
 struct Files(Vec<u8>);

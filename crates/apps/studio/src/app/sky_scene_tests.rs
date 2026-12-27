@@ -17,8 +17,8 @@ fn a_piece_the_disc_does_not_have_is_named_and_the_paint_stays() {
     let cut = GameCut { map: "nowhere".into(), model: "m".into(), section: 0, part: 0, bit: None, shader: "s".into() };
     let sky = sky_with(sky_edit::Cut::Game(cut));
     let paint = Picture { width: 8, height: 4, rgba: [1, 2, 3, 255].repeat(32) };
-    let (picture, notes) = empty().over(&sky, &Arc::default(), 12.0, &paint);
-    assert!(picture == paint);
+    let Over { picture, notes, reading } = empty().over(&sky, &Arc::default(), 12.0, &paint);
+    assert!(picture == paint && reading.is_empty());
     assert!(notes.len() == 1 && notes[0].contains("far") && notes[0].contains("nowhere"), "{notes:?}");
 }
 
@@ -40,4 +40,16 @@ fn a_mesh_that_was_changed_is_read_again() {
         hi[1] - lo[1]
     };
     assert_eq!((wide(&files(10.0)), wide(&files(25.0))), (20.0, 50.0));
+}
+
+#[test]
+fn a_piece_whose_level_is_still_read_is_not_left_out_of_the_sky() {
+    let skies = Skies::new(Box::new(|_: &str| Err(super::super::art_reads::READING.to_owned())));
+    let cut = GameCut { map: "yard".into(), model: "m".into(), section: 0, part: 0, bit: None, shader: "s".into() };
+    let sky = sky_with(sky_edit::Cut::Game(cut.clone()));
+    let paint = Picture { width: 8, height: 4, rgba: [1, 2, 3, 255].repeat(32) };
+    let over = skies.over(&sky, &Arc::default(), 12.0, &paint);
+    assert_eq!((over.reading, over.notes), (vec!["far".to_owned()], Vec::new()));
+    let why = skies.at_home(&cut).unwrap_err();
+    assert!(is_reading(&why), "what is done with it waits: {why}");
 }

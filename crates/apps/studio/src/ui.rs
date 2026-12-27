@@ -35,15 +35,13 @@ mod layout;
 mod mesh_ask;
 mod playlist_table;
 mod string_ids;
-mod games_page;
-mod imports_page;
 mod tool_pages;
-mod extract_page;
+
 mod light_dialog;
 mod rebuild;
 mod pose;
-/// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
-pub(crate) mod clouds_editor;
+/// The Clouds tab of a `clds` tag; `fields::rich` names it.
+pub(crate) mod clouds_tab;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
@@ -54,7 +52,6 @@ mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
 mod dialog_sync;
-mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -73,7 +70,6 @@ mod tag_explorer;
 mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
-mod history;
 mod package_bar;
 mod package_dialogs;
 mod bring;
@@ -86,12 +82,7 @@ mod cinematic_drafts;
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod render_passes;
 pub mod bench;
-// The Engine pages of the running game: Session, Rendering and Objects
-// (`play::engine::live`). Each is a draw of `(ui, app)` a tab can host.
-pub mod engine_objects;
-pub mod engine_page;
-pub mod engine_rendering;
-pub mod engine_session;
+
 pub(crate) mod message;
 pub(crate) mod toast;
 pub mod engine;
@@ -106,14 +97,11 @@ pub(crate) mod sky;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-mod hud;
 mod small_picture;
-mod asset_maker;
 mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 /// What the Games page keeps.
-mod workspace;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 pub mod rules_slot;
 
@@ -129,13 +117,14 @@ use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
+use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const OPEN_PACKAGE: &str = "Open package###open-package";
@@ -200,6 +189,8 @@ pub struct Studio {
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
     native_entries: Vec<native_menu::Entry>,
+    /// The system menu's picks for the frame under way.
+    native_picks: Vec<native_menu::Pick>,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -245,7 +236,6 @@ pub struct Studio {
     pub states: Vec<states::Shown>,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
@@ -257,7 +247,6 @@ pub struct Studio {
     pub library: library::LibraryUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
@@ -278,8 +267,6 @@ pub struct Studio {
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
-    /// What the Games page keeps.
-    pub(crate) workspace: workspace::WorkspaceUi,
     /// The names of the level, and what uses each (`ui::string_ids`).
     string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
@@ -412,6 +399,7 @@ impl Studio {
             pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
+            native_picks: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
@@ -437,14 +425,12 @@ impl Studio {
             states: Vec::new(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
             tags: tags::TagsUi::default(),
             library: library::LibraryUi::default(),
             outline_empty: false,
-            history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
@@ -456,7 +442,6 @@ impl Studio {
             pose: pose::PoseUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
-            workspace: workspace::WorkspaceUi::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -737,7 +722,7 @@ impl Studio {
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
-        asset_maker::tick(app);
+        screens::maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -814,7 +799,7 @@ impl Studio {
         match bare.as_str() {
             "generate" => app.new_asset.form.open = true,
             "browser" | "library" => frame::show_repository(app),
-            // Imports is a page of the strip, not a drawer tab.
+            // The conversions are on the Games page, not in a drawer tab.
             "imports" => app.imports_show(true, None),
             "chat" => self.open_chat(),
             "game" | "viewport" => {
@@ -835,10 +820,10 @@ impl Studio {
     /// stand down while another page is in front of it (a link page, a
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
-    fn key_context(&self, app: &App) -> Context {
+    fn key_context(&self, app: &App, frame: usize) -> Context {
         use crate::app::shell::{LinkPage, Page};
         let level_shown = app.surface() != Surface::Scene
-            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
+            || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
         let map = app.surface().is_map() && level_shown;
         if screens::home::has_keys(app) {
             return Context::Home;
@@ -846,8 +831,14 @@ impl Studio {
         if app.front_page() == Page::Link(LinkPage::Guide) {
             return Context::Guide;
         }
+        if screens::games::has_keys(app) {
+            return Context::Games;
+        }
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
+        }
+        if screens::skybox::has_keys(app) {
+            return Context::Skybox;
         }
         if screens::voice::has_keys(app) {
             return Context::Voice;
@@ -864,6 +855,12 @@ impl Studio {
         if let Some(context) = screens::changes::context(app) {
             return context;
         }
+        if screens::maker::has_keys(app) {
+            return Context::Maker;
+        }
+        if screens::versions::has_keys(app) {
+            return Context::Versions;
+        }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
         }
@@ -879,16 +876,26 @@ impl Studio {
         if screens::picture::has_keys(app) {
             return Context::Picture;
         }
+        if screens::fonts::has_keys(app) {
+            return Context::Fonts;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
+        let in_fog = map && app.world_tool() == WorldTool::Fog;
+        if map && app.fog.placing.day_has_keys(frame) {
+            // Delete there is of its keys, and not of what is picked.
+            return if in_fog { Context::Fog } else { Context::Skybox };
+        }
         if map && self.viewport.hovered() {
-            return Context::Viewport;
+            let fog = in_fog && app.mist_off().is_none();
+            return if fog { Context::Fog } else { Context::Viewport };
         }
         match interact::focused() {
             Some(interact::Panel::Viewport) if map => Context::Viewport,
             Some(interact::Panel::TagData) => Context::TagData,
-            Some(interact::Panel::GameType) => Context::Script,
+            // The web editor under trial has its own keys (`rules_web`).
+            Some(interact::Panel::GameType) if !app.rules_view.enabled => Context::Script,
             Some(interact::Panel::Outliner) if map => Context::Outliner,
             _ if map => Context::Scene,
             _ => Context::Global,
@@ -910,8 +917,16 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
-        // The picture and the Sky pane alike.
+        // The Fog tool's keys go by what is under them but for its own.
+        let context = if context == Context::Fog { Context::Viewport } else { context };
+        // The picture and the Fog pane alike.
         if matches!(context, Context::Scene | Context::Viewport)
+            && let Some(fog) = app.fog_key(command, || interact::system_text(ui))
+        {
+            return Some(Action::Fog(fog));
+        }
+        // The picture and the Sky pane alike.
+        if matches!(context, Context::Scene | Context::Viewport | Context::Skybox)
             && let Some(sky) = app.sky_key(command, || interact::system_text(ui))
         {
             return Some(Action::Sky(sky));
@@ -978,15 +993,15 @@ impl Studio {
         {
             app.release_world_tool(ui.time());
         }
-        let context = self.key_context(app);
+        let context = self.key_context(app, ui.frame_count());
         interact::set_context(context);
         // The Edit menu's placement edits read this too
         // (`App::placement_edit_refusal`).
-        app.frame.placement_keys = matches!(context, Context::Viewport | Context::Outliner);
+        app.frame.placement_keys = context.within(Context::Viewport) || context == Context::Outliner;
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
-            return;
+            return arrange::follow(app, &self.viewport);
         }
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;
@@ -1021,7 +1036,7 @@ impl Studio {
                 && !self.popup_was_open
                 && !ui.io().want_text_input()
                 && !self.console.keyboard_active()
-                && context != Context::Viewport
+                && !context.within(Context::Viewport)
                 && !(self.over_level && app.front_page() == crate::app::shell::Page::World)
                 && self.shell.step_out()
             {
@@ -1231,18 +1246,12 @@ impl Studio {
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
                 C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
-                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(ModalKind::Grab),
-                        WorldTool::Rotate => Some(ModalKind::Rotate),
-                        WorldTool::Scale => Some(ModalKind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
                         None if axis == 2 => actions.push(app.other_light()),
                         None => {}
@@ -1324,7 +1333,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Fog
             )
             && self.viewport.hovered()
         {
@@ -1370,20 +1379,6 @@ impl Studio {
         }
     }
 
-    fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.hud;
-        let keys = &self.keys.hud;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::tree(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                hud::preview(ui, app, st, fonts, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
-    }
-
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
     /// pane `scenario_panel` gives it) or the World's Find placements
     /// popup, with its filter, commands and pane of its own.
@@ -1426,11 +1421,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if tips::told(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if tips::told(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map") {
+        if tips::told_key(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
             actions.push(Action::Delete);
         }
         if many {
@@ -1890,13 +1885,9 @@ impl Studio {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 let map_visible = map_is_visible(app);
-                let has_run = app.session.map_name().is_some();
-                self.play.preview_header(ui, app);
-                // The document tab already names the World. Use the space
-                // left by this map's actual run commands, including Setup.
+                self.play.prepare_world(app);
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
-                let end = if has_run { ui.item_rect_max()[0] } else { ui.cursor_screen_pos()[0] };
-                let picker = toolbar::picker_budget(ui, right - end);
+                let picker = toolbar::picker_budget(ui, right - ui.cursor_screen_pos()[0]);
                 let narrow = picker.is_none();
                 if narrow {
                     // What More asked for last frame: its lists open here.
@@ -1918,10 +1909,7 @@ impl Studio {
                 }
                 let maps = app.session.is_open() || app.loaded_halo1().is_some();
                 if let Some(label_width) = picker.filter(|_| maps) {
-                    if has_run {
-                        controls::strip_rule(ui);
-                    }
-                    if tips::told(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one")
+                    if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         crate::ui::controls::open_popup_below(ui, "viewport-placements");
@@ -1946,7 +1934,7 @@ impl Studio {
                     let _off = theme::off(ui, why);
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
-                    if has_run || (maps && !narrow) {
+                    if maps && !narrow {
                         if ui.item_rect_max()[0] + controls::menu_width(ui, "More") <= right {
                             ui.same_line();
                         } else {
@@ -2120,7 +2108,7 @@ impl Studio {
                     Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
                     Surface::Hud => {
                         if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
-                            hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
+                            file_dialog::hud_map(app).map(Answer::SaveAs)
                         } else {
                             None
                         }
@@ -2314,7 +2302,12 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 fn placement_filter(ui: &Ui, app: &mut App) {
     ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    tips::told(ui, ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(), "Filter: shows only the placements whose name or tag has these words");
+    tips::told_key(
+        ui,
+        ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(),
+        "Filter: shows only the placements whose name or tag has these words",
+        Bound::Shell(shortcuts::Command::Find),
+    );
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

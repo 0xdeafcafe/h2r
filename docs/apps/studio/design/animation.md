@@ -78,6 +78,10 @@ are [Rig](rig.md)'s.
 | Gesture | Does |
 |---|---|
 | Turn a bone, **Key as I go** on | Keys it at this frame |
+| G, R, S | Move, turn or size the bone picked [with the pointer](../component-kit.md#a-run). A bone is one size every way, so S takes no axis |
+| Q | Picks bones and changes nothing |
+| C | **Hold**: a hand or a foot takes its limb along, or goes alone |
+| Z | The light. With Move or Turn in hand and a bone picked it is an axis, as in the World |
 | K | Keys the picked bones, or the whole body with none picked |
 | Drop a sound or effect on the timeline | Starts it there |
 | Double click Moments | Adds one there and asks what it is |

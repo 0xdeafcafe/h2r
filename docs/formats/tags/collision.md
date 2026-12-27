@@ -20,7 +20,9 @@ surface as fan-triangulated polygons (one object per region/permutation/BSP);
 phmo gives the convex shapes in shape-local space (polyhedron hulls, boxes,
 UV-tessellated spheres and pills; rigid-body node placement is not applied).
 The file is only written when the model passes validation (a failing model
-neither creates nor, with `--force`, replaces a file). It goes through
+neither creates nor, with `--force`, replaces a file). Its first line is the
+mark of what is built from the player's disc
+([structure-pack.md](../../apps/studio/structure-pack.md#built-from-your-disc)). It goes through
 `safe_out::OutDir` with `create_new` semantics, one path component at a time
 from `.` (relative) or `/` (absolute), so nothing is overwritten without
 `--force` and a symlink anywhere in the parent chain is refused (canonicalise a

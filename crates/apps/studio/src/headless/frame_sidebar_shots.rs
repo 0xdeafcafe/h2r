@@ -270,14 +270,14 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         snap(&mut h, &mut app, &mut found, "home-failed-import");
         assert_eq!(repairs(&h), 1);
         h.scene.find("##start-disc").expect("there is still no disc");
-        let target = "Open Imports###home-attention-0";
+        let target = "Show it###home-attention-0";
         assert!(h.scene.items.iter().any(|i| i.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());
         assert_eq!(h1_store::key::Game::all()[app.imports.tab].dir(), "halo3");
         assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
-        assert!(app.imports.only_problems);
+        assert_eq!(app.imports.show, crate::app::games::Show::Needs);
         assert!(app.imports.query.is_empty());
     }
     found.done();
@@ -371,12 +371,11 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         snap(&mut h, &mut app, &mut found, "games-from-home");
         assert_eq!(strip(&app).1, "games");
-        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", ids[1])));
-        for (i, id) in ids.iter().enumerate() {
-            assert_eq!(h.scene.find(&format!("###games-row-source-{id}")).is_ok(), matches!(i, 1 | 2));
+        let rows = app.games_rows();
+        assert_eq!(app.games_picked(&rows).map(|r| &r.id), Some(&ids[1]), "the first that can be converted");
+        for id in &ids {
+            h.scene.find(&format!("##games-row-{id}")).unwrap();
         }
-        h.step(&mut app, &Step::Click("###games-show-all-sources".into(), Button::Left)).unwrap();
-        h.scene.find(&format!("###games-row-source-{}", ids[0])).unwrap();
         assert!(app.session.is_open() && app.content_progress().is_none());
     }
     found.done();
@@ -385,11 +384,6 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
 /// Whether the Library is a pane of page `screen`, and where it ends.
 fn library_of(h: &Headless, screen: &str) -> Option<f32> {
     h.scene.find(&format!("win:###pane-{screen}-library")).ok().map(|r| r.0[2])
-}
-
-/// Where the page window `title` starts.
-fn page_left(h: &Headless, title: &str) -> f32 {
-    h.scene.windows.iter().find(|w| w.name == title).unwrap_or_else(|| panic!("{title} is not drawn")).rect[0]
 }
 
 /// The Library is one pane, whatever page is in front: beside the World, a
@@ -446,18 +440,27 @@ fn the_library_is_one_pane_beside_every_page() {
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
         assert_eq!(library_of(&h, "home"), None);
-        for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
+        for key in ["games", "devices"] {
             app.open_page(key).unwrap();
             snap(&mut h, &mut app, &mut found, &format!("app-{key}"));
-            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0, "{key} has the whole width");
+            let left = |h: &Headless| h.scene.find(&format!("win:screen-{key}")).unwrap().0[0];
+            assert_eq!(library_of(&h, key), None, "{key} is without it");
+            let whole = left(&h);
+            // Devices has a pane of its own at the left: the Library comes in
+            // that place, in front of it, so the page starts past a pane
+            // before and after.
+            let own = |h: &Headless| h.scene.find(&format!("win:###pane-{key}-{key}")).is_ok();
+            let had = own(&h);
+            assert_eq!(had, key == "devices", "{key}");
             app.show_library(None);
             snap(&mut h, &mut app, &mut found, &format!("beside-{key}"));
-            let end = library_of(&h, "page").unwrap_or_else(|| panic!("shown beside {key}"));
-            assert!(page_left(&h, title) >= end - 0.5, "{key} starts where the Library ends");
+            let end = library_of(&h, key).unwrap_or_else(|| panic!("shown beside {key}"));
+            assert!(left(&h) >= end - 0.5 && (had || left(&h) > whole), "{key} starts where the Library ends");
+            assert!(!own(&h), "{key}: the Library is in front");
             assert!(app.library_open() && app.frame.panes.rect("library").is_some());
             app.close_library();
             snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
-            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0);
+            assert_eq!((library_of(&h, key), left(&h), own(&h)), (None, whole, had));
         }
 
         // A tag tool starts with it, and closed there it stays closed there.
@@ -544,4 +547,41 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     }
     drop(turn);
     found.done();
+}
+
+/// The system menu takes Cmd+N before the window sees it: on Home the key is
+/// handed back and opens the New list, and New scenario still answers a
+/// click, and the key on every page with no row for it.
+#[test]
+fn the_menus_new_key_on_home_opens_the_new_list() {
+    use dear_imgui_rs::Key;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-menu-key");
+    let Some(mut h) = super::gate::renderer(SIZES[0], 1.0) else { return };
+    let mut app = opened_level(&t);
+    h.frames(&mut app, 2).unwrap();
+    app.dispatch(Action::ShowHome);
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.home_front());
+
+    let row = "###menu-new-map";
+    assert!(h.scene.find(row).is_err());
+    h.pick_menu_item(&app, "new-map", true);
+    h.frames(&mut app, 3).unwrap();
+    h.scene.find(row).expect("the New list is open");
+    assert!(app.dialogs.new_map.is_none(), "the menu's own item ran too");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find(row).is_err());
+
+    h.pick_menu_item(&app, "new-map", false);
+    h.frames(&mut app, 1).unwrap();
+    assert!(app.dialogs.new_map.take().is_some(), "a click is New scenario");
+    h.frames(&mut app, 2).unwrap();
+
+    app.open_page("world").unwrap();
+    h.frames(&mut app, 3).unwrap();
+    h.pick_menu_item(&app, "new-map", true);
+    h.frames(&mut app, 1).unwrap();
+    assert!(app.dialogs.new_map.is_some(), "the World has no row for the key");
 }

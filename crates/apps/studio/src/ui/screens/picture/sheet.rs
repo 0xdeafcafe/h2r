@@ -3,6 +3,7 @@
 //! of the document's.
 
 use std::mem;
+use std::sync::Arc;
 
 use bitmap_edit::{
     Bucket, Combine, CopyFrom, Document, Error, Gradient, GradientKind, Ink, LayerId, Mask, MaskStart, MeshHit, MeshMap, NodeId, Place, Rect, Sample,
@@ -14,8 +15,9 @@ use super::hand::{Hand, Hold, On, Seen, Source};
 use super::inter::Inter;
 use super::laid::Laid;
 use super::layers::stays;
-use super::see::{See, Shown};
+use super::see::{Over, See, Shown};
 use crate::app::App;
+use crate::app::bitmap_preview::Skin;
 use crate::app::texture_editor::Clip;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -36,9 +38,21 @@ const NEAR: u32 = 3;
 const DROP: [f32; 2] = [44.0, 28.0];
 const GRID: f32 = 32.0;
 
+/// What a stroke that begins on the picture stays inside.
+pub(super) enum Within {
+    Anywhere,
+    /// A piece of what wears it, which is still being read.
+    Reading,
+    /// The pieces of it that lie where the stroke begins. One that begins
+    /// beside all of them goes anywhere.
+    Piece(Arc<Skin>),
+}
+
 /// How the picture is looked at, and what holds a tool back.
 pub(super) struct How<'a> {
     pub see: See,
+    /// What a glow is seen over.
+    pub over: Option<&'a Over>,
     /// Which of its copies: 0 is the picture.
     pub copy: u32,
     pub around: bool,
@@ -54,6 +68,7 @@ pub(super) struct How<'a> {
     pub lies: &'a [Mark<'a>],
     /// A press picks one of those faces: the tool in hand rests.
     pub picks: bool,
+    pub within: Within,
     /// Why nothing can be painted.
     pub off: Option<&'a str>,
 }
@@ -171,6 +186,9 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
                     if fourth {
                         d.set(id, bitmap_edit::Change::Fourth(true))?;
                     }
+                    if hold.copies() {
+                        d.set(id, bitmap_edit::Change::Relief(false))?;
+                    }
                     Ok(id)
                 })
             })?;
@@ -182,8 +200,9 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
 
 /// Starts a stroke of the tool in hand on what wears the picture, whose
 /// skin is `map`. A brush there is round, whatever its picture. `from` is
-/// the place on it that the copy brush begins to read.
-pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap, from: Option<MeshHit>) -> Result<(), String> {
+/// the place on it that the copy brush begins to read, and `within` what the
+/// stroke stays inside.
+pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap, from: Option<MeshHit>, within: Option<Mask>) -> Result<(), String> {
     let (id, target) = aim(app, hand.hold, how)?;
     let mut paint = hand.paint(doc(app).ok_or("No picture is open")?, id, target, None);
     let brush = &mut paint.brush;
@@ -192,7 +211,7 @@ pub(super) fn begin_on(app: &mut App, hand: &Hand, how: &How<'_>, map: &MeshMap,
     if let Some(at) = from {
         paint.ink = Ink::CloneOn { from: CopyFrom::Picture, at };
     }
-    app.picture_begin(&paint)?;
+    app.picture_begin_in(&paint, within)?;
     if !matches!(hand.hold, Hold::Eraser | Hold::Copy | Hold::Smooth) {
         app.textures.remember(hand.colour());
     }
@@ -358,7 +377,7 @@ impl Sheet {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, how: &How<'_>, run: &mut Run) -> EaselHit {
         let ui = cx.ui;
         self.follow_laid(cx.app, hand, run);
-        let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.copy);
+        let picture = self.shown.picture(cx.gpu, cx.app, how.see, how.over, how.copy);
         if let Some((_, size)) = picture {
             self.size = size;
         }
@@ -647,6 +666,11 @@ impl Sheet {
 
     /// Starts a stroke of the tool in hand at `at`.
     fn begin(&mut self, app: &mut App, hand: &mut Hand, how: &How<'_>, at: [f32; 2]) -> Result<(), String> {
+        let within = match &how.within {
+            Within::Anywhere => None,
+            Within::Reading => return Err("What wears the picture is still being read. Its pieces are there in a moment".to_owned()),
+            Within::Piece(skin) => skin.cover_at(at, hand.across.mirror)?,
+        };
         let from = if hand.hold == Hold::Copy {
             let here = (app.pixels.tag.as_deref(), app.pixels.at);
             let from = hand.from.as_mut().filter(|s| (Some(s.tag.as_str()), s.image) == here);
@@ -658,7 +682,7 @@ impl Sheet {
         };
         let (id, target) = aim(app, hand.hold, how)?;
         let paint = hand.paint(doc(app).ok_or("No picture is open")?, id, target, from);
-        app.picture_begin(&paint)?;
+        app.picture_begin_in(&paint, within)?;
         if let Err(why) = app.picture_go(|d| d.stroke_to(Sample::from(at))) {
             app.picture_cancel();
             return Err(why);
@@ -760,7 +784,7 @@ fn colour_at(app: &App, see: See, [x, y]: [u32; 2]) -> Option<[u8; 4]> {
     let [r, g, b, a] = (x < c.width() && y < c.height()).then(|| c.pixel(x, y))?;
     let grey = |v: u8| [v, v, v, 255];
     Some(match see {
-        See::Colour | See::Squares => [r, g, b, a],
+        See::Colour | See::Over | See::Squares => [r, g, b, a],
         See::Red => grey(r),
         See::Green => grey(g),
         See::Blue => grey(b),

@@ -90,6 +90,26 @@ fn stem_of(name: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(stem)
 }
 
+/// The folders of `stem`'s own under `<data>/<directory>/`.
+fn dirs_of(data: &Path, directory: &str, stem: &str) -> Vec<PathBuf> {
+    let entries = hostfs::read_dir(data.join(directory)).into_iter().flatten().flatten();
+    let own = entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && of_map(&e.file_name().to_string_lossy(), stem).is_some());
+    own.map(|e| e.path()).collect()
+}
+
+/// What the import wrote for the level `stem` outside the tag store: the
+/// files of its pack folders and its import lightmap bundles. Our own
+/// bakes are not among them.
+pub fn files_of_level(data: &Path, stem: &str) -> Vec<PathBuf> {
+    let packs = dirs_of(data, DIRECTORY, stem).into_iter().flat_map(|dir| {
+        let files = hostfs::read_dir(dir).into_iter().flatten().flatten();
+        files.filter(|e| e.file_type().is_ok_and(|t| t.is_file())).map(|e| e.path()).collect::<Vec<_>>()
+    });
+    let mut out: Vec<PathBuf> = packs.chain(dirs_of(data, lightmap_bundle::DIRECTORY, stem).iter().flat_map(|d| import_bundles(d))).collect();
+    out.sort();
+    out
+}
+
 /// The files directly in `dir` that are Halo 3 import lightmap bundles
 /// (`<hash>.h2lm` whose manifest is [`Manifest::is_import`]); our own bakes
 /// and any file that does not read are not.
@@ -139,8 +159,10 @@ pub fn sweep_unlisted(
     grace: Duration,
 ) -> std::io::Result<Vec<PathBuf>> {
     let tags = content::store::tags_root(data);
+    // A deleted level can come back while its files are there.
     let listed: BTreeSet<String> = h1_store::LevelEntry::list_in(h1_store::key::Game::Halo3, &tags)
         .into_iter()
+        .chain(h1_store::away::held(h1_store::key::Game::Halo3, &tags))
         .map(|e| e.stem.to_ascii_lowercase())
         .collect();
     let mut gone = Vec::new();
@@ -248,6 +270,21 @@ mod tests {
         for d in ["c-bsp0", "c-bsp1", "c-source-bsp0", "c-source-bsp1", "other-bsp0"] {
             assert!(m.join(d).is_dir(), "{d} stays");
         }
+    }
+
+    #[test]
+    fn a_levels_own_files_are_its_packs() {
+        let data = tempfile::tempdir().unwrap();
+        let m = data.path().join(DIRECTORY);
+        for d in ["c-bsp0", "c-source-bsp1", "cold-bsp0"] {
+            pack(&m.join(d), None);
+        }
+        // Not an import's bundle, so not the import's to give.
+        let bakes = data.path().join(lightmap_bundle::DIRECTORY).join("c-bsp0");
+        std::fs::create_dir_all(&bakes).unwrap();
+        std::fs::write(bakes.join("own.h2lm"), b"a bake").unwrap();
+        let want = [m.join("c-bsp0/textures.h2tp"), m.join("c-source-bsp1/textures.h2tp")];
+        assert_eq!(files_of_level(data.path(), "c"), want);
     }
 
     #[test]

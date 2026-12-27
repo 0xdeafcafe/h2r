@@ -1,7 +1,7 @@
 # Halo 1 unit, object and miscellaneous script builtins
 
 Status: **Built.**
-Code: `crates/games/h1-campaign/src/scripts/{unit_builtins,identified}.rs` (the converter), `crates/games/h1-runtime/src/h1_script_builtins.rs` (the runtime), `crates/games/h1-contract/src/unit_builtins.rs` (`RUNTIME_SLOTS`, shared by both).
+Code: `crates/games/h1-campaign/src/scripts/{unit_builtins,identified}.rs` (the converter), `crates/formats/hs/src/identified.rs` (the descriptors both name), `crates/games/h1-runtime/src/h1_script_builtins.rs` (the runtime), `crates/games/h1-contract/src/unit_builtins.rs` (`RUNTIME_SLOTS`, shared by both).
 
 | Layer | Does |
 |---|---|

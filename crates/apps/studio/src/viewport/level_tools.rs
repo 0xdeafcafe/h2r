@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, open_sky, path_tool,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
 use crate::app::environment::SkyPick;
@@ -210,8 +210,8 @@ pub(super) fn after_pick(stage: &mut dyn Stage, pointer: &Pointer, skip: usize, 
     // viewport").
     let sky = matches!(&actions[before..], [StageAction::Select(None)])
         && stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers).is_none();
-    // Quietly: no tool, tab or editor changes with it. The Clouds editor
-    // opens from Environment > Clouds or a double-click on the clouds.
+    // Quietly: no tool, tab or pane changes with it. The clouds' pane
+    // opens from the Sky tool's list or a double-click on the clouds.
     if let Some(state) = stage.sky_mut() {
         let pick = sky.then(|| sky_pick::open_sky_pick(pointer.ray.dir, state.has_clouds()));
         state.pick(pick);
@@ -253,6 +253,8 @@ impl ViewportView {
         pool_tool::overlay(ui, stage, camera, origin, size);
         // The Fog tool's ring and arrow.
         fog_tool::overlay(ui, stage, camera, origin, size);
+        // The mists that stand somewhere, and the picked one's handles.
+        mist_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
@@ -340,6 +342,10 @@ impl ViewportView {
         }
         // (viewport/fog_tool.rs)
         if fog_tool::input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/mist_tool.rs)
+        if mist_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // (viewport/light_tool.rs)

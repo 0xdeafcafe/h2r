@@ -9,7 +9,7 @@ use dear_imgui_rs::{StyleVar, Ui};
 
 use super::controls;
 use super::kit::feedback::{self, Level};
-use super::kit::field::TextField;
+use super::kit::field::{TextField, returned};
 use super::kit::icon::Icon;
 use super::kit::menu;
 use super::kit::row::Row;
@@ -151,6 +151,7 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if TextField::new("edit-target-name", tip, "The new package's name", w).show(ui, &mut picker.new_name) {
         picker.error = None;
     }
+    let returned = returned(ui);
     // The ID the name makes is checked before anything closes: for one that
     // is taken there is that package, or the next ID that is free.
     let check = new_package(&picker.new_name, &app.known_packages());
@@ -172,7 +173,7 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
     }
     gap(ui);
-    match menu::dialog_foot(ui, "edit-target", "Make the package", false, check.refusal().as_deref()) {
+    match menu::dialog_foot_typed(ui, "edit-target", "Make the package", check.refusal().as_deref(), returned) {
         Some(true) => answer = Some(EditChoice::New(picker.new_name.clone())),
         Some(false) => answer = Some(EditChoice::Cancel),
         None => {}

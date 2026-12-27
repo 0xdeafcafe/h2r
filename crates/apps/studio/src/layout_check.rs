@@ -203,6 +203,10 @@ pub fn check(items: &[Item], windows: &[Window], display: [f32; 2]) -> Vec<Findi
         }
         // Overlaps with the widgets after it in its window.
         for j in &items[n + 1..] {
+            // Two that are where they should be are as near as they should be.
+            if i.exact && j.exact {
+                continue;
+            }
             if j.window != i.window || holds(i.rect, j.rect) || holds(j.rect, i.rect) {
                 continue;
             }
@@ -262,7 +266,7 @@ pub fn check_items(items: &[Item], windows: &[Window]) -> Vec<Finding> {
         let s = size(i.rect);
         // A splitter or a rule is thin on purpose; a squeezed field or
         // button is a line high.
-        if !is_internal(&i.label) && s[0] < MIN_WIDTH && s[1] < 4.0 * MIN_WIDTH {
+        if !i.exact && !is_internal(&i.label) && s[0] < MIN_WIDTH && s[1] < 4.0 * MIN_WIDTH {
             out.push(Finding {
                 kind: Kind::Narrow,
                 window: i.window.clone(),
@@ -317,7 +321,7 @@ pub fn check_items(items: &[Item], windows: &[Window]) -> Vec<Finding> {
 pub fn check_text(items: &[Item], width_of: impl Fn(&str) -> Option<f32>) -> Vec<Finding> {
     items
         .iter()
-        .filter(|i| is_widget(i))
+        .filter(|i| is_widget(i) && !i.exact)
         .filter_map(|i| {
             let text = visible_text(&i.label)?;
             (width_of(text)? > size(i.rect)[0] + SLOP).then(|| Finding {
@@ -340,6 +344,7 @@ mod tests {
             label: label.into(),
             window: window.into(),
             rect,
+            exact: false,
         }
     }
 
@@ -505,6 +510,28 @@ mod tests {
         let got = check_items(&items, std::slice::from_ref(&w));
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!((got[0].kind, got[0].item.as_str()), (Kind::Narrow, "##path"));
+    }
+
+    /// A timeline's keys stand at their times: near one another and thin,
+    /// they are right. A button over one of them is not, nor is a key that
+    /// a window cuts.
+    #[test]
+    fn what_stands_where_it_should_is_only_held_against_the_rest() {
+        let w = window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
+        let exact = |label, rect| Item { exact: true, ..item(label, "w", rect) };
+        let keys = [exact("##key-1", [40.0, 10.0, 52.0, 22.0]), exact("##key-2", [43.0, 10.0, 55.0, 22.0]), exact("Shot##clip", [100.0, 10.0, 104.0, 26.0])];
+        let windows = std::slice::from_ref(&w);
+        let mut got = check(&keys, windows, [300.0, 200.0]);
+        got.extend(check_items(&keys, windows));
+        got.extend(check_text(&keys, |_| Some(30.0)));
+        assert!(got.is_empty(), "{got:?}");
+
+        let [near, ..] = &keys;
+        // Not all of the key: what lies whole inside another is a part of it.
+        let over = [near.clone(), item("##button", "w", [43.0, 12.0, 90.0, 40.0])];
+        assert_eq!(check(&over, windows, [300.0, 200.0])[0].kind, Kind::Overlap);
+        let cut = [exact("##key-3", [294.0, 10.0, 306.0, 22.0])];
+        assert_eq!(check(&cut, windows, [400.0, 200.0])[0].kind, Kind::Clipped);
     }
 
     #[test]

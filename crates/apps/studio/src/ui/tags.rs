@@ -15,11 +15,12 @@ use map::FourCC;
 use tags::repo::TagKey;
 
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
+use crate::app::tag_view::TagView;
 use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
-use crate::app::{Action, App, Doc, NavAction, tag_api};
+use crate::app::{Action, App, NavAction, tag_api};
 use crate::fields::{self, PanelState};
 #[cfg(feature = "native")]
 use crate::play::issues::IssueIndex;
@@ -77,10 +78,6 @@ pub struct TagsUi {
     pub fx: fields::fx::FxUi,
     /// The picture a model's Preview pane shows (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
-    /// The Clouds editor's state: the `clds` tab's and its window's
-    /// (`super::clouds_editor`).
-    #[cfg(feature = "native")]
-    pub clouds: super::clouds_editor::CloudsEditorUi,
     pub(in crate::ui) visual: preview::Visual,
     pub(in crate::ui) sound: preview::Sound,
     scopes: HashMap<(TagKey, String), Scope>,
@@ -131,7 +128,7 @@ impl TagsUi {
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
-        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        if let Some(link) = app.drawn_link_mut()
             && link.address == address
         {
             link.scope = scope.clone();
@@ -150,7 +147,7 @@ impl TagsUi {
             return;
         };
         let address = Address::tag(key);
-        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        if let Some(link) = app.drawn_link_mut()
             && link.address == address
             && link.scope != *scope
         {
@@ -168,6 +165,48 @@ fn group_text(g: FourCC) -> String {
 /// a pane's scroll is clamped to the last frame's content, which was the
 /// other tab's.
 const RESTORE_FRAMES: u8 = 3;
+
+/// The form of the tag that rests beside the page in front (`app::split`):
+/// what it was left at, and what it draws with. It trades places with the
+/// window's own while that half draws, and for good when it comes to the
+/// front. What the panes, the exports and the scopes keep is the window's.
+#[derive(Default)]
+pub(in crate::ui) struct Resting {
+    form: TagsUi,
+    live: TagView,
+    settings: fields::ViewSettings,
+}
+
+impl Resting {
+    pub(in crate::ui) fn trade(&mut self, st: &mut TagsUi, app: &mut App) {
+        use std::mem::swap;
+        let of = &mut self.form;
+        swap(&mut of.panel, &mut st.panel);
+        swap(&mut of.data_active, &mut st.data_active);
+        swap(&mut of.jump, &mut st.jump);
+        swap(&mut of.beside, &mut st.beside);
+        swap(&mut of.focus, &mut st.focus);
+        swap(&mut of.header, &mut st.header);
+        swap(&mut of.drawn, &mut st.drawn);
+        swap(&mut of.restore, &mut st.restore);
+        swap(&mut of.changes, &mut st.changes);
+        swap(&mut of.found, &mut st.found);
+        swap(&mut of.bands, &mut st.bands);
+        swap(&mut self.live, &mut app.tag_views.live);
+        let mine = app.tag_fields.take_view();
+        app.tag_fields.put_view(std::mem::replace(&mut self.settings, mine));
+    }
+
+    /// Park its view with the tabs', for when the tag comes to the front.
+    pub(in crate::ui) fn park(&mut self, st: &mut TagsUi, app: &mut App) {
+        self.trade(st, app);
+        st.show_view(app, "");
+        self.trade(st, app);
+        *self = Self::default();
+        // The form in front may go back to a window of another name.
+        st.restore = RESTORE_FRAMES;
+    }
+}
 
 impl TagsUi {
     /// The tag `t` is in front of a page: its view comes back with it, the
@@ -249,10 +288,7 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
 /// Open the tag `id` of the document shown, in a tab when it is the open
 /// map's. ([`NavAction::Go`] alone moves within the tag in front.)
 pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) {
-    actions.push(match app.browsing() {
-        Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
-        None => Action::OpenDoc(Doc::Tag(id)),
-    });
+    actions.push(app.brings(id));
 }
 
 /// Why this tag cannot be edited here, whole on a line over the page. A
@@ -341,9 +377,9 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
     st.panel.follow(app);
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
-    if view.id == super::clouds_editor::TAB {
-        // The Clouds tab draws with the app mutable: it edits the tag.
-        super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
+    if view.id == super::clouds_tab::TAB {
+        // The Clouds tab draws with the app mutable: it opens the World.
+        super::clouds_tab::tab(ui, app, id);
     } else {
         let mut cx = fields::rich::ViewCx {
             gpu,
@@ -405,7 +441,8 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         app.shown_map_name().or_else(|| app.session.map_name()).unwrap_or_default().to_owned(),
         *tag, path.clone(),
     ));
-    if st.focus != focus {
+    // The form that rests goes nowhere: what is asked for is the front's.
+    if st.focus != focus && !app.rests() {
         st.panel.clear_field_focus();
         if let Some((tag, path)) = &want
             && let Ok(field) = tag_api::field_focus(doc, *tag, path)

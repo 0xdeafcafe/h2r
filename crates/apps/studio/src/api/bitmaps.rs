@@ -157,7 +157,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_RESHAPE,
-        "Ask for a new size and/or format for an image (`format`: a8, y8, ay8, a8y8, rgb565, argb1555, argb4444, xrgb8888, argb8888, dxt1, dxt3, dxt5, or `auto`, which keeps the image's format when it holds the painted alpha and otherwise takes dxt1 for opaque and cut-out pictures and dxt5 for blended ones, or x8r8g8b8/a8r8g8b8 when a side is not a power of two; what is left out keeps its value). A save writes the image whole at that size: every layer resampled, every LOD it stores re-encoded and appended to the map, the record's size, format, flags and mips patched. A cube stays square, DXT needs power of two sides, a side that is not a power of two is linear without mips. Refused now when the save would refuse. One undo step; `doc.close` with `discard` drops it. Giving the image's own size and format clears it",
+        "Ask for a new size and/or format for an image (`format`: a8, y8, ay8, a8y8, rgb565, argb1555, argb4444, xrgb8888, argb8888, dxt1, dxt3, dxt5, p8bump, or `auto`, which keeps the image's format when it holds the painted alpha and otherwise takes dxt1 for opaque and cut-out pictures and dxt5 for blended ones, or x8r8g8b8/a8r8g8b8 when a side is not a power of two; bumps are p8bump, one byte a pixel into the game's list of 256 directions, where a disc is open and their sides are powers of two, and argb8888 otherwise; what is left out keeps its value). A save writes the image whole at that size: every layer resampled (its colour weighed by its alpha only where that says how clear it is), every LOD it stores re-encoded and appended to the map, the record's size, format, flags and mips patched. A cube stays square, DXT needs power of two sides, a side that is not a power of two is linear without mips. Refused now when the save would refuse. One undo step; `doc.close` with `discard` drops it. Giving the image's own size and format clears it",
         r#"{"bitmap":"string","image?":"integer","width?":"integer","height?":"integer","format?":"string"}"#,
         r#"{"bitmap":"string","image":"integer","reshape":"{width,height,format}|null","edited":"boolean"}"#,
         r#"{"bitmap":"floor","width":8,"height":8,"format":"dxt1"}"#,
@@ -474,7 +474,7 @@ fn edit(app: &mut App, tag: TagId, l: LayerId, op: BitmapOp) -> Reply {
 /// A pixel format by the name its tag gives it, case blind (`dxt5`).
 fn format_of(s: &str) -> Result<PixelFormat, RpcError> {
     use PixelFormat as F;
-    const ALL: [F; 12] = [
+    const ALL: [F; 13] = [
         F::A8,
         F::Y8,
         F::Ay8,
@@ -487,6 +487,7 @@ fn format_of(s: &str) -> Result<PixelFormat, RpcError> {
         F::Dxt1,
         F::Dxt3,
         F::Dxt5,
+        F::P8Bump,
     ];
     let key = s.to_ascii_lowercase().replace(['_', '-'], "");
     ALL.into_iter()

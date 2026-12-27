@@ -36,12 +36,23 @@ pub struct Snapshot {
     pub halo2_vista: Option<PathBuf>,
     inputs: BTreeMap<Kind, Vec<FileStamp>>,
     explicit_halo2: Option<PathBuf>,
+    places: Vec<PathBuf>,
+    away: Vec<PathBuf>,
 }
 
 impl Snapshot {
     /// Inspect the folder and any explicitly selected Halo 2 image.
     pub fn gather(folder: &Path, explicit_halo2: Option<&Path>) -> Self {
-        let facts = Facts::gather_with_disc(folder, explicit_halo2);
+        Self::gather_with(folder, explicit_halo2, &[], &[])
+    }
+
+    /// [`Self::gather`], with the discs and folders somebody added that are
+    /// outside the folder, and without those they took `away`
+    /// ([`Facts::gather_with_places`]).
+    pub fn gather_with(folder: &Path, explicit_halo2: Option<&Path>, places: &[PathBuf], away: &[PathBuf]) -> Self {
+        let explicit = explicit_halo2.filter(|p| p.is_file()).map(Path::to_owned);
+        let read: Vec<PathBuf> = explicit.into_iter().chain(places.iter().cloned()).collect();
+        let facts = Facts::gather_with_places(folder, &read, away);
         let discovery = registry().discover(&facts);
         let mut scan = Scan::default();
         let mut levels = Vec::new();
@@ -86,12 +97,14 @@ impl Snapshot {
             halo2_vista,
             inputs,
             explicit_halo2: explicit_halo2.map(Path::to_owned),
+            places: places.to_vec(),
+            away: away.to_vec(),
         }
     }
 
     /// Recheck the picked sources before starting a write after a picker has been open.
     pub fn recheck(&self, picks: &[Kind]) -> Result<(), String> {
-        let current = Self::gather(&self.folder, self.explicit_halo2.as_deref());
+        let current = Self::gather_with(&self.folder, self.explicit_halo2.as_deref(), &self.places, &self.away);
         // A converter may use several editions and the base disc beside them.
         // Recheck every input to the selected parts, including newly appeared files.
         use cmd_import::schedule::Part;
@@ -398,6 +411,30 @@ mod tests {
         assert_eq!(kinds(&s), [Kind::Halo1Pc]);
         assert_eq!(s.sources[0].maps, ["a10"]);
         assert!(s.unknown.is_empty(), "{:?}", s.unknown);
+    }
+
+    #[test]
+    fn a_place_outside_the_folder_is_read_with_it_and_once() {
+        let d = tempfile::tempdir().unwrap();
+        let (folder, away) = (d.path().join("disc"), d.path().join("Downloads"));
+        write(&folder.join("ce"), "a.map", &head(b"daeh", 0x261));
+        write(&away.join("maps"), "a10.map", &head(b"daeh", 7));
+        let xbox = image(&[
+            Node::File("default.xbe", xbe(0x4D53_0004)),
+            Node::Dir("maps", vec![Node::File("b30.map", head(b"daeh", 5))]),
+        ]);
+        // A disc needs no name of a disc once somebody picked it.
+        write(&away, "halo", &xbox);
+        let gone = away.join("gone.iso");
+        let places = [away.join("halo"), away.join("maps"), folder.join("ce"), gone];
+        let snap = Snapshot::gather_with(&folder, None, &places, &[]);
+        assert_eq!(kinds(&snap.scan), [Kind::Halo1Xbox, Kind::Halo1Pc, Kind::Halo1Ce]);
+        snap.recheck(&[Kind::Halo1Pc]).unwrap();
+        write(&away.join("maps"), "b30.map", &head(b"daeh", 7));
+        assert!(snap.recheck(&[Kind::Halo1Pc]).is_err());
+        assert_eq!(kinds(&Snapshot::gather(&folder, None).scan), [Kind::Halo1Ce]);
+        let away = [away.join("halo"), folder.join("ce")];
+        assert_eq!(kinds(&Snapshot::gather_with(&folder, None, &places, &away).scan), [Kind::Halo1Pc]);
     }
 
     #[test]

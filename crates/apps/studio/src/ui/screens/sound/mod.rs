@@ -23,6 +23,7 @@ use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::Item;
+use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{drag, feedback, keys as kit_keys, menu};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -394,14 +395,16 @@ impl Sound {
         let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map(|r| r.seconds());
         if let Some(taken) = taken {
             let words = format!("Recording {}", says_time((taken * 1000.0) as u64, 1000));
-            if feedback::empty(ui, "sound-recorded", Icon::Record, &words, "It is a clip as soon as it ends", Some(("End the take", "Keeps it")), room) {
+            let end = Some(("End the take", "Keeps it", Bound::Panel(RECORD)));
+            if feedback::empty_keyed(ui, "sound-recorded", Icon::Record, &words, "It is a clip as soon as it ends", end, room) {
                 side::leave(cx, id);
             }
             return;
         }
+        let bring = Some(("Import", "Picks a file", Bound::Panel("Import a sound")));
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
-        } else if feedback::empty(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", Some(("Import", "Picks a file")), room) {
+        } else if feedback::empty_keyed(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", bring, room) {
             import(cx, id);
         }
         if let Some(what) = drag::land(ui, [x, y], [x + room[0], y + room[1]], tracks::takes)

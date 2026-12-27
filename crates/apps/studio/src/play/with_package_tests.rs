@@ -7,15 +7,18 @@ use crate::play::testing::Temp;
 use crate::play::testing::fake::{own_at_rest, until};
 use crate::play::tests::move_flag;
 
-/// The invented map open from an invented disc, with the package `mine`,
-/// which saves go to and which adds a tag of `source`.
+/// The invented map, laid out as a retail one is, open from an invented
+/// disc, with the package `mine`, which saves go to and which adds a tag of
+/// `source`. The scratch directory has the same map as `example.map`.
 fn on_disc(tag: &str, source: &str) -> (Temp, App, Play) {
     let t = Temp::new(tag);
     let disc = t.0.join("disc");
     std::fs::create_dir_all(disc.join("maps")).unwrap();
     std::fs::write(disc.join("default.xbe"), b"invented").unwrap();
     let map = disc.join("maps/example.map");
-    std::fs::copy(t.map("example"), &map).unwrap();
+    for at in [&map, &t.0.join("example.map")] {
+        std::fs::write(at, scenario_edit::fixture::fixture_retail()).unwrap();
+    }
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.edits_to_target();

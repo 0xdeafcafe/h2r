@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub use level_picture::LevelLook;
 pub use level_picture::dress::Pool;
 use serde::{Deserialize, Serialize};
+pub use level_mist::Shown;
 pub use sky_edit::Veils;
 
 pub mod method {
@@ -84,6 +85,11 @@ pub struct OpenParams {
     /// (`scenario_edit::Session::is_custom`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub custom: bool,
+    /// Object tags to read besides those the level places, so that
+    /// `level.place` can place them: `group:path`, such as
+    /// `scen:objects\a\b`. One the map does not have is a gap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<String>,
     /// The open level again, from a file with its edits: the picture,
     /// camera, placements and images stay until it is read, and stay for
     /// good when it does not read. Refused for a level of another name.
@@ -245,6 +251,10 @@ pub struct AirParams {
     /// The level's own fog is drawn without it. An empty one is clear air.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<Veils>,
+    /// Its mists as volumes, at an hour, which Retail's lighting draws none
+    /// of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mist: Option<Shown>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian

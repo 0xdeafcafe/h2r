@@ -47,11 +47,12 @@ pub mod changes_rows;
 pub mod changes_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
-/// What a cloud cover does to the light.
-pub mod clouds {
-    mod weather;
-    pub use weather::Weather;
-}
+#[path = "browser/clouds.rs"]
+pub mod clouds;
+pub mod clouds_hands;
+pub mod clouds_render;
+pub mod clouds_style;
+pub mod clouds_view;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -94,9 +95,14 @@ pub mod graph_picture;
 pub(crate) mod in_hands;
 pub mod index_links;
 pub mod interact;
+mod kept;
 pub(crate) mod into_package;
 pub mod kinds;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 pub mod level_tab;
 pub mod level_values;
 /// Which map a level's light is kept for.
@@ -104,8 +110,6 @@ pub mod light_sets {
     mod of_map;
     pub use of_map::{bare, map_of};
 }
-pub mod level_file;
-mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
@@ -115,6 +119,9 @@ pub mod lipsync;
 pub mod lipsync_face;
 pub mod log;
 mod kept_geometry;
+pub mod level_file;
+mod level_patches;
+mod save_to_package;
 mod map_facts;
 /// A package's own picture.
 pub mod map_cards {
@@ -150,7 +157,7 @@ pub mod package_doc {
     mod patches_file;
     mod read;
     pub(crate) use document::Document;
-    pub(super) use files::{Moved, keep_item, sound_sources};
+    pub(super) use files::{Moved, keep_item, relock, sound_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
@@ -165,13 +172,22 @@ pub(crate) mod object_light;
 pub mod package_journal;
 pub mod package_set;
 pub mod package_stack;
+/// What a state of the window's panels offers. The states are h2studio's.
+pub mod panel_state {
+    mod fix;
+    pub use fix::{Fix, action_does};
+}
 mod own_picture;
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
 pub mod picture_copies;
 pub mod picture_files;
+mod picture_home;
+pub mod picture_lacks;
 pub mod picture_levels;
+pub(crate) mod picture_material;
+mod picture_press;
 pub mod pixels;
 pub mod pools;
 pub mod pose_backdrop_gpu;
@@ -202,6 +218,7 @@ pub(crate) mod shader_users;
 pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
+pub mod split;
 pub(crate) mod source_asset;
 pub mod sound_mouth;
 pub mod sound_replace;
@@ -232,9 +249,12 @@ mod stage {
     mod sky;
 }
 pub mod sky_list;
+pub mod sky_outside;
 pub mod sky_pick;
 pub mod sky_place;
 pub mod sky_scene;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
@@ -269,8 +289,6 @@ mod documents;
 mod geometry_page;
 #[path = "browser/level_art.rs"]
 mod level_art;
-#[path = "browser/level_kept.rs"]
-mod level_kept;
 #[path = "browser/level_objects.rs"]
 mod level_objects;
 #[path = "browser/level_scenery.rs"]
@@ -285,6 +303,8 @@ mod materials;
 pub(crate) mod object_picture;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
+#[path = "browser/sky_parts.rs"]
+mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/pending_edits.rs"]
@@ -395,6 +415,8 @@ pub enum Action {
     Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
+    /// What is done to the picked mist.
+    Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
     /// What is done to a bitmap of the map, or to a picture that is painted.
     Bitmap(textures::BitmapAction),
@@ -489,7 +511,14 @@ pub struct App {
     pub fog: level_fog::FogTool,
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     sky_scene: sky_scene::State,
+    /// The Skybox screen, and its shelf of the game's skies.
+    pub sky_screen: sky_screen::State,
+    pub sky_shelf: sky_shelf::State,
+    /// The skies the maker kept.
+    my_skies: sky_place::Mine,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
@@ -511,9 +540,6 @@ pub struct App {
     pub cinematics: CinematicsTool,
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub(crate) piece_models: piece_models::PieceModels,
-    /// Where the open level is kept.
-    pub level_file: level_file::LevelFile,
-    level_kept: level_kept::LevelKept,
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
@@ -567,6 +593,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
     /// What is changed of the open map's bitmaps.
@@ -595,8 +622,13 @@ pub struct App {
     map_class: Option<content::package::MapScope>,
     /// The package the geometry asked for with the map is from.
     laid_from: Option<String>,
-    /// What a package has of the edited meshes.
-    meshes_kept: geometry_page::MeshesKept,
+    /// Where the open level is kept ([`level_file`]).
+    pub level_file: level_file::LevelFile,
+    /// The geometry whose patch the disc's worker is making, and the level it
+    /// is of (`App::level`).
+    geometry_sent: Option<(u64, scenario_edit::GeometryChanges)>,
+    /// The same of the last one that went into a package.
+    geometry_in: Option<(u64, scenario_edit::GeometryChanges)>,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
@@ -630,7 +662,11 @@ impl App {
             lighting_tool: Default::default(),
             fog: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
+            my_skies: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
             bsp: Default::default(),
@@ -640,8 +676,6 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            level_file: Default::default(),
-            level_kept: Default::default(),
             structures: Default::default(),
             level_art: Default::default(),
             level_objects: Default::default(),
@@ -685,6 +719,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            picture_material: Default::default(),
             anim: Default::default(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
@@ -702,7 +737,9 @@ impl App {
             map: None,
             map_class: None,
             laid_from: None,
-            meshes_kept: Default::default(),
+            level_file: Default::default(),
+            geometry_sent: None,
+            geometry_in: None,
             recent: Vec::new(),
             start: Default::default(),
         };
@@ -834,8 +871,10 @@ impl App {
     /// Whose the next step is while a tool of the World that has edits of its
     /// own is in hand; `None` for the level's.
     fn tool_steps(&self, undo: bool) -> Option<Steps> {
-        if self.front_page() != shell::Page::World {
-            return None;
+        match self.front_page() {
+            shell::Page::World => {}
+            shell::Page::Sky => return self.environment_can_undo(undo).then_some(Steps::Environment),
+            _ => return None,
         }
         let mut chain = Vec::new();
         if self.water.takes_undo() {
@@ -1054,7 +1093,7 @@ impl App {
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("added {kind:?} {n}"));
+                    self.info(format!("added {} {n}", kind.noun()));
                 }
             }
             Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
@@ -1099,6 +1138,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Fog(action) => {
+                let done = self.fog_act(&action);
+                self.fog_said(done);
+            }
             Action::Mix(action) => self.run_mix(action),
             Action::Bitmap(action) => self.run_bitmap(action),
             Action::SavePicture(doc) => self.save_own_picture(doc),
@@ -1113,7 +1156,7 @@ impl App {
                 self.run_cinematic(CinematicAction::Save(None));
             }
             Action::Save => {
-                if let Err(why) = self.save_map_tags() {
+                if let Err(why) = self.save_open_map() {
                     self.error(why);
                 }
             }
@@ -1210,9 +1253,10 @@ impl App {
         }
     }
 
-    /// Where the tools keep their documents: the packages in the page's files.
-    pub(crate) fn tool_store(&self) -> desk::HostStore {
-        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level: self.level_file.package.clone(), opened: None }
+    /// Where the tools keep their documents, of the page's files.
+    fn tool_store(&self) -> desk::HostStore {
+        let level = self.level_file.package.clone();
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level, opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
@@ -1288,6 +1332,11 @@ impl Stage for App {
 
     fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
         (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
+    }
+
+    fn mists(&mut self) -> Option<&mut dyn crate::viewport::stage::Mists> {
+        let there = self.world_tool() == world_tool::WorldTool::Fog && self.mist_off().is_none();
+        there.then_some(self as &mut dyn crate::viewport::stage::Mists)
     }
 
     fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {

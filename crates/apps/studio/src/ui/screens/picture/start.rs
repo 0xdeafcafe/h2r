@@ -314,7 +314,7 @@ impl NewPicture {
                 self.size = Some(size);
             }
             let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
-            side::own_facts(ui, &path, size);
+            side::own_facts(ui, app, &path, size);
         }
         self.folded = !open;
     }
@@ -409,8 +409,10 @@ impl Screen for NewPicture {
         let ui = cx.ui;
         let views = &VIEWS[..VIEWS.len() - 1];
         let mut to = None;
-        bar::ends(ui, cx.room[0], tabs::switch_width(ui, views), |end| match end {
-            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, Some(NOT_YET)),
+        let right = tabs::switch_width(ui, views);
+        let room = cx.room[0] - right - 2.0 * bar::GAP;
+        bar::ends(ui, cx.room[0], right, |end| match end {
+            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, None, Some(NOT_YET), room),
             bar::End::Right => to = tabs::switch(ui, "new-picture-view", views, 0),
         });
         if to == Some(super::View::Make as usize) && NO_MAKER.is_none() {

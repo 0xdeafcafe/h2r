@@ -1,4 +1,5 @@
-//! Names for the builtins no scenario calls, from a script documentation
+//! Every builtin's name and where it comes from ([`Naming`]), and names for
+//! the builtins no scenario calls from a script documentation
 //! listing the user supplies (the `hs_doc` text the retail editing kit's
 //! script documentation is), read at run time and never stored.
 //! docs/formats/hs/haloscript.md, "Builtin names from a documentation listing".
@@ -27,7 +28,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::{Catalog, Result, invalid};
+use crate::{Catalog, Learnt, Result, identified, invalid};
 
 /// One signature and its description.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,14 +173,37 @@ fn is_word(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Where a builtin's name comes from.
+/// Where a builtin's name comes from, the surest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameFrom {
-    /// A scenario calls it by this name.
+    /// The scenario at hand calls it by this name.
     Map,
+    /// The host adds it ([`crate::HOST_BUILTINS`]).
+    Host,
+    /// Another map of the disc calls it by this name ([`Learnt::map`]).
+    Disc,
+    /// Halo 1's name for it ([`identified::by_halo1`]).
+    Halo1,
     /// The documentation listing's entry with this index in
     /// [`ScriptDoc::functions`].
     Doc(usize),
+    /// The name of its Rust body ([`identified::by_code`]): the function's
+    /// own may be another.
+    Code,
+}
+
+impl NameFrom {
+    /// Its id in the API and the working copy's context.
+    pub fn id(self) -> &'static str {
+        match self {
+            NameFrom::Map => "map",
+            NameFrom::Host => "host",
+            NameFrom::Disc => "disc",
+            NameFrom::Halo1 => "halo1",
+            NameFrom::Doc(_) => "doc",
+            NameFrom::Code => "code",
+        }
+    }
 }
 
 /// What the listing named.
@@ -204,15 +228,28 @@ pub struct Naming {
 }
 
 impl Naming {
-    /// The catalog's own names (from scenarios), and with a listing the
-    /// names it gives by signature as the module comment says.
+    /// [`Self::of`] with nothing learnt from other maps.
     pub fn new(catalog: &Catalog, doc: Option<&ScriptDoc>) -> Self {
+        Self::of(catalog, &Learnt::default(), doc)
+    }
+
+    /// The catalog's own names (from its scenario and the host), what the
+    /// disc's other maps call the rest, Halo 1's names, with a listing the
+    /// names it gives by signature as the module comment says, then the
+    /// names of the Rust bodies.
+    pub fn of(catalog: &Catalog, learnt: &Learnt, doc: Option<&ScriptDoc>) -> Self {
         let mut names: Vec<Option<(String, NameFrom)>> = catalog
             .functions()
             .iter()
-            .map(|f| f.name().map(|n| (n.to_owned(), NameFrom::Map)))
+            .enumerate()
+            .map(|(i, f)| match f.name() {
+                Some(n) => Some((n.to_owned(), if f.is_host() { NameFrom::Host } else { NameFrom::Map })),
+                None => learnt.name(i).map(|n| (n.to_owned(), NameFrom::Disc)),
+            })
             .collect();
+        fill(&mut names, identified::by_halo1(catalog), NameFrom::Halo1);
         let report = doc.map(|doc| name_from_doc(catalog, doc, &mut names));
+        fill(&mut names, identified::by_code(catalog), NameFrom::Code);
         Self { names, report }
     }
 
@@ -245,6 +282,15 @@ impl Naming {
     }
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
+    }
+}
+
+/// Gives the unnamed of `rows` their names.
+fn fill(names: &mut [Option<(String, NameFrom)>], rows: Vec<(usize, &str)>, from: NameFrom) {
+    for (i, name) in rows {
+        if let Some(none @ None) = names.get_mut(i) {
+            *none = Some((name.to_owned(), from));
+        }
     }
 }
 
@@ -318,6 +364,9 @@ fn name_from_doc(
             report.disagree.push(name.clone());
         }
     }
+    // Of two builtins with the entry's name, one may take other arguments.
+    let agree = |name: &String| anchors.iter().any(|&(_, d)| entries[d].name == *name);
+    report.disagree.retain(|name| !agree(name));
     let chain = longest_increasing(&anchors);
     report.anchors = chain.len();
 
@@ -570,5 +619,36 @@ mod tests {
         let r = n.report.unwrap();
         assert_eq!((r.anchors, r.named), (0, 0));
         assert!(r.disagree.is_empty());
+    }
+
+    /// A name nearer the scenario at hand wins, and each says where it is from.
+    #[test]
+    fn a_builtin_takes_the_surest_name_there_is() {
+        use crate::fixture::Tables;
+        use crate::identified::{CODE, HALO1, tests::catalog};
+
+        let mut c = catalog(HALO1.iter().chain(CODE)).with_host_builtins();
+        let calls = |names: &[(u16, &str)]| {
+            let mut t = Tables::new();
+            for (i, (index, name)) in names.iter().enumerate() {
+                let root = t.call(*index, name, 0, &[]);
+                t.script(&format!("script_{i}"), 0, 0, root);
+            }
+            t.scenario()
+        };
+        c.observe(&calls(&[(600, "invented_here")])).unwrap();
+        let elsewhere = calls(&[(600, "invented_there"), (601, "invented_other"), (270, "invented_cheat")]);
+        let mut fresh = c.clone();
+        fresh.functions[600].name = None;
+        let learnt = Learnt::of("tower", &elsewhere, &fresh).unwrap();
+        let n = Naming::of(&c, &learnt, None);
+        let said = |i| n.name(i).zip(n.from(i));
+        assert_eq!(said(600), Some(("invented_here", NameFrom::Map)));
+        assert_eq!(said(601), Some(("invented_other", NameFrom::Disc)));
+        assert_eq!(said(270), Some(("invented_cheat", NameFrom::Disc)));
+        assert_eq!(said(271), Some(("cheat_all_weapons", NameFrom::Halo1)));
+        assert_eq!(said(126), Some(("physics_constants_reset", NameFrom::Code)));
+        assert_eq!(said(crate::RETAIL_BUILTINS), Some(("sun_set", NameFrom::Host)));
+        assert_eq!(said(602), None);
     }
 }

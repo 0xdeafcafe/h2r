@@ -54,6 +54,7 @@ pub mod window_capture;
 mod favourites;
 mod kept;
 mod kept_geometry;
+mod save_to_package;
 pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
@@ -94,6 +95,7 @@ mod navigation;
 mod desk;
 mod stage;
 pub mod level_catalog;
+mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
@@ -131,7 +133,11 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod day_rows;
+mod fog_shore;
 pub mod level_fog;
+pub mod looks;
+pub mod mist_places;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -144,6 +150,7 @@ pub mod profiler;
 pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
@@ -158,7 +165,14 @@ pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
 pub mod sky_place;
+/// The page's, which its own build has no tests for.
+#[cfg(test)]
+#[path = "app/browser/sky_parts.rs"]
+mod sky_parts;
 pub mod sky_scene;
+pub mod sky_outside;
+pub mod sky_screen;
+pub mod sky_shelf;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
@@ -174,6 +188,7 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub(crate) mod mesh_model;
+pub(crate) mod model_build;
 pub mod modeling;
 pub mod playlist_live;
 pub mod playlist_table;
@@ -216,6 +231,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub mod picture_lacks;
 pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
@@ -233,6 +249,7 @@ pub(crate) mod tag_raw;
 pub mod tag_browse;
 pub(crate) mod edited_map;
 pub mod slug;
+pub mod split;
 pub mod tag_bundle;
 pub mod tag_doc;
 pub mod tag_record;
@@ -260,8 +277,11 @@ pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
-mod picture_copies;
+pub(crate) mod picture_copies;
+mod picture_home;
 pub(crate) mod picture_levels;
+pub(crate) mod picture_material;
+mod picture_press;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;
@@ -286,6 +306,11 @@ pub mod rebuild;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
+pub mod games;
+pub mod games_away;
+pub mod games_keep;
+mod games_shared;
+mod games_start;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -425,8 +450,6 @@ pub enum Action {
     /// An editor embedded beside the level created or opened its own document.
     /// Apply its ordinary dirty guard and add the document tab in the background.
     InLevelPanel(Box<Action>),
-    /// Read HUDs from the actual open scenario, including an authored or packaged map.
-    HudOpenLevel,
     /// Open a disc image, a `.map` file or a folder of maps as the source.
     OpenSource(PathBuf),
     /// Open a map from the source's list.
@@ -524,6 +547,12 @@ pub enum Action {
     /// Hand the controller to the game that is played under the Free cam, or
     /// back to the camera (`crate::pads::Hands`).
     HandOverController,
+    /// Get in a live vehicle of the running level, or take a character over
+    /// (`play::possession`): the object handle, or with none what is picked,
+    /// else what the player looks at. It comes with the keys.
+    TakeOver(Option<u32>),
+    /// Out of the vehicle, or back to the player's own body.
+    GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -756,13 +785,13 @@ pub enum Action {
     /// Save every document with unsaved work, each to where it goes.
     SaveAll,
     OpenText,
-    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    /// The Fonts page (docs/apps/studio/fonts.md).
     OpenFonts,
     /// Open this font of the Font editor's origin. With the open font's
     /// edits unsaved it waits on the one unsaved-edits list.
     OpenFont(String),
     /// Save the open font to its output file (`App::font_save`): the
-    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
@@ -842,9 +871,11 @@ pub enum Action {
     Live(live_account::LiveAction),
     /// Run a package document control through the package API handlers.
     PackageCommand { method: &'static str, params: serde_json::Value },
-    /// Run a History window control through the `history.*` handlers.
+    /// Start something new (`App::make_new`).
+    New(asset_maker::New),
+    /// Run a control of the Versions page through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the History window.
+    /// Show or hide the Versions page.
     HistoryWindow(bool),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
@@ -978,6 +1009,9 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// Copy, cut, paste, duplicate or take out the picked mist
+    /// (docs/apps/studio/design/fog.md, "Mist in one place").
+    Fog(mist_places::FogAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1067,7 +1101,7 @@ impl Action {
             | Action::NewHopper
             | Action::NewDefaultHopper
             | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
-            Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
+            Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
             // list (`App::doc_edits`); its text or set stays for the next open.
@@ -1378,7 +1412,7 @@ pub struct App {
     pub mesh_ask: Option<structure::MeshAsk>,
     /// What a field asked of the names' window, until it takes it.
     pub(crate) string_ids_asked: Option<string_ids::Ask>,
-    /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
+    /// What was converted of Halo 1 and Halo 3 (`imports`).
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
@@ -1432,6 +1466,7 @@ pub struct App {
     pub textures: textures::Textures,
     /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
     /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
@@ -1455,8 +1490,14 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// The ready-made look that is pointed at (`app::looks`).
+    looks: looks::Looks,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
+    /// Where the Skybox screen looks from, and what it has hold of.
+    pub sky_screen: sky_screen::State,
+    /// The pieces of every sky on the disc, as they are read.
+    pub sky_shelf: sky_shelf::State,
     /// The skies the maker kept (`app::sky_place`).
     my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
@@ -1507,6 +1548,8 @@ pub struct App {
     recent_levels: tags_side::RecentLevels,
     /// Every document that was in front (`app::work`).
     work: work::Work,
+    /// The list of the Games page (`games`).
+    pub games: games::Games,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
     /// is not a second one to remember.
     recent_nested: bool,
@@ -1585,8 +1628,11 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            looks: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
+            sky_screen: Default::default(),
+            sky_shelf: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1753,6 +1799,7 @@ impl App {
             look: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
+            picture_material: Default::default(),
             bitmap_preview: Default::default(),
             recolours: Default::default(),
             ai: Default::default(),
@@ -1775,6 +1822,7 @@ impl App {
             doc_trail: Default::default(),
             recent_levels: Default::default(),
             work: Default::default(),
+            games: Default::default(),
             recent_nested: false,
             last_tag_export: None,
             last_tag_import: None,
@@ -1812,6 +1860,8 @@ impl App {
         self.favourites = favourites::Favourites::at(root.clone());
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
+        self.games = games::Games::at(&root);
+        self.content.names = level_names::LevelNames::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -1897,7 +1947,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2288,7 +2338,7 @@ impl App {
                         true
                     }
                 };
-                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() || self.own_shapes_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.
@@ -2385,6 +2435,18 @@ impl App {
                 }
             }
             Action::HandOverController => self.pairing.hands.hand_over(),
+            Action::TakeOver(unit) => {
+                // Its picture is the World's, or the Game window's.
+                let shown = if self.front_page() == shell::Page::World || self.game_window.popped() { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| crate::play::possession::take_over(self, unit)) {
+                    self.error(why);
+                }
+            }
+            Action::GiveBack => {
+                if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
+                    self.error(why);
+                }
+            }
             Action::RebuildGame => {
                 let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
                 if let Err(why) = done {
@@ -2437,6 +2499,7 @@ impl App {
             Action::Forge(action) => self.run_forge(action),
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
+            Action::New(what) => self.make_new(what),
             Action::HistoryWindow(shown) => self.history.shown = shown,
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
@@ -2552,7 +2615,7 @@ impl App {
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("added {kind:?} {n}"));
+                    self.info(format!("added {} {n}", kind.noun()));
                 }
             }
             Action::FrameAll => self.frame_level_camera(),
@@ -2699,13 +2762,9 @@ impl App {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
             },
-            Action::HudOpenLevel => self.hud_open_level(),
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
-            Action::HudPick(id) => {
-                let r = self.hud.pick(id);
-                self.hud_result(r);
-            }
+            Action::HudPick(id) => self.hud_pick(id),
             Action::HudWith(id, on) => {
                 let r = match self.hud.session.as_mut() {
                     Some(s) => s.set_with(id, on),
@@ -2769,6 +2828,10 @@ impl App {
                 if let Err(why) = self.sky_act(&a) {
                     self.error(why);
                 }
+            }
+            Action::Fog(a) => {
+                let done = self.fog_act(&a);
+                self.fog_said(done);
             }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
@@ -2959,6 +3022,7 @@ impl App {
         self.tags.for_rev = rev;
         // The file that was looked at was for a tag of the map before.
         self.model_view.mesh = None;
+        self.model_view.build = None;
         let Some(source) = self.session.source().cloned() else {
             return;
         };
@@ -3164,7 +3228,7 @@ impl App {
         let _scope = mem_watch::scope("studio.map");
         if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
             let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
-            self.set_content_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path }.to_owned());
+            self.games_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path });
             self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
             self.imports_show(true, Some(::campaign_evolved_import::game()));
             self.imports.picked = None;
@@ -3183,17 +3247,13 @@ impl App {
         if path.is_dir() {
             let facts = level_sources::Facts::gather(path);
             let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
-            let has_evolved = level_catalog::registry().find(&facts).iter().any(|source| {
-                source.game == campaign_evolved_view::GAME && !source.levels.is_empty()
-            });
-            if no_maps && has_evolved {
-                self.set_content_folder(path.to_owned());
+            let evolved = level_catalog::registry().find(&facts).into_iter().filter(|source| source.game == campaign_evolved_view::GAME);
+            let levels: usize = evolved.map(|source| source.levels.len()).sum();
+            if no_maps && levels > 0 {
+                self.games_folder(path);
                 if !self.content_wait(std::time::Duration::from_secs(60)) {
                     return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
                 }
-                let levels = self.content().map_or(0, |found| {
-                    found.levels.iter().filter(|source| source.game == campaign_evolved_view::GAME).map(|source| source.levels.len()).sum::<usize>()
-                });
                 self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
                 return Ok(());
             }
@@ -3229,10 +3289,13 @@ impl App {
                     },
                 };
                 self.session.scene_palette = self.install_retail_tables(exe);
+                // What is built here keeps bumps as the game does.
+                ::workspace::bumps::lend(self.bump_table());
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
                 self.forget_skies();
+                self.forget_sky_shelf();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose
@@ -3353,140 +3416,6 @@ impl App {
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
         self.bake_after_save();
-    }
-
-    /// File > Save for a map with no home of its own: the tags' draft is
-    /// filed as patches in package `id` (`App::save_tags`), the level
-    /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`), the
-    /// flocks as theirs (`App::save_creatures`) and the fog as its own
-    /// (`App::save_fog`). The other edits ([`App::edits_beyond_lines`])
-    /// are none of these, so Save names them as not saved and
-    /// asks the window for Export map... The map counts as saved only when
-    /// the package holds every edit: the tag edits counted are those the
-    /// package's build receipt applies on the map, not the lines asked for;
-    /// a line its guard skips, that is off or misses the map, and a change
-    /// no line can say are named as not saved and stay in the draft.
-    fn save_to_edit_target(&mut self, id: &str) {
-        let mut held = Vec::new();
-        let mut missed = Vec::new();
-        let mut elsewhere = Vec::new();
-        let map = self.session.map_name().unwrap_or("the map").to_owned();
-        if !self.edits.uses_target() {
-            // A test's document: its changes go to no package.
-            if !edit_lines::of_doc(&self.tags).changed.is_empty() {
-                missed.push("the tag changes (edits do not go to a package here)".to_owned());
-            }
-        } else {
-            match self.save_tags(edit_target::TagsOf::Open, id, None, None) {
-                Ok(r) => {
-                    if r.applied > 0 {
-                        held.push(edit_target::tag_edits(r.applied));
-                    }
-                    missed.extend(r.skipped.iter().map(|s| format!("{s} (in {id})")));
-                    missed.extend(r.failed.iter().cloned());
-                    elsewhere.extend(r.elsewhere.iter().cloned());
-                    if let Some(why) = r.needs_export.first() {
-                        missed.push(format!(
-                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
-                        ));
-                        // The map stays unsaved: the whole map is the one
-                        // file that holds the change.
-                        self.offer_export();
-                    }
-                }
-                Err(e) => missed.push(format!("the tag edits ({e})")),
-            }
-        }
-        if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
-            match self.save_bsp(Some(id)) {
-                Ok(saved) => held.push(format!("the level geometry ({})", saved.patch.unwrap_or(saved.to))),
-                Err(e) => missed.push(format!("the level geometry ({e})")),
-            }
-            self.push_geometry_changes();
-        }
-        if self.edits.uses_target() {
-            let (kept, not) = self.save_pictures(id);
-            match kept.as_slice() {
-                [] => {}
-                [one] => held.push(format!("the picture {one}")),
-                many => held.push(format!("{} pictures", many.len())),
-            }
-            missed.extend(not);
-        }
-        // What the level places of other maps goes in before the level,
-        // which names it.
-        let brought = if self.level_goes_to_package() {
-            self.save_brought(id).unwrap_or_else(|e| {
-                missed.push(format!("other maps' things ({e})"));
-                None
-            })
-        } else {
-            None
-        };
-        let level = if self.level_goes_to_package() {
-            self.save_level(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let plants = if self.level_goes_to_package() {
-            self.save_plants(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let fog = if self.level_goes_to_package() {
-            self.save_fog(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let creatures = if self.level_goes_to_package() {
-            self.save_creatures(id).unwrap_or_else(|e| {
-                missed.push(e);
-                None
-            })
-        } else {
-            None
-        };
-        let beyond = self.edits_beyond_lines();
-        let mut said = Vec::new();
-        if !held.is_empty() {
-            said.push(format!("saved {} in {id}", held.join(" and ")));
-        }
-        said.extend(brought);
-        said.extend(level);
-        said.extend(plants);
-        said.extend(fog);
-        said.extend(creatures);
-        said.extend(elsewhere);
-        if beyond.is_empty() && missed.is_empty() {
-            self.session.mark_saved();
-            return self.info(if said.is_empty() {
-                format!("{map} has no edits to save")
-            } else {
-                said.join("; ")
-            });
-        }
-        let mut not = missed;
-        if !beyond.is_empty() {
-            not.push(format!(
-                "{map}'s {}: {id} holds {}, so Export map... writes them with the whole map",
-                beyond.join(", "),
-                self.package_holds()
-            ));
-            self.offer_export();
-        }
-        let wrote = if said.is_empty() { String::new() } else { format!("{}. ", said.join("; ")) };
-        self.error(format!("{wrote}Not saved: {}", not.join("; ")));
     }
 
     /// Save the open map as a map package, as the scenario crate writes it

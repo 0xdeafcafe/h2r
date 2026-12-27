@@ -1,5 +1,5 @@
 //! The script's files: Open, Export, and an outside editor's saves
-//! (docs/apps/studio/guide/editor-guide.md, "Scripts in VS Code and Zed").
+//! (docs/apps/studio/external-editors.md).
 //! In the browser Open also lists the scripts the page keeps, and Export is
 //! a download.
 

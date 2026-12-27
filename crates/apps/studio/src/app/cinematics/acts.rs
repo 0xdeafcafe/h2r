@@ -687,6 +687,7 @@ impl App {
 
     /// The path of the animation graph the model of `actor` has.
     pub fn cinematic_graph_of(&mut self, actor: &Actor) -> Option<String> {
+        self.sync_tags();
         let tag = self.cinematic_object_of(actor)?;
         let object = crate::app::tag_api::find_tag(self.shown_tags(), &tag)?;
         let graph = self.face_graph(object).ok()?;

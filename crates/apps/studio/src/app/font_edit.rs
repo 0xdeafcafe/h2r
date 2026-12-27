@@ -22,7 +22,6 @@
 //!   font is this shear of that font.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use bitmap_edit::{Brush, Canvas, Stroke};
 use font::edit::{self, Metrics};
@@ -35,18 +34,16 @@ use crate::app::map_pack::Picture;
 /// The italic slant the editor offers first: pixels right per pixel up.
 /// About Halo 1's HUD digits' lean (12 by 128 cells, slanted by a fifth).
 pub const SLANT: f32 = 0.2;
-/// Most units a grid page shows.
-pub const PAGE: usize = 256;
 /// Undo steps kept.
 const UNDO: usize = 64;
 /// Why the open font cannot be saved with no output file, and where to
-/// name one: the unsaved-edits list's row and the header say it.
+/// name one: the unsaved-edits list's row says it.
 pub const NO_OUTPUT: &str =
-    "it has no output file yet: Review opens the font, where Save as\u{2026} in its header or the Output field names one";
+    "it has no output file yet: Review opens the font, where Save font as\u{2026} names one, or Saves to under Properties";
 /// The same on the Fonts page itself, where Save is off without an output
-/// file: the header's Save, File > Save and Cmd+S all give it
-/// (`App::font_save_off`), and **Save as…** stays on.
-pub const NO_OUTPUT_HERE: &str = "No output file yet: Save as\u{2026} names one, or the Output field";
+/// file: the toolbar's Save, File > Save and Cmd+S all give it
+/// (`App::font_save_off`), and **Save font as…** stays on.
+pub const NO_OUTPUT_HERE: &str = "No output file yet: Save font as\u{2026} names one, or Saves to under Properties";
 
 /// Where the fonts are read from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,6 +339,15 @@ pub fn rgba8(p: u16) -> [u8; 4] {
     [n(8), n(4), n(0), n(12)]
 }
 
+/// `text` as the game lays it out in `font` (`font::render`), each glyph in
+/// its own colours.
+pub fn line_in(font: &font::Font<'_>, text: &str) -> Result<Picture, String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let options = font::RenderOptions { glyph_colors: true, ..Default::default() };
+    let b = font::render(font, &units, options).map_err(|e| e.to_string())?;
+    Ok(Picture { width: b.width, height: b.height, rgba: b.rgba })
+}
+
 /// A glyph laid out for painting: a box the line's height (ascent above
 /// the baseline, descent below) and the pen step's width, the glyph's
 /// pixels in it where the game draws them. `left` and `top` are the box's
@@ -544,6 +550,10 @@ pub struct OpenFont {
     pub bytes: Vec<u8>,
     undo: Vec<(String, Vec<u8>)>,
     redo: Vec<(String, Vec<u8>)>,
+    /// The number of the drag the next edit is of, and that and the name of
+    /// the step before it ([`Self::joined`]).
+    run: Option<u64>,
+    last: Option<(u64, String)>,
     /// Bumped by every edit, undo and redo.
     pub rev: u64,
     pub rows: Vec<GlyphRow>,
@@ -566,6 +576,8 @@ impl OpenFont {
             bytes,
             undo: Vec::new(),
             redo: Vec::new(),
+            run: None,
+            last: None,
             rev: 1,
             rows,
             saved: None,
@@ -577,6 +589,20 @@ impl OpenFont {
     /// The edited font, parsed (it always parses: every edit is checked).
     pub fn font(&self) -> font::Font<'_> {
         font::Font::parse(&self.bytes).expect("an edited font parses")
+    }
+
+    /// The font as it was read, before any edit.
+    pub fn was(&self) -> font::Font<'_> {
+        font::Font::parse(&self.source).expect("it was parsed when it was read")
+    }
+
+    /// What `edit` does joins the step before it, when that has the same
+    /// name and the same number: a drag of one value is one step.
+    pub fn joined<T>(&mut self, run: Option<u64>, edit: impl FnOnce(&mut Self) -> T) -> T {
+        self.run = run;
+        let out = edit(self);
+        self.run = None;
+        out
     }
 
     pub fn edited(&self) -> bool {
@@ -608,14 +634,19 @@ impl OpenFont {
         self.changes = count_changes(&self.bytes, self.saved_bytes.as_deref().unwrap_or(&self.source));
     }
 
-    /// Take `bytes` as the font, one undo step named `label`.
+    /// Take `bytes` as the font, one undo step named `label`, or more of the
+    /// step before ([`Self::joined`]).
     fn commit(&mut self, label: &str, bytes: Vec<u8>) -> Result<(), String> {
         font::Font::parse(&bytes).map_err(|e| e.to_string())?;
         let was = std::mem::replace(&mut self.bytes, bytes);
-        self.undo.push((label.to_owned(), was));
-        if self.undo.len() > UNDO {
-            self.undo.remove(0);
+        let run = self.run.map(|run| (run, label.to_owned()));
+        if run.is_none() || run != self.last || self.undo.is_empty() {
+            self.undo.push((label.to_owned(), was));
+            if self.undo.len() > UNDO {
+                self.undo.remove(0);
+            }
         }
+        self.last = run;
         self.redo.clear();
         self.refresh();
         Ok(())
@@ -627,6 +658,7 @@ impl OpenFont {
         let (label, bytes) = from.pop()?;
         let was = std::mem::replace(&mut self.bytes, bytes);
         to.push((label.clone(), was));
+        self.last = None;
         self.refresh();
         Some(label)
     }
@@ -720,12 +752,9 @@ impl OpenFont {
         Ok((done, left))
     }
 
-    /// `text` as the game lays it out in this font (`font::render`), white.
+    /// `text` as the game lays it out in this font ([`line_in`]).
     pub fn sample(&self, text: &str) -> Result<Picture, String> {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let b = font::render(&self.font(), &units, font::RenderOptions { glyph_colors: true, ..Default::default() })
-            .map_err(|e| e.to_string())?;
-        Ok(Picture { width: b.width, height: b.height, rgba: b.rgba })
+        line_in(&self.font(), text)
     }
 
     /// Unit `unit`'s bitmap as RGBA8 (`None` for a glyph without pixels).
@@ -738,8 +767,45 @@ impl OpenFont {
         Some((u32::from(g.record.width), u32::from(g.record.height), rgba))
     }
 
-    /// The grid's picture: `units` in cells of `cell` pixels, `cols` a row,
-    /// each glyph's bitmap at its cell's top left, clipped to the cell.
+    /// How large a cell of the glyph sheet is: a line of the font tall and
+    /// as wide as its widest glyph, with a pixel round it. One far wider
+    /// than the rest is cut off at twice a line.
+    pub fn cell(&self) -> [u32; 2] {
+        let h = self.font().header;
+        let line = (i32::from(h.ascent) + i32::from(h.descent)).clamp(8, 128) as u32;
+        let wide = self.rows.iter().map(|r| u32::from(r.width)).max().unwrap_or(line);
+        [wide.clamp(line / 2, line * 2) + 2, line + 2]
+    }
+
+    /// Part of the glyph sheet: `units` in cells of `cell` pixels, `cols` a
+    /// row, each in the middle of its cell and on the line its row of cells
+    /// shares, cut off at the cell.
+    pub fn cells(&self, units: &[u16], cell: [u32; 2], cols: u32) -> Picture {
+        let cols = cols.max(1);
+        let [cw, ch] = cell.map(|side| side.max(1) as i32);
+        let rows = (units.len() as u32).div_ceil(cols).max(1);
+        let (w, h) = (cols * cw as u32, rows * ch as u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let f = self.font();
+        let line = 1 + i32::from(f.header.ascent);
+        for (i, u) in units.iter().enumerate() {
+            let Ok(g) = f.glyph(*u) else { continue };
+            let gw = i32::from(g.record.width);
+            let corner = [(i as u32 % cols) as i32 * cw, (i as u32 / cols) as i32 * ch];
+            let (left, top) = ((cw - gw).div_euclid(2), line - i32::from(g.record.y_offset));
+            for (n, p) in g.pixels.iter().enumerate() {
+                let (x, y) = (left + n as i32 % gw, top + n as i32 / gw);
+                if (0..cw).contains(&x) && (0..ch).contains(&y) {
+                    let at = (((corner[1] + y) * w as i32 + corner[0] + x) * 4) as usize;
+                    rgba[at..at + 4].copy_from_slice(&rgba8(*p));
+                }
+            }
+        }
+        Picture { width: w, height: h, rgba }
+    }
+
+    /// `units` in square cells of `cell` pixels, `cols` a row, each glyph's
+    /// bitmap at its cell's top left, clipped to the cell.
     pub fn sheet(&self, units: &[u16], cell: u32, cols: u32) -> Picture {
         let cols = cols.max(1);
         let rows = (units.len() as u32).div_ceil(cols).max(1);
@@ -811,8 +877,8 @@ pub struct Painting {
     pub stroke: Option<Stroke>,
 }
 
-/// The Font editor: the fonts of the origin, the open one, and the
-/// window's choices.
+/// The Font editor: the fonts of the origin, the open one, and what of it
+/// is worked on. What the page alone shows is the page's (`ui::screens::fonts`).
 pub struct FontEdit {
     pub origin: Option<Origin>,
     /// Set by an explicit choice (the API's `disc` or `path`): the open
@@ -821,26 +887,12 @@ pub struct FontEdit {
     pub list: Result<Vec<Listed>, String>,
     pub open: Option<OpenFont>,
     pub unit: Option<u16>,
-    pub page: usize,
-    pub sample: String,
-    pub sample_scale: u32,
     pub brush: Brush,
     pub painting: Option<Painting>,
-    pub import_path: String,
-    pub import_size: f32,
-    pub range: String,
-    pub slant: f32,
+    /// Where Save writes it.
     pub save_path: String,
-    /// The glyph search over the grid ([`search_units`]).
-    pub query: String,
-    /// A metric typed or dragged in the metrics form and not yet entered:
-    /// the unit, and its advance, bearing X and bearing Y.
-    pub metrics_draft: Option<(u16, [i64; 3])>,
+    /// What the last command did, or why it did not.
     pub status: Option<Result<String, String>>,
-    /// Pictures for the window, by what they show: the grid page by its
-    /// font revision, its cells across and its units.
-    pub sheet: Option<((u64, u32, Vec<u16>), Arc<Picture>)>,
-    pub sample_pic: Option<((u64, String), Arc<Picture>)>,
 }
 
 impl Default for FontEdit {
@@ -851,21 +903,10 @@ impl Default for FontEdit {
             list: Err("open a disc image, a maps folder or a font file".into()),
             open: None,
             unit: None,
-            page: 0,
-            sample: "Halo 2 0123456789".into(),
-            sample_scale: 2,
             brush: Brush { size: 1.0, hardness: 1.0, ..Brush::default() },
             painting: None,
-            import_path: String::new(),
-            import_size: 13.0,
-            range: "U+0020-U+007E".into(),
-            slant: SLANT,
             save_path: String::new(),
-            query: String::new(),
-            metrics_draft: None,
             status: None,
-            sheet: None,
-            sample_pic: None,
         }
     }
 }
@@ -899,12 +940,7 @@ impl FontEdit {
         let bytes = read(&origin, &name)?;
         self.open = Some(OpenFont::new(name, origin, bytes)?);
         self.save_path.clear();
-        self.query.clear();
-        self.metrics_draft = None;
-        self.sheet = None;
-        self.sample_pic = None;
         self.unit = None;
-        self.page = 0;
         self.painting = None;
         Ok(())
     }
@@ -987,8 +1023,8 @@ impl crate::App {
         font.save(&out)
     }
 
-    /// Why Save on the Fonts page is off, if it is: the header's Save, File
-    /// > Save and Cmd+S all ask this (`Action::SaveFont`). **Save as…**
+    /// Why Save on the Fonts page is off, if it is: the toolbar's Save, File
+    /// > Save and Cmd+S all ask this (`Action::SaveFont`). **Save font as…**
     /// stays on: it names the output.
     pub fn font_save_off(&self) -> Option<&'static str> {
         let fe = &self.font_edit;
@@ -998,16 +1034,15 @@ impl crate::App {
         (fe.save_path.trim().is_empty() && open.saved.is_none()).then_some(NO_OUTPUT_HERE)
     }
 
-    /// [`crate::app::Action::SaveFont`]: the header's Save, File > Save and
-    /// Cmd+S on the Fonts page. A failure shows in the page's status band;
-    /// the write chip says it is written.
+    /// [`crate::app::Action::SaveFont`]: the toolbar's Save, File > Save and
+    /// Cmd+S on the Fonts page. A failure shows over the page.
     pub(super) fn font_save(&mut self) {
         self.font_edit.status = self.save_font_draft().err().map(Err);
     }
 
-    /// One Undo step of the open font, or one Redo (`redo`): the header's
-    /// Undo and Redo, and Cmd+Z and Shift+Cmd+Z while Fonts is in front
-    /// (`EditOwner::Font`). The page's status line says what it did.
+    /// One Undo step of the open font, or one Redo (`redo`): Undo and Redo
+    /// while Fonts is in front (`EditOwner::Font`). The page's line of the
+    /// status bar says what it did.
     pub fn font_step(&mut self, redo: bool) {
         let Some(o) = self.font_edit.open.as_mut() else { return };
         let (did, verb) = if redo { ("redid", "redo") } else { ("undid", "undo") };
@@ -1015,7 +1050,7 @@ impl crate::App {
         self.font_edit.status = Some(r);
     }
 
-    /// The Font editor's **Save as…**: `out` becomes the output file and
+    /// The Font editor's **Save font as…**: `out` becomes the output file and
     /// the open font is written there, as [`Self::save_font_draft`] writes
     /// it. A refused save leaves the output field as it was.
     pub fn save_font_draft_as(&mut self, out: &Path) -> Result<(), String> {

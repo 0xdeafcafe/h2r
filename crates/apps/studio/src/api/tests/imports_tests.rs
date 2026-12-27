@@ -71,8 +71,8 @@ fn imports_list_states_each_map_and_its_gaps() {
     // One of the source's two maps is in the store: the source is partly converted,
     // whatever the installer's own dry run says.
     assert_eq!((g["sources"][0]["state"].clone(), g["sources"][0]["converted"].clone(), g["sources"][0]["maps"].clone()), (json!("partial"), json!(1), json!(2)));
-    // The installer also requires a Halo 1 disc, absent from this fixture.
-    assert_eq!(g["sources"][0]["install"], "probe_failed");
+    // Its maps are for Windows, which convert without the Halo 1 disc.
+    assert_eq!(g["sources"][0]["install"], "new");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
     assert_eq!(both["games"].as_array().unwrap().len(), h1_store::key::Game::all().len());
@@ -127,20 +127,20 @@ fn imports_view_opens_the_page_tab() {
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
     assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null, "mode": "overview"}));
     assert!(app.imports_visible());
-    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
-    assert_eq!(app.frame.drawer, None, "Imports is a page, not a pane at the foot");
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
+    assert_eq!(app.frame.drawer, None, "it is a page, not a pane at the foot");
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
-    assert_eq!(tabs["frame"]["front"], "imports", "{tabs}");
-    assert_eq!(tabs["frame"]["body"], "page:imports", "{tabs}");
+    assert_eq!(tabs["frame"]["front"], "games", "{tabs}");
+    assert_eq!(tabs["frame"]["body"], "page:games", "{tabs}");
     // A second open focuses the one tab.
     call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true}));
     let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
-    assert_eq!(strip.as_array().unwrap().iter().filter(|p| p["key"] == "imports").count(), 1, "{strip}");
+    assert_eq!(strip.as_array().unwrap().iter().filter(|p| p["key"] == "games").count(), 1, "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": "alpha", "open": false}));
     assert_eq!((v["open"].clone(), v["map"].clone()), (json!(false), json!("alpha")));
-    assert_ne!(app.front_page(), Page::Link(LinkPage::Imports), "closing takes the page out of the strip");
+    assert_ne!(app.front_page(), Page::Link(LinkPage::Games), "closing takes the page out of the strip");
     let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
-    assert!(strip.as_array().unwrap().iter().all(|p| p["key"] != "imports"), "{strip}");
+    assert!(strip.as_array().unwrap().iter().all(|p| p["key"] != "games"), "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
     assert_eq!(v["map"], Value::Null);
     assert!(app.imports_visible());
@@ -148,24 +148,24 @@ fn imports_view_opens_the_page_tab() {
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
 }
 
-/// File > Imports..., `shell.panel` and `shell.open` all
-/// bring the one Imports page to the front.
+/// What opened the page the conversions had brings the Games page to the
+/// front, by `shell.menu`, `shell.panel` and `shell.open`.
 #[test]
-fn imports_menu_panel_and_page_key_open_the_page() {
+fn what_opened_the_imports_page_opens_games() {
     use crate::app::shell::{LinkPage, Page};
     let t = Temp::new("imports-open-ways");
     let (mut app, mut api) = ready(&t);
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
-    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
-    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "games"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert!(!app.imports_visible());
     call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "imports"}));
-    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
     assert_eq!(app.frame.drawer, None);
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert!(!app.imports_visible());
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "imports"}));
-    assert_eq!(opened["frame"]["front"], "imports", "{opened}");
+    assert_eq!(opened["frame"]["front"], "games", "{opened}");
 }
 
 /// `lighting.lightmaps` reads each BSP's bundle off the disk and the

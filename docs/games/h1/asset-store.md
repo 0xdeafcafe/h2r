@@ -100,6 +100,10 @@ The Brute's bare arms and legs have no guard geometry. For those empty `honor_of
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 
+A file that does not open is refused in the store for its reason, under the `scnr` key of its stem, until it opens (`import.rs`, `unopened_key`). A level converted before stays listed.
+
+`h1_store::shared_maps::bring` copies a missing `bitmaps.map` or `sounds.map` in beside the maps that use it. A map reads its own folder's by offset too, so one is copied only when each map's tags are in it by path and each local bitmap's pixels lie in a `__pixels` resource of it.
+
 A tag no converter handles is a named error and every level reaching it is left out of the store. An error belongs to the level that met it and carries the converters' version:
 
 | Case | Result |
@@ -161,6 +165,62 @@ last hour (`RAW_GRACE`) stays ([tag-repo.md](../../formats/tags/tag-repo.md),
 `store: removed <n> raw file(s) nothing names` line. A Halo 1 import
 writes no pixels outside the store's tags and raw files besides each
 level's own pictures (`preview.jpg`, the menu picture).
+
+### Deleting a level
+
+A Halo 1 or Halo 3 level is deleted in two steps, so that it can come back.
+
+| Step | Does |
+|---|---|
+| Hide (`h1_store::away::hide`) | moves the level's entry from `<store>/<game>/levels/` to `<store>/<game>/away/`. No list has it, no other file moves, and the revision stays |
+| Put back (`away::put_back`) | moves it back |
+| Give back (`Store::give_back`, `crates/games/h1-store/src/store/room.rs`) | removes what only it reads, its index and error lines and its `sources.txt` stamp, and adds it to `<store>/<game>/away.txt` |
+
+`Store::weigh` works out what goes: the closure of each level's scenario over
+the store's index, less the closure of everything that stays.
+
+| Keeps a file | |
+|---|---|
+| a level that stays or is only hidden, of any game | it reads it |
+| `weap`, `vehi`, `bipd`, `eqip`, `proj`, `char` and the globals | a [sandbox](#the-sandbox-table) gives them to any level |
+| a tag path that a baked package or a file of the data root names (`ark_install::away`) | the player's packages and levels stay whole. The folders ick fills by itself are not read, nor is a cache map, which has its tags in it |
+| another copy of the key that stays | a level that names no copy reads the main file |
+
+A tag no level reads is not looked at. A Halo 3 level's texture packs and
+import lightmaps go with it (`h3_store_bsp_dirs::files_of_level`); bakes made
+here do not. Raw files go last, when nothing names them (`Store::prune_raws`).
+
+The files on their way out are listed in `<store>/<game>/away-files.txt`
+before the first goes, and `Store::finish_going` ends a removal that was
+stopped. A file the index names again was converted since, and stays.
+
+An import with no level named passes over the deleted ones and says so. One
+that names a level converts it, and `Store::add_level` strikes it from the
+list. `ark_install::away::free` holds the store's lock while it runs; an import
+does not take that lock, so nothing may convert meanwhile.
+
+### Keeping the store elsewhere
+
+The store is `<data>/tags` to everything that reads it. Kept in another
+folder, `<data>/tags` is a link to `<folder>/ick converted levels` (a junction
+on Windows), so no path in the code or in the store's files changes.
+`ark_install::keep` moves it:
+
+| Stage | Does | Stopped here |
+|---|---|---|
+| `copy` | copies each file to `<name>.ick-part`, compares its SHA-256 as read back, sets its time and renames it. A file that is there with the same length and time was copied before | goes on with the rest |
+| `switch` | under the store's lock, copies what changed and removes copies of what has gone; then renames the old store to `<data>/tags-leaving` and makes the link | is done again |
+| `clear` | copies what was written in the moment before the switch, then removes the old files | removes the rest |
+
+| File in the data root | Holds |
+|---|---|
+| `tags-move.txt` | the stage, the new folder and the old one, until the move is done |
+| `tags-move-copied.txt` | each file that was copied. Nothing else in the new folder is removed |
+| `tags-coming` | the copies on their way back to the data root |
+
+An import does not take the store's lock, so none may run while the store
+moves. A link to a folder that is not there makes every write to the store
+fail, so nothing is converted into the data root by mistake.
 
 ## Conversion memo
 
@@ -562,7 +622,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc used for campaign conversion and menu pictures. The default is `$H2_DISC`, then `halo2.iso` beside the Halo 1 disc, then `disc/halo2.iso`. Multiplayer conversion reads its Halo 2 dependencies from the extracted store |
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`) is skipped. A run under a new version empties `sources.txt` and records the version as it starts (`Store::forget_sources`), and each source is recorded as it finishes (`Store::add_source`), so a run stopped part way keeps the sources it finished. A done source converts again when its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
-| output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
+| output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source how long it took (`took 12.3 s`), the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
 | `--verify-memo` | each memo hit is converted too and compared; a difference is printed as `memo mismatch:` with the map, tag and first differing key, and the exit is non-zero ("Conversion memo") |
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
@@ -589,6 +649,13 @@ The import runs three steps per source. Each records its own errors.
 `content/halo1/convert/halo1.convert.toml`). A failed import is printed and
 boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 [switches.md](../../runtime/switches.md)) skips it.
+
+`h2 import` and Studio give it what their look found (`Halo1::iso`, `more`):
+the disc wherever it is, and folders of Custom Edition maps that are not beside
+the Halo 2 disc. Each of those is a unit of its own, so a boot that does not
+know of the folder leaves its stamp. With no Halo 1 disc the folders convert by
+themselves. `Halo1::only` converts the levels it names and leaves the stamps of
+the rest.
 
 ## Where each store level is a level
 

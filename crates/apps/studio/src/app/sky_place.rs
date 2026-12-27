@@ -4,16 +4,14 @@
 //! level or put among the maker's own ("Opening one of the game's").
 
 use sky_edit::{Kind, Sky};
-use skybox::take;
+use skybox::{Opened, take};
 
 pub use skybox::Bring;
 
 use super::App;
 use super::sky_scene::{said, why_out};
 
-#[cfg(feature = "native")]
 mod mine;
-#[cfg(feature = "native")]
 pub use mine::Mine;
 
 /// Where a sky that is taken goes.
@@ -24,7 +22,6 @@ pub enum TakeTo {
     /// Over all that is in the level's sky.
     OnTop,
     /// Among the maker's own under a name. Nothing changes on the level.
-    #[cfg(feature = "native")]
     MySkies(String),
 }
 
@@ -126,24 +123,28 @@ impl App {
         to: TakeTo,
     ) -> Result<Vec<String>, String> {
         let opened = self.sky_open(map, path)?;
+        self.sky_take_opened(&opened, bring, to)
+    }
+
+    /// The same of a sky that is open.
+    pub fn sky_take_opened(&mut self, opened: &Opened, bring: &Bring, to: TakeTo) -> Result<Vec<String>, String> {
         let mut notes = opened.notes.clone();
         if bring.fog && opened.fog.is_none() {
             notes.push("that sky has no fog of its own".to_owned());
         }
         match to {
             TakeTo::InPlace => {
-                let sky = take::in_place(&opened, bring, self.level_sky()).map_err(|e| e.to_string())?;
+                let sky = take::in_place(opened, bring, self.level_sky()).map_err(|e| e.to_string())?;
                 self.level_sky_wear(sky)?;
             }
             TakeTo::OnTop => {
                 let sky = self.own_sky()?;
-                let (ops, more) = take::on_top(&opened, bring, &sky).map_err(|e| e.to_string())?;
+                let (ops, more) = take::on_top(opened, bring, &sky).map_err(|e| e.to_string())?;
                 notes.extend(more);
                 self.level_sky_edit_all(&ops)?;
             }
-            #[cfg(feature = "native")]
             TakeTo::MySkies(name) => {
-                let sky = take::in_place(&opened, bring, None).map_err(|e| e.to_string())?;
+                let sky = take::in_place(opened, bring, None).map_err(|e| e.to_string())?;
                 self.keep_mine(&name, sky)?;
             }
         }

@@ -1,5 +1,5 @@
 //! The Review pane at the window's foot
-//! (docs/apps/studio/guide/editor-guide-content.md, "Reviewing agent work"): the work
+//! (docs/apps/studio/agent-api/agent-api-media.md, "Reviews"): the work
 //! agents left for the owner's verdict, the items `review.list` answers
 //! (`app::review`).
 //!

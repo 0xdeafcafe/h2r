@@ -1102,6 +1102,7 @@ impl Win {
         let front = self.window.has_focus();
         self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
         self.feed_pads(app, front)?;
+        self.studio.take_menu_picks(app, main_ctx(&mut self.ctx)?.io_mut(), front);
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;

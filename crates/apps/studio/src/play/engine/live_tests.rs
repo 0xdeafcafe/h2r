@@ -9,7 +9,13 @@ fn ok(method: &'static str, v: Value) -> Answer {
 }
 
 fn failed(method: &'static str, code: Option<i64>, why: &str) -> Answer {
-    Answer { method, result: Err(Failed { code, message: format!("{method}: {why}") }) }
+    Answer { method, result: Err(Failed { code, message: format!("{method}: {why}"), late: false }) }
+}
+
+/// A call the game was too busy to answer in time.
+fn late(method: &'static str) -> Answer {
+    let message = format!("{method}: Resource temporarily unavailable (os error 35)");
+    Answer { method, result: Err(Failed { code: None, message, late: true }) }
 }
 
 fn pools() -> Value {
@@ -75,7 +81,7 @@ fn an_objects_read_asks_pools_memory_one_page_and_the_selected_object() {
     let mut asked = Vec::new();
     let answers = run(&Job::Objects(q), &mut |m, p| {
         asked.push((m, p));
-        Err(Failed { code: Some(agent_proto::code::UNAVAILABLE), message: format!("{m}: no map") })
+        Err(Failed { code: Some(agent_proto::code::UNAVAILABLE), message: format!("{m}: no map"), late: false })
     });
     let names: Vec<&str> = asked.iter().map(|a| a.0).collect();
     assert_eq!(names, ["world.pools", "host.memory", "world.query", "world.object"]);
@@ -100,11 +106,46 @@ fn a_session_read_skips_the_players_while_a_load_holds_the_level() {
         ok("load.progress", json!({"phase": "idle", "fraction": 1.0, "loads": 2})),
         ok("host.memory", memory()),
         ok("world.query", json!({"objects": [{"id": "player.0", "kind": "player", "name": "Tester"}]})),
-    ]);
+    ], None);
     assert_eq!((view.map.as_deref(), view.tick, view.fps, view.pid), (Some("ascension"), Some(4200), Some(59.5), Some(4242)));
     assert_eq!((view.load.clone(), view.loads, view.footprint, view.uptime_ms), (None, Some(2), Some(2000), Some(90000)));
     assert_eq!((view.tier.as_deref(), view.build.as_deref(), view.background), (Some("clang"), Some("clang 2026-12-14"), None));
     assert_eq!(view.players, Some(vec!["Tester".to_owned()]));
+}
+
+#[test]
+fn a_read_goes_on_after_a_refusal_and_ends_where_no_game_answers() {
+    let asked = |code: Option<i64>| {
+        let mut asked = Vec::new();
+        let answers = run(&Job::Session, &mut |m, _| {
+            asked.push(m);
+            if m == "session.takeover_info" { Err(Failed { code, message: format!("{m}: no"), late: false }) } else { Ok(json!({})) }
+        });
+        assert_eq!(answers.len(), asked.len(), "each call made has its answer");
+        asked
+    };
+    assert_eq!(asked(None), ["session.status", "session.takeover_info"], "the others would each wait as long");
+    assert!(asked(Some(agent_proto::code::METHOD_NOT_FOUND)).contains(&"host.memory"));
+}
+
+#[test]
+fn a_game_that_never_answers_is_known_by_how_long_it_was_asked() {
+    let mut live = Live::default();
+    let nowhere = Endpoint::Unix(std::env::temp_dir().join(format!("h2e-live-mute-{}.sock", std::process::id())));
+    let t0 = Instant::now();
+    assert_eq!(live.waited(Which::Session, t0), None, "nothing asked");
+    live.want(Which::Session);
+    live.pump(Some((1, nowhere)), t0);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7));
+    let id = live.gate(Which::Session).in_flight.unwrap();
+    live.accept(Done { nonce: 1, id, job: Job::Session, answers: vec![failed("connect", None, "refused")] }, t0 + EVERY);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7), "a failure is no answer");
+    assert_eq!(live.silent(Which::Session, t0 + EVERY * 7), Some(EVERY * 7), "nor is it a word of the game's");
+    answer_with(&mut live, 1, Job::Session, vec![failed("session.status", Some(agent_proto::code::LOADING), "loading")]);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 7), Some(EVERY * 7));
+    assert_eq!(live.silent(Which::Session, t0 + EVERY * 7), None, "it says it is loading");
+    answer_with(&mut live, 1, Job::Session, vec![ok("session.status", json!({"at": {}}))]);
+    assert_eq!(live.waited(Which::Session, t0 + EVERY * 9), None);
 }
 
 #[test]
@@ -133,6 +174,55 @@ fn a_populated_read_shows_each_part_and_a_failed_part_keeps_its_last_value() {
     assert_eq!(live.gate(Which::Objects).absent, ["host.memory"], "a method the game lacks is not a failure");
     let v = live.json(Which::Objects, Instant::now());
     assert_eq!((v["state"].as_str(), v["table"]["total"].as_u64()), (Some("ready"), Some(2)));
+}
+
+/// A call that times out while a level loads is no failure: what the game
+/// said before stays, part by part, and the read is marked as a load's.
+#[test]
+fn a_call_that_times_out_in_a_load_keeps_the_last_answers() {
+    let mut live = Live::default();
+    let playing = json!({"at": {"map": "ascension", "phase": "gameplay", "tick": 4200}, "fps": 59.5});
+    answer_with(&mut live, 1, Job::Session, vec![
+        ok("session.status", playing),
+        ok("session.takeover_info", json!({"window": true, "pid": 4242})),
+        ok("game.code", json!({"tier": "clang", "stamp": "clang 2026-12-14"})),
+        ok("host.memory", memory()),
+        ok("world.query", json!({"objects": [{"id": "player.0", "name": "Tester"}]})),
+    ]);
+    let gate = live.gate(Which::Session);
+    let whole = gate.whole;
+    assert!(whole.is_some() && !gate.loading);
+
+    // The first call is answered from the load, the second is not in time.
+    let loading = json!({"at": {"map": "ascension", "phase": "loading"}, "load": {"stage": "copy", "fraction": 0.2}});
+    answer_with(&mut live, 1, Job::Session, vec![ok("session.status", loading), late("session.takeover_info")]);
+    let view = live.session.clone().unwrap();
+    assert_eq!((view.phase.as_deref(), view.load), (Some("loading"), Some(("copy".to_owned(), 0.2))), "what it said is new");
+    assert_eq!((view.pid, view.windowed, view.uptime_ms), (Some(4242), Some(true), Some(90000)), "the rest is as it was");
+    assert_eq!((view.code_read, view.tier.as_deref()), (true, Some("clang")));
+    assert_eq!(view.players, None, "the players go with their level");
+    let gate = live.gate(Which::Session);
+    assert!(gate.loading && gate.refused.is_empty() && gate.failed.is_none());
+    assert_eq!(gate.whole, whole, "the age of what is old");
+    let v = live.json(Which::Session, Instant::now());
+    assert_eq!((v["loading"].as_bool(), v["state"].as_str()), (Some(true), Some("ready")));
+    assert_eq!(v["failures"].as_array().unwrap().len(), 1, "an agent reads the raw reason");
+
+    // Nothing at all in time: still what it was, and no failure.
+    answer_with(&mut live, 1, Job::Session, vec![late("session.status")]);
+    assert_eq!((live.state(Which::Session), live.session.as_ref().unwrap().pid), (State::Ready, Some(4242)));
+    assert_eq!(live.gate(Which::Session).failed, None);
+
+    // A game that was never read is waited for, not failed.
+    let mut live = Live::default();
+    answer_with(&mut live, 2, Job::Session, vec![late("session.status")]);
+    assert_eq!(live.state(Which::Session), State::Waiting);
+
+    // Loaded, a call that fails is a failure again.
+    answer_with(&mut live, 2, Job::Session, vec![ok("session.status", json!({"at": {}})), failed("game.code", None, "Broken pipe (os error 32)")]);
+    let gate = live.gate(Which::Session);
+    assert!(!gate.loading);
+    assert_eq!(gate.refused, ["game.code: Broken pipe (os error 32)"]);
 }
 
 #[test]

@@ -220,11 +220,15 @@ bumps, its shine. Nothing is read again for it
 (`object_picture::painted`): the painted pixels are put as a save would store
 them, decoded for each stage that samples them and written over the
 textures of the read. While a stroke is long the writes take half of the time
-at most. Undo and Discard write the stored pixels back. A picture that is
-painted at a size or in a format the level does not have it in, a cube and a
+at most. Undo and Discard write the stored pixels back. An image that is added
+to a picture, a frame of a run, is in the map the object is read from
+(`App::grown_shown_map`), so adding one or taking it back reads the object
+again; painting on it does not. A picture that is painted at a size or in a format the level does not have it in, a cube and a
 volume show once they are saved, and the foot of the picture says so of the
 first two. A part whose shader came from Halo 1 or Halo 3 shows its paint once
-it is saved.
+it is saved. So does the shadow of a cut-out part, a grille or a leaf, whose
+holes are painted: the shadow's own copy of them is taken as the object is
+read (`level_objects::casters::caster_cutouts`).
 
 The plain picture (base maps, one light from the eye, no shadow, no glow) stands in
 while the object is read and its pipelines compile, and says so at its foot.
@@ -238,6 +242,24 @@ call waits until the picture is whole. Its answer names the `light`, says in
 `plain` why it is the plain picture, and lists what was `left_out`. With
 `plain: true` a call asks for the plain one, as the Forge palette's small
 pictures and `check.sweep` do.
+
+### What a picture lacks
+
+The renderer names what it leaves out by the numbers of its model
+(`level_objects::host::LeftOut`). No screen shows that text
+(`app::picture_lacks`):
+
+| Where | What it says |
+|---|---|
+| The foot of the picture | **Not as in the game: 2 moving layers of headlights are not drawn**: what is missing, by the name of its material. One or two things; of more, the first and how many are under **Notes** in Problems |
+| Problems | A note for each layer, or for each other thing, of the last 16 objects pictured (area `pictures`). It opens the material, the painted bitmap, or the object when neither is known |
+| Material, its list of what the preview does not show | The same words |
+| The log, with Debug shown | The renderer's text in full, once a map |
+| `left_out` and `gaps` of the agent API | The renderer's text in full |
+
+A refusal that has numbers, paths or code in it is **Shown plainly: the game's
+renderer cannot draw this one**, and the log has the rest. The browser build
+has no Problems panel.
 
 ### What moves in it
 

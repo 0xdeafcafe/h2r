@@ -42,7 +42,7 @@ fn copy(t: &Temp, app: &App) -> std::path::PathBuf {
 
 #[test]
 fn the_package_in_front_goes_over_the_play_copy() {
-    let t = Temp::with("play-with", &scenario_edit::fixture::fixture());
+    let t = Temp::with("play-with", &scenario_edit::fixture::fixture_retail());
     let mut app = t.open();
     assert!(front(&mut app).is_none(), "it changes nothing here");
     assert_eq!(app.set_play_with(true).unwrap_err(), "no package that is on changes the open level");

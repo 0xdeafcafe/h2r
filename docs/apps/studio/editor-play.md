@@ -91,12 +91,11 @@ One key and one button switch between **Edit** and **Play**
 | Play, no Spartan yet | Walk here: the Spartan at the camera's position (below) |
 | Play, Spartan frozen | resume: same tick, same Spartan |
 | Edit, playing | pause in place: the Spartan is read (`sim.objects`: transform, animation channels, held weapon), then `sim.mount {mounted: false}` stops the ticks; the World's camera leaves his head for the free editor camera (`play::fly_out`) |
-| Shift on Play | **Spartan to camera**: Walk here again, replacing him |
+| Shift+F6 | **Spartan to camera**: Walk here again, replacing him |
 
-The Play bar shows **Edit** while he plays and **Play** while he is frozen;
-with no Spartan yet its **Walk here** button is the Play. **F6** with no text
-field focused is the key (Shift+F6 is Spartan to camera; at rest it
-walks). F6, F5 and Shift+F5 do
+The toolbar's Play is **Pause** while he plays and **Resume** while he is
+frozen. **F6** with no text field focused is the key (Shift+F6 is Spartan to
+camera; at rest it walks). F6, F5 and Shift+F5 do
 nothing while a menu or a dialog is open (`ui::play::play_key`).
 
 At tick zero a held level can still be waiting for its first local player.
@@ -106,9 +105,14 @@ when the game answers the placement request or the spawn wait ends
 (`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
+F6, the Game window's **Pause**, **Resume** or **Play**, and Pause and Resume
+in the menus make one request (`ui::play::pause_ask`): the switch above for
+Studio's own game, `session.pause` and `session.resume` for a connected one. At
+rest the Game window's button is **Play**.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
-Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
-stop the game, `game.stop` ends it.
+Edit mode. The toolbar's **Stop**, **Shift+F5** and the session menu's
+**End** stop the game, `game.stop` ends it.
 
 `game.mode` is the same switch for agents
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)); `game.pause` and
@@ -121,22 +125,6 @@ and the cinematic seek refuses it (`play::mode_switch`, `Rest` and `Stance`).
 After Stop, Play (a Walk from the kept game) finishes in the same state as
 any start, so F6 pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
 camera stays.
-
-**Possess a live actor.** In World during a solo playtest, open **Possess**.
-The list shows each actor’s team, distance in world units and abilities.
-A selected live actor comes first. Pick a body to switch the player camera
-to it. The menu takes its name and offers **Return to player**.
-
-Click the picture to play. With the game focused, F6 through F9 use the
-first four abilities in menu order and F10 returns to the original body.
-Escape releases input so the menu can be used with the mouse.
-
-Edit lets you browse the actors at rest. Resume Play with P before acting.
-
-The game supplies the actors and abilities through
-[`game.possession`](agent-api/agent-api-pairing.md). An actor can come
-from a spawned squad without a scenario name. A take in Cinematics keeps
-its own controls until released.
 
 **The Spartan stays.** Stop and Edit keep the Spartan you controlled as a
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
@@ -159,6 +147,12 @@ editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
+
+While the [status screen](game-view.md#the-worlds-loading-and-recovery-screen)
+is up, Shift+F5 and its **Stop** are the same request. A game that is not up
+yet, is lost, did not load its level or is about to start again after a crash
+is ended and stays off (`Play::stop_ends`). A game being played whose level
+only loads again is unmounted and kept, unless that takes over 8 seconds.
 
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the document in editor mode, with no window of its own.
@@ -398,18 +392,65 @@ off` and **Turn on** stand beside Play (`App::saved_sound_is_silent`).
 `game.play` and `game.start` do the same, and take `package: false` for a
 start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+## Get in or take over
+
+In Studio's own game, while the level plays, the player can drive any vehicle
+and be any character that is alive in it (`play/possession.rs`).
+
+```text
+ in the window                          on a controller
+   toolbar   Get in or take over  ▾       Menu (Options, Start):
+   Game >    Get in or take over          what you look at
+   a vehicle's row, right click > Get in
+   Squads, right click > Take over
+        │                                      │
+        └────────────► you are it, with the keys ◄┘
+                               │
+   Escape, or Menu ────────────┘ gives it back; Escape again frees the mouse
+```
+
+| | A vehicle | A character |
+|---|---|---|
+| What happens | your own body sits at the wheel, wherever the vehicle stands | the player becomes them; your own body waits where it stood |
+| The call | `sim.unit.enter` | `unit.possess` |
+| Giving it back | everybody in it gets out (`sim.vehicle.unload`) | `unit.release`: you go on in your own body and they go on by themselves |
+| Refused when | somebody drives it, or this body has no way to sit in it | it is dead, or it is a player's |
+
+- **Which one.** The toolbar's list has the eight nearest vehicles and the
+  eight nearest characters, with what is picked first. **Game > Get in or
+  take over** takes what is picked in the World, else what the player looks
+  at. A squad's **Take over** takes the first of it that is alive; under
+  **In the game** it takes that one.
+- **The keys come with it.** Taking one from the window or a controller puts
+  the player's view in the World and gives the game the keyboard, the mouse
+  and the controller. The camera is what it was once they are let go. A take
+  through the agent API gives only the view.
+- **Abilities.** `F7`, `F8` and `F9` do what the character can, in the
+  list's order: no character has more than three. The line under the picture
+  names them.
+- **Escape** gives back what was taken and keeps the keys. With nothing
+  taken, while the game has not answered, or after it refused to take one
+  back, it frees the mouse.
+- **When it is off.** The level must play: at rest or paused each way in says
+  which key starts it. A recording in Cinematics keeps the actor to itself.
+- **The AI may still steer.** A character taken over keeps its AI actor.
+
+A vehicle entered with the game's own key is the game's: Escape frees the
+mouse and the game's key gets out. Agents use
+[`game.possession`](agent-api/agent-api-pairing.md).
+
 ## Walk here and Launch
 
-The World's bar has two actions on an open level (`ui/play.rs`,
-`level_game`). While the game runs the Edit/Play button
-([above](#edit-and-play)) replaces both.
+The list of the toolbar's Play has the ways into an open level
+(`ui/shell/toolbar.rs`, `play_rows`). Play itself is **Pause** and
+**Resume** while the game runs ([above](#edit-and-play)).
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Walk here** | With or without Superbounce. Either walk sets `Pairing::superbounce` for the next one. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
 | **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
-| **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
-| **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
+| **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Pause** freezes it again and **Resume** goes on at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
+| **Superbounce** | **Walk here with Superbounce** (`Pairing::superbounce`, off by default). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
 Stop on a walk unmounts the simulation and keeps the game at rest; the
 editor camera flies out of his head to behind him
@@ -423,7 +464,7 @@ on its way, a walk is kept and made when it is ready
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
 **Superbounce playtesting.** Launch with `variant: "superbounce"` (the
-dialog's Superbounce group) starts the map on the Superbounce game type:
+Superbounce group under **Played as**) starts the map on the Superbounce game type:
 its script requires `hud.superbounce`, so the game's mode runs with its
 HUD, readout, guide and assist. Studio's game is `h2 play --editor`, which
 registers the mode as any `h2 play` does (`boot::superbounce_mode::register`).

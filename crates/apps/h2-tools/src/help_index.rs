@@ -56,7 +56,7 @@ pub(crate) static INDEX: Index = Index {
                 ("siege layout MAP", "scaffold a Siege layout from a map's flags and starts"),
                 ("superbounce scan MAP", "bounce strips and forced-crouch spots in a map"),
                 ("playspace MAP...", "play-space histograms of maps' collision"),
-                ("building report|make", "cut levels into building pieces; fill a plan"),
+                ("building report|make|stand", "make buildings, and show them in the game"),
                 ("structures find|show", "whole structures in levels, with picture sheets"),
                 ("recipe share MAP", "share a map you made; others build it"),
                 ("palettes list", "everything the maps place, sorted into palettes"),

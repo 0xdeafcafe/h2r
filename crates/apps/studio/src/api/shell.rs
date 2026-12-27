@@ -18,6 +18,7 @@ use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::split::Side;
 use crate::app::{Action, Doc, Refused};
 
 /// The name the Home tab answers to.
@@ -203,7 +204,7 @@ fn open(app: &mut App, p: &P) -> Reply {
 /// `shell.open {page}`: a page by its key, as `shell.tabs` lists it under
 /// `frame.strip` ([`App::open_page`], run as [`Action::OpenPage`], the
 /// menu rows' and the strip's own command): `home`, `world`, `tags`,
-/// `scripts` and `cinematics` (or `scripts:<map>`, `cinematics:<map>`), a
+/// `scripts`, `cinematics` and `sky` (or `scripts:<map>` and so on), a
 /// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
 /// `packages`, `strings`, `fonts`), a single-instance tab open with
 /// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
@@ -242,7 +243,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
     // pages are the map's).
     let front = match app.front_page() {
         Page::Doc(doc) => Some(doc),
-        Page::World | Page::Scripts | Page::Cinematics => Some(Doc::Map),
+        Page::World | Page::Scripts | Page::Cinematics | Page::Sky => Some(Doc::Map),
         _ => None,
     };
     let tab = front
@@ -321,8 +322,28 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_OPEN => open(app, p),
         m::SHELL_FOCUS => {
             let doc = doc_param(app, p)?;
+            let at = p.opt_usize("at")?;
             let log = run(app, Action::FocusDoc(doc), false)?;
+            if let Some(slot) = at {
+                app.move_tab(Page::Doc(doc), slot);
+            }
             answer(app, doc, log)
+        }
+        m::SHELL_SPLIT => {
+            if p.bool("end")? {
+                app.split_end();
+            } else {
+                let key = p.opt_str("page")?.ok_or_else(|| err(code::INVALID_PARAMS, "page is required: a key of shell.tabs frame.strip (or end)"))?;
+                let word = p.opt_str("side")?.unwrap_or("right");
+                let side = Side::ALL.into_iter().find(|s| s.id() == word);
+                let side = side.ok_or_else(|| err(code::INVALID_PARAMS, format!("no side {word:?}: left, right, top or foot")))?;
+                app.sync_tabs();
+                let page = app.strip_pages().into_iter().find(|&page| app.page_key(page) == key);
+                let page = page.ok_or_else(|| err(code::INVALID_PARAMS, format!("no tab {key:?} is open: shell.tabs lists them under frame.strip")))?;
+                app.split_beside(page, side).map_err(|why| err(code::REFUSED, why))?;
+            }
+            let frame = app.frame_view();
+            Ok(json!({ "split": frame["split"], "front": frame["front"] }))
         }
         m::SHELL_CLOSE => {
             // World is pinned: closing the scenario is `map`'s.
@@ -332,7 +353,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
                 ));
             }
-            // The level's scripts or cinematics leave the strip.
+            // The level's scripts, cinematics or sky leave the strip.
             if let Some((page, map)) = tab_param(p)?.or(p.opt_str("page")?).and_then(crate::app::shell::level_page) {
                 if map.is_some_and(|map| app.loaded_map() != Some(map)) {
                     return Err(err(code::REFUSED, "that level is not open"));

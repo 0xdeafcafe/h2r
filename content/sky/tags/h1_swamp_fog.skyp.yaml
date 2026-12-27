@@ -10,4 +10,4 @@ atmosphere:
   eye: ground
   rayleigh: 1.0
   mie: 3.0
-world: alpha
+world: delta

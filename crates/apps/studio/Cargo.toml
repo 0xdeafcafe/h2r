@@ -69,7 +69,7 @@ web = [
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.
-    "dep:water-edit", "dep:sky-edit", "dep:skybox", "dep:sky-light", "dep:starter-map", "dep:hot-render",
+    "dep:water-edit", "dep:sky-edit", "dep:skybox", "dep:sky-light", "dep:sky-clouds", "dep:starter-map", "dep:hot-render",
     # The pictures a sky is made from, and a bitmap that is painted.
     "dep:image", "dep:bitmap-edit",
     # The bones of a model, which a part of it follows, and a model made of a file.
@@ -199,6 +199,8 @@ level-objects = { path = "../../extensions/level-objects", optional = true }
 # (src/play/level_view.rs). The browser has its layers alone, without the
 # feature `process` (src/app/browser/level_objects.rs).
 level-view = { path = "../level-view", optional = true, default-features = false }
+# The mists of a level's fog document as the renderer draws them.
+level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which that process and the browser draw too
 # (src/viewport/level.rs).
 level-picture = { path = "../../tools/level-picture" }

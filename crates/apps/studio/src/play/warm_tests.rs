@@ -720,6 +720,60 @@ fn stop_ends_a_game_whose_level_failed_to_load() {
     assert_eq!(app.pairing.phase, Phase::Stopped);
 }
 
+/// Shift+F5 is the status screen's Stop while that is up: a game that is
+/// not there to play again is ended and stays off.
+#[test]
+fn the_stop_key_ends_a_game_that_is_lost_or_not_up() {
+    use super::recovery::Phase;
+    let sleep = || std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into();
+    let stopped = |play: &mut Play, app: &mut App, what: &str| {
+        play.publish(app);
+        assert_eq!(Request::Stop.refusal(&play.link_view(app)), None, "{what}");
+        play.request(Request::Stop);
+        play.take_requests(app, Instant::now());
+        assert!(play.child.is_none() && !play.restarting(), "{what}: ended");
+        play.publish(app);
+        assert_eq!(app.pairing.phase, Phase::Stopped, "{what}: and it stays off");
+    };
+
+    // The level fell back to the game's menu.
+    let (_t, _game, mut app, mut play) = playing("stop-key-failed");
+    play.child = Some(sleep());
+    app.pairing.start_failure = Some("menu".into());
+    stopped(&mut play, &mut app, "a level that did not load");
+
+    // Its level has not shown yet, and nobody plays.
+    let (_t, game, mut app, mut play) = playing("stop-key-starting");
+    play.child = Some(sleep());
+    app.pairing.held = true;
+    stopped(&mut play, &mut app, "a game at rest on its way up");
+    assert!(game.calls(SIM_MOUNT).is_empty(), "ended, not unmounted");
+
+    // It crashed, and is about to start again.
+    let t = super::testing::Temp::new("stop-key-due");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    exits(&mut play, &mut app, "example", PlayState::Playing, true, Instant::now());
+    assert!(play.restarting());
+    stopped(&mut play, &mut app, "a restart that is due");
+}
+
+/// A game being played whose level only loads again is kept by both.
+#[test]
+fn stop_keeps_a_played_game_whose_picture_is_moments_away() {
+    let (_t, game, mut app, mut play) = playing("stop-key-reloading");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "starting", "its picture has not come");
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert!(play.child.is_some(), "and kept for the next Play");
+    play.stop_game(&mut app);
+}
+
 type Views = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// Studio's own game at rest that records every `render.view`.
@@ -882,8 +936,10 @@ fn simulate_keeps_the_free_camera_and_runs_the_held_level_in_place() {
 #[test]
 fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-here");
-    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    // Walk here needs the own game: a child process behind the link, whose
+    // start reached its level.
     play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Playing;
     let rest_pid = play.child.as_ref().unwrap().id();
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
@@ -898,6 +954,7 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     play.request(Request::Stop);
     until(&mut play, &mut app, "unmounted", |_, _| game.calls(SIM_MOUNT).last() == Some(&json!({"mounted": false})));
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+    assert_eq!(play.child.as_ref().map(|c| c.id()), Some(rest_pid), "kept for the next Play");
 }
 
 /// **Walk here** with Superbounce on forces the game's Superbounce mode on
@@ -907,8 +964,10 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
 fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
     use crate::play::SUPERBOUNCE_SET;
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-superbounce");
-    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    // Walk here needs the own game: a child process behind the link, whose
+    // start reached its level.
     play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Playing;
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());

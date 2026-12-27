@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme::ButtonKind;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -234,13 +234,13 @@ fn panel_glyph(window: &str) -> &'static str {
     match Panel::ALL.iter().find(|p| p.id() == id) {
         Some(Panel::Problems) => icon::ALERT,
         Some(Panel::Log) => icon::LOG,
-        Some(Panel::Browser | Panel::Levels | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
+        Some(Panel::Browser | Panel::Levels | Panel::ScreenList) => icon::SEARCH,
         Some(Panel::Scene) => icon::TREE,
         // The Scripts tool's own mark (`type_glyph::level_tab`), so its
         // empty list matches its tab.
         Some(Panel::Scripts | Panel::GameScript) => icon::SCROLL,
-        Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview) => icon::EYE,
-        Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector) => icon::SLIDERS,
+        Some(Panel::Viewport | Panel::ScreenPreview) => icon::EYE,
+        Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector) => icon::SLIDERS,
         Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
         Some(Panel::Package) => icon::PACKAGE,
         Some(_) => icon::INFO,
@@ -309,8 +309,9 @@ fn banner(
             crate::ui::message::line(ui, what, why, theme::DIM);
         }
         if let Some((action, does)) = action {
+            let (does, command) = crate::app::panel_state::action_does(action, does);
             pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
-            tips::says(ui, does);
+            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
         }
     });
     ui.unindent_by(BANNER_INDENT);
@@ -370,17 +371,6 @@ pub fn stale_line(ui: &Ui, what: &str) {
 /// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
     let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
-    draw_in(ui, state, glyph);
-}
-
-/// [`draw`] for a page that names itself: its empty state is centred in
-/// the room left under `glyph`, so pages that wait on the same thing stay
-/// told apart.
-pub fn draw_page(ui: &Ui, state: &State, glyph: &str) {
-    draw_in(ui, state, Some(glyph));
-}
-
-fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
     match state {
         State::Ready => {}
         State::Loading(l) => {
@@ -390,7 +380,7 @@ fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
         State::Empty(e) if e.quiet => record(Kind::Empty, &e.what),
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
-            let pressed = match card {
+            let pressed = match glyph {
                 // The bold title and the dim hint, split as `empty` does.
                 Some(glyph) => {
                     record(Kind::Empty, &e.what);
@@ -450,7 +440,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
 /// pane's content follows it: a state beside the content is one line over
 /// it.
 pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2]) -> bool {
-    let act = state.fix().map(|fix| (fix.label(), fix.does()));
+    let act = state.fix().map(|fix| (fix.label(), fix.does(), fix.command().map_or(Bound::None, Bound::Shell)));
     let line = |level, words: &str| {
         feedback::message(ui, level, words, room[0]);
         true
@@ -465,9 +455,9 @@ pub(crate) fn pane(ui: &Ui, state: &State, id: &str, icon: Icon, room: [f32; 2])
         State::Empty(e) if e.quiet => return false,
         State::Empty(e) => {
             let (title, hint) = split_what(&e.what);
-            feedback::empty(ui, id, icon, title, &hint, act, room)
+            feedback::empty_keyed(ui, id, icon, title, &hint, act, room)
         }
-        State::Error(f) => feedback::empty(ui, id, Icon::Error, &f.what, &f.why, act, room),
+        State::Error(f) => feedback::empty_keyed(ui, id, Icon::Error, &f.what, &f.why, act, room),
     };
     if pressed && let Some(fix) = state.fix() {
         press(fix);

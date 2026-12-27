@@ -320,6 +320,28 @@ fn an_objects_name_is_looked_up_as_it_is_and_carries_the_name_type() {
 }
 
 #[test]
+fn a_name_two_builtins_share_is_told_apart_by_its_arguments() {
+    let mut t = Tables::new();
+    let print = |t: &mut Tables| {
+        let (text, n) = (t.literal(9, "x", 0), t.value(7, 1));
+        t.call(1, "invented_print", 4, &[text, n])
+    };
+    let root = print(&mut t);
+    t.script("first", 0, 4, root);
+    let flag = t.call(6, "invented_print", 5, &[]);
+    t.script("second", 3, 5, flag);
+    let s = t.scenario();
+    let mut catalog = exe().catalog();
+    catalog.observe(&s).unwrap();
+    let out = ok(&s, &catalog, "(script static void a (invented_print \"y\" 2))\n(script static boolean b (invented_print))");
+    let c = &out.scenario;
+    let called = |i: usize| c.node(c.scripts()[i].root()).unwrap().opcode();
+    assert_eq!((called(2), called(3)), (1, 6));
+    let refused = compile(&s, &catalog, "(script static void c (invented_print 1))", &Options::default()).unwrap_err();
+    assert_eq!((refused[0].code, refused[0].text.as_str()), ("call.arity", "`invented_print` takes 0 or 2 arguments, not 1"));
+}
+
+#[test]
 fn unnamed_builtins_are_called_by_index() {
     let mut t = Tables::new();
     let f = t.call(6, "invented_flag", 5, &[]);

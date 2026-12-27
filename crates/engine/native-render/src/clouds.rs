@@ -15,15 +15,15 @@
 //! of Beer's law and a two-lobe phase, a powder term, the sky's light from
 //! above shaded by the cloud above and lifted by the ground's bounce,
 //! energy-conserving steps, an exposure curve capped by the painted sky's
-//! brightness and aerial haze that thins a far cloud into the painted sky
-//! ([`light`]); a quarter of the pixels marched, blended with last frame's
+//! brightness and aerial haze that takes a far cloud's colour to the painted
+//! sky's ([`light`]); a quarter of the pixels marched, blended with last frame's
 //! result reprojected, the sun's shafts blurred from the clear sky round
 //! it, then upsampled over the scene with the W-buffer's depth hiding what
 //! a surface stands in front of.
 //!
 //! The shipped layers are each game's own painted clouds with depth
 //! (clouds.md, "The styles by game"): Halo 1's thin sheet of small puffs,
-//! Halo 2's thin, soft, see-through veil, Halo 3's heaped cumulus. A
+//! Halo 2's painted cloud made full, Halo 3's heaped cumulus. A
 //! layer's opacity is set by its fullest column (`opacity`,
 //! [`light::density_of`]) and its colour is the sun's and the sky's light
 //! alone. An item can still squeeze the contrast and grade to three painted
@@ -85,8 +85,13 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 /// cloud reads as a flat card rather than a volume.
 pub const STEP_OD: f32 = 0.5;
 
-/// Passes a frame records: march, resolve, shaft source, shafts, composite.
-pub const PASSES: u64 = 5;
+/// The shadow on the level.
+pub mod now;
+pub mod shade;
+
+/// Passes a frame records: the shadow's two ([`shade::LABELS`]), march,
+/// resolve, shaft source, shafts, composite.
+pub const PASSES: u64 = 7;
 
 /// The passes [`Clouds::apply`] records each frame after the noise, in
 /// order, as `render.frame` lists them under the `clouds` stage
@@ -94,17 +99,34 @@ pub const PASSES: u64 = 5;
 /// label and the size and format of the colour it draws, for a scene of
 /// `scene` texels marched at `scale` ([`march_scale`]). The march, the
 /// shaft source and the shafts draw at a quarter of the history, the
-/// resolve the history; the composite (`None`) draws the scene's colour.
+/// resolve the history; the shade and the composite (`None`) draw the
+/// scene's colour.
 pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u32, u32), wgpu::TextureFormat)>); PASSES as usize] {
     let history = march_size(scene, scale);
     let quarter = sparse_size(history);
     [
+        (shade::LABELS[0], Some(((shade::SIDE, shade::SIDE), SHAFT_FORMAT))),
+        (shade::LABELS[1], None),
         ("Clouds march", Some((quarter, CLOUD_FORMAT))),
         ("Clouds resolve", Some((history, CLOUD_FORMAT))),
         ("Clouds shaft source", Some((quarter, CLOUD_FORMAT))),
         ("Clouds shafts", Some((quarter, SHAFT_FORMAT))),
         ("Clouds composite", None),
     ]
+}
+
+/// Whether a frame drawn with `options` has the volumetric layer: the Clouds
+/// row On or Fast, and never under Retail, whose sky is the map's painted one alone.
+/// All that goes with the layer (the painted clouds' fade, the sky and paint
+/// cubes) follows this one answer.
+pub fn drawn_with(options: &crate::RenderOptions) -> bool {
+    options.clouds != crate::options::Clouds::Off && options.lighting != crate::lighting::Lighting::Retail
+}
+
+/// Whether a frame drawn with `options` draws the clouds and the mist the
+/// cheaper way ([`Clouds::fast`], [`crate::mist::Mists::fast`]).
+pub fn fast(options: &crate::RenderOptions) -> bool {
+    options.clouds == crate::options::Clouds::Fast
 }
 
 /// The label of the noise's passes ([`Clouds::make_noise`]), recorded
@@ -123,8 +145,9 @@ pub const NOISE_PASSES: u64 = 5;
 /// The current march's share of a resolved texel marched this frame (one
 /// of each 2x2 a frame, `clouds.wgsl`'s `march_phase`); the others take
 /// the march upsampled at a quarter of it. The rest is history. Over the
-/// four frames a texel waits for its march, about 0.88 a frame.
-pub const HISTORY_WEIGHT: f32 = 0.4;
+/// four frames a texel waits for its march, about 0.92 a frame:
+/// low, for the march's grain is then lost in some thirty frames of it.
+pub const HISTORY_WEIGHT: f32 = 0.18;
 
 const NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const CLOUD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -133,14 +156,32 @@ const SHAFT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
 const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
-/// The render module: the shared noise, then the passes.
+/// The render module: the shared noise, the passes, then the shadow's with
+/// what they look the level's sun up by.
 pub fn render_source() -> String {
-    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds.wgsl"))
+    render_module(None)
+}
+
+/// The files that take the place of the render and the noise-making passes'
+/// own shaders in the running game ([`crate::native_reload`]).
+pub const RENDER_FILE: &str = "clouds.wgsl";
+pub const MAKE_FILE: &str = "clouds_make.wgsl";
+
+/// [`render_source`] with `text` for `clouds.wgsl`, the build's with none.
+fn render_module(text: Option<&str>) -> String {
+    let passes = text.unwrap_or(include_str!("clouds.wgsl"));
+    let shade = [shaders::psh::SUN_WGSL, include_str!("clouds_over.wgsl"), include_str!("clouds_shade.wgsl")].join("\n");
+    format!("{}\n{passes}\n{shade}", include_str!("clouds_noise.wgsl"))
+}
+
+/// [`make_source`] with `text` for `clouds_make.wgsl`, the build's with none.
+fn make_module(text: Option<&str>) -> String {
+    format!("{}\n{}", include_str!("clouds_noise.wgsl"), text.unwrap_or(include_str!("clouds_make.wgsl")))
 }
 
 /// The noise-making module: the shared noise, then the compute passes.
 pub fn make_source() -> String {
-    format!("{}\n{}", include_str!("clouds_noise.wgsl"), include_str!("clouds_make.wgsl"))
+    make_module(None)
 }
 
 /// The sky cube's numbers' module ([`SkyCube::finish`]).
@@ -390,22 +431,29 @@ pub mod light {
     pub const MS_OCTAVES: u32 = 4;
     pub const MS_ATTEN: f32 = 0.4;
     pub const MS_ECC: f32 = 0.5;
+    /// The last octave, the light spread out through a body: what it is at
+    /// the lit face and how fast it falls, `1 / (1 + DEEP_LOSS d)`
+    /// (`DEEP_SHARE`, `DEEP_LOSS`).
+    pub const DEEP_SHARE: f32 = 2.6;
+    pub const DEEP_LOSS: f32 = 0.16;
+    /// [`DEEP_LOSS`] in a layer of towers ([`towering`]).
+    pub const TOWER_LOSS: f32 = 0.09;
     /// The phase's lobes' eccentricities (`G_FORWARD`, `G_BACK`); the
     /// forward one's weight is the item's `silver`.
     pub const G_FORWARD: f32 = 0.85;
     pub const G_BACK: f32 = -0.25;
     /// The exposure of the cloud's light (`EXPOSURE`).
-    pub const EXPOSURE: f32 = 1.3;
+    pub const EXPOSURE: f32 = 1.6;
     /// The stored colour's luma cap over the painted sky's luma behind the
     /// cloud, its least over the sky cube's peak luma, and the share of the
     /// cap it rolls off from (`TONE_CAP`, `TONE_FLOOR`, `TONE_KNEE`).
-    pub const TONE_CAP: f32 = 2.2;
-    pub const TONE_FLOOR: f32 = 0.8;
-    pub const TONE_KNEE: f32 = 0.75;
+    pub const TONE_CAP: f32 = 3.0;
+    pub const TONE_FLOOR: f32 = 1.0;
+    pub const TONE_KNEE: f32 = 0.85;
     /// The haze's most and its reach's share of the march's (`HAZE`,
     /// `HAZE_REACH`).
-    pub const HAZE: f32 = 0.9;
-    pub const HAZE_REACH: f32 = 0.6;
+    pub const HAZE: f32 = 0.99;
+    pub const HAZE_REACH: f32 = 0.4;
     /// The shares of the march's reach, across the ground, from which the
     /// coverage fades and at which it is gone (`COVER_FADE_START`,
     /// `COVER_FADE_END`).
@@ -414,6 +462,9 @@ pub mod light {
     /// The sky cube's level the haze, the cap and the numbers read
     /// (`SKY_LEVEL`, in `clouds.wgsl` and `clouds_sky.wgsl`).
     pub const SKY_LEVEL: f32 = 2.0;
+    /// The square root of the sine of the low sky's top (`HOUR_LOW`, in
+    /// `clouds.wgsl`): `atmosphere::TINT_ELEVATIONS`' last.
+    pub const HOUR_LOW: f32 = 0.5250118;
     /// How far in the detail can cut at the item's `detail` 1
     /// (`DETAIL_GAIN`); the eroded cloud at which the density is full is
     /// the item's `softness`.
@@ -432,36 +483,85 @@ pub mod light {
     /// (`EDGE_OFFSET`).
     pub const EDGE_REACH: f32 = 0.5;
     pub const EDGE_OFFSET: [f32; 3] = [0.29, 0.53, 0.81];
-    /// The cirrus: the weather map's frequency for its sheets over its own
-    /// (`CIRRUS_BROAD`), and the most of the sky a full cirrus hides
-    /// (`CIRRUS_ALPHA`).
+    /// The cirrus: the weather map's frequency for its sheets over its own;
+    /// how far its streaks bend and hook, in tiles; the bands that hold them;
+    /// the depth of its veil and its strands; the most of the sky it hides;
+    /// the sun it gives back whichever way it is seen (`clouds.wgsl`).
     pub const CIRRUS_BROAD: f32 = 0.25;
-    pub const CIRRUS_ALPHA: f32 = 0.7;
+    pub const CIRRUS_BEND: f32 = 0.2;
+    pub const CIRRUS_HOOK: f32 = 0.1;
+    pub const CIRRUS_LOW: f32 = 0.24;
+    pub const CIRRUS_HIGH: f32 = 0.7;
+    pub const CIRRUS_VEIL: f32 = 0.2;
+    pub const CIRRUS_STRANDS: f32 = 7.0;
+    pub const CIRRUS_ALPHA: f32 = 0.85;
+    pub const CIRRUS_SUN: f32 = 1.3;
     /// A sample's footprint's least share of its step (`FOOT_STEP`).
     pub const FOOT_STEP: f32 = 0.1;
-    /// The light march's reach, world units (`LIGHT_REACH`), and the
-    /// samples of it that take the detail itself (`FINE_LIGHT`).
-    pub const LIGHT_REACH: f32 = 400.0;
-    pub const FINE_LIGHT: i32 = 2;
+    /// The light march's samples, each one's length over the last's, the
+    /// least elevation sine its reach is measured at, the samples that take
+    /// the detail itself and the first to read its own weather
+    /// (`LIGHT_STEPS`, `LIGHT_GROWTH`, `LIGHT_LOW`, `FINE_LIGHT`,
+    /// `OWN_WEATHER`).
+    pub const LIGHT_STEPS: i32 = 4;
+    pub const LIGHT_GROWTH: f32 = 2.4;
+    pub const LIGHT_LOW: f32 = 0.35;
+    pub const FINE_LIGHT: i32 = 1;
+    pub const OWN_WEATHER: i32 = 3;
     /// The larger shape sample: its frequency over the shape's, its offset
     /// in tiles, the coverage scale's range, and how far its Worley
     /// octaves curl the shape's lookup, in tiles at `curl` 1 (`LARGE`,
     /// `LARGE_OFFSET`, `LARGE_LOW`, `LARGE_HIGH`, `SHAPE_CURL`).
     pub const LARGE: f32 = 0.23;
     pub const LARGE_OFFSET: [f32; 3] = [0.37, 0.71, 0.13];
-    pub const LARGE_LOW: f32 = 0.55;
+    pub const LARGE_LOW: f32 = 0.75;
     pub const LARGE_HIGH: f32 = 1.2;
     pub const SHAPE_CURL: f32 = 0.1;
     /// The share of the march's reach past which the detail is its mean
     /// (`DETAIL_REACH`).
     pub const DETAIL_REACH: f32 = 0.8;
-    /// The cloud above that shades the sky's light: how far above, world
-    /// units, and how strongly (`AMBIENT_PROBE`, `AMBIENT_OCC`); the sky's
-    /// share at a cloud's own base (`OWN_BASE`). The ground's bounce at the
+    /// The cloud above that shades the sky's light: how far up the way to
+    /// the cloud's top it is read (`AMBIENT_PROBE`), how fast the light
+    /// falls with the optical depth of that way and the share that is
+    /// always left (`SKY_ATTEN`, `SKY_FLOOR`); the sky's share at a cloud's
+    /// own base (`OWN_BASE`). The ground's bounce at the
     /// layer's base is the item's `bounce`.
-    pub const AMBIENT_PROBE: f32 = 150.0;
-    pub const AMBIENT_OCC: f32 = 0.8;
+    pub const AMBIENT_PROBE: f32 = 0.4;
+    pub const SKY_ATTEN: f32 = 0.22;
+    pub const SKY_FLOOR: f32 = 0.18;
     pub const OWN_BASE: f32 = 0.6;
+    /// `SKY_ATTEN`, `SKY_FLOOR` and `OWN_BASE` in a layer of towers
+    /// ([`towering`]), which have open sky beside them.
+    pub const TOWER_ATTEN: f32 = 0.12;
+    pub const TOWER_FLOOR: f32 = 0.35;
+    pub const TOWER_BASE: f32 = 0.75;
+    /// A closed deck's least cover, and how far the broad field gathers the
+    /// towers (`DECK_THIN`, `GATHER`).
+    pub const DECK_THIN: f32 = 0.64;
+    pub const GATHER: f32 = 0.6;
+    /// The most a cloud's own base stands over the layer's (`BASES`); the
+    /// share of its height below which a tower is its slice there drawn
+    /// down (`BASE_SHARE`); the most a base's broad lumps and its small ones
+    /// lift it and the detail eats of it (`HANG`, `RAG`, `FRAY`); how far
+    /// the shape leans a tower's thin rim (`LEAN`) and pushes the place the
+    /// weather is looked up at, in its tiles, read at so much of its scale
+    /// (`CELL_PUSH`, `CELL_FINE` in a layer of towers, `BANK_PUSH`,
+    /// `BANK_FINE` in one of banks: [`towering`]); how much faster a layer
+    /// of towers' shape goes by upwards than across (`UPRIGHT`); a closed
+    /// deck's body
+    /// under its noise (`DECK_BODY`).
+    pub const BASES: f32 = 0.22;
+    pub const BASE_SHARE: f32 = 0.14;
+    pub const HANG: f32 = 0.11;
+    pub const RAG: f32 = 0.05;
+    pub const FRAY: f32 = 0.55;
+    pub const LEAN: f32 = 0.5;
+    pub const BANK_PUSH: f32 = 0.18;
+    pub const BANK_FINE: f32 = 1.1;
+    pub const CELL_PUSH: f32 = 0.28;
+    pub const CELL_FINE: f32 = 2.0;
+    pub const UPRIGHT: f32 = 2.4;
+    pub const DECK_BODY: f32 = 0.65;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
     /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
     /// cube's at `LOCAL_LEVEL` (2 texels a face) along the ray lifted
@@ -667,17 +767,40 @@ pub mod light {
     /// optical depth `d` towards the sun, at cosine `cos_sun` between the
     /// view and the sun: `MS_OCTAVES` octaves of Beer's law and the phase,
     /// each going further, dimmer (by `multi`, the item's) and more evenly
-    /// spread; `forward` is the forward lobe's weight and `single` scales
-    /// the first octave alone (the powder, [`powder_dim`]).
-    pub fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32) -> f32 {
+    /// spread, the last falling as spread light does (`DEEP_SHARE`,
+    /// `DEEP_LOSS`); `forward` is the forward lobe's weight and `single` scales
+    /// the first octave alone (the powder, [`powder_dim`]); `tower` is how
+    /// much of a tower the layer is ([`towering`]).
+    pub fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32, tower: f32) -> f32 {
+        let loss = mix(DEEP_LOSS, TOWER_LOSS, tower);
         let (mut sum, mut a, mut b, mut k) = (0.0, 1.0, 1.0, 1.0);
         for i in 0..MS_OCTAVES {
-            sum += b * beer(a * d) * phase_k(cos_sun, k, forward) * if i == 0 { single } else { 1.0 };
+            let through = if i == MS_OCTAVES - 1 { DEEP_SHARE / (1.0 + loss * d) } else { beer(a * d) };
+            sum += b * through * phase_k(cos_sun, k, forward) * if i == 0 { single } else { 1.0 };
             a *= MS_ATTEN;
             b *= multi;
             k *= MS_ECC;
         }
         sum
+    }
+
+    /// How far the light march goes through a layer `thickness` deep under
+    /// a sun of elevation sine `up`.
+    pub fn light_reach(thickness: f32, up: f32) -> f32 {
+        thickness / up.abs().clamp(LIGHT_LOW, 1.0)
+    }
+
+    /// The light march's samples over `reach`: each one's middle and
+    /// length, world units.
+    pub fn light_samples(reach: f32) -> [(f32, f32); LIGHT_STEPS as usize] {
+        let mut len = reach * (LIGHT_GROWTH - 1.0) / (LIGHT_GROWTH.powi(LIGHT_STEPS) - 1.0);
+        let mut at = 0.0;
+        std::array::from_fn(|_| {
+            let sample = (at + 0.5 * len, len);
+            at += len;
+            len *= LIGHT_GROWTH;
+            sample
+        })
     }
 
     /// The powder term on the single scattering at a point of cloud `c`
@@ -691,9 +814,9 @@ pub mod light {
 
     /// The share of the item's `ambient` at a point: `bottom` at the layer's
     /// base rising to 1 at its top (`hl`), times `OWN_BASE` at a cloud's
-    /// own base rising to 1 at its top (`hn`).
-    pub fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
-        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(OWN_BASE, 1.0, hn.clamp(0.0, 1.0))
+    /// own base rising to 1 at its top (`hn`); `TOWER_BASE` in towers.
+    pub fn ambient_share(hl: f32, hn: f32, bottom: f32, tower: f32) -> f32 {
+        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(mix(OWN_BASE, TOWER_BASE, tower), 1.0, hn.clamp(0.0, 1.0))
     }
 
     /// The ground's and the lower sky's bounce at layer height `hl` over
@@ -703,10 +826,16 @@ pub mod light {
         amount * (1.0 - hl.clamp(0.0, 1.0))
     }
 
-    /// The sky's light under the cloud `above` (`AMBIENT_PROBE` above the
-    /// point): `e^(-AMBIENT_OCC above)`.
-    pub fn sky_occlusion(above: f32) -> f32 {
-        (-AMBIENT_OCC * above).exp()
+    /// The share of the sky's light left under optical depth `d` of cloud:
+    /// `e^(-SKY_ATTEN d)`, falling to `SKY_FLOOR`, or the towers' two.
+    pub fn sky_occlusion(d: f32, tower: f32) -> f32 {
+        mix(mix(SKY_FLOOR, TOWER_FLOOR, tower), 1.0, (-mix(SKY_ATTEN, TOWER_ATTEN, tower) * d).exp())
+    }
+
+    /// How much of a sunset the hour is, 0 to 1, from what it makes of the
+    /// low sky towards the sun (`Now::toward`): how far it warms it.
+    pub fn sunset(toward: [f32; 3]) -> f32 {
+        smoothstep(0.15, 0.5, (toward[0] - toward[2]) / toward[0].max(1e-4))
     }
 
     /// Light to the stored colour: `1 - e^(-EXPOSURE x)`.
@@ -715,10 +844,11 @@ pub mod light {
     }
 
     /// The haze's share of a cloud `dist` away for a march reaching `reach`:
-    /// the share of its colour taken to the painted sky along the ray, and
-    /// of its cover taken away.
+    /// the share of its colour taken to the painted sky along the ray. By the
+    /// square of the distance: a cloud overhead stays white.
     pub fn haze(dist: f32, reach: f32) -> f32 {
-        HAZE * (1.0 - (-dist / (HAZE_REACH * reach).max(1.0)).exp())
+        let x = dist / (HAZE_REACH * reach).max(1.0);
+        HAZE * (1.0 - (-2.0 * x * x).exp())
     }
 
     /// The share of the coverage kept `dist` world units across the ground
@@ -744,6 +874,22 @@ pub mod light {
     /// `TONE_CAP` times the sky behind, at least `TONE_FLOOR` of the peak.
     pub fn tone_cap(behind: f32, peak: f32) -> f32 {
         (TONE_CAP * behind).max(TONE_FLOOR * peak)
+    }
+
+    /// The stored luma of a cloud in the open (`white_of`): the sun's light
+    /// `sun` through no cloud, spread evenly over its octaves, and the
+    /// sky's `open_sky`.
+    pub fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
+        let last = MS_OCTAVES as i32 - 1;
+        let octaves: f32 = (0..=last).map(|i| multi.powi(i) * if i == last { DEEP_SHARE } else { 1.0 }).sum();
+        tone(sun * octaves + open_sky)
+    }
+
+    /// The stored luma `l` under `cap` where a cloud in the open stores
+    /// `white` (`tone_capped`): the whole cloud scaled down where `white`
+    /// passes the cap, then the brighter rims rolled off ([`capped_luma`]).
+    pub fn toned_luma(l: f32, cap: f32, white: f32) -> f32 {
+        capped_luma(l * (cap / white.max(1e-5)).min(1.0), cap)
     }
 
     /// The sky cube's numbers (`SkyStats` in `clouds.wgsl`, written by
@@ -872,7 +1018,7 @@ pub mod light {
     /// A cloud's top as a share of the layer, from its type `kind` (0
     /// stratus, 0.5 cumulus, 1 cumulonimbus) and the weather's `height`.
     pub fn cloud_top(kind: f32, height: f32) -> f32 {
-        (mix(0.5, 1.0, kind) * mix(0.7, 1.0, height)).clamp(0.1, 1.0)
+        (mix(0.5, 1.0, kind) * mix(0.4, 0.95, height)).clamp(0.1, 1.0)
     }
 
     /// A deck's top as a share of the layer, by the square of the
@@ -893,17 +1039,17 @@ pub mod light {
     /// or for a deck a sheet full further up (`1 - hn^2.5`).
     pub fn height_gradient(h: f32, top: f32, style: f32, flat: f32) -> f32 {
         let hn = h / top.max(1e-3);
-        let base = mix(mix(0.04, 0.4 * top, style), 0.3 * top, flat);
+        let base = mix(mix(0.03, 0.4 * top, style * style), 0.3 * top, flat);
         smoothstep(0.0, base, h) * (1.0 - hn.powf(mix(2.0, 2.5, flat))).clamp(0.0, 1.0)
     }
 
     /// The shape's Perlin-Worley remapped by its Worley octaves (weighted
-    /// 0.45, 0.35, 0.2), stretched to 0..1 from 0.65..0.95 for towers and
+    /// 0.45, 0.35, 0.2), stretched to 0..1 from 0.4..1 for towers and
     /// from 0.5..0.95 for a deck (`flat` 1).
     pub fn base_shape(s: [f32; 4], flat: f32) -> f32 {
         let low = s[1] * 0.45 + s[2] * 0.35 + s[3] * 0.2;
         let raw = remap(s[0], low - 1.0, 1.0, 0.0, 1.0).clamp(0.0, 1.0);
-        remap(raw, mix(0.65, 0.5, flat), 0.95, 0.0, 1.0).clamp(0.0, 1.0)
+        remap(raw, mix(0.4, 0.5, flat), mix(1.0, 0.95, flat), 0.0, 1.0).clamp(0.0, 1.0)
     }
 
     /// The coverage's scale from the larger shape sample `big`:
@@ -920,15 +1066,20 @@ pub mod light {
         remap(base_shape(s, flat), 1.0 - kept, 1.0, 0.0, 1.0).clamp(0.0, 1.0) * smoothstep(0.0, 0.3, kept)
     }
 
+    /// The mean of a noise's octaves over its whole range (`stretched`).
+    pub fn stretched(x: f32) -> f32 {
+        smoothstep(0.3, 0.7, x)
+    }
+
     /// A cloud `c` eroded by a detail texel `d` at height `hn` in its own
-    /// cloud, at its edges only (by `(1 - c)^0.35`, reaching far in, so a
-    /// core keeps its shape): by the billows for cumulus (`style` 0), by
+    /// cloud, most at its edges (by `(1 - c)^0.5`, never under 0.45; a core
+    /// of 1 keeps its shape): by the billows for cumulus (`style` 0), by
     /// the fibres for wispy (1).
     pub fn erode(c: f32, d: [f32; 4], hn: f32, strength: f32, style: f32) -> f32 {
-        let billow = d[0] * 0.625 + d[1] * 0.25 + d[2] * 0.125;
-        let fibre = d[3] * 0.5 + d[1] * 0.3 + d[2] * 0.2;
+        let billow = stretched(d[0] * 0.42 + d[1] * 0.34 + d[2] * 0.24);
+        let fibre = stretched(d[3] * 0.5 + d[1] * 0.3 + d[2] * 0.2);
         let m = mix(mix(billow, 1.0 - billow, (hn * 4.0).clamp(0.0, 1.0)), fibre, style);
-        let reach = (1.0 - c).max(0.0).powf(0.35);
+        let reach = mix(0.45, 1.0, (1.0 - c).max(0.0).powf(0.5));
         remap(c, DETAIL_GAIN * m * strength * reach, 1.0, 0.0, 1.0).clamp(0.0, 1.0)
     }
 
@@ -937,8 +1088,8 @@ pub mod light {
     /// `strength` of a cloud `c` by how thin it is (`(1 - c)^EDGE_REACH`),
     /// more at the base of its own cloud (`hn` 0) than at its top.
     pub fn edge_erode(c: f32, e: [f32; 4], hn: f32, strength: f32) -> f32 {
-        let wisps = 1.0 - (e[0] * 0.625 + e[1] * 0.25 + e[2] * 0.125);
-        let fibres = e[3] * 0.5 + e[1] * 0.3 + e[2] * 0.2;
+        let wisps = 1.0 - stretched(e[0] * 0.42 + e[1] * 0.34 + e[2] * 0.24);
+        let fibres = stretched(e[3] * 0.5 + e[1] * 0.3 + e[2] * 0.2);
         let strands = mix(wisps, fibres, 0.4);
         let thin = (1.0 - c).max(0.0).powf(EDGE_REACH);
         let amount = strength * strands * thin * mix(1.0, 0.6, hn.clamp(0.0, 1.0));
@@ -1039,10 +1190,11 @@ pub mod light {
     }
 
     /// The coverage of one weather field from the layer's: 0 (clear sky)
-    /// below a threshold the layer's sets, rising over `ramp`.
+    /// below a threshold the layer's sets, rising over `ramp`; the low end,
+    /// which leaves only specks of the shape, is clear.
     pub fn coverage(layer: f32, weather: f32, ramp: f32) -> f32 {
         let lo = 1.0 - layer * 1.15;
-        smoothstep(lo, lo + ramp, weather)
+        (smoothstep(lo, lo + ramp, weather) - 0.2).max(0.0) / 0.8
     }
 
     /// The decks' coverage from the layer's and the weather's broad field
@@ -1051,6 +1203,19 @@ pub mod light {
     pub fn sheet_coverage(layer: f32, weather: f32) -> f32 {
         let mid = 0.5 + (0.5 - layer) * 0.5;
         smoothstep(mid - 0.1, mid + 0.1, weather)
+    }
+
+    /// The towers' field of a weather texel: its cells, gathered by the
+    /// broad field (`gathered`).
+    pub fn gathered(w: [f32; 4]) -> f32 {
+        w[0] + GATHER * (w[3] - 0.5) + 0.06
+    }
+
+    /// How much of a closed, unpainted deck a layer is (`closed_deck`), `k`
+    /// the painted mask's weight: an overcast, with a body under its noise
+    /// and no towers. 0 for a veil with gaps and for a painted sky.
+    pub fn closed_deck(layer: f32, deck: f32, k: f32) -> f32 {
+        deck * smoothstep(0.75, 1.0, layer) * (1.0 - k)
     }
 
     /// The weather at a point for a layer of `coverage`, `deck` and cloud
@@ -1066,12 +1231,13 @@ pub mod light {
     /// (`masked_weather`).
     pub fn masked_weather(layer: f32, deck: f32, kind: f32, w: [f32; 4], mask: [f32; 2]) -> [f32; 3] {
         let k = mask[1].clamp(0.0, 1.0);
-        let towers = coverage(layer * (1.0 - 0.5 * deck), w[0], 0.3) * (1.0 - k);
-        let field = sheet_coverage(layer, w[3]);
+        let shut = closed_deck(layer, deck, k);
+        let towers = coverage(layer * (1.0 - 0.5 * deck), gathered(w), 0.34) * (1.0 - k) * (1.0 - shut);
+        let field = sheet_coverage(layer, w[3]).max(DECK_THIN * shut);
         let sheet = mix(field, mask[0], k);
         let cover = towers.max(mix(field * (2.0 * deck).min(1.0), mask[0], k));
         let flat = deck * (1.0 - smoothstep(-0.2, 0.2, towers - sheet));
-        let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), deck_top(w[2]), flat);
+        let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), mix(deck_top(w[2]), 0.55 + 0.45 * w[2], shut), flat);
         [cover, top, flat]
     }
 
@@ -1087,30 +1253,116 @@ pub mod light {
         [look.coverage, look.cloud_type, look.detail, look.style, look.deck, look.thin, look.softness]
     }
 
-    /// The twin of `cloud_in`: the cloud at layer height `h` (0 base, 1 top;
-    /// outside that, none) from the weather texel `w`, the shape texel `s`
-    /// (looked up where the larger sample's curl puts it), the larger
-    /// sample's coverage scale `large` ([`large_scale`]) and, for a fine
-    /// sample, the detail texel `d`, under the layer's numbers
-    /// ([`layer_of`]); with the height in its own cloud. The edge noise
-    /// (`edge_erode`, the view's samples only) is left out: it only eats
-    /// cloud.
-    pub fn cloud(w: [f32; 4], s: [f32; 4], large: f32, d: Option<[f32; 4]>, layer: [f32; 7], h: f32) -> (f32, f32) {
-        let [layer_coverage, cloud_type, detail, style, deck, thin, softness] = layer;
+    /// The share of its top a cloud keeps under coverage `cover`
+    /// (`rim_top`): little cover is a low cloud, not a thin tall one.
+    pub fn rim_top(cover: f32, flat: f32) -> f32 {
+        mix(mix(0.3, 1.0, smoothstep(0.3, 1.0, cover)), 1.0, flat)
+    }
+
+    /// How far a cloud's own base stands over the layer's, by the weather's
+    /// type (`base_of`).
+    pub fn base_of(kind: f32, flat: f32) -> f32 {
+        BASES * smoothstep(0.35, 0.65, kind) * (1.0 - flat)
+    }
+
+    /// How much the layer is one of towers, 0 to 1 (`towering`): deep for
+    /// its shape's size, of a heaped type and not drawn out along the wind.
+    /// Such a cloud is less than one lump of the shape high, and its lumps
+    /// are upright columns unless the shape goes by faster upwards
+    /// ([`upright`]). 0 is a layer of low, long or flat banks, broad and soft.
+    pub fn towering(look: &SkyClouds) -> f32 {
+        let deep = smoothstep(0.35, 0.45, look.thickness / look.shape_size);
+        let heaped = smoothstep(0.5, 0.55, look.cloud_type);
+        deep * heaped * (1.0 - smoothstep(1.25, 1.75, look.stretch))
+    }
+
+    /// How much faster the layer's shape goes by upwards than across.
+    pub fn upright(look: &SkyClouds) -> f32 {
+        mix(1.0, UPRIGHT, towering(look))
+    }
+
+    /// The height in its own cloud a tower's shape is read at (`footed`):
+    /// about [`BASE_SHARE`] below it, so the base is cut wide.
+    pub fn footed(hn: f32) -> f32 {
+        let d = hn - BASE_SHARE;
+        0.5 * (hn + BASE_SHARE + (d * d + 0.003).sqrt())
+    }
+
+    /// How far up its lumps a base is at a larger sample (`hang`).
+    pub fn hang(big: [f32; 4]) -> f32 {
+        smoothstep(0.35, 0.65, big[1] * 0.3 + big[2] * 0.4 + big[3] * 0.3)
+    }
+
+    /// A height of the layer in its own cloud.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Point {
+        pub cover: f32,
+        pub flat: f32,
+        /// The cloud's top over its own base, and the point's height over
+        /// it, shares of the layer; `h / top`.
+        pub top: f32,
+        pub h: f32,
+        pub hn: f32,
+        /// How far the lumps of the base count, 0 in a veil with gaps.
+        pub hangs: f32,
+        /// How much of a closed deck the layer is.
+        pub closed: f32,
+    }
+
+    impl Point {
+        /// The layer height the shape is read at, its towers' shape going by
+        /// `upright` times as fast ([`upright`]): past the layer's own top in
+        /// a tall one, since the shape tiles.
+        pub fn read_at(&self, upright: f32) -> f32 {
+            self.top * mix(footed(self.hn) * upright, self.hn, self.flat)
+        }
+    }
+
+    /// Where layer height `h` (0 base, 1 top) is in the cloud of the weather
+    /// texel `w` under the larger sample `big`; none outside it.
+    pub fn point_of(w: [f32; 4], big: [f32; 4], layer: [f32; 7], h: f32) -> Option<Point> {
+        let [layer_coverage, cloud_type, _, _, deck, ..] = layer;
         if h <= 0.0 || h >= 1.0 {
-            return (0.0, 0.0);
+            return None;
         }
         let [cover, top, flat] = weather_cloud(layer_coverage, deck, cloud_type, w);
-        if cover <= 0.0 || h >= top {
-            return (0.0, 0.0);
-        }
-        let hn = h / top;
-        let share = thinned(cover * large * height_gradient(h, top, style, flat), thin);
-        let mut c = shape_cloud(s, cover * large, top, h, style, flat);
+        let closed = closed_deck(layer_coverage, deck, 0.0);
+        let base = base_of(w[1], flat);
+        let top = (top * rim_top(cover, flat)).min(1.0 - base);
+        let hangs = 1.0 - flat * (1.0 - closed);
+        let lift = HANG * hangs * hang(big) * top;
+        let (h, top) = (h - base - lift, top - lift);
+        (cover > 0.0 && h > 0.0 && h < top).then(|| Point { cover, flat, top, h, hn: h / top, hangs, closed })
+    }
+
+    /// The twin of `cloud_in`: the cloud at layer height `h` (0 base, 1 top;
+    /// outside that, none) from the weather texel `w`, the shape texel `s`
+    /// (looked up where the larger sample's curl and [`Point::read_at`] put
+    /// it), the larger sample `big` and, for a fine sample, the detail texel
+    /// `d`, under the layer's numbers ([`layer_of`]); with the height in its
+    /// own cloud. The edge noise (`edge_erode`, the view's samples only) is
+    /// left out: it only eats cloud.
+    pub fn cloud(w: [f32; 4], s: [f32; 4], big: [f32; 4], d: Option<[f32; 4]>, layer: [f32; 7], h: f32) -> (f32, f32) {
+        let [_, _, detail, style, _, thin, softness] = layer;
+        let Some(p) = point_of(w, big, layer, h) else { return (0.0, 0.0) };
+        let Point { cover, flat, top, hn, hangs, closed, .. } = p;
+        let rag = stretched(s[2] * 0.55 + s[3] * 0.45);
+        let hb = (p.h - RAG * hangs * rag * top * (1.0 - hn)).max(0.0);
+        let holes = 0.45 * stretched(s[1] * 0.6 + s[2] * 0.4) * (1.0 - cover);
+        let shut = closed * flat * smoothstep(0.1, 0.7, cover - holes);
+        let lean = 1.0 - LEAN * stretched(s[1] * 0.5 + s[2] * 0.5) * (1.0 - cover) * (1.0 - flat);
+        let scaled = cover * lean * mix(large_scale(big), 1.0, shut);
+        let profile = height_gradient(hb, top, style, flat);
+        let veil = mix(1.0, smoothstep(0.0, 0.9, cover) * mix(0.35, 1.0, shut), flat * closed);
+        let share = veil * thinned(scaled * profile, thin);
+        let mut c = shape_cloud(s, scaled, top, hb, style, flat).max(shut * DECK_BODY * (0.8 + 0.4 * s[1]) * profile);
         if let Some(d) = d
             && c > 0.0
         {
-            c = erode(c, d, hn, detail, style);
+            let fray = stretched(d[0] * 0.4 + d[1] * 0.35 + d[2] * 0.25);
+            let low = 1.0 - smoothstep(0.05, 0.3, hn);
+            c = remap(c, FRAY * hangs * fray * low * (1.0 - 0.7 * flat), 1.0, 0.0, 1.0).clamp(0.0, 1.0);
+            c = erode(c, d, hn, detail * (1.0 - 0.6 * shut), style);
         }
         (soften(c, softness) * share, hn)
     }
@@ -1132,26 +1384,32 @@ pub mod light {
         let a = wind_dir(look.wind);
         let (along, fine) = (along_wind(xy, a, look.stretch), along_wind(xy, a, look.streak));
         let tile = |v: f32, size: f32| (v / size).rem_euclid(1.0);
-        let w = weather([tile(along[0], look.weather_size), tile(along[1], look.weather_size)]);
         let layer = layer_of(look);
-        if weather_cloud(look.coverage, look.deck, look.cloud_type, w)[0] <= 0.0 {
-            return (0.0, 0.0);
-        }
+        let towers = towering(look);
+        let (aside_by, aside_fine) = (mix(BANK_PUSH, CELL_PUSH, towers), mix(BANK_FINE, CELL_FINE, towers));
         let (mut peak, mut depth) = (0.0f32, 0.0f32);
         let density = density_of(look);
         for i in 0..heights {
             let h = (i as f32 + 0.5) / heights as f32;
-            let z = look.altitude + h * look.thickness;
-            let p = [along[0], along[1], z].map(|v| v / look.shape_size);
+            let tiled = |h: f32| [along[0], along[1], look.altitude + h * look.thickness].map(|v| v / look.shape_size);
+            let p = tiled(h);
+            // The shader reads the shape a level down here.
+            let push = if look.deck < 1.0 { shape(p.map(|v| (v * aside_fine).rem_euclid(1.0))) } else { [0.5; 4] };
+            let aside = |k: usize| tile(along[k] + (push[k + 1] - 0.5) * aside_by * look.shape_size, look.weather_size);
+            let w = weather([aside(0), aside(1)]);
+            if weather_cloud(look.coverage, look.deck, look.cloud_type, w)[0] <= 0.0 {
+                continue;
+            }
             let big = shape(std::array::from_fn(|k| (p[k] * LARGE + LARGE_OFFSET[k]).rem_euclid(1.0)));
+            let Some(point) = point_of(w, big, layer, h) else { continue };
+            let p = tiled(point.read_at(upright(look)));
             let warp = [(big[1] - 0.5) * look.curl * SHAPE_CURL, (big[2] - 0.5) * look.curl * SHAPE_CURL, 0.0];
             let s = shape(std::array::from_fn(|k| (p[k] + warp[k]).rem_euclid(1.0)));
-            let large = large_scale(big);
-            if cloud(w, s, large, None, layer, h).0 > 0.0 {
+            if cloud(w, s, big, None, layer, h).0 > 0.0 {
                 let curl = [(s[1] - 0.5) * look.curl, (s[2] - 0.5) * look.curl, 0.0];
-                let p = [fine[0], fine[1], z];
+                let p = [fine[0], fine[1], look.altitude + (h - base_of(w[1], point.flat)) * look.thickness];
                 let d = detail(std::array::from_fn(|k| (p[k] / look.detail_size + curl[k]).rem_euclid(1.0)));
-                let c = cloud(w, s, large, Some(d), layer, h).0;
+                let c = cloud(w, s, big, Some(d), layer, h).0;
                 peak = peak.max(c);
                 depth += c * density * look.thickness / heights as f32;
             }
@@ -1176,14 +1434,21 @@ pub mod light {
         s * (1.0 - tr)
     }
 
+    /// The steps of the dither's lattice (`DITHER`).
+    pub const DITHER: [f32; 3] = [0.8191725, 0.6710436, 0.5497005];
+
     /// The march's dither for a ray along world direction `dir` in frame
-    /// `frame`, for march texels spanning `cone` radians: keyed by the
-    /// direction in cells of a texel's angle, so each texel has its own
-    /// and both eyes, which see a distant cloud point along almost one
-    /// direction, step it alike.
+    /// `frame`, for march texels spanning `cone` radians: a lattice over
+    /// the direction in cells of a texel's angle, so texels side by side
+    /// start evenly apart and both eyes, which see a distant cloud point
+    /// along almost one direction, step it alike. It moves on each time
+    /// the texel is marched, every fourth frame.
     pub fn dither(dir: [f32; 3], frame: f32, cone: f32) -> f32 {
-        let cell = dir.map(|v| (v / cone.max(1e-5)).floor() as i32 as u32);
-        (unit(hash3(cell, 7)) + frame * 0.618_034).fract()
+        let at = |i: usize| {
+            let v = (dir[i] / cone.max(1e-5)).floor() * DITHER[i];
+            v - v.floor()
+        };
+        (at(0) + at(1) + at(2) + (frame * 0.25).floor() * 0.618_034).fract()
     }
 }
 
@@ -1221,14 +1486,19 @@ pub fn clock(draw: Option<u64>) -> Clock {
 }
 
 /// The march target's size for a scene of `size` when a march texel spans
-/// `scale` scene texels a side (2: half each way; 1: full size).
+/// `scale` scene texels a side (2: half each way; 3: a third; 1: full size).
 pub fn march_size(size: (u32, u32), scale: u32) -> (u32, u32) {
     (size.0.max(1).div_ceil(scale), size.1.max(1).div_ceil(scale))
 }
 
-/// The scene texels a march texel spans a side: 1 for `full_res`, else 2.
-pub fn march_scale(look: &SkyClouds) -> u32 {
-    if look.full_res { 1 } else { 2 }
+/// The scene texels a march texel spans a side: 3 where the clouds are drawn
+/// `fast`, else 1 for a `full_res` layer and 2 for any other.
+pub fn march_scale(look: &SkyClouds, fast: bool) -> u32 {
+    match (fast, look.full_res) {
+        (true, _) => 3,
+        (false, true) => 1,
+        (false, false) => 2,
+    }
 }
 
 /// The march's shortest fine step, world units: `FINE_STEPS_ACROSS` across
@@ -1269,8 +1539,7 @@ pub fn rays(camera: &RenderCamera) -> [[f32; 3]; 3] {
     [r0, std::array::from_fn(|i| rx[i] - r0[i]), std::array::from_fn(|i| ry[i] - r0[i])]
 }
 
-/// The block the shader reads (`clouds.wgsl`, `Params`): 26 vectors and a
-/// matrix.
+/// The block the shader reads (`clouds.wgsl`, `Params`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct Params {
@@ -1301,6 +1570,8 @@ pub struct Params {
     pub paint_form: [f32; 4],
     pub paint_look: [f32; 4],
     pub prev: [[f32; 4]; 4],
+    pub shade: shade::Shade,
+    pub now: now::Now,
 }
 
 fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
@@ -1313,7 +1584,8 @@ impl Params {
     /// (`Sun::Fixed`: the Dynamic lighting's; `Sun::Fallback`: the
     /// item's); `history` is this eye's last world-to-clip when its history
     /// holds; `crossfade`: the cover fades in over the item's blend band, as
-    /// the sky's painted cloud layers fade out (`sky_clouds::fading`).
+    /// the sky's painted cloud layers fade out (`sky_clouds::fading`). It has
+    /// no shadow and the sky as painted: [`Clouds::apply`] puts the frame's in.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -1356,7 +1628,7 @@ impl Params {
             sun_light: v4(tint, look.cloud_type),
             ambient: v4(look.ambient, look.ambient_bottom),
             march: [
-                march_scale(look) as f32,
+                march_scale(look, false) as f32,
                 transmittance_floor(look.style),
                 fine_step(look),
                 look.deck,
@@ -1374,6 +1646,8 @@ impl Params {
             paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, look.paint_slant],
             paint_look: [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0],
             prev: history.unwrap_or(IDENTITY),
+            shade: shade::Shade::default(),
+            now: now::Now::default(),
         }
     }
 }
@@ -1864,17 +2138,13 @@ pub struct Clouds {
     /// Each level of the shape and the detail volumes alone, as the
     /// compute passes write them.
     levels: [Vec<wgpu::TextureView>; 2],
-    make: [wgpu::ComputePipeline; 3],
-    down: wgpu::ComputePipeline,
+    make: Makers,
     made: bool,
     inputs: wgpu::BindGroupLayout,
     pair: wgpu::BindGroupLayout,
-    march: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
-    /// The shafts' source into the march's colour (`fs_shaft_source`).
-    shaft_source: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
-    composite: wgpu::RenderPipeline,
+    pipes: Pipes,
+    /// The shaders' files in the running game.
+    watched: [crate::native_reload::Watched; 2],
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
@@ -1890,9 +2160,112 @@ pub struct Clouds {
     /// The passes' [`Params`], written in place ahead of each view's
     /// passes ([`Self::apply`]).
     params: wgpu::Buffer,
+    /// The shadow on the level, and whether the level has a sun that casts
+    /// one ([`Self::casting`]).
+    cast: shade::Cast,
+    casting: fn() -> bool,
+    /// Drawn the cheaper way ([`Self::fast`]).
+    fast: bool,
+    /// The painted sky at this hour ([`Self::under`]).
+    now: now::Now,
     /// The inputs groups made, by the depth texture and sky cube view
     /// they bind with the depth view made for them; the last few kept.
     inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
+}
+
+/// The passes' pipelines, of one module ([`render_source`]).
+struct Pipes {
+    march: wgpu::RenderPipeline,
+    resolve: wgpu::RenderPipeline,
+    /// The shafts' source into the march's colour (`fs_shaft_source`).
+    shaft_source: wgpu::RenderPipeline,
+    shafts: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+    shade: shade::Pipes,
+}
+
+/// The noise's pipelines, of one module ([`make_source`]): the shape, the
+/// detail and the weather, and a volume's next level.
+struct Makers {
+    first: [wgpu::ComputePipeline; 3],
+    down: wgpu::ComputePipeline,
+}
+
+impl Makers {
+    fn new(device: &wgpu::Device, source: &str) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds noise"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let compute = |entry: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        Self { first: ["cs_shape", "cs_detail", "cs_weather"].map(compute), down: compute("cs_down") }
+    }
+}
+
+impl Pipes {
+    fn new(device: &wgpu::Device, inputs: &wgpu::BindGroupLayout, pair: &wgpu::BindGroupLayout, casts: &shade::Layouts, source: &str) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Clouds"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
+        };
+        // The march reads the scene's colour (the sky behind the cloud) as
+        // the pair's first texture.
+        let march_layout = layout("Clouds march", &[Some(inputs), Some(pair)]);
+        let pair_layout = layout("Clouds resolve", &[Some(inputs), Some(pair)]);
+        let pipe = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
+        // Over the scene: scene * transmittance + scattered light; the
+        // scene's alpha is kept.
+        let over = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::SrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        Self {
+            march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
+            resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
+            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
+            shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
+            composite: pipe(
+                "Clouds composite",
+                &pair_layout,
+                "fs_composite",
+                &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
+            ),
+            shade: shade::Pipes::new(device, inputs, casts, &module),
+        }
+    }
 }
 
 /// Inputs groups [`Clouds`] keeps: a view's depth, with and without the
@@ -2037,26 +2410,6 @@ impl Clouds {
                 .collect::<Vec<_>>()
         };
         let levels = [level_views(&noise[0], SHAPE_MIPS), level_views(&noise[1], DETAIL_MIPS)];
-        let make_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Clouds noise"),
-            source: wgpu::ShaderSource::Wgsl(make_source().into()),
-        });
-        let compute = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                module: &make_module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
-        let make = ["cs_shape", "cs_detail", "cs_weather"].map(compute);
-        let down = compute("cs_down");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Clouds"),
-            source: wgpu::ShaderSource::Wgsl(render_source().into()),
-        });
         let filtering = || wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
         let inputs = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Clouds inputs"),
@@ -2124,41 +2477,6 @@ impl Clouds {
                 entry(3, sampled(wgpu::TextureViewDimension::D2, true)),
             ],
         });
-        let layout = |label: &str, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: groups, immediate_size: 0 })
-        };
-        // The march reads the scene's colour (the sky behind the cloud) as
-        // the pair's first texture.
-        let march_layout = layout("Clouds march", &[Some(&inputs), Some(&pair)]);
-        let pair_layout = layout("Clouds resolve", &[Some(&inputs), Some(&pair)]);
-        let pipe = |label: &str, layout: &wgpu::PipelineLayout, entry: &str, targets: &[Option<wgpu::ColorTargetState>]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(entry), compilation_options: Default::default(), targets }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
-        // Over the scene: scene * transmittance + scattered light; the
-        // scene's alpha is kept.
-        let over = wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::SrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        };
         let sampler = |label: &str, mode: wgpu::AddressMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -2172,25 +2490,21 @@ impl Clouds {
                 ..Default::default()
             })
         };
+        let cast = shade::Cast::new(device);
         Self {
-            march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
-            resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
-            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
-            shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
-            composite: pipe(
-                "Clouds composite",
-                &pair_layout,
-                "fs_composite",
-                &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
-            ),
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
             noise_views,
             levels,
-            make,
-            down,
+            make: Makers::new(device, &make_source()),
             made: false,
+            pipes: Pipes::new(device, &inputs, &pair, &cast.layouts, &render_source()),
+            cast,
+            casting: || false,
+            fast: false,
+            now: now::Now::default(),
+            watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
             pair,
             sized: None,
@@ -2212,13 +2526,19 @@ impl Clouds {
         &self.noise
     }
 
+    /// The shape volume, every level of it: what tears the mist into patches
+    /// ([`crate::mist`]) too.
+    pub(crate) fn shape_view(&self) -> &wgpu::TextureView {
+        &self.noise_views[0]
+    }
+
     /// Records the compute passes that make the noise and the volumes' mip
     /// levels, the first time only. Returns the passes recorded.
     pub fn make_noise(&mut self, encoder: &mut wgpu::CommandEncoder, device: &wgpu::Device) -> u64 {
         if self.made {
             return 0;
         }
-        for (i, pipeline) in self.make.iter().enumerate() {
+        for (i, pipeline) in self.make.first.iter().enumerate() {
             // The first level alone: a storage binding is one level.
             let first = if i < 2 { &self.levels[i][0] } else { &self.noise_views[i] };
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2241,14 +2561,14 @@ impl Clouds {
             pass.dispatch_workgroups(gx, gy, gz);
         }
         // Each volume's levels, each the mean of the one above.
-        let layout = self.down.get_bind_group_layout(0);
+        let layout = self.make.down.get_bind_group_layout(0);
         for (volume, levels) in self.levels.iter().enumerate() {
             let size = self.noise[volume].size().width;
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("Clouds noise levels"),
                 timestamp_writes: gfx::timing::pass_stamps("Clouds noise levels").compute(),
             });
-            pass.set_pipeline(&self.down);
+            pass.set_pipeline(&self.make.down);
             for (level, pair) in levels.windows(2).enumerate() {
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("Clouds noise level"),
@@ -2278,7 +2598,35 @@ impl Clouds {
                 + texture_bytes(FRONT_FORMAT, sparse, 1, 1)
                 + texture_bytes(SHAFT_FORMAT, sparse, 1, 1)
         });
-        sized + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
+        sized + self.cast.bytes() + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
+    }
+
+    /// Casts a shadow on the level while `on` says the level has a sun that
+    /// casts one. A picture of the clouds alone has none.
+    pub fn casting(mut self, on: fn() -> bool) -> Self {
+        self.casting = on;
+        self
+    }
+
+    /// Marches a third of the scene each way from the next draw while `on`,
+    /// and not a half.
+    pub fn fast(&mut self, on: bool) -> &mut Self {
+        self.fast = on;
+        self
+    }
+
+    /// Draws the clouds under the painted sky as `tint` leaves it, from the
+    /// next draw; as painted with none.
+    pub fn under(&mut self, tint: Option<&crate::atmosphere::SkyTint>) -> &mut Self {
+        self.now = now::Now::of(tint);
+        self
+    }
+
+    /// The shadow the clouds cast in this frame, and its map; none in a frame
+    /// that draws no clouds.
+    pub fn shade(&self) -> (shade::Shade, &wgpu::TextureView) {
+        let now = if sky_clouds::drawn() { self.cast.now() } else { shade::Shade::default() };
+        (now, self.cast.view())
     }
 
     /// The map's painted sky ([`SkyCube`]), made at its first use.
@@ -2320,6 +2668,32 @@ impl Clouds {
             });
         }
         self.sized.as_mut().expect("sized above")
+    }
+
+    /// Takes the shaders saved in the overrides folder since the last frame
+    /// ([`crate::native_reload`]): the passes' and the noise's, which is then
+    /// made again. The history goes, as it holds the last shader's clouds.
+    fn reload(&mut self, device: &wgpu::Device) {
+        let hub = hot_render::global();
+        let [render, make] = &mut self.watched;
+        let (inputs, pair, casts) = (&self.inputs, &self.pair, &self.cast.layouts);
+        let pipes = render.take(hub, render_module, |source| {
+            gfx::program::validated_resource(device, || Pipes::new(device, inputs, pair, casts, source))
+        });
+        let makers = make.take(hub, make_module, |source| {
+            gfx::program::validated_resource(device, || Makers::new(device, source))
+        });
+        if pipes.is_none() && makers.is_none() {
+            return;
+        }
+        if let Some(pipes) = pipes {
+            self.pipes = pipes;
+        }
+        if let Some(makers) = makers {
+            self.make = makers;
+            self.made = false;
+        }
+        self.forget();
     }
 
     /// Forgets the history: the next frame resolves from its own march alone
@@ -2370,8 +2744,9 @@ impl Clouds {
             return 0;
         }
         let device = uploads.device;
+        self.reload(device);
         let mut passes = self.make_noise(&mut *uploads.encoder, device);
-        self.sized(device, scene_size, march_scale(look));
+        self.sized(device, scene_size, march_scale(look, self.fast));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
             sized.prev = None;
@@ -2380,8 +2755,14 @@ impl Clouds {
         // Where the sky faded a painted cloud layer this frame, the cover
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
-        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        params.march[0] = sized.scale as f32;
+        if (self.casting)() {
+            params.shade = shade::Shade::of(look, camera.position, sun);
+        }
+        params.now = self.now;
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
+        let queue = uploads.queue;
         let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
@@ -2428,6 +2809,9 @@ impl Clouds {
                 group
             }
         };
+        // On the level alone: the clouds go over it.
+        let within = [x0, y0, x1 - x0, y1 - y0];
+        self.cast.draw(device, queue, encoder, &self.pipes.shade, &inputs, scene, within, params.shade);
         let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView, shafts: &wgpu::TextureView| {
             gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("Clouds pair"),
@@ -2469,7 +2853,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.march);
+            pass.set_pipeline(&self.pipes.march);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2484,7 +2868,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.resolve);
+            pass.set_pipeline(&self.pipes.resolve);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2502,7 +2886,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shaft_source);
+            pass.set_pipeline(&self.pipes.shaft_source);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2519,7 +2903,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shafts);
+            pass.set_pipeline(&self.pipes.shafts);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
@@ -2534,7 +2918,7 @@ impl Clouds {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.composite);
+            pass.set_pipeline(&self.pipes.composite);
             pass.set_bind_group(0, &inputs, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
@@ -2597,6 +2981,17 @@ mod tests {
         validate(paint_source());
     }
 
+    #[test]
+    fn retail_never_has_the_layer() {
+        use crate::{RenderOptions, lighting::Lighting, options::Clouds as Row};
+        let with = |lighting, clouds| drawn_with(&RenderOptions { lighting, clouds, ..Default::default() });
+        assert!(!with(Lighting::Retail, Row::On));
+        assert!(!with(Lighting::Retail, Row::Off));
+        assert!(with(Lighting::Dynamic, Row::On));
+        assert!(!with(Lighting::Dynamic, Row::Off));
+        assert!(with(Lighting::Dynamic, Row::Fast) && !with(Lighting::Retail, Row::Fast));
+    }
+
     /// The shader's lighting constants are the twin's.
     #[test]
     fn the_shader_constants_are_the_twins() {
@@ -2606,13 +3001,37 @@ mod tests {
         for (name, v) in [
             ("MS_ATTEN", MS_ATTEN),
             ("MS_ECC", MS_ECC),
+            ("DEEP_SHARE", DEEP_SHARE),
+            ("DEEP_LOSS", DEEP_LOSS),
+            ("TOWER_LOSS", TOWER_LOSS),
+            ("DECK_THIN", DECK_THIN),
+            ("GATHER", GATHER),
+            ("BASES", BASES),
+            ("BASE_SHARE", BASE_SHARE),
+            ("HANG", HANG),
+            ("RAG", RAG),
+            ("FRAY", FRAY),
+            ("LEAN", LEAN),
+            ("BANK_PUSH", BANK_PUSH),
+            ("BANK_FINE", BANK_FINE),
+            ("CELL_PUSH", CELL_PUSH),
+            ("CELL_FINE", CELL_FINE),
+            ("UPRIGHT", UPRIGHT),
+            ("DECK_BODY", DECK_BODY),
             ("EXPOSURE", EXPOSURE),
             ("G_FORWARD", G_FORWARD),
             ("G_BACK", G_BACK),
             ("DETAIL_GAIN", DETAIL_GAIN),
             ("EDGE_REACH", EDGE_REACH),
             ("CIRRUS_BROAD", CIRRUS_BROAD),
+            ("CIRRUS_BEND", CIRRUS_BEND),
+            ("CIRRUS_HOOK", CIRRUS_HOOK),
+            ("CIRRUS_LOW", CIRRUS_LOW),
+            ("CIRRUS_HIGH", CIRRUS_HIGH),
+            ("CIRRUS_VEIL", CIRRUS_VEIL),
+            ("CIRRUS_STRANDS", CIRRUS_STRANDS),
             ("CIRRUS_ALPHA", CIRRUS_ALPHA),
+            ("CIRRUS_SUN", CIRRUS_SUN),
             ("FOOT_STEP", FOOT_STEP),
             ("HAZE", HAZE),
             ("HAZE_REACH", HAZE_REACH),
@@ -2622,16 +3041,22 @@ mod tests {
             ("COVER_FADE_START", COVER_FADE_START),
             ("COVER_FADE_END", COVER_FADE_END),
             ("SKY_LEVEL", SKY_LEVEL),
+            ("HOUR_LOW", HOUR_LOW),
             ("RAMP_LOW", RAMP_LOW),
-            ("LIGHT_REACH", LIGHT_REACH),
+            ("LIGHT_GROWTH", LIGHT_GROWTH),
+            ("LIGHT_LOW", LIGHT_LOW),
             ("LARGE", LARGE),
             ("LARGE_LOW", LARGE_LOW),
             ("LARGE_HIGH", LARGE_HIGH),
             ("SHAPE_CURL", SHAPE_CURL),
             ("DETAIL_REACH", DETAIL_REACH),
             ("AMBIENT_PROBE", AMBIENT_PROBE),
-            ("AMBIENT_OCC", AMBIENT_OCC),
+            ("SKY_ATTEN", SKY_ATTEN),
+            ("SKY_FLOOR", SKY_FLOOR),
             ("OWN_BASE", OWN_BASE),
+            ("TOWER_ATTEN", TOWER_ATTEN),
+            ("TOWER_FLOOR", TOWER_FLOOR),
+            ("TOWER_BASE", TOWER_BASE),
             ("LOCAL_LEVEL", LOCAL_LEVEL),
             ("LOCAL_SKY", LOCAL_SKY),
             ("LOCAL_UP", LOCAL_UP),
@@ -2651,8 +3076,12 @@ mod tests {
         ] {
             has(format!("const {name}: f32 = {v:?};"));
         }
+        has(format!("const LIGHT_STEPS: i32 = {LIGHT_STEPS};"));
         has(format!("const FINE_LIGHT: i32 = {FINE_LIGHT};"));
+        has(format!("const OWN_WEATHER: i32 = {OWN_WEATHER};"));
         has(format!("const PAINT_BINS: u32 = {PAINT_BINS}u;"));
+        let [x, y, z] = DITHER;
+        has(format!("const DITHER: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = LARGE_OFFSET;
         has(format!("const LARGE_OFFSET: vec3f = vec3f({x:?}, {y:?}, {z:?});"));
         let [x, y, z] = EDGE_OFFSET;
@@ -2685,8 +3114,8 @@ mod tests {
     }
 
     #[test]
-    fn the_block_is_the_shaders_thirty_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 30 * 16);
+    fn the_block_is_the_shaders_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 35 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -2784,7 +3213,7 @@ mod tests {
     #[test]
     fn the_sun_scatters_in_octaves_and_a_deep_cloud_is_dark_not_black() {
         let d0 = SkyClouds::default();
-        let scatter = |d: f32, cos: f32| sun_scatter(d, cos, d0.multi, d0.silver, 1.0);
+        let scatter = |d: f32, cos: f32| sun_scatter(d, cos, d0.multi, d0.silver, 1.0, 0.0);
         for cos in [-1.0, -0.3, 0.0, 0.6, 1.0] {
             let mut last = f32::MAX;
             for d in [0.0, 0.1, 0.5, 1.0, 3.0, 10.0, 40.0] {
@@ -2800,12 +3229,29 @@ mod tests {
         assert!(scatter(8.0, 0.0) > 20.0 * beer(8.0) * phase_k(0.0, 1.0, d0.silver));
         assert!(scatter(0.0, 1.0) > 10.0 * scatter(0.0, 0.0), "the silver lining");
         // More multiple scattering lifts a thick cloud's body.
-        assert!(sun_scatter(6.0, -0.3, 0.8, 0.5, 1.0) > sun_scatter(6.0, -0.3, 0.5, 0.5, 1.0));
+        assert!(sun_scatter(6.0, -0.3, 0.8, 0.5, 1.0, 0.0) > sun_scatter(6.0, -0.3, 0.5, 0.5, 1.0, 0.0));
         // The powder scales the single scattering alone: a sunlit edge keeps
         // the multiply scattered light.
-        let bare = sun_scatter(0.0, -1.0, d0.multi, d0.silver, 0.0);
+        let bare = sun_scatter(0.0, -1.0, d0.multi, d0.silver, 0.0, 0.0);
         assert!(bare > 0.5 * scatter(0.0, -1.0), "{bare}");
         assert!(bare < scatter(0.0, -1.0));
+    }
+
+    /// The light march spans the layer whatever its depth, its first
+    /// samples short enough for a billow to shade itself.
+    #[test]
+    fn the_light_march_spans_the_layer_from_short_steps_to_long() {
+        for thickness in [200.0, 650.0, 3600.0] {
+            for up in [1.0, 0.7, 0.1, 0.0, -0.2] {
+                let reach = light_reach(thickness, up);
+                assert!(reach >= thickness && reach <= thickness / LIGHT_LOW + 1.0, "{thickness} {up}: {reach}");
+                let samples = light_samples(reach);
+                let total: f32 = samples.iter().map(|s| s.1).sum();
+                assert!((total / reach - 1.0).abs() < 1e-3, "{total} of {reach}");
+                assert!(samples[0].1 < 0.05 * reach, "a short first step: {}", samples[0].1);
+                assert!(samples.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1));
+            }
+        }
     }
 
     #[test]
@@ -2855,11 +3301,61 @@ mod tests {
     #[test]
     fn the_exposure_keeps_whites_and_dark_bases_and_the_haze_grows_with_distance() {
         assert_eq!(tone(0.0), 0.0);
-        assert!(tone(1.6) > 0.85 && tone(1.6) < 1.0, "a lit top: {}", tone(1.6));
+        assert!(tone(2.5) > 0.85 && tone(2.5) < 1.0, "a lit top: {}", tone(2.5));
         assert!(tone(0.25) < 0.35, "a shadowed base: {}", tone(0.25));
         assert!(tone(50.0) <= 1.0 && tone(-1.0) == 0.0);
         assert_eq!(haze(0.0, 9000.0), 0.0);
+        let top = crate::atmosphere::TINT_ELEVATIONS[2].to_radians().sin().sqrt();
+        assert!((HOUR_LOW - top).abs() < 1e-6, "the low sky ends where the tint's does: {top}");
         assert!(haze(1000.0, 9000.0) < haze(5000.0, 9000.0) && haze(1e9, 9000.0) <= HAZE);
+        assert!(haze(2500.0, 40_000.0) < 0.05, "a cloud overhead stays white: {}", haze(2500.0, 40_000.0));
+    }
+
+    /// The sun models a cloud under a bright sky and a dim one alike: from
+    /// its lit face to optical depths of four, twelve and forty, each is
+    /// plainly darker than the last, and none is black.
+    #[test]
+    fn a_clouds_shading_survives_the_exposure_and_the_cap() {
+        let (multi, silver, cos, sky) = (0.7, 0.4, -0.3, 0.5);
+        let white = white_of(1.0, sky, multi);
+        for cap in [1.0, 0.55, 0.4] {
+            let stored = |d: f32| {
+                let l = tone(sun_scatter(d, cos, multi, silver, 1.0, 0.0) + sky * sky_occlusion(d, 0.0));
+                toned_luma(l, cap, white)
+            };
+            let [face, four, twelve, forty] = [0.0, 4.0, 12.0, 40.0].map(stored);
+            assert!(face <= cap, "{cap}: {face}");
+            assert!(four < 0.95 * face && twelve < 0.8 * four && forty < 0.8 * twelve, "{cap}: {face} {four} {twelve} {forty}");
+            assert!(forty < 0.6 * face && forty > 0.15 * face, "{cap}: {forty} of {face}");
+        }
+    }
+
+    /// A heap at noon is one lit body: its middle keeps over three quarters
+    /// of its lit face's stored luma and its base is a mid grey, brighter
+    /// than the same depth of a bank, but still darker than its face.
+    #[test]
+    fn a_tower_is_lit_through_with_a_mid_grey_base() {
+        let stored = |d: f32, tower: f32| tone(sun_scatter(d, -0.3, 0.7, 0.4, 1.0, tower) + 0.5 * sky_occlusion(d, tower));
+        assert_eq!(stored(0.0, 1.0), stored(0.0, 0.0), "the lit face is the same");
+        for d in [4.0, 12.0, 40.0] {
+            assert!(stored(d, 1.0) > stored(d, 0.0), "{d}");
+        }
+        let (face, middle, base) = (stored(0.0, 1.0), stored(6.0, 1.0), stored(20.0, 1.0));
+        assert!(middle > 0.75 * face && base > 0.5 * face && base < 0.8 * middle, "{face} {middle} {base}");
+        assert!(ambient_share(0.0, 0.0, 0.6, 1.0) > ambient_share(0.0, 0.0, 0.6, 0.0));
+    }
+
+    /// Only a low sky warmed by the hour is a sunset: a sky as painted, an
+    /// even dimming and a blue night have none of its light.
+    #[test]
+    fn a_sunset_is_a_low_sky_the_hour_warms() {
+        for hour in [[1.0; 3], [0.4; 3], [0.05, 0.07, 0.12], [0.0; 3], [1.0, 0.97, 0.9]] {
+            assert_eq!(sunset(hour), 0.0, "{hour:?}");
+        }
+        assert_eq!(sunset([0.75, 0.42, 0.26]), 1.0);
+        let source = render_source();
+        assert!(source.contains("return smoothstep(0.15, 0.5, (c.r - c.b) / max(c.r, 1e-4));"));
+        assert!(source.contains("let c = cp.now_toward.rgb;"));
     }
 
     #[test]
@@ -2891,10 +3387,10 @@ mod tests {
         assert!(deck(0.05) < 0.1 && dome(0.1) > 0.95, "a deck fades in from its base: {}", deck(0.05));
         assert!(deck(0.7) > dome(0.7) && deck(0.7) > 0.55, "full further up: {}", deck(0.7));
         assert!(height_gradient(top, top, 0.0, 1.0).abs() < 1e-6);
-        // A middling shape texel: nothing of a tower's billow, some of a deck.
+        // A faint shape texel is neither's; a middling one is some of both.
+        assert_eq!((base_shape([0.0, 0.5, 0.5, 0.5], 0.0), base_shape([0.0, 0.5, 0.5, 0.5], 1.0)), (0.0, 0.0));
         let s = [0.4, 0.5, 0.5, 0.5];
-        assert_eq!(base_shape(s, 0.0), 0.0);
-        assert!(base_shape(s, 1.0) > 0.2, "{}", base_shape(s, 1.0));
+        assert!(base_shape(s, 0.0) > 0.2 && base_shape(s, 1.0) > 0.2, "{} {}", base_shape(s, 0.0), base_shape(s, 1.0));
     }
 
     /// The larger shape sample scales the coverage between `LARGE_LOW` and
@@ -2905,8 +3401,8 @@ mod tests {
         assert_eq!(large_scale([0.0; 4]), LARGE_LOW);
         assert_eq!(large_scale([1.0; 4]), LARGE_HIGH);
         assert!(large_scale([0.6; 4]) < large_scale([0.8; 4]));
-        assert_eq!(sky_occlusion(0.0), 1.0);
-        assert!(sky_occlusion(1.0) < 0.5 && sky_occlusion(0.5) > sky_occlusion(1.0));
+        assert_eq!(sky_occlusion(0.0, 0.0), 1.0);
+        assert!(sky_occlusion(8.0, 0.0) < 0.5 && sky_occlusion(4.0, 0.0) > sky_occlusion(8.0, 0.0));
         assert_eq!((bounce(0.0, 0.35), bounce(1.0, 0.35)), (0.35, 0.0));
         assert!(bounce(0.2, 0.35) > bounce(0.8, 0.35));
     }
@@ -2977,23 +3473,25 @@ mod tests {
     fn the_cloud_is_zero_outside_the_layer_and_dark_at_its_base() {
         let (w, s, d) = ([1.0, 0.5, 1.0, 1.0], [0.8, 0.6, 0.5, 0.4], [0.5, 0.5, 0.5, 1.0]);
         let layer = [0.6, 0.5, 0.4, 0.0, 0.0, 0.5, 0.3];
+        // Larger samples of the most and the least cloud.
+        let (big, small) = ([1.0, 0.5, 0.5, 0.5], [0.0, 0.5, 0.5, 0.5]);
         for h in [-0.5, -1e-3, 0.0, 1.0, 1.5] {
-            assert_eq!(cloud(w, s, 1.0, Some(d), layer, h), (0.0, 0.0), "{h}");
+            assert_eq!(cloud(w, s, big, Some(d), layer, h), (0.0, 0.0), "{h}");
         }
-        let (c, hn) = cloud(w, s, 1.0, Some(d), layer, 0.2);
+        let (c, hn) = cloud(w, s, big, Some(d), layer, 0.3);
         assert!(c > 0.0 && hn > 0.0 && hn < 1.0, "{c} {hn}");
-        assert!(cloud(w, s, LARGE_LOW, Some(d), layer, 0.2).0 < c, "the larger sample thins it");
-        assert_eq!(cloud([0.0, 0.5, 1.0, 1.0], s, 1.0, Some(d), layer, 0.2).0, 0.0, "clear weather");
+        assert!(cloud(w, s, small, Some(d), layer, 0.3).0 < c, "the larger sample thins it");
+        assert_eq!(cloud([0.0, 0.5, 1.0, 1.0], s, big, Some(d), layer, 0.3).0, 0.0, "clear weather");
         // A deck's weather: its broad field (a) is cloud though the cells
         // (r) are clear; with no deck the same weather is clear sky.
         let sheet_only = [0.0, 0.5, 1.0, 1.0];
         let decked = [0.6, 0.5, 0.4, 0.0, 1.0, 0.5, 0.3];
-        assert!(cloud(sheet_only, s, 1.0, Some(d), decked, 0.15).0 > 0.0);
+        assert!(cloud(sheet_only, s, big, Some(d), decked, 0.15).0 > 0.0);
         // The sky's light: dimmer low in the layer and at a cloud's base.
-        assert!(ambient_share(0.05, 0.05, 0.4) < 0.5 * ambient_share(0.9, 0.9, 0.4), "a base is dark");
-        assert!((ambient_share(1.0, 1.0, 0.4) - 1.0).abs() < 1e-6);
+        assert!(ambient_share(0.05, 0.05, 0.4, 0.0) < 0.5 * ambient_share(0.9, 0.9, 0.4, 0.0), "a base is dark");
+        assert!((ambient_share(1.0, 1.0, 0.4, 0.0) - 1.0).abs() < 1e-6);
         for (hl, hn) in [(0.0, 0.0), (1.0, 1.0), (0.5, 0.3), (-1.0, 2.0)] {
-            assert!((0.0..=1.0).contains(&ambient_share(hl, hn, 0.4)));
+            assert!((0.0..=1.0).contains(&ambient_share(hl, hn, 0.4, 0.0)));
         }
     }
 
@@ -3006,11 +3504,17 @@ mod tests {
     #[test]
     fn a_belly_is_a_soft_grey_not_heavy() {
         let delta = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
-        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
+        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom, 0.0);
         assert!((0.25..=0.5).contains(&belly), "{belly}");
         assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
-        assert!(sky_occlusion(1.0) > 0.4, "{}", sky_occlusion(1.0));
-        let top = ambient_share(1.0, 1.0, delta.ambient_bottom);
+        // Under a thin cloud most of the sky's light is left; under a full
+        // one most of it is gone, never all.
+        assert!(sky_occlusion(1.2, 0.0) > 0.75, "{}", sky_occlusion(1.2, 0.0));
+        let full = density_of(&delta) * delta.thickness * FULL_COLUMN;
+        assert!(sky_occlusion(full, 0.0) < 0.3, "{full}: {}", sky_occlusion(full, 0.0));
+        assert!(sky_occlusion(20.0, 0.0) < 0.25 && sky_occlusion(1e3, 0.0) >= SKY_FLOOR);
+        assert_eq!(sky_occlusion(0.0, 0.0), 1.0);
+        let top = ambient_share(1.0, 1.0, delta.ambient_bottom, 0.0);
         assert!(top > 2.0 * belly && top < 4.0 * belly, "{top} {belly}");
     }
 
@@ -3048,7 +3552,7 @@ mod tests {
         sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/valhalla.clds.yaml")).unwrap().0
     }
 
-    /// Every Halo 2 veil item: the five over painted layers, Delta Halo's
+    /// Every Halo 2 item over a play space: the five over painted layers, Delta Halo's
     /// and Outskirts'.
     fn sheets() -> Vec<(&'static str, SkyClouds)> {
         let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
@@ -3058,26 +3562,24 @@ mod tests {
         all
     }
 
-    /// Every veil item's procedural weather, and Valhalla's cumulus, leave
-    /// gaps: over 30% of the columns have no cloud (the GPU test holds the
-    /// same on the GPU's textures), and a cloudy column is see-through, its
-    /// mean optical depth under the fullest column's. A deck layer covers
-    /// more of the sky and is thicker than the same layer as towers.
+    /// Every Halo 2 item's weather, and Valhalla's cumulus, leave gaps: over
+    /// 30% of the columns have no cloud (the GPU test holds the same on the
+    /// GPU's textures), and a cloudy column's mean optical depth is under
+    /// the fullest column's. A deep slab of
+    /// heaped bodies covers about half the sky whatever its share of deck.
     #[test]
-    fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
+    fn decks_and_towers_leave_gaps() {
         let mut all = sheets();
         all.push(("valhalla", valhalla()));
         for (name, look) in all {
-            let look = SkyClouds { opacity: look.opacity.min(0.95), ..look };
-            assert!(look.opacity > 0.0, "{name}");
             let (clear, depth) = sky(&look, 24);
             assert!(clear > 0.3 && clear < 0.97, "{name}: clear share {clear}");
             assert!(depth > 0.0, "{name}");
             let cloudy = depth / (1.0 - clear);
-            let full = -(1.0 - look.opacity).ln();
+            let full = density_of(&look) * look.thickness * FULL_COLUMN;
             assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
         }
-        // Heaped bodies in a deep slab, as decks and as towers.
+        // Heaped bodies in a deep slab, from towers to a deck.
         let deck = SkyClouds {
             coverage: 0.65,
             deck: 0.5,
@@ -3097,9 +3599,11 @@ mod tests {
             thin: 0.6,
             ..Default::default()
         };
-        let (as_deck, as_towers) = (sky(&deck, 24), sky(&SkyClouds { deck: 0.0, ..deck }, 24));
-        assert!(as_deck.0 + 0.04 < as_towers.0, "decks {as_deck:?} against towers {as_towers:?}");
-        assert!(as_deck.1 > as_towers.1);
+        for share in [0.0, 0.5, 1.0] {
+            let (clear, depth) = sky(&SkyClouds { deck: share, ..deck }, 24);
+            assert!(clear > 0.4 && clear < 0.7, "deck {share}: clear share {clear}");
+            assert!(depth > 3.0 && depth < 6.0, "deck {share}: mean depth {depth}");
+        }
     }
 
     /// A full deck column's profile integrates to `FULL_COLUMN`, so an item's
@@ -3153,51 +3657,88 @@ mod tests {
         }
     }
 
-    /// Halo 2's items are its painted layer with depth (clouds.md, "The
-    /// Halo 2 veil"): all deck; thin (a slab under a fifth of its base's
-    /// height) and high; mottled at Halo 2's tile (the shape's tile between
-    /// 0.3 and 0.75 of the base's height, the detail under a quarter of
-    /// it); soft and see-through (a fullest column 60 to 80% opaque, so a
-    /// typical one is about a quarter, the painted layers' mean alpha); lit
-    /// by the sun and the sky alone (no grade, no squeeze), gently shaded
-    /// (`multi` 0.5 to 0.8) and lit from below by the horizon; reaching
-    /// down to the haze (the coverage's end under 12 degrees of
-    /// elevation); with a second layer of cirrus above. The ones over
-    /// painted layers take them as their mask (a typical painted cloud
-    /// nearly full cover: a veil, not puffs), crossfade with them low in
-    /// the sky, and keep the measured tones, darkest to brightest.
+    /// Halo 2's items are full clouds in its painted layers' place
+    /// (clouds.md, "The Halo 2 clouds"): a base above the play space; a
+    /// shape of their own and no painted mask; solid through a full column;
+    /// a shape tile 1 to 5 times the slab's depth and a detail under a
+    /// quarter of it; lit by the sun and the sky alone (no grade, no
+    /// squeeze), and from below by the horizon; reaching down to the haze
+    /// (the coverage's end under 12 degrees of elevation); a sheet of cirrus
+    /// above; marched at half size. The ones over painted layers keep the
+    /// measured tones, darkest to brightest; Headlong alone keeps its
+    /// painted mist, low in the sky.
     #[test]
-    fn the_halo_2_items_are_thin_soft_veils_lit_by_the_sky() {
+    fn the_halo_2_items_are_full_clouds_of_their_own_shape() {
         for (name, look) in sheets() {
-            assert_eq!(look.deck, 1.0, "{name}");
-            assert!(look.altitude >= 1000.0 && look.thickness <= 0.2 * look.altitude, "{name}: thin and high");
-            let tile = look.shape_size / look.altitude;
-            assert!((0.3..=0.75).contains(&tile), "{name}: the tile over the base's height, {tile}");
+            assert!(look.altitude >= 800.0 && look.thickness >= 0.2 * look.altitude, "{name}");
+            assert_eq!((look.paint_shape, look.opacity), (0.0, 0.0), "{name}: its own shape and density");
+            let full = density_of(&look) * look.thickness * FULL_COLUMN;
+            assert!(full > 4.0, "{name}: solid at the core, {full}");
+            let body = look.shape_size / look.thickness;
+            assert!((1.0..=5.0).contains(&body), "{name}: {body}");
             assert!(look.detail_size <= 0.25 * look.shape_size, "{name}");
-            assert!((0.6..=0.8).contains(&look.opacity), "{name}: {}", look.opacity);
-            assert!((0.7..=0.9).contains(&look.softness), "{name}");
+            assert!((0.3..=0.7).contains(&look.softness), "{name}");
             assert_eq!((look.paint, look.contrast, look.side), (0.0, 1.0, 0.0), "{name}: the light's colour, no grade");
             assert!((0.5..=0.8).contains(&look.multi) && look.silver >= 0.3 && look.powder == 0.0, "{name}");
-            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.25, "{name}");
-            assert!(!look.full_res, "{name}: a soft sheet marches at half size");
+            assert!(look.bounce >= 0.6 && look.sky_strength <= 2.5 && look.sun_strength >= 0.6, "{name}");
+            assert!(!look.full_res, "{name}");
             // The coverage ends `COVER_FADE_END` of the reach across the
             // ground: its elevation from under the base.
             let end = (look.altitude / (COVER_FADE_END * look.max_distance)).atan().to_degrees();
             assert!(end < 12.0 && look.horizon_fade_deg <= 6.0, "{name}: down to the haze, {end}");
             assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness, "{name}: a second layer");
+            assert_eq!(look.keep_painted, name == "headlong", "{name}");
         }
         for (name, look) in masked() {
-            assert_eq!(look.paint_shape, 1.0, "{name}: placed by the painted layer");
-            assert!((0.75..=0.95).contains(&look.paint_mean) && look.paint_spread >= 0.8, "{name}");
-            assert!(look.blend_low_deg < look.blend_high_deg && look.blend_high_deg <= 20.0, "{name}");
+            assert!(!look.keep_painted || look.blend_high_deg <= 12.0, "{name}: low in the sky");
             assert!(luma3(look.shadow_tone) < luma3(look.mid_tone) && luma3(look.mid_tone) < luma3(look.lit_tone), "{name}");
+        }
+    }
+
+    /// A towering layer has the whole upward factor and a low, long or flat
+    /// one none, and the shader works it out alike. Coagulation's layer
+    /// (`multiplayer`) is the one shipped layer of towers; the rest, and a
+    /// torn bank under a moon, are read as they lie.
+    #[test]
+    fn towers_go_by_faster_upwards_and_banks_do_not() {
+        for (name, look) in sheets() {
+            let want = if name == "multiplayer" { UPRIGHT } else { 1.0 };
+            assert_eq!(upright(&look), want, "{name}");
+        }
+        let tower = SkyClouds { thickness: 1400.0, shape_size: 3000.0, cloud_type: 0.55, stretch: 1.2, ..Default::default() };
+        assert_eq!((towering(&tower), upright(&tower)), (1.0, UPRIGHT));
+        let moonlit = SkyClouds { thickness: 700.0, shape_size: 2000.0, cloud_type: 0.35, stretch: 2.2, ..Default::default() };
+        for bank in [
+            moonlit,
+            SkyClouds { thickness: 1000.0, ..tower },
+            SkyClouds { cloud_type: 0.5, ..tower },
+            SkyClouds { stretch: 1.8, ..tower },
+        ] {
+            assert_eq!((towering(&bank), upright(&bank)), (0.0, 1.0), "{bank:?}");
+        }
+        let between = towering(&SkyClouds { stretch: 1.5, ..tower });
+        assert!(between > 0.4 && between < 0.6, "{between}");
+        let point = Point { cover: 1.0, flat: 0.0, top: 0.5, h: 0.4, hn: 0.8, hangs: 1.0, closed: 0.0 };
+        assert!((point.read_at(UPRIGHT) - UPRIGHT * point.read_at(1.0)).abs() < 1e-6);
+        assert!((Point { flat: 1.0, ..point }.read_at(UPRIGHT) - 0.4).abs() < 1e-6, "a deck is read as it lies");
+        // The shader's are the same steps of the block's same numbers.
+        let source = render_source();
+        for line in [
+            "let deep = smoothstep(0.35, 0.45, (cp.layer.y - cp.layer.x) * cp.scale.x);",
+            "let heaped = smoothstep(0.5, 0.55, cp.sun_light.w);",
+            "return deep * heaped * (1.0 - smoothstep(1.25, 1.75, cp.ray0.w));",
+            "mix(footed(hn) * mix(1.0, UPRIGHT, towering()), hn, wc.z)",
+            "mix(BANK_FINE, CELL_FINE, towering())",
+            "mix(BANK_PUSH, CELL_PUSH, towering())",
+        ] {
+            assert!(source.contains(line), "clouds.wgsl lacks `{line}`");
         }
     }
 
     /// Halo 3's item is its sky's cumulus with depth (clouds.md, "The Halo
     /// 3 cumulus"): mostly towers of heaped cloud types, not a deck; a slab
     /// over half its base's height deep; bodies about the slab's depth
-    /// across; a core that is solid and rims firmer than a veil's; modelled
+    /// across; a core that is solid; modelled
     /// by the sun (a shaded core and crevices, a lit rim) with the sky's
     /// light for the rest and no grade; a reach short enough for the haze
     /// to take the far bodies; hazy wisps above; no painted mask.
@@ -3214,10 +3755,6 @@ mod tests {
         assert!(look.max_distance <= 20.0 * look.altitude && look.horizon_fade_deg <= 6.0, "in the haze");
         assert!(look.cirrus > 0.0 && look.cirrus_altitude > look.altitude + look.thickness);
         assert!(!look.full_res);
-        // Against a veil: deeper, firmer, more opaque.
-        for (name, veil) in sheets() {
-            assert!(look.thickness > 1.5 * veil.thickness && look.opacity > veil.opacity && look.softness < veil.softness, "{name}");
-        }
     }
 
     /// The painted mask: with no weight the weather is the procedural
@@ -3442,9 +3979,9 @@ mod tests {
         assert!(low.sun[2] >= SUN_LOW - 1e-6, "{:?}", low.sun);
     }
 
-    /// The tone cap holds a cloud under 2.2 times the painted sky behind it
-    /// (at least 0.8 of the cube's peak) and leaves a dim one alone, rolling
-    /// off only from 0.75 of the cap; the coverage ends before the reach.
+    /// The tone cap holds a cloud under 3 times the painted sky behind it
+    /// (at least the cube's peak) and leaves a dim one alone, rolling
+    /// off only from 0.85 of the cap; the coverage ends before the reach.
     #[test]
     fn the_painted_sky_caps_and_ends_the_clouds() {
         let cap = 0.5;
@@ -3453,10 +3990,10 @@ mod tests {
         assert!(capped_luma(10.0, cap) <= cap && capped_luma(10.0, cap) > 0.95 * cap);
         assert!(capped_luma(0.45, cap) > capped_luma(0.4, cap), "rising past the knee");
         // Delta's sky: 0.19 to 0.31 behind, a peak about 0.4. A lit top
-        // against the dome may reach about twice the sky; against the
+        // against the dome may reach three times the sky; against the
         // darkest the peak's floor holds.
-        assert!((tone_cap(0.24, 0.4) - 0.528).abs() < 1e-5);
-        assert!((tone_cap(0.05, 0.4) - 0.32).abs() < 1e-5);
+        assert!((tone_cap(0.24, 0.4) - 0.72).abs() < 1e-5);
+        assert!((tone_cap(0.05, 0.4) - 0.4).abs() < 1e-5);
         assert!(capped_luma(0.33, tone_cap(0.24, 0.4)) == 0.33, "a lit belly is not dimmed by the cap");
         assert_eq!(distance_cover(0.0, 24000.0), 1.0);
         assert_eq!(distance_cover(COVER_FADE_START * 24000.0, 24000.0), 1.0);
@@ -3615,6 +4152,8 @@ mod tests {
         assert_eq!(march_size((0, 0), 2), (1, 1));
         assert_eq!(march_size((3840, 2160), 1), (3840, 2160), "full size");
         let full = SkyClouds { full_res: true, ..Default::default() };
-        assert_eq!((march_scale(&SkyClouds::default()), march_scale(&full)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), false), march_scale(&full, false)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), true), march_scale(&full, true)), (3, 3), "the player's row is over the tag's flag");
+        assert_eq!(march_size((2560, 1440), 3), (854, 480));
     }
 }

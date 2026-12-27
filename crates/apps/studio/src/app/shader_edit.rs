@@ -10,7 +10,7 @@ use shader_edit::graph::{Applied, Document, Graph, Op, Template as GraphTemplate
 use shader_edit::instance::{Edit, SHAD, SPAS, STEM, ShaderTag, Template};
 use tags::repo::{LooseTag, TagKey};
 
-use super::tag_record::batch_label;
+use super::tag_record::{State, batch_label, loose_in};
 use super::{App, tag_api};
 
 /// The ending of a saved graph.
@@ -274,6 +274,26 @@ impl App {
                 no_template: Some(why),
             },
         })
+    }
+
+    /// The shader `tag` before what it is now, the last state first: as it is
+    /// saved when it has unsaved edits, and as the disc has it when a package
+    /// changes it.
+    pub(crate) fn shader_before(&self, tag: TagId) -> Vec<ShaderTag> {
+        let doc = self.shown_tags();
+        let states = [
+            (State::Saved, doc.is_changed(tag)),
+            (State::Disc, doc.is_edited(tag)),
+        ];
+        let there = states.into_iter().filter(|(_, differs)| *differs);
+        let read = |(state, _)| {
+            let loose = loose_in(doc, tag, state).ok()?;
+            let alone = ShaderTag::open(loose.clone(), None).ok()?;
+            let template = self.shader_template(&alone).ok();
+            let with = template.and_then(|t| ShaderTag::open(loose, Some(t)).ok());
+            Some(with.unwrap_or(alone))
+        };
+        there.filter_map(read).collect()
     }
 
     /// Starts a graph as near to the shader `tag` as its nodes can come

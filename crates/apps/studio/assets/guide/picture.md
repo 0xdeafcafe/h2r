@@ -20,6 +20,7 @@ next: material = how the picture shines; model = the thing that wears it; hud = 
 3. *Pick up a colour*: Press `I` and click the picture.
 4. *Add words or a mark*: `T` for text, `D` for a number, stripe or emblem.
 5. *Bring in a picture*: Drop it on the window. It becomes a new layer.
+6. *Have one made*: In *Make*, say what it is and press *Make four*. *Made by* picks who makes it, with your own account. *Sign in* is beside it when it is needed.
 
 ## What Cmd+S keeps
 Your painted picture with its layers, in your package. *Put back* on a layer shows the disc's picture through again.

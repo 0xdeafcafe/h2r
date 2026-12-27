@@ -55,10 +55,20 @@ set up. The written frame can be cropped and annotated:
 | `--crop-height <points>` | make this tall from its top |
 | `--callout <target>=<badge>` (repeatable) | draw an orange box round the target with the badge on it |
 
-A target is a point `x,y`, a window `win:<name>` (`win:###inspector`,
-`win:##Menu`, `win:##Tooltip`, `win:##Combo`, `win:##Popup`), or a widget
-`[<window>>]<label>[#n]` (`View`, `Rotate (E)`, `##setting-2`), each optionally
-`@dx,dy` from its top left rather than its centre.
+A target is a point `x,y`, a window `win:<name>`, or a widget
+`[<window>>]<label>[#n]`, each optionally `@dx,dy` from its top left rather
+than its centre. Aim at an id where there is one: words change more often.
+
+| Target | What it is |
+| --- | --- |
+| `win:##menu-row`, `win:##studio-bar`, `win:##status-row` | the menus, the toolbar and the status bar |
+| `win:###screen-world`, `win:###pane-world-level`, `win:###pane-world-properties` | the World's picture and its panes: `###pane-<screen>-<pane>` |
+| `win:###pane-window-console` | a pane at the foot, once it is open |
+| `win:##Popup`, `win:##Tooltip`, `win:##Combo` | the menu or list in front, the tooltip, a combo's list |
+| `##menu-row>VIEW`, `###menu-reset-layout`, `###menu-group-layout` | a menu's title, a command by its catalogue id, a submenu |
+| `strip-world>##rotate` | a tool of the World's strip, by its id |
+| `pane-world-level>###netgame_equipment`, `###place:netgame_equipment:0` | a group in Level, and one thing in it |
+| `pane-world-properties>###placed-respawn-time-name` | a field's name in Properties |
 
 Widgets are found by label through Dear ImGui's test-engine hooks
 (`studio::probe`; the `test-engine` feature of `dear-imgui-rs`): `ItemAdd`
@@ -69,14 +79,16 @@ stack and matched by ID. The hooks record only headless renders. Set
 
 ```
 h2studio --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
-  --do 'click View; hover Rotate gizmo' --crop View --crop 'win:##Menu' --screenshot menu-view.png
+  --do 'click ##menu-row>VIEW; hover ###menu-frame-all' \
+  --crop '##menu-row>VIEW' --crop 'win:##Popup' --screenshot menu-view.png
 ```
 
-![The View menu open with Rotate gizmo highlighted, cropped to the menu](../../../images/editor/menu-view.png)
+![The View menu open with one row highlighted, cropped to the menu](../../../images/editor/menu-view.png)
 
 *The command opens the View menu, hovers an item and crops to the menu.*
 
-`scripts/editor-screenshots.sh` renders the user guide's pictures this way into
-`docs/images/editor/` (editor-guide.md §12). The
+`scripts/editor-screenshots.sh` renders the pictures of Studio in these docs this
+way into `docs/images/editor/`. It names a shot whose target is no
+longer drawn, leaves that shot's old picture and exits 1. The
 `headless::tests::renders_the_studio_offscreen` test does the same over an
 invented scenario and skips when the machine has no wgpu adapter.

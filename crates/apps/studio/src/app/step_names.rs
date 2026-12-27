@@ -171,7 +171,7 @@ impl App {
         match doc {
             Doc::Tag(id) if self.copy_of_bitmap(id) => self.picture_doc_steps(undo, most),
             Doc::Tag(id) => self.tag_steps(id, undo, most),
-            Doc::Map if self.tool == ToolKind::Scripts => self.compiles(undo, most),
+            Doc::Map if self.scripts_in_front() => self.compiles(undo, most),
             Doc::Map if self.modeling.session.active.is_some() => self.mesh_steps(undo, most),
             Doc::Map => self.map_steps(undo, false, most),
             Doc::Rules if self.game_setup.game_type.lens == Lens::Presets => {
@@ -188,9 +188,9 @@ impl App {
             },
             Doc::Material(id) => {
                 let graph = self.shader_graphs.get(id);
-                graph.map_or_else(Vec::new, |g| differ(g.doc.changes(undo), most, graph_change))
+                graph.map_or_else(|_| Vec::new(), |g| differ(g.doc.changes(undo), most, graph_change))
             }
-            Doc::Sound(id) => self.mixes.get(id).map_or_else(Vec::new, |mix| own(mix.step_names(undo), most)),
+            Doc::Sound(id) => self.mixes.get(id).map_or_else(|_| Vec::new(), |mix| own(mix.step_names(undo), most)),
             Doc::Skulls => {
                 let skulls = &self.game_setup.skulls;
                 differ(skulls.steps.changes(&skulls.set, undo), most, skulls_change)
@@ -209,7 +209,7 @@ impl App {
 
     /// The steps of the picture in front that has layers of its own.
     fn picture_doc_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        let steps = self.pixels.doc.iter().flat_map(|d| d.steps(undo));
+        let steps = self.pixels.doc.iter().flat_map(|d| d.picture().steps(undo));
         own(
             steps.map(|kind| match kind {
                 StepKind::Pixels => "paint",
@@ -251,11 +251,12 @@ impl App {
             let name = if count == 1 { "recolour a picture".to_owned() } else { format!("recolour {count} pictures") };
             steps.push((serial, name.into()));
         }
-        let colours = self.pairing.environment.history.many(undo).filter(|(serial, _)| !with.contains(serial));
-        steps.extend(colours.map(|(serial, does)| (serial, does.into())));
+        let environment = self.environment_steps(undo).filter(|(serial, _)| !with.contains(serial));
+        steps.extend(environment.map(|(serial, does)| (serial, does.into())));
         let mut floor = self.map_newest();
         if meshes {
             steps.extend(self.modeling.session.steps(undo).map(|(serial, what)| (serial, what.into())));
+            // What was painted on a mesh's picture since goes before it.
             steps.extend(self.textures.painted_steps(undo).map(|(serial, does)| (serial, does.into())));
             let painted = self.textures.painted_since(true).map(|(_, serial)| serial);
             floor = floor.max(self.modeling.session.step_serial()).max(painted);

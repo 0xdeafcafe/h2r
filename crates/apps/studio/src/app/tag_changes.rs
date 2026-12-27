@@ -165,7 +165,7 @@ impl Owners {
 }
 
 /// What Save did, line by line, verified from the package's build receipt
-/// for the open map (docs/apps/studio/guide/editor-guide-maps.md).
+/// for the open map (docs/apps/studio/tag-editing.md).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SaveReceipt {
     /// The package written.

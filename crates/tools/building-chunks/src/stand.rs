@@ -10,8 +10,9 @@ use structure_pack::pack::{Look, Packed, Summary};
 
 use crate::grow::Styled;
 use crate::hold::Held;
-use crate::judge::judge;
+use crate::judge::{judge, stops};
 use crate::mass::{Mass, crossing};
+use crate::walk::{self, WayIn};
 
 /// How far over the ground its walls are measured, so that one that begins
 /// at the ground is found.
@@ -99,6 +100,20 @@ impl Styled {
             middle: [0, 1].map(|k| 0.5 * (low[k] + high[k])),
             front: self.sources[held.base].front,
         }
+    }
+
+    /// Where a player goes into a building, as it stands: its middle over 0,0
+    /// and its front to +x. `None` when there is no way in.
+    pub fn way_in(&self, held: &Held) -> Option<WayIn> {
+        let way = walk::way_in(&held.mass, &stops(&self.materials))?;
+        let frame = self.frame(held);
+        let [x, y, _] = frame.vector([way.to[0], way.to[1], 0.0]);
+        Some(WayIn {
+            door: frame.point(way.door),
+            to: [x, y],
+            path: way.path.into_iter().map(|p| frame.point(p)).collect(),
+            beside: frame.point(way.beside),
+        })
     }
 
     /// A building as the pack holds a structure: on the ground, its middle

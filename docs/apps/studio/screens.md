@@ -38,6 +38,8 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `tools` | the bar over the document: what can be done to it, left to right | not called |
 | `strip` | the upright bar at the document's left: the tools the pointer can take in hand | not called |
 | `status` | what the next press does, and cells of the [status bar](frame.md#the-status-bar) | nothing said |
+| `beside` | whether a page of it can stand beside another document ([frame.md](frame.md#two-documents-at-once)), on the link `App::drawn_link` | it cannot, and says so |
+| `rest` | the document in the half that is not in front: only seen, and changing nothing the front has | nothing drawn |
 | `pressed` | what a status cell with `acts` does, called the frame after the press | nothing |
 
 `Cx` is what each drawing method is handed:
@@ -116,7 +118,8 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
 
 Work that is no tool's (block-out, Firefight, Siege, a playtest) is an
 `Aside` of `ui/screens/world/aside.rs`: a pane that is there while it is in
-front, whatever tool is in hand.
+front, whatever tool is in hand. When Physics or the block-out is put away
+from the front, another that is still there takes its place.
 
 What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The

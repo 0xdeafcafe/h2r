@@ -225,6 +225,7 @@ impl App {
             WorldTool::Geometry => self.leave_geometry(),
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             _ => {}
@@ -315,6 +316,7 @@ impl App {
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Fog => {
                 self.fog.drag = None;
+                self.fog.placing.take(super::mist_places::Way::Air);
                 self.fog_let_go();
             }
             WorldTool::Geometry => self.leave_geometry(),
@@ -368,6 +370,11 @@ impl App {
         self.world.pressed.map(|p| p.tool)
     }
 
+    /// The tool stays in hand, however long its key is still held.
+    pub fn keep_world_tool(&mut self) {
+        self.world.pressed = None;
+    }
+
     /// That key came up at `now`. One held for long had only lent its tool.
     pub fn release_world_tool(&mut self, now: f64) {
         let Some(p) = self.world.pressed.take() else { return };
@@ -413,6 +420,11 @@ mod tests {
         app.press_world_tool(WorldTool::Move, 4.0);
         app.release_world_tool(9.0);
         assert_eq!(app.world_tool(), WorldTool::Move);
+        // One that began a run is kept past its key.
+        app.press_world_tool(WorldTool::Rotate, 10.0);
+        app.keep_world_tool();
+        app.release_world_tool(12.0);
+        assert_eq!(app.world_tool(), WorldTool::Rotate);
     }
 
     #[test]

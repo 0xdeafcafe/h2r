@@ -5,7 +5,7 @@
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
-use crate::app::bitmap_preview::{Mode, Role, Shape, Subject, User};
+use crate::app::bitmap_preview::{Mode, Role, Shape, Subject, User, is_across};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
@@ -60,6 +60,7 @@ impl Preview {
             self.typed.clear();
             self.of = Some(tag.clone());
         }
+        let both = cx.app.bitmap_preview.both && cx.app.bumps_by_number().is_some_and(|by| by.is_ok());
         let waits = cx.app.bitmap_preview_waits(&tag);
         if waits {
             crate::perf::keep_drawing(KEY);
@@ -72,10 +73,20 @@ impl Preview {
         let shows = !known || !matches!(cx.app.bitmap_role(&tag).0, Role::Other(_));
         let lit = self.lit.unwrap_or(shows);
         cx.app.bitmap_preview.mode = if lit { Mode::Shaded } else { Mode::Mapping };
-        self.head(cx, [x, y], &tag, &users, known, lit);
+        self.head(cx, [x, y], &tag, &users, known, lit, both);
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
         let (mut picture, mut words) = (None, "Finding what wears it\u{2026}".to_owned());
-        if !waits {
+        if both {
+            let texels = texels(ui, room);
+            match cx.app.bitmap_both_ways(texels) {
+                Ok(shown) => {
+                    picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown);
+                    let which = if is_across(texels) { "Left in 256 ways, right whole" } else { "In 256 ways, and whole under it" };
+                    words = which.to_owned();
+                }
+                Err(why) => words = why,
+            }
+        } else if !waits {
             match cx.app.bitmap_preview(texels(ui, room)) {
                 Ok(shown) => {
                     picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
@@ -94,7 +105,7 @@ impl Preview {
             }
         }
         let tip = Tip::new("Preview", "Drag to turn it, wheel to go nearer. The light is a lamp of the preview's own, not the level's");
-        let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits }.show(ui, room);
+        let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits && !both }.show(ui, room);
         if hit.moved() {
             let orbit = &mut cx.app.bitmap_preview.orbit;
             orbit.yaw -= hit.turn[0];
@@ -107,13 +118,18 @@ impl Preview {
     }
 
     /// What it is on, and its light.
-    fn head(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], tag: &str, users: &[User], known: bool, lit: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn head(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], tag: &str, users: &[User], known: bool, lit: bool, both: bool) {
         let ui = cx.ui;
         let gap = space::ICON;
         let w = (cx.room[0] - 3.0 * gap - size::TOOL).max(60.0);
         ui.set_cursor_screen_pos([x + gap, y + (size::PANE_TOOLS - size::FIELD) * 0.5]);
         let now = cx.app.bitmap_preview_subject(users);
-        let shown = if known { format!("On {}", on_words(&now, users)) } else { "Finding what wears it\u{2026}".to_owned() };
+        let shown = match known {
+            _ if both => "On two balls".to_owned(),
+            true => format!("On {}", on_words(&now, users)),
+            false => "Finding what wears it\u{2026}".to_owned(),
+        };
         let tip = Tip::new("Shown on", "What in the level wears the picture, or a plain shape");
         let mut to = None;
         Combo::new("picture-on", tip, &shown, w).list(ui, || to = self.places(ui, cx.app, users, &now));

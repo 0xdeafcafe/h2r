@@ -27,8 +27,9 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::content_sources::opens;
+use super::imports_titles::evolved_title;
 use super::store_levels::store_game;
-use super::map_cards::{Card, MapEntry};
+use super::map_cards::Card;
 
 pub use ark_install::discovery::registry;
 
@@ -103,7 +104,7 @@ impl Entry<'_> {
     /// The card's tooltip: its own words, then where else the level is.
     pub fn tooltip(&self) -> Option<String> {
         let own = match &self.what {
-            What::Locked(why) => Some(why.clone()),
+            What::Locked(why) => with_file(&self.stem, Some(why.clone())),
             What::Unsupported(why) => Some((*why).to_owned()),
             _ => self.tip.clone(),
         };
@@ -286,7 +287,7 @@ fn path_tag(p: &std::path::Path) -> String {
     format!("{:04x}", h & 0xffff)
 }
 
-fn mode_of_group(g: MapGroup) -> Mode {
+pub(super) fn mode_of_group(g: MapGroup) -> Mode {
     match g {
         MapGroup::Campaign => Mode::Campaign,
         MapGroup::SharedAndMenu => Mode::Shared,
@@ -307,29 +308,17 @@ impl App {
         }
     }
 
-    /// A level's name and card when its source is the open one, else its
-    /// file name; a menu or shared map that no level list names goes by
-    /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
-    fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
-        let (name, card) = self.listed_name(kind, path, stem);
-        (own_name(stem, name), card)
-    }
-
-    /// [`Self::level_name`] as the source's level lists give it.
-    fn listed_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
-        fn find<'a>(entries: Vec<MapEntry<'a>>, stem: &str) -> Option<(String, Option<&'a Card>)> {
-            entries.into_iter().find(|e| e.stem.eq_ignore_ascii_case(stem)).map(|e| (e.label.to_owned(), e.card))
-        }
-        let own = (stem.to_owned(), None);
+    /// The card of map `stem`, when the source of `kind` at `path` is the
+    /// open one and its menu lists the map.
+    pub(super) fn open_card(&self, kind: Kind, path: &std::path::Path, stem: &str) -> Option<&Card> {
         if !self.source_is_open(kind, path) {
-            return own;
+            return None;
         }
         match kind {
-            Kind::Halo1Xbox | Kind::Halo1Ce => find(self.halo1_map_entries(), stem),
-            Kind::MapPack => return (self.pack_map_named(stem).map_or(own.0, |m| m.name.clone()), None),
-            _ => find(self.halo2_map_entries(), stem),
+            Kind::Halo1Xbox | Kind::Halo1Ce | Kind::Halo1Pc => self.halo1_card(stem),
+            Kind::MapPack => None,
+            _ => self.halo2_card(stem),
         }
-        .unwrap_or(own)
     }
 
     /// The level currently shown from the source `kind` at `path`.
@@ -348,14 +337,10 @@ impl App {
     }
 }
 
-/// A level's name as shown: `name`, unless it is only the file stem of a
-/// menu or shared map, which goes by its own name (`mainmenu` is **Main
-/// menu**, `map_cards::shared_map_name`).
-fn own_name(stem: &str, name: String) -> String {
-    match super::map_cards::shared_map_name(stem) {
-        Some(own) if name.eq_ignore_ascii_case(stem) => own.to_owned(),
-        _ => name,
-    }
+/// What a level's tooltip says of its file, whose name is not the level's.
+fn with_file(stem: &str, says: Option<String>) -> Option<String> {
+    let file = format!("Map file: {stem}");
+    Some(says.map_or_else(|| file.clone(), |says| format!("{says}\n{file}")))
 }
 
 fn sorted(entries: &mut [Entry<'_>], mode: Mode) {
@@ -389,7 +374,7 @@ impl App {
                 for mode in MODES {
                     let mut entries: Vec<_> = f.levels.iter().filter(|l| l.mode == mode).map(|l| Entry {
                         id: format!("here-evolved-{}", l.stem),
-                        title: l.stem.clone(),
+                        title: evolved_title(&l.stem).unwrap_or_else(|| l.stem.clone()),
                         stem: l.stem.clone(),
                         line: format!("{} · read only", f.edition),
                         mode,
@@ -398,7 +383,7 @@ impl App {
                         card: None,
                         picture: None,
                         package_dir: None,
-                        tip: Some("Campaign Evolved IoStore level inventory".to_owned()),
+                        tip: with_file(&l.stem, Some("Campaign Evolved IoStore level inventory".to_owned())),
                         edition: f.edition.to_owned(),
                         rank: 0,
                         also: Vec::new(),
@@ -493,6 +478,7 @@ impl App {
                             What::ImportOpen { .. } => Some("Not imported yet: this imports the source, then opens the level".to_owned()),
                             _ => card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
                         };
+                        let tip = with_file(&l.stem, tip);
                         Entry {
                             id: format!("here-{}-{tag}-{}", f.slug, l.stem),
                             // The group's heading names the mode: the line
@@ -543,7 +529,7 @@ impl App {
                     .filter(|m| mode_of_group(m.group) == mode)
                     .map(|m| Entry {
                         id: format!("here-{}-{}", if halo1 { "h1" } else { "h2" }, m.stem),
-                        title: own_name(m.stem, m.label.to_owned()),
+                        title: super::map_cards::shared_map_name(m.stem).map_or_else(|| m.label.to_string(), str::to_owned),
                         stem: m.stem.to_owned(),
                         line: format!("{}.map", m.stem),
                         mode,
@@ -556,7 +542,7 @@ impl App {
                         card: m.card,
                         picture: m.card.and_then(|c| c.picture.as_ref()),
                         package_dir: None,
-                        tip: m.card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
+                        tip: with_file(m.stem, m.card.map(|c| c.description.clone()).filter(|d| !d.is_empty())),
                         edition: "Opened".to_owned(),
                         rank: rank_of(false, true, false),
                         also: Vec::new(),
@@ -638,7 +624,10 @@ impl App {
                 "levels": f.levels.len(),
             }));
             for l in &f.levels {
-                let (label, _) = kind.map_or((l.stem.clone(), None), |k| self.level_name(k, &f.path, &l.stem));
+                let label = match kind {
+                    Some(kind) => self.level_name(kind, &f.path, &l.stem).0,
+                    None => evolved_title(&l.stem).filter(|_| evolved).unwrap_or_else(|| l.stem.clone()),
+                };
                 levels.push(json!({
                     "game": f.game, "source": f.slug, "edition": f.edition, "mode": l.mode.key(),
                     "map": l.stem, "label": label, "path": f.path,
@@ -709,6 +698,12 @@ impl ContentSummary {
         } else {
             StartState::Empty
         }
+    }
+
+    /// The disc folder was looked at and there is no level to open. There
+    /// may be games in it that have to be brought in first.
+    pub fn nothing_opens(&self) -> bool {
+        self.scanned && self.installing.is_none() && self.levels == 0 && !self.source_open
     }
 
     pub fn json(&self) -> Value {

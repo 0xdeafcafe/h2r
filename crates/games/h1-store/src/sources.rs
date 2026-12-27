@@ -199,6 +199,13 @@ pub fn resource_dir(
     })
 }
 
+/// The folder a Custom Edition path holds its maps in: the folder, or its
+/// `maps` folder.
+pub fn ce_dir(dir: &Path) -> PathBuf {
+    let maps = dir.join("maps");
+    if maps.fs_is_dir() { maps } else { dir.to_owned() }
+}
+
 /// The Custom Edition levels in `dir`: every `.map` that is not a resource
 /// map or the UI map. A file that is not a Custom Edition map is a named
 /// error, not skipped.

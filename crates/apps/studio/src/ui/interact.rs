@@ -21,10 +21,12 @@ use map::TagId;
 use crate::app::Action;
 use crate::app::field_clip::FieldsClip;
 use crate::app::interact::{Payload, Target};
-use crate::app::shortcuts::Context;
+use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
 pub(crate) use clip::tag_clip;
+#[cfg(feature = "native")]
+pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
 
 /// The Dear ImGui payload type of every Studio drag.
@@ -141,6 +143,10 @@ struct State {
     field: Option<FieldPick>,
     /// The context the keys went to this frame.
     context: Option<Context>,
+    /// The page's own text was typed in this frame ([`document_text`]).
+    document: bool,
+    /// The same, of the frame before (whole).
+    documented: bool,
     /// Files from the Finder are over the window.
     files: bool,
 }
@@ -174,7 +180,24 @@ pub(crate) fn begin_frame(popup: bool) {
             _ => None,
         };
         s.searched = std::mem::take(&mut s.searches);
+        s.documented = std::mem::take(&mut s.document);
     });
+}
+
+/// Say the text just drawn is what the page in front is there for, a
+/// script, and whether it is typed in (`active`).
+pub(crate) fn document_text(active: bool) {
+    with(|s| s.document |= active);
+}
+
+/// What the keyboard types in. `text` is whether Dear ImGui wants its
+/// letters.
+pub(crate) fn typing(text: bool) -> Typing {
+    match with(|s| s.document || s.documented) {
+        _ if !text => Typing::No,
+        true => Typing::Document,
+        false => Typing::Field,
+    }
 }
 
 /// Say the window being drawn is `panel`'s: it has the keys' context
@@ -211,7 +234,7 @@ pub(crate) fn offer_keys(ui: &Ui, context: Context, answers: fn(Context, crate::
     use crate::ui::kit::{keys, works::Works};
     let glyphs = |(chord, does): (String, String)| (theme::key_glyphs(&chord), does);
     keys::here(|| {
-        shortcuts::here(context, ui.io().want_text_input(), answers)
+        shortcuts::here(context, typing(ui.io().want_text_input()), answers)
             .into_iter()
             .map(|(place, rows)| Works { place: place.title(), rows: rows.into_iter().map(glyphs).collect() })
             .collect()

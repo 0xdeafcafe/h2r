@@ -20,6 +20,7 @@ use crate::app::modeling::ModelAction;
 use crate::app::{Action, Doc};
 use crate::theme;
 use crate::ui::kit::marks::{self, Arms, Edge, Over};
+use crate::ui::kit::run;
 use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 use crate::viewport::mesh_tool::imgui_key;
@@ -450,13 +451,9 @@ impl Shape {
         let view = grab.arm.map_or_else(|| eye.view(pivot), |(_, view)| view);
         grab.modal.pointer(&view, eye.point(pivot).unwrap_or(grab.start), grab.start, io.mouse_pos());
         if grab.keyed {
-            for (k, key) in [Key::X, Key::Y, Key::Z].into_iter().enumerate() {
-                if ui.is_key_pressed_with_repeat(key, false) {
-                    grab.modal.axis_key(k, io.key_shift());
-                }
-            }
+            run::axes(ui, &mut grab.modal, 3, true);
         }
-        typed(ui, &mut grab.modal);
+        run::typed(ui, &mut grab.modal);
         let done = [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false));
         let done = done || if grab.keyed { ui.is_mouse_clicked(MouseButton::Left) } else { !down };
         if !done {
@@ -690,31 +687,6 @@ impl Shape {
                 over.measure(ui, p, q, &format!("{:.3} units", math::length(math::sub(b, a))));
             }
         }
-    }
-}
-
-/// The digits of a number for a move under way.
-pub(in crate::ui::screens::model) fn typed(ui: &Ui, modal: &mut Modal) {
-    const DIGITS: [(Key, Key, char); 10] = [
-        (Key::Key0, Key::Keypad0, '0'),
-        (Key::Key1, Key::Keypad1, '1'),
-        (Key::Key2, Key::Keypad2, '2'),
-        (Key::Key3, Key::Keypad3, '3'),
-        (Key::Key4, Key::Keypad4, '4'),
-        (Key::Key5, Key::Keypad5, '5'),
-        (Key::Key6, Key::Keypad6, '6'),
-        (Key::Key7, Key::Keypad7, '7'),
-        (Key::Key8, Key::Keypad8, '8'),
-        (Key::Key9, Key::Keypad9, '9'),
-    ];
-    let marks = [(Key::Period, Key::KeypadDecimal, '.'), (Key::Minus, Key::KeypadSubtract, '-')];
-    for (key, pad, c) in DIGITS.into_iter().chain(marks) {
-        if ui.is_key_pressed(key) || ui.is_key_pressed(pad) {
-            modal.type_char(c);
-        }
-    }
-    if ui.is_key_pressed(Key::Backspace) {
-        modal.backspace();
     }
 }
 

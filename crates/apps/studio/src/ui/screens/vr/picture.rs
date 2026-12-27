@@ -16,7 +16,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::Stage;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::{bar, feedback, touch};
 use crate::ui::shell::Cx;
@@ -156,15 +156,15 @@ impl Picture {
             See::Eye | See::Both if !play.vr.on() => {
                 let off = why_not(cx, &on);
                 let hint = off.as_deref().unwrap_or("The game draws both eyes while it streams");
-                let act = off.is_none().then_some(("Stream to the headset", "Draws both eyes and sends them to a headset on USB"));
-                if feedback::empty(ui, "vr-stream-on", Icon::Headset, "VR is off", hint, act, room) {
+                let act = off.is_none().then_some(("Stream to the headset", "Draws both eyes and sends them to a headset on USB", Bound::Own("V")));
+                if feedback::empty_keyed(ui, "vr-stream-on", Icon::Headset, "VR is off", hint, act, room) {
                     super::ask(cx, on);
                 }
             }
             See::Wide => {
                 let off = no_shot(cx);
-                let act = off.is_none().then_some(("Wide shot", "Saves one wide picture from between the eyes"));
-                if feedback::empty(ui, "vr-take-shot", Icon::Picture, "No wide shot yet", off.unwrap_or("F12 takes one"), act, room)
+                let act = off.is_none().then_some(("Wide shot", "Saves one wide picture from between the eyes", Bound::Own("F12")));
+                if feedback::empty_keyed(ui, "vr-take-shot", Icon::Picture, "No wide shot yet", off.unwrap_or("It shows here once it is taken"), act, room)
                     && let Err(why) = shot(cx)
                 {
                     cx.app.info(why);
@@ -210,10 +210,10 @@ impl Picture {
                 if let Some(view) = take {
                     cx.studio.play.play.request(Request::Vr(VrOp::Capture(view.into())));
                 }
-                if let Some(shot) = &cx.studio.play.play.vr.shot {
-                    let name = shot.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    fact(ui, "shot", "Last", &name, &shot.path.display().to_string());
-                }
+                let path = cx.studio.play.play.vr.shot.as_ref().map(|shot| &shot.path);
+                let name = path.and_then(|p| p.file_name()).map_or_else(|| "none yet".to_owned(), |n| n.to_string_lossy().into_owned());
+                let whole = path.map_or_else(|| "The picture saved last".to_owned(), |p| p.display().to_string());
+                fact(ui, "shot", "Last", &name, &whole);
             });
             part(ui, "vr-preview", "In ick", "", preview, || {
                 let fps = Num {
@@ -280,7 +280,7 @@ fn wide_shot(cx: &mut Cx<'_, '_>) {
     if wide != was {
         cx.studio.play.play.vr.set_wide(wide);
     }
-    note(ui, "F12 takes it. It is one picture from between the eyes, with no split for the lenses.");
+    note(ui, "It is one picture from between the eyes, with no split for the lenses.");
 }
 
 /// No game: the scene that would start, or why it does not.
@@ -295,8 +295,8 @@ fn idle(cx: &mut Cx<'_, '_>) {
         Some((why, true)) => ("The VR test did not start", why),
         None => ("No game is running", "The scene chosen under Headset opens in VR. The open document stays as it is".to_owned()),
     };
-    let act = off.is_none().then_some(("Start VR test", "Starts the scene chosen under Headset, with VR on (S)"));
-    if feedback::empty(ui, "vr-start-here", Icon::Headset, words, off.as_deref().unwrap_or(&hint), act, room) {
+    let act = off.is_none().then_some(("Start VR test", "Starts the scene chosen under Headset, with VR on", Bound::Own("S")));
+    if feedback::empty_keyed(ui, "vr-start-here", Icon::Headset, words, off.as_deref().unwrap_or(&hint), act, room) {
         cx.studio.play.play.request(request);
     }
 }

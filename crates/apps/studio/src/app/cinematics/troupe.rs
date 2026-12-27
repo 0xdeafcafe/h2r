@@ -354,6 +354,7 @@ impl App {
         let at = f64::from(tick);
         let (frame, mouths) = (player.at(at), player.mouths(at));
         // Out of the tool while it reads the level through the app.
+        self.sync_tags();
         let mut troupe = std::mem::take(&mut self.cinematics.troupe);
         troupe.follow(self);
         for ((actor, acting), mouth) in line.cast.iter().zip(&frame.actors).zip(mouths) {

@@ -446,11 +446,9 @@ impl Document {
         };
         let same = now == stripe;
         let (canvas, faces) = self.draw_stripe(stripe, map, leave, Some(id))?;
-        if same
-            && node
-                .canvas()
-                .is_some_and(|c| c.changed_rect(&canvas).is_empty())
-        {
+        // Drawn anew it shares no tile with the layer, so its pixels are
+        // what says whether anything changed.
+        if same && node.canvas().is_some_and(|c| c.changed_pixels(&canvas) == 0) {
             return Ok(faces);
         }
         self.edit(StepKind::Structure, |s| {

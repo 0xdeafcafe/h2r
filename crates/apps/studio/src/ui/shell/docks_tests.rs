@@ -67,6 +67,42 @@ impl Rig {
     }
 }
 
+/// Over every screen, with all the shared panes beside it: what starts in
+/// front at the left is the page's own where it has one.
+#[test]
+fn no_page_with_a_pane_of_its_own_at_the_left_starts_on_the_library() {
+    use crate::app::Doc;
+    use crate::app::game_setup::game_type::Lens;
+    use crate::app::shell_tests::{Temp, app};
+    use crate::app::tag_tests::weap_id;
+
+    let files = Temp::new("own-left");
+    // A tag and a game type are open, for the pages that have panes only then.
+    let mut app = app(&files.0);
+    app.dispatch(Action::OpenDoc(Doc::Tag(weap_id())));
+    app.dispatch(Action::FocusDoc(Doc::Tag(weap_id())));
+    app.sync_bench();
+    app.game_setup.game_type.lens = Lens::Presets;
+    let shell = Shell::new();
+    let mut had = Vec::new();
+    for (n, screen) in shell.screens.iter().enumerate() {
+        let shared = shell.shared.iter().enumerate().map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) });
+        let own = screen.panes(&app).into_iter().map(|pane| Item { pane, kind: Kind::Own });
+        let items: Vec<Item> = shared.chain(own).collect();
+        let here: Vec<usize> = (0..items.len()).filter(|&i| items[i].pane.place == Place::Left).collect();
+        let front = &items[here[shell.starts(Some(n), Place::Left, &items, &here)]];
+        if here.iter().any(|&i| matches!(items[i].kind, Kind::Own)) {
+            assert!(matches!(front.kind, Kind::Own), "{} starts on {}", screen.id(), front.pane.id);
+            had.push(screen.id());
+        } else if screen.id() == "tag" {
+            assert_eq!(front.pane.id, LIBRARY, "a tag as its fields has none of its own");
+        }
+    }
+    for id in ["campaigns", "skulls", "game-type", "clip"] {
+        assert!(had.contains(&id), "{id} has one: {had:?}");
+    }
+}
+
 #[test]
 fn a_pane_let_go_docks_where_the_side_says() {
     let none = |_: Place| false;

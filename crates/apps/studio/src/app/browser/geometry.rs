@@ -24,18 +24,6 @@ fn too_large(faces: usize) -> Option<String> {
     })
 }
 
-/// Which of the meshes' revisions a package has.
-#[derive(Default)]
-pub(super) struct MeshesKept {
-    /// The one the worker makes a patch of.
-    asked: Option<u64>,
-    /// The one last saved.
-    kept: Option<u64>,
-    /// Whether the last one asked about has a change, which is worked out
-    /// once for it.
-    seen: std::cell::Cell<Option<(u64, bool)>>,
-}
-
 impl App {
     /// Why structure `tag` does not open whole in a page, by the triangles
     /// the picker read.
@@ -52,23 +40,12 @@ impl App {
         self.surgery = Default::default();
         self.reads = Default::default();
         self.modeling.forget();
-        self.meshes_kept = MeshesKept::default();
     }
 
     /// Whether a mesh of the level or of a model has edits that no package
     /// has.
     pub(crate) fn meshes_unsaved(&self) -> bool {
-        let (g, k) = (&self.modeling.session, &self.meshes_kept);
-        let rev = g.rev();
-        if k.kept == Some(rev) {
-            return false;
-        }
-        if let Some((_, changed)) = k.seen.get().filter(|(at, _)| *at == rev) {
-            return changed;
-        }
-        let changed = g.has_changes();
-        k.seen.set(Some((rev, changed)));
-        changed
+        self.session.is_geometry_dirty() || self.own_shapes_unsaved()
     }
 
     /// Done and Escape: back to Select. The open areas and their edits stay.
@@ -87,19 +64,31 @@ impl App {
             return Err(format!("{what} is being read: save again after it"));
         }
         let map = self.session.map_name().ok_or("no level is open")?.to_owned();
-        let changes = self.session.carry_geometry(self.geometry_changes()).map_err(|e| e.to_string())?;
+        let sent = self.geometry_changes();
+        let changes = self.session.carry_geometry(sent.clone()).map_err(|e| e.to_string())?;
+        self.geometry_sent = Some((self.level, sent));
         let text = format!("{map} level geometry");
         self.info(format!("Making the patch of {map}'s geometry"));
         self.start.reading = Some(format!("the patch of {map}'s geometry"));
-        self.meshes_kept.asked = Some(self.modeling.session.rev());
         self.start.ask(Ask::Patch { text, changes });
         Ok(())
+    }
+
+    /// Whether the level's geometry is another than the package's. One that
+    /// only a patched copy has counts too.
+    pub(crate) fn geometry_unsaved(&self) -> bool {
+        self.session.is_geometry_dirty()
+            || self.session.scenario().is_some_and(|s| {
+                let now = s.geometry_changes();
+                *now != Default::default() && !self.geometry_in.as_ref().is_some_and(|(level, has)| *level == self.level && has == now)
+            })
     }
 
     /// The worker's answer for the map `file`: the SHA-256 of the map and
     /// the patch, or why there is none.
     pub(crate) fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        let sent = self.geometry_sent.take();
         let put = got.and_then(|(sum, patch)| {
             let sum = sum.parse().map_err(|_| "the patch names no map".to_owned())?;
             let package = self.save_package(None)?;
@@ -107,10 +96,12 @@ impl App {
             self.packages_changed();
             Ok((package, put.patch, patch.len()))
         });
-        let asked = self.meshes_kept.asked.take();
         match put {
             Ok((package, file, bytes)) => {
-                self.meshes_kept.kept = asked;
+                if let Some((level, sent)) = sent.filter(|(level, _)| *level == self.level) {
+                    self.geometry_in = Some((level, sent.clone()));
+                    self.session.mark_geometry_saved(sent);
+                }
                 let package = self.package_name(&package);
                 self.info(format!(
                     "Saved the level's geometry in {package}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it"

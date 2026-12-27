@@ -216,6 +216,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A document that saves its tags by themselves counts the level's own
+    /// edits alone, in whatever order the two were made.
+    #[test]
+    fn a_level_edit_undone_after_a_tag_edit_leaves_the_level_unchanged() {
+        let (dir, mut ed) = open("level-dirty");
+        ed.remove_entry(BlockKind::Weapons, 0).unwrap();
+        assert!(ed.is_level_dirty());
+        ed.set_tag_strings(vec!["a_new_name".to_owned()]).unwrap();
+        assert!(ed.undo());
+        assert!(ed.is_dirty() && !ed.is_level_dirty(), "the tags' edit alone is left");
+        assert!(ed.redo() && ed.is_level_dirty());
+        ed.mark_saved();
+        assert!(!ed.is_dirty() && !ed.is_level_dirty());
+        assert!(ed.undo() && ed.is_level_dirty(), "the file has it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The level's geometry and what is placed on it can be saved apart.
+    #[test]
+    fn geometry_and_placements_count_as_saved_by_themselves() {
+        let (dir, mut ed) = open("level-geometry-dirty");
+        ed.remove_entry(BlockKind::Weapons, 0).unwrap();
+        let writes = crate::GeometryChanges { refusal: Some("not yet".to_owned()), ..Default::default() };
+        ed.set_geometry_changes(writes.clone()).unwrap();
+        ed.mark_placed_saved();
+        assert!(ed.is_geometry_dirty() && ed.is_level_dirty());
+        ed.mark_geometry_saved(writes);
+        assert!(!ed.is_geometry_dirty() && !ed.is_level_dirty());
+        assert!(ed.undo() && !ed.is_geometry_dirty() && ed.is_level_dirty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_flock_and_its_area_are_one_step() {
         let (dir, mut ed) = open("flock-area");

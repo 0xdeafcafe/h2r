@@ -90,7 +90,7 @@ pub enum Halo1Way {
     /// The store holds the level: **Open imported level** opens it, and the
     /// live view starts on it.
     Open,
-    /// A conversion runs: **Show Imports** shows it.
+    /// A conversion runs: **Show Games** shows it.
     Importing,
     /// A source of the content folder holds the map: **Import Halo 1**.
     Import,

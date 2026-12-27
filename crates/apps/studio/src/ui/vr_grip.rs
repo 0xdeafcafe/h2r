@@ -77,7 +77,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             match play.grip.outcome() {
                 Outcome::Sent => ui.text_disabled("Sending contact\u{2026}"),
                 Outcome::Applied(_) => ui.text_disabled("Contact applied"),
-                Outcome::Refused(why) => ui.text_wrapped(why),
+                Outcome::Refused(why) => ui.text_wrapped(crate::plain::shown(why)),
                 Outcome::Local(_) => {}
             }
         }
@@ -247,7 +247,7 @@ fn stage(ui: &Ui, app: &mut App, play: &Play, view: &GripView) {
         ui.text_disabled(why);
     }
     if let Some(why) = &view.error {
-        ui.text_wrapped(why);
+        ui.text_wrapped(crate::plain::shown(why));
     }
     if let Some((_, _, id, size)) = &view.shown {
         let width = ui.content_region_avail()[0].clamp(160.0, size[0] as f32);

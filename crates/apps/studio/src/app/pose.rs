@@ -222,6 +222,8 @@ pub struct PoseStudio {
     /// What drew the stage's picture last, as its renderer's chip says
     /// (`app::pose_stage`).
     pub shown: super::pose_stage::Shown,
+    /// What that picture lacks, in words (`app::picture_lacks`).
+    pub lacks: Vec<String>,
     /// What the game's renderer answers the character's emblem names with
     /// (`HostObjects::set_emblem`): the executable's, read with its tables
     /// (`App::install_retail_tables`).
@@ -232,13 +234,13 @@ pub struct PoseStudio {
 /// pose-studio.md, "Controls").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
-    /// Rings on the bone: turn it (E).
+    /// Rings on the bone: turn it (R).
     #[default]
     Rotate,
     /// Arrows: move it, or on a hand or a foot reach the limb to it by IK
-    /// (W).
+    /// (G).
     Move,
-    /// A point in front of the face the head and neck turn to (Q).
+    /// A point in front of the face the head and neck turn to (V).
     Look,
 }
 
@@ -417,10 +419,10 @@ impl App {
             .into_iter()
             .map(|e| {
                 let title = match super::map_cards::shared_map_name(e.stem) {
-                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own,
-                    _ => e.label,
+                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own.to_owned(),
+                    _ => e.label.into_owned(),
                 };
-                (e.stem.to_owned(), title.to_owned())
+                (e.stem.to_owned(), title)
             })
             .collect()
     }

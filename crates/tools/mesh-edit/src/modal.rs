@@ -100,6 +100,11 @@ impl Modal {
         self.step.filter(|s| *s > 0.0).map_or(v, |s| (v / s).round() * s)
     }
 
+    /// The turn the pointer gives, in degrees.
+    pub fn degrees(&self) -> f32 {
+        self.turned().to_degrees()
+    }
+
     /// The turn the pointer gives, in radians.
     fn turned(&self) -> f32 {
         if self.step.is_some() { self.stepped(self.angle.to_degrees()).to_radians() } else { self.angle }
@@ -139,6 +144,13 @@ impl Modal {
     /// Backspace: the number's last character.
     pub fn backspace(&mut self) {
         self.typed.pop();
+    }
+
+    /// It is another of the three from here on: the axis and the pointer
+    /// stay, a number meant something else.
+    pub fn becomes(&mut self, kind: ModalKind) {
+        self.kind = kind;
+        self.typed.clear();
     }
 
     /// The number typed, when it reads as one.
@@ -181,13 +193,15 @@ impl Modal {
         }
     }
 
-    /// The rotation axis: the constrained one turned toward the eye, or the
-    /// view's own axis.
+    /// The rotation axis: the constrained one, or the view's own. The
+    /// pointer turns it as the eye sees it, so then the axis faces the eye;
+    /// a number turns the same way from wherever it is seen.
     fn rotation_axis(&self) -> Vec3 {
         match self.constraint {
             Constraint::Axis(k) | Constraint::Plane(k) => {
                 let e = unit(k);
-                if math::dot(e, self.toward) < 0.0 { math::scale(e, -1.0) } else { e }
+                let away = self.typed().is_none() && math::dot(e, self.toward) < 0.0;
+                if away { math::scale(e, -1.0) } else { e }
             }
             Constraint::Free => self.toward,
         }
@@ -347,6 +361,11 @@ mod tests {
             panic!("a transform");
         };
         assert_eq!(pivot, Some([1.0, 0.0, 0.0]));
+        // Seen from below, a number still turns it the same way.
+        m.toward = [0.0, 0.0, -1.0];
+        assert!(close(m.apply([2.0, 0.0, 0.0]), [1.0, 1.0, 0.0]));
+        m.becomes(ModalKind::Move);
+        assert_eq!((m.typed_text(), m.constraint), ("", Constraint::Axis(2)), "degrees are no way to go");
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! The default console reports progress, errors and refusals. Optional
 //! conversion notes go to import.log and to the console with --verbose.
 //! See docs/games/h3/import.md, "Console and log".
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::h3_store_import::MapReport;
 
@@ -27,6 +28,8 @@ struct Memory {
     seen: BTreeSet<String>,
     /// Every log line so far.
     log: Vec<String>,
+    /// How long each map's tags took ([`Console::took`]).
+    took: BTreeMap<String, Duration>,
 }
 
 // A zone resource index only identifies a slot within one source map.
@@ -67,6 +70,11 @@ impl Console {
         self.memory().seen.insert(id)
     }
 
+    /// The map `stem` took `time`, for its part of the log.
+    pub fn took(&self, stem: &str, time: Duration) {
+        self.memory().took.insert(stem.to_owned(), time);
+    }
+
     /// `line` when it is new to this run (a note every map says).
     pub fn once(&mut self, line: String) -> Option<String> {
         self.first(line.clone()).then_some(line)
@@ -91,7 +99,9 @@ impl Console {
     /// The output of one imported map. `verbose` shows every detail line,
     /// repeats included.
     pub fn digest(&mut self, report: &MapReport, verbose: bool) -> Digest {
-        let mut log = vec![format!("== {} ==", report.stem), report.line()];
+        let mut log = vec![format!("== {} ==", report.stem)];
+        log.extend(self.memory().took.get(&report.stem).map(|time| h1_import::console::took(*time)));
+        log.push(report.line());
         let mut console = Vec::new();
         let mut detail = |line: String, show: bool| {
             if show || verbose {

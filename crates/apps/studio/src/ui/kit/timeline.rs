@@ -15,7 +15,7 @@ use super::drag::{self, Carried};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
+use super::touch::{Touch, aside, exact, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint, motion};
 
 /// The names' column to start, and how narrow and how wide it goes.
@@ -61,6 +61,8 @@ pub(crate) enum Clock {
     Frames(f32),
     /// Thousandths of a second, for what happens inside a frame.
     Millis,
+    /// Hours of a day, midnight to midnight, each as a second is.
+    Hours,
 }
 
 /// A bar. One that ends where it starts is a moment: its name is beside it.
@@ -128,6 +130,9 @@ pub(crate) struct Track<'a> {
     /// least and most: the space between them is not filled. The last is that
     /// of all after it too. Empty: all of them have the one colour.
     pub inks: &'a [[f32; 4]],
+    /// The colour of it at one time after another, painted along its lane
+    /// from each to the next.
+    pub washes: Vec<(f32, [f32; 4])>,
     /// The numbers at the top and the foot of its curve.
     pub ends: Option<[&'a str; 2]>,
     /// The loudness of its sound over the time of its first bar, 0 to 1.
@@ -397,7 +402,9 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
         (100.0, 5),
         (500.0, 5),
     ];
+    const HOURS: [(f32, usize); 7] = [(0.25, 3), (0.5, 2), (1.0, 4), (2.0, 4), (3.0, 3), (6.0, 6), (12.0, 4)];
     let (list, each): (&[(f32, usize)], f32) = match clock {
+        Clock::Hours => (&HOURS, 1.0),
         Clock::Seconds => (&SECONDS, 1.0),
         Clock::Millis => (&MILLIS, 0.001),
         Clock::Frames(rate) => (&FRAMES, 1.0 / rate.max(1.0)),
@@ -409,6 +416,10 @@ fn steps(clock: Clock, per: f32) -> (f32, usize) {
 /// A time as the ruler writes it, `step` between its labels.
 fn said(clock: Clock, at: f32, step: f32) -> String {
     match clock {
+        Clock::Hours => {
+            let minutes = (at * 60.0).round() as u32;
+            format!("{:02}:{:02}", minutes / 60, minutes % 60)
+        }
         Clock::Frames(rate) => format!("{}", (at * rate).round()),
         Clock::Millis if step < 0.000_1 => format!("{:.2} ms", at * 1000.0),
         Clock::Millis if step < 0.001 => format!("{:.1} ms", at * 1000.0),
@@ -564,8 +575,13 @@ impl Timeline<'_> {
             Clock::Seconds => format!("{:.3} of {:.2} s", span.head, self.length),
             Clock::Frames(rate) => format!("{} of {} frames", (span.head * rate).round(), (self.length * rate).round()),
             Clock::Millis => format!("{:.2} of {:.2} ms", span.head * 1000.0, self.length * 1000.0),
+            Clock::Hours => said(Clock::Hours, span.head, 0.25),
         };
-        if names > 0.0 {
+        if names > 0.0 && self.clock == Clock::Hours {
+            // At the ruler, for what a screen has at the left of it.
+            let w = ui.calc_text_size(&now)[0].ceil();
+            text(ui, &dl, x + names - w - space::EDGE, y, size::RULER, w + 1.0, t::TEXT, &now);
+        } else if names > 0.0 {
             text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
         }
         on.ring(ui, &dl, false);
@@ -611,7 +627,7 @@ impl Timeline<'_> {
         }
         ui.set_cursor_screen_pos([at[0] - 3.0, at[1]]);
         let tip = Tip::new("Names", "Drag to make the names wider. Double click puts them back");
-        let edge = aside(ui, || touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip));
+        let edge = aside(ui, || exact(touch(ui, &format!("##{}-{id}", self.id), [6.0, high.max(1.0)], &tip)));
         let lit = edge.hovered || edge.held;
         if lit {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -798,7 +814,7 @@ impl Timeline<'_> {
             }
             ui.set_cursor_screen_pos([c[0] - KEY - 1.0, c[1] - KEY - 1.0]);
             let does = "Drag to move it. Shift keeps it level or upright";
-            let on = touch(ui, &format!("##{}-key-{}", self.id, k.id), [2.0 * KEY + 2.0; 2], &Tip::new("Key", does).note(&said(Clock::Seconds, k.at, 0.01)));
+            let on = exact(touch(ui, &format!("##{}-key-{}", self.id, k.id), [2.0 * KEY + 2.0; 2], &Tip::new("Key", does).note(&said(if self.clock == Clock::Hours { Clock::Hours } else { Clock::Seconds }, k.at, 0.01))));
             keys.push((k.id, on));
             if !live {
                 continue;
@@ -832,7 +848,7 @@ impl Timeline<'_> {
                         }
                         ui.set_cursor_screen_pos([px - END, b[1] - 6.0]);
                         let name = ["Starts at least", "Starts at most"][end];
-                        let on = touch(ui, &format!("##{}-spread-{}-{end}", self.id, c.id), [2.0 * END, 7.0], &Tip::new(name, "Drag to change how much its start differs each time"));
+                        let on = exact(touch(ui, &format!("##{}-spread-{}-{end}", self.id, c.id), [2.0 * END, 7.0], &Tip::new(name, "Drag to change how much its start differs each time")));
                         if on.hovered || on.held {
                             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
                         }
@@ -844,7 +860,7 @@ impl Timeline<'_> {
             }
             ui.set_cursor_screen_pos([seen[0], a[1]]);
             let tip = Tip::new(c.name, c.does).key(Bound::Focused("Return"));
-            let on = touch(ui, &label(c.name, &format!("{}-clip-{}", self.id, c.id)), [(seen[1] - seen[0]).max(1.0), b[1] - a[1]], &tip);
+            let on = exact(touch(ui, &label(c.name, &format!("{}-clip-{}", self.id, c.id)), [(seen[1] - seen[0]).max(1.0), b[1] - a[1]], &tip));
             clips.push((c.id, on));
             let part = part_of(c, a, b, mouse, across);
             let line = (part == Part::Body && !more).then(|| on_line(track, row, across, mouse)).flatten();
@@ -1327,6 +1343,11 @@ impl Timeline<'_> {
                 text(ui, dl, end[0] + space::ICON, row.top, row.high, room, theme::faded(t::TEXT, faint), c.name);
             }
         }
+        for pair in track.washes.windows(2) {
+            let [(from, left), (to, right)] = [pair[0], pair[1]];
+            let (a, b) = ([across.x(from), row.top + 2.0], [across.x(to), b[1] - 3.0]);
+            dl.add_rect_across(a, b, theme::faded(left, faint), theme::faded(right, faint));
+        }
         self.paint_lines(dl, track, row, across, faint);
         for k in &track.keys {
             let Some((_, on)) = keys.iter().find(|(id, _)| *id == k.id) else { continue };
@@ -1565,6 +1586,13 @@ mod tests {
         // A 60th of a second across 800 points.
         assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);
         assert_eq!([(0.012, 0.002), (0.0125, 0.000_5), (0.000_25, 0.000_05)].map(|(at, step)| said(Clock::Millis, at, step)), ["12 ms", "12.5 ms", "0.25 ms"]);
+    }
+
+    #[test]
+    fn a_day_is_told_in_hours_and_quarters() {
+        assert_eq!([0.0, 9.0, 21.7, 24.0].map(|at| said(Clock::Hours, at, 3.0)), ["00:00", "09:00", "21:42", "24:00"]);
+        // Across 800 points, across fewer, and close in.
+        assert_eq!([33.0, 24.0, 400.0].map(|per| steps(Clock::Hours, per)), [(2.0, 4), (3.0, 3), (0.25, 3)]);
     }
 
     /// A moment's name goes up to the next bar, whichever order the bars

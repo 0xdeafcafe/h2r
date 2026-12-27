@@ -138,7 +138,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 ```
 +------------------------------------------------------------------------------+
-| Material  Wearing [Its pictures|Squares|Stretch]  Sheet [Colour|Bumps] [ ]   |
+| [Point|Edge|Face|Piece]  Material  Wearing [Its pictures|Squares|Stretch] .. |
 |                                     outline, every face, open, light (right) |
 +---------------------------+--------------------------------+-----------------+
 | the model, as it is worn  | the picture, solid, with the   | This piece      |
@@ -151,7 +151,10 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 | To | Do |
 |---|---|
-| Pick a face, then its piece | Click it in any view, and again. Again goes to the next one there |
+| Say what a press picks | **Point**, **Edge**, **Face** or **Piece** on the bar, `Shift` with `1` to `4`. What is picked goes along |
+| Pick it | Click it in any view. Again goes to the next one there, and on **Face** to the whole piece first |
+| Pick more, or less | `Shift` and click, on a card too |
+| Pick what is in a box | Drag from beside it all, or `Shift` and drag from anywhere |
 | See who else wears a place | Point at it: the others are lit at half, dashed. **Pick both** picks them |
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
@@ -162,20 +165,42 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 | To change how it lies | Do |
 |---|---|
-| Move a piece | Drag it, or type **Across** and **Down**. Its edges come to whole pixels. `Shift` goes straight |
+| Move what is picked | Drag it, or type **Across** and **Down**. Its edges come to whole pixels. `Shift` goes straight. What is not picked yet is taken up by the drag |
 | Size it | Drag a corner of its box, or a side for one way. `Alt` lets a corner stretch |
 | Turn it | Drag beside a corner. `Shift` goes by 15 degrees |
-| **Mirror**, **Straighten** | Left to right; the least turn that lines its longest side up |
+| **Mirror**, **Straighten** | The whole piece, left to right; the least turn that lines the edge that is picked up, or else its longest side |
 | **Lay flat**, `U` | The picked faces again from the model, as sharp as the rest, cut where they bend past 66 degrees |
+| **Cut here**, `C` | Cuts the piece along the edges that are picked, or round the faces. Nothing moves: what is cut off is a piece of its own, and **Lay flat** opens a cut that goes only part of the way |
+| **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
+| **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
+| **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
 | **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
+- Points, edges and faces go alone, and the faces beside them stretch after
+  them (`app/model_view/laid/points.rs`). Corners in one place of the model and
+  of the picture are one point while they are of one piece, so a seam stays
+  one. One point is moved, and not turned or sized. **Mirror**,
+  **Straighten**, **Pack** and **Give this its own** take the whole piece.
+- A cut nothing was moved at has no place in the tags. The mesh flags it
+  (`edge_flags::SEAM`), so it is kept while the level is open and is gone once
+  the level is read again. One whose sides lie apart needs no flag.
+- So is a pin (`uv_pinned` of the mesh's corners): it shows as a full square on
+  the picture. What moves a whole piece says so when one of its points is
+  pinned, and a join leaves the pinned piece where it is.
+- **Lay flat** round pins fits each piece it makes to them by a move, a turn
+  and a size, and with one pin by a move alone (`app/model_view/wrap_pins.rs`).
+- An edge both sides of which are in one piece is joined halfway between them.
+  What a piece comes to lie on is not moved out of the way: **Pack** makes
+  room.
+- What is picked is found again by where it is once the model is drawn anew,
+  and on another picture of the material.
 - `G`, `R` and `S` move, turn and size what is picked with the pointer and no
-  button held (`ui/screens/model/lay/hand.rs`, `Grab`). `X` or `Y` keeps it to
-  a line and the same key frees it, a number is in dots, degrees clockwise or
-  times, and Shift turns by 15 degrees and sizes by a tenth. A click or Return
-  keeps it, Escape or the right button takes it back. The title over the
-  picture says how far it went.
+  button held (`ui/screens/model/lay/hand.rs`, `Grab`), by the keys of every
+  [run](../component-kit.md#a-run). `X` is across and `Y` down, a number is in
+  dots, degrees clockwise or times, and Shift turns by 15 degrees and sizes by
+  a tenth. The title over the picture says how far it went.
 - A change is one step of Undo, over every part of the model its faces are in.
   A drag shows on the flat picture and is made when it is let go.
 - **After a move**: **Your paint** moves with it. What the faces showed is
@@ -189,22 +214,54 @@ picked or under the pointer in one of the three views is lit in all of them.
   their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
   it too. They show what is painted for this one. It is not said with
   **Stays**, which paints nothing.
+- **Give it its own picture**, under that, adds a copy of each picture others
+  wear to its bitmap, as it is painted, and the material shows the copy
+  (`app/model_view/wrap_own.rs`). What is painted then shows on nothing else.
+  It is one step of Undo, from the model, the material and the bitmap alike. A
+  save writes the bitmap whole
+  ([modeling.md](../../../tools/mesh-edit/modeling.md), "Adding images"). It
+  is off, with why, when the material itself is on another model or on the
+  level.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
   model is no piece's own and is not painted.
+- A picture painted in layers, open or in the package that takes the edits,
+  keeps them: each goes along by itself, as finely as it is painted
+  (`App::picture_as_if`, `App::picture_become`). Paint of a smaller copy's own
+  stays where it is, and the status bar says so.
 - A picture that can't be painted refuses the move before anything is
   changed, and says to have the paint stay.
 - What is painted on a picture since goes back before the move does.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers
   are shown as the directions they stand for.
+- The model is drawn from the level as it will be once it is saved
+  (`App::painted_shown_map`): with what is edited in its materials and
+  bitmaps, and with images a bitmap gained, laid where a save lays them. It is
+  read again when one of those changes (`App::edits_now`), not with each
+  stroke.
 - The copies of a part that are drawn from further away go along, in the same
   step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
   middle lies on, and where several lie there with the nearest on the model.
   A copy another version of the part shows too, and one in a file every level
   shares, stay as they are, and the pane says so. So it does of faces that lie
   where the near copy has none, when other paint has come there.
+- A weapon can have two models, one in the player's hands and one everybody
+  else sees. **In your hands** and **Held**, in **Its two models** at the top
+  of the pane, go from one to the other. The other benches are about the held
+  one, which has the looks. The one in your hands stands at rest
+  (`ViewState::in_hands` in `app/model_view/bench.rs`).
+- A piece moved on one of the two is not moved on the other, though both can
+  wear one picture. **Match the held one**, or **Match the one in your
+  hands**, lays the other as this one is, in one step, with its copies for
+  further away (`app/model_view/wrap_held.rs`). Its faces go where those went
+  that they lay on, found as for those copies. The pictures stay: what was
+  moved took its paint along already.
+- What is matched is what was moved since the level was opened. Where it lay
+  before that is not known. The button is off, with why, when nothing was
+  moved or the two wear different pictures, and a pinned point on the other
+  refuses it.
 - A shape in a file every level shares can be looked at. The pane says why
   before anything is dragged, and the same with no level open to edit.
 
@@ -230,13 +287,14 @@ picked or under the pointer in one of the three views is lit in all of them.
   one is shown brighter (`app/model_view/bright.rs`). Neither is saved.
 - What the model hides of a line or a tint is left out of its own picture
   (`app/model_view/depth.rs`), here and on Shape.
-- Shape has a pane of its own at the foot, which moves the faces
-  ([Shape](#shape)).
 
 The reading is `crates/apps/studio/src/app/model_view/laid.rs`, what is said
 of the pieces `app/model_view/laid/pieces.rs`, what a move is to their corners
-and where there is room `app/model_view/laid/held.rs`, the change of the
-meshes `app/model_view/wrap_edit.rs`, the bench
+and where there is room `app/model_view/laid/held.rs`, cuts and joins
+`app/model_view/laid/points/seams.rs`, how faces lie as they are seen
+`app/model_view/laid/points/project.rs`, the change of the
+meshes `app/model_view/wrap_edit.rs`, the two models of a weapon
+`app/model_view/wrap_held.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
 ## Shape
@@ -249,7 +307,6 @@ level that is open to edit. The rest of the model stands round it.
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
 | The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
-| **Wrap**, at the foot | Where the faces lie on their picture, off it too. A click picks one, a drag moves, turns or sizes. **Squares** and **Stretch** as in [Wrap](#wrap) |
 
 - A click on another part takes that one in hand.
 - An operation's numbers go on changing what was just done, until something
@@ -258,8 +315,14 @@ level that is open to edit. The rest of the model stands round it.
   the model too. The other operations are done on one side.
 - **Seen from** picks the copy for further away. It is drawn where the near one
   is while it is in hand.
+- **Open the wrap**, by Material, goes to [Wrap](#wrap) on the material of the
+  faces that are picked.
 - **Check** says whether the part can be saved. A shape in a file every level
   shares can be looked at and not saved.
+- A model made of a file ([States](#states)) is saved in that file, which the
+  package keeps (`app/modeling/own.rs`). What shots hit and what it bumps by
+  are made from the shape again, so **Bumps** has nothing to change of the
+  first. A file with bones can't take a changed shape back, and Check says so.
 
 Every edit is one step of the map's Undo, and of the operations
 [modeling.md](../../../tools/mesh-edit/modeling.md) lists
@@ -311,6 +374,19 @@ of Undo.
 | F | Fits the part |
 | Z | The game's light, or plain colours |
 
+In Wrap:
+
+| Key | Does |
+|---|---|
+| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces |
+| Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
+| G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
+| U, P, E | Lay flat, pack, even out |
+| C, ⇧C | Cut along the edges that are picked, join them |
+| ⇧P | Pin what is picked, or unpin it |
+| Tab, N, with ⇧ back | The next piece, the next thing wrong |
+| Q, V, ⇧V | The next look, the next picture, two at once |
+
 In Shape:
 
 | Key | Does |
@@ -360,10 +436,38 @@ It is for a thing you made: one of the level's own can't name a model of a
 package, and the row says so. What is made of the file and its limits are in
 [structure-import.md](../structure-import.md#a-model-of-its-own).
 
+**Build it here** puts a model together of pieces, on squares of the ground
+where the three ways were (`ui/screens/model/build.rs`, `app/model_build.rs`).
+A piece is a part of a game model with its pictures, or an outline drawn on the
+ground and pulled up. It is for a thing you made, as a file is. In a
+browser the card rests and says why: the pieces are read by Extract, which is
+`h2studio`'s.
+
+| In Properties | Does |
+|---|---|
+| **Pieces** | Those there are. A click picks one, the cross takes it out |
+| **Take a piece** | Lists the level's models. **Parts of** the one picked are under it: a part, or **All of it** as one piece |
+| **Draw one** | A click on the ground is a corner, on a square of the ground. Return or a click on the first corner closes it. Backspace takes the last corner out, Escape leaves it |
+| The one picked | **Place**, **Turn**, **Size**, **Tall** for one that is drawn. **Another like it**, **Take it out** |
+| **Build it** | Makes the model and goes to [Shape](#shape), as one step of Undo |
+| **Not this** | Back to the three ways. The pieces stay until another level is opened |
+
+In the picture a click picks a piece and a drag moves the one that is picked
+along the ground. A drag elsewhere turns the picture. F shows it whole, ⌘D
+copies the piece, Delete takes it out.
+
+| Limit | Is |
+|---|---|
+| Undo | None among the pieces: nothing of the level is changed until they are built |
+| Parts | A piece is a part of the model, up to 16. The smallest after that are one part |
+| Bones | One. Clips and bones come from a file ([Bring in a model](#states)) |
+| A piece of the game's | The model has the disc's mark, and its package stays on this machine ([structure-pack.md](../structure-pack.md#built-from-your-disc)) |
+| What is drawn | Is one plain colour until it is given a picture |
+
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.build.parts`, `model.build`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `view.object_light`, `view.object_time`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

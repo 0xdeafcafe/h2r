@@ -603,7 +603,7 @@ the end of the frame.
 
 | Rule | Where |
 |---|---|
-| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it | `panel_state::plain`, `Failure::new` |
+| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it. No label, status line or pane shows a system error, a debug print or the name of a call to the game: `plain` puts them in plain words and hands the raw text to the Log, and the kit's messages go through it | `plain.rs`, `panel_state::plain`, `Failure::new` |
 | A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
@@ -1016,10 +1016,12 @@ the same tag or override the same asset whole for maps that can meet.
 `h2 package check --store <data>/tags <dir>...` also names a file whose
 SHA-256 is a raw resource or a tag file of the store.
 `h2 package build <dir>...
---base <map> -o <out.map> [--map NAME] [--scope CLASS] [--no-lock]` runs
-the same checks, applies the packages to the base map and writes the
-result and each package's `package.lock`, then prints what was added,
-changed and overridden, and the cache key.
+--base <map> -o <out.map> [--map NAME] [--scope CLASS] [--no-lock]
+[--disc PATH]` runs the same checks, applies the packages to the base map
+and writes the result and each package's `package.lock`, then prints what
+was added, changed and overridden, what was kept otherwise than asked, and
+the cache key. `--disc` is the disc or `default.xbe` whose list of
+directions bumps are kept by, the default disc's without.
 
 ### How the game consumes packages
 
@@ -1192,8 +1194,9 @@ describes.
   `halo1` and `map-pack` take none (a setting is an error). A key the converter does not know is an error.
 - **The run** is `workspace::convert(data, packages, converters, force,
   say)`. A `workspace::Converter` finds its input (the disc beside the
-  game disc), lists its units (the Halo 1 store import and the Map Pack are
-  one unit each) and converts the ones it is given, saying each as it
+  game disc), lists its units (the Halo 1 disc with the folders beside the game
+  disc is one, each folder of Halo 1 maps found elsewhere is one, and the Map
+  Pack is one) and converts the ones it is given, saying each as it
   finishes. Its own lines go through the run's `say`, never to stdout or
   stderr, since `h2 import`'s screen may own the terminal. The converters
   include Halo 1, Halo 3, the Map Pack and the Halo 2 Vista maps
@@ -1213,6 +1216,12 @@ describes.
   `Converted::again` counts the units to convert that were converted
   before (a stamp line or their output in place): a part with none is
   `new`, else `stale`.
+- **A few levels.** A run for some levels (`ark_install::Ark::only`) is a forced
+  run whose converter forgets only their stamps (`Converter::again`) and defers
+  the rest. Halo 3's units are its levels. For Halo 1 each level asked for is a
+  unit of that run. A unit whose input a run does not know of keeps its stamp
+  (`Converter::keeps`): `h2 play` does not know of the folders added in Studio.
+  `workspace::Told` hears each level as it starts.
 - **Deferred.** A converter may leave a unit it is to convert for a later
   run (`Converter::defers`): the unit is listed in `Converted::deferred`,
   is neither converted nor counted in `to_convert`, and its stamp line is
@@ -1810,8 +1819,8 @@ waits for the return to World.
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
 | Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
 | Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
-| Q, G, R, S, A, P, V, W, K, E, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Fog, Light ([the World](design/world.md#tools)). Held, the key only lends it |
-| X, Y, Z | A level | After G, R or S, along that axis from the keys; Z otherwise turns the lighting off and on |
+| Q, G, R, S, A, P, V, W, K, E, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Fog, Light ([the World](design/world.md#tools)). G, R and S start the move, turn or scale at the pointer. Held, another tool's key only lends it |
+| X, Y, Z | A level | With G, R or S, along that axis; Z otherwise turns the lighting off and on |
 | Alt+X | A level | Local or world axes |
 | Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep G, R, End, Cmd+D, Del and Cmd+F. The rows show the key |
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |

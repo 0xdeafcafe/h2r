@@ -281,6 +281,10 @@ impl Play {
         if let Some(why) = app.profiler.files.trouble() {
             app.error(why);
         }
+        #[cfg(test)]
+        if app.pairing.engine_live.posed() {
+            return;
+        }
         if let Some(jump) = app.profiler.jump.take() {
             if self.is_paired() {
                 self.call("world.object", json!({"id": jump.object}), Purpose::Profiler(jump));

@@ -112,7 +112,7 @@ map is left alone, and names its copy in `sources/<map>/shared.json`
 
 | Not in the copy | Is it said? |
 |---|---|
-| scripts, AI and cutscenes changed in the scenario | a line each (`Shared::left_out`) |
+| scripts, AI and cutscenes changed in the scenario | a line each (`Shared::left_out`). A recipe whose level has scripts or recordings is refused with why (`MapRecipe`) |
 | a package picture with the disc mark | a line |
 | light baked in Studio, when the map as saved is lit with it (`has_baked_light`) | a line: the shared map has New map's own |
 

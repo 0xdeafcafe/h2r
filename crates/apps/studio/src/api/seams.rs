@@ -158,7 +158,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
-    // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
+    // The Games page's list, and its conversions: what was made, gaps and logs.
+    api.register(Box::new(super::games::GamesApi));
     api.register(Box::new(super::imports::ImportsApi));
     // The Extract tool: tags out as standard files.
     api.register(Box::new(super::extract::ExtractApi));
@@ -196,6 +197,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
     api.register(Box::new(super::skybox_place::SkyboxPlaceApi));
+    api.register(Box::new(super::skybox_view::SkyboxViewApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
     // Its air and its mist (app::level_fog).
     api.register(Box::new(super::fog::FogApi));
@@ -284,6 +286,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::model_bumps::ModelBumps));
     api.register(Box::new(super::model_start::ModelStart));
     api.register(Box::new(super::model_file::ModelFile));
+    api.register(Box::new(super::model_build::ModelBuild));
     api.register(Box::new(super::model_wrap::ModelWrap));
     api.register(Box::new(super::model_bench::ModelBench));
     // preview.try: a tag tried in the game (play/try_it.rs).

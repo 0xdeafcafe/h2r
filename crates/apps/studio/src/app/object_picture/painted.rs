@@ -10,7 +10,9 @@
 //!
 //! No object is read again for it, so it shows while the brush is down. A
 //! read holds what it was last given ([`Painted`]), and one whose paint was
-//! taken back is given the stored pixels again.
+//! taken back is given the stored pixels again, also while the object is
+//! being read anew. Only an image a bitmap gains takes a new read
+//! ([`super::shared::Of`]): what samples it is not known before.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -24,6 +26,7 @@ use scenario_edit::render::lock;
 
 use super::shared::Whole;
 use crate::app::App;
+use crate::app::picture_lacks::{Lack, What};
 
 /// A painted bitmap: its pixels by numbers that change with them, and how
 /// many images it has.
@@ -45,14 +48,16 @@ pub(super) struct Painted {
     refused: BTreeMap<u32, String>,
     /// When the last write was over, and how long it took.
     last: Option<(Instant, Duration)>,
-    /// The map the bitmaps are read from, once one was.
-    map: Option<NativeMap>,
+    /// The map the bitmaps are read from, once one was, by what was edited
+    /// in it ([`App::edits_now`]).
+    map: Option<(u64, NativeMap)>,
 }
 
 impl Painted {
     /// What a picture says it lacks of it.
-    pub fn left_out(&self) -> impl Iterator<Item = String> + '_ {
-        self.refused.values().cloned()
+    pub fn left_out(&self) -> impl Iterator<Item = Lack> + '_ {
+        let of = |tag: u32| (tag != u32::MAX).then_some(TagId(tag));
+        self.refused.iter().map(move |(&tag, why)| Lack::new(What::Paint(of(tag)), why.as_str()))
     }
 
     /// Whether as long went by since the last write as it took, so painting
@@ -61,6 +66,7 @@ impl Painted {
         self.last.is_none_or(|(over, took)| over.elapsed() >= took)
     }
 }
+
 
 /// The bitmaps whose pixels are not the same in `was` and `now`, each with
 /// how many images it has.
@@ -88,8 +94,9 @@ impl App {
     }
 
     /// Lays what is painted on the shown map's pictures on the textures of
-    /// `whole`, which was read from it. One that is painted on right now is
-    /// laid as often as it leaves time for the brush, or `at_once`.
+    /// `whole`, which was read from it, be it before its last edits: a read
+    /// of another map is never kept. Without `at_once` only as often as it
+    /// leaves time for the brush.
     pub(super) fn paint_objects(&mut self, whole: &Arc<Mutex<Whole>>, queue: &wgpu::Queue, at_once: bool) {
         let now = self.object_paint();
         let (stages, map) = {
@@ -111,6 +118,8 @@ impl App {
             (stages, whole.painted.map.take())
         };
         let from = Instant::now();
+        let edits = self.edits_now();
+        let map = map.filter(|(of, _)| *of == edits).map(|(_, map)| map);
         let read = self.painted_images(&stages, map);
         let mut whole = lock(whole);
         whole.painted.refused.remove(&u32::MAX);
@@ -126,7 +135,7 @@ impl App {
                         whole.painted.refused.insert(tag.0, format!("what is painted on {name} ({})", why(refused)));
                     }
                 }
-                whole.painted.map = Some(map);
+                whole.painted.map = Some((edits, map));
             }
             Err(why) => drop(whole.painted.refused.insert(u32::MAX, format!("what is painted on its pictures ({why})"))),
         }
@@ -134,12 +143,12 @@ impl App {
         whole.painted.last = Some((Instant::now(), from.elapsed()));
     }
 
-    /// The map and the raw files with the paint of the bitmaps of `stages`
-    /// over them.
+    /// The map as it is edited now, or `map` which is that, and the raw files
+    /// with the paint of the bitmaps of `stages` over them.
     fn painted_images(&mut self, stages: &[Sampled], map: Option<NativeMap>) -> Result<(NativeMap, assets::ResourceFiles), String> {
         let map = match map {
             Some(map) => map,
-            None => self.shown_map()?.open_native()?.0,
+            None => self.grown_shown_map()?.open_native()?.0,
         };
         let files = self.painted_raw_files_of(|tag| stages.iter().any(|(of, ..)| *of == tag))?;
         Ok((map, files))
@@ -173,7 +182,13 @@ impl Whole {
 
 #[cfg(test)]
 mod tests {
+    use bitmap_edit::{BitmapOp, LayerId};
+    use scenario_edit::fixture;
+
     use super::*;
+    use crate::app::flat_picture::bitmap_picture;
+    use crate::app::textures::BitmapAction;
+    use crate::app::{shell_tests, tag_tests};
 
     fn paint(tag: u32, rev: u64) -> Paint {
         Paint { tag: TagId(tag), rev: (0, rev), images: tag }
@@ -190,6 +205,7 @@ mod tests {
         assert!(changed(&[paint(2, 7)], &[paint(2, 7)]).is_empty());
     }
 
+
     #[test]
     fn writes_leave_the_brush_half_of_the_time() {
         let mut painted = Painted::default();
@@ -198,6 +214,42 @@ mod tests {
         assert!(!painted.is_due());
         painted.last = Some((Instant::now(), Duration::ZERO));
         assert!(painted.is_due());
+    }
+
+    /// An image that is added is in another map, which an object is read
+    /// from again. Paint on it is laid on what was read, and the map holds
+    /// none that is on a picture of the level.
+    #[test]
+    fn an_added_image_is_a_new_read_and_its_paint_is_not() {
+        let dir = shell_tests::Temp::new("object-paint-added");
+        let src = fixture::fixture_with_textured_bsp_last();
+        let (mut app, ..) = tag_tests::app_with_registry(&dir.0, src, tags::registry::Registry::builtin());
+        let floor = fixture::id(7);
+        let fill = |app: &mut App, image| {
+            let layer = LayerId::new(image, 0, 0);
+            let op = BitmapOp::Fill { layer, at: Some([0, 0]), rect: None, color: [9, 8, 7, 255], tolerance: 1.0, channels: Default::default() };
+            app.bitmap_action(BitmapAction::Apply { tag: floor, op }).unwrap();
+        };
+        let shows = |app: &mut App, image| {
+            let (mut map, mut files) = app.grown_shown_map().unwrap().open_native().unwrap();
+            bitmap_picture(&mut map, &mut files, floor, image).map(|p| p.rgba[..4] == [9, 8, 7, 255])
+        };
+
+        let disc = app.shown_objects();
+        fill(&mut app, 0);
+        assert!(app.shown_objects() == disc, "paint alone takes no new read");
+        assert_eq!(shows(&mut app, 0), Ok(false), "it is laid over the read, to be taken off again");
+        let add = BitmapAction::AddImage { tag: floor, from: None, width: Some(8), height: Some(8), format: None };
+        app.bitmap_action(add).unwrap();
+        let added = app.shown_objects();
+        assert!(added != disc);
+        assert_eq!(app.object_paint()[0].images, 2);
+        fill(&mut app, 1);
+        assert!(app.shown_objects() == added);
+        assert_eq!(shows(&mut app, 1), Ok(true));
+        assert!(app.textures_undo(true) && app.textures_undo(true));
+        assert!(app.shown_objects() == disc);
+        assert!(shows(&mut app, 1).is_err());
     }
 
     /// Nothing is painted with no level, and nothing is drawn again for it.

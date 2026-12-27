@@ -131,6 +131,7 @@ mod level_water;
 mod skybox;
 mod skybox_list;
 mod skybox_place;
+mod skybox_view;
 mod terrain;
 mod water;
 mod inspect;
@@ -139,6 +140,9 @@ pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as
 mod mirror;
 mod model_damage;
 mod model_bumps;
+mod model_build;
+#[cfg(test)]
+mod model_build_tests;
 mod model_file;
 #[cfg(test)]
 mod model_file_tests;
@@ -156,6 +160,7 @@ mod scenery;
 mod game;
 mod game_wait;
 mod ground;
+mod games;
 mod guide;
 mod jobs;
 mod siege;
@@ -884,14 +889,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
+        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
         r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
         r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
+        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, sky) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
         "{}",
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
@@ -970,7 +975,7 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_TABS,
         "The document tabs in order and the one in front (null, with home true, when Home is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (Home pinned first, World pinned next with a level open), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
-        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
+        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],split,history,mismatches:{count,kept}}"}"#,
         "null",
     ),
     def(
@@ -1003,10 +1008,17 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_FOCUS,
-        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack",
-        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)"}"#,
+        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack. With `at`, put its tab in that gap of the strip as well, as a drag of it does (shell.tabs `frame.strip`, 0 before the first; Home and World stay first)",
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","at?":"integer"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
+    ),
+    def(
+        m::SHELL_SPLIT,
+        "Two documents at once: stand a page at a side of the document with the page in front beside it, as dragging its tab there does. The front stays: naming the page in front stands the document used last at the other side. With `end`, the page in front has all the room again and the other stays open in its tab. A tag shown as its fields and a Halo 2 level can stand beside another page; the level is its picture as it was last drawn. `split.why` says why the page in front has all the room, once a frame has drawn",
+        r#"{"page?":"string (a key of shell.tabs frame.strip)","side?":"string (left, right, top or foot; right)","end?":"boolean"}"#,
+        r#"{"split":"{page,side,share,why}|null","front":"string"}"#,
+        r#"{"page":"world","side":"left"}"#,
     ),
     def(
         m::SHELL_CLOSE,
@@ -1311,7 +1323,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
@@ -1886,7 +1898,7 @@ impl Api {
         }
     }
 
-    /// `clouds.render` (api/world.rs): the Clouds editor's picture, on the
+    /// `clouds.render` (api/world.rs): a picture of the clouds, on the
     /// API's GPU.
     fn clouds_render(&mut self, app: &mut App, p: &P) -> Reply {
         let gpu = self.gpu.get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));

@@ -20,6 +20,8 @@ use crate::api::Api;
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
 
+mod copies;
+
 const CLUSTER: &str = "cluster:e1000004:0";
 /// The pointer the fake game gives an appended block.
 const POINTER: u32 = 0x0000_9000;
@@ -84,13 +86,18 @@ impl RawGame {
 /// The editor with the textured map open as `example`, paired in View
 /// mode with a local game that has loaded it.
 fn paired(tag: &str) -> (Temp, Game, RawGame, App, Play, Api) {
+    paired_on(tag, &fixture::fixture_with_textured_bsp_last())
+}
+
+/// [`paired`] over the map `file`.
+fn paired_on(tag: &str, file: &[u8]) -> (Temp, Game, RawGame, App, Play, Api) {
     let t = Temp::new(tag);
     let game = Game::start(tag, "example", SessionKind::Local);
     let raw = RawGame::install(&game);
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     let map = t.0.join("example.map");
-    std::fs::write(&map, fixture::fixture_with_textured_bsp_last()).unwrap();
+    std::fs::write(&map, file).unwrap();
     app.dispatch(Action::OpenSource(map));
     assert_eq!(app.loaded_map(), Some("example"));
     game.edits.lock().unwrap().checksum = app.session.source_checksum().unwrap();

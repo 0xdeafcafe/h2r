@@ -5,7 +5,10 @@
 //!
 //! * `<stem>.stored.toml` is a [`Stored`]. With none the picture is kept as
 //!   [`Stored::usual`] has it: compressed and with every smaller copy where
-//!   its sides allow, but interface art whole and at one size.
+//!   its sides allow, but interface art whole and at one size, and bumps as
+//!   numbers into the game's list of directions. The picture itself has
+//!   whole directions, whichever way they are kept: a build makes the
+//!   numbers of them, where it has the list ([`crate::bumps`]).
 //! * `<stem>.copy<n>.png` is smaller copy `n`, painted by hand: the picture
 //!   halved `n` times. The others are made from the picture.
 //!
@@ -16,7 +19,7 @@ use std::path::Path;
 
 use assets::bitmap::texture_desc;
 use assets::encode::{LOD_ALIGN, Planes};
-use assets::write::{Reshape, compressed, reshaped, suggest_format};
+use assets::write::{Reshape, compressed, made_as, reshaped, suggest_format};
 use content::package::{Kind, MANIFEST_FILE, Manifest};
 use hostfs::PathExt;
 use serde::Deserialize;
@@ -24,6 +27,7 @@ use tags::{Image, PixelFormat};
 
 use crate::bitmap::Picture;
 use crate::bitmap_images::{IMAGE_LEN, image_of};
+use crate::bumps::Table;
 use crate::importer::ImportRefusal;
 use crate::picture_output::{format_name, format_named};
 use crate::rename::Plan;
@@ -67,6 +71,14 @@ pub fn is_interface(path: &str) -> bool {
         || path.contains("font")
 }
 
+/// Whether the bitmap at `path` is of bumps, each pixel a direction, by what
+/// it is called.
+pub fn is_bumps(path: &str) -> bool {
+    let last = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let last = last.to_ascii_lowercase();
+    last.contains("bump") || last.contains("_bmp") || last.contains("normal")
+}
+
 /// Whether a picture `w` by `h` can have smaller copies and be compressed.
 pub fn is_even([w, h]: [u32; 2]) -> bool {
     w.is_power_of_two() && h.is_power_of_two()
@@ -85,7 +97,7 @@ impl Stored {
             Stored::WHOLE
         } else {
             Stored {
-                format: None,
+                format: is_bumps(path).then_some(PixelFormat::P8Bump),
                 copies: true,
             }
         }
@@ -94,11 +106,14 @@ impl Stored {
     /// Why a picture of `size` cannot be kept so.
     pub fn suits(self, size: [u32; 2]) -> Result<(), String> {
         let packed = self.format.is_some_and(compressed);
-        if is_even(size) || !(packed || self.copies) {
+        let numbers = self.format == Some(PixelFormat::P8Bump);
+        if is_even(size) || !(packed || numbers || self.copies) {
             return Ok(());
         }
         let what = if packed {
             "cannot be compressed"
+        } else if numbers {
+            "cannot have its bumps from the game's list"
         } else {
             "cannot have smaller copies"
         };
@@ -163,7 +178,8 @@ pub fn copy_of(file: &str) -> Option<u32> {
 
 /// What a new bitmap of a picture `size` is, kept as `stored`: the image,
 /// and its record but for where the pixels are. `planes` are asked for the
-/// format when `stored` has none.
+/// format when `stored` has none, and whether there is a list of directions
+/// for bumps.
 pub fn shape(size: [u32; 2], stored: Stored, planes: &Planes) -> Result<(Image, Vec<u8>), String> {
     let mut record = vec![0u8; IMAGE_LEN];
     record[..4].copy_from_slice(&map::FourCC(*b"bitm").as_u32().to_le_bytes());
@@ -180,6 +196,7 @@ pub fn shape(size: [u32; 2], stored: Stored, planes: &Planes) -> Result<(Image, 
     let (blank, _) = image_of(&record)?;
     let format = stored
         .format
+        .map(|f| made_as(f, size, planes.palette.is_some()))
         .unwrap_or_else(|| suggest_format(planes, PixelFormat::Dxt1));
     let [width, height] = size;
     let (image, changes) = reshaped(
@@ -219,16 +236,22 @@ pub struct Kept {
     pub bytes: u64,
 }
 
-/// What a new bitmap of the picture `rgba` is, kept as `stored`. With a
-/// format in `stored` no pixel is looked at, and `rgba` may be empty.
-pub fn kept_as(size: [u32; 2], stored: Stored, rgba: &[u8]) -> Result<Kept, String> {
+/// What a new bitmap of the picture `rgba` is, kept as `stored`, where the
+/// game's list of directions is `table`. With a format in `stored` no pixel
+/// is looked at, and `rgba` may be empty.
+pub fn kept_as(
+    size: [u32; 2],
+    stored: Stored,
+    rgba: &[u8],
+    table: Option<&Table>,
+) -> Result<Kept, String> {
     stored.suits(size)?;
     let planes = Planes {
         width: size[0],
         height: size[1],
         depth: 1,
         planes: &[rgba],
-        palette: None,
+        palette: table,
     };
     let (image, _) = shape(size, stored, &planes)?;
     Ok(Kept {
@@ -283,13 +306,17 @@ pub fn keep(dir: &Path, index: usize, files: Files) -> Result<(), ImportRefusal>
 }
 
 /// `picture` as [`shape`] asks for it.
-pub(crate) fn with_planes<T>(picture: &Picture, f: impl FnOnce(&Planes) -> T) -> T {
+pub(crate) fn with_planes<T>(
+    picture: &Picture,
+    table: Option<&Table>,
+    f: impl FnOnce(&Planes) -> T,
+) -> T {
     f(&Planes {
         width: u32::from(picture.width),
         height: u32::from(picture.height),
         depth: 1,
         planes: &[&picture.rgba],
-        palette: None,
+        palette: table,
     })
 }
 

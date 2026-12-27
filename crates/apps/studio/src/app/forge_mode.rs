@@ -179,7 +179,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
-        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "model.file.take" | "shader.edit")
+        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "model.file.take" | "model.build" | "shader.edit")
     {
         return Some(HIDDEN[2].1);
     }
@@ -560,7 +560,7 @@ impl App {
                 match scenario_field(s, block, &write.field, &write.value) {
                     Some(Some((name, value))) => {
                         let mut command = scenario_edit::Command::set(block, index, name, value);
-                        command.label = format!("variant {} of {block:?} {index}", write.field);
+                        command.label = format!("variant {} of {} {index}", write.field, block.noun());
                         if self.session.apply(command).is_ok() {
                             self.forge_step(mark, None);
                         }
@@ -617,13 +617,13 @@ impl App {
             if ops.is_empty() {
                 return;
             }
-            let command = scenario_edit::Command { label: format!("variant reset of {block:?} {index}"), ops, merge: None };
+            let command = scenario_edit::Command { label: format!("variant reset of {} {index}", block.noun()), ops, merge: None };
             if self.session.apply(command).is_ok() {
                 self.forge_step(mark, None);
             }
         } else if let Some(bytes) = self.forge_mode.gone.iter().rev().find(|(w, _)| *w == who).map(|(_, b)| b.clone()) {
             let mut command = scenario_edit::Command::add(block, bytes);
-            command.label = format!("variant puts back {block:?}");
+            command.label = format!("variant puts back {}", block.noun());
             if self.session.apply(command).is_ok() {
                 self.forge_slots(block).push(who);
                 self.forge_step(mark, Some(Shape::Added { block, who }));

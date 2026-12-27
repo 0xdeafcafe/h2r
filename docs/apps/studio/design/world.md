@@ -43,9 +43,12 @@ click does. Everything else stays put. The frame round it is
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
 
-- G, R or S, then X, Y or Z, then a number, then Return, moves without the
-  mouse.
-- Holding a tool's key uses it and gives the last one back on letting go.
+- G, R and S move, turn and size what is selected at once, with the pointer
+  over the picture and no button held. X, Y or Z keeps it to a line and a
+  number is exact. Return or a click keeps it, Escape takes it back. The
+  strip's button takes the tool alone.
+- Holding any other tool's key uses it and gives the last one back on
+  letting go.
 - Letters are tools until the right button is held; then W A S D Q E fly and
   the wheel sets the speed. A [controller](../component-kit.md#a-controller)
   flies at any time.
@@ -95,6 +98,21 @@ another tag. A frame shows through walls and is never too small to see.
 | Escape, with nothing picked | Stops them |
 | **Stop outlining in the level** | The same, in the Used by pane |
 | A pick, an edit | They stay, and follow what is added, deleted or undone |
+
+## A place, typed
+
+The status bar's **X Y Z** is where what is selected is, else where the pointer
+meets the level, else where the view looks. A press opens a box on it
+(`ui/screens/world/goto.rs`):
+
+| Part | Does |
+|---|---|
+| The field | Three numbers, set apart by spaces, commas or their letters. Return goes there |
+| **Go** | The same. Off until there are three numbers |
+| **Go to what is selected** | Frames the selection |
+| **Copy this place** | Puts the three numbers on the clipboard |
+
+The view keeps the way it looks.
 
 ## Level pane
 
@@ -190,13 +208,17 @@ Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
 Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
-plays it. **Clock** says whether it stands still, runs, or is a script's. Its
-parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
+plays it. **Clock** says whether it stands still, runs, or is a script's.
+
+**The day** under the picture has the sky's keys by the hour, as the
+[Skybox](skybox.md#the-day) does. Its parts:
+[the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Fog and mist
 
-Air and mist to start from as pictures, how thick the air is by distance as a
-curve over its colours, and the mist under one height. Its parts:
+Ready-made fogs as pictures, how thick the air is by distance as a curve over
+its colours, and a list of the level's mists with the numbers of the picked
+one. **The day** under the picture has their keys by the hour. Its parts:
 [fog and mist](fog.md).
 
 ### Light
@@ -299,7 +321,7 @@ Xbox, or the level is over it.
 | Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
-| Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist` |
+| Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |
 | Light | `light.list`, `light.edit`, `light.place`, `light.new`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
 | Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.parts`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |

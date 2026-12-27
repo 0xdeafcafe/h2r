@@ -16,10 +16,13 @@ use tags::collision::{PHMO, PhysicsModel, ShapeType};
 
 #[cfg(feature = "native")]
 mod in_game;
+mod meshes;
+mod own;
 mod section;
 
 #[cfg(feature = "native")]
 pub use in_game::{InGame, in_game};
+pub(crate) use own::OwnShape;
 pub(crate) use section::section_edit;
 
 /// Why a save with geometry edits is refused while the session switch is
@@ -44,6 +47,8 @@ pub struct Modeling {
     pub tool: super::mesh_tool::MeshTool,
     /// The map the session is over (`Session::world_rev`).
     for_rev: Option<u64>,
+    /// What is saved of the models made of files ([`own`]).
+    own_saved: own::Saved,
 }
 
 #[cfg(not(feature = "native"))]
@@ -233,7 +238,11 @@ impl App {
             self.modeling.tool.last = None;
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
+            self.modeling.own_saved.clear();
         }
+        // One made of a file is written in that ([`own`]).
+        let own = self.own_modes();
+        self.modeling.session.set_apart(own);
         // The meshes, the tags and what is placed number their steps
         // together (`app::map_undo`).
         self.modeling.session.share_steps(self.tags.step_clock());
@@ -256,10 +265,9 @@ impl App {
         let Some(model) = model else {
             return structure_targets(&self.session);
         };
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
+        let meshes = self.level_meshes()?;
         self.disc().read(("model sections", u64::from(model.0)), || {
-            let mut map = source.open().map_err(|e| e.to_string())?;
-            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            let (mut map, mut raw) = meshes.open()?;
             geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
         })
     }
@@ -478,13 +486,11 @@ impl App {
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
         self.shape_opened(t);
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });
         let info = if let Some(read) = read {
             self.modeling.session.open_read(read?)
         } else {
-            let mut map = source.open().map_err(|e| e.to_string())?;
-            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            let (mut map, mut raw) = self.level_meshes()?.open()?;
             self.modeling
                 .session
                 .open(&mut map, &mut raw, t)
@@ -632,7 +638,7 @@ impl App {
     /// the session is over a map no longer shown.
     pub(crate) fn model_shape_changes(&self) -> Option<Result<GeometryChanges, String>> {
         let g = &self.modeling.session;
-        let edited = |t: &Target| t.kind == TargetKind::ModeSection && g.class(*t).is_some_and(|c| c != WriteClass::Unchanged);
+        let edited = |t: &Target| t.kind == TargetKind::ModeSection && !g.is_apart(*t) && g.class(*t).is_some_and(|c| c != WriteClass::Unchanged);
         if self.browsing().is_some()
             || self.modeling.for_rev != Some(self.session.world_rev())
             || !g.open_targets().iter().any(edited)

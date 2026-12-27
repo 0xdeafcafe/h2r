@@ -360,6 +360,10 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         out.ran.push(json!({"source": "check", "check": "scenario.flags", "findings": rows.len()}));
         out.rows.extend(rows);
     }
+    if wanted("check") {
+        // What the pictures of the map's objects lack, as they last told it.
+        out.rows.extend(app.picture_rows());
+    }
     if wanted("ground") {
         let rows = app.ground_problem_rows();
         out.ran.push(json!({"source": "ground", "check": "ground.build", "findings": rows.len()}));

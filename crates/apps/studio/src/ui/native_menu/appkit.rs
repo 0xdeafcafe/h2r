@@ -17,11 +17,40 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSString};
 
-use super::{Entry, Item, Menu, MenuCommand, Row, Run, State, Std};
+use super::{By, Entry, Item, Menu, MenuCommand, Pick, Row, Run, State, Std};
 use crate::app::shortcuts::Command as K;
 
-/// Tags picked since the window last looked.
-static PICKS: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
+/// What was picked since the window last looked.
+static PICKS: Mutex<Vec<Pick>> = Mutex::new(Vec::new());
+
+/// How `sender` is being picked: AppKit runs an item's action while it
+/// hands out the event that picked it, a key press for a key equivalent.
+fn by(sender: &AnyObject) -> By {
+    const KEY_DOWN: usize = 10;
+    let Some(app) = class(c"NSApplication") else {
+        return By::Item;
+    };
+    // SAFETY: on the main thread, where actions run. The shared application
+    // answers its current NSEvent or nil; type and modifierFlags are
+    // NSUIntegers any event has, keyCode and isARepeat a key event's alone,
+    // and the sender is the NSMenuItem.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![app, sharedApplication];
+        let event: Option<Retained<AnyObject>> = msg_send![&*app, currentEvent];
+        let Some(event) = event else {
+            return By::Item;
+        };
+        let kind: usize = msg_send![&*event, type];
+        if kind != KEY_DOWN {
+            return By::Item;
+        }
+        let held: usize = msg_send![&*event, modifierFlags];
+        let code: u16 = msg_send![&*event, keyCode];
+        let again: Bool = msg_send![&*event, isARepeat];
+        let wants: usize = msg_send![sender, keyEquivalentModifierMask];
+        By::pressed(held, wants, code, again.as_bool())
+    }
+}
 
 fn pick(sender: &AnyObject, rules: bool) {
     // Capture the destination on the AppKit event; focus may move before
@@ -29,7 +58,7 @@ fn pick(sender: &AnyObject, rules: bool) {
     // SAFETY: the sender is the NSMenuItem; tag returns NSInteger.
     let tag: isize = unsafe { msg_send![sender, tag] };
     if let (Ok(tag), Ok(mut picks)) = (usize::try_from(tag), PICKS.lock()) {
-        picks.push((tag, rules));
+        picks.push(Pick { tag, rules, by: by(sender) });
     }
 }
 
@@ -378,8 +407,8 @@ pub(super) fn set_rules_focus(focused: bool) {
     });
 }
 
-/// The tags picked since the last call, in order.
-pub(super) fn take_picks() -> Vec<(usize, bool)> {
+/// What was picked since the last call, in order.
+pub(super) fn take_picks() -> Vec<Pick> {
     PICKS
         .lock()
         .map(|mut picks| std::mem::take(&mut *picks))

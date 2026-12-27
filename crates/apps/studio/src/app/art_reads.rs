@@ -88,6 +88,8 @@ pub(crate) struct ArtReads {
     /// Who draws a bitmap, and what they are drawn as, for its preview.
     pub(super) bitmap_users: Reads<String, Users>,
     pub(super) worn: Reads<String, Worn>,
+    /// The same of all that wear the picture in front, for its row of cards.
+    pub(super) worn_by: Reads<String, Worn>,
     pub(super) skins: Reads<(String, [u32; 2]), Arc<Skin>>,
     pub(super) ways: Reads<(String, TagId, Option<usize>), Arc<Ways>>,
 }

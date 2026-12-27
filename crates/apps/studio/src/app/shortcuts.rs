@@ -27,6 +27,9 @@ pub enum Context {
     Scene,
     /// The mouse is over the viewport, or its window has the focus.
     Viewport,
+    /// The mouse is over the viewport with the Fog tool in hand, where mist
+    /// can stand somewhere.
+    Fog,
     /// The Scene tab has the focus and the mouse is off the viewport.
     Outliner,
     /// A BSP area or model section is in edit mode.
@@ -39,14 +42,22 @@ pub enum Context {
     Home,
     /// The guide: its list of pages and the cards of what can be made.
     Guide,
+    /// Games: the discs and folders of maps, and the levels of one.
+    Games,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
+    /// The Skybox screen: the sky's pieces, its paint and its day.
+    Skybox,
     /// The Sound screen: a sound's tracks.
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
     /// The Changes screen: what a package changes, and its history.
     Changes,
+    /// The Versions screen: a project's folder in Git.
+    Versions,
+    /// The Make page: pictures like another, and from code.
+    Maker,
     /// The Captures screen: its library, and a screenshot of it.
     Captures,
     /// A film of the Captures screen: its picture and its timeline.
@@ -63,6 +74,8 @@ pub enum Context {
     Lips,
     /// A picture.
     Picture,
+    /// The Fonts page: a font's sheet, a character of it and a line in it.
+    Fonts,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -77,21 +90,26 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 26] = [
+    pub const ALL: [Context; 32] = [
         Context::Global,
         Context::Home,
         Context::Guide,
+        Context::Games,
         Context::Scene,
         Context::Viewport,
+        Context::Fog,
         Context::Outliner,
         Context::MeshEdit,
         Context::TagData,
         Context::Browser,
         Context::Form,
         Context::Cinematic,
+        Context::Skybox,
         Context::Sound,
         Context::Package,
         Context::Changes,
+        Context::Versions,
+        Context::Maker,
         Context::Captures,
         Context::Film,
         Context::Playlists,
@@ -100,6 +118,7 @@ impl Context {
         Context::Clip,
         Context::Lips,
         Context::Picture,
+        Context::Fonts,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -111,15 +130,20 @@ impl Context {
         match self {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
+            Context::Fog => Some(Context::Viewport),
             Context::Scene
             | Context::TagData
             | Context::Browser
             | Context::Home
             | Context::Guide
+            | Context::Games
             | Context::Cinematic
+            | Context::Skybox
             | Context::Sound
             | Context::Package
             | Context::Changes
+            | Context::Versions
+            | Context::Maker
             | Context::Captures
             | Context::Film
             | Context::Playlists
@@ -128,6 +152,7 @@ impl Context {
             | Context::Clip
             | Context::Lips
             | Context::Picture
+            | Context::Fonts
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -162,16 +187,21 @@ impl Context {
             Context::Global => "global",
             Context::Scene => "scene",
             Context::Viewport => "viewport",
+            Context::Fog => "fog",
             Context::Outliner => "outliner",
             Context::MeshEdit => "mesh-edit",
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Home => "home",
             Context::Guide => "guide",
+            Context::Games => "games",
             Context::Cinematic => "cinematic",
+            Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Changes => "changes",
+            Context::Versions => "versions",
+            Context::Maker => "make",
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
@@ -180,6 +210,7 @@ impl Context {
             Context::Clip => "clip",
             Context::Lips => "lips",
             Context::Picture => "picture",
+            Context::Fonts => "fonts",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -194,16 +225,21 @@ impl Context {
             Context::Global => "Everywhere",
             Context::Scene => "Level",
             Context::Viewport => "Viewport (under the mouse or focused)",
+            Context::Fog => "Fog tool (over the viewport)",
             Context::Outliner => "Scene list",
             Context::MeshEdit => "Edit mode",
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Home => "Home",
             Context::Guide => "Guide",
+            Context::Games => "Games",
             Context::Cinematic => "Cinematic",
+            Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Changes => "Changes",
+            Context::Versions => "Versions",
+            Context::Maker => "Make",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
@@ -212,6 +248,7 @@ impl Context {
             Context::Clip => "Clip",
             Context::Lips => "Lips",
             Context::Picture => "Picture",
+            Context::Fonts => "Fonts",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
@@ -227,7 +264,7 @@ impl Context {
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
     /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
-    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F11`, `F12`, or one of
+    /// `PageUp`, `PageDown`, `F1`, `F2`, `F5` to `F9`, `F11`, `F12`, or one of
     /// `/ . ; [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
@@ -398,16 +435,33 @@ pub struct Shortcut {
     pub label: &'static str,
     /// It hides a row of an outer context on purpose.
     pub over: bool,
+    /// It works while the page's own text is typed in too ([`Typing::Document`]).
+    pub typed: bool,
+}
+
+/// What has the keyboard's letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typing {
+    /// Nothing is typed in.
+    No,
+    /// A text field: a name, a search, a value. The keys are its own.
+    Field,
+    /// The text the page in front is there for: a script. The page's rows
+    /// that say so work in it.
+    Document,
 }
 
 const fn shell(chord: Chord, context: Context, command: Command, label: &'static str) -> Shortcut {
-    Shortcut { chord, context, run: Run::Shell(command), label, over: false }
+    Shortcut { chord, context, run: Run::Shell(command), label, over: false, typed: false }
 }
 const fn panel(chord: Chord, context: Context, label: &'static str) -> Shortcut {
-    Shortcut { chord, context, run: Run::Panel, label, over: false }
+    Shortcut { chord, context, run: Run::Panel, label, over: false, typed: false }
 }
 const fn over(row: Shortcut) -> Shortcut {
     Shortcut { over: true, ..row }
+}
+const fn typed(row: Shortcut) -> Shortcut {
+    Shortcut { typed: true, ..row }
 }
 
 use Command as C;
@@ -454,6 +508,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
     shell(alt_cmd("R"), X::Global, C::Row("level-colours"), "Change the level's colours together"),
     shell(alt_cmd("I"), X::Global, C::Row("level-picture"), "The picture the game lists the level by"),
+    shell(alt_cmd("K"), X::Global, C::Row("skybox"), "What is in the level's sky"),
     shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
@@ -483,9 +538,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     // The World's tools (docs/apps/studio/design/world.md, "Tools").
     shell(key("Q"), X::Scene, C::Take(T::Select), "Select"),
-    shell(key("G"), X::Scene, C::Take(T::Move), "Move: then X, Y or Z, a number and Return"),
-    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate: then X, Y or Z, degrees and Return"),
-    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale: then X, Y or Z, a factor and Return"),
+    shell(key("G"), X::Scene, C::Take(T::Move), "Move with the pointer: X, Y or Z, a number, Return keeps"),
+    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate with the pointer: X, Y or Z, degrees, Return keeps"),
+    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale with the pointer: X, Y or Z, a factor, Return keeps"),
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
@@ -550,6 +605,27 @@ pub const TABLE: &[Shortcut] = &[
     // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
     shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
     shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
+    // The Fog tool (`viewport::mist_tool`).
+    panel(key("1"), X::Fog, "The level's air and mist"),
+    panel(key("2"), X::Fog, "Mist in a box"),
+    panel(key("3"), X::Fog, "Mist in a round"),
+    panel(key("4"), X::Fog, "Mist in an outline"),
+    panel(key("5"), X::Fog, "Fill a hollow with mist"),
+    over(panel(key("B"), X::Fog, "Thicken mist with the brush")),
+    over(panel(shift("B"), X::Fog, "Thin mist with the brush")),
+    over(panel(key("["), X::Fog, "A smaller brush")),
+    over(panel(key("]"), X::Fog, "A larger brush")),
+    over(panel(key("Up"), X::Fog, "Raise the mist's ceiling")),
+    over(panel(key("Down"), X::Fog, "Lower the mist's ceiling")),
+    over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
+    over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
+    over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    panel(key(","), X::Fog, "A quarter of an hour back"),
+    panel(key("."), X::Fog, "A quarter of an hour on"),
+    over(panel(key("H"), X::Fog, "Show only this mist, or all")),
+    over(panel(key("G"), X::Fog, "The mist as the game has it, or all of it")),
+    over(panel(shift("G"), X::Fog, "The level without fog, or with it")),
+    panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
@@ -629,6 +705,38 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
     panel(key("Delete"), X::Cinematic, "Delete what is picked"),
     panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Skybox screen (`ui::screens::skybox`).
+    panel(key("W"), X::Skybox, "Move"),
+    panel(key("E"), X::Skybox, "Turn"),
+    panel(key("R"), X::Skybox, "Size"),
+    panel(key("Q"), X::Skybox, "Pick"),
+    panel(key("Tab"), X::Skybox, "From the level, or from outside"),
+    panel(key("F"), X::Skybox, "Look at what is picked"),
+    panel(key("K"), X::Skybox, "A key at this hour on what is picked"),
+    panel(key("H"), X::Skybox, "Hide what is picked, or show it"),
+    panel(shift("H"), X::Skybox, "Show nothing else, or all again"),
+    panel(key("["), X::Skybox, "Nearer"),
+    panel(key("]"), X::Skybox, "Further"),
+    panel(key(","), X::Skybox, "Back a quarter of an hour"),
+    panel(key("."), X::Skybox, "On a quarter of an hour"),
+    panel(key("Left"), X::Skybox, "What is picked half a degree left"),
+    panel(key("Right"), X::Skybox, "What is picked half a degree right"),
+    panel(key("Up"), X::Skybox, "What is picked half a degree up"),
+    panel(key("Down"), X::Skybox, "What is picked half a degree down"),
+    panel(shift("Left"), X::Skybox, "Five degrees left"),
+    panel(shift("Right"), X::Skybox, "Five degrees right"),
+    panel(shift("Up"), X::Skybox, "Five degrees up"),
+    panel(shift("Down"), X::Skybox, "Five degrees down"),
+    panel(key("A"), X::Skybox, "Add a piece from the Library"),
+    over(panel(cmd("O"), X::Skybox, "Open one of the game's skies")),
+    panel(cmd("C"), X::Skybox, "Copy what is picked"),
+    panel(cmd("X"), X::Skybox, "Cut what is picked"),
+    panel(cmd("V"), X::Skybox, "Paste before what is picked"),
+    panel(cmd("D"), X::Skybox, "Duplicate what is picked"),
+    panel(cmd("M"), X::Skybox, "To the other side of the sky"),
+    panel(key("Delete"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Backspace"), X::Skybox, "Take what is picked out of the sky"),
+    panel(key("Escape"), X::Skybox, "Put a drag back, or let go of what is picked"),
     // The Sound screen (`ui::screens::sound`). The kit's timeline answers
     // some of these while it has the keyboard, and the page the rest.
     over(panel(key("Space"), X::Sound, "Play it, or stop")),
@@ -672,7 +780,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
     // Home (`ui::screens::home`).
-    panel(cmd("N"), X::Home, "Make something new"),
+    over(panel(cmd("N"), X::Home, "Make something new")),
     over(panel(cmd("O"), X::Home, "Open a level")),
     panel(key("Up"), X::Home, "The one opened after"),
     panel(key("Down"), X::Home, "The one opened before"),
@@ -689,8 +797,26 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Up"), X::Guide, "The card over it"),
     panel(key("Down"), X::Guide, "The card under it"),
     panel(key("Enter"), X::Guide, "Try it"),
-    panel(key("Space"), X::Guide, "Read its page"),
+    over(panel(key("Space"), X::Guide, "Read its page")),
     panel(key("Escape"), X::Guide, "Back to Home"),
+    // Games (`ui::screens::games`). The arrows are the levels' while one of
+    // those is picked.
+    over(panel(cmd("O"), X::Games, "Add a game")),
+    panel(key("Up"), X::Games, "The game before, or the row of levels above"),
+    panel(key("Down"), X::Games, "The game after, or the row of levels below"),
+    panel(key("Right"), X::Games, "Go to its levels, or the next one"),
+    panel(key("Left"), X::Games, "The level before, or back to the games"),
+    panel(key("Enter"), X::Games, "The one thing the game needs next, or open the level"),
+    panel(key("U"), X::Games, "Convert the game, or update it"),
+    panel(key("S"), X::Games, "Start a level of your own from the one that is picked"),
+    panel(key("R"), X::Games, "Try again what failed"),
+    panel(key("N"), X::Games, "The next one that needs you"),
+    panel(key("L"), X::Games, "The conversion's log"),
+    panel(key("E"), X::Games, "Only what went wrong, in the log"),
+    panel(key("D"), X::Games, "Delete converted levels of the game"),
+    panel(key("Z"), X::Games, "Have deleted levels back"),
+    panel(key("Delete"), X::Games, "Take the game off the list, or delete the level that is picked"),
+    panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     panel(key("Delete"), X::Package, "Take the item out"),
@@ -710,6 +836,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Changes, "The levels the package reaches"),
     panel(alt("Up"), X::Changes, "Load the package earlier"),
     panel(alt("Down"), X::Changes, "Load the package later"),
+    // The Versions screen (`ui::screens::versions`).
+    panel(key("Up"), X::Versions, "The file above"),
+    panel(key("Down"), X::Versions, "The file below"),
+    panel(key("S"), X::Versions, "Put the file in the next commit, or take it out"),
+    panel(key("A"), X::Versions, "Put every file in the next commit"),
+    panel(key("C"), X::Versions, "Write the message"),
+    over(panel(cmd("Enter"), X::Versions, "Commit")),
+    panel(key("Delete"), X::Versions, "Put the file back as it was"),
+    panel(key("B"), X::Versions, "Make a branch"),
+    panel(key("R"), X::Versions, "Read the project's folder again"),
+    // The Make page (`ui::screens::maker`).
+    panel(key("1"), X::Maker, "Pictures like another"),
+    panel(key("2"), X::Maker, "A picture or a sound from code"),
+    over(panel(cmd("Enter"), X::Maker, "Make them, or run the script")),
+    panel(key("Left"), X::Maker, "The picture before"),
+    panel(key("Right"), X::Maker, "The picture after"),
+    panel(key("K"), X::Maker, "Keep what was made"),
+    panel(key("O"), X::Maker, "Open what was made"),
+    panel(key("R"), X::Maker, "Compare again, or have Chat write it"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
     panel(key("Left"), X::Captures, "The capture before"),
@@ -786,12 +931,14 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("A"), X::Clip, "Key as I go, or not"),
     panel(shift("K"), X::Clip, "What the game does at this frame"),
     panel(key("Q"), X::Clip, "Pick bones and change nothing"),
-    panel(key("E"), X::Clip, "Turn the bone picked"),
-    panel(key("W"), X::Clip, "Move the bone picked"),
-    panel(key("R"), X::Clip, "Size the bone picked"),
-    panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
+    panel(key("G"), X::Clip, "Move the bone picked with the pointer: X, Y or Z, a number, Return keeps"),
+    panel(key("R"), X::Clip, "Turn the bone picked with the pointer: X, Y or Z, degrees, Return keeps"),
+    panel(key("S"), X::Clip, "Size the bone picked with the pointer: a factor, Return keeps"),
+    panel(key("X"), X::Clip, "After G or R: along X"),
+    panel(key("Y"), X::Clip, "After G or R: along Y"),
+    panel(key("C"), X::Clip, "Move a hand or a foot with its limb, or alone"),
     panel(key("H"), X::Clip, "Show his bones, or not"),
-    panel(key("Z"), X::Clip, "The light on, or his plain colours"),
+    panel(key("Z"), X::Clip, "The light on, or his plain colours. After G or R: along Z"),
     panel(shift("Z"), X::Clip, "The next light"),
     panel(key("T"), X::Clip, "What moves in his materials runs, or stops"),
     panel(shift("T"), X::Clip, "An eighth further through what moves in his materials"),
@@ -856,6 +1003,32 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
+    // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
+    // game's screen each answer the ones that are theirs.
+    panel(key("1"), X::Fonts, "The sheet of characters"),
+    panel(key("2"), X::Fonts, "The character picked, large"),
+    panel(key("3"), X::Fonts, "Your line on the game's screen"),
+    panel(key("Left"), X::Fonts, "The character on the left, or the mark a pixel left"),
+    panel(key("Right"), X::Fonts, "The character on the right, or the mark a pixel right"),
+    panel(key("Up"), X::Fonts, "The character or the font above, or the mark a pixel up"),
+    panel(key("Down"), X::Fonts, "The character or the font below, or the mark a pixel down"),
+    panel(key("PageUp"), X::Fonts, "The characters a page up"),
+    panel(key("PageDown"), X::Fonts, "The characters a page down"),
+    panel(key("Home"), X::Fonts, "The first character"),
+    panel(key("End"), X::Fonts, "The last character"),
+    panel(key(","), X::Fonts, "The character before"),
+    panel(key("."), X::Fonts, "The character after"),
+    panel(key("Enter"), X::Fonts, "Paint the character picked, or the pixel under the mark"),
+    panel(key("Delete"), X::Fonts, "Clear the pixel under the mark"),
+    panel(key("Escape"), X::Fonts, "Back to the sheet"),
+    panel(key("B"), X::Fonts, "Paint with the brush"),
+    panel(key("E"), X::Fonts, "Rub out"),
+    panel(key("["), X::Fonts, "A smaller brush"),
+    panel(key("]"), X::Fonts, "A larger brush"),
+    panel(key("F"), X::Fonts, "All of it in sight"),
+    panel(key("0"), X::Fonts, "The screen at its own size"),
+    panel(key("="), X::Fonts, "Nearer"),
+    panel(key("-"), X::Fonts, "Farther"),
     // The HUD and menu screen, on a menu (`ui::screens::hud`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),
@@ -863,23 +1036,26 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Down"), X::UiScreens, "Move the widget down"),
     panel(key("Escape"), X::UiScreens, "Select no widget"),
     // The game type script (`ui::screens::game_type`).
-    over(panel(cmd("S"), X::Script, "Save the script")),
-    panel(ctrl("Space"), X::Script, "Completions"),
-    panel(cmd("."), X::Script, "Quick fixes"),
-    panel(key("F2"), X::Script, "Rename"),
-    panel(key("F12"), X::Script, "Go to the definition"),
-    panel(shift_alt("F"), X::Script, "Format"),
-    over(panel(shift_cmd("O"), X::Script, "Find a name the script declares")),
-    over(panel(cmd("Enter"), X::Script, "Reload the script into the game")),
-    panel(key("F8"), X::Script, "The next problem"),
-    panel(shift("F8"), X::Script, "The problem before"),
-    panel(key("F9"), X::Script, "Run the script's scenarios"),
-    panel(key("Escape"), X::Script, "Close the menu"),
+    typed(over(panel(cmd("S"), X::Script, "Save the script"))),
+    typed(panel(ctrl("Space"), X::Script, "Completions")),
+    typed(panel(cmd("."), X::Script, "Quick fixes")),
+    typed(panel(key("F2"), X::Script, "Rename")),
+    typed(panel(key("F12"), X::Script, "Go to the definition")),
+    typed(panel(shift_alt("F"), X::Script, "Format")),
+    typed(over(panel(shift_cmd("O"), X::Script, "Find a name the script declares"))),
+    typed(over(panel(cmd("Enter"), X::Script, "Reload the script into the game"))),
+    typed(panel(key("F8"), X::Script, "The next problem")),
+    typed(panel(shift("F8"), X::Script, "The problem before")),
+    typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
+    typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.
-    panel(key("Escape"), X::Game, "Give the keyboard and mouse back"),
+    panel(key("Escape"), X::Game, "Give back what you got into or took over, then the keyboard and mouse"),
+    panel(key("F7"), X::Game, "What who you took over can do: the first thing"),
+    panel(key("F8"), X::Game, "What who you took over can do: the second"),
+    panel(key("F9"), X::Game, "What who you took over can do: the third"),
 ];
 
 /// A row of [`all`]: the table's, or one of the mesh keymap's.
@@ -890,6 +1066,7 @@ pub struct Row {
     pub run: Run,
     pub label: String,
     pub over: bool,
+    pub typed: bool,
 }
 
 /// `ExtrudeFaces` as `Extrude faces`.
@@ -921,6 +1098,7 @@ pub fn all() -> Vec<Row> {
         run: s.run,
         label: s.label.to_owned(),
         over: s.over,
+        typed: s.typed,
     });
     let mesh = mesh_tool::KEYMAP.iter().map(|(chord, key)| Row {
         chord: mesh_chord(*chord),
@@ -928,6 +1106,7 @@ pub fn all() -> Vec<Row> {
         run: Run::Panel,
         label: words(&format!("{key:?}")),
         over: true,
+        typed: false,
     });
     table.chain(mesh).collect()
 }
@@ -935,11 +1114,12 @@ pub fn all() -> Vec<Row> {
 /// The first chord bound to a shell command, as the menus and tooltips
 /// write it; empty for a command with no key.
 pub fn text(command: Command) -> String {
-    TABLE
-        .iter()
-        .find(|s| s.run == Run::Shell(command))
-        .map(|s| s.chord.label())
-        .unwrap_or_default()
+    shell_row(command).map(|s| s.chord.label()).unwrap_or_default()
+}
+
+/// The row [`text`] writes the chord of.
+pub fn shell_row(command: Command) -> Option<&'static Shortcut> {
+    TABLE.iter().find(|s| s.run == Run::Shell(command))
 }
 
 /// The chord of the row a panel runs itself, found by its label (`Play`,
@@ -947,11 +1127,12 @@ pub fn text(command: Command) -> String {
 /// label. The command catalogue names such a row this way
 /// (`app::commands::catalogue::Bind::Panel`).
 pub fn panel_text(label: &str) -> String {
-    TABLE
-        .iter()
-        .find(|s| s.run == Run::Panel && s.label == label)
-        .map(|s| s.chord.label())
-        .unwrap_or_default()
+    panel_row(label).map(|s| s.chord.label()).unwrap_or_default()
+}
+
+/// The row [`panel_text`] writes the chord of.
+pub fn panel_row(label: &str) -> Option<&'static Shortcut> {
+    TABLE.iter().find(|s| s.run == Run::Panel && s.label == label)
 }
 
 /// What `command` does with `leaf` focused, as the nearest row that runs
@@ -986,20 +1167,47 @@ pub fn flies(chord: Chord) -> bool {
 /// the nearest context's row wins. `None` when no row has the chord, or
 /// the nearest one is a panel's own.
 pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
-    for context in leaf.chain() {
-        if context == Context::MeshEdit
-            && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord)
-        {
-            return None;
-        }
-        if let Some(row) = TABLE.iter().find(|s| s.context == context && s.chord == chord) {
-            return match row.run {
-                Run::Shell(command) => Some(command),
-                Run::Panel => None,
-            };
-        }
+    match nearest(leaf, chord)? {
+        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(*command),
+        Nearest::Row(_) | Nearest::Mesh => None,
     }
-    None
+}
+
+/// What answers a chord.
+enum Nearest {
+    Row(&'static Shortcut),
+    /// Edit mode's keymap.
+    Mesh,
+}
+
+fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
+    leaf.chain().into_iter().find_map(|context| {
+        if context == Context::MeshEdit && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord) {
+            return Some(Nearest::Mesh);
+        }
+        TABLE.iter().find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
+    })
+}
+
+/// Whether the page in front, with `leaf` as the focused context, has a row
+/// of its own for the chord of `item`, the row a menu item writes its key
+/// from: another command, or the page's own. A row everywhere is no page's.
+/// A text field that is typed in leaves the page none, and the page's own
+/// text leaves it the rows that say they work there.
+pub fn claims(leaf: Context, typing: Typing, item: &Shortcut) -> bool {
+    match nearest(leaf, item.chord) {
+        Some(Nearest::Row(row)) => {
+            let same = row.run == item.run && (row.run != Run::Panel || row.label == item.label);
+            let works = match typing {
+                Typing::No => true,
+                Typing::Field => false,
+                Typing::Document => row.typed,
+            };
+            row.context != Context::Global && !same && works
+        }
+        Some(Nearest::Mesh) => typing == Typing::No,
+        None => false,
+    }
 }
 
 /// Why the table is not sound, one line per fault: a chord bound twice in
@@ -1066,28 +1274,42 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
 
 /// The keys that work with the keyboard at `leaf`, the nearest place first:
 /// a row another hides is left out, and so is one the window has no answer
-/// for (`answers`: the browser runs fewer). While text is `typed` they are the
-/// field's, and those the shell still answers there: the command pane and
-/// the keys that go between the panes (`ui::Studio::shortcuts`).
-pub fn here(leaf: Context, typed: bool, answers: fn(Context, Run) -> bool) -> Vec<(Context, Vec<(String, String)>)> {
+/// for (`answers`: the browser runs fewer). In a text field (`typing`) they
+/// are the field's, and those the shell still answers there: the command pane
+/// and the keys that go between the panes (`ui::Studio::shortcuts`). In the
+/// page's own text the page's rows that work there come first, and of the
+/// field's only its Cmd keys: Tab and Return are typed.
+pub fn here(leaf: Context, typing: Typing, answers: fn(Context, Run) -> bool) -> Vec<(Context, Vec<(String, String)>)> {
     let rows = all();
     let mut taken: Vec<Chord> = Vec::new();
     let mut out = Vec::new();
-    for place in if typed { Context::Form } else { leaf }.chain() {
-        let works = |r: &Row| {
-            !typed || place == Context::Form
-                || matches!(
-                    r.run,
-                    Run::Shell(
-                        Command::CommandBar
-                            | Command::Document
-                            | Command::Pane(_)
-                            | Command::NextPart
-                            | Command::PreviousPart
-                            | Command::FoldPanes
-                            | Command::SearchLeft
-                    )
+    let places = match typing {
+        Typing::No => leaf.chain(),
+        Typing::Field => Context::Form.chain(),
+        Typing::Document => {
+            let mut places = leaf.chain();
+            places.retain(|place| *place != Context::Global);
+            places.extend(Context::Form.chain());
+            places
+        }
+    };
+    for place in places {
+        let works = |r: &Row| match (typing, place) {
+            (Typing::No, _) | (Typing::Field, Context::Form) => true,
+            (Typing::Document, Context::Form) => r.chord.cmd,
+            (_, Context::Global) => matches!(
+                r.run,
+                Run::Shell(
+                    Command::CommandBar
+                        | Command::Document
+                        | Command::Pane(_)
+                        | Command::NextPart
+                        | Command::PreviousPart
+                        | Command::FoldPanes
+                        | Command::SearchLeft
                 )
+            ),
+            _ => r.typed,
         };
         let live: Vec<&Row> = rows.iter().filter(|r| r.context == place && works(r) && !taken.contains(&r.chord)).collect();
         taken.extend(live.iter().map(|r| r.chord));
@@ -1114,18 +1336,24 @@ mod tests {
         let has = |sheet: &[(Context, Vec<(String, String)>)], place, keys: &str| {
             sheet.iter().any(|(c, rows)| *c == place && rows.iter().any(|(k, _)| k == keys))
         };
-        let level = here(X::Viewport, false, |_, _| true);
+        let level = here(X::Viewport, Typing::No, |_, _| true);
         assert_eq!(level.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Viewport, X::Scene, X::Global]);
         assert!(has(&level, X::Scene, "Cmd+D") && has(&level, X::Global, "Cmd+S"));
         // The script's own Save hides the window's.
-        let script = here(X::Script, false, |_, _| true);
+        let script = here(X::Script, Typing::No, |_, _| true);
         assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));
+        // Typed in, it keeps its own keys, the text's and the window's few.
+        let written = here(X::Script, Typing::Document, |_, _| true);
+        assert_eq!(written.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Script, X::Form, X::Global]);
+        assert!(has(&written, X::Script, "Cmd+S") && has(&written, X::Script, "Shift+Cmd+O") && has(&written, X::Script, "Esc"));
+        assert!(has(&written, X::Form, "Cmd+A") && !has(&written, X::Form, "Tab") && !has(&written, X::Form, "Enter"));
+        assert!(has(&written, X::Global, "Cmd+K") && !has(&written, X::Global, "Cmd+N"));
         // A field that is typed in leaves the window few of its keys.
-        let typing = here(X::TagData, true, |_, _| true);
+        let typing = here(X::TagData, Typing::Field, |_, _| true);
         assert!(has(&typing, X::Form, "Cmd+A") && has(&typing, X::Global, "Cmd+K") && has(&typing, X::Global, "Alt+0"));
         assert!(!has(&typing, X::Global, "Cmd+S") && !typing.iter().any(|(c, _)| *c == X::TagData));
         // A window that runs fewer commands lists fewer.
-        let fewer = here(X::Global, false, |_, run| run == Run::Shell(C::FoldPanes));
+        let fewer = here(X::Global, Typing::No, |_, run| run == Run::Shell(C::FoldPanes));
         assert_eq!(fewer, [(X::Global, vec![("F11".to_owned(), "Fold every pane away, or bring them back".to_owned())])]);
     }
 
@@ -1143,6 +1371,7 @@ mod tests {
             run: Run::Panel,
             label: label.to_owned(),
             over,
+            typed: false,
         };
         let twice = clashes(&[row(X::Scene, "a", false), row(X::Scene, "b", false)]);
         assert_eq!(twice.len(), 1, "{twice:?}");
@@ -1221,6 +1450,39 @@ mod tests {
         // What edit mode does not bind still reaches the level and the shell.
         assert_eq!(resolve(X::MeshEdit, cmd("Z")), Some(C::Undo));
         assert_eq!(resolve(X::MeshEdit, key("Home")), Some(C::FrameAll));
+    }
+
+    #[test]
+    fn a_page_claims_the_menu_keys_it_has_its_own_rows_for() {
+        let new = shell_row(C::Row("new-map")).unwrap();
+        let open = shell_row(C::OpenSource).unwrap();
+        let on = |leaf, item| claims(leaf, Typing::No, item);
+        assert!(on(X::Home, new) && on(X::Home, open));
+        assert!(on(X::Games, open) && !on(X::Games, new));
+        for leaf in [X::Global, X::Viewport, X::Browser, X::Guide] {
+            assert!(!on(leaf, new) && !on(leaf, open), "{}", leaf.id());
+        }
+        // The page's row is the item's own: the menu does the same thing.
+        assert!(!on(X::Viewport, shell_row(C::LightLens).unwrap()));
+        assert!(!on(X::Global, panel_row("Stop the game").unwrap()));
+    }
+
+    /// A script keeps its own keys with the caret in it; a search box or a
+    /// name beside it does not lend them.
+    #[test]
+    fn the_pages_own_text_keeps_the_rows_that_say_so() {
+        for item in [shell_row(C::Save).unwrap(), shell_row(C::Row("maps")).unwrap()] {
+            for (typing, want) in [(Typing::No, true), (Typing::Document, true), (Typing::Field, false)] {
+                assert_eq!(claims(X::Script, typing, item), want, "{} {typing:?}", item.label);
+            }
+        }
+        // Home has no text of its own: its rows stand down.
+        assert!(!claims(X::Home, Typing::Document, shell_row(C::Row("new-map")).unwrap()));
+        // What editing text needs stays the text's.
+        let edits = [cmd("C"), cmd("X"), cmd("V"), cmd("A"), cmd("Z"), shift_cmd("Z")];
+        for row in TABLE.iter().filter(|r| r.typed) {
+            assert!(!edits.contains(&row.chord), "{} ({}) is the text's", row.chord.label(), row.label);
+        }
     }
 
     #[test]

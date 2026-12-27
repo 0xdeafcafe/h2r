@@ -129,7 +129,7 @@ pub struct Mixes {
     /// Where the file goes that the page's picker was asked for: a sound, its
     /// track and the time. A sound of its own with none.
     #[cfg(not(feature = "native"))]
-    into: Option<(u64, Option<u64>, u64)>,
+    pub(super) into: Option<(u64, Option<u64>, u64)>,
 }
 
 /// The takes of the sound a document goes into, once the package is built that

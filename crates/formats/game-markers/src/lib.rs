@@ -18,6 +18,7 @@
 //! Every shape is generated here from numbers of ours.
 pub mod area;
 pub mod area_look;
+mod area_text;
 pub mod boundary;
 pub mod digits;
 pub mod form;

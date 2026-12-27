@@ -29,7 +29,8 @@ pub(crate) struct Changes {
 }
 
 /// Has the patches that `list` holds of `tags` change every level, or `level`
-/// alone, where they do the other. A patch for some other levels stays.
+/// alone, where they do the other. A patch for some other levels stays. Of
+/// two that change the same then, the one that the level shows is left.
 /// Whether any did.
 fn moves(list: &mut Vec<Patch>, tags: &[String], level: Option<&str>, everywhere: bool) -> bool {
     let only = level.map(|l| Maps::Names(vec![l.to_owned()]));
@@ -39,14 +40,27 @@ fn moves(list: &mut Vec<Patch>, tags: &[String], level: Option<&str>, everywhere
     };
     let ours = |p: &Patch| p.raw.is_some() && tags.contains(&p.tag);
     let image = |p: &Patch| p.raw.as_ref().and_then(|r| r.image).unwrap_or(0);
-    let there: Vec<(String, u32)> = list.iter().filter(|p| ours(p) && p.maps == to).map(|p| (p.tag.clone(), image(p))).collect();
     if !list.iter().any(|p| ours(p) && p.maps == from) {
         return false;
     }
-    // The two would hold the very same files.
-    list.retain(|p| !(ours(p) && p.maps == from && there.contains(&(p.tag.clone(), image(p)))));
     for p in list.iter_mut().filter(|p| ours(p) && p.maps == from) {
         p.maps = to.clone();
+    }
+    // The last of a level's patches is what it shows.
+    let mut seen = Vec::new();
+    let mut n = list.len();
+    while n > 0 {
+        n -= 1;
+        let p = &list[n];
+        if !ours(p) || p.maps != to {
+            continue;
+        }
+        let which = (p.tag.clone(), image(p));
+        if seen.contains(&which) {
+            list.remove(n);
+        } else {
+            seen.push(which);
+        }
     }
     true
 }
@@ -163,10 +177,13 @@ mod tests {
         moves(&mut list, &ours, Some("lockout"), false);
         assert_eq!(maps(&list), maps(&start()));
 
-        // Both there already: one is left.
+        // Both there already: the one that shows is left.
         list.push(patch("4", "bitm:a", every()));
         moves(&mut list, &ours, Some("lockout"), true);
         assert_eq!(maps(&list), [is("2", only("midship")), is("3", only("lockout")), is("4", every())]);
+        list.push(patch("5", "bitm:a", only("lockout")));
+        moves(&mut list, &ours, Some("lockout"), true);
+        assert_eq!(maps(&list), [is("2", only("midship")), is("3", only("lockout")), is("5", every())]);
         // With no level open there is no other.
         assert!(!moves(&mut list, &ours, None, false));
     }

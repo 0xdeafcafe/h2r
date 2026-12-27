@@ -2041,6 +2041,12 @@ impl TagDoc {
         stack.iter().rev().filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
     }
 
+    /// Whether step number `serial` is one to undo (`undo`) or do again.
+    pub fn has_step(&self, serial: u64, undo: bool) -> bool {
+        let list = if undo { &self.undo } else { &self.redo };
+        list.iter().any(|s| s.serial == serial)
+    }
+
     /// Undo step number `serial` ([`Self::newest_step`]); its label.
     /// Refused as [`Self::undo_tag`] is.
     pub fn undo_step(&mut self, serial: u64) -> Result<String, String> {

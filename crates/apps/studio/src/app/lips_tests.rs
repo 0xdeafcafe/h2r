@@ -344,6 +344,97 @@ fn a_curve_another_call_draws_keeps_the_words() {
     assert_eq!(shown(&mut app).sheet.by, By::Sound);
 }
 
+/// What the map at `path` has for the first take, with no package beside it.
+fn in_file(path: &std::path::Path) -> Arc<[u8]> {
+    let beside = path.parent().and_then(|dir| dir.file_name()).unwrap().to_string_lossy();
+    let t = Temp::new(&format!("in-{beside}"));
+    let mut app = bench_of(&t, std::fs::read(path).unwrap());
+    shown(&mut app).curve.clone()
+}
+
+/// A level that is saved in a package has the mouth its own sound came with
+/// drawn over there too, and a whole map is written with it.
+#[test]
+fn a_mouth_the_map_has_is_drawn_over_in_the_package_and_exported() {
+    let t = Temp::new("lips-over");
+    let mut app = bench_of(&t, half_voiced_map());
+    app.edits_to_target();
+    let id = app.lips_sound().unwrap();
+    let came = shown(&mut app);
+    assert_eq!((came.given, came.copied, came.sheet.by, came.why.clone()), (false, false, By::Sound, None));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    assert_ne!(drawn, came.curve);
+    assert!(app.doc_dirty(Doc::Tag(id)) && !app.session.is_dirty(), "it is the package's to save, not the map's");
+
+    // Exported before it is saved, and after.
+    let copy = t.0.join("copy.map");
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert_eq!(in_file(&copy), drawn);
+    assert!(app.doc_dirty(Doc::Tag(id)), "a copy is no save");
+    app.dispatch(Action::Save);
+    assert!(!app.doc_dirty(Doc::Tag(id)) && !app.sound_mouth_is_edited(id, 0, 0));
+    let source = "sources/mouths/objects/test/blaster.mouth.yaml";
+    assert_eq!(given_in(&app), [source]);
+    let file = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None)).join(source);
+    let mouths = sound_edit::Mouths::from_yaml(&std::fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!((mouths.whole, mouths.takes.len(), mouths.get(0, 0)), (false, 1, Some(&*drawn)), "only what is drawn");
+    assert_eq!((shown(&mut app).curve.clone(), shown(&mut app).sheet.by == By::Sound), (drawn.clone(), false));
+    std::fs::remove_file(&copy).unwrap();
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert_eq!(in_file(&copy), drawn);
+    assert!(!app.session.is_dirty(), "the map itself is not changed by its copy");
+
+    // A take that came without one has no place in the map's file.
+    let left = |app: &App| app.log().iter().filter(|l| l.status.text().starts_with("The map is written without 1 mouth")).count();
+    assert_eq!(left(&app), 0);
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    std::fs::remove_file(&copy).unwrap();
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert_eq!((left(&app), in_file(&copy)), (1, drawn.clone()));
+    undo(&mut app);
+    app.lips.show((0, 0));
+
+    // Shut from end to end is kept, for the sound would have its own.
+    act(&mut app, json!({"do": "finish", "gain": 0.0})).unwrap();
+    app.dispatch(Action::Save);
+    assert_eq!(app.sound_mouth(id, 0, 0).unwrap().as_deref(), Some(&[0; TICKS][..]));
+
+    // As it came, nothing of it is left in the package.
+    act(&mut app, json!({"do": "revert"})).unwrap();
+    assert_eq!((shown(&mut app).curve.clone(), shown(&mut app).sheet.by), (came.curve.clone(), By::Sound));
+    app.dispatch(Action::Save);
+    assert_eq!(given_in(&app), Vec::<String>::new());
+    assert!(!app.doc_dirty(Doc::Tag(id)));
+    std::fs::remove_file(&copy).unwrap();
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert_eq!(in_file(&copy), came.curve);
+}
+
+/// Saved as a file of its own, a map has its mouths in that file from then
+/// on, those of the package among them.
+#[test]
+fn a_map_saved_as_a_file_takes_the_packages_mouths_with_it() {
+    let t = Temp::new("lips-save-as");
+    let mut app = bench_of(&t, half_voiced_map());
+    app.edits_to_target();
+    let id = app.lips_sound().unwrap();
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    app.dispatch(Action::Save);
+    let own = t.0.join("own.map");
+    app.dispatch(Action::SaveMapAs(own.clone()));
+    assert_eq!((in_file(&own), app.session.is_dirty()), (drawn.clone(), false));
+    assert_eq!(shown(&mut app).curve, drawn);
+    // What is drawn next is that file's.
+    app.sound_mouth_write(id, 0, 0, &[9; TICKS]).unwrap();
+    assert!(app.session.is_dirty());
+    app.dispatch(Action::Save);
+    assert_eq!((&*in_file(&own), app.session.is_dirty()), (&[9; TICKS][..], false));
+    assert_eq!(given_in(&app).len(), 1, "the package has the one it was given");
+}
+
 #[test]
 fn saved_words_are_there_when_the_line_is_opened_again() {
     let t = Temp::new("lips-save");

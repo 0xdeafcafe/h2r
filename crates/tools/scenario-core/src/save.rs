@@ -10,9 +10,10 @@
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
 use crate::layout::BlockKind;
 use crate::scenario::play_tags::PlayTags;
-use crate::scenario::{Changes, GeometryChanges, Scenario};
+use crate::scenario::{Changes, GeometryChanges, Scenario, TagMove};
 use crate::{Error, Result};
 use map::Map;
+use map::writer::MapEditor;
 use map::build::Block;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -482,6 +483,41 @@ fn decal_writes<R: Read + Seek>(map: &mut Map<R>, (gone, new): &(Vec<Row>, Vec<R
     Ok(out)
 }
 
+/// Puts tag `m` that grew (a bitmap with images or sequences added) in the
+/// map: its raw blocks first, their pointers written into the copy, then the
+/// copy at the end of the metadata with its block pointers rebased to where
+/// it lands, and the tag's index entry pointed at it.
+pub fn move_tag<R: Read + Seek>(editor: &mut MapEditor<'_, R>, m: &TagMove) -> Result<()> {
+    let mut bytes = m.bytes.clone();
+    for r in &m.raw {
+        let word = editor.append_raw(&r.bytes, r.align)?.encode().to_le_bytes();
+        let at = r.pointer as usize;
+        bytes
+            .get_mut(at..at + 4)
+            .ok_or(Error::Save("a moved tag's raw pointer is past its bytes"))?
+            .copy_from_slice(&word);
+    }
+    let address = editor.next_metadata_address(16)?;
+    for &o in &m.rebase {
+        let at = o as usize;
+        let w = bytes
+            .get_mut(at..at + 4)
+            .ok_or(Error::Save("a moved tag's block pointer is past its bytes"))?;
+        let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        w.copy_from_slice(&v.wrapping_add(address).to_le_bytes());
+    }
+    let at = editor.append_metadata(&bytes, 16)?;
+    if at != address {
+        return Err(Error::Save(
+            "a moved tag did not land where it was laid out",
+        ));
+    }
+    let size =
+        u32::try_from(bytes.len()).map_err(|_| Error::Save("a moved tag is too large"))?;
+    editor.move_tag(m.tag, at, size)?;
+    Ok(())
+}
+
 /// Stream `map` with the scenario's patches applied into `out` (at its
 /// current position), with the checksum repaired. Returns the bytes written.
 pub fn write_patched<R: Read + Seek>(
@@ -657,38 +693,8 @@ fn write_snapshot<R: Read + Seek>(
         pair.extend_from_slice(&at.to_le_bytes());
         editor.patch_bsp(d.space, d.pair, &pair)?;
     }
-    // A tag that grew (a bitmap with images or sequences added): its raw
-    // blocks first, their pointers written into the copy, then the copy
-    // at the end of the metadata with its block pointers rebased to where
-    // it lands, and the tag's index entry pointed at it.
     for m in &changes.tag_moves {
-        let mut bytes = m.bytes.clone();
-        for r in &m.raw {
-            let word = editor.append_raw(&r.bytes, r.align)?.encode().to_le_bytes();
-            let at = r.pointer as usize;
-            bytes
-                .get_mut(at..at + 4)
-                .ok_or(Error::Save("a moved tag's raw pointer is past its bytes"))?
-                .copy_from_slice(&word);
-        }
-        let address = editor.next_metadata_address(16)?;
-        for &o in &m.rebase {
-            let at = o as usize;
-            let w = bytes
-                .get_mut(at..at + 4)
-                .ok_or(Error::Save("a moved tag's block pointer is past its bytes"))?;
-            let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
-            w.copy_from_slice(&v.wrapping_add(address).to_le_bytes());
-        }
-        let at = editor.append_metadata(&bytes, 16)?;
-        if at != address {
-            return Err(Error::Save(
-                "a moved tag did not land where it was laid out",
-            ));
-        }
-        let size =
-            u32::try_from(bytes.len()).map_err(|_| Error::Save("a moved tag is too large"))?;
-        editor.move_tag(m.tag, at, size)?;
+        move_tag(&mut editor, m)?;
     }
     let mut written = editor.write_to(out)?;
     // The areas go at the very end, outside the map the engine reads

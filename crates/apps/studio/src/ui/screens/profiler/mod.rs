@@ -324,7 +324,7 @@ impl Profiler {
 /// A row of plain words over the document, and where to go on.
 fn words_row(ui: &Ui, words: &str, ink: [f32; 4], w: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, words);
+    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, &crate::plain::shown(words));
     touch::end_at(ui, [x, y + size::BAND]);
 }
 
@@ -405,7 +405,7 @@ impl Screen for Profiler {
         if matches!(p.shown, Shown::Kept(_)) {
             feedback::empty(ui, "profiler-reading", Icon::Clock, "Reading the recording", "It is some megabytes", None, room);
         } else if let Some(why) = p.trouble(Reader::Frames) {
-            feedback::empty(ui, "profiler-trouble", Icon::Warning, "The game does not say", why, None, room);
+            feedback::empty(ui, "profiler-trouble", Icon::Warning, "The game does not say", &crate::plain::told(why), None, room);
         } else if p.paired() {
             feedback::empty(ui, "profiler-waiting", Icon::Clock, "Waiting for the first frames", "A held game shows none: let it run", None, room);
         } else {

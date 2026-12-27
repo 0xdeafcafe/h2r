@@ -87,6 +87,7 @@ fn open_as(client: &mut Client, map: &Path, keep: bool) -> u64 {
         discs: Vec::new(),
         bakes: None,
         custom: false,
+        objects: Vec::new(),
         keep,
     };
     let opened = client.call(method::OPEN, json!(params)).unwrap();

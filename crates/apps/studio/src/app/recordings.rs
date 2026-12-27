@@ -9,11 +9,14 @@
 //!
 //! An edit replaces a stream (`hs::recording_edit::Stream`) or removes a
 //! recording. The block's entries as edited are diffed against the source
-//! block (`hs::recording_edit::changes`) and handed to the scenario
+//! block (`hs::recording_edit::changes`), said for the level's document
+//! (`workspace::level_recordings`), and handed to the scenario
 //! session ([`scenario_edit::Session::set_recording_changes`]), which
 //! writes them with the map and counts them as unsaved. The undo stack is
 //! the [`Doc`]'s: a snapshot of the entries before each edit.
 
+use ::content::level_doc::RecordingsDoc;
+use ::workspace::level_recordings;
 use hs::recording::{self, Block, Decoded, Game, Recorded};
 use hs::recording_edit::{self, Entry, Stream};
 
@@ -83,6 +86,12 @@ impl Doc {
             undo: Vec::new(),
             redo: Vec::new(),
         }
+    }
+
+    /// The block with the entries the level's document `said` has.
+    fn laid(source: Block, said: &RecordingsDoc) -> Result<Self, String> {
+        let entries = level_recordings::laid(&source, said)?;
+        Ok(Self { entries, ..Self::new(source) })
     }
 
     /// The rows the entries read as.
@@ -188,21 +197,13 @@ impl Op {
     }
 }
 
-/// Hand the session what `doc` changes.
+/// Hand the session what `doc` changes, and what a package keeps of it.
 fn push(session: &mut scenario_edit::Session, doc: &Doc) -> Result<(), String> {
-    let c = recording_edit::changes(&doc.source, &doc.entries)?;
-    let grown = c
-        .grown
-        .into_iter()
-        .map(|g| scenario_edit::TagGrown {
-            root: g.root,
-            count: g.bytes.len() as u32,
-            bytes: g.bytes,
-        })
-        .collect();
-    session
-        .set_recording_changes(c.patches, grown)
-        .map_err(|e| e.to_string())
+    let said = level_recordings::said(&doc.source, &doc.entries)?;
+    let (patches, grown) = super::level_file::recorded(recording_edit::changes(&doc.source, &doc.entries)?);
+    session.set_recording_changes(patches, grown).map_err(|e| e.to_string())?;
+    session.keep_recordings(said);
+    Ok(())
 }
 
 impl super::App {
@@ -218,7 +219,13 @@ impl super::App {
     pub(crate) fn read_recordings(&self) -> Result<(Vec<Row>, Doc), String> {
         let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
-        read(&mut map)
+        let (rows, doc) = read(&mut map)?;
+        // A level opened from a package has its own.
+        let Some(said) = self.session.scenario().and_then(|s| s.recordings_doc()) else {
+            return Ok((rows, doc));
+        };
+        let doc = Doc::laid(doc.source, said)?;
+        Ok((doc.rows(), doc))
     }
 }
 
@@ -232,8 +239,9 @@ impl super::App {
     }
 
     /// Replace the entries with `new` and hand the session the diff; on a
-    /// refusal nothing changes. `record` pushes the old entries on the undo
-    /// stack.
+    /// refusal nothing changes. A script holds a recording's place, so one a
+    /// script names stays where it is. `record` pushes the old entries on the
+    /// undo stack.
     fn recording_apply(&mut self, new: Vec<Entry>, record: bool) -> Result<(), Refusal> {
         self.sync_scripts();
         let doc = self
@@ -241,6 +249,12 @@ impl super::App {
             .recording_doc
             .as_mut()
             .ok_or_else(|| Refusal::refused("open a scenario to edit its recordings"))?;
+        let names = |rows: &[Entry]| rows.iter().map(Entry::name).collect::<Vec<_>>();
+        if let Some(Ok(l)) = &self.scripts.state
+            && let Some(why) = l.recordings_refusal(&names(&doc.entries), &names(&new))
+        {
+            return Err(Refusal::refused(why));
+        }
         let before = std::mem::replace(&mut doc.entries, new);
         if let Err(why) = push(&mut self.session, doc) {
             doc.entries = before;
@@ -290,9 +304,8 @@ impl super::App {
     }
 
     /// Remove recording `index`: the ones after it move down. Refused when
-    /// a script plays it, or plays a later one by its number (which would
-    /// then name another), or when who plays them cannot be known (the
-    /// scripts do not read).
+    /// a script plays it or a later one (the script would then play another),
+    /// or when who plays them cannot be known (the scripts do not read).
     pub fn recording_remove(&mut self, index: usize) -> Result<(), Refusal> {
         let doc = self.recording_doc()?;
         let mut entries = doc.entries.clone();

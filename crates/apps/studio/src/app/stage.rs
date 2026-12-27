@@ -88,6 +88,11 @@ impl Stage for App {
         (self.world_tool() == WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
     }
 
+    fn mists(&mut self) -> Option<&mut dyn crate::viewport::stage::Mists> {
+        let there = self.world_tool() == WorldTool::Fog && self.mist_off().is_none();
+        there.then_some(self as &mut dyn crate::viewport::stage::Mists)
+    }
+
     fn light_position(&mut self, id: &str) -> Option<Vec3> {
         lighting::find(self, id)?.position
     }

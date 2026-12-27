@@ -105,7 +105,17 @@ pub fn run(args: &[String]) -> Result<()> {
     crate::safe_out::protect(&iso);
     let data = a.data.unwrap_or_else(content::store::default_data_root);
     let loose = loose_of(&iso, &a.h3x, a.no_h3x)?;
-    let maps: Vec<String> = if a.maps.is_empty() { disc_and_loose_maps(&iso, &loose)? } else { a.maps };
+    let maps: Vec<String> = if a.maps.is_empty() {
+        // A level somebody deleted comes back when it is asked for by name.
+        let away = h1_store::away::stems(h1_store::key::Game::Halo3, &content::store::tags_root(&data));
+        let (away, maps): (Vec<String>, Vec<String>) = disc_and_loose_maps(&iso, &loose)?.into_iter().partition(|m| away.contains(m));
+        if !away.is_empty() {
+            println!("deleted before, so not converted: {} (`--map <NAME>` has one back)", away.join(", "));
+        }
+        maps
+    } else {
+        a.maps
+    };
     let content_dir = crate::repo_root().join("content");
     let req = Request {
         iso: &DiscRef::Path(iso),

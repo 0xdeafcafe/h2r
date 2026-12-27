@@ -229,7 +229,7 @@ impl Importer for PngImporter {
             .map_err(|e| ImportRefusal::Refused(format!("{}: {e}", file.display())))?;
         let size = [u32::from(pic.width), u32::from(pic.height)];
         let stored = Stored::usual(&tag, size);
-        let image = with_planes(&pic, |p| shape(size, stored, p)).map_err(ImportRefusal::Refused)?.0;
+        let image = with_planes(&pic, crate::bumps::lent().as_deref(), |p| shape(size, stored, p)).map_err(ImportRefusal::Refused)?.0;
         let bytes_kept = bytes_of(&image).map_err(ImportRefusal::Refused)?;
         Ok(Imported {
             key: TagKey::new(FourCC(*b"bitm"), tag.clone()),

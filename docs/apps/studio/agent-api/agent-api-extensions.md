@@ -156,8 +156,9 @@ the window and the API stay one path.
   `INVALID_PARAMS` with the number of the failing edit. The result is an
   unsaved change of the map (`session.status`). `recording.remove {name}`
   answers `{removed, recordings}` and is `REFUSED` while a script plays
-  the recording or a later one by its number, and when the scripts do not
-  read. `recording.undo {redo?}` answers `{changed}`.
+  the recording or a later one, and when the scripts do not read.
+  `recording.undo {redo?}` answers `{changed}`, and is `REFUSED` when a
+  script plays the recording it would take away or move.
 - **Encounters.** `api/encounters.rs` registers `Encounters` for
   `encounters.list`, `select`, `edit`, `check` and `live`, over
   `app/encounters.rs` and `app/encounters_live.rs`
@@ -349,7 +350,7 @@ the window and the API stay one path.
   tidies a screen's spaces, and writes the file; an icon is regenerated
   or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
-  the source (or a package) in the HUD tool and lists its `nhdt` tags
+  the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
   (`bitmap:<i>`, `text:<i>`, or a name), every field by its key in
   `hud_edit::layout`'s tables, and where each lands at the HUD state;
@@ -590,7 +591,9 @@ the window and the API stay one path.
   height?, format?}` ask for a new size and/or format (`dxt1`,
   `argb8888`, ...) for an image, or `auto` (the format it has when that
   holds the painted alpha, else `dxt1` or `dxt5`, or a linear format at a
-  size DXT refuses), refused at once when a save would refuse it;
+  size DXT refuses; bumps are `p8bump`, one byte a pixel into the game's
+  list of directions, or `argb8888` where they cannot be), refused at once
+  when a save would refuse it, as `p8bump` is for a picture of colour;
   `bitmap.image.add {bitmap, from?, size?, format?}` appends an image
   after the bitmap's last, its record copied from image `from` (default
   0; a 2D image) at `size` and `format` or the source's, its pixels
@@ -622,8 +625,10 @@ the window and the API stay one path.
   shared cache is copied into the map as a new raw block, or the image has
   a reshape), `new` (an added image: the whole tag is written again at
   the end of the metadata and the tag's index entry pointed at the copy,
-  the other tags keeping their bytes), or `none` for P8, P8Bump, V8U8 and
-  G8B8, which are read only.
+  the other tags keeping their bytes), or `none` for P8, V8U8 and G8B8,
+  which are read only. A P8Bump image is painted as the directions its
+  numbers stand for, and is read only while the game's executable, which
+  has them, is not open.
   A save the map cannot take (a new raw block where the metadata does not
   end the file) is `REFUSED` with the reason. `doc.diff` lists the edited
   layers by tile and the pending reshapes; `doc.list` says the doc is
@@ -989,8 +994,8 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 | Method | Does |
 |---|---|
-| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
-| `level_sky.start {preset?}` | gives the level a sky, from a preset or plain |
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `looks` and the `look` the level has. `dials` lists every number and colour by name |
+| `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: sky, clouds with depth and mist as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |
@@ -1006,12 +1011,20 @@ The air of the open level and the mist over it ([design/fog.md](../design/fog.md
 
 | Method | Does |
 |---|---|
-| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`) |
+| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; the `places` mist stands in, and the `picked` one; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`), and what a game leaves out of the `places` on this level (`places_in_game`, null where it draws them); how much of the fog the picture has (`view`, `view_shown`, `game_view_refused`) |
 | `fog.preset {name}` | a preset's air and mist, one undo step |
 | `fog.air {near?, beyond?, sight?, as_it_came?}` | changes what is given of either fog, `false` takes one away; `sight` scales both so that one sees so far; `as_it_came` gives the level its own again |
 | `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist or changes what is given of it; `off` takes it away. The first four are one value or `{keys: [{at, value}]}`; with `at` a value is a key at that hour |
+| `fog.place {name, shape?, floor?, ceiling?, on_ground?, edge?, soft?, colour?, sight?, amount?, at?, body?, keeps_out?, hidden?, near?, rename?, off?}` | puts mist in one place or changes what is given of it. A new `name` takes a `shape`, `{rectangle: {at, size, turn}}`, `{round: …}` or `{outline: {points}}`. `keeps_out` keeps the other mist out of it. `rename` and `off` go with nothing else |
+| `fog.fill {at, near?}` | fills the low place `at` [x, y] is in up to its brim, and picks it |
+| `fog.brush {dabs, size?, name?, thin?, near?}` | paints on the mist `name`, or new mist with none; `thin` paints it away, or with no `name` a place that keeps mist out. 2048 dabs at most |
 
-Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky. No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body` while the game draws no volumes are `REFUSED`.
+| `fog.order {name, row}` | puts a mist at `row` of the list, counted from 0 at the top. It changes the list alone: mists that meet add up |
+| `fog.view {view}` | how much of the fog Studio's picture has: `all`, `game` (without what the game leaves out) or `off` (clear air, no mist). The picture goes by it while the Fog tool is in hand (`world.tool {tool: "fog"}`), and `fog.state` answers `view` as it is set and `view_shown` as it is now. `game` is `REFUSED` where the game shows all of it, with the words of `game_view_refused` |
+
+Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky.
+
+No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body`, `fog.place`, `fog.fill` and `fog.brush` under Retail's lighting, which draws no volumes are `REFUSED`.
 
 ### Skybox
 
@@ -1023,6 +1036,7 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
 | `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
 | `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
+| `skybox.view {from?, look?, across?, orbit?, far?, stand?, hand?, pane?, window?}` | what the Skybox screen shows, for `shell.capture`: from the level or from outside and which way, the hand, the pane in front and the window of the game's skies. With nothing it is only read |
 | `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
 | `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
 | `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |
@@ -1030,7 +1044,7 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
 | `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
-| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Skybox screen with the list in view |
 | `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
 | `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
 | `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |

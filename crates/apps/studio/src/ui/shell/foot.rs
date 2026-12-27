@@ -8,6 +8,7 @@ use super::row;
 use crate::app::App;
 use crate::app::activity::Task;
 use crate::app::frame::Drawer;
+use crate::plain;
 use crate::play::LinkTone;
 use crate::theme;
 use crate::ui::frame::Rect;
@@ -81,7 +82,9 @@ fn work_cells(tasks: &[Task]) -> Vec<Cell> {
 
 fn error_cells(error: Option<&str>) -> Vec<Cell> {
     let Some(error) = error.filter(|e| !e.is_empty()) else { return Vec::new() };
-    let short = one_line(error);
+    // The Console has the raw text, on its own line.
+    let error = plain::said(error);
+    let short = one_line(&error);
     vec![
         Cell { icon: Some(Icon::Error), ..Cell::new(Does::Error, "status-error", short, format!("{error}\nShows it in the Console")) },
         Cell { icon: Some(Icon::Close), ..Cell::new(Does::Dismiss, "status-dismiss", "Dismiss", "Puts the error away. The Console keeps it") },
@@ -99,6 +102,9 @@ impl Studio {
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        for raw in plain::taken() {
+            app.log_only(raw);
+        }
         let tasks = app.activity();
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
@@ -106,7 +112,7 @@ impl Studio {
             cell.words = theme::fit(ui, &cell.words, WORDS_MAX);
         }
         let said = std::mem::take(&mut self.chrome.said);
-        cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, c.words.clone(), c.does) }));
+        cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, plain::shown(&c.words).into_owned(), c.does) }));
         let nothing = app.front_tab_name().is_none();
         if nothing {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
@@ -118,16 +124,16 @@ impl Studio {
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&view.text), WORDS_MAX), view.why.clone().unwrap_or_else(|| "The running game: pause it, step it, follow its aim, send it your edits".to_owned()))
+            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&plain::shown(&view.text)), WORDS_MAX), view.why.as_deref().map(|why| plain::shown(why).into_owned()).unwrap_or_else(|| "The running game: pause it, step it, follow its aim, send it your edits".to_owned()))
         });
         let info = match app.status_bar() {
-            Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(words)),
+            Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(&plain::said(words))),
             _ => None,
         };
         let playing = app.pairing.input.captured();
         let stated = self.hint.clone();
         let ready = || match app.session.map_name() {
-            Some(map) if playing => format!("Playing {map}. {}", self.played_as(app)),
+            Some(map) if playing => format!("Playing {}. {}", app.name_of_map(map), self.played_as(app)),
             _ if said.hint.is_empty() => "Ready".to_owned(),
             _ => said.hint.clone(),
         };

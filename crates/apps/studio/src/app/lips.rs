@@ -455,7 +455,7 @@ impl App {
     /// Whether the page in front is a line's mouth.
     pub(crate) fn lips_in_front(&self) -> bool {
         let sound = self.frame.chain.current().is_some_and(|l| l.lens == "mouth" && matches!(&l.address, super::graph::Address::Tag { key, .. } if key.group.0 == *b"snd!"));
-        sound && !matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics)
+        sound && !matches!(self.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
     }
 
     /// The sound the bench is on.

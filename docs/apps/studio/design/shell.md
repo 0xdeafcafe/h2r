@@ -59,9 +59,9 @@ A part that can't run is grey and its tooltip says why: "Open a level first".
 |---|---|
 | Click, middle click | Shows it, closes it |
 | Double click | Keeps a preview's tab. On any other it fills the window with the document, and puts the panes back |
-| Right click | Close, close others, close saved, copy its path, show in Library, open to the side |
+| Right click | Close, close others, close saved, copy its path, show in Library, show it at a side of the document or alone again |
 | Drag along the row | Reorders |
-| Drag to a side of the document | Splits the view there, shown first |
+| Drag to a side of the document | Splits the view there: the page in front beside the one dropped ([Two documents at once](../frame.md#two-documents-at-once)) |
 | Drag out of the window | A window of its own, for a second screen |
 | A thing dragged onto a tab | Opens it after 600 ms, so the drop can go inside |
 
@@ -81,7 +81,8 @@ document by name.
 
 The left pane's first tab is what is in the document in front, and is named for
 it: Level, Model, Bones, Clips, Lines, Cinematic. Library and Package follow, and
-stay as you change document.
+stay as you change document. A page with a pane of its own there starts with it
+in front, and the Library behind (`Shell::starts` in `ui/shell/docks.rs`).
 
 ⌥1 is the left pane, ⌥2 the right, ⌥3 the bottom, ⌥0 the document. F11 folds
 every pane away and back. What is open where is kept for each kind of document.
@@ -99,7 +100,7 @@ wrong with the value under the pointer. The right has facts, each a click:
 
 | Fact | Click |
 |---|---|
-| X, Y, Z | Type a place to go to |
+| X, Y, Z | Type a place to go to ([world.md](world.md#a-place-typed)) |
 | 60 fps | Opens the Profiler |
 | Game running | Its log, its restart, and where it runs |
 | 2 jobs | Opens Output |

@@ -1,11 +1,13 @@
 //! The character over the whole of the document, with his skeleton over him
 //! and the handles of the bone picked. A drag beside them turns him; a hand
-//! or a foot is dragged by itself while **Hold** is on.
+//! or a foot is dragged by itself while **Hold** is on. G and R move and
+//! turn the bone with the pointer, by the keys the kit's [`run`] has.
 
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imguizmo::{GuizmoExt, Mode, MoveType, Operation};
+use geometry_edit::mesh_edit::ModalKind;
 use scenario_edit::geometry::{self, Camera};
 use tags::anim_keys::Kind;
 
@@ -14,7 +16,8 @@ use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
-use crate::app::pose::{Character, RigBench, RigPane, Space, Tool};
+use crate::app::picture_lacks;
+use crate::app::pose::{Character, Pin, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
 use crate::app::pose_stage::Shown;
 use crate::app::anim::grab::{key_gizmo, parent_local};
@@ -23,6 +26,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Joint, Over};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
+use crate::ui::kit::run::{self, Carry, Takes, Went};
 use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens as t;
@@ -31,6 +35,8 @@ use crate::ui::pose::short_name;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
 
+/// Why S does nothing to a bone here.
+const NO_SIZE: &str = "A bone is moved and turned here. Its size is a clip's to change";
 /// A turn snaps to this many degrees.
 const SNAP: f32 = 5.0;
 /// How far Option and a drag turn the light, in degrees a point.
@@ -98,6 +104,18 @@ impl Seen {
     }
 }
 
+/// A move or a turn that a key began.
+struct Going {
+    carry: Carry,
+    bench: RigBench,
+    node: usize,
+    /// The step before it: the pose's, or how many the map had.
+    pose: Option<u64>,
+    steps: usize,
+    /// Where the hands and feet that stay were.
+    pins: Vec<Pin>,
+}
+
 #[derive(Default)]
 pub(super) struct View {
     /// He as he was last drawn.
@@ -108,9 +126,93 @@ pub(super) struct View {
     handle: Option<MoveType>,
     /// The pointer is on one: the picture leaves the mouse to it.
     on_gizmo: bool,
+    /// What a key began. It has the keys and the mouse until it is over.
+    going: Option<Going>,
+    /// Where the picture was drawn last: its corner and its size.
+    room: Option<[[f32; 2]; 2]>,
 }
 
 impl View {
+    /// A key began something that is still under way.
+    pub(super) fn goes(&self) -> bool {
+        self.going.is_some()
+    }
+
+    /// G takes Move and R takes Turn, and begins it at the pointer when that
+    /// is over him. With one of the two in hand X, Y and Z begin it along
+    /// that axis.
+    pub(super) fn begins(&mut self, ui: &Ui, app: &mut App, hand: &Hand) {
+        let hit = |key| ui.is_key_pressed_with_repeat(key, false);
+        if let Some((_, kind)) = run::KEYS.into_iter().find(|(key, _)| hit(*key)) {
+            app.pose.tool = match kind {
+                ModalKind::Move => Tool::Move,
+                ModalKind::Rotate => Tool::Rotate,
+                ModalKind::Scale => return tell(app, Err(NO_SIZE.to_owned())),
+            };
+            let mouse = ui.io().mouse_pos();
+            let on = self.room.is_some_and(|[corner, room]| (0..2).all(|i| (corner[i]..corner[i] + room[i]).contains(&mouse[i])));
+            if on {
+                self.begin(app, hand, kind, None);
+            }
+        } else if let Some(axis) = run::AXES.into_iter().position(hit) {
+            match app.pose.tool {
+                Tool::Move => self.begin(app, hand, ModalKind::Move, Some(axis)),
+                Tool::Rotate => self.begin(app, hand, ModalKind::Rotate, Some(axis)),
+                Tool::Look => {}
+            }
+        }
+    }
+
+    fn begin(&mut self, app: &mut App, hand: &Hand, kind: ModalKind, axis: Option<usize>) {
+        let Some(node) = app.pose.selected else { return tell(app, Err("Pick a bone first".to_owned())) };
+        let Some(world) = self.face.as_ref().and_then(|f| f.pose.nodes.get(node)?.world) else { return };
+        self.going = Some(Going {
+            carry: Carry::new(kind, world, own_ways(app, hand, node, kind), axis),
+            bench: app.pose.bench,
+            node,
+            pose: app.pose_serial(),
+            steps: app.shown_tags().undo_len(),
+            pins: app.pose.pins.clone(),
+        });
+    }
+
+    /// One frame of what a key began: where the bone goes, and whether it is
+    /// over.
+    #[allow(clippy::too_many_arguments)]
+    fn go(&mut self, ui: &Ui, app: &mut App, c: &Character, hand: &mut Hand, making: &mut Making, seen: &Seen, corner: [f32; 2], mut going: Going) {
+        let went = going.carry.run.keys(ui, Takes::SCENE);
+        // Another bone or bench was taken: what it did stays.
+        let gone = app.pose.selected != Some(going.node) || app.pose.bench != going.bench;
+        if gone {
+            hand.drag = None;
+            return making.settle();
+        }
+        match went {
+            Went::Back => return going.take_back(app, hand, making),
+            Went::Over(ModalKind::Scale) => tell(app, Err(NO_SIZE.to_owned())),
+            Went::Over(kind) => {
+                going.take_back(app, hand, making);
+                app.pose.tool = if kind == ModalKind::Move { Tool::Move } else { Tool::Rotate };
+                going.carry.becomes(kind, own_ways(app, hand, going.node, kind));
+                // He is drawn as he stood before it goes on.
+                self.going = Some(going);
+                return;
+            }
+            Went::On | Went::Kept => {}
+        }
+        let io = ui.io();
+        let snaps = hand.snap != (io.key_super() || io.key_ctrl());
+        going.carry.follow(&seen.camera, [corner, seen.size], io.mouse_pos(), snaps.then_some(SNAP));
+        if let Some(matrix) = going.carry.moved() {
+            let turns = going.carry.run.modal.kind == ModalKind::Rotate;
+            self.put(ui, app, c, hand, making, going.node, turns, matrix);
+        }
+        if went == Went::Kept {
+            hand.drag = None;
+            return making.settle();
+        }
+        self.going = Some(going);
+    }
     /// Goes to the bone picked, or to all of him.
     pub(super) fn fit(&self, app: &mut App) {
         let drawn = |n: usize| self.face.as_ref()?.pose.nodes.get(n)?.world.map(|w| [w[3][0], w[3][1], w[3][2]]);
@@ -161,6 +263,7 @@ impl View {
         let over = Over::new(corner, room);
         let mouse = ui.io().mouse_pos();
 
+        self.room = Some([corner, room]);
         let hit = self.stage(ui, &shot, room, cx.studio.pose.waits());
         self.face = Some(shot.face);
         let free = hit.touch.hovered && !hit.touch.held;
@@ -218,7 +321,17 @@ impl View {
             let hot = on.is_some_and(|o| o.grip == h.grip) || self.grip.is_some_and(|(g, _)| g == h.grip);
             over.handle(h.from, h.to, hot);
         }
-        if bench == RigBench::Match {
+        let mut doing = None;
+        if let Some(going) = self.going.take() {
+            (self.on_gizmo, self.handle) = (false, None);
+            self.go(ui, app, c, hand, making, &seen, corner, going);
+            if let Some(going) = &self.going {
+                doing = Some(going.carry.run.words());
+                if let Some(line) = going.carry.line(&seen.camera, room) {
+                    over.trace(&line, t::MARK, true);
+                }
+            }
+        } else if bench == RigBench::Match {
             (self.on_gizmo, self.handle) = (false, None);
         } else {
             self.gizmo(ui, app, c, hand, making, &seen, corner, hit.touch.held);
@@ -230,9 +343,9 @@ impl View {
             tips::withdraw();
             over.chip(ui, [mouse[0] + NAME_OFF, mouse[1] + NAME_OFF], &name, t::TEXT);
         }
-        if let Some((axis, turn)) = &hand.turning {
-            over.hint(ui, &format!("Turn about {}: {turn}", ["X", "Y", "Z"][*axis]));
-        } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(&app.pose.shown)) {
+        if let Some(words) = doing {
+            over.hint(ui, &words);
+        } else if let Some(words) = cx.studio.pose.waits().map(str::to_owned).or_else(|| said_of(app)) {
             over.hint(ui, &words);
         }
         if bench == RigBench::Match {
@@ -255,6 +368,10 @@ impl View {
     /// ring or an arrow the picture is no part of its own: the handle takes
     /// no press while anything else is under the pointer.
     fn stage(&self, ui: &Ui, shot: &crate::ui::pose::Shot, room: [f32; 2], waits: Option<&str>) -> StageHit {
+        if self.goes() {
+            ui.image(shot.texture, room);
+            return StageHit { nearer: 1.0, ..StageHit::default() };
+        }
         if self.on_gizmo {
             ui.image(shot.texture, room);
             let wheel = if ui.is_item_hovered() { ui.io().mouse_wheel() } else { 0.0 };
@@ -317,8 +434,7 @@ impl View {
         let Some(world) = nodes.get(node).and_then(|n| n.world) else { return };
         let turns = app.pose.tool == Tool::Rotate;
         // A hand goes through the scene, not along its own axes.
-        let changes = app.pose.bench == RigBench::Bones;
-        let reaches = !turns && !changes && hand.hold && app.pose_limb(node).is_some();
+        let reaches = !turns && reaches(app, hand, node);
         let g = ui.guizmo();
         let _id = g.push_id_str("rig-gizmo");
         g.set_drawlist_window();
@@ -340,14 +456,20 @@ impl View {
         if self.on_gizmo != was {
             crate::perf::keep_drawing("the handle under the pointer");
         }
-        if !changed {
-            return;
+        if changed {
+            self.put(ui, app, c, hand, making, node, turns, matrix);
         }
-        if reaches {
+    }
+
+    /// `node` goes to `matrix`, turned there or moved.
+    #[allow(clippy::too_many_arguments)]
+    fn put(&self, ui: &Ui, app: &mut App, c: &Character, hand: &mut Hand, making: &mut Making, node: usize, turns: bool, matrix: [f32; 16]) {
+        let Some(nodes) = self.face.as_ref().map(|f| &f.pose.nodes) else { return };
+        if !turns && reaches(app, hand, node) {
             return hand.reach(ui, app, "gizmo", node, [matrix[12], matrix[13], matrix[14]]);
         }
         let above = usize::try_from(nodes[node].parent).ok().and_then(|p| nodes.get(p)).and_then(|n| n.world);
-        if changes {
+        if app.pose.bench == RigBench::Bones {
             return making.drag(app, node, turns, matrix, above);
         }
         let kind = if turns { Kind::Rotation } else { Kind::Translation };
@@ -440,6 +562,32 @@ impl View {
     }
 }
 
+impl Going {
+    /// Nothing it did stays.
+    fn take_back(&self, app: &mut App, hand: &mut Hand, making: &mut Making) {
+        hand.drag = None;
+        if self.bench == RigBench::Bones {
+            return making.take_back(app, self.steps);
+        }
+        if app.pose_serial() != self.pose {
+            let done = app.pose_undo(false).map(|_| ()).map_err(|e| e.to_string());
+            tell(app, done);
+        }
+        app.pose.pins.clone_from(&self.pins);
+    }
+}
+
+/// `node` is a hand or a foot that its limb follows.
+fn reaches(app: &App, hand: &Hand, node: usize) -> bool {
+    app.pose.bench == RigBench::Pose && hand.hold && app.pose_limb(node).is_some()
+}
+
+/// X, Y and Z of a key's move or turn are the bone's own, and not the
+/// scene's. A hand goes through the scene.
+fn own_ways(app: &App, hand: &Hand, node: usize, kind: ModalKind) -> bool {
+    app.pose.space == Space::Local && !(kind == ModalKind::Move && reaches(app, hand, node))
+}
+
 /// The grips over the picture: what an elbow or a knee points at while its
 /// hand or foot is moved, and what he looks at.
 fn handles(app: &App, hand: &Hand, seen: &Seen) -> Vec<Handle> {
@@ -497,13 +645,12 @@ fn picked(under: &[usize], now: Option<usize>, next: bool) -> Option<usize> {
 }
 
 /// What there is to say of the picture itself.
-pub(in crate::ui::screens) fn said_of(shown: &Shown) -> Option<String> {
-    match shown {
+pub(in crate::ui::screens) fn said_of(app: &App) -> Option<String> {
+    match &app.pose.shown {
         Shown::None => None,
         Shown::Loading => Some("Shown plainly while the game's picture is made".to_owned()),
-        Shown::Preview(why) => Some(format!("Shown plainly: {why}")),
-        Shown::Game(gaps) if gaps.is_empty() => None,
-        Shown::Game(gaps) => Some(format!("Not as in the game: {}", gaps.join(", "))),
+        Shown::Preview(why) => Some(picture_lacks::plainly(why)),
+        Shown::Game(_) => picture_lacks::said(&app.pose.lacks),
     }
 }
 
@@ -530,6 +677,21 @@ fn differs(turn: [f32; 3], moved: [f32; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::picture_lacks::tests::{HEADLIGHTS, pass};
+
+    /// The line under him is in words, however the renderer put it.
+    #[test]
+    fn what_is_said_of_him_holds_no_debug_text() {
+        let mut app = App::new();
+        let gaps = vec![pass(HEADLIGHTS, 108, 0)];
+        app.pose.lacks = app.tell_lacks(map::TagId(1), &gaps);
+        app.pose.shown = Shown::Game(gaps);
+        let lacks = said_of(&app).unwrap();
+        app.pose.shown = Shown::Preview("model 0xe75c05e7 section 108: ObjectAnimation { property: 0 }".to_owned());
+        for line in [lacks, said_of(&app).unwrap()] {
+            assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
+        }
+    }
 
     #[test]
     fn a_click_with_option_goes_to_the_bone_behind() {

@@ -7,6 +7,7 @@ use ::workspace::{
     Loaded, TagEdit, added_tag, builder, changes_map, check_package, check_set, forbidden_files, lock_findings, parse_edits, read_lock,
     store_findings,
 };
+use content::disc_mark::{self, Way};
 use content::package::{Item, LOCK_FILE, Set};
 use serde_json::{Value, json};
 
@@ -177,6 +178,8 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
         .collect();
     let listed = read_set(data);
     let row = listed.listed.iter().find(|l| l.id == id);
+    let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+    let from_disc = disc_mark::check_package(manifest, files, Way::Export).is_err();
     let problems = findings(&k, id, store)?;
     Ok(json!({
         "id": id,
@@ -188,6 +191,7 @@ pub fn read_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
         "why": row.and_then(|r| r.why.clone()),
         "target": target(data).as_deref() == Some(id),
         "package": manifest.package,
+        "from_disc": from_disc,
         "credit": manifest.credit,
         "items": items,
         "lock": lock,

@@ -9,7 +9,7 @@ use h1_store::key::Game;
 use super::assets::AssetId;
 use super::content_sources::{opens, source_id};
 use super::game_setup::game_type::Lens;
-use super::shell::LinkPage;
+use super::games::{Show, What};
 use super::{App, rules_edit};
 use crate::api::checks::Severity;
 
@@ -33,7 +33,7 @@ pub enum Repair {
 impl Repair {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Imports { .. } => "Open Imports",
+            Self::Imports { .. } => "Show it",
             Self::Retry(_) | Self::Recheck(_) => "Retry",
             Self::Update(_) => "Update",
             Self::ChooseFolder => "Choose folder…",
@@ -46,31 +46,22 @@ impl Repair {
         matches!(self, Self::Update(_))
     }
 
-    /// The window handles Choose folder with the same picker as Games.
+    /// The window answers Choose folder itself, with a picker.
     pub fn run(self, app: &mut App) {
         match self {
             Self::ChooseFolder => app.error("Choose the disc folder in the Studio window"),
             Self::Imports { game, map } => {
                 app.imports_show(true, Some(game));
-                app.imports.query.clear();
-                app.imports.only_problems = true;
-                app.imports.filter_seen.clear();
-                app.imports.log = None;
-                app.imports.note = None;
+                (app.imports.query, app.imports.show, app.imports.log) = (String::new(), Show::Needs, None);
                 app.imports.picked = Some(map);
             }
             Self::Recheck(id) => {
-                app.content.reveal = Some(id);
-                app.open_link_page(LinkPage::Games);
+                app.games_show(&id);
                 app.content_rescan();
             }
             Self::Retry(id) | Self::Update(id) => {
-                app.content.reveal = Some(id.clone());
-                app.open_link_page(LinkPage::Games);
-                // A failed forced reconversion can still have an older
-                // installed version. A retry in that case must force it too.
-                let installed = app.content_source(&id).is_ok_and(|s| app.content_state(&s) == "installed");
-                if let Err(why) = app.content_install_with(&id, installed) {
+                app.games_show(&id);
+                if let Err(why) = app.games_convert(&id, What::rest()) {
                     app.error(why);
                 }
             }
@@ -202,7 +193,7 @@ impl App {
                 ("installation failed", Repair::Retry(id))
             } else if state == "probe_failed" {
                 ("the installation could not be checked", Repair::Recheck(id))
-            } else if state == "stale" {
+            } else if self.imports_older(s) {
                 ("the installation is out of date", Repair::Update(id))
             } else {
                 continue;
@@ -218,7 +209,7 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A source and the actual report format read by Imports. Keep the
+/// A source and the actual report format read by Games. Keep the
 /// snapshot fixed as the window changes size and switches pages.
 #[cfg(test)]
 pub(crate) fn failed_import_fixture(app: &mut App) {
@@ -246,7 +237,7 @@ mod tests {
     use super::*;
     use super::super::content_sources::Found;
     use crate::app::Doc;
-    use crate::app::shell::Page;
+    use crate::app::shell::{LinkPage, Page};
     use cmd_import::{Install, Kind, Scan};
 
     fn scratch() -> (tempfile::TempDir, App) {
@@ -266,14 +257,12 @@ mod tests {
         let mut rows = app.home_attention();
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].message, "Halo 3 disc: 3 maps could not be converted");
-        assert_eq!(rows[0].action.label(), "Open Imports");
+        assert_eq!(rows[0].action.label(), "Show it");
         app.imports.query = "something else".into();
-        app.imports.note = Some("old refusal".into());
         rows.remove(0).action.run(&mut app);
         assert!(app.imports_visible());
         assert_eq!(Game::all()[app.imports.tab], Game::Halo3);
-        assert!(app.imports.query.is_empty() && app.imports.only_problems);
-        assert!(app.imports.note.is_none());
+        assert!(app.imports.query.is_empty() && app.imports.show == Show::Needs);
         assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
         let maps = app.imports_rows(Game::Halo3, false);
         let selected = maps.iter().find(|r| Some(&r.stem) == app.imports.picked.as_ref()).unwrap();
@@ -299,7 +288,8 @@ mod tests {
         assert_eq!(row.action.label(), "Retry");
         row.action.run(&mut app);
         assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
-        assert_eq!(app.take_games_source(), Some(id));
+        let rows = app.games_rows();
+        assert_eq!(app.games_picked(&rows).map(|r| r.id.clone()), Some(id));
         assert!(rescan() && app.content_progress().is_none());
     }
 

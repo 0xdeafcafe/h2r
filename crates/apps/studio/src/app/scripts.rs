@@ -7,8 +7,10 @@
 //! (`hs::Scenario::read`), the builtin and type tables from the source's
 //! `default.xbe` (`editor_core::MapSource::executable`,
 //! `hs::Catalog::from_xbe`), read when the map opens and never kept on
-//! disk. Builtins no scenario calls take names only from a script
-//! documentation listing the user points at (`hs::Naming`). "Open in VS
+//! disk. The builtins this map does not call take their names from the
+//! disc's other maps (`names`), from the tables `hs::identified` checks
+//! against the executable, and from a script documentation listing the user
+//! points at (`hs::Naming`). "Open in VS
 //! Code" and "Open in Zed" write the scripts as a working copy
 //! (`app::external`).
 //!
@@ -17,12 +19,18 @@
 //! game or another program is the native build's, and
 //! `app/browser/scripts.rs` has what the page does in its place.
 
+#[cfg(feature = "native")]
+pub mod names;
+#[cfg(not(feature = "native"))]
+#[path = "scripts/no_names.rs"]
+pub mod names;
 pub mod nav;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use hs::{Catalog, Expression, GlobalIndex, Item, ItemSource, Literal, Naming, ScriptDoc};
+use hs::{Catalog, Expression, GlobalIndex, Item, ItemSource, Learnt, Literal, Naming, ScriptDoc};
 use map::TagId;
 use scenario_edit::BlockKind;
 use scenario_edit::layout;
@@ -113,6 +121,8 @@ pub struct Loaded {
     pub tables: hs::Scenario,
     pub catalog: Catalog,
     pub naming: Naming,
+    /// What the disc's other maps call the builtins.
+    pub learnt: Arc<Learnt>,
     /// The documentation listing, when one is set: as read, or why not.
     pub doc: Option<(PathBuf, Result<ScriptDoc, String>)>,
     /// Globals, then scripts, in table order.
@@ -135,6 +145,8 @@ pub struct ScriptsTool {
     pub(crate) drafts: RefCell<nav::Drafts>,
     /// The script documentation listing to name builtins from.
     pub doc_path: Option<PathBuf>,
+    /// The builtins' names from every map of the disc and the Map Pack.
+    pub names: names::Names,
     /// The working copy an outside editor has (`app::external`).
     #[cfg(feature = "native")]
     pub external: Option<super::external::WorkingCopy>,
@@ -160,8 +172,10 @@ pub enum ScriptAction {
     Select(Item),
     /// Follow link `link` of a definition's source.
     Follow { item: Item, link: usize },
-    /// Name builtins from this listing, or (`None`) from scenarios only.
+    /// Name builtins from this listing too, or (`None`) without one.
     SetDoc(Option<PathBuf>),
+    /// Read the names of the builtins off the disc's maps, after that failed.
+    LearnNames,
     /// Write the working copy and open it in `code`, `zed` or (`None`)
     /// any editor, at the shown definition.
     #[cfg(feature = "native")]
@@ -250,6 +264,7 @@ impl Loaded {
             map: name.to_owned(),
             executable: at,
             naming: Naming::new(&catalog, None),
+            learnt: Arc::default(),
             catalog,
             tables,
             doc: None,
@@ -259,11 +274,21 @@ impl Loaded {
         Ok(loaded)
     }
 
-    /// Name the builtins again, from this listing or from scenarios only.
+    /// Name the builtins again, with what the other maps call them.
+    pub fn learn(&mut self, learnt: Arc<Learnt>) {
+        self.learnt = learnt;
+        self.name_again();
+    }
+
+    /// Name the builtins again, from this listing or without one.
     pub fn set_doc(&mut self, path: Option<&Path>) {
         self.doc = path.map(|p| (p.to_owned(), read_doc(p)));
+        self.name_again();
+    }
+
+    pub(super) fn name_again(&mut self) {
         let doc = self.doc.as_ref().and_then(|(_, d)| d.as_ref().ok());
-        self.naming = Naming::new(&self.catalog, doc);
+        self.naming = Naming::of(&self.catalog, &self.learnt, doc);
     }
 
     pub fn entry(&self, item: Item) -> Option<&Entry> {
@@ -583,6 +608,13 @@ impl super::App {
             None => (None, None, None),
         };
         self.scripts.state = state;
+        self.scripts.edit = match &self.scripts.state {
+            Some(Ok(l)) => header.and_then(Result::ok).map(|(base, header)| {
+                super::script_edit::Doc::new(l.tables.clone(), base, header)
+            }),
+            _ => None,
+        };
+        self.show_level_scripts();
         if let (Some(k), Some(Ok(l))) = (shown, &self.scripts.state) {
             self.scripts.selected = l
                 .entries
@@ -592,12 +624,6 @@ impl super::App {
         }
         self.scripts_hold_names();
         self.scripts.compile = None;
-        self.scripts.edit = match &self.scripts.state {
-            Some(Ok(l)) => header.and_then(Result::ok).map(|(base, header)| {
-                super::script_edit::Doc::new(l.tables.clone(), base, header)
-            }),
-            _ => None,
-        };
         (self.scripts.recordings, self.scripts.recording_doc) = match recordings {
             None => (None, None),
             Some(Ok((rows, doc))) => (Some(Ok(rows)), Some(doc)),
@@ -630,12 +656,14 @@ impl super::App {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
             None => Err("no disc image or folder of maps is open".to_owned()),
         };
-        Loaded::read(
+        let mut read = Loaded::read(
             &name,
             &mut map,
             executable,
             self.scripts.doc_path.as_deref(),
-        )
+        )?;
+        read.learn(self.scripts.names.learnt.clone());
+        Ok(read)
     }
 
     /// The scenario payload's address and table header, from the source.
@@ -670,7 +698,7 @@ impl super::App {
                 };
                 l.set_doc(path.as_deref());
                 let line = match (&l.doc, &l.naming.report) {
-                    (None, _) => Ok("builtins named from scenarios only".to_owned()),
+                    (None, _) => Ok("builtins named without a listing".to_owned()),
                     (Some((_, Err(e))), _) => Err(e.clone()),
                     (Some((p, Ok(_))), Some(r)) => Ok(format!(
                         "{}: {} entries, {} builtins named by signature",
@@ -698,6 +726,7 @@ impl super::App {
                     self.scripts.selected = Some(*item);
                 }
             }
+            ScriptAction::LearnNames => self.learn_script_names_again(),
             ScriptAction::Reread => {
                 self.scripts.for_rev = None;
                 self.sync_scripts();

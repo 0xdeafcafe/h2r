@@ -10,14 +10,14 @@ use super::{bad, no_doc, open};
 use crate::App;
 use crate::app::in_hands::seen::{Way, Wears};
 use crate::api::{MethodDef, P, Reply, RpcError, def};
-use crate::app::bitmap_preview::{FarPaint, looks};
+use crate::app::bitmap_preview::{FarPaint, NONE, Subject, User, looks, thing_of, things};
 use crate::app::model_view::Orbit;
 
 pub(super) const SEEN: MethodDef = def(
     m::PIXELS_SEEN,
-    "The object that wears the picture in front, everywhere the game shows it. A weapon has four `ways`: hands (its own model for whoever holds it, in the hands of `player`), held (in the hand of someone else), ground, and far (the copy that is drawn from far away); another object has the last two. Each says how many `faces` it has, and in `wears` whether it shows the same picture, a picture of its own (`picture` and its `size`) or none; `lacks` is why it is not just as in the game, `why` why it is not seen that way at all. `models` and `pictures` count the different ones among them. `painted`, on the one with a picture of its own from far, says whether that has what is painted on the picture in front: no, behind (more was painted since) or yes; it is left out when nothing is painted. `paint_far` puts it there first, as one step in a layer of its own (`From <name>`, made again each time), taken over by its place on the thing: `far` is the tag of the picture that took it, for pixels.save, and the picture in front stays. `players` are who can hold it. `way` and `player` of pixels.view and bitmap.preview show one of them on the page, to paint on. `out` writes them side by side as one PNG (outside Git), each `size` large, the paint that is not saved on them; `at` is where in it each one starts. With `game` those the game's renderer can draw are its own, glow and shine and all, at `seconds` on the clock of what moves in them, and `game` in each way says which are; the others, and all without it, are drawn by their colours: see bitmap.preview",
-    r#"{"tag?":"string (bitm:<path>; opened when it is not the document)","player?":"integer (of players)","paint_far?":"boolean (default false)","size?":"[w, h] (16 to 2048, default [360, 240])","game?":"boolean (default false)","seconds?":"number (default 0)","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","object":"string (group:path)","models":"integer","pictures":"integer","players":"[{player,name,on}]","ways":"[{way,title,faces?,wears?:same|other|none,picture?,size?,painted?:no|behind|yes,lacks?,why?,at?:[x,y],game?}]","way":"string|null","far?":"string (bitm:<path>)","file?":"string"}"#,
+    "The object that wears the picture in front, everywhere the game shows it. A weapon has four `ways`: hands (its own model for whoever holds it, in the hands of `player`), held (in the hand of someone else), ground, and far (the copy that is drawn from far away); another object has the last two. Each says how many `faces` it has, and in `wears` whether it shows the same picture, a picture of its own (`picture` and its `size`) or none; `lacks` is why it is not just as in the game, `why` why it is not seen that way at all. A weapon with no arms or pose is seen in your hands as it lies, and `set_up` is the field of the object's tag that has them (a list, for tag.elements and tag.set). `models` and `pictures` count the different ones among them. `painted`, on the one with a picture of its own from far, says whether that has what is painted on the picture in front: no, behind (more was painted since) or yes; it is left out when nothing is painted. `paint_far` puts it there first, as one step in a layer of its own (`From <name>`, made again each time), taken over by its place on the thing: `far` is the tag of the picture that took it, for pixels.save, and the picture in front stays. `players` are who can hold it: the players it has hands for, then, numbered from 100, whoever in this level is given it. `way` and `player` of pixels.view and bitmap.preview show one of them on the page, to paint on. `out` writes them side by side as one PNG (outside Git), each `size` large, the paint that is not saved on them; `at` is where in it each one starts. With `game` those the game's renderer can draw are its own, glow and shine and all, at `seconds` on the clock of what moves in them, and `game` in each way says which are; the others, and all without it, are drawn by their colours: see bitmap.preview. `worn_by` is all of this level that wears the picture, models and the level's own surfaces: `thing` names each, `placed` says the level's palettes have it, and the one that is `on` is what the page paints on and what the ways are of. `thing` puts another on first. A picture that only surfaces wear has no ways, and `why` says so",
+    r#"{"tag?":"string (bitm:<path>; opened when it is not the document)","thing?":"string (of worn_by)","player?":"integer (of players)","paint_far?":"boolean (default false)","size?":"[w, h] (16 to 2048, default [360, 240])","game?":"boolean (default false)","seconds?":"number (default 0)","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","object":"string (group:path)","models":"integer","pictures":"integer","players":"[{player,name,on}]","ways":"[{way,title,faces?,wears?:same|other|none,picture?,size?,painted?:no|behind|yes,lacks?,set_up?,why?,at?:[x,y],game?}]","way":"string|null","worn_by":"[{thing,name,surface,placed,on}]","why?":"string","far?":"string (bitm:<path>)","file?":"string"}"#,
     r#"{"tag":"bitm:objects\\weapons\\multiplayer\\pogo\\unsc\\pogo_unsc","size":[96,64],"out":"$OUT/seen.png"}"#,
 );
 
@@ -58,12 +58,31 @@ pub(super) fn seen(app: &mut App, p: &P) -> Reply {
     }
     app.pixels_doc().map_err(no_doc)?;
     let size = super::size_of(p, [360, 240])?;
+    if let Some(thing) = p.opt_str("thing")? {
+        let users = app.bitmap_users(&tag).map_err(bad)?;
+        if !users.iter().any(|u| u.key() == thing) {
+            return Err(bad(format!("thing {thing:?} does not wear it: see worn_by")));
+        }
+        app.bitmap_preview.pick(&tag, Subject::User(thing.to_owned()));
+    }
+    let users = app.bitmap_users(&tag).unwrap_or_default();
+    let on = thing_of(&users, &app.bitmap_preview_subject(&users)).map(User::key);
+    let worn_by = things(&users).into_iter().map(|u| {
+        let key = u.key();
+        let on = on.as_ref() == Some(&key);
+        json!({"thing": key, "name": u.label(), "surface": u.surface.is_some(), "placed": u.in_scenario, "on": on})
+    });
+    let worn_by: Vec<Value> = worn_by.collect();
+    // What only the level wears is seen where it is.
+    if !worn_by.is_empty() && users.iter().all(|u| u.surface.is_some()) {
+        return Ok(json!({"tag": tag, "object": null, "models": 0, "pictures": 0, "players": [], "ways": [], "way": null, "worn_by": worn_by, "why": NONE}));
+    }
     show(app, p, None)?;
     let far = if p.bool("paint_far")? { Some(app.bitmap_paint_far().map_err(bad)?) } else { None };
     let ways = app.bitmap_ways_now().map_err(bad)?;
     let object = app.shown_tags().tag(ways.object).map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), ways.path));
     let each = ways.each.iter().map(|(way, sight)| {
-        let mut row = json!({"way": way.id(), "title": way.label(ways.weapon)});
+        let mut row = json!({"way": way.id(), "title": ways.title(*way)});
         match sight {
             Err(why) => row["why"] = json!(why),
             Ok(sight) => {
@@ -89,12 +108,14 @@ pub(super) fn seen(app: &mut App, p: &P) -> Reply {
                 if let Some(why) = &sight.lacks {
                     row["lacks"] = json!(why);
                 }
+                if let Some(field) = ways.set_up(*way) {
+                    row["set_up"] = json!(field);
+                }
             }
         }
         row
     });
     let mut rows: Vec<Value> = each.collect();
-    let users = app.bitmap_users(&tag).unwrap_or_default();
     let mut out = json!({
         "tag": tag,
         "object": object,
@@ -102,6 +123,7 @@ pub(super) fn seen(app: &mut App, p: &P) -> Reply {
         "pictures": ways.counts[1],
         "players": ways.players.iter().map(|(n, name)| json!({"player": n, "name": name, "on": ways.player == Some(*n)})).collect::<Vec<_>>(),
         "way": app.bitmap_way(&users).map(Way::id),
+        "worn_by": worn_by,
     });
     if let Some(tag) = far {
         out["far"] = json!(tag);

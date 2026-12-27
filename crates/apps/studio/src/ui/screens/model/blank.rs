@@ -8,7 +8,7 @@ use map::{FourCC, TagId};
 
 use super::parts::{short, words_in};
 use super::side::names_tag;
-use super::{Desk, bring, free};
+use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
 use crate::app::{App, kinds};
 use crate::theme;
@@ -27,9 +27,6 @@ const WIDE: f32 = 400.0;
 /// The list of what it can start from.
 const LIST: &str = "##model-start-list";
 
-/// Why the ways that need a new model made rest.
-const NO_BOX: &str = "ick can't make a new model from nothing yet. Start from one in the game, and change its shape";
-
 /// What the status bar says meanwhile.
 pub(super) const HINT: &str = "Return picks a thing of the game to start from. What it still needs is at the right.";
 pub(super) const CELL: &str = "Nothing to draw yet";
@@ -37,6 +34,7 @@ pub(super) const CELL: &str = "Nothing to draw yet";
 #[derive(Default)]
 pub(super) struct Blank {
     pick: Pick,
+    build: build::Build,
     folded: bool,
 }
 
@@ -73,15 +71,19 @@ impl Blank {
         if bring::shows(cx.app, tag) {
             return bring::draw(cx, desk, tag);
         }
+        if build::shows(cx.app, tag) {
+            return self.build.document(cx, desk);
+        }
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
         let off = cx.app.no_model_start(tag);
         let no_file = cx.app.mesh_refusal(tag);
+        let no_build = no_file.as_deref().or(build::REFUSAL);
         let cards = [
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
-            ("model-start-box", Icon::Crate, "Build it here", "Starts with a box, 1 unit across", "Makes a box, and goes to Shape", Some(NO_BOX)),
+            ("model-start-build", Icon::Crate, "Build it here", "Pieces of the game's models, or drawn", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
         let step = PICTURE_ROW + space::ICON;
@@ -98,6 +100,7 @@ impl Blank {
             if (card.row(ui, wide).clicked || (enter && n == 0)) && off.is_none() {
                 match id {
                     "model-start-file" => bring::begin(cx, desk, tag),
+                    "model-start-build" => self.build.begin(cx, desk, tag),
                     _ => self.pick.open(ui, LIST),
                 }
             }
@@ -136,6 +139,9 @@ impl Blank {
         let ui = cx.ui;
         let Some((name, group)) = cx.app.shown_tags().tag(tag).map(|t| (t.name.clone(), t.group)) else { return };
         Row::new("blank-name", short(&name)).icon(class::icon(group)).note(&kinds::group_label(group)).list().does(&name).show(ui);
+        if build::shows(cx.app, tag) {
+            return self.build.side(cx, desk);
+        }
         self.needs(cx, desk, tag);
     }
 
@@ -198,7 +204,6 @@ pub(super) fn foot(id: &str) -> Option<&'static str> {
         "looks" => "Parts show here once there is a model. Each look says which version of each part it wears.",
         "damage" => "Parts show here once there is a model. Each has a share of its health, and what shows as it wears down.",
         "bumps" => "What it moves by and what shots hit show here once there is a model.",
-        "wrap" => "Where its faces lie on their pictures shows here once there is a model.",
         "clips" | "port" => "Its clips show here once there is a model.",
         _ => return None,
     })
@@ -219,7 +224,7 @@ mod tests {
 
     #[test]
     fn every_table_says_something_until_there_is_a_model() {
-        for id in ["looks", "damage", "bumps", "wrap", "clips", "port"] {
+        for id in ["looks", "damage", "bumps", "clips", "port"] {
             assert!(foot(id).is_some(), "{id}");
         }
         assert_eq!(foot("properties"), None);

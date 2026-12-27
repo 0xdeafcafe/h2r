@@ -789,7 +789,8 @@ fn is_source(path: &Path) -> bool {
 
 impl App {
     /// A file dropped on the window, or picked on Home. A disc is
-    /// Home's answer while it asks for one. A film opens in the
+    /// Home's answer while it asks for one, and one more game while Games
+    /// is in front. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
     /// picture goes on the one in front as a layer
     /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
@@ -804,6 +805,10 @@ impl App {
         if self.frame.disc_asked && self.home_front() && is_source(&path) {
             self.frame.disc_dropped = Some(path);
             return;
+        }
+        // With Games in front it is one more for the list.
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
+            return self.games_add(&path);
         }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);
@@ -1155,7 +1160,7 @@ impl App {
         }
         let n = ops.len();
         let label = if n == 1 {
-            format!("paste {:?}", objects[0].block)
+            format!("paste {}", objects[0].block.noun())
         } else {
             format!("paste {n} placements")
         };
@@ -1605,10 +1610,10 @@ impl App {
             ops.push(Op::Add { block: kind, entry });
         }
         self.session
-            .apply(Command { label: format!("move {kind:?} {from} to {to}"), ops, merge: None })
+            .apply(Command { label: format!("move {} {from} to {to}", kind.noun()), ops, merge: None })
             .map_err(|e| e.to_string())?;
         self.session.select(Some((kind, to)));
-        Ok(format!("moved {kind:?} {from} to {to}"))
+        Ok(format!("moved {} {from} to {to}", kind.noun()))
     }
 
     /// Element `from` of the list at `list` takes slot `to`: one undo
@@ -1928,8 +1933,8 @@ impl App {
                 #[cfg(feature = "native")]
                 self.palette_placed(&[asset.strip_prefix("tag:").unwrap_or(asset).to_owned()]);
                 Ok(format!(
-                    "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
-                    at[0], at[1], at[2]
+                    "placed {name} as {} {index} at {:.2}, {:.2}, {:.2}",
+                    kind.noun(), at[0], at[1], at[2]
                 ))
             }
             #[cfg(feature = "native")]
@@ -2090,6 +2095,9 @@ impl App {
         // Fog: the handle that is held is let go of.
         if self.fog.drag.take().is_some() {
             return self.fog_let_go();
+        }
+        if self.world_tool() == WorldTool::Fog && self.mist_step_out() {
+            return;
         }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {

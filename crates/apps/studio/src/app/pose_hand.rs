@@ -1,4 +1,4 @@
-//! What a drag, a typed turn and a pose from a clip do to the character on
+//! What a drag, a turn and a pose from a clip do to the character on
 //! the Rig screen (docs/apps/studio/design/rig.md): each is one step of
 //! Undo, however long the drag, and with **Mirror** the other side of the
 //! character does the same in that step.
@@ -13,7 +13,7 @@ use tags::anim_sample::hamilton;
 use super::App;
 use super::anim::AnimError;
 use super::anim::player::{Chain, Clip, Entry};
-use super::pose::{Space, conj, mirror_values, opposite, unit};
+use super::pose::{conj, mirror_values, opposite, unit};
 
 /// The clips of the character's graphs, read once for each change of them.
 pub(super) struct PoseChain {
@@ -96,30 +96,6 @@ impl App {
         }
         let name = nodes.first().map_or_else(String::new, |n| self.pose_bone_name(*n));
         self.pose_title(before, format!("Reset {name}"));
-        Ok(())
-    }
-
-    /// Turn `node` by `degrees` about `axis` (0 x, 1 y, 2 z), of its own or
-    /// of the scene, one step; with `both`, its other side the same way.
-    pub fn pose_turn_by(&mut self, node: usize, axis: usize, degrees: f32, space: Space, both: bool) -> Result<(), AnimError> {
-        let (local, _) = self.pose_local(node)?;
-        let (s, c) = (degrees.to_radians() * 0.5).sin_cos();
-        let mut turn = [0.0, 0.0, 0.0, c];
-        turn[axis.min(2)] = s;
-        let to = match space {
-            Space::Local => hamilton(local, turn),
-            Space::World => {
-                // Turned in the scene, then seen from its parent again.
-                let now = self.pose_world()?[node].0;
-                let above = hamilton(now, conj(local));
-                hamilton(conj(above), hamilton(turn, now))
-            }
-        };
-        let gesture = self.pose_drag()?;
-        self.pose_put(node, Kind::Rotation, to, gesture)?;
-        if both {
-            self.pose_across(&[node], gesture)?;
-        }
         Ok(())
     }
 

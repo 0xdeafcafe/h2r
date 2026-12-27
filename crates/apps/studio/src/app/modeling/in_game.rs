@@ -14,6 +14,10 @@ impl App {
         if self.modeling.for_rev != Some(self.session.world_rev()) {
             return None;
         }
+        // One made of a file reaches a game with the file.
+        if self.modeling.session.is_apart(t) {
+            return None;
+        }
         let class = self.modeling.session.class(t)?;
         in_game(t, class, self.play_edits_blocked().as_deref(), self.pairing.pending.as_slice())
     }

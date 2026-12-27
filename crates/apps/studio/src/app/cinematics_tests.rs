@@ -11,7 +11,7 @@ use agent_proto::sim::SessionKind;
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::fixture::{Builtin, Exe, Tables};
 use editor_core::Status;
-use scenario_edit::fixture;
+use scenario_edit::{fixture, geometry};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 

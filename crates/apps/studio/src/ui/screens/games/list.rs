@@ -1,0 +1,370 @@
+//! The list of games, under the tools that add one and narrow it.
+
+use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
+
+use super::{Ask, Games, Keep};
+use crate::app::films::size_line;
+use crate::app::games::{Next, Row, Said, Show, State, What};
+use crate::app::games_keep::Keeping;
+use crate::ui::file_dialog::NO_WINDOW;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level as Meant};
+use crate::ui::kit::field::search;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tabs;
+use crate::ui::kit::things::{self, Banner, Columns, Dot, THING, Thing};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::shell::Cx;
+use cmd_import::Game;
+
+const FIND: &str = "Search games and levels";
+const FIND_W: f32 = 200.0;
+const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
+const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
+pub(super) const REVEAL: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in its folder" };
+
+/// The name of a group of rows, and what is true of all of them.
+fn group(game: Option<Game>) -> (&'static str, &'static str) {
+    const ONCE: &str = "Converted once, then opens like the rest";
+    match game {
+        Some(Game::Halo2) => ("Halo 2", "Opens as it is, straight from the disc"),
+        Some(Game::Halo1) => ("Halo", ONCE),
+        Some(Game::Halo3) => ("Halo 3", ONCE),
+        Some(Game::CampaignEvolved) => ("Halo: Campaign Evolved", "Looked into, and one level can be brought in"),
+        None => ("Not games", "ick could not read these"),
+    }
+}
+
+/// How a row stands, by its dot.
+pub(super) fn dot(state: &State) -> Dot {
+    match state {
+        State::Ready | State::InGame | State::Kept => Dot::Good,
+        State::Converting(_) => Dot::Busy,
+        State::New | State::Next(_) | State::Missing => Dot::Waits,
+        State::Part | State::Older | State::Gone | State::Unchecked => Dot::Care,
+        State::Failed | State::Stopped(_) => Dot::Bad,
+        State::Unread(_) => Dot::Off,
+    }
+}
+
+impl Games {
+    pub(super) fn list_tools(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
+        let ui = cx.ui;
+        let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+        let needs = self.rows.iter().filter(|r| r.needs()).count();
+        let mut ask = None;
+        bar::tools(ui, "games-more", cx.room[0], FIND_W, |end, _| match end {
+            bar::End::Left => {
+                let add = Button::new("games-add", ADD.0, ADD.1).tone(Tone::Primary).key(Bound::Own("Cmd+O")).off(off);
+                if bar::centred(ui, size::BUTTON, || add.show(ui)) {
+                    ask = Some(Ask::Add);
+                }
+                bar::next(ui);
+                if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
+                    ask = Some(Ask::Look);
+                }
+                bar::gap(ui);
+                let need = if needs > 0 { format!("Need you {needs}") } else { "Need you".to_owned() };
+                let words = [("All", "Every game"), (need.as_str(), "Those that something went wrong with"), ("Ready", "Those with levels that open")];
+                let show = &mut cx.app.imports.show;
+                let on = Show::ALL.iter().position(|s| s == show).unwrap_or(0);
+                if let Some(n) = tabs::switch(ui, "games-show", &words, on) {
+                    *show = Show::ALL[n];
+                }
+            }
+            bar::End::Right => bar::centred(ui, size::SEARCH, || {
+                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, FIND_W);
+            }),
+        });
+        ask
+    }
+
+    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let kept = kept(cx);
+        let mut ask = said(cx).or(kept);
+        let top = ui.cursor_screen_pos()[1];
+        let room = [cx.room[0], (cx.room[1] - (top - y)).max(1.0)];
+        ui.set_cursor_screen_pos([x, top]);
+        if self.shown.is_empty() || self.bare() {
+            return self.nothing(cx, room).or(ask);
+        }
+        let rows = self.rows.clone();
+        let shown: Vec<&Row> = self.shown.iter().map(|n| &rows[*n]).collect();
+        let sizes: Vec<String> = shown.iter().map(|r| if r.bytes > 0 { size_line(r.bytes) } else { String::new() }).collect();
+        let words: Vec<(String, String, String)> = shown.iter().map(|r| (format!("games-row-{}", r.id), r.holds(), r.says())).collect();
+        let no_window = (!cx.studio.dialogs).then_some(NO_WINDOW);
+        let things: Vec<Thing<'_>> = shown
+            .iter()
+            .zip(&words)
+            .zip(&sizes)
+            .map(|((row, (id, has, state)), size)| Thing {
+                id,
+                icon: if row.disc { Icon::Disc } else { Icon::Folder },
+                tip: Tip::new(&row.name, "Shows its levels. Double-click opens the one you had open last"),
+                place: &row.place,
+                has,
+                dot: dot(&row.state),
+                state,
+                size,
+                act: row.next().map(Next::words),
+                off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
+            })
+            .collect();
+        // The scroll bar's room is kept, so the heads stand over the rows.
+        let wide = room[0] - ui.clone_style().scrollbar_size();
+        let columns = Columns::of(ui, &things, wide);
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        if !columns.under() {
+            things::heads(ui, &columns, room[0]);
+        }
+        let used = ui.cursor_screen_pos()[1] - top;
+        let focused = cx.focused && !self.in_levels;
+        scroll(ui, "##games-list", [room[0], (room[1] - used).max(1.0)], || {
+            let mut last = None;
+            for (row, thing) in shown.iter().zip(&things) {
+                if last != Some(row.game) {
+                    let (name, note) = group(row.game);
+                    things::group(ui, name, note, wide);
+                    last = Some(row.game);
+                }
+                let on = self.picked().is_some_and(|p| p.id == row.id);
+                if on && std::mem::take(&mut self.go) {
+                    in_sight(ui);
+                }
+                let hit = thing.show(ui, &columns, wide, on, focused);
+                if hit.on.clicked || (hit.on.asks_menu(ui) && !on) {
+                    self.in_levels = false;
+                    ask = Some(Ask::Pick(row.id.clone()));
+                }
+                let twice = hit.on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && row.open() > 0;
+                if twice {
+                    ask = Some(Ask::Open(row.id.clone(), None));
+                }
+                if let Some(next) = row.next().filter(|_| hit.act || hit.on.key(ui, K::Enter)) {
+                    ask = Some(Ask::Do(row.id.clone(), next));
+                }
+                if let Some(_menu) = menu::context(ui, thing.id, &hit.on) {
+                    ask = self.row_menu(cx, row).or(ask.take());
+                }
+            }
+            if let Some(back) = put_back(cx, wide) {
+                ask = Some(back);
+            }
+        });
+        ask
+    }
+
+    /// What can be done to a row, on its right-click menu.
+    fn row_menu(&self, cx: &Cx<'_, '_>, row: &Row) -> Option<Ask> {
+        let ui = cx.ui;
+        let id = || row.id.clone();
+        let mut ask = None;
+        if let Some(next) = row.next() {
+            let (words, does) = next.words();
+            let key = match next {
+                Next::Convert | Next::Update => Bound::Own("U"),
+                _ => Bound::Own("Return"),
+            };
+            if MenuRow::new("games-next", words).does(does).icon(icon(next)).key(key).show(ui) {
+                ask = Some(Ask::Do(id(), next));
+            }
+        }
+        if row.open() > 0 && row.next() != Some(Next::Open) {
+            let (words, does) = Next::Open.words();
+            if MenuRow::new("games-open", words).does(does).icon(Icon::Level).show(ui) {
+                ask = Some(Ask::Open(id(), None));
+            }
+        }
+        if row.converts() && MenuRow::new("games-again", "Convert it again").icon(Icon::Repeat).does(AGAIN).off(converting(&row.state)).show(ui) {
+            ask = Some(Ask::Convert(id(), What::all()));
+        }
+        if row.deletes() && MenuRow::new("games-delete-some", DELETE.0).icon(Icon::Remove).does(DELETE.1).key(Bound::Own("D")).off(cx.app.games_delete_off(row)).show(ui)
+        {
+            ask = Some(Ask::Delete(id(), Vec::new()));
+        }
+        if row.store.is_some() && MenuRow::new("games-log", "Its log").icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
+            ask = Some(Ask::Show(super::LOG));
+        }
+        let nowhere = (row.path.as_os_str().is_empty() || row.state == State::Gone).then_some("It is not there");
+        if MenuRow::new("games-reveal", REVEAL).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
+            ask = Some(Ask::Reveal(row.path.clone()));
+        }
+        menu::rule(ui);
+        let stays = cx.app.games_stays(row);
+        if MenuRow::new("games-off", "Take it off the list\u{2026}").icon(Icon::Remove).does(OFF).key(Bound::Own("Backspace")).off(stays).show(ui) {
+            ask = Some(Ask::TakeOff(id()));
+        }
+        ask
+    }
+
+    /// There is no game at all: what is listed is only what could be added.
+    fn bare(&self) -> bool {
+        self.rows.iter().all(|r| r.state == State::Missing)
+    }
+
+    fn nothing(&self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Option<Ask> {
+        let ui = cx.ui;
+        if !self.bare() {
+            let act = Some(("Show everything", "Empties the search and shows every game"));
+            let needs = cx.app.imports.show == Show::Needs && cx.app.imports.query.is_empty();
+            let (words, hint) =
+                if needs { ("Nothing needs you", "Every game here is as it should be") } else { ("Nothing here fits", "Try a game, a level or a folder") };
+            return feedback::empty(ui, "games-everything", Icon::Search, words, hint, act, room).then_some(Ask::Everything);
+        }
+        if cx.app.content_scanning() {
+            feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", None, room);
+            return None;
+        }
+        let act = cx.studio.dialogs.then_some(ADD);
+        let hint = "The .iso of the Xbox disc, or the folder its .map files are in. It is read where it is, and not changed";
+        feedback::empty(ui, "games-first", Icon::Disc, "Add your Halo 2 disc", hint, act, room).then_some(Ask::Add)
+    }
+}
+
+pub(super) const AGAIN: &str = "Makes every level of it again from the start. Your own levels stay as they are";
+pub(super) const DELETE: (&str, &str) =
+    ("Delete levels\u{2026}", "Picks converted levels to delete, and says how much room that gives back. The game itself, your own levels and your packages stay");
+pub(super) const OFF: &str = "Its disc, the levels converted from it and your packages stay";
+
+pub(super) fn converting(state: &State) -> Option<&'static str> {
+    matches!(state, State::Converting(_) | State::Next(_)).then_some("It is being converted, or is about to be")
+}
+
+fn icon(next: Next) -> Icon {
+    match next {
+        Next::Open => Icon::Level,
+        Next::Convert => Icon::Download,
+        Next::Update | Next::Retry => Icon::Refresh,
+        Next::Fix => Icon::Warning,
+        Next::Find => Icon::Search,
+        Next::Add => Icon::Add,
+    }
+}
+
+/// Bring the row at the cursor into the list's sight.
+fn in_sight(ui: &Ui) {
+    let at = ui.cursor_screen_pos()[1] - ui.window_pos()[1];
+    let tall = ui.window_size()[1];
+    if at < size::BAND {
+        ui.set_scroll_y((ui.scroll_y() + at - size::BAND).max(0.0));
+    } else if at + THING > tall {
+        ui.set_scroll_y(ui.scroll_y() + at + THING - tall);
+    }
+}
+
+/// What came of what was asked for last, over the list.
+fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    let ui = cx.ui;
+    let width = cx.room[0];
+    if let Some(place) = cx.app.games_adding() {
+        let about = format!("ick is finding out what is in {}.", place.display());
+        Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
+        return None;
+    }
+    if let Some(files) = cx.app.games_copying() {
+        let words = format!("Looking for {files}");
+        let about = "Each one found is checked against the levels that use it, then copied in beside them. The levels are tried again after that.";
+        Banner { level: Meant::Info, words: &words, amount: "", bar: Some(None), about, note: "", acts: &[] }.show(ui, width);
+        return None;
+    }
+    let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+    let close = Button::new("games-heard", "Close", "Puts this away");
+    match cx.app.games.said.clone()? {
+        Said::NoGame(path, why) => {
+            let name = super::details::leaf(&path);
+            let words = format!("{name} is not a game ick reads");
+            let about = format!("{}. ick reads the discs of Halo 2, Halo and Halo 3, and folders of their .map files.", why.trim_end_matches('.'));
+            let acts = [Button::new("games-another", "Choose another\u{2026}", ADD.1).tone(Tone::Primary).off(off), close];
+            let banner = Banner { level: Meant::Error, words: &words, amount: "", bar: None, about: &about, note: "", acts: &acts };
+            banner.show(ui, width).map(|n| if n == 0 { Ask::Add } else { Ask::Heard })
+        }
+        Said::Refused(why) | Said::NotCopied(why) => {
+            let words = if matches!(cx.app.games.said, Some(Said::NotCopied(_))) { "It is still missing" } else { "That did not start" };
+            let banner = Banner { level: Meant::Warning, words, amount: "", bar: None, about: &why, note: "", acts: &[close] };
+            banner.show(ui, width).map(|_| Ask::Heard)
+        }
+    }
+}
+
+/// How a move of the converted levels stands, and that their folder can't
+/// be reached.
+fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+    let ui = cx.ui;
+    let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
+    let (level, words, amount, bar, about, acts) = match cx.app.games_keeping() {
+        Keeping::Still => return None,
+        Keeping::Moving { to, far, left, stopping } => {
+            let words = if far.clearing { "Removing the converted levels from where they were" } else { "Moving the converted levels" };
+            let amount = if far.total == 0 { String::new() } else { format!("{} of {}", size_line(far.done), size_line(far.total)) };
+            let share = (far.total > 0).then(|| (far.done as f64 / far.total as f64) as f32);
+            let left = left.map_or_else(String::new, |l| format!("{l}. "));
+            let about = format!("{left}They go to {}. You can keep working, and they open meanwhile. Nothing is converted or deleted until it is done.", to.display());
+            let stop = Button::new("games-keep-stop", "Stop", "Stops after the file it is on. It can go on from there")
+                .off(stopping.then_some("It stops after the file it is on"));
+            (Meant::Info, words, amount, Some(share), about, vec![(stop, Keep::Stop)])
+        }
+        Keeping::Paused { to, why, cleared } => {
+            let rest = if cleared {
+                format!("They are in {} and open from there. Some files are left where they were, and go when you go on.", to.display())
+            } else {
+                format!("They were going to {}. They still open from where they were, and what was copied is kept.", to.display())
+            };
+            let (level, about) = why.map_or((Meant::Info, rest.clone()), |why| (Meant::Warning, format!("{}. {rest}", why.trim_end_matches('.'))));
+            let mut acts = vec![(Button::new("games-keep-on", "Go on", "Moves the rest, from where it was").tone(Tone::Primary), Keep::GoOn)];
+            if !cleared {
+                acts.push((Button::new("games-keep-leave", "Leave them where they were", "Removes what was copied. The converted levels stay as they are"), Keep::Leave));
+            }
+            (level, "Moving the converted levels has stopped", String::new(), None, about, acts)
+        }
+        Keeping::Away(path) => {
+            let about = format!(
+                "They are kept in {}. Connect its disk, or say where the folder is now. None of them opens until then, and nothing is converted.",
+                path.display()
+            );
+            let acts = vec![
+                (Button::new("games-keep-look", "Look again", "Looks whether the folder is there").tone(Tone::Primary), Keep::Look),
+                (Button::new("games-keep-find", "Find it\u{2026}", "Picks the folder they are in now").off(off), Keep::Find),
+            ];
+            (Meant::Warning, "The converted levels can't be reached", String::new(), None, about, acts)
+        }
+    };
+    let buttons: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
+    let banner = Banner { level, words, amount: &amount, bar, about: &about, note: "", acts: &buttons };
+    banner.show(ui, cx.room[0]).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
+}
+
+/// The end of the list, where some were taken off it.
+fn put_back(cx: &Cx<'_, '_>, width: f32) -> Option<Ask> {
+    let ui = cx.ui;
+    let count = cx.app.games_taken_off();
+    if count == 0 {
+        return None;
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let words = if count == 1 { "Put back the one you took off".to_owned() } else { format!("Put back the {count} you took off") };
+    let button = Button::new("games-put-back", &words, "Lists them again, where ick finds them").tone(Tone::Link);
+    ui.set_cursor_screen_pos([x + (width - button.natural(ui)) * 0.5, y + space::EDGE]);
+    let hit = button.show(ui);
+    end_at(ui, [x, y + 2.0 * space::EDGE + size::BUTTON]);
+    hit.then_some(Ask::PutBack)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn red_is_for_what_went_wrong_alone() {
+        assert_eq!(dot(&State::Failed), Dot::Bad);
+        assert_eq!(dot(&State::Stopped("no room".into())), Dot::Bad);
+        for state in [State::New, State::Older, State::Gone, State::Unread("why".into()), State::Next("Halo 3".into())] {
+            assert_ne!(dot(&state), Dot::Bad, "{state:?}");
+        }
+    }
+}

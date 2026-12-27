@@ -416,7 +416,7 @@ pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action
             game: "halo2",
             stem: entry.stem.to_ascii_lowercase(),
             id: format!("level:h2:{}", entry.stem),
-            label: entry.label.to_owned(),
+            label: entry.label.to_string(),
             detail: format!("{}.map · {}", entry.stem, entry.group.label()),
             source: "Opened",
             action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectMap(entry.stem.to_owned()) },
@@ -443,7 +443,7 @@ pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action
             game: "halo1",
             stem: entry.stem.to_ascii_lowercase(),
             id: format!("level:h1:{}", entry.stem),
-            label: entry.label.to_owned(),
+            label: entry.label.to_string(),
             detail: format!("{}.map · Halo 1", entry.stem),
             source: "Opened",
             action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectHalo1Map(entry.stem.to_owned()) },
@@ -915,7 +915,7 @@ impl App {
                     .scenario()
                     .is_some_and(|s| index < s.block(kind).len())
                 {
-                    return self.error(format!("no {kind:?} placement {index}"));
+                    return self.error(format!("no {} {index}", kind.noun()));
                 }
                 self.run(Action::Select(Some((kind, index))));
                 self.frame_selection();
@@ -993,7 +993,7 @@ impl App {
     ) {
         let def = layout::block(block);
         let Some(pos) = def.role(Role::Position) else {
-            return self.error(format!("{block:?} has no position"));
+            return self.error(format!("{} has no position", block.noun()));
         };
         let mut ops = vec![Command::set(block, index, pos.name, Value::Vec3(position)).ops];
         if let Some(ypr) = ypr {
@@ -1002,16 +1002,16 @@ impl App {
             } else if let Some(r) = def.role(Role::Facing) {
                 ops.push(Command::set(block, index, r.name, Value::Float(ypr[0])).ops);
             } else {
-                return self.error(format!("{block:?} has no rotation or facing"));
+                return self.error(format!("{} has no rotation or facing", block.noun()));
             }
         }
         let command = Command {
-            label: format!("move {block:?} {index}"),
+            label: format!("move {} {index}", block.noun()),
             ops: ops.concat(),
             merge: None,
         };
         match self.session.apply(command) {
-            Ok(()) => self.info(format!("moved {block:?} {index}")),
+            Ok(()) => self.info(format!("moved {} {index}", block.noun())),
             Err(e) => self.error(e.to_string()),
         }
     }

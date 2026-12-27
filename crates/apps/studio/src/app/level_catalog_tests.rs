@@ -93,7 +93,7 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     assert_eq!(h1[0].0, "PC");
     assert!(h1[0].1[0].contains("Halo 1"), "the PC source's own card: {h1:?}");
     assert_eq!(h1[1], ("Custom Edition".to_owned(), vec!["Halo 1 \u{b7} Custom Edition".to_owned()]));
-    assert_eq!(h1[2], ("Custom Edition \u{b7} Multiplayer".to_owned(), vec!["mymap".to_owned()]));
+    assert_eq!(h1[2], ("Custom Edition \u{b7} Multiplayer".to_owned(), vec!["Mymap".to_owned()]));
     // A readable source opens its levels; the import card sits above them.
     let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
     let ce_level = &tab.groups[2].entries[0];
@@ -118,8 +118,8 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     app.set_content_for_test(found);
     let c = app.level_catalog("");
     let h1 = titles(&c, "halo1");
-    assert_eq!(h1[0], ("PC \u{b7} Campaign".to_owned(), vec!["a10".to_owned()]));
-    assert_eq!(h1[1], ("PC \u{b7} Multiplayer".to_owned(), vec!["bloodgulch".to_owned()]));
+    assert_eq!(h1[0], ("PC \u{b7} Campaign".to_owned(), vec!["Pillar of Autumn".to_owned()]));
+    assert_eq!(h1[1], ("PC \u{b7} Multiplayer".to_owned(), vec!["Blood Gulch".to_owned()]));
     assert!(matches!(c.tabs[0].groups[0].entries[0].what, What::Locked(_)));
     assert!(!id.is_empty());
 }
@@ -337,7 +337,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
             })
             .unwrap_or_else(|| panic!("no card {title}"))
     };
-    let (mymap, ascension) = (with(&app, "mymap"), with(&app, "ascension"));
+    let (mymap, ascension) = (with(&app, "Mymap"), with(&app, "ascension"));
     app.remember_level(Opened::of(&mymap));
     app.remember_level(Opened::of(&ascension));
     // A level whose source is no longer on disc.
@@ -349,7 +349,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     let catalog = app.level_catalog("");
     let shown = resolve(&recent, &catalog);
     let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
-    assert_eq!(titles, ["mymap", "ascension"]);
+    assert_eq!(titles, ["Mymap", "ascension"]);
     assert_eq!(shown[0].with, mymap);
     assert!(RECENT_SHOWN >= 1);
     // A level opened by its map's name finds the card that opens it by path.
@@ -361,7 +361,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     let shown = resolve(&recent, &catalog);
     // Once: the name's visit and the card's are one level.
     let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
-    assert_eq!(titles, ["ascension", "mymap"]);
+    assert_eq!(titles, ["ascension", "Mymap"]);
     assert_eq!(shown[0].with, ascension);
     // They were kept for the next run.
     let mut again = super::tags_side::RecentLevels::default();
@@ -534,6 +534,10 @@ fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     let empty = app.content_summary();
     assert_eq!((empty.levels, empty.to_import), (0, 0));
     assert_eq!(empty.state(), StartState::Empty);
+    assert!(empty.nothing_opens());
+    let waits = ContentSummary { to_import: 1, ..empty };
+    assert_eq!(waits.state(), StartState::MissingContent);
+    assert!(waits.nothing_opens(), "a game to bring in is no level yet");
 
     // A folder of sources not imported yet: missing content.
     let t = Temp::new("catalog-start-missing");
@@ -553,4 +557,20 @@ fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     assert_eq!(installing.state(), StartState::Installing);
     let ready = ContentSummary { scanned: true, levels: 3, ..ContentSummary::default() };
     assert_eq!(ready.state(), StartState::Ready);
+}
+
+/// A source that is not open lists its levels by the names their own files
+/// have, and still opens them by their map files.
+#[test]
+fn a_level_of_a_source_that_is_not_open_has_the_name_in_its_file() {
+    let t = Temp::new("catalog-seen");
+    let mut app = scanned(&t);
+    app.wait_level_pictures();
+    let path = app.content().unwrap().levels.iter().find(|s| s.levels.iter().any(|l| l.stem == "ascension")).unwrap().path.clone();
+    app.level_seen_for_test(&path, "ascension", super::map_cards::Seen { name: Some("The Tower".into()), picture: None });
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo2").unwrap();
+    let e = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "ascension").unwrap();
+    assert_eq!(e.title, "The Tower");
+    assert!(matches!(&e.what, What::Open(OpenWith::Content { map, .. }) if map == "ascension"), "{:?}", e.what);
 }

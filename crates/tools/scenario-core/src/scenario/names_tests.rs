@@ -9,7 +9,7 @@ use super::*;
 use crate::edit::{Command, History, Op};
 use crate::encounters::{Limits, Target, Val};
 use crate::fixture::{
-    fixture, fixture_at_end, fixture_with_encounters, fixture_with_named_volumes,
+    META, SCNR, SCNR_SIZE, fixture, fixture_at_end, fixture_with_encounters, fixture_with_named_volumes, sfile,
 };
 
 const WEAPONS: BlockKind = BlockKind::Weapons;
@@ -245,6 +245,43 @@ fn volume_names_use_the_maps_strings_and_add_their_own() {
     run(&mut h, &mut s, volume(0, None)).unwrap();
     assert_eq!(s.volumes.triggers[0].name, None);
     assert_eq!(saved(&src, &s).volumes.triggers[0].name, None);
+}
+
+/// A script finds a recording by the place the level has it at, under the
+/// name it has there.
+#[test]
+fn a_recording_is_found_as_the_levels_document_has_it() {
+    use content::level_doc::recordings::{BLOCK, RecordingDoc, RecordingsDoc};
+    let (at, stride) = (0xd00, BLOCK.1 as usize);
+    let mut b = fixture();
+    let payload = &mut b[sfile(0)..sfile(SCNR_SIZE)];
+    payload[at..at + 3 * stride].fill(0);
+    for (i, name) in ["arrive", "broken", "empty"].into_iter().enumerate() {
+        payload[at + i * stride..][..name.len()].copy_from_slice(name.as_bytes());
+    }
+    let block = BLOCK.0 as usize;
+    payload[block..block + 4].copy_from_slice(&3u32.to_le_bytes());
+    payload[block + 4..block + 8].copy_from_slice(&(META + (SCNR + at) as u32).to_le_bytes());
+    let mut s = read(&b);
+    let value = |s: &Scenario, name: &str| s.script_value("cutscene_recording", name);
+    assert_eq!((value(&s, "Arrive"), value(&s, "empty"), value(&s, "fresh")), (Some(0), Some(2), None));
+    // `broken` goes, and a take is recorded over `empty`.
+    let take = RecordingDoc {
+        at: 2,
+        name: "empty".into(),
+        renamed: Some("fresh".into()),
+        ..RecordingDoc::default()
+    };
+    s.keep_recordings(Some(RecordingsDoc {
+        rows: 3,
+        order: Some("0 2".into()),
+        changed: vec![take],
+        ..RecordingsDoc::default()
+    }));
+    assert_eq!((value(&s, "arrive"), value(&s, "fresh")), (Some(0), Some(1)));
+    assert_eq!((value(&s, "broken"), value(&s, "empty")), (None, None));
+    s.keep_recordings(None);
+    assert_eq!(value(&s, "empty"), Some(2));
 }
 
 #[test]

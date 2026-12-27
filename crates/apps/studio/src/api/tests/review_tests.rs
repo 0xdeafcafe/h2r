@@ -550,14 +550,17 @@ fn the_list_is_saved_with_the_workspace_and_read_by_the_next_session() {
 /// The invented textured map on disk, its folder the source (as the disc is
 /// in the owner's Studio) and no map open: a Studio that has just started,
 /// on a data root an earlier session left its review list in.
-fn unopened(t: &Temp) -> (Api, App) {
+///
+/// Boxed, for a test that opens several: an `App` is over 100 KB, and an
+/// unoptimised build keeps room on the stack for every copy of each.
+fn unopened(t: &Temp) -> (Api, Box<App>) {
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     std::fs::write(t.path("textured.map"), fixture::fixture_with_textured_bsp()).unwrap();
     app.dispatch(Action::OpenSource(t.path("")));
     assert!(!app.session.is_open());
     image_gen_tests::fake(&mut app, t);
-    (Api::new(), app)
+    (Api::new(), Box::new(app))
 }
 
 /// The pixels of image `image` of the floor.

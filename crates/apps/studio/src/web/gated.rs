@@ -34,6 +34,11 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
+        name: "A model put together of pieces",
+        why: "the pieces are read by Extract, which writes files on the computer",
+        instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
+    },
+    Gated {
         name: "Block-out and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
@@ -42,6 +47,11 @@ pub const GATED: &[Gated] = &[
         name: "Standing a building in a level",
         why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
         instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
+    },
+    Gated {
+        name: "A sky and its clouds put in a map, and other clouds for a level the game gives some",
+        why: "both are tags that h2studio puts in the map as it builds one",
+        instead: "the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for h2studio to build",
     },
     Gated {
         name: "Painting a texture on the level, and a part's own tool panel",

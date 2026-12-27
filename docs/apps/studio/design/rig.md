@@ -152,8 +152,8 @@ A file dropped on the window starts a new level from it: **From** is the way in.
 
 | Key | Does |
 |---|---|
-| E, W, Q | Turn, move, look at |
-| X, Y, Z then a number | Turns it by that much |
+| R, G | Turn it, move it, [with the pointer](../component-kit.md#a-run): X, Y or Z, a number, Return keeps. On **Bones** too |
+| V | Look at |
 | M, Shift+M | Gives the other side the same, mirrors the pose |
 | K | Keys it, with a clip open |
 | P | It stays where it is |

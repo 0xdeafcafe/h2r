@@ -203,6 +203,7 @@ fn slot(format: tags::PixelFormat) -> Slot {
         width: 40,
         height: 40,
         format,
+        bumps: format == F::P8Bump,
     }
 }
 
@@ -239,6 +240,20 @@ fn the_prompt_carries_the_slot_and_the_references() {
     assert!(!p.contains("reference"));
     let p = compose_prompt(&spec("a radar dish", 1, None));
     assert!(p.contains("The attached image is a style reference"));
+}
+
+#[test]
+fn a_picture_for_bumps_is_one_of_heights() {
+    let of_bumps = spec("rivets", 0, Some(slot(F::P8Bump)));
+    let p = compose_prompt(&of_bumps);
+    assert!(p.contains("height map") && !p.contains("transparent"), "{p}");
+    // The left half sinks in and the right stands out, by any colour.
+    let half = |x: usize| if x < 20 { [0, 0, 0, 255] } else { [255, 250, 240, 255] };
+    let made: Vec<u8> = (0..40 * 40).flat_map(|i| half(i % 40)).collect();
+    let fitted = fit_picture(&of_bumps, 40, 40, made, Alpha::Auto).unwrap();
+    let at = |x: usize| &fitted.rgba[(9 * 40 + x) * 4..][..4];
+    assert_eq!((at(2), at(37)), (&[128, 128, 255, 255][..], at(2)));
+    assert!(at(20)[0] < 60, "{:?}", at(20));
 }
 
 // ---- the fake source and the jobs -----------------------------------------

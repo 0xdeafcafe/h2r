@@ -3,15 +3,16 @@
 //! read once ([`crate::app::in_hands::seen`]), drawn small with the picture as
 //! it is painted, and one of them on the page to paint on.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use map::TagId;
 use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::preview;
 
-use super::{App, GraphKey, Mode, Painted, Subject, Texels, User, Worn, render_in, shading};
+use super::{App, GraphKey, Mode, Painted, Role, Subject, Texels, User, Worn, render_in, shading};
 use crate::app::in_hands::held::Standing;
-use crate::app::in_hands::seen::{self, Bases, Seen, Stance, Way, Wears};
+use crate::app::in_hands::seen::{self, Bases, OTHERS, Seen, Stance, Way, Wears};
 use crate::app::art_reads::Got;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
@@ -36,6 +37,8 @@ pub(crate) struct Ways {
     pub weapon: bool,
     /// How many models and how many pictures it has among them.
     pub counts: [usize; 2],
+    /// It has no model for whoever holds it, nor arms nor a pose.
+    pub bare: bool,
     /// Who can hold it, by number and name, and who does.
     pub players: Vec<(usize, String)>,
     pub player: Option<usize>,
@@ -174,10 +177,26 @@ impl Ways {
             path: seen.path,
             weapon: seen.weapon,
             counts,
+            bare: seen.bare,
             players: seen.players,
             player: seen.player,
             each: each.collect(),
         }
+    }
+
+    /// What `way` is called: who holds it by name when it is not a player.
+    pub(crate) fn title(&self, way: Way) -> String {
+        let who = self.player.filter(|p| way == Way::Held && *p >= OTHERS);
+        let who = who.and_then(|p| self.players.iter().find(|(n, _)| *n == p));
+        who.map_or_else(
+            || way.label(self.weapon).to_owned(),
+            |(_, name)| format!("Held by {name}"),
+        )
+    }
+
+    /// Where in the object's tag what it lacks to be seen `way` is set up.
+    pub(crate) fn set_up(&self, way: Way) -> Option<&'static str> {
+        (self.bare && way == Way::Hands).then_some("first_person")
     }
 
     pub(crate) fn way(&self, way: Way) -> Result<&Sight, String> {
@@ -216,13 +235,18 @@ impl App {
             .cloned()
     }
 
+    /// All that wears the picture in front, once that is read.
+    pub(crate) fn bitmap_users_there(&self) -> Option<&[User]> {
+        let tag = self.pixels.tag.as_deref()?;
+        let (_, users) = self.bitmap_preview.users.as_ref()?;
+        let known = self.bitmap_preview_users_known(tag);
+        users.as_deref().ok().filter(|_| known)
+    }
+
     /// Whether an object wears the picture in front, as far as is read yet.
     pub(crate) fn bitmap_has_ways(&self) -> bool {
-        let Some(tag) = self.pixels.tag.as_deref() else {
-            return false;
-        };
-        self.bitmap_preview_users_known(tag)
-            && matches!(&self.bitmap_preview.users, Some((_, Ok(users))) if users.iter().any(|u| u.surface.is_none()))
+        let users = self.bitmap_users_there().unwrap_or_default();
+        users.iter().any(|u| u.surface.is_none())
     }
 
     /// The way the thing on the page is seen: the one that was picked, or
@@ -402,33 +426,8 @@ impl App {
         let whole = behind.len() <= most;
         for (_, way) in behind.into_iter().take(most) {
             let sight = ways.way(way)?;
-            let (worn, camera) = (&sight.worn, Some(sight.camera(way, size)));
-            let others = worn.others(&over);
-            let drawn = match mode {
-                Mode::Mapping => render_in(
-                    &worn.mesh,
-                    &worn.painted,
-                    bitmap,
-                    &others,
-                    None,
-                    camera,
-                    size,
-                ),
-                Mode::Shaded => shading::render_shaded(
-                    &worn.mesh,
-                    &worn.painted,
-                    &role,
-                    bitmap,
-                    &others,
-                    camera,
-                    size,
-                ),
-            };
-            let picture = Arc::new(Picture {
-                width: drawn.canvas.width,
-                height: drawn.canvas.height,
-                rgba: drawn.canvas.rgba,
-            });
+            let camera = sight.camera(way, size);
+            let picture = taken(&sight.worn, (mode, &role), bitmap, &over, camera, size);
             cards.retain(|c| c.of.1 != way);
             cards.push(Card {
                 of: (ways.clone(), way),
@@ -445,6 +444,29 @@ impl App {
             .filter_map(|(way, _)| cards.iter().find(|c| c.of.1 == *way));
         Ok((order.map(|c| (c.of.1, c.picture.clone())).collect(), whole))
     }
+}
+
+/// `worn` with the picture `bitmap` on it, `role` in its material, and those
+/// of its others in `over` as they are painted, drawn on the CPU.
+pub(super) fn taken(
+    worn: &Worn,
+    (mode, role): (Mode, &Role),
+    bitmap: Texels<'_>,
+    over: &HashMap<(TagId, usize), Arc<Picture>>,
+    camera: Camera,
+    size: [u32; 2],
+) -> Arc<Picture> {
+    let (mesh, painted, camera) = (&worn.mesh, &worn.painted, Some(camera));
+    let others = worn.others(over);
+    let drawn = match mode {
+        Mode::Mapping => render_in(mesh, painted, bitmap, &others, None, camera, size),
+        Mode::Shaded => shading::render_shaded(mesh, painted, role, bitmap, &others, camera, size),
+    };
+    Arc::new(Picture {
+        width: drawn.canvas.width,
+        height: drawn.canvas.height,
+        rgba: drawn.canvas.rgba,
+    })
 }
 
 /// Said when nothing but the level's own surfaces wears it, or nothing does.

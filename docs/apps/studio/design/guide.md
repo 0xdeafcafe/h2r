@@ -37,8 +37,11 @@ no word is cut.
 
 ## A page
 
-The words of an editor's page are a text file. The first line is its title and
-the next what is done there. Then come its head and its sections:
+The words of an editor's page are a text file in
+`crates/apps/studio/assets/guide/`. They are the only guide there is: the docs
+have [a list of the pages](../guide/editor-guide.md) and nothing of their own.
+The first line is its title and the next what is done there. Then come its head
+and its sections:
 
 | In the file | On the page |
 |---|---|
@@ -51,6 +54,10 @@ the next what is done there. Then come its head and its sections:
 | `*Save*`, `` `Cmd+S` `` | A name in bold, a key in a cap as this keyboard writes it |
 
 A test reads every file and refuses a page that leads to one that is not there.
+Another refuses a row such as `*Game > Inspect > Session*` that the menu bar does
+not have. The names of buttons and tools are not checked: search `assets/guide/`
+for one when you change it.
+
 A page of something to make has its words in `TOPICS`, and **Every key** comes
 from the shortcut table. The page of an editor that something is made in has
 **Try it** too.
@@ -129,6 +136,7 @@ window. Until then its place in the list is grey and says so.
 | Games | Your discs | Adding, converting, what was left out, fixing one that failed | [games.md](games.md) |
 | Playing and trying | From ick to the game | Play, bots, changes while it runs, on another machine | [editor-play.md](../editor-play.md) |
 | Consoles, phones and headsets | Putting it on one | An Xbox, a phone, a headset, how long each takes | [vr-editor.md](../vr-editor.md) |
+| Chat and review | Having an agent do some of it | Signing in, asking, looking at what it made, deciding | [studio-chat.md](../studio-chat.md) |
 | **At the end** | | | |
 | Every key | One list to print | By editor, with a search | The key table ick reads |
-| When something is wrong | From what you see to what to do | By symptom: won't open, looks wrong, no sound, won't play, looks different in the game | [troubleshooting](../guide/editor-guide-troubleshooting.md) |
+| When something is wrong | From what you see to what to do | By symptom: won't open, looks wrong, no sound, won't play, looks different in the game | What ick says, and its checks |

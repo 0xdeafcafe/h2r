@@ -4,13 +4,14 @@
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::frame::{Rect, pinned};
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::Gpu;
 
 use super::kit::feedback;
 use super::kit::icon::Icon;
 use super::{Studio, controls};
 use crate::app::level_tab::LevelTab;
+use crate::app::shortcuts::Command;
 use crate::app::{Action, App};
 use crate::theme;
 
@@ -75,13 +76,13 @@ impl Studio {
             let room = ui.content_region_avail();
             if app.campaign_evolved_view().is_some() {
                 feedback::empty(ui, "cine-none", Icon::Film, "This game's cinematics do not open here", "Open a Halo 2 level to make one", None, room);
-            } else if feedback::empty(
+            } else if feedback::empty_keyed(
                 ui,
                 "cine-open",
                 Icon::Film,
                 "Cinematics have a page of their own",
                 "Shots, people, sound and titles over time",
-                Some(("Open it", "Brings the level's cinematics to the front")),
+                Some(("Open it", "Brings the level's cinematics to the front", Bound::Shell(Command::Row("cinematics")))),
                 room,
             ) {
                 app.choose_level_tab(LevelTab::Cinematics);

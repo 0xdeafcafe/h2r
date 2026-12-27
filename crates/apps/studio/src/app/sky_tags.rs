@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, MANIFEST_FILE, Manifest, Maps};
 use map::TagId;
 
+pub use crate::app::clouds::yaml_num;
 use crate::app::{App, TagDoc, TagWrite};
 use crate::play::look::{self, FileChange, SavePlan};
 
@@ -158,11 +159,7 @@ pub fn write_root(app: &mut App, tag: TagId, group: Group, bytes: Vec<u8>, label
 /// as one undo step (the spans skip what is not written, such as a
 /// block's count and address).
 pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, Vec<u8>)], label: &str, begin: bool) -> Result<(), String> {
-    if app.browsing().is_some() {
-        // The sky is the open level's: the World and a paired game draw it.
-        return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
-    }
-    let address = app.tags.tag(tag).ok_or("the tag left the document")?.address;
+    let address = root_of(app, tag)?;
     if begin {
         app.tags.seal();
     }
@@ -174,11 +171,23 @@ pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, V
     Ok(())
 }
 
-/// A number as a source writes it: the shortest form that reads back as
-/// the same `f32`, a whole number with its `.0`.
-pub fn yaml_num(v: f32) -> String {
-    let s = format!("{v}");
-    if s.contains(['.', 'e', 'E']) || s.contains("inf") || s.contains("NaN") { s } else { format!("{s}.0") }
+/// [`write_root_at`] with no undo step: the caller has it in one of its own.
+pub fn write_root_unlisted(app: &mut App, tag: TagId, spans: &[(usize, Vec<u8>)], label: &str) -> Result<(), String> {
+    let address = root_of(app, tag)?;
+    let at = |at: usize| u32::try_from(at).map(|at| address + at).map_err(|_| "a span past the root".to_owned());
+    let writes = spans.iter().map(|(from, bytes)| Ok((tag, at(*from)?, bytes.clone()))).collect::<Result<_, String>>()?;
+    app.tags.write_unlisted(label, writes)?;
+    app.push_tag_patches();
+    Ok(())
+}
+
+/// Where the tag's root is, for an edit of the open level's sky.
+fn root_of(app: &App, tag: TagId) -> Result<u32, String> {
+    if app.browsing().is_some() {
+        // The sky is the open level's: the World and a paired game draw it.
+        return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
+    }
+    Ok(app.tags.tag(tag).ok_or("the tag left the document")?.address)
 }
 
 /// The top-level `fields:` mapping's lines in `lines`: the header's index

@@ -9,6 +9,7 @@ mod fogs;
 mod games;
 mod gradients;
 mod hands;
+mod looks;
 mod moments;
 mod pictures;
 mod pieces;

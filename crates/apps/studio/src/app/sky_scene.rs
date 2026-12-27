@@ -4,10 +4,16 @@
 //!
 //! The document is `environment::level_sky`'s and every change is one of its
 //! ops. What is here reads the disc, and keeps what it has read for as long
-//! as that disc is open ([`Skies`]).
+//! as that disc is open ([`Skies`]). Natively a level is read whole as it is
+//! asked for. The page has the parts of one that were sent
+//! ([`super::sky_parts`]): what needs others answers
+//! [`super::art_reads::READING`], and comes when it is asked for again. A
+//! thing that was done to the sky and has to read first waits for that
+//! ([`Deed`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sky_edit::{GameCut, Kind, Layer, Op, Piece, Sky};
@@ -16,9 +22,17 @@ use skybox::{Camera, Canvas, Cutter, Entry, Files, Opened, Picture, Scene, Sourc
 use starter_map::sky as built;
 
 use super::App;
+use super::art_reads::{MapKey, is_reading};
 
 /// Reads a map of the disc by its file's name.
-type Disc = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+type Whole = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+
+/// Where the levels are.
+enum Disc {
+    Whole(Whole),
+    #[cfg(not(feature = "native"))]
+    Parts(super::sky_parts::Parts),
+}
 
 /// Rows of the paint behind a picture of the sky.
 const PAINT_ROWS: usize = 512;
@@ -29,6 +43,9 @@ pub const LARGEST: usize = 2_048;
 /// asked for.
 pub struct Skies {
     held: Mutex<Held>,
+    /// Counts the levels that came in from elsewhere: what was drawn without
+    /// one can be drawn again.
+    landed: AtomicU64,
 }
 
 struct Held {
@@ -37,6 +54,8 @@ struct Held {
     /// The level's own files that the cutter has some of.
     own: Arc<Files>,
     library: BTreeMap<String, Arc<Vec<Entry>>>,
+    /// The pieces that were asked for as they stand in their own skies.
+    homes: BTreeMap<GameCut, Piece>,
 }
 
 /// The pieces of a sky at an hour, with what each is drawn with.
@@ -44,6 +63,18 @@ struct Held {
 pub struct Shown {
     pub scene: Scene,
     pub paints: Vec<Paint>,
+    /// The pieces whose level is being read, by id: they are not in the scene
+    /// yet, and nothing is wrong with them.
+    pub reading: Vec<String>,
+}
+
+/// A picture of a sky with its pieces in it.
+pub struct Over {
+    pub picture: Picture,
+    /// What of it is not as its document has it, a line each.
+    pub notes: Vec<String>,
+    /// The pieces that are being read ([`Shown::reading`]).
+    pub reading: Vec<String>,
 }
 
 /// What a build says of a sky before there is one.
@@ -57,10 +88,82 @@ pub struct Checked {
     pub refused: Option<String>,
 }
 
+/// Scene and paints of `sky` at `hour`. One that cannot be cut or drawn is in
+/// the scene's `missing`.
+fn shown(cutter: &mut Cutter, sources: &mut dyn Sources, sky: &Sky, hour: f32) -> Shown {
+    let mut scene = Scene::at(sky, hour, cutter, sources);
+    let mut paints = Vec::new();
+    for piece in std::mem::take(&mut scene.pieces) {
+        match piece.paint(cutter, sources) {
+            Ok(paint) => {
+                paints.push(paint);
+                scene.pieces.push(piece);
+            }
+            Err(why) => scene.missing.push((piece.id, why.to_string())),
+        }
+    }
+    let all = std::mem::take(&mut scene.missing).into_iter();
+    let (reading, missing): (Vec<_>, Vec<_>) = all.partition(|(_, why)| is_reading(why));
+    scene.missing = missing;
+    Shown { scene, paints, reading: reading.into_iter().map(|(id, _)| id).collect() }
+}
+
+/// The sky with nothing in it but `piece`, as it stands.
+fn alone(piece: Piece) -> Sky {
+    let layers = vec![Layer::new("piece", Kind::Piece(piece))];
+    Sky { layers, turn: 0.0, ..Sky::default() }
+}
+
 impl Skies {
-    fn new(disc: Disc) -> Skies {
-        let held = Held { disc, cutter: Cutter::default(), own: Arc::default(), library: BTreeMap::new() };
-        Skies { held: Mutex::new(held) }
+    /// The skies of a disc whose maps `read` has whole.
+    pub(super) fn new(read: Whole) -> Skies {
+        Skies::on(Disc::Whole(read))
+    }
+
+    fn on(disc: Disc) -> Skies {
+        let held = Held {
+            disc,
+            cutter: Cutter::default(),
+            own: Arc::default(),
+            library: BTreeMap::new(),
+            homes: BTreeMap::new(),
+        };
+        Skies { held: Mutex::new(held), landed: AtomicU64::new(0) }
+    }
+
+    /// The skies of a disc that is read a part at a time.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn in_parts(bytes: h2_web::on_demand::DiscBytes) -> Skies {
+        Skies::on(Disc::Parts(super::sky_parts::Parts::new(bytes)))
+    }
+
+    /// Reads the same disc through `bytes`: another level of it was opened.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn follow(&self, bytes: &h2_web::on_demand::DiscBytes) {
+        if let Disc::Parts(parts) = &mut self.lock().disc {
+            parts.follow(bytes);
+            self.landed.store(parts.landed, Ordering::Relaxed);
+        }
+    }
+
+    /// Asks again for the levels that did not open. Whole ones are read again
+    /// each time.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn again(&self) {
+        if let Disc::Parts(parts) = &mut self.lock().disc {
+            parts.again();
+            self.landed.store(parts.landed, Ordering::Relaxed);
+        }
+    }
+
+    /// Goes up as levels come in that something was drawn without.
+    pub fn landed(&self) -> u64 {
+        self.landed.load(Ordering::Relaxed)
+    }
+
+    /// Lets go of what was cut and read so far, but for the library.
+    pub(super) fn forget(&self) {
+        self.lock().cutter = Cutter::default();
     }
 
     fn lock(&self) -> MutexGuard<'_, Held> {
@@ -69,12 +172,13 @@ impl Skies {
     }
 
     /// `f` with the disc beside `files`, the level's own; so many maps of it
-    /// are open at once at the most.
+    /// are open at once at the most. It may run more than once, each time on
+    /// what the one before cut.
     fn with<T>(
         &self,
         most: usize,
         files: Option<&Arc<Files>>,
-        f: impl FnOnce(&mut Cutter, &mut dyn Sources) -> T,
+        f: impl Fn(&mut Cutter, &mut dyn Sources) -> T,
     ) -> T {
         let mut held = self.lock();
         let Held { disc, cutter, own, .. } = &mut *held;
@@ -83,33 +187,27 @@ impl Skies {
             *own = Arc::clone(files);
         }
         let own = Arc::clone(own);
-        built::with_sources(most.max(1), &own, &**disc, |sources| f(cutter, sources))
+        match disc {
+            Disc::Whole(read) => built::with_sources(most.max(1), &own, &**read, |sources| f(cutter, sources)),
+            #[cfg(not(feature = "native"))]
+            Disc::Parts(parts) => {
+                let made = parts.with(cutter, &own, &f);
+                self.landed.store(parts.landed, Ordering::Relaxed);
+                made
+            }
+        }
     }
 
     /// The pieces of `sky` at `hour`. One that cannot be cut or drawn is in
     /// the scene's `missing`.
     pub fn shown(&self, sky: &Sky, files: &Arc<Files>, hour: f32) -> Shown {
-        self.with(built::maps_of(sky), Some(files), |cutter, sources| {
-            let mut scene = Scene::at(sky, hour, cutter, sources);
-            let mut paints = Vec::new();
-            for piece in std::mem::take(&mut scene.pieces) {
-                match piece.paint(cutter, sources) {
-                    Ok(paint) => {
-                        paints.push(paint);
-                        scene.pieces.push(piece);
-                    }
-                    Err(why) => scene.missing.push((piece.id, why.to_string())),
-                }
-            }
-            Shown { scene, paints }
-        })
+        self.with(built::maps_of(sky), Some(files), |cutter, sources| shown(cutter, sources, sky, hour))
     }
 
-    /// The pieces over `painted`, the paint all round, and a line for each
-    /// piece that is not there.
-    pub fn over(&self, sky: &Sky, files: &Arc<Files>, hour: f32, painted: &Picture) -> (Picture, Vec<String>) {
-        let Shown { scene, paints } = self.shown(sky, files, hour);
-        (draw::all_round(&scene, &paints, painted), said_of(&scene))
+    /// The pieces over `painted`, the paint all round.
+    pub fn over(&self, sky: &Sky, files: &Arc<Files>, hour: f32, painted: &Picture) -> Over {
+        let Shown { scene, paints, reading } = self.shown(sky, files, hour);
+        Over { picture: draw::all_round(&scene, &paints, painted), notes: said_of(&scene), reading }
     }
 
     /// The pieces the skies of `map` have, in the order they are drawn.
@@ -129,14 +227,42 @@ impl Skies {
         Ok(read.map_err(|e| e.to_string())?.into_iter().map(|(key, _, _)| key.path).collect())
     }
 
-    /// The sky `path` of `map` as a document of pieces.
-    pub fn open(&self, map: &str, path: &str) -> Result<Opened, String> {
-        self.with(1, None, |cutter, sources| open::open(cutter, sources, map, path)).map_err(|e| e.to_string())
+    /// The sky `path` of `map` as a document of pieces, or the map's first,
+    /// and that sky's path.
+    pub fn open(&self, map: &str, path: Option<&str>) -> Result<(Opened, String), String> {
+        self.with(1, None, |cutter, sources| opened(cutter, sources, map, path))
+    }
+
+    /// The same with its pieces as they stand at `hour`, for a look at them.
+    pub fn look(&self, map: &str, path: Option<&str>, hour: f32) -> Result<(Opened, String, Shown), String> {
+        self.with(1, None, |cutter, sources| {
+            let (opened, path) = opened(cutter, sources, map, path)?;
+            let shown = shown(cutter, sources, &opened.sky, hour);
+            Ok((opened, path, shown))
+        })
+    }
+
+    /// Each of `cuts`, all of one map, by itself as it stands in its own sky,
+    /// or why not.
+    pub fn each_alone(&self, cuts: &[GameCut], hour: f32) -> Vec<Result<Shown, String>> {
+        self.with(1, None, |cutter, sources| {
+            let one = |cut: &GameCut| {
+                let piece = edit::at_home(cutter, sources, cut).map_err(|e| e.to_string())?;
+                Ok(shown(cutter, sources, &alone(piece), hour))
+            };
+            cuts.iter().map(one).collect()
+        })
     }
 
     /// The piece `cut` as it stands in the sky it is from.
     pub fn at_home(&self, cut: &GameCut) -> Result<Piece, String> {
-        self.with(1, None, |cutter, sources| edit::at_home(cutter, sources, cut)).map_err(|e| e.to_string())
+        if let Some(piece) = self.lock().homes.get(cut) {
+            return Ok(piece.clone());
+        }
+        let piece = self.with(1, None, |cutter, sources| edit::at_home(cutter, sources, cut));
+        let piece = piece.map_err(|e| e.to_string())?;
+        self.lock().homes.insert(cut.clone(), piece.clone());
+        Ok(piece)
     }
 
     /// The changes that take the piece `id` apart.
@@ -161,7 +287,7 @@ impl Skies {
         // How fine the paint is changes nothing of what fits.
         let painted = skybox::files::painted(sky, hour, 64, loaded.pictures()).map_err(|e| e.to_string())?;
         let made = self.with(built::maps_of(sky), Some(&loaded.files), |cutter, sources| {
-            skybox::build::prepare(sky, hour, painted, "check", cutter, sources)
+            skybox::build::prepare(sky, hour, painted.clone(), "check", cutter, sources)
         });
         let pieces = sky.pieces().count();
         Ok(match made {
@@ -169,6 +295,23 @@ impl Skies {
             Err(why) => Checked { pieces, refused: Some(why.to_string()), ..Checked::default() },
         })
     }
+}
+
+fn opened(
+    cutter: &mut Cutter,
+    sources: &mut dyn Sources,
+    map: &str,
+    path: Option<&str>,
+) -> Result<(Opened, String), String> {
+    let path = match path {
+        Some(path) => path.to_owned(),
+        None => {
+            let all = sources.map(map).and_then(library::skies).map_err(|e| e.to_string())?;
+            all.into_iter().next().map(|(key, _, _)| key.path).ok_or_else(|| format!("{map} has no sky"))?
+        }
+    };
+    let opened = open::open(cutter, sources, map, &path).map_err(|e| e.to_string())?;
+    Ok((opened, path))
 }
 
 fn left_out((id, why): &(String, String)) -> String {
@@ -196,6 +339,25 @@ pub(super) fn why_out<'a>(note: &'a str, id: &str) -> Option<&'a str> {
 #[derive(Default)]
 pub struct State {
     skies: Option<Arc<Skies>>,
+    /// Which disc they are of (`web::start::Start::discs`).
+    #[cfg(not(feature = "native"))]
+    disc: u32,
+    /// What waits for the disc, and the level it was done to.
+    waiting: (MapKey, Vec<Deed>),
+}
+
+/// Something done to the level's sky that may have to read the disc first.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Deed {
+    /// Puts a piece in, and picks it.
+    Add { new: New, goes: Goes },
+    /// Puts a piece in the place of another.
+    Swap { id: String, cut: GameCut },
+    /// Takes a piece apart, and picks what it falls into.
+    Split(String),
+    Face { id: String, on: bool },
+    /// Gives the level a sky of the disc in pieces, its own with neither.
+    Take { map: Option<String>, path: Option<String> },
 }
 
 /// What a piece is made of, for [`App::sky_add_piece`].
@@ -220,16 +382,90 @@ pub struct Goes {
 }
 
 /// Why nothing can be read.
-#[cfg(feature = "native")]
 pub const NO_DISC: &str = "Open your Halo 2 disc first: the pieces of a sky are cut from its levels";
-#[cfg(not(feature = "native"))]
-pub const NO_DISC: &str = "Not in the browser: h2studio cuts the pieces of a sky from your disc's levels";
 
 impl App {
-    /// The skies of the open disc. The page cuts none.
+    /// The skies of the open disc. What was cut stays while other levels of
+    /// it are opened.
     #[cfg(not(feature = "native"))]
     pub fn skies(&mut self) -> Option<Arc<Skies>> {
+        let bytes = self.start.bytes.as_ref()?;
+        let disc = self.start.discs;
+        match &self.sky_scene.skies {
+            Some(skies) if self.sky_scene.disc == disc => skies.follow(bytes),
+            _ => {
+                self.sky_scene.skies = Some(Arc::new(Skies::in_parts(bytes.clone())));
+                self.sky_scene.disc = disc;
+            }
+        }
         self.sky_scene.skies.clone()
+    }
+
+    /// Does `what`, or has it wait for the disc: [`App::sky_waits_tick`] does
+    /// it once the level it needs is read, and says what became of it.
+    pub fn sky_do(&mut self, what: Deed) -> Result<(), String> {
+        match self.sky_did(&what) {
+            Err(why) if is_reading(&why) => {
+                let level = self.art_map();
+                let (of, waiting) = &mut self.sky_scene.waiting;
+                if *of != level {
+                    (*of, *waiting) = (level, Vec::new());
+                }
+                if !waiting.contains(&what) {
+                    waiting.push(what);
+                }
+                Ok(())
+            }
+            done => done,
+        }
+    }
+
+    fn sky_did(&mut self, what: &Deed) -> Result<(), String> {
+        use super::sky_list::Item;
+        match what {
+            Deed::Add { new, goes } => {
+                let id = self.sky_add_piece(new.clone(), goes)?;
+                self.sky_pick(vec![Item::Layer(id)]);
+                self.sky_list.show = true;
+            }
+            Deed::Swap { id, cut } => self.sky_swap(id, cut)?,
+            Deed::Split(id) => {
+                let made = self.sky_split_piece(id)?;
+                self.sky_pick(made.into_iter().map(Item::Layer).collect());
+            }
+            Deed::Face { id, on } => self.sky_face(id, *on)?,
+            Deed::Take { map, path } => {
+                for note in self.sky_take(map.as_deref(), path.as_deref())? {
+                    self.info(note);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether something done to the sky waits for the disc.
+    pub fn sky_waits(&self) -> bool {
+        !self.sky_scene.waiting.1.is_empty() && self.sky_scene.waiting.0 == self.art_map()
+    }
+
+    /// Does what waited and can be done. One that is of no use any more says
+    /// why.
+    pub(super) fn sky_waits_tick(&mut self) {
+        if self.sky_scene.waiting.1.is_empty() {
+            return;
+        }
+        let waiting = std::mem::take(&mut self.sky_scene.waiting.1);
+        if self.sky_scene.waiting.0 != self.art_map() {
+            return;
+        }
+        for what in waiting {
+            if let Err(why) = self.sky_do(what) {
+                self.info(why);
+            }
+        }
+        if self.sky_waits() {
+            crate::perf::keep_drawing("a piece of the disc");
+        }
     }
 
     /// The skies of the open disc.
@@ -264,20 +500,12 @@ impl App {
         let skies = self.need_skies()?;
         let own = super::light_sets::map_of(self);
         let map = map.map(str::to_owned).or_else(|| own.clone()).ok_or("Open a level, or name one")?;
-        let path = match path {
-            Some(path) => path.to_owned(),
-            None => {
-                let first = (own.as_deref() == Some(&*map))
-                    .then(|| self.pairing.environment.own.sky_tags().first().cloned())
-                    .flatten();
-                let first = match first {
-                    Some(path) => Some(path),
-                    None => skies.skies(&map)?.into_iter().next(),
-                };
-                first.ok_or_else(|| format!("{map} has no sky"))?
-            }
+        let first = || {
+            let own = own.as_deref() == Some(&*map);
+            own.then(|| self.pairing.environment.own.sky_tags().first().cloned()).flatten()
         };
-        skies.open(&map, &path)
+        let path = path.map(str::to_owned).or_else(first);
+        skies.open(&map, path.as_deref()).map(|(opened, _)| opened)
     }
 
     /// The pieces of the level's own sky at `hour`, the hour it stands at
@@ -313,7 +541,7 @@ impl App {
         if sky.pieces().next().is_none() {
             return Ok((canvas, Vec::new()));
         }
-        let Shown { scene, paints } = self.need_skies()?.shown(&sky, &loaded.files, hour);
+        let Shown { scene, paints, .. } = self.need_skies()?.shown(&sky, &loaded.files, hour);
         canvas.scene(camera, &scene, &paints);
         for piece in scene.pieces.iter().filter(|p| marked.contains(&p.id)) {
             canvas.mark(camera, &piece.shape, MARK, 0.35);
@@ -330,7 +558,7 @@ impl App {
         at: [f32; 2],
         hour: Option<f32>,
     ) -> Result<Vec<(String, f32)>, String> {
-        let Shown { scene, paints } = self.sky_shown(hour)?;
+        let Shown { scene, paints, .. } = self.sky_shown(hour)?;
         let hits = scene.hits_from(camera.eye, &paints, camera.way(at, size));
         Ok(hits.into_iter().map(|(i, far)| (scene.pieces[i].id.clone(), far)).collect())
     }

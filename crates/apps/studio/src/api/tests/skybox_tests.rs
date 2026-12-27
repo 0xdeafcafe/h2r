@@ -59,7 +59,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp) {
 fn every_skybox_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "skybox.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 21, "{brief:?}");
+    assert_eq!(brief.len(), 22, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -193,10 +193,15 @@ fn a_turn_takes_what_is_picked_round_and_one_undo_puts_it_back() {
 
     call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sky", "round": -10}));
     assert_eq!(app.level_sky().map(|s| s.turn), Some(-10.0));
-    let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
-    let was = hour(&app);
-    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "round": -20}));
-    assert_ne!(hour(&app), was, "a sun that goes across stands at another hour");
+    // Along its path the sun stands at another hour, and off it where it is put.
+    let day = |app: &App| app.level_sky().unwrap().day;
+    let was = day(&app);
+    let [from, to] = [was.hour(0.0), 15.0].map(|hour| sky_edit::angles(was.sun(hour)));
+    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "round": to[0] - from[0], "up": to[1] - from[1]}));
+    near(&json!(day(&app).hour(0.0)), 15.0);
+    assert_eq!(day(&app).path, was.path);
+    call(&mut api, &mut app, m::SKYBOX_TURN, json!({"what": "sun", "up": 20}));
+    assert!(matches!(day(&app).path, sky_edit::Path::Fixed { .. }));
 }
 
 #[test]
@@ -400,4 +405,37 @@ fn what_cannot_be_put_sized_or_taken_is_said() {
     assert_eq!(code(m::SKYBOX_TAKE, json!({"to": "level", "map": "nowhere"})), code::REFUSED);
     assert_eq!(code(m::SKYBOX_MINE, json!({"do": "polish"})), code::INVALID_PARAMS);
     assert_eq!(app.level_sky().cloned(), was, "nothing of it is done");
+}
+
+#[test]
+fn the_screen_is_looked_at_from_where_a_call_says_with_the_hand_and_the_pane_it_names() {
+    use crate::app::shell::Page;
+    let t = Temp::new("skybox-view");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    let was = call(&mut api, &mut app, m::SKYBOX_VIEW, json!({}));
+    assert_eq!((&was["from"], &was["hand"], &was["in_front"]), (&json!("level"), &json!("pick"), &json!(false)));
+    assert_ne!(app.front_page(), Page::Sky, "a read opens nothing");
+
+    let asked = json!({"from": "outside", "orbit": [370, 200], "far": 2, "look": [90, 5], "across": 40, "hand": "turn", "pane": "day", "window": true});
+    let v = call(&mut api, &mut app, m::SKYBOX_VIEW, asked);
+    assert_eq!((&v["from"], &v["hand"], &v["window"], &v["in_front"]), (&json!("outside"), &json!("turn"), &json!(true), &json!(true)));
+    assert_eq!((&v["orbit"], &v["far"]), (&json!([10.0, 85.0]), &json!(2.0)), "round again, and no further up than one can turn it");
+    assert_eq!((&v["look"], &v["across"]), (&json!([90.0, 5.0]), &json!(40.0)));
+    assert_eq!((app.front_page(), app.sky_screen.pane), (Page::Sky, Some("day")));
+    assert_eq!(call(&mut api, &mut app, m::SKYBOX_VIEW, json!({})), v, "and it stays so");
+
+    // One that is not known is refused, and changes nothing beside it.
+    for (bad, why) in [
+        (json!({"from": "level", "hand": "paint"}), code::INVALID_PARAMS),
+        (json!({"from": "level", "pane": "history"}), code::INVALID_PARAMS),
+        (json!({"from": "level", "across": 200}), code::INVALID_PARAMS),
+        (json!({"from": "level", "stand": "nowhere"}), code::REFUSED),
+        (json!({"from": "level", "window": "nowhere"}), code::REFUSED),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::SKYBOX_VIEW, bad.clone())), why, "{bad}");
+    }
+    assert_eq!(call(&mut api, &mut app, m::SKYBOX_VIEW, json!({})), v);
+    let shut = call(&mut api, &mut app, m::SKYBOX_VIEW, json!({"window": false, "stand": ""}));
+    assert_eq!((&shut["window"], &shut["stand"]), (&json!(false), &Value::Null));
 }

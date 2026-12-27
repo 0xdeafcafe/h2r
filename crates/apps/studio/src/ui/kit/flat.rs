@@ -51,6 +51,32 @@ pub(crate) struct Part<'a> {
     pub stays: Option<&'a str>,
     /// Why it has no grips.
     pub keeps: Option<&'a str>,
+    pub tone: Tone,
+}
+
+/// What the line round a part says of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tone {
+    #[default]
+    Plain,
+    /// It is not drawn now.
+    Faint,
+    /// Something is wrong with it.
+    Wrong,
+    /// What is under the mouse elsewhere is about it: it has its line
+    /// whether the others have theirs or not.
+    Lit,
+}
+
+impl Tone {
+    fn ink(self) -> [f32; 4] {
+        match self {
+            Self::Plain => t::DIM,
+            Self::Faint => t::DISABLED,
+            Self::Wrong => t::WARN,
+            Self::Lit => t::LINK,
+        }
+    }
 }
 
 /// A frame that is not a part: the safe area.
@@ -250,6 +276,9 @@ pub(crate) struct Flat<'a> {
     pub frames: &'a [Frame<'a>],
     /// A thin line round every part.
     pub outlines: bool,
+    /// Boxes that are drawn with it and are no parts of it: with the
+    /// outlines they have a faint line.
+    pub beside: &'a [[f32; 4]],
     /// From where the picked part is counted, to where it is.
     pub held: Option<[[f32; 2]; 2]>,
 }
@@ -401,10 +430,12 @@ impl Flat<'_> {
     /// The presses that begin something.
     #[allow(clippy::too_many_arguments)]
     fn press(&self, ui: &Ui, view: &mut View, at: [f32; 2], mouse: [f32; 2], grips: &[(Side, Touch)], parts: &[(usize, Touch)], sheet: &Touch, hits: &mut Vec<Hit>) {
-        if !ui.is_window_hovered() || view.hand != Hand::None {
+        // A part that was just pressed is the active one, and its window is
+        // not hovered then.
+        let pressed = sheet.pressed || parts.iter().any(|(_, on)| on.pressed) || grips.iter().any(|(_, on)| on.pressed);
+        if view.hand != Hand::None || !(pressed || ui.is_window_hovered()) {
             return;
         }
-        let pressed = sheet.pressed || parts.iter().any(|(_, on)| on.pressed);
         if ui.is_mouse_clicked(MouseButton::Middle) || pressed && ui.is_key_down(Key::Space) {
             view.hand = Hand::Pan;
             return;
@@ -573,13 +604,20 @@ impl Flat<'_> {
     }
 
     fn paint_parts(&self, dl: &Paint, place: &Place, hovered: Option<usize>, grips: &[(Side, Touch)]) {
+        for at in self.beside.iter().filter(|_| self.outlines) {
+            let (a, b) = place.rect(at);
+            line(dl, a, b, Tone::Faint.ink());
+        }
         for (i, part) in self.parts.iter().enumerate() {
-            let near = hovered == Some(i);
-            if self.picked == Some(i) || !(near || self.outlines) {
+            let (near, lit) = (hovered == Some(i), part.tone == Tone::Lit);
+            if (self.picked == Some(i) && !lit) || !(near || lit || self.outlines) {
                 continue;
             }
             let (a, b) = place.rect(&part.at);
-            line(dl, a, b, if near { t::TEXT } else { t::DIM });
+            line(dl, a, b, if near { t::TEXT } else { part.tone.ink() });
+            if lit {
+                line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), part.tone.ink());
+            }
         }
         if let Some([from, to]) = self.held {
             let (from, to) = (place.to(from), place.to(to));
@@ -692,7 +730,7 @@ mod tests {
     fn the_top_part_is_the_last() {
         let part = |at| Part { at, ..Part::default() };
         let parts = [part([0.0, 0.0, 10.0, 10.0]), part([5.0, 5.0, 20.0, 20.0])];
-        let flat = Flat { id: "t", picture: None, words: "", size: [20.0; 2], parts: &parts, picked: None, frames: &[], outlines: false, held: None };
+        let flat = Flat { id: "t", picture: None, words: "", size: [20.0; 2], parts: &parts, picked: None, frames: &[], outlines: false, beside: &[], held: None };
         assert_eq!(flat.under([6.0, 6.0]), [1, 0]);
         assert_eq!(flat.under([1.0, 1.0]), [0]);
         assert!(flat.under([20.0, 20.0]).is_empty(), "its ends are not in it");

@@ -246,7 +246,7 @@ A new stack gives its names one of those two ways and is a branch of
 ### Unsaved edits at every exit
 
 Quit, Restart, another map, another source, **Close** on the scenario,
-Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
+Open and another font on the Fonts page all ask one list (`app/pending_edits.rs`, drawn by
 `ui/pending_edits.rs`) of what they would drop:
 
 | Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |
@@ -422,7 +422,7 @@ The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.
 
 **The gizmo.** Select a placement in the World, the map's own or one the
-variant added, and drag it with Move (W) or Rotate (E). The placement moves on
+variant added, and drag it with Move (G) or Rotate (R). The placement moves on
 screen as it does outside the mode; the finished drag is one entry op of the
 variant, a move or a turn of `base:<block>:<index>` or of `added:<op>`
 (`ForgeAction::Move`, `ForgeAction::Rotate`). A base entry's print comes from
@@ -500,9 +500,8 @@ selected local package. A tag header supplies its tag path to the form.
 
 ### The three journeys in this model
 
-**Design.** These journeys include the FL10 and FL11 controls. For
-the paths available in Studio, follow the walkthroughs in the
-[editor guide](guide/editor-guide.md#document-header-and-links).
+**Design.** These journeys include the FL10 and FL11 controls. How to
+use what Studio has is in its [guide](guide/editor-guide.md).
 
 **A new weapon.** Browser > Objects > a weapon > **New from this...**
 makes the copy in the edit target (`asset.copy`), or in Unsorted

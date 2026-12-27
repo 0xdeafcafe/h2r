@@ -45,8 +45,8 @@ impl App {
     /// The mouth curve of permutation `permutation` of pitch range `range`
     /// of sound `id`: one jaw-aperture byte per 30 Hz tick
     /// ([`tags::sound::MOUTH_HZ`]), read from the sound's extra-info
-    /// resource, or the one the package Studio saves to gives a permutation
-    /// that came without. `Ok(None)` when it has neither. Read once, then
+    /// resource, or the one the package Studio saves to gives the
+    /// permutation. `Ok(None)` when it has neither. Read once, then
     /// kept; it needs no executable, so it is read even when the audio is
     /// not decoded.
     pub fn sound_mouth(
@@ -60,11 +60,12 @@ impl App {
         // saved or reverted.
         let drawn = self.mouth_edited(id, range, permutation);
         if stored.is_some() {
-            // The package's, for one that is not drawn over.
-            if drawn.is_none() {
+            // The package's, unless the map has a file of its own to be
+            // drawn in.
+            if drawn.is_none() && (self.kept_in_package() || self.sound_mouths_shared(id)?) {
                 return Ok(self.sound_mouth_given(id, range, permutation)?.or(stored));
             }
-            return Ok(drawn);
+            return Ok(drawn.or(stored));
         }
         match drawn {
             Some(drawn) => Ok(drawn.iter().any(|&open| open != 0).then_some(drawn)),

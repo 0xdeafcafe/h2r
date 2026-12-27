@@ -1,5 +1,4 @@
-//! The game type script editor (docs/apps/studio/guide/editor-guide.md, "Game type
-//! scripts"): one `.rules` file open, its language intelligence from
+//! The game type script editor (docs/apps/studio/design/game-types.md): one `.rules` file open, its language intelligence from
 //! `rules::ide` and its check report from `rules::workbench`, and its
 //! reload into the paired game (`rules.reload`, docs/formats/rules/rules-engine.md,
 //! "Reloading a running script").
@@ -155,7 +154,7 @@ pub enum LensAction {
 }
 
 /// What the editor draws, faint, after a line's text
-/// (docs/apps/studio/guide/editor-guide-variants.md, "5. Game type scripts"): the line's
+/// (docs/apps/studio/design/game-types.md, "The script"): the line's
 /// parameter names in brackets, its settings values read out and its
 /// facts (a handler's worst-case ops), then its lens links.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

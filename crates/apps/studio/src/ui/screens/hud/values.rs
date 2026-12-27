@@ -20,7 +20,7 @@ use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
 use crate::fields::string_id::find;
-use crate::ui::kit::button::{self, Flag};
+use crate::ui::kit::button::{Button, Flag, flags};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, TextField};
 use crate::ui::kit::form::{Property, RowHit};
@@ -30,7 +30,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::model::parts::Draft;
-use crate::ui::screens::parts::{leaf, open_tag, opens};
+use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -72,13 +72,13 @@ const WRITES: [Flag<'static>; 4] = [
     Flag { bit: 3, name: "The player's name", does: "Writes who is playing" },
 ];
 
-fn read_name(n: u8) -> Option<&'static str> {
+pub(super) fn read_name(n: u8) -> Option<&'static str> {
     READS.iter().find(|(at, _)| *at == n).map(|(_, name)| *name)
 }
 
 /// The sixteen conditions of word `word`, 0 to 3. Those nobody knows the
 /// meaning of have no name.
-fn conditions(word: usize) -> Vec<Flag<'static>> {
+pub(super) fn conditions(word: usize) -> Vec<Flag<'static>> {
     let named = |bit: u32| KNOWN.iter().find(|(mask, _, _)| word == 0 && *mask == 1 << bit);
     (0..16).map(|bit| named(bit).map_or(Flag { bit, name: "", does: "What this one means is not known" }, |(_, name, does)| Flag { bit, name, does })).collect()
 }
@@ -88,6 +88,21 @@ struct Of<'a> {
     tag: TagId,
     base: String,
     off: Option<&'a str>,
+    /// It is of the map the HUD page has open for itself, not of the level.
+    own: bool,
+}
+
+/// The document `of` is read from.
+fn doc<'a>(app: &'a App, of: &Of<'_>) -> &'a TagDoc {
+    if of.own { &app.hud.fields } else { app.shown_tags() }
+}
+
+/// Sends a write to the document `of` is in, as one step.
+fn send(cx: &mut Cx<'_, '_>, of: &Of<'_>, action: Action) {
+    match action {
+        Action::Tag(TagAction::Write(write)) if of.own => cx.actions.push(Action::HudWrite(write)),
+        action => cx.actions.extend([action, Action::Tag(TagAction::Seal)]),
+    }
 }
 
 impl Of<'_> {
@@ -113,16 +128,18 @@ pub(super) struct Values {
 /// A press on a row's mark puts its value back.
 fn back(cx: &mut Cx<'_, '_>, of: &Of<'_>, path: &str, hit: &RowHit) {
     if hit.reset {
-        let action = cx.studio.tags.panel.put_back(cx.app.shown_tags(), of.tag, path);
-        cx.actions.extend(action);
-        cx.actions.push(Action::Tag(TagAction::Seal));
+        let action = cx.studio.tags.panel.put_back(doc(cx.app, of), of.tag, path);
+        match action {
+            Some(action) => send(cx, of, action),
+            None => cx.actions.push(Action::Tag(TagAction::Seal)),
+        }
     }
 }
 
 /// Sets the field at `path`, as one step.
 fn set(cx: &mut Cx<'_, '_>, of: &Of<'_>, path: &str, to: &serde_json::Value) {
-    match tag_api::set_field(cx.app.shown_tags(), of.tag, path, to) {
-        Ok(action) => cx.actions.extend([Action::Tag(action), Action::Tag(TagAction::Seal)]),
+    match tag_api::set_field(doc(cx.app, of), of.tag, path, to) {
+        Ok(action) => send(cx, of, Action::Tag(action)),
         Err(why) => cx.app.error(why),
     }
 }
@@ -189,9 +206,10 @@ impl Values {
 
     fn hud(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece) {
         let Some(key) = key_of(&piece.id) else { return };
-        let Some(tag) = cx.app.hud.follows.as_ref().map(|h| h.tag) else { return };
+        let own = cx.app.hud.own().and_then(|s| s.current);
+        let Some(tag) = own.or(cx.app.hud.follows.as_ref().map(|h| h.tag)) else { return };
         let Some(w) = cx.app.hud.session.as_ref().and_then(|s| s.hud()?.widget(key)).cloned() else { return };
-        let of = Of { tag, base: format!("{}[{}]", block_of(key.kind), key.index), off: f.off() };
+        let of = Of { tag, base: format!("{}[{}]", block_of(key.kind), key.index), off: f.off(), own: own.is_some() };
         let ui = cx.ui;
         if self.band(ui, "Place", false) {
             self.place(cx, desk, &of, key, &w);
@@ -217,6 +235,36 @@ impl Values {
         if self.band(ui, "Hides when", true) {
             self.shows(cx, desk, &of, key, &w, "hide");
         }
+        if self.band(ui, "More", true) {
+            self.more(cx, desk, &of, key, &w);
+        }
+    }
+
+    /// What the game draws the piece as, and the way to what this pane has
+    /// no row for.
+    fn more(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget) {
+        let ui = cx.ui;
+        if let Some(Value::Int(now)) = w.get("special") {
+            let path = of.path("special");
+            let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
+            let tip = Tip::new("Special", "How the game draws it when it is not a plain picture. 0 is plain, and 5 is the shield's meter").note(&path);
+            let (mut v, value) = (now as f32, now.to_string());
+            let mut moved = false;
+            let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: &value, off: of.off, ..Property::default() };
+            let hit = row.show(ui, |w, _| {
+                moved = Number::new(&path, tip, w).step(0.05, 0).ends([0.0, 65535.0]).change(stands.change).off(of.off).show(ui, &mut v);
+            });
+            if moved {
+                let to = Value::Int(v.round().clamp(0.0, 65535.0) as i64);
+                cx.actions.push(Action::HudPut(key, vec![("special", to)], "special".into(), desk.run.typed()));
+            }
+            back(cx, of, &path, &hit);
+        }
+        if of.own {
+            fact(ui, "hud-name", "Name", "What the map calls the piece", &w.name);
+        } else if button(ui, Button::new("hud-all-fields", "All its fields", "Shows every field of the HUD's tag by its name, its effects with them")) {
+            crate::ui::screens::tag::show(cx.app, "data");
+        }
     }
 
     fn place(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, w: &Widget) {
@@ -230,7 +278,7 @@ impl Values {
         let ui = cx.ui;
         for (mode, (field, words)) in Mode::ALL.into_iter().zip(SHAPES) {
             let path = of.path(&format!("offset_{field}"));
-            let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+            let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
             let (x, y) = w.offset(mode);
             let mut v = [f32::from(x), f32::from(y)];
             let value = format!("{x}, {y}");
@@ -260,7 +308,7 @@ impl Values {
         let ui = cx.ui;
         let mode = cx.app.hud.state.mode;
         let path = of.path(&format!("registration_{}", SHAPES[mode as usize].0));
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+        let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
         let mut v = w.registration(mode).map(|v| v * 100.0);
         let value = format!("{:.1} %, {:.1} %", v[0], v[1]);
         let does = "The point of the picture that is put there: 0 is its left or top, 100 its right or bottom";
@@ -283,7 +331,7 @@ impl Values {
     fn choice(&mut self, cx: &mut Cx<'_, '_>, of: &Of<'_>, field: &str, tip: Tip<'_>, shown: &str, all: &[&str], on: usize) -> Option<usize> {
         let ui = cx.ui;
         let path = of.path(field);
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+        let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
         let mut to = None;
         let row = Property { id: &path, tip, change: stands.change, was: &stands.was, value: shown, off: of.off, ..Property::default() };
         let hit = row.show(ui, |w, _| {
@@ -298,11 +346,11 @@ impl Values {
     fn bits(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, of: &Of<'_>, key: WidgetKey, field: (&str, &'static str), now: u16, tip: Tip<'_>, list: &[Flag<'_>]) {
         let ui = cx.ui;
         let path = of.path(field.0);
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+        let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
         let mut v = u32::from(now);
         let mut moved = false;
         let row = Property { id: &path, tip, change: stands.change, was: &stands.was, off: of.off, ..Property::default() };
-        let hit = row.show(ui, |w, _| moved = button::flags(ui, &path, &mut v, None, list, w, None, of.off));
+        let hit = row.show(ui, |w, _| moved = flags(ui, &path, &mut v, None, list, w, None, of.off));
         if moved {
             cx.actions.push(Action::HudPut(key, vec![(field.1, Value::Int(v.into()))], tip.name.to_lowercase(), desk.run.typed()));
         }
@@ -316,7 +364,7 @@ impl Values {
         const KEYS: [&str; 3] = ["seq0", "seq1", "seq2"];
         for ((mode, (field, words)), key_name) in Mode::ALL.into_iter().zip(SHAPES).zip(KEYS) {
             let path = of.path(&format!("sequence_{field}"));
-            let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+            let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
             let mut v = f32::from(w.sequence(mode));
             let value = format!("{v:.0}");
             let name = format!("Image, {}", words.to_lowercase());
@@ -406,12 +454,12 @@ impl Values {
         let path = of.path(field);
         let group = FourCC(group);
         let class = group.to_string();
-        let Some(value) = now(cx.app.shown_tags(), of.tag, &path) else { return };
+        let Some(value) = now(doc(cx.app, of), of.tag, &path) else { return };
         let full = value.as_str().unwrap_or_default().to_owned();
         let at = full.split_once(':').map_or(full.as_str(), |(_, path)| path);
-        let missing = !at.is_empty() && tag_api::find_tag(cx.app.shown_tags(), &full).is_none();
-        let picture = if class == "bitm" { self.thumb(cx, at) } else { None };
-        let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, &path);
+        let missing = !at.is_empty() && tag_api::find_tag(doc(cx.app, of), &full).is_none();
+        let picture = if class == "bitm" && !of.own { self.thumb(cx, at) } else { None };
+        let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
         let tip = Tip::new(name, does).note(at).picture(picture);
         let list = format!("##{path}-tags");
         let (mut hit, mut picked) = (None, None);
@@ -422,9 +470,10 @@ impl Values {
             if matches!(hit, Some(TagHit::Pick)) {
                 self.pick.open(ui, &list);
             }
-            picked = self.pick.show(ui, cx.app.shown_tags(), &list, &[group], at);
+            picked = self.pick.show(ui, doc(cx.app, of), &list, &[group], at);
         });
         match hit {
+            Some(TagHit::Open) if of.own => cx.app.error("It is a tag of the map shown here. Open that map to go to it"),
             Some(TagHit::Open) => open_tag(cx.app, group, at, cx.actions),
             Some(TagHit::Clear) => set(cx, of, &path, &json!(null)),
             Some(TagHit::Drop(dropped)) => {
@@ -454,6 +503,12 @@ impl Values {
     fn string(&mut self, cx: &mut Cx<'_, '_>, desk: &Desk, of: &Of<'_>, field: &str, does: &str) {
         let ui = cx.ui;
         let path = of.path(field);
+        if of.own {
+            // A map's own strings are changed in the level that has it open.
+            let value = now(doc(cx.app, of), of.tag, &path);
+            let value = value.as_ref().and_then(|v| v.as_str()).unwrap_or("None");
+            return fact(ui, &path, "Words", does, value);
+        }
         let doc = cx.app.shown_tags();
         let Ok((at, _, f)) = tag_api::resolve(doc, of.tag, &path) else { return };
         let address = at + f.offset;
@@ -502,7 +557,7 @@ impl Values {
             return self.drawn_by_ours(cx, f, piece);
         };
         let Some(tag) = crate::ui::screens::tag::entry(cx.app).map(|t| t.id) else { return };
-        let of = Of { tag, base: String::new(), off: f.off() };
+        let of = Of { tag, base: String::new(), off: f.off(), own: false };
         if let Ok(path) = boot::ui_kit::preview::retail_string_field(0, &piece.id)
             && self.band(ui, "Text", false)
         {
@@ -512,7 +567,7 @@ impl Values {
             && let Ok((list, index)) = boot::ui_kit::preview::retail_block(0, &piece.id)
             && self.band(ui, "Looks", false)
         {
-            let of = Of { tag, base: format!("{list}[{index}]"), off: f.off() };
+            let of = Of { tag, base: format!("{list}[{index}]"), off: f.off(), own: false };
             self.tag(cx, &of, "bitmap", "Picture", "The bitmap it draws", *b"bitm");
             self.image(cx, &of, piece);
         }
@@ -637,7 +692,7 @@ mod tests {
     #[test]
     fn a_field_is_named_from_the_piece() {
         let id = TagId(0xe174_0000);
-        assert_eq!(Of { tag: id, base: "text_widgets[2]".into(), off: None }.path("text"), "text_widgets[2].text");
-        assert_eq!(Of { tag: id, base: String::new(), off: None }.path("header"), "header");
+        assert_eq!(Of { tag: id, base: "text_widgets[2]".into(), off: None, own: false }.path("text"), "text_widgets[2].text");
+        assert_eq!(Of { tag: id, base: String::new(), off: None, own: false }.path("header"), "header");
     }
 }

@@ -138,7 +138,7 @@ impl Sound {
                     return;
                 }
                 SoundRead::Failed(e) => {
-                    ui.text_wrapped(e.to_string());
+                    ui.text_wrapped(crate::plain::said(&e.to_string()));
                     return;
                 }
                 SoundRead::Ready { .. } => {}
@@ -151,7 +151,7 @@ impl Sound {
         let audio = match current {
             Ok(audio) => audio,
             Err(message) => {
-                ui.text_wrapped(message);
+                ui.text_wrapped(crate::plain::shown(message));
                 return;
             }
         };

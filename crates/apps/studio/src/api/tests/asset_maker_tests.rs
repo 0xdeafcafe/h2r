@@ -276,8 +276,8 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     };
     assert_eq!(r["state"], "done", "{r}");
     assert_eq!(r["script_current"], true);
-    // The window shows this script's newest run, and its Sound maker does
-    // not keep a bitmap.
+    // The page shows this script's newest run, and keeps no picture as a
+    // sound.
     assert_eq!(app.make_code_latest(&script), Some(again));
     let as_sound = app.make_code_keep_as(crate::app::new_asset::Made::Sound, again, "mine", "ui\\swatch", false);
     assert!(matches!(as_sound, Err(crate::app::assets::CopyRefusal::Refused(_))), "{as_sound:?}");
@@ -349,19 +349,25 @@ fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing()
 }
 
 #[test]
-fn the_window_makes_nothing_before_a_maker_is_chosen_and_refuses_one_studio_lacks() {
-    use crate::app::asset_maker::{MakeKind, MakeRoute};
-    let t = Temp::new("make-choose");
+fn new_opens_the_page_on_the_maker_that_was_asked_for_and_makes_nothing() {
+    use crate::app::asset_maker::New;
+    use crate::asset_maker::View;
+    let t = Temp::new("make-new");
     let (_, mut app, requests) = open(&t);
-    assert!(app.maker.ui.chosen.is_none());
-    let why = app.make_choose(MakeKind::Sound, MakeRoute::Ai).unwrap_err();
-    assert!(why.contains("no sound-effect generator"), "{why}");
-    assert!(app.maker.ui.chosen.is_none());
-    let cell = app.make_choose(MakeKind::Bitmap, MakeRoute::Ai).unwrap();
-    assert_eq!(cell.state(), "ready");
-    assert_eq!(app.maker.ui.chosen, Some((MakeKind::Bitmap, MakeRoute::Ai)));
-    // Choosing starts nothing: the window's Make three like it does.
+    for (what, view) in [(New::Code, View::Code), (New::Like, View::Like)] {
+        app.maker.ui.tag = "ui\\last".into();
+        app.maker.ui.said = Some(Err("the last one's".into()));
+        app.make_new(what);
+        assert_eq!(app.page_key(app.front_page()), "make", "{what:?}");
+        assert_eq!(app.maker.ui.view, view);
+        // The other maker starts clean.
+        assert!(app.maker.ui.tag.is_empty() && app.maker.ui.said.is_none(), "{what:?}");
+    }
     assert!(requests.lock().unwrap().is_empty());
+    assert!(app.maker.sets.is_empty() && app.maker.runs.is_empty());
+    // An effect is a tag of its class.
+    app.make_new(New::Tag(Some(map::FourCC(*b"effe"))));
+    assert_eq!(app.edits.new_tag.as_ref().map(|d| d.group), Some(map::FourCC(*b"effe")));
 }
 
 #[test]
@@ -377,7 +383,7 @@ fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
     assert!(!t.path("data/packages/mine/bitmaps/early.png").exists());
     assert_eq!(call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["sheet_state"], "pending");
     // The sheet fails (its original is gone): it says why, Keep stays
-    // refused, and it is not built again until Retry preview.
+    // refused, and it is not built again until Compare again.
     let original = std::path::PathBuf::from(
         call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["original"]["path"].as_str().unwrap(),
     );
@@ -389,7 +395,7 @@ fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
     assert!(failed["sheet_error"].as_str().is_some_and(|e| !e.is_empty()), "{failed}");
     std::fs::write(&original, bytes).unwrap();
     let again = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
-    assert_eq!(again["sheet_state"], "failed", "a failed sheet waits for Retry preview");
+    assert_eq!(again["sheet_state"], "failed", "a failed sheet waits for Compare again");
     assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone())), code::REFUSED);
     app.make_like_retry_sheet(set);
     let done = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
@@ -400,14 +406,14 @@ fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
 }
 
 #[test]
-fn the_window_keeps_only_the_set_made_like_the_image_it_is_on() {
+fn the_page_keeps_only_the_set_made_like_the_image_it_is_on() {
     let t = Temp::new("make-like-mine");
     let (mut api, mut app, _) = open(&t);
     assert_eq!(app.make_like_latest("floor", 0), None, "no set yet");
     let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
     finish(&mut api, &mut app, set);
     assert_eq!(app.make_like_latest("floor", 0), Some(set));
-    // Another image has no candidates: the window shows none, and a Keep
+    // Another image has no candidates: the page shows none, and a Keep
     // of this set for it is refused and writes nothing.
     assert_eq!(app.make_like_latest("floor", 1), None);
     assert_eq!(app.make_like_latest("other", 0), None);
@@ -419,7 +425,7 @@ fn the_window_keeps_only_the_set_made_like_the_image_it_is_on() {
 }
 
 #[test]
-fn a_classic_maker_imports_its_file_into_the_windows_package_and_tag() {
+fn a_kind_made_from_a_file_goes_in_the_package_under_its_tag() {
     use crate::app::asset_maker::MakeKind;
 
     let t = Temp::new("make-import");

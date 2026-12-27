@@ -64,6 +64,7 @@ use super::tag_browse::AnyMap;
 use crate::app::in_hands::seen::{self, Bases, Way};
 
 mod bands;
+mod both;
 mod far;
 #[cfg(feature = "native")]
 mod game;
@@ -74,11 +75,15 @@ mod shading;
 mod shared;
 mod skin;
 mod ways;
+mod worn_by;
 pub(crate) use bands::{CM, Striped};
+pub(crate) use both::is_across;
 pub(crate) use far::FarPaint;
 pub use shading::{Mode, NormalAxes, Role, role_json, role_of};
+#[cfg(test)]
+pub(crate) use skin::tests::wear_halves;
 pub(crate) use skin::{Marked, Met, Skin};
-pub(crate) use ways::{Sight, Ways, looks};
+pub(crate) use ways::{NONE, Sight, Ways, looks};
 
 /// The picture's background (sRGB 0..1): the Model tab's.
 pub const BACKGROUND: [f64; 3] = model_view::BACKGROUND;
@@ -149,6 +154,8 @@ pub struct User {
     pub shaders: Vec<String>,
     /// The object is in a palette of the open scenario.
     pub in_scenario: bool,
+    /// The weapon that has this render model in its holder's hands.
+    pub weapon: Option<TagId>,
     /// A surface of the level: which of its BSPs it is in.
     pub surface: Option<usize>,
 }
@@ -162,6 +169,12 @@ impl User {
             (Some(_), Some(shader)) => format!("{tag}#{shader}"),
             _ => tag,
         }
+    }
+
+    /// What a read of it for one bitmap goes by: another bitmap is on other
+    /// materials of it.
+    fn worn_key(&self) -> String {
+        format!("{} {:?}", self.key(), self.materials)
     }
 
     /// The last part of the path: what a tile shows. A surface is called by
@@ -187,6 +200,24 @@ impl User {
     }
 }
 
+/// Those of `users` that are a thing of their own. What a weapon has in its
+/// holder's hands is seen with that weapon, so beside it that is left out.
+pub(crate) fn things(users: &[User]) -> Vec<&User> {
+    let there = |weapon: TagId| users.iter().any(|u| u.tag == weapon);
+    let each = users.iter();
+    each.filter(|u| !u.weapon.is_some_and(there)).collect()
+}
+
+/// The one of [`things`] that `subject` is, or is a part of.
+pub(crate) fn thing_of<'a>(users: &'a [User], subject: &Subject) -> Option<&'a User> {
+    let Subject::User(key) = subject else {
+        return None;
+    };
+    let on = users.iter().find(|u| u.key() == *key)?;
+    let whole = |weapon: TagId| users.iter().find(|u| u.tag == weapon);
+    Some(on.weapon.and_then(whole).unwrap_or(on))
+}
+
 /// The reference chain of one map, as far as the preview needs it.
 #[derive(Clone, Debug, Default)]
 pub struct Graph {
@@ -198,6 +229,8 @@ pub struct Graph {
     pub modes: Vec<(TagId, Vec<TagId>)>,
     /// Object to the render model its model draws.
     pub objects: Vec<(TagId, TagId)>,
+    /// Render model in a holder's hands to its weapon.
+    pub hands: Vec<(TagId, TagId)>,
     /// The objects the open scenario's palettes name.
     pub in_scenario: HashSet<TagId>,
     /// The scenario's BSPs to their materials' shaders, both in order.
@@ -237,9 +270,11 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
             materials: materials.clone(),
             shaders: shaders.iter().cloned().collect(),
             in_scenario: graph.in_scenario.contains(&tag),
+            weapon: None,
             surface: None,
         })
     };
+    let hands = |mode: TagId| graph.hands.iter().find(|(m, _)| *m == mode);
     let mut objects: Vec<User> = graph
         .objects
         .iter()
@@ -255,7 +290,13 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
     let mut alone: Vec<User> = modes
         .keys()
         .filter(|m| !drawn.contains(m))
-        .filter_map(|&m| row(m, m))
+        .filter_map(|&m| {
+            let weapon = hands(m).map(|(_, weapon)| *weapon);
+            Some(User {
+                weapon,
+                ..row(m, m)?
+            })
+        })
         .collect();
     alone.sort_by(|a, b| a.name.cmp(&b.name));
     objects.extend(alone);
@@ -281,6 +322,7 @@ pub fn users_of(bitmap: TagId, graph: &Graph) -> Vec<User> {
                 materials: vec![i as u16],
                 shaders: vec![shader],
                 in_scenario: true,
+                weapon: None,
                 surface: Some(n),
             });
         }
@@ -683,11 +725,18 @@ pub struct BitmapPreview {
     pub chosen: Option<Subject>,
     pub orbit: Orbit,
     pub mode: Mode,
+    /// Bumps are shown on two balls, one for each way they are kept
+    /// ([`App::bitmap_both_ways`]).
+    pub both: bool,
+    ways_kept: both::Kept,
     /// What the bitmap was opened from, as `group:path` nearest first, set
     /// by `bitmap.preview {from}`; `None` reads the frame chain.
     pub from: Option<Vec<String>>,
     /// The window's last pick for the open bitmap ([`Self::recall`]).
     remembered: Option<Subject>,
+    /// The bitmap that came in the place of another on what wears both: how
+    /// that is looked at stays.
+    stays: Option<String>,
     /// The window's last pick per bitmap (`bitm:<path>`).
     picks: HashMap<String, Subject>,
     /// The users of a bitmap in a map, read once.
@@ -702,6 +751,8 @@ pub struct BitmapPreview {
     /// Who holds it, once someone said.
     player: Option<usize>,
     ways: ways::Kept,
+    /// All that wears it, small.
+    worn_by: worn_by::Kept,
     /// What the document shows, and its pixels in one piece, with how often
     /// they changed.
     flat: Option<(Flat, Vec<u8>)>,
@@ -742,6 +793,7 @@ struct Stamp {
 impl BitmapPreview {
     /// Show `subject` on bitmap `tag`, and again the next time it opens.
     pub fn pick(&mut self, tag: &str, subject: Subject) {
+        self.both = false;
         self.orbit.on = None;
         self.way = None;
         self.picks.insert(tag.to_owned(), subject.clone());
@@ -756,9 +808,21 @@ impl BitmapPreview {
         self.chosen = subject;
     }
 
+    /// Bitmap `tag` comes in the place of the one in front, on `subject`,
+    /// which wears both and is looked at as it was.
+    pub(crate) fn stay(&mut self, tag: &str, subject: Subject) {
+        self.stays = Some(tag.to_owned());
+        self.chosen = Some(subject);
+    }
+
     /// A bitmap `tag` opens: nothing picked yet this visit, what the
-    /// window last picked for it remembered, the API's `from` dropped.
+    /// window last picked for it remembered, the API's `from` dropped. One
+    /// that came in another's place is as that was.
     pub fn recall(&mut self, tag: &str) {
+        if self.stays.as_deref() == Some(tag) {
+            return;
+        }
+        self.stays = None;
         self.orbit.on = None;
         self.way = None;
         self.chosen = None;
@@ -866,7 +930,7 @@ impl App {
 
     /// Whether [`Self::bitmap_users`] of `tag` is still being read, on a
     /// worker.
-    fn bitmap_users_wait(&mut self, tag: &str) -> bool {
+    pub(super) fn bitmap_users_wait(&mut self, tag: &str) -> bool {
         if !self.bitmap_preview_users_known(tag) {
             let key = (self.anim_graph_key(TagId::NULL), tag.to_owned());
             let want = tag.to_owned();
@@ -894,13 +958,13 @@ impl App {
         let Subject::User(name) = self.bitmap_preview_subject(&users) else {
             return false;
         };
-        let key = (map, name);
+        let Some(user) = users.into_iter().find(|u| u.key() == name) else {
+            return false;
+        };
+        let key = (map, user.worn_key());
         if matches!(&self.bitmap_preview.worn, Some((k, _)) if *k == key) {
             return false;
         }
-        let Some(user) = users.into_iter().find(|u| u.key() == key.1) else {
-            return false;
-        };
         if self.bitmap_preview.way.is_some() && user.surface.is_none() {
             return self.bitmap_ways().is_none();
         }
@@ -1137,6 +1201,7 @@ impl App {
             return Ok((Vec::new(), usage));
         }
         graph.levels = surface::shaders(map);
+        graph.hands = seen::in_hands(&ctx);
         let obje = FourCC(*b"obje");
         for (id, group, _) in &all {
             if !ctx.catalog.is_a(*group, obje) {
@@ -1173,7 +1238,7 @@ impl App {
         if let Some(way) = self.bitmap_preview.way.filter(|_| user.surface.is_none()) {
             return self.bitmap_ways_now()?.way(way).map(|s| s.worn.clone());
         }
-        let key = (self.anim_graph_key(TagId::NULL), user.key());
+        let key = (self.anim_graph_key(TagId::NULL), user.worn_key());
         if let Some((k, worn)) = &self.bitmap_preview.worn
             && *k == key
         {
@@ -1439,6 +1504,27 @@ mod tests {
         );
     }
 
+    /// What a weapon has in its holder's hands is that weapon's, while the
+    /// weapon wears the picture too.
+    #[test]
+    fn what_is_held_is_one_thing_with_its_weapon() {
+        let mut g = graph();
+        g.hands = vec![(id(21), id(31))];
+        let users = users_of(id(1), &g);
+        assert_eq!((users[2].tag, users[2].weapon), (id(21), Some(id(31))));
+        let keys: Vec<TagId> = things(&users).iter().map(|u| u.tag).collect();
+        assert_eq!(keys, [id(31), id(30)]);
+        let on = |u: &User| thing_of(&users, &Subject::User(u.key())).map(|u| u.tag);
+        assert_eq!((on(&users[1]), on(&users[2])), (Some(id(30)), Some(id(31))));
+        assert_eq!(thing_of(&users, &Subject::Shape(Shape::Cube)), None);
+        g.hands = vec![(id(21), id(32))];
+        assert_eq!(
+            things(&users_of(id(1), &g)).len(),
+            3,
+            "its weapon wears another picture"
+        );
+    }
+
     #[test]
     fn the_scenarios_objects_come_first_and_the_pick_is_remembered() {
         let mut g = graph();
@@ -1451,6 +1537,13 @@ mod tests {
         let mut p = BitmapPreview::default();
         p.pick("bitm:a", Subject::Shape(Shape::Cube));
         assert_eq!(p.chosen, Some(Subject::Shape(Shape::Cube)));
+        p.stay("bitm:c", Subject::Shape(Shape::Cube));
+        p.recall("bitm:c");
+        assert_eq!(
+            p.chosen,
+            Some(Subject::Shape(Shape::Cube)),
+            "it came in another's place"
+        );
         p.recall("bitm:b");
         assert_eq!((&p.chosen, &p.remembered), (&None, &None));
         p.from = Some(vec!["mode:x".into()]);
@@ -1465,6 +1558,8 @@ mod tests {
         let users = users_of(id(1), &graph());
         let key = |u: &User| Subject::User(u.key());
         let (a, b, fp) = (key(&users[0]), key(&users[1]), key(&users[2]));
+        // It is a thing of its own until it is known what holds it.
+        assert_eq!(things(&users).len(), 3);
         // Nothing to go on: the first user.
         assert_eq!(choose(None, &[], None, &users).0, a);
         // Opened from the object itself, its render model or its shader.

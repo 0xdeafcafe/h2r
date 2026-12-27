@@ -1,9 +1,9 @@
 //! The modal transforms of the World's selection, as Blender has them
-//! (docs/apps/studio/editor-scenario.md, "Blender keys"). With Move, Rotate
-//! or Scale in hand, X, Y or Z begins one along that axis. While one runs
-//! the mouse moves the selection, X, Y and Z lock an axis, typed digits
-//! give an exact amount, Enter or a left click keeps it, Esc or a right
-//! click puts it back.
+//! (docs/apps/studio/editor-scenario.md, "Blender keys"). With
+//! something selected G, R and S begin one at the pointer, as the pie does,
+//! and with the tool in hand X, Y or Z begins one along that axis. While one
+//! runs the mouse moves the selection, and its keys are the kit's
+//! ([`run`]): the Rig, the Clip and a model's Wrap have the same.
 //!
 //! **Steer in 3D** (a placement's Properties) is one more: the keys or a
 //! controller fly the selection through the level the way it is looked at,
@@ -14,7 +14,8 @@
 //! is one undo step ([`StageAction::EndGesture`]) and the paired game's sync
 //! carries it live. A cancel ends the gesture and undoes it.
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, Ui};
+use geometry_edit::mesh_edit::ModalKind;
 use scenario_edit::geometry::{self, Ray, Vec3};
 
 use super::tools::Pointer;
@@ -22,6 +23,7 @@ use super::{StageAction, ViewportView, camera};
 use super::stage::Stage;
 use crate::theme;
 use crate::ui::kit::pad::{Has, want};
+use crate::ui::kit::run::{self, Run, Takes, Went};
 use crate::ui::kit::steer::{self, Pad};
 
 /// What the modal does to the selection.
@@ -37,10 +39,29 @@ pub enum Kind {
 impl Kind {
     fn word(self) -> &'static str {
         match self {
-            Kind::Grab => "Grab",
+            Kind::Grab => "Move",
             Kind::Rotate => "Rotate",
-            Kind::Scale => "Scale",
+            Kind::Scale => "Size",
             Kind::Steer => "Steer",
+        }
+    }
+
+    /// What its keys take for it. One that steers reads its own.
+    fn hand(self) -> ModalKind {
+        match self {
+            Kind::Grab | Kind::Steer => ModalKind::Move,
+            Kind::Rotate => ModalKind::Rotate,
+            Kind::Scale => ModalKind::Scale,
+        }
+    }
+}
+
+impl From<ModalKind> for Kind {
+    fn from(kind: ModalKind) -> Self {
+        match kind {
+            ModalKind::Move => Kind::Grab,
+            ModalKind::Rotate => Kind::Rotate,
+            ModalKind::Scale => Kind::Scale,
         }
     }
 }
@@ -95,15 +116,10 @@ pub struct Start {
 #[derive(Clone, Debug)]
 pub struct Modal {
     pub kind: Kind,
-    pub axis: Option<Axis>,
-    /// The digits typed so far (`-` and `.` too).
-    pub typed: String,
+    /// Its keys: the axis, the number, and where the pointer was.
+    run: Run,
     /// The run grabs copies Shift+D just made: a cancel takes them away too.
     pub duplicated: bool,
-    /// The frame the run began in: the click or key that began it (a pie
-    /// slot's click) is not its Enter or click.
-    fresh: bool,
-    start_mouse: [f32; 2],
     /// The ray under the pointer at the first frame of the run.
     start_ray: Option<Ray>,
     pub start: Start,
@@ -234,6 +250,11 @@ pub fn scale_to(start: f32, typed: &str, dx: f32) -> f32 {
 }
 
 impl Modal {
+    /// The axis it is locked to.
+    fn axis(&self) -> Option<Axis> {
+        self.run.axis().map(|k| Axis::ALL[k])
+    }
+
     /// What the run is doing, as the status hint says it.
     pub fn hint(&self) -> String {
         if self.kind == Kind::Steer {
@@ -243,9 +264,12 @@ impl Modal {
             };
             return format!("{} · {how}", self.kind.word());
         }
-        let axis = self.axis.map_or(String::new(), |a| format!(" {}", a.name()));
-        let typed = if self.typed.is_empty() { String::new() } else { format!(" {}", self.typed) };
-        format!("{}{axis}{typed} · X Y Z lock an axis · type a number · Enter or click keeps · Esc or right click cancels", self.kind.word())
+        let axis = self.axis().map_or(String::new(), |a| format!(" {}", a.name()));
+        let typed = match self.run.modal.typed_text() {
+            "" => String::new(),
+            typed => format!(" {typed}"),
+        };
+        format!("{}{axis}{typed} · {}", self.kind.word(), run::HOW)
     }
 }
 
@@ -254,6 +278,11 @@ impl ViewportView {
     /// mouse (`ui::Studio::shortcuts` stands down).
     pub fn modal_active(&self) -> bool {
         self.modal.is_some()
+    }
+
+    /// What the run that is going does.
+    pub(crate) fn modal_kind(&self) -> Option<Kind> {
+        self.modal.as_ref().map(|run| run.kind)
     }
 
     /// The status hint of the run, if one is going.
@@ -278,13 +307,14 @@ impl ViewportView {
             // The pane it was asked from lets go of the arrows and Enter.
             theme::leave_panel();
         }
+        // Its own maths are the World's, so where it is and who looks at it
+        // are not asked.
+        let mut run = Run::new(kind.hand(), [0.0; 3], [0.0, 0.0, 1.0], axis.map(|a| a as usize));
+        run.began(ui.io().mouse_pos());
         self.modal = Some(Modal {
             kind,
-            axis,
-            typed: String::new(),
+            run,
             duplicated: false,
-            fresh: true,
-            start_mouse: ui.io().mouse_pos(),
             start_ray: None,
             start: Start { position: transform.position, ypr: transform.ypr(), scale },
             now: (transform.position, transform.ypr()),
@@ -338,43 +368,26 @@ impl ViewportView {
             return true;
         }
         let start_ray = *run.start_ray.get_or_insert(pointer.ray);
-        let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
-        let fresh = std::mem::take(&mut run.fresh);
         let steers = run.kind == Kind::Steer;
         // Alt and the left button orbit what is steered.
-        let click = ui.is_mouse_clicked(MouseButton::Left) && !(steers && io.key_alt());
-        let mut keep = !fresh && (pressed(Key::Enter) || pressed(Key::KeypadEnter) || click);
-        let mut cancel = !fresh && (pressed(Key::Escape) || ui.is_mouse_clicked(MouseButton::Right));
+        let takes = Takes { axes: if steers { 0 } else { 3 }, planes: false, amount: !steers, click: !(steers && io.key_alt()) };
+        let went = run.run.keys(ui, takes);
+        let (mut keep, mut cancel) = (went == Went::Kept, went == Went::Back);
         if steers && !keep && !cancel {
             (keep, cancel) = self.steer_input(ui, stage, &mut run, actions);
         }
-        for (key, axis) in [(Key::X, Axis::X), (Key::Y, Axis::Y), (Key::Z, Axis::Z)] {
-            if !fresh && !steers && pressed(key) {
-                run.axis = if run.axis == Some(axis) { None } else { Some(axis) };
-            }
-        }
-        for (key, digit) in [
-            (Key::Key0, '0'), (Key::Key1, '1'), (Key::Key2, '2'), (Key::Key3, '3'), (Key::Key4, '4'),
-            (Key::Key5, '5'), (Key::Key6, '6'), (Key::Key7, '7'), (Key::Key8, '8'), (Key::Key9, '9'),
-            (Key::Keypad0, '0'), (Key::Keypad1, '1'), (Key::Keypad2, '2'), (Key::Keypad3, '3'), (Key::Keypad4, '4'),
-            (Key::Keypad5, '5'), (Key::Keypad6, '6'), (Key::Keypad7, '7'), (Key::Keypad8, '8'), (Key::Keypad9, '9'),
-            (Key::Period, '.'),
-        ] {
-            if pressed(key) && !(digit == '.' && run.typed.contains('.')) {
-                run.typed.push(digit);
-            }
-        }
-        if pressed(Key::Minus) {
-            if run.typed.starts_with('-') {
-                run.typed.remove(0);
-            } else {
-                run.typed.insert(0, '-');
-            }
-        }
-        if pressed(Key::Backspace) {
-            run.typed.pop();
-        }
         let start = run.start;
+        if let Went::Over(kind) = went {
+            if kind == ModalKind::Scale && start.scale.is_none() {
+                stage.desk_mut().info("this placement has no scale");
+            } else {
+                // What it did until now goes back, in the same step.
+                actions.push(StageAction::GestureSet { position: start.position, ypr: start.ypr });
+                actions.extend(start.scale.map(StageAction::GestureScale));
+                run.kind = kind.into();
+                run.run.becomes(kind);
+            }
+        }
         if cancel {
             if steers {
                 self.take_along(stage, geometry::sub(start.position, run.now.0));
@@ -392,24 +405,25 @@ impl ViewportView {
             return true;
         }
         let mouse = io.mouse_pos();
-        let dx = mouse[0] - run.start_mouse[0];
+        let dx = mouse[0] - run.run.began(mouse)[0];
+        let (axis, typed) = (run.axis(), run.run.modal.typed_text());
         match run.kind {
             Kind::Grab => {
-                let (point, normal) = grab_plane(start.position, run.axis, &start_ray);
+                let (point, normal) = grab_plane(start.position, axis, &start_ray);
                 let from = start_ray.plane(point, normal);
                 let to = pointer.ray.plane(point, normal);
                 let step = self.snap.grid.then_some(self.snap.grid_step);
-                let position = grab_position(start.position, run.axis, &run.typed, from, to, step);
+                let position = grab_position(start.position, axis, typed, from, to, step);
                 actions.push(StageAction::GestureSet { position, ypr: start.ypr });
             }
             Kind::Rotate => {
                 let step = self.snap.angle.then_some(self.snap.angle_step);
-                let ypr = rotate_to(start.ypr, run.axis, &run.typed, dx, step);
+                let ypr = rotate_to(start.ypr, axis, typed, dx, step);
                 actions.push(StageAction::GestureSet { position: start.position, ypr });
             }
             Kind::Scale => {
                 if let Some(from) = start.scale {
-                    actions.push(StageAction::GestureScale(scale_to(from, &run.typed, dx)));
+                    actions.push(StageAction::GestureScale(scale_to(from, typed, dx)));
                 }
             }
             // Its own step has asked already.

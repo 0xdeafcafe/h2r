@@ -9,7 +9,7 @@ use scenario_edit::fixture;
 use super::hand::Hold;
 use super::*;
 use crate::app::Action;
-use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::bitmap_preview::{Shape, Subject, wear_halves};
 use crate::app::shell::LinkPage;
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
@@ -413,6 +413,41 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(!painted(&app));
 }
 
+/// The brush is wider than the picture, whose two halves are pieces of their
+/// own: held to the piece it paints the half it began in, on either side.
+#[test]
+fn a_stroke_stays_inside_the_piece_it_began_in() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("piece");
+    let (mut app, mut h) = opened(&dir);
+    let halves = |app: &App| [0, 3].map(|x| shown(app, [x, 1]) != WAS);
+    let (left, right) = (pixel(&h, 0.0, 1.0), pixel(&h, 3.0, 1.0));
+    drag(&mut h, &mut app, &left, &left);
+    assert_eq!(halves(&app), [true, true], "it is off to start");
+    assert!(app.pixels_undo(false).unwrap());
+
+    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    assert!(app.pixels.one_piece);
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if app.bitmap_skin().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for (from, to, after) in [(&left, &right, [true, false]), (&right, &left, [false, true])] {
+        wear_halves(&mut app);
+        frames(&mut h, &mut app, 2);
+        drag(&mut h, &mut app, from, to);
+        assert_eq!(halves(&app), after);
+        assert!(app.pixels_undo(false).unwrap());
+        assert_eq!(halves(&app), [false, false]);
+    }
+    click(&mut h, &mut app, "tools-picture>###picture-piece");
+    drag(&mut h, &mut app, &left, &right);
+    assert_eq!(halves(&app), [true, true]);
+}
+
 /// Beside the picture stands what wears it, over a list of all that does.
 /// A face picked on either is one that can be looked at.
 #[test]
@@ -447,13 +482,39 @@ fn a_face_is_picked_on_the_picture_or_on_what_wears_it() {
     assert!(near(&app));
     assert_eq!(names(&app).len(), 1);
 
-    // The list has the level's floor, and brings it back.
-    let tag = format!("bitm:{FLOOR}");
-    app.bitmap_preview.pick(&tag, Subject::Shape(Shape::Sphere));
-    frames(&mut h, &mut app, 3);
-    click(&mut h, &mut app, "##picture-worn>floor");
-    let users = app.bitmap_users(&tag).unwrap();
-    assert_eq!(app.bitmap_preview_subject(&users), Subject::User(SURFACE.into()));
+}
+
+/// Two weapons wear the one picture: both are under the page, beside where
+/// the one that is on is seen, and a press on the other puts that on.
+#[test]
+fn all_that_wear_the_picture_are_beside_where_one_is_seen() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("worn-by");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_another(), name);
+    let card = |n: usize| format!("pane-picture-seen>###picture-worn-{n}");
+    let ground = "pane-picture-seen>###picture-seen-ground";
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&card(1)).is_ok() && h.scene.find(ground).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let [last, first] = [ground, &card(0)].map(|part| h.scene.find(part).unwrap().0);
+    assert!(last[2] <= first[0], "{last:?} {first:?}");
+    let tag = format!("bitm:{name}");
+    let on = |app: &mut App| {
+        let users = app.bitmap_users(&tag).unwrap();
+        app.bitmap_preview_subject(&users)
+    };
+    let weapon = |name: &str| Subject::User(format!(r"weap:objects\weapons\multiplayer\pogo\unsc\{name}"));
+    assert_eq!((on(&mut app), app.pixels.page.sides()), (weapon("pogo_unsc"), Sides::Flat));
+    click(&mut h, &mut app, &card(1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!((on(&mut app), app.pixels.page.sides()), (weapon("pogo_worn"), Sides::Both));
+    let ways = app.bitmap_ways_now().unwrap();
+    assert!(ways.path.ends_with("pogo_worn"), "the cards are of the one that is on");
 }
 
 #[test]
@@ -710,7 +771,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, off: None };
+    let how = |app: &App| How { see: See::Colour, over: None, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, lies: &[], picks: false, within: Within::Anywhere, off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());
@@ -843,6 +904,228 @@ fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_the
     step(&mut h, &mut app, &Step::Key(Key::Key3, 1));
     frames(&mut h, &mut app, 2);
     assert_eq!(way(&mut app), Some(Way::Ground));
+}
+
+/// The kit's weapon with nothing for the first person: it is in your hands as
+/// it lies, and the button goes to where that is set up.
+#[test]
+fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen-bare");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_a_holder(), name);
+    let button = "pane-picture-seen>###picture-seen-set-up";
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(button).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let ways = app.bitmap_ways_now().unwrap();
+    use crate::app::in_hands::seen::Way;
+    assert_eq!(Way::ALL.map(|w| ways.title(w)), ["In your hands", "Held by Tartarus", "On the ground", "From far"]);
+    let weapon = ways.object;
+    click(&mut h, &mut app, button);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weapon)));
+    assert!(app.as_fields(weapon));
+    assert_eq!(app.nav_location().path.as_deref(), Some("first_person"));
+}
+
+/// The level's floor, which glows.
+const GLOW: &str = r"levels\test\bitmaps\floor_lightmap";
+
+/// The brush goes from the picture of the colour to that of the glow, in the
+/// same tab, and back to what was painted.
+#[test]
+fn the_brush_paints_the_colour_or_the_glow_of_one_thing() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("paint-on");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    let on = |n: usize| format!("tools-picture>###picture-paint-on-{n}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&on(1)).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(h.scene.find(&on(1)).is_ok() && h.scene.find(&on(2)).is_err(), "it has no bumps");
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    assert_eq!(names(&app)[1..], ["Paint"]);
+
+    let tabs = app.tabs().len();
+    click(&mut h, &mut app, &on(1));
+    frames(&mut h, &mut app, 3);
+    let front_is = |app: &App| app.pixels.tag.clone().unwrap();
+    assert_eq!((front_is(&app), app.tabs().len()), (format!("bitm:{GLOW}"), tabs));
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (fixture::GLOW_RGBA, 1));
+    let floor = app.bitmap_users(&front_is(&app)).unwrap();
+    assert_eq!(app.bitmap_preview_subject(&floor), Subject::User(SURFACE.to_owned()));
+    let made = app.picture_material_now().unwrap();
+    assert_eq!(made.on, Some(PaintOn::Glow));
+    assert_eq!(painted(&app, &made).as_deref(), Some("1 layer of yours on Colour"));
+
+    click(&mut h, &mut app, &on(0));
+    frames(&mut h, &mut app, 3);
+    assert_eq!((front_is(&app), names(&app).len()), (format!("bitm:{FLOOR}"), 2));
+    let made = app.picture_material_now().unwrap();
+    assert_eq!(painted(&app, &made), None, "nothing else of it is painted");
+}
+
+/// On bumps the brush says what stands out: in white and black, on a layer
+/// that leans what is under it, which the level has as the game keeps it.
+#[test]
+fn the_brush_presses_into_the_bumps_of_a_thing() {
+    const BUMPS: &str = r"levels\test\bitmaps\floor_lightmap";
+    const LEANS: [u8; 4] = [218, 128, 218, 255];
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("paint-bumps");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_bumps(), FLOOR);
+    let mut words = [0xff80_80ff_u32; 256];
+    words[usize::from(fixture::BUMP_NUMBER)] = 0xffda_80da;
+    app.session.scene_palette = Some(words.into());
+    let on = |n: usize| format!("tools-picture>###picture-paint-on-{n}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&on(1)).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    click(&mut h, &mut app, &on(1));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{BUMPS}")));
+    assert_eq!(app.picture_material_now().unwrap().on, Some(PaintOn::Bumps));
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (LEANS, 1), "what its numbers stand for");
+    // The two ways it is kept are looked at beside each other, until it is
+    // put on something again.
+    let both = "pane-picture-layers>###picture-both-on";
+    click(&mut h, &mut app, both);
+    assert!(app.bitmap_preview.both && app.bumps_by_number().is_some_and(|by| by.is_ok()));
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, both);
+    assert!(!app.bitmap_preview.both);
+
+    // The brush covers the four by four of it: level all over.
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    let paint = app.pixels.doc.as_ref().unwrap().layers()[1].clone();
+    assert!(paint.relief && paint.canvas().unwrap().pixel(1, 1) == [255; 4], "white to start");
+    assert_eq!(shown(&app, [1, 1]), LEANS);
+    app.picture_edit(None, |d| d.write_pixels(paint.id, bitmap_edit::Rect::new(2, 0, 2, 4), &[0; 32])).unwrap();
+    assert!(shown(&app, [1, 1])[0] > LEANS[0] && shown(&app, [0, 1]) == LEANS, "it goes down to the right");
+    assert_eq!(in_map(&app, [1, 1]), shown(&app, [1, 1]));
+
+    click(&mut h, &mut app, &on(0));
+    frames(&mut h, &mut app, 3);
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    assert_eq!(shown(&app, [0, 0]), PAINT, "its colour is painted in the colour in hand");
+
+    // Asked to, a stroke here sinks in there, and is taken back as one.
+    assert!(app.pixels_undo(false).unwrap());
+    app.pixels.press = true;
+    drag(&mut h, &mut app, &from, &to);
+    let there = |app: &App| app.picture_layers(&format!("bitm:{BUMPS}"));
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));
+    assert_eq!(there(&app), 2);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(there(&app), 1);
+}
+
+/// How it glows is under the layers of the glow, and what is dragged there
+/// stands the clock of every picture; what else the material is made of is
+/// opened from there.
+#[test]
+fn the_glow_is_changed_under_its_layers() {
+    use shader_edit::instance::{GlowEdit, Swing};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("glow");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    app.picture_paint_on(PaintOn::Glow).unwrap();
+    frames(&mut h, &mut app, 4);
+    let part = |id: &str| format!("pane-picture-layers>##{id}");
+    let there = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
+    assert!(there(&h, "picture-glow-swing-in") && !there(&h, "picture-glow-seconds-in"), "it stays as it is");
+    app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
+    app.picture_glow(&GlowEdit::Seconds(8.0), None).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(there(&h, "picture-glow-seconds-in"));
+    let bar = "pane-picture-layers>##picture-glow-bar-in";
+    let ([a, b, c, d], _) = h.scene.find(bar).unwrap();
+    let at = |share: f32| format!("{},{}", a + (c - a) * share, (b + d) * 0.5);
+    drag(&mut h, &mut app, &at(0.1), &at(0.5));
+    assert!(!app.object_clock.runs());
+    assert!((app.object_clock.now() - 4.0).abs() < 0.2, "{}", app.object_clock.now());
+
+    click(&mut h, &mut app, &part("picture-under-0-open"));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));
+    assert!(!there(&h, "picture-glow-swing-in"));
+}
+
+/// The mark at a row's end says that it was changed, and a press on it puts
+/// that back alone.
+#[test]
+fn what_is_changed_of_the_material_is_marked_and_goes_back() {
+    use shader_edit::instance::{GlowEdit, GlowPart, Swing};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("glow-marks");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    app.picture_paint_on(PaintOn::Glow).unwrap();
+    frames(&mut h, &mut app, 4);
+    let made = |app: &mut App| app.picture_material_now().unwrap();
+    let first = GlowPart::Colour(0);
+    let was = made(&mut app);
+    assert!(was.glow_was(first).is_none() && was.under_was(0).is_none());
+    let mark = |id: &str| format!("pane-picture-layers>##{id}-mark");
+
+    app.picture_glow(&GlowEdit::Colour { n: 0, rgb: 0x12_3456 }, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).glow_was(first), was.glow.as_ref());
+    click(&mut h, &mut app, &mark("picture-glow-0"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
+    frames(&mut h, &mut app, 3);
+    let now = made(&mut app);
+    assert!(now.glow_was(GlowPart::Swing).is_some() && now.glow_was(first).is_none());
+    click(&mut h, &mut app, &mark("picture-glow-swings"));
+    assert_eq!(made(&mut app).glow, was.glow);
+
+    app.picture_put_under(0, None).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!(made(&mut app).under_was(0), Some(Some(FLOOR)));
+    click(&mut h, &mut app, &mark("picture-under-0"));
+    assert_eq!(made(&mut app).pictures, was.pictures);
+    assert_eq!(made(&mut app).under_was(0), None);
+}
+
+/// Where the bar has no room for their words, what a stroke keeps to and
+/// where it sinks in are tools of it.
+#[test]
+fn a_narrow_page_keeps_the_choices_of_a_stroke_on_its_bar() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("narrow");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_bumps(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    h.resize([2200.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    for id in ["piece", "press"] {
+        assert!(h.scene.find(&format!("tools-picture>###picture-{id}")).is_ok(), "{id} has its words");
+    }
+    h.resize([1100.0, 900.0]);
+    frames(&mut h, &mut app, 4);
+    assert!(h.scene.find("tools-picture>###picture-piece").is_err());
+    for (id, on) in [("piece", (true, false)), ("press", (true, true))] {
+        click(&mut h, &mut app, &format!("tools-picture>##picture-{id}"));
+        assert_eq!((app.pixels.one_piece, app.pixels.press), on);
+    }
 }
 
 /// The floor is the level's own: it is seen in one place.

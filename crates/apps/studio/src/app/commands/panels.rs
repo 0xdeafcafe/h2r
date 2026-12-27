@@ -86,7 +86,7 @@ impl Panel {
             app.command_panel = None;
             return;
         }
-        // Imports is a page of the strip (docs/apps/studio/imports.md).
+        // The conversions are on the Games page (docs/apps/studio/imports.md).
         if self.id == "imports" {
             app.imports_show(true, None);
             app.command_panel = None;
@@ -167,7 +167,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("game", "Game", Shared),
     Panel::new("patches", "Changes", Shared),
     Panel::new("jobs", "Output", Shared),
-    Panel::new("imports", "Imports", Shared),
+    Panel::new("imports", "Games", Shared),
     Panel::new("console", "Console", Shared),
     Panel::new("problems", "Problems", Shared),
     Panel::new("review", "Review", Shared),
@@ -211,7 +211,4 @@ pub(crate) const PANELS: &[Panel] = &[
         "Screen inspector",
         Editor(Surface::UiScreens),
     ),
-    Panel::new("hud-list", "HUDs", Editor(Surface::Hud)),
-    Panel::new("hud-preview", "HUD preview", Editor(Surface::Hud)),
-    Panel::new("hud-inspector", "HUD inspector", Editor(Surface::Hud)),
 ];

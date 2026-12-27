@@ -365,7 +365,7 @@ impl Side {
 /// What he looks at: ahead, or the point that was put for him.
 fn looks(ui: &Ui, app: &mut App, head: usize, neck: Option<usize>) {
     let put = app.pose.look.is_some();
-    let tip = Tip::new("Looks at", "The head and the neck turn to a point: the tool puts it in the picture").key(Bound::Own("Q"));
+    let tip = Tip::new("Looks at", "The head and the neck turn to a point: the tool puts it in the picture").key(Bound::Own("V"));
     let change = if put { Change::Everywhere } else { Change::None };
     let hit = Property { id: "rig-looks", tip, change, was: "ahead", ..Property::default() }.show(ui, |w, _| {
         if press(ui, "rig-looks-field", if put { "A point" } else { "Ahead" }, "Takes the tool that moves the point he looks at", w, Icon::Target, None) {

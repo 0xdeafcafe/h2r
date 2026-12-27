@@ -71,8 +71,9 @@ pub fn build_map_laid_out(
     packages: &[Loaded],
     target: &Target<'_>,
 ) -> Result<BuiltMap, String> {
-    let (set, report, _) = settle(base.into(), packages, target, None, None, false)?;
-    finish(set, report)
+    let base = base.into();
+    let (set, report, _) = settle(base, packages, target, None, None, false)?;
+    finish(set, report, base)
 }
 
 /// [`build_map_laid_out`] with the conflict table
@@ -98,8 +99,9 @@ pub fn build_map_settled<'a>(
     strict: &BTreeSet<String>,
     assets: Option<&mut dyn Assets>,
 ) -> Result<BuiltMap, String> {
-    let (set, report, _) = settle(base.into(), packages, target, Some(strict), assets, false)?;
-    finish(set, report)
+    let base = base.into();
+    let (set, report, _) = settle(base, packages, target, Some(strict), assets, false)?;
+    finish(set, report, base)
 }
 
 /// Resolve package conflicts against a freshly compiled scenario image.
@@ -114,10 +116,11 @@ pub(crate) fn build_sandbox_items(
     tree: &std::path::Path,
 ) -> Result<BuiltMap<Overlay>, String> {
     let mut assets = crate::assets::OfMap::of_map(base).with_tree(Some(tree));
-    let (mut set, report, snapshot) =
+    let (mut set, mut report, snapshot) =
         settle(base, packages, target, Some(strict), Some(&mut assets), true)?;
     set.file_size_limit = limit;
-    let (bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    let (mut bytes, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    put_tail(&set, &mut report, &mut bytes, base)?;
     let raw = placements(&set, &layout);
     Ok(BuiltMap { bytes, layout, raw, report })
 }
@@ -146,8 +149,9 @@ pub fn build_map_streamed(
     strict: Option<&BTreeSet<String>>,
     assets: Option<&mut dyn Assets>,
 ) -> Result<StreamedMap, String> {
-    let (set, report, snapshot) = settle(base, packages, target, strict, assets, true)?;
-    let (overlay, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    let (set, mut report, snapshot) = settle(base, packages, target, strict, assets, true)?;
+    let (mut overlay, layout) = lay_over(&set, base, snapshot.as_ref())?;
+    put_tail(&set, &mut report, &mut overlay, base)?;
     Ok(StreamedMap {
         overlay,
         report,
@@ -196,11 +200,39 @@ pub(crate) fn over(base_len: u64, build: StreamedBuild) -> Overlay {
     overlay
 }
 
+/// Put what follows the map after the one `overlay` makes of `base`.
+fn put_tail(set: &TagSet, report: &mut Report, overlay: &mut Overlay, base: Base<'_>) -> Result<(), String> {
+    let mut source = base;
+    let built = Reader::new(OverlayView { overlay: &*overlay, base: &mut source });
+    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    let at = tail_at(set, report, overlay.len())?;
+    if !report.tail.is_empty() {
+        overlay.write(at, &report.tail);
+    }
+    Ok(())
+}
+
+/// Where the report's tail goes in a built map of `len` bytes: its end, when
+/// the file has the room.
+fn tail_at(set: &TagSet, report: &Report, len: u64) -> Result<u64, String> {
+    let whole = len + report.tail.len() as u64;
+    match set.file_size_limit {
+        Some(limit) if set.check_file_size && !report.tail.is_empty() && whole > limit => Err(format!(
+            "the map with what follows it (its flags' areas) is {whole} bytes, over the {limit} its place in the game holds"
+        )),
+        _ => Ok(len),
+    }
+}
+
 /// Lay the set out in memory.
-fn finish(set: TagSet, report: Report) -> Result<BuiltMap, String> {
-    let (bytes, layout) = set
+fn finish(set: TagSet, mut report: Report, base: Base<'_>) -> Result<BuiltMap, String> {
+    let (mut bytes, layout) = set
         .build()
         .map_err(|e| format!("building the map: {e}"))?;
+    let built = Cursor::new(bytes.as_slice());
+    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    tail_at(&set, &report, bytes.len() as u64)?;
+    bytes.extend_from_slice(&report.tail);
     let raw = placements(&set, &layout);
     Ok(BuiltMap {
         bytes,

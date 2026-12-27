@@ -14,7 +14,7 @@ use tags::anim_sample::Mat4;
 use super::super::model::parts::{property, words_in};
 use super::side::Bands;
 use super::tell;
-use crate::app::App;
+use crate::app::{Action, App, Doc};
 use crate::app::pose::{Character, RigPane};
 use crate::app::rig::bones::{BoneEdit, BoneFacts};
 use crate::app::anim::grab::{matrix_rotation, parent_local};
@@ -92,6 +92,15 @@ impl Making {
     pub(super) fn settle(&mut self) {
         self.drag = None;
         self.turn = None;
+    }
+
+    /// Every step since `mark` steps were there goes back: what a key began
+    /// was not kept.
+    pub(super) fn take_back(&mut self, app: &mut App, mark: usize) {
+        self.settle();
+        if let Some((_, mode)) = self.body.clone().filter(|_| app.shown_tags().undo_len() > mark) {
+            app.dispatch(Action::UndoDoc(Doc::Tag(mode)));
+        }
     }
 
     /// Makes `edit`, and whether it could. What is dragged `by` one thing is

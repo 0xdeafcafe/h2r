@@ -46,6 +46,19 @@ impl App {
         Ok(())
     }
 
+    /// Save what is edited of the open map into the package saves go to: its
+    /// tags, pictures and clips, and what is placed on its level and changed of the
+    /// meshes once that is open.
+    pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
+        if !self.session.is_open() {
+            return self.save_map_tags();
+        }
+        self.settle_pieces()?;
+        let id = self.save_package(None)?;
+        self.save_to_edit_target(&id);
+        Ok(())
+    }
+
     /// Lay what the packages give the open map under its edits. A list may
     /// grow for it: the level, which says whether one may, is read later.
     fn lay_saved(&mut self) {
@@ -60,12 +73,28 @@ impl App {
         if self.tags.is_open() && !self.tags_changed() {
             self.lay_saved();
         }
+        if self.session.is_open() && self.level_file == Default::default() && !self.session.is_level_dirty() {
+            self.path_tool = Default::default();
+            self.open_saved_level();
+        }
     }
 
-    /// Whether a tag, a bitmap's pixels, a mesh, a clip or a line's mouth has
-    /// edits that no package has.
+    /// Whether the open level is another than the disc's, saved or not.
+    pub(crate) fn level_changed(&self) -> bool {
+        self.session.scenario().is_some_and(|s| !s.placed_changes().is_empty() || *s.geometry_changes() != Default::default())
+    }
+
+    /// Nothing of the level before is picked. What is in the hand stays.
+    fn forget_creatures(&mut self) {
+        let on = self.creatures.on;
+        self.creatures = Default::default();
+        self.creatures.on = on;
+    }
+
+    /// Whether a tag, a bitmap's pixels, a clip or a line's mouth has edits
+    /// that no package has. A mesh's are the level's ([`App::map_edited`]).
     pub(crate) fn tags_unsaved(&self) -> bool {
-        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved() || !self.clips_unsaved().is_empty() || self.lines_unsaved(None)
+        self.tags.has_edits() || self.pictures_edited() || !self.clips_unsaved().is_empty() || self.lines_unsaved(None)
     }
 
     /// Whether a line of sound `id`, or of any with none, has a mouth or words
@@ -77,7 +106,7 @@ impl App {
     /// What the open map has that is saved nowhere, by kind.
     pub(crate) fn unsaved(&self) -> Unsaved {
         Unsaved {
-            placed: self.map_edited(),
+            placed: self.placed_edited(),
             made: self.tags.copies().iter().any(|(_, c)| !c.filed),
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
@@ -128,11 +157,11 @@ impl App {
             || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags, the clips and the lines into the package saves
-    /// go to, and the meshes as a patch of the map, which the disc's worker makes.
+    /// Save what is changed of the tags, the clips and the lines and what is
+    /// painted into the package saves go to.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
         if !self.tags_unsaved() {
-            self.info("No tag, clip, line or mesh is changed");
+            self.info("No tag, clip or line is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
@@ -141,32 +170,32 @@ impl App {
             left.extend(self.keep_pictures(&package));
         }
         left.extend(self.save_clips(&package));
-        left.extend(self.save_lines());
+        let (kept, not) = self.save_lines();
+        kept.into_iter().for_each(|line| self.info(format!("saved {line}")));
+        left.extend(not);
         if self.tags.has_edits() {
             let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
             let line = receipt.line_to(&self.package_name(&package));
             if receipt.clean() { self.info(line) } else { left.push(line) }
         }
-        if self.meshes_unsaved() {
-            left.extend(self.save_bsp().err());
-        }
         if left.is_empty() { Ok(()) } else { Err(left.join(". ")) }
     }
 
-    /// Save the mouths and the words of the lines. What did not save, with why.
-    fn save_lines(&mut self) -> Vec<String> {
-        let mut left = Vec::new();
+    /// Save the mouths and the words of the lines into the package saves go
+    /// to: what was saved, and what was not, with why.
+    pub(super) fn save_lines(&mut self) -> (Vec<String>, Vec<String>) {
+        let (mut kept, mut left) = (Vec::new(), Vec::new());
         match self.mouths_keep() {
             Ok((0, _)) => {}
-            Ok((n, package)) => self.info(format!("saved the mouth of {} in {}", super::frame::plural(n, "line", "lines"), self.package_name(&package))),
+            Ok((n, _)) => kept.push(format!("the mouth of {}", super::frame::plural(n, "line", "lines"))),
             Err(why) => left.push(format!("not every line's mouth was saved: {why}")),
         }
         match self.lips_keep() {
             Ok(0) => {}
-            Ok(n) => self.info(format!("saved the words of {}", super::frame::plural(n, "line", "lines"))),
+            Ok(n) => kept.push(format!("the words of {}", super::frame::plural(n, "line", "lines"))),
             Err(why) => left.push(format!("the words of the lines were not saved: {why}")),
         }
-        left
+        (kept, left)
     }
 
     /// Show the level `session` has open beside the tags already read, with
@@ -175,7 +204,6 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
-        self.level_let_go();
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -184,13 +212,13 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
-        self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
+        self.open_saved_level();
         self.hold_level();
     }
 
@@ -198,7 +226,6 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.level_let_go();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -207,10 +234,10 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
-        self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();
+        self.level_file = Default::default();
         self.sync_tags();
         self.drop_level();
     }
@@ -230,9 +257,18 @@ impl App {
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();
-        if self.keeps_flocks() {
-            let home = self.flocks_home();
-            self.info(format!("The flocks are no part of a patched copy: this browser keeps them, in {home}"));
+        if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
+            self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
+        }
+        if self.session.scenario().is_some_and(|s| !s.flag_labels().is_empty()) {
+            self.info("A patched copy keeps the flags marked for the AI and not what they mark: Save keeps that in the package saves go to");
+        }
+        if self.mouths_beside() {
+            self.info("A patched copy keeps the mouths its sounds came with: Save keeps the ones you drew in the package saves go to");
+        }
+        if let Some(package) = level_docs::kept_in(self) {
+            let home = self.package_name(package);
+            self.info(format!("The level's own sky, clouds, water and fog are no part of a patched copy: this browser keeps them, in {home}"));
         }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
@@ -241,19 +277,18 @@ impl App {
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.level_let_go();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
         self.map_class = None;
+        self.level_file = Default::default();
         self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
-        self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
         self.forget_cinematics();

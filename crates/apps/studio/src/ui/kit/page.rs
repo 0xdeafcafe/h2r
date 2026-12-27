@@ -6,6 +6,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
 
+use super::art::Art;
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
@@ -24,7 +25,7 @@ use super::portrait::{self, Portrait};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Plate, Small, Tile};
+use super::tile::{Layer, Plate, Small, Strip, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -38,6 +39,7 @@ mod bytes;
 pub(super) mod cells;
 mod choices;
 mod colours;
+mod live;
 mod start;
 mod steer;
 
@@ -132,6 +134,7 @@ struct Sample {
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
+    game: live::Game,
     command: CommandPane,
     said: String,
 }
@@ -168,6 +171,7 @@ impl Default for Sample {
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
+            game: live::Game::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -177,6 +181,11 @@ impl Default for Sample {
 thread_local! {
     static SAMPLE: RefCell<Sample> = RefCell::default();
 }
+
+/// A window that holds the whole of the page's longest part: what is past a
+/// window's foot is not drawn, and a test finds nothing there.
+#[cfg(test)]
+pub(crate) const WHOLE: [f32; 2] = [1500.0, 3600.0];
 
 /// Bring part `n` of the page to the front.
 #[cfg(test)]
@@ -658,6 +667,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("With a tick", &mut |state| {
+            let live = state == State::Live;
+            let hit = Row::new("tick", "Mountains").picture(Art::Splash.picture().map(|p| p.0)).icon(Icon::Sky).list().does("A part that comes along").tick(!live || s.ticked).selected(state.on(), true).off(state.off()).show(ui);
+            s.ticked ^= live && hit.clicked;
+        });
         row("Whose it is", &mut |state| {
             Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
@@ -675,6 +689,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Small picture", &mut |state| {
             let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
             Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
+        });
+        row("Picture strip", &mut |state| {
+            let tip = Tip::new("conduit-13", "Opens the font");
+            Strip { id: "strip", tip, note: "font 1", picture: None, nothing: "Being drawn", selected: [state.on(), true] }.show(ui);
         });
         row("Picture tile", &mut |state| {
             let tip = Tip::new("account", "Shows it at the right. A double press opens it");
@@ -708,7 +726,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     let mut at = x;
     for (n, (words, icon, dirty)) in DOCS.iter().enumerate() {
         let id = format!("kit-doc-{n}");
-        let tab = DocTab { id: &id, words, icon: Some(*icon), on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, tip: "An open document" };
+        let tab = DocTab { id: &id, words, icon: Some(*icon), on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, moves: false, tip: "An open document" };
         let w = tab.width(ui);
         ui.set_cursor_screen_pos([at, y]);
         if tab.show(ui, w).is_some() {
@@ -764,6 +782,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
+    heading(ui, "What the running game has");
+    s.game.draw(ui);
     ui.dummy([1.0, space::EDGE]);
     choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);

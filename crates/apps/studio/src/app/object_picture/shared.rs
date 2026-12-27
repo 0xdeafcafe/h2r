@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{Dress, FloorTexels, HostObjects, HostPlacement, ShadowGround};
+use game_render::native_objects_glue::host::{Dress, FloorTexels, HostObjects, HostPlacement, Lacks, LeftOut, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -37,6 +37,7 @@ use super::{Floor, Shot, Stood, Worn};
 use crate::app::App;
 use crate::app::art_reads::MapKey;
 use crate::app::object_light::by_its_colours;
+use crate::app::picture_lacks::{Lack, What};
 use crate::app::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use crate::app::pose_background::{Background, Kind, Sweep};
 use crate::app::tag_browse::ShownMap;
@@ -64,9 +65,10 @@ type Bounds = ([f32; 3], [f32; 3]);
 /// A map, as it is when objects are read from it.
 #[derive(Clone, PartialEq)]
 pub(crate) enum Of {
-    /// The one the screens show, by its count of changes and the unsaved
-    /// shapes of its models.
-    Shown { map: MapKey, rev: u64, shapes: Option<Arc<GeometryChanges>> },
+    /// The one the screens show, by its count of changes, the images its
+    /// bitmaps gained ([`App::grown_now`]) and the unsaved shapes of its
+    /// models.
+    Shown { map: MapKey, rev: u64, grown: u64, shapes: Option<Arc<GeometryChanges>> },
     /// One of the caller's own, by a number no other has.
     Own(u64),
 }
@@ -163,7 +165,7 @@ pub(super) struct Taken {
     /// Some of its pipelines still compile, so it does not show all.
     pub warming: bool,
     /// What of the objects it lacks, each named.
-    pub left_out: Vec<String>,
+    pub left_out: Vec<Lack>,
 }
 
 /// Why there is no frame.
@@ -270,7 +272,7 @@ impl Shared {
         if let Some(why) = &whole.error {
             return Err(Missed::Stage(why.clone()));
         }
-        left_out.extend(whole.left_out.iter().cloned());
+        left_out.extend(whole.left_out.iter().cloned().map(Lack::from));
         left_out.extend(whole.painted.left_out());
         let scene = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
         Ok(Taken { frame, size: [w, h], background, scene, warming: whole.warming, left_out })
@@ -289,7 +291,8 @@ impl Taken {
 impl App {
     /// The map the screens show, as it is now.
     pub(super) fn shown_objects(&mut self) -> Of {
-        Of::Shown { map: self.art_map(), rev: self.shown_tags().rev(), shapes: self.unsaved_shapes() }
+        self.sync_textures();
+        Of::Shown { map: self.art_map(), rev: self.shown_tags().rev(), grown: self.grown_now(), shapes: self.unsaved_shapes() }
     }
 
     /// The read of `objects` of the shown map as it is in `of`: the one a
@@ -301,7 +304,7 @@ impl App {
         if let Some(read) = self.object_pictures.shared.read_of(&of, &objects) {
             return read;
         }
-        let map = self.shown_map().map(|map| map.with_shapes(of.shapes().cloned()));
+        let map = self.grown_shown_map().map(|map| map.with_shapes(of.shapes().cloned()));
         let got = match map.and_then(|map| load(self, map, &objects, ctx)) {
             Ok(load) if self.aside() => Loading::start(load),
             Ok(load) => Loading::Done(load().map(|whole| Arc::new(Mutex::new(whole)))),
@@ -413,21 +416,21 @@ pub(super) struct Whole {
     /// its pipelines still compile, and what of the objects it left out.
     error: Option<String>,
     warming: bool,
-    left_out: Vec<String>,
+    left_out: Vec<LeftOut>,
 }
 
 impl Whole {
     /// The next frame shows `stood` in the light of `floor`, or in none:
     /// [`by_its_colours`]. The objects of one definition wear one look in a
     /// picture. Gives why each that is left out is.
-    fn stand(&mut self, stood: &[Stood], floor: Option<&FloorTexels>) -> Result<Vec<String>, String> {
+    fn stand(&mut self, stood: &[Stood], floor: Option<&FloorTexels>) -> Result<Vec<Lack>, String> {
         self.stands.clear();
         let mut missing = Vec::new();
         for one in stood {
             let definition = match self.drawn_as.get(&one.object) {
                 Some(Ok(definition)) => *definition,
                 Some(Err(why)) => {
-                    missing.push(why.clone());
+                    missing.push(Lack::new(What::Objects(Lacks::Object), why.as_str()));
                     continue;
                 }
                 // One that is not read yet comes with the next read.

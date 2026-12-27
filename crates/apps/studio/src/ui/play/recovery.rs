@@ -35,7 +35,7 @@ use crate::play::run::Record;
 use crate::play::{exit, h2_settings};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, MenuItem, MenuRow, action_group};
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 
 /// How many of the log's last lines the screen shows.
 const TAIL_SHOWN: usize = 10;
@@ -70,7 +70,7 @@ impl Act {
             Self::Retry => "Starts the game again on the level that is open here",
             Self::Reconnect => "Tries the running game's link at once, without waiting for the next try",
             Self::Reload => "Ends the game, then starts it again on the open level",
-            Self::Stop => "Ends the game. It stays off until you start it",
+            Self::Stop => "Stops the game. One that is lost or not up yet stays off until you start it",
             Self::LocateH2 => "Picks the h2 program on this Mac that runs the game",
         }
     }
@@ -384,6 +384,8 @@ pub(super) fn clip_reason(text: &str) -> (String, bool) {
 /// The reason under the title, clipped ([`clip_reason`]): wrapped, or on
 /// one line with it on hover in a compact card.
 fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
+    let text = crate::plain::shown(text);
+    let text = &*text;
     let (shown, _) = clip_reason(text);
     if compact {
         ui.text(theme::fit(ui, &shown, width));
@@ -623,7 +625,7 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         {
             act = Some(o.act);
         }
-        if phase_off(s.phase, Act::Stop).is_none() && tips::told(g.ui(), g.action_off("Stop", "world-stop", None), Act::Stop.does()) {
+        if phase_off(s.phase, Act::Stop).is_none() && tips::told_key(g.ui(), g.action_off("Stop", "world-stop", None), Act::Stop.does(), Bound::Panel(super::STOP)) {
             act = Some(Act::Stop);
         }
         more = g.item(controls::menu_width(ui, "More"), |ui| {

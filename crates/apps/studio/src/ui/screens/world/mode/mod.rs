@@ -8,11 +8,13 @@ mod siege;
 use super::land;
 use crate::app::Action;
 use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
+use crate::app::shortcuts::Command;
 use crate::ui::content_rows::Row as Go;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
@@ -128,8 +130,8 @@ impl Setup {
         let (ui, room) = (cx.ui, cx.room);
         if let Some(why) = cx.app.map_mode_blocker() {
             let words = format!("{} has no level to be set up on", mode.label());
-            let act = ("Open a level", "Lists the levels there are");
-            if feedback::empty(ui, &format!("{}-off", mode.word()), Icon::Flag, &words, why, Some(act), room) {
+            let act = ("Open a level", "Lists the levels there are", Bound::Shell(Command::Row("maps")));
+            if feedback::empty_keyed(ui, &format!("{}-off", mode.word()), Icon::Flag, &words, why, Some(act), room) {
                 cx.actions.push(Action::Row(Go::Maps));
             }
             return;

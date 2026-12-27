@@ -27,7 +27,7 @@ use super::building_sheet::Sheet;
 
 /// Buildings kept, and tried, unless asked otherwise.
 const COUNT: usize = 12;
-const TRIES: usize = 1500;
+const TRIES: usize = 4000;
 /// Metres to a unit.
 const METRES: f32 = 3.048;
 
@@ -144,11 +144,19 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let tried = ready.attempts_of(o.class, 1, o.tries, &wish, usize::MAX);
     let mut misses: BTreeMap<Miss, usize> = BTreeMap::new();
     let mut good = Vec::new();
-    for t in tried {
-        match t {
-            Ok(made) => good.push(made),
-            Err(miss) => *misses.entry(miss).or_default() += 1,
+    let mut from: BTreeMap<usize, Came> = BTreeMap::new();
+    for (seed, t) in (1..).zip(tried) {
+        if let Err(miss) = &t {
+            *misses.entry(*miss).or_default() += 1;
         }
+        if let Some(base) = styled.begins(o.class, seed) {
+            let came = from.entry(base).or_default();
+            match &t {
+                Ok(_) => came.made += 1,
+                Err(miss) => *came.misses.entry(*miss).or_default() += 1,
+            }
+        }
+        good.extend(t);
     }
     let kept = good.len();
     let joined = good.iter().filter(|m| styled.is_joined(m)).count();
@@ -186,6 +194,10 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     if let Some(says) = &short {
         let _ = writeln!(report, "{says}");
     }
+    if o.class == Class::Building && !styled.wants_a_front() {
+        report += "None of its structures has a front, so none is asked of these\n";
+    }
+    report += &by_source(styled, o.class, &from, &picked);
     let best = picked.best;
     report += &made_here(styled, &best);
     if o.by_hand {
@@ -214,6 +226,90 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// What came of beginning from one structure.
+#[derive(Default)]
+struct Came {
+    made: usize,
+    misses: BTreeMap<Miss, usize>,
+}
+
+/// Each structure of a style, and why it gave what it did.
+fn by_source(
+    styled: &Styled,
+    class: Class,
+    from: &BTreeMap<usize, Came>,
+    picked: &Picked,
+) -> String {
+    let mut out = "\nWhat came of each structure\n".to_string();
+    let mut none: Vec<String> = Vec::new();
+    for (i, s) in styled.sources.iter().enumerate() {
+        let judged = &styled.studies[i].judged;
+        let Some(came) = from.get(&i) else {
+            let why = match styled.class(i) {
+                Err(says) => says.to_string(),
+                Ok(Class::Spire) if class == Class::Building => "a spire".into(),
+                Ok(Class::Building) if class == Class::Spire => "no spire".into(),
+                Ok(_) if s.backdrop => "only made to be seen from afar".into(),
+                Ok(_) => {
+                    let apart = judged.parted(styled.band.apart);
+                    apart.unwrap_or_else(|| "too many triangles, or its turn never came".into())
+                }
+            };
+            none.push(format!("  {}: {why}", s.key));
+            continue;
+        };
+        let missed: usize = came.misses.values().sum();
+        let _ = write!(
+            out,
+            "  {}: {} tried, {} made",
+            s.key,
+            came.made + missed,
+            came.made
+        );
+        if came.made > 0 {
+            let shown = picked.best.iter().filter(|m| m.base == i).count();
+            let [twins, over] = picked.left.get(&i).copied().unwrap_or_default();
+            let past = came.made.saturating_sub(shown + twins + over);
+            let _ = write!(
+                out,
+                " ({shown} shown, {twins} near twins, {over} over two of one structure, {past} not needed)"
+            );
+        }
+        // The most common first.
+        let mut misses: Vec<(&Miss, &usize)> = came.misses.iter().collect();
+        misses.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        let misses = misses.iter().map(|(m, n)| format!("{n} {}", m.says()));
+        let misses: Vec<String> = misses.collect();
+        if !misses.is_empty() {
+            let _ = write!(out, "; {}", misses.join(", "));
+        }
+        let mut begins: Vec<String> = Vec::new();
+        if judged.holes > 0.0 {
+            let joints: Vec<&str> = s.joints.iter().map(|j| j.name.as_str()).collect();
+            let at = if joints.is_empty() {
+                String::new()
+            } else {
+                format!(", with {}", joints.join(", "))
+            };
+            begins.push(format!("{:.1} units open{at}", judged.holes));
+        }
+        if judged.hanging > 0.0 {
+            begins.push(format!("{:.1} units of foot in the air", judged.hanging));
+        }
+        if class == Class::Building && !judged.is_entered() {
+            begins.push("no way in".into());
+        }
+        if !begins.is_empty() {
+            let _ = write!(out, ". It begins with {}", begins.join(" and "));
+        }
+        out.push('\n');
+    }
+    if !none.is_empty() {
+        let _ = writeln!(out, "Nothing is begun from these\n{}", none.join("\n"));
+    }
+    out
+}
+
 /// What a run says when it shows fewer than it was asked for.
 fn short(picked: &Picked, count: usize, class: Class) -> Option<String> {
     let (is, many) = (picked.best.len(), many(class));
@@ -237,7 +333,7 @@ fn numbers(j: &Judged) -> String {
         n => format!("{n}, {:.1} m", j.stairs.rise * METRES),
     };
     format!(
-        "{:>18}{:>7}{:>6.0}%{:>8.1}{:>5}{:>7.0}%{:>6}{:>8}{:>7}{:>11}{:>6}{:>6.0}%{:>6.1}{:>8.1}{:>6.0}%{:>6.0}%",
+        "{:>18}{:>7}{:>6.0}%{:>8.1}{:>5}{:>7.0}%{:>6}{:>8}{:>8.0}{:>7}{:>11}{:>6}{:>6.0}%{:>6.1}{:>8.1}{:>6.0}%{:>6.0}%",
         metres(j.size),
         j.faces,
         100.0 * j.depth,
@@ -246,6 +342,7 @@ fn numbers(j: &Judged) -> String {
         100.0 * j.leaning,
         j.doors,
         j.openings - j.doors,
+        j.inside * METRES * METRES,
         rhythm,
         stairs,
         j.stairs.ramps,
@@ -259,7 +356,7 @@ fn numbers(j: &Judged) -> String {
 
 fn heads(what: &str) -> String {
     format!(
-        "{what:<26}{:>18}{:>7}{:>7}{:>8}{:>5}{:>8}{:>6}{:>8}{:>7}{:>11}{:>6}{:>7}{:>6}{:>8}{:>7}{:>7}",
+        "{what:<26}{:>18}{:>7}{:>7}{:>8}{:>5}{:>8}{:>6}{:>8}{:>8}{:>7}{:>11}{:>6}{:>7}{:>6}{:>8}{:>7}{:>7}",
         "size",
         "faces",
         "depth",
@@ -268,6 +365,7 @@ fn heads(what: &str) -> String {
         "leaning",
         "doors",
         "windows",
+        "inside",
         "evenly",
         "stairs",
         "ramps",
@@ -289,6 +387,9 @@ fn of_the_game(styled: &Styled) -> String {
         let own = |c: &&Chunk| c.cut.wing.is_none();
         let count = |name: &str| all.iter().filter(own).filter(|c| c.name() == name).count();
         let mut why: Vec<String> = Vec::new();
+        if s.is_shut() {
+            why.push("its joints closed off".into());
+        }
         if s.hangs {
             why.push("met no ground".into());
         }
@@ -439,13 +540,14 @@ pub(super) fn told(j: &Judged) -> [String; 2] {
     [
         format!("{}, {} triangles", metres(j.size), j.faces),
         format!(
-            "{:.0}% of its outside has depth, {:.1} skyline corners in 10 m, faces {} ways, {:.0}% leans, {} doors, {} windows, {:.1} units open",
+            "{:.0}% of its outside has depth, {:.1} skyline corners in 10 m, faces {} ways, {:.0}% leans, {} doors, {} windows, {:.0} sq m to walk into, {:.1} units open",
             100.0 * j.depth,
             j.breaks,
             j.ways,
             100.0 * j.leaning,
             j.doors,
             j.openings - j.doors,
+            j.inside * METRES * METRES,
             j.holes + j.hanging
         ),
     ]
@@ -460,7 +562,9 @@ fn draw(
     best: &[Made],
     colours: &[Option<Rgb>],
 ) -> Result<()> {
-    let mut own: Vec<usize> = (0..styled.sources.len()).collect();
+    let mut own: Vec<usize> = (0..styled.sources.len())
+        .filter(|i| !styled.sources[*i].is_shut())
+        .collect();
     // What buildings are begun from first, then the largest.
     own.sort_by(|a, b| {
         let area = |i: usize| styled.sources[i].mass.area();

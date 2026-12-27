@@ -5,7 +5,9 @@
 //! ([`super::events`]), the moves of its ready-made structures
 //! ([`super::standing`]), the changes of its picture and words
 //! ([`super::map_picture`]), and its colours and its pictures changed
-//! together ([`super::colours`]), newest first wherever each was made. All number
+//! together ([`super::colours`]), newest first wherever each was made. With the
+//! Fog or the Light tool in hand the sky's and the dials' changes are in it too
+//! ([`super::environment_undo`]). All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
 //! and no stack knows of another.
@@ -31,10 +33,10 @@ enum Stack {
     /// Where the ready-made structures stand ([`super::standing`]).
     #[cfg(feature = "native")]
     Structures,
-    /// Many colours of the level's sky, water and lights, in the
-    /// Environment tool's history ([`super::environment_undo`]), or its air
-    /// and its mist together.
-    Colours,
+    /// The Sky tool's history ([`super::environment_undo`]): many colours of
+    /// the level's sky, water and lights, or its air and its mist, changed
+    /// together, and all of it in its turn with the Fog or the Light tool.
+    Environment,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
     Pictures,
@@ -55,7 +57,7 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
-            (Stack::Colours, self.level_colours_next(true)),
+            (Stack::Environment, self.environment_next(true)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
             #[cfg(feature = "native")]
@@ -76,11 +78,13 @@ impl App {
         let placements = self.session.redo_serial().filter(|serial| *serial > floor);
         [
             (Stack::Placements, placements),
+            // Before the tags': a step that is a tag's own has its number, and
+            // takes it along, as in `map_top`, where the last of two is taken.
+            (Stack::Environment, self.environment_next(false).filter(|serial| *serial > floor)),
             (Stack::Tags, self.tags.oldest_undone(floor)),
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
-            (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
             #[cfg(feature = "native")]
@@ -175,6 +179,12 @@ impl App {
         if undo { self.map_top() } else { self.map_redo() }
     }
 
+    /// Step `serial` of the tags back (`undo`) or again, with the images that
+    /// were added with it.
+    pub(super) fn map_tags_step(&mut self, serial: u64, undo: bool) -> bool {
+        self.map_step_of(Stack::Tags, serial, undo)
+    }
+
     fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
@@ -210,7 +220,7 @@ impl App {
                 }
                 label.is_some()
             }
-            Stack::Colours => self.environment_undo_redo(undo),
+            Stack::Environment => self.environment_undo_redo(undo),
             #[cfg(feature = "native")]
             Stack::Pictures => {
                 match self.pictures_step(undo) {
@@ -228,10 +238,17 @@ impl App {
                 true
             }
             Stack::Tags => {
+                #[cfg(feature = "native")]
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    self.error(why);
+                    return true;
+                }
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();
                 match step {
                     Ok(label) => {
+                        #[cfg(feature = "native")]
+                        self.carried_follow(serial, undo);
                         self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                         true
                     }

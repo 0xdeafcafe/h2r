@@ -8,6 +8,7 @@
 //! preview. docs/apps/studio/agent-api/agent-api.md,
 //! "Pixels", docs/apps/studio/pixels.md.
 
+mod material;
 mod seen;
 mod stripe;
 
@@ -24,7 +25,7 @@ use crate::app::in_hands::seen::Way;
 use super::structure::opt_bool;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::bitmap_preview::{Mode, Shape, Subject, User, role_json};
+use crate::app::bitmap_preview::{Mode, Shape, Subject, User, is_across, role_json};
 use crate::app::model_view::{Orbit, Preset};
 use crate::app::pixels::{Pen, Sides, View, tag_text};
 use crate::app::{Action, Doc, tag_api};
@@ -38,23 +39,23 @@ pub struct Pixels;
 
 const IMPORT: MethodDef = def(
     m::PIXELS_IMPORT,
-    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. No game shows it before the build. A save of the picture saves its copies",
+    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. The paired game shows its paint and the open map does not (`live` is false). A save of the picture saves its copies. `copies_kept` says how many of them, from the first, the game has pixels of: a compressed picture has none under one block of 4 by 4 pixels, and those are refused here and for a stroke. `note` says so where the package has paint on one: the paint stays there and is never seen, until the picture is kept whole",
     r#"{"tag":"string (bitm:<path> or the path)","copy?":"integer (0, the full size)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
-    r#"{"tag":"string","copy":"integer","copies":"integer","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","copies_kept":"integer","note":"string|null","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","file":"$OUT/pixels.png"}"#,
 );
 const STROKE: MethodDef = def(
     m::PIXELS_STROKE,
-    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
-    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
-    r#"{"tag":"string","copy":"integer","copies":"integer","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. With `press` true a brush stroke sinks into the bumps of the material the picture is in too, by how much it covers, on a layer of theirs called Pressed in, and undoing the stroke takes that off again; refused where the material has no bumps of its own beside this picture, or they repeat another number of times. With `piece` true a brush or erase stroke stays inside the piece of the wrap its first point is in, on what the preview shows the picture on (`pixels.seen` picks another); refused where the point is beside every piece. `copy` picks a smaller copy as in pixels.import, and one past `copies_kept` is refused; `tag` without it is the full size",
+    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","press?":"boolean","piece?":"boolean","name?":"string","read?":"[[x,y]]"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","copies_kept":"integer","note":"string|null","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
 const LAYER: MethodDef = def(
     m::PIXELS_LAYER,
-    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
-    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
-    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
+    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear), `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours) and `relief` (on a picture of bumps, where a new layer has it: white stands out and black sinks in; off, its pixels are directions), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
+    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","relief?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","bumps":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,relief,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","op":"set","layer":0,"name":"Picture"}"#,
 );
 const MIPS: MethodDef = def(
@@ -66,7 +67,7 @@ const MIPS: MethodDef = def(
 );
 const SAVE: MethodDef = def(
     m::PIXELS_SAVE,
-    "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. Its smaller copies that have paint are saved with it (`<name>.copy<n>.png`), whichever is in front. `effect` is live when nothing but texels changed, else reload",
+    "Save the document into a local package: the flattened PNG as `sources/<name>.png` (`<name>` is the last part of the tag, with `-2` and on after it where another picture of the package has that), the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. Its smaller copies that have paint are saved with it (`<name>.copy<n>.png`), whichever is in front. `effect` is live when nothing but texels changed, else reload",
     r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
     r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the FNV-1a hash of the PNG of what is in front)"}"#,
     r#"{"package":"mine"}"#,
@@ -81,8 +82,8 @@ const RENAME: MethodDef = def(
 );
 const KEEP: MethodDef = def(
     m::PIXELS_KEEP,
-    "How a picture that a package adds itself is kept in the game, or keep it another way. With none of `format`, `copies` and `usual` it is only read. `format` auto is the smallest that holds what the picture has; `copies` says whether it has smaller copies, which the game draws from far away; `usual` true goes back to the usual way: compressed with its copies, and whole at one size for the interface's and for a side that is no power of two. Written at once beside the picture (`<stem>.stored.toml`). Answers what that comes to: the format, the smaller copies and the bytes it takes of a level. Without `tag`, the picture in front",
-    r#"{"tag?":"string (bitm:<path>; the picture in front)","format?":"auto|dxt1|dxt3|dxt5|argb8888|xrgb8888|rgb565|argb1555|argb4444|a8|y8|ay8|a8y8","copies?":"boolean","usual?":"boolean"}"#,
+    "How a picture that a package adds itself is kept in the game, or keep it another way. With none of `format`, `copies` and `usual` it is only read. `format` auto is the smallest that holds what the picture has; `copies` says whether it has smaller copies, which the game draws from far away; `usual` true goes back to the usual way: compressed with its copies, bumps as p8bump (one byte a pixel into the game's list of 256 directions), and whole at one size for the interface's and for a side that is no power of two. `p8bump` is for bumps alone; argb8888 keeps their directions whole, at four times the space, and so does a build with no disc, as `format` then says. Written at once beside the picture (`<stem>.stored.toml`). Answers what that comes to: the format, the smaller copies and the bytes it takes of a level. Without `tag`, the picture in front",
+    r#"{"tag?":"string (bitm:<path>; the picture in front)","format?":"auto|dxt1|dxt3|dxt5|argb8888|xrgb8888|rgb565|argb1555|argb4444|a8|y8|ay8|a8y8|p8bump","copies?":"boolean","usual?":"boolean"}"#,
     r#"{"tag":"string","asked":"string (auto, or a format)","format":"string","copies":"integer","bytes":"integer","usual":"boolean"}"#,
     r#"{"format":"dxt5","copies":true}"#,
 );
@@ -96,8 +97,8 @@ const VIEW: MethodDef = def(
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
     "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws, then the level's surfaces (`surface`, the BSP's tag with the shader's path behind a `#`); the first 64 of `users_total`. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `way` has the object as it is seen in one of the ways of pixels.seen (your hands, someone else's, on the ground, from far), and `player` says who holds it there. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light; `game` is the game's own renderer on the open level's objects, with what is painted on them, saved or not: their glow, shine and bumps, in the light of view.object_light, `seconds` on the clock of what moves by itself in them (`swing` is how long that takes to come round), in its place the picture of the bench's mode and `rendered.why` when it cannot draw that. `look` `checker` draws squares in the bitmap's place and `stretch` colours each face by how wide the bitmap's pixels are on it (red wider than usual, blue narrower), both unlit; `lies` says it in numbers: the faces that show it, the pieces they hang together in, and the widest and narrowest its pixels are against the usual 1, and in `shared` what of it is worn in more places than one (`faces`; `all` of them; `most` places of one dot; `sides` when they are the two sides of a mirrored thing), null on ground it repeats over; with `at`, a pixel of it, `at` there has every place that is worn (nine at most). `rendered` says whether the game's renderer draws it, `limits` what the picture leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). `mapping` and `shaded` are drawn on the CPU, so they need no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
-    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","mode?":"mapping|shaded|game","seconds?":"number (default 0)","look?":"own|checker|stretch","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
-    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","way":"hands|held|ground|far|null","from":"[string]","mode":"mapping|shaded|game","look":"own|checker|stretch","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded|game","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available,why:string|null}","light":"string|null","seconds":"number|null","swing":"number|null","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
+    r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","way?":"hands|held|ground|far","player?":"integer","mode?":"mapping|shaded|game","seconds?":"number (default 0)","look?":"own|checker|stretch","both?":"boolean (bumps kept both ways, on two balls)","at?":"[x, y] (a pixel)","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
+    r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","way":"hands|held|ground|far|null","from":"[string]","mode":"mapping|shaded|game","look":"own|checker|stretch","both":"across|down|null","lies":"{faces,pieces,widest,narrowest,shared:{faces,all,most,sides,words}|null,at?:[{face,at}]}|{why}|null","renderer":"cpu-mapping|cpu-shaded|game","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available,why:string|null}","light":"string|null","seconds":"number|null","swing":"number|null","limits":"[string]","users":"[{tag,group,name,model,materials,shaders,surface}]","users_total":"integer","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
 );
 
@@ -127,7 +128,7 @@ fn levels(app: &mut App, p: &P) -> Reply {
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, RENAME, KEEP, VIEW, stripe::STRIPE, seen::SEEN, LEVELS, material::MATERIAL, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -144,6 +145,7 @@ impl Provider for Pixels {
             m::PIXELS_STRIPE => stripe::stripe(app, &p),
             m::PIXELS_SEEN => seen::seen(app, &p),
             m::PIXELS_LEVELS => levels(app, &p),
+            m::PIXELS_MATERIAL => material::material(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
             _ => return None,
         })
@@ -216,6 +218,7 @@ fn open(app: &mut App, p: &P) -> Result<(), RpcError> {
 fn shape(app: &mut App) -> Result<Value, RpcError> {
     let live = app.pixels.live.is_some();
     let (copy, copies) = (app.pixels.copy, app.picture_copies());
+    let (kept, note) = (app.picture_copies_kept(), app.picture_unseen_paint());
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let active = app.pixels.active;
     let d = app.pixels_doc().map_err(no_doc)?;
@@ -229,6 +232,8 @@ fn shape(app: &mut App) -> Result<Value, RpcError> {
         "tag": tag,
         "copy": copy,
         "copies": copies,
+        "copies_kept": kept,
+        "note": note,
         "width": d.width(),
         "height": d.height(),
         "format": d.format(),
@@ -299,7 +304,25 @@ fn stroke(app: &mut App, p: &P) -> Reply {
     match op {
         "brush" | "erase" => {
             let pen = if op == "brush" { Pen::Brush } else { Pen::Erase };
-            changed = app.pixels_pen(pen, &points(p, "points")?).map_err(bad)?;
+            let (points, press) = (points(p, "points")?, opt_bool(p, "press")? == Some(true));
+            if press && op == "erase" {
+                return Err(bad("press: paint sinks in, and rubbing it out does not"));
+            }
+            if press {
+                app.picture_can_sink().map_err(|why| bad(format!("press: {why}")))?;
+            }
+            let within = match (opt_bool(p, "piece")? == Some(true), points.first()) {
+                (true, Some(first)) => {
+                    let skin = app.bitmap_skin_now().map_err(|why| bad(format!("piece: what wears it takes no paint: {why}")))?;
+                    let piece = skin.cover_at(*first, false).map_err(bad)?;
+                    Some(piece.ok_or_else(|| bad("piece: the first point is beside every piece of what wears the picture"))?)
+                }
+                _ => None,
+            };
+            let was = std::mem::replace(&mut app.pixels.press, press);
+            let done = app.pixels_pen_in(pen, &points, within);
+            app.pixels.press = was;
+            changed = done.map_err(bad)?;
         }
         "fill" | "pick" => {
             let at = point(p.get("at").ok_or_else(|| bad("at: [x, y]"))?, "at")?;
@@ -402,8 +425,11 @@ fn layer(app: &mut App, p: &P) -> Reply {
             if let Some(on) = opt_bool(p, "alpha")? {
                 changes.push(Change::Fourth(on));
             }
+            if let Some(on) = opt_bool(p, "relief")? {
+                changes.push(Change::Relief(on));
+            }
             if changes.is_empty() {
-                return Err(bad("set: name, opacity, mix, lock or alpha"));
+                return Err(bad("set: name, opacity, mix, lock, alpha or relief"));
             }
             for change in changes {
                 app.picture_edit(None, |d| d.set(id, change)).map_err(bad)?;
@@ -456,12 +482,14 @@ fn layer(app: &mut App, p: &P) -> Reply {
                 "mix": mix_name(l.blend),
                 "lock": l.lock_alpha,
                 "alpha": l.fourth,
+                "relief": l.relief,
                 "mask": l.mask.is_some(),
             })
         })
         .collect();
     out["image"] = json!(image);
     out["apart"] = json!(d.picture().is_apart());
+    out["bumps"] = json!(d.picture().has_reliefs());
     out["layers"] = json!(layers);
     out["mixes"] = json!(BlendMode::ALL.map(mix_name).to_vec());
     Ok(out)
@@ -594,9 +622,8 @@ fn save(app: &mut App, p: &P) -> Reply {
         .pixels_save(p.opt_str("package")?, maps)
         .map_err(|e| err(code::REFUSED, e))?;
     let tag = app.pixels.tag.clone().unwrap_or_default();
-    let name = ::workspace::pixels::name_of(&tag);
     let own = app.own_picture_saved(&tag, &id);
-    let source = own.clone().unwrap_or_else(|| ::workspace::pixels::source_path(&name));
+    let (source, layers) = app.picture_files().ok_or_else(|| err(code::REFUSED, "the save did not say where it went"))?;
     let live = argb && app.pixels.live.is_some_and(|(_, s)| s == sized);
     Ok(json!({
         "package": pkg,
@@ -605,7 +632,7 @@ fn save(app: &mut App, p: &P) -> Reply {
         "source": source,
         "files": [
             source,
-            format!("sources/{name}.pixels.json"),
+            layers,
         ],
         "effect": if live { "live" } else { "reload" },
         "sha": fnv(&png),
@@ -785,9 +812,14 @@ fn preview(app: &mut App, p: &P) -> Reply {
         Some(l) => look_of(l)?,
     };
     let at = p.get("at").map(|v| point(v, "at")).transpose()?;
+    if game && p.get("both").is_some() {
+        return Err(bad("both is a picture of the bench's own: leave mode game out"));
+    }
     if game && look != Look::Own {
         return Err(bad("mode game draws the picture itself: leave look out"));
     }
+    let both = opt_bool(p, "both")?.unwrap_or(false);
+    let both = both.then(|| app.bitmap_both_ways(size)).transpose().map_err(|e| err(code::REFUSED, e))?;
     let shown = app.bitmap_preview_as(size, look).map_err(bad)?;
     let still = game.then(|| app.bitmap_game_still(size, f64::from(seconds)));
     let why = match &still {
@@ -795,7 +827,8 @@ fn preview(app: &mut App, p: &P) -> Reply {
         None => app.bitmap_in_game(size, None).err(),
     };
     let drawn = still.as_ref().and_then(|s| s.as_ref().ok());
-    let (rgba, [width, height]) = drawn.map_or((&shown.picture.rgba, [shown.picture.width, shown.picture.height]), |s| (&s.rgba, s.size));
+    let plain = both.as_ref().unwrap_or(&shown.picture);
+    let (rgba, [width, height]) = drawn.map_or((&plain.rgba, [plain.width, plain.height]), |s| (&s.rgba, s.size));
     let png = crate::app::plan_draft::encode_png(rgba, [width, height]).map_err(bad)?;
     let mut out = json!({
         "tag": tag,
@@ -805,6 +838,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
         "from": app.bitmap_preview_from(),
         "mode": if drawn.is_some() { "game" } else { shown.mode.id() },
         "look": look.id(),
+        "both": both.is_some().then(|| if is_across(size) { "across" } else { "down" }),
         "lies": lies(app, at),
         "renderer": if drawn.is_some() { "game" } else { shown.mode.renderer() },
         "slot": role_json(&shown.role, shown.usage),

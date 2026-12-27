@@ -239,7 +239,7 @@ pub fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInputs, bu
             colours: None,
         };
         match fm.loaded.objects.stage_as(builder, &[placement], Some(defaults), Some(time), target(), true) {
-            Ok(drawn) => match drawn.stage {
+            Ok(mut drawn) => match drawn.stage {
                 Some(stage) => {
                     native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
                         slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view },
@@ -250,7 +250,7 @@ pub fn draw(far: &[FarModel], mode: TagId, inputs: &frame_scene::LayerInputs, bu
                     gap::once(format_args!(
                         "one_frame: 3D sky: far {} has no draw this frame ({})",
                         fm.item.kind.key(),
-                        if drawn.placed.left_out.is_empty() { "no part planned".to_owned() } else { drawn.placed.left_out.join("; ") }
+                        if drawn.placed.left_out.is_empty() { "no part planned".to_owned() } else { drawn.placed.take_lines().join("; ") }
                     ));
                 }
             },

@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::app::rules_edit::cases::{Case, CaseRun, KEPT_SECONDS, Origin, Outcome};
 use crate::app::rules_edit::{RulesEditor, byte_at};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Number, TextField};
+use crate::ui::kit::field::{Number, TextField, returned};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
@@ -203,15 +203,17 @@ fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }
+        let mut entered = false;
         Property { id: "rules-keep-name", tip: name, ..Property::default() }.show(ui, |w, _| {
             TextField::new("rules-keep-name-value", name, "first blood", w).show(ui, &mut ask.name);
+            entered = returned(ui);
         });
         let seed = Tip::new("Seed", "Another number is another match. The same one is the same match every time");
         Property { id: "rules-keep-seed", tip: seed, ..Property::default() }.show(ui, |w, _| {
             Number::new("rules-keep-seed-value", seed, w).step(1.0, 0).ends(SEEDS).show(ui, &mut ask.seed);
         });
         ui.dummy([0.0, space::WORD]);
-        let foot = menu::dialog_foot(ui, "rules-keep-match", "Keep", false, None);
+        let foot = menu::dialog_foot_typed(ui, "rules-keep-match", "Keep", None, entered);
         go = foot == Some(true);
         foot.is_some()
     });

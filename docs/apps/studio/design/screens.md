@@ -24,6 +24,7 @@ Switch: none.
 | [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
 | [Changes](changes.md) | What each package changes, its history and the levels it reaches |
 | [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
+| [Running game](running-game.md) | What is alive in the running game, its passes, its session and its memory |
 | [Package](package.md) | What is in a package, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -81,14 +82,18 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
-| Package | A package | Contents; Changes, History, Levels | Package, Changes, History, Patches |
+| Package | A package | Contents; Changes, History, Levels | Package, Changes, Patches |
+| [Versions](../project-history.md#the-versions-page) | A project's folder in Git | | History |
+| [Make](../asset-makers.md#the-make-page) | A picture to be like, or a script that makes one or a sound | Like another, From code | Asset makers |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
 | [Devices](devices.md) | A phone, an Apple TV, a Quest or an Xbox | | Devices, signing |
-| Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
+| [Profiler](profiler.md) | The running game's frames | Frames, Drawing, Memory | Performance |
+| [Running game](running-game.md) | The running game | Objects, Rendering | Session, Rendering, Objects, render passes |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Extract, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Campaign Evolved scan |
+| [Extract](../extract.md) | The tags of a map, written as files | Picked, Written | Extract |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
 Two more open as tabs and are not screens of their own. **Reading** shows
@@ -165,7 +170,7 @@ and the file of the same name.
 | Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `inspect.rs`, `place_tools.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | built: `screens/world/blockout/*`; `blockout.rs` |
-| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs`, `clouds_editor.rs` |
+| Level: sky, light | built: `screens/world/sky/*`, `screens/world/light/*`; `sky.rs`, `light_dialog.rs` |
 | Level: geometry, buildings | built: `screens/world/geometry/*`; `areas.rs`, `bsp_summary.rs` |
 | Level: squads, events, creatures | built: `screens/world/squads/*`, `screens/world/events/*`, `screens/world/creatures/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
@@ -184,17 +189,19 @@ and the file of the same name.
 | Game type | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
-| Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
+| Screen | built: `screens/hud/`, `screens/fonts/` |
 | UI screens | built: `screens/ui_screens/` |
 | Text | built: `screens/strings/` |
-| Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
+| Package | `screens/package/`, `screens/changes/`, `screens/versions/`, `patches.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `screens/devices/` |
 | VR | `screens/vr/`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
-| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
+| Profiler | `screens/profiler/` |
+| Running game | `screens/running/`; the Bench window is `bench.rs`, `engine.rs` and `render_passes.rs` |
 | Pictures | `screens/captures/` |
-| Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Games | `screens/games/`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
+| Extract | `screens/extract/` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
 | Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |

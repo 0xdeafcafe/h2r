@@ -306,3 +306,17 @@ fn positions_count_utf16_units() {
     assert_eq!(offset(src, Position::new(0, 4)), src.find('\n').unwrap());
     assert_eq!(offset(src, Position::new(9, 0)), src.len());
 }
+
+#[test]
+fn a_name_two_builtins_share_is_told_apart_by_its_arguments() {
+    let mut c = ctx();
+    c.builtins.push(b(6, "invented_go", "void", &["short", "boolean"], false));
+    c.builtins.push(b(7, "invented_go", "void", &["short", "boolean", "string"], false));
+    let src = "(script startup main\n  (invented_begin\n    (invented_go 1 true)\n    (invented_go 1 true \"far\")))\n";
+    assert_eq!(diagnostics(src, &c), vec![]);
+    let d = diagnostics("(script startup main (invented_go 1 true \"far\" 2))", &c);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].code, "call.arity");
+    let help = |n| signature_help(src, at(src, "invented_go", n, 12), &c).unwrap().signature.parameters.len();
+    assert_eq!((help(0), help(1)), (2, 3));
+}

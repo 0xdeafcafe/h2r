@@ -261,7 +261,8 @@ official pictures are in the repository.
 
 | Kind | Name and description | Picture |
 |---|---|---|
-| Halo 2 disc or folder | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`). The Open level picker reads it from every Halo 2 source found, open or not (`map_cards::halo2_menu_pictures`) |
+| Halo 2 disc or folder | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`). The Open level picker and Games read both from every Halo 2 source found, open or not (`map_cards::source_levels`) |
+| Halo 2 map its source's menu does not list (downloaded, or for Windows) | the level's own entry in its scenario, `scnr +0x398`, laid out as the menu's level data (`tags::ui_levels::own_level`) | the bitmap tag that entry references (`ark_install::level_card::of_file`): in the map as `ARGB8888`, or for Windows one zlib stream in the map or in a `mainmenu.map` or `shared.map` beside it |
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
 | Halo 1 disc (or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the menu's own picture in `ui.map` (`h1_convert::ui::menu_preview`: `ui\shell\bitmaps\mp_map_grafix` for the 13 multiplayer maps in `MP_ORDER`, `sp_levels` for the 10 campaign levels, each image's visible 139x113 corner), read from the source whether or not it is open or imported (`map_cards::halo1_menu_pictures`); else the rendered card (`workspace::card::destinations`, `h2 h1 cards`) |
 | Converted Halo 1 level (store, `halo1_*`) | the store entry's `info` | the store's `menu.png` the import keeps from `ui.map` (`level_store::MENU_PICTURE`, first of `PREVIEW_FILES`), else the rendered `preview.png` (`h1_store::finder`) |
@@ -288,8 +289,10 @@ The cards are read off the UI thread (`map_cards::CardSet`, one thread
 a group): the Halo 2 source's when it opens and has a `mainmenu.map`, the
 Halo 1 source's when it opens and has `ui.map`, the packages' pictures
 whenever the packages are listed and one names an image. Until a reader
-finishes its group shows file names (a Halo 2 row's tooltip says the
-lists are being read); each frame takes the finished ones
+finishes its group shows the names kept from the last read, and file
+names where there is none (`App::name_of_map`,
+[A level's name](design/games.md#a-levels-name-and-picture); a Halo 2
+row's tooltip says the lists are being read); each frame takes the finished ones
 (`App::poll_cards`), and a failed reader is logged once. Screenshots
 (`--screenshot`) wait for them (`App::wait_cards`).
 
@@ -719,10 +722,11 @@ selection is edited as in Blender. Each key is a row of
 | Key | Does |
 |---|---|
 | Shift+A | The add menu at the cursor (`ui::viewport_menus`): a search box over the groups Scenery, Crates, Spawns, Flags, Equipment, Weapons and Vehicles. Each lists a new entry of its block and a copy of each object type the level already places. A pick places through the placing tool's path (`ViewportView::place_at_hit`: tool options, grid snap, ground), where the cursor met the level when the menu opened, and selects it. Enter picks the first row |
-| X, Y or Z after G, R or S | Move, rotate or scale the selection along that world axis (`viewport::modal`). The mouse moves it; X, Y and Z change the axis (the same key again frees it); typed digits, `-` and `.` give an exact distance, degrees (Z yaw, Y pitch, X roll) or scale factor; Backspace deletes a digit; Enter or a left click keeps it; Esc or a right click puts it back. Scale refuses a placement with no scale field. Grid and angle snapping apply |
+| G, R, S | Move, rotate or scale the selection with the pointer, at once and with no button held (`viewport::modal`). The tool stays in hand. With the pointer off the picture or nothing selected they only take the tool (`arrange::key`) |
+| X, Y or Z, in a run or with one of those tools in hand | Keep it to that world axis, or begin a run along it. The mouse moves it, by the keys of every [run](component-kit.md#a-run); a number is a distance, degrees (Z yaw, Y pitch, X roll) or a scale factor. Scale refuses a placement with no scale field. Grid and angle snapping apply |
 | Shift+D | Duplicate the selection and grab the copies. A cancel takes the copies away too |
 | Delete, Backspace | Delete the selection; Cmd+Z brings it back |
-| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. A middle drag still pans |
+| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. Each does what its key does. A middle drag still pans |
 
 A run is the gizmo's own gesture (`Action::GestureSet`,
 `Action::GestureScale`, `Action::EndGesture`), so it is one undo step and

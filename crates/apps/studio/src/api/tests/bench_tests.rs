@@ -519,7 +519,7 @@ mod engine_live {
             ok("session.status", json!({"at": {"map": "ascension", "mode": "multiplayer", "phase": "gameplay", "tick": 4200, "ticks": 4300, "map_ticks": 900, "present": 4000, "paused": false}, "fps": 60.0})),
             ok("session.takeover_info", json!({"window": false, "pid": 4242})),
             ok("host.memory", json!({"footprint_bytes": 2000, "samples": [[90000, 2000]]})),
-            Answer { method: "game.code", result: Err(crate::play::engine::live::Failed { code: Some(agent_proto::code::METHOD_NOT_FOUND), message: "game.code: no such method".into() }) },
+            Answer { method: "game.code", result: Err(crate::play::engine::live::Failed { code: Some(agent_proto::code::METHOD_NOT_FOUND), message: "game.code: no such method".into(), late: false }) },
         ];
         app.pairing.engine_live.answer_for_test(4, Job::Session, answers);
         let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "session"}));

@@ -1,6 +1,7 @@
-//! The Imports view (docs/apps/studio/imports.md): which Halo 1 and Halo 3
-//! maps are converted into the tag store, which are not, which failed and why,
-//! which are stale against the converter, and what each conversion left out.
+//! What was converted (docs/apps/studio/imports.md): which Halo 1 and Halo 3
+//! maps are in the tag store, which are not, which failed and why, which are
+//! stale against the converter, and what each conversion left out. The Games
+//! page (`app::games`) and the `imports.*` calls read it.
 //!
 //! The state is read from what the converters leave under
 //! `<data>/tags/<game>/` (docs/games/h3/import.md, "Console and log"), not
@@ -19,18 +20,19 @@
 //! runs), `failed` (errors and no level entry), `stale` (converted, but its
 //! source is out of date), `converted`, else `not_converted`. A converted map
 //! with errors or losses carries them as `gaps`.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cmd_import::{Game, Kind, Source, Status};
 use h1_store::key::Game as StoreGame;
-use h1_store::{LevelEntry, LevelKind, SourceKind};
+use h1_store::{LevelEntry, LevelKind, SourceKind, away};
 use serde_json::{Value, json};
 
 use super::App;
 use super::content_sources::source_id;
+use super::games::What;
 use super::imports_titles::{self, Group};
 
 /// How long a read of the store stands before the window reads it again.
@@ -48,7 +50,7 @@ pub fn store_game(game: Game) -> Option<StoreGame> {
     StoreGame::from_dir(store.dir)
 }
 
-/// The agent API's and the tab's id of a game.
+/// The agent API's id of a game.
 pub fn game_id(game: StoreGame) -> &'static str {
     game.dir()
 }
@@ -57,25 +59,17 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
     StoreGame::from_dir(id)
 }
 
-/// The Imports view's state (`App::imports`).
+/// What the Games page shows of the conversions (`App::imports`), which
+/// `imports.view` reads and sets.
 #[derive(Default)]
 pub struct Imports {
-    /// The tab: an index of [`StoreGame::all`].
+    /// The game whose levels were shown last: an index of [`StoreGame::all`].
     pub tab: usize,
-    /// The search over the maps.
+    /// The search over the games and their levels.
     pub query: String,
-    /// Show only maps that are not converted, failed, stale or have gaps.
-    pub only_problems: bool,
-    /// The map (a stem of the tab's game) whose gaps and log the view shows.
+    pub show: super::games::Show,
+    /// The level picked, of the game that is.
     pub picked: Option<String>,
-    /// The search and switch the list last opened its groups for.
-    pub filter_seen: String,
-    /// Whether the overview's problem list shows every map, not the first few.
-    pub attention_all: bool,
-    /// The map the running conversion is on, for the list.
-    pub running_map: Option<String>,
-    /// The last refusal, under the list.
-    pub note: Option<String>,
     /// Read the selected section only on request, never on the draw path.
     pub log: Option<ImportLog>,
     /// The last read of the stores and when.
@@ -105,6 +99,18 @@ pub struct GameRead {
     pub errors: BTreeMap<String, Vec<String>>,
     pub refused: BTreeMap<String, usize>,
     pub losses: BTreeMap<String, Vec<String>>,
+    /// The levels this ick would convert to the same again.
+    pub current: BTreeSet<String>,
+    /// The levels that were deleted, with what they are while their files
+    /// are still there.
+    pub deleted: BTreeMap<String, Option<Level>>,
+    /// The store's revision, which moves as a tag or a level does.
+    pub revision: Option<String>,
+}
+
+/// The name the store of `game` gives the map file `map`.
+pub fn stem_in(game: StoreGame, map: &str) -> String {
+    if game == StoreGame::Halo1 { h1_store::sources::ce_stem(map) } else { map.to_lowercase() }
 }
 
 /// A level entry of the store.
@@ -112,6 +118,8 @@ pub struct GameRead {
 pub struct Level {
     pub kind: &'static str,
     pub source: &'static str,
+    /// What its game calls it, where the conversion wrote that down.
+    pub name: Option<String>,
 }
 
 /// One map of the Imports list.
@@ -125,7 +133,8 @@ pub struct MapRow {
     /// The source the store's level entry says it was converted from
     /// (`disc`, `pc`, `custom_edition`).
     pub from: Option<&'static str>,
-    /// `converting`, `failed`, `stale`, `converted` or `not_converted`.
+    /// `converting`, `failed`, `stale`, `converted`, `deleted` or
+    /// `not_converted`.
     pub state: &'static str,
     /// The source (an id of `content.sources`) that holds it, when the disc folder does.
     pub source: Option<String>,
@@ -134,6 +143,10 @@ pub struct MapRow {
     pub losses: Vec<String>,
     /// A refused level: its closure reaches an errored tag.
     pub refused: usize,
+    /// It is converted, and as this ick would do it.
+    pub current: bool,
+    /// It was deleted: whether its files are still there.
+    pub deleted: Option<bool>,
 }
 
 impl MapRow {
@@ -146,8 +159,9 @@ impl MapRow {
     /// converted with errors or refused tags. What a conversion only left
     /// out or changed (`losses`) is expected and does not make it one.
     pub fn is_problem(&self) -> bool {
-        // A map in the running conversion keeps its earlier errors until the run ends.
-        if self.state == "converting" {
+        // A map in the running conversion keeps its earlier errors until the
+        // run ends, and one that was deleted is as somebody wants it.
+        if matches!(self.state, "converting" | "deleted") {
             return false;
         }
         !matches!(self.state, "converted" | "converting") || !self.errors.is_empty() || self.refused > 0
@@ -423,6 +437,50 @@ pub fn log_lines(text: &str, stem: Option<&str>, max: usize) -> Vec<String> {
     picked[from..].iter().map(|l| (*l).to_owned()).collect()
 }
 
+/// A line of `import.log`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub words: String,
+    /// The level whose heading it is under.
+    pub level: Option<String>,
+    /// It is that heading.
+    pub head: bool,
+    /// It says what went wrong.
+    pub bad: bool,
+    /// How long the level took, beside its heading: `5:12`.
+    pub time: String,
+}
+
+/// The seconds a `took 312.4 s` line says, as a clock would.
+fn took(line: &str) -> Option<String> {
+    let s = line.trim().strip_prefix("took ")?.strip_suffix(" s")?.parse::<f64>().ok()?;
+    let s = s.round() as u64;
+    Some(format!("{}:{:02}", s / 60, s % 60))
+}
+
+/// The whole of `import.log`. `errors` is what the store says went wrong
+/// with each level ([`parse_errors`]).
+pub fn log_all(text: &str, errors: &BTreeMap<String, Vec<String>>) -> Vec<LogLine> {
+    let mut level: Option<String> = None;
+    let mut wrong: Vec<(&str, &str)> = Vec::new();
+    let mut lines = text.lines().peekable();
+    std::iter::from_fn(|| lines.next().map(|line| (line, lines.peek().and_then(|next| took(next)))))
+        .filter(|(line, _)| took(line).is_none())
+        .map(|(line, time)| {
+            let head = line.trim_end().strip_prefix("== ").and_then(|l| l.strip_suffix(" =="));
+            if let Some(stem) = head {
+                level = Some(stem.to_owned());
+                let of = errors.get(&stem.to_lowercase()).map_or(&[][..], |e| e.as_slice());
+                wrong = of.iter().filter_map(|e| e.split_once(' ')?.1.split_once(": ")).collect();
+            }
+            let told = |(path, why): &(&str, &str)| line.contains(path) && line.contains(why);
+            let bad = line.contains("NOT listed") || line.trim_start().starts_with("error ") || wrong.iter().any(told);
+            let time = time.filter(|_| head.is_some()).unwrap_or_default();
+            LogLine { words: head.unwrap_or(line).to_owned(), level: level.clone(), head: head.is_some(), bad, time }
+        })
+        .collect()
+}
+
 fn ms_of(t: SystemTime) -> Option<u64> {
     t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
@@ -434,10 +492,13 @@ pub fn read_game(tags: &Path, game: StoreGame) -> GameRead {
     let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (errors, refused) = parse_errors(&text("errors.txt"));
     let log = dir.join("import.log");
-    let levels = LevelEntry::list_in(game, tags)
-        .into_iter()
-        .map(|e| (e.stem.clone(), Level { kind: kind_word(e.kind), source: source_word(e.source) }))
-        .collect();
+    let level = |mut e: LevelEntry| {
+        let name = e.info.names.remove("en");
+        (e.stem, Level { kind: kind_word(e.kind), source: source_word(e.source), name })
+    };
+    let levels = LevelEntry::list_in(game, tags).into_iter().map(level).collect();
+    let mut deleted: BTreeMap<String, Option<Level>> = away::freed(game, tags).into_iter().map(|stem| (stem, None)).collect();
+    deleted.extend(away::held(game, tags).into_iter().map(level).map(|(stem, level)| (stem, Some(level))));
     GameRead {
         game: Some(game),
         converter: Some(text("converter").trim().to_owned()).filter(|c| !c.is_empty()),
@@ -447,6 +508,9 @@ pub fn read_game(tags: &Path, game: StoreGame) -> GameRead {
         errors,
         refused,
         losses: parse_losses(&text("losses.txt")),
+        current: tags.parent().map(|data| ark_install::current_levels(data, game)).unwrap_or_default(),
+        deleted,
+        revision: h1_store::Store::read_revision_of(game, tags),
     }
 }
 
@@ -457,7 +521,7 @@ fn source_game(s: &Source) -> Option<StoreGame> {
 
 impl App {
     /// Every game's conversions, read now (a read within [`FRESH`] stands).
-    fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {
+    pub(super) fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {
         if !force
             && let Some((at, read)) = &self.imports.read
             && at.elapsed() < FRESH
@@ -468,6 +532,12 @@ impl App {
         let read: Arc<[GameRead]> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
         self.imports.home_rows = None;
         self.imports.read = Some((Instant::now(), read.clone()));
+        for (game, levels) in read.iter().filter_map(|r| Some((r.game?, &r.levels))) {
+            for (stem, name) in levels.iter().filter_map(|(stem, level)| Some((stem, level.name.as_deref()?))) {
+                self.content.names.put(game.dir(), &tags.join(game.dir()), stem, Some(name));
+            }
+        }
+        self.keep_level_names();
         read
     }
 
@@ -531,7 +601,7 @@ impl App {
                     .iter()
                     .filter(|m| {
                         rows.iter().any(|r| {
-                            r.stem.eq_ignore_ascii_case(m) && matches!(r.state, "converted" | "stale") && (from.is_none() || r.from.is_none() || r.from == from)
+                            r.stem == stem_in(game, m) && matches!(r.state, "converted" | "stale") && (from.is_none() || r.from.is_none() || r.from == from)
                         })
                     })
                     .count();
@@ -550,7 +620,7 @@ impl App {
         let blank = |stem: &str, state: &'static str| MapRow {
             game,
             stem: stem.to_owned(),
-            title: imports_titles::title_of(game, stem),
+            title: self.name_in_store(game, stem),
             group: imports_titles::group_of(game, stem, None),
             from: None,
             state,
@@ -559,6 +629,8 @@ impl App {
             errors: Vec::new(),
             losses: Vec::new(),
             refused: 0,
+            current: false,
+            deleted: None,
         };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
         if game.dir() == "campaign-evolved" && self.campaign_evolved_import_source("e10").is_some() {
@@ -571,7 +643,8 @@ impl App {
             let id = source_id(s);
             let state = self.content_state(s);
             for map in &s.maps {
-                let row = rows.entry(map.to_lowercase()).or_insert_with(|| blank(&map.to_lowercase(), "not_converted"));
+                let stem = stem_in(game, map);
+                let row = rows.entry(stem.clone()).or_insert_with(|| blank(&stem, "not_converted"));
                 // The source nearest to done is the one named.
                 if row.source.is_none() || state == "installing" {
                     row.source = Some(id.clone());
@@ -584,17 +657,36 @@ impl App {
         for (stem, level) in &read.levels {
             let row = rows.entry(stem.clone()).or_insert_with(|| blank(stem, "converted"));
             row.kind = Some(level.kind);
+            row.current = read.current.contains(stem);
             row.from = Some(level.source);
             row.group = imports_titles::group_of(game, stem, Some(level.kind));
             // The source the level was converted from holds it, when the folder has that source.
-            if let Some(s) = sources.iter().find(|s| level_source(s.kind) == Some(level.source) && s.maps.contains(stem)) {
+            if let Some(s) = sources.iter().find(|s| level_source(s.kind) == Some(level.source) && s.maps.iter().any(|m| stem_in(game, m) == *stem)) {
                 row.source = Some(source_id(s));
             }
             if row.state != "converting" {
-                let stale = row.source.as_deref().is_some_and(|id| {
+                let stale = !read.current.contains(stem) && row.source.as_deref().is_some_and(|id| {
                     sources.iter().any(|s| source_id(s) == id && self.content_state(s) == "stale")
                 });
                 row.state = if stale { "stale" } else { "converted" };
+            }
+        }
+        for (stem, was) in &read.deleted {
+            let row = match was {
+                Some(level) => {
+                    let row = rows.entry(stem.clone()).or_insert_with(|| blank(stem, "deleted"));
+                    (row.from, row.group) = (Some(level.source), imports_titles::group_of(game, stem, Some(level.kind)));
+                    row
+                }
+                // One no disc here has is gone for good.
+                None => match rows.get_mut(stem) {
+                    Some(row) => row,
+                    None => continue,
+                },
+            };
+            if row.kind.is_none() {
+                row.deleted = Some(was.is_some());
+                row.state = if row.state == "converting" { "converting" } else { "deleted" };
             }
         }
         for (stem, row) in &mut rows {
@@ -684,6 +776,14 @@ impl App {
         self.imports.log = Some(ImportLog { game, map, path, lines });
     }
 
+    /// Every line of `game`'s last import log; none before the first.
+    pub fn imports_log_all(&mut self, game: StoreGame) -> Vec<LogLine> {
+        let Ok((_, text)) = self.imports_log_text(game) else { return Vec::new() };
+        let read = self.imports_read(false);
+        let none = BTreeMap::new();
+        log_all(&text, read.iter().find(|r| r.game == Some(game)).map_or(&none, |r| &r.errors))
+    }
+
     /// The text of `game`'s last import log, whole.
     pub fn imports_log_text(&self, game: StoreGame) -> Result<(PathBuf, String), String> {
         let path = ::content::store::tags_root(&self.data_root()).join(game.dir()).join("import.log");
@@ -692,10 +792,23 @@ impl App {
         })
     }
 
-    /// Convert (or, with `force`, convert again) the source that holds
-    /// `stem` of `game`, or the one named by `source`: the install job's id.
+    /// Whether some of what was converted from `s` would be better for
+    /// being converted again, by the last read of the store. The installer
+    /// also has something to look at after a disc was moved.
+    pub(super) fn imports_older(&self, s: &Source) -> bool {
+        let Some(game) = source_game(s) else { return self.content_state(s) == "stale" };
+        let read = self.imports.read.as_ref().and_then(|(_, reads)| reads.iter().find(|r| r.game == Some(game)));
+        let held: Vec<String> = s.maps.iter().map(|m| stem_in(game, m)).filter(|m| read.is_some_and(|r| r.levels.contains_key(m))).collect();
+        let current = |stem: &String| read.is_some_and(|r| r.current.contains(stem));
+        self.content_state(s) == "stale" && (held.is_empty() || !held.iter().all(current))
+    }
+
+    /// Convert `stem` of `game`, or all of the source named by `source`
+    /// that is not converted, or with `force` convert it again: the install
+    /// job's id.
     pub fn imports_convert(&mut self, game: StoreGame, source: Option<&str>, stem: Option<&str>, force: bool) -> Result<(u64, String), String> {
         self.poll_content();
+        let what = What { levels: stem.iter().map(|s| stem_in(game, s)).collect(), again: force };
         let id = match (source, stem) {
             (Some(s), _) => {
                 let found = self.content_source(s)?;
@@ -705,10 +818,10 @@ impl App {
                 source_id(&found)
             }
             (None, Some(stem)) => {
-                let stem = stem.to_lowercase();
+                let stem = stem_in(game, stem);
                 self.imports_sources(game)
                     .iter()
-                    .find(|s| s.maps.iter().any(|m| m.eq_ignore_ascii_case(&stem)))
+                    .find(|s| s.maps.iter().any(|m| stem_in(game, m) == stem))
                     .map(source_id)
                     .ok_or_else(|| format!("no source of the disc folder holds {} {stem}", super::store_levels::label(game)))?
             }
@@ -718,7 +831,7 @@ impl App {
                 of.first().map(source_id).ok_or_else(|| format!("the disc folder holds no {} source", super::store_levels::label(game)))?
             }
         };
-        let job = self.content_install_with(&id, force)?;
+        let job = self.content_install_with(&id, &what)?;
         self.imports_forget();
         Ok((job, id))
     }
@@ -741,16 +854,16 @@ impl App {
         let share = |done: u64, total: u64| {
             (done * 100).checked_div(total).map_or_else(|| "\u{2026}".to_owned(), |p| format!("{}%", p.min(100)))
         };
-        if let Some(p) = self.content_progress().filter(|p| p.finished.is_none()) {
-            return Some(share(p.done, p.total));
+        if let Some(far) = self.games_far() {
+            return Some(far.share.map_or_else(|| "\u{2026}".to_owned(), |s| format!("{s}%")));
         }
         let job = self.campaign_evolved_import_latest().filter(|p| p["status"] == "running")?;
         Some(share(job["done"].as_u64().unwrap_or(0), job["total"].as_u64().unwrap_or(0)))
     }
 
-    /// Whether a task of [`App::activity`] is a conversion this page shows:
-    /// the install job a source converts on, or a Campaign Evolved import.
-    /// The footer's activity element opens the Imports page for it.
+    /// Whether a task of [`App::activity`] is a conversion the Games page
+    /// shows: the install job a source converts on, or a Campaign Evolved
+    /// import. The footer's activity element opens the page for it.
     pub fn imports_task(&self, task: &super::activity::Task) -> bool {
         task.key.starts_with("import:")
             || self
@@ -759,23 +872,30 @@ impl App {
                 .is_some_and(|p| task.job == Some(p.job))
     }
 
-    /// The Imports page is in front.
+    /// The Games page is in front.
     pub fn imports_visible(&self) -> bool {
-        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Imports)
+        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games)
     }
 
-    /// Bring the Imports page to the front (on `game`'s tab), opening it
-    /// in the strip the first time, or, with `open` false, close it.
+    /// Bring the Games page to the front, on the first of `game`'s sources,
+    /// opening it in the strip the first time, or, with `open` false, close
+    /// it.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
         if let Some(g) = game {
-            self.imports.tab = StoreGame::all().iter().position(|x| *x == g).unwrap_or(0);
+            self.imports_pick_game(g);
         }
         if open {
-            self.open_link_page(super::shell::LinkPage::Imports);
+            self.open_link_page(super::shell::LinkPage::Games);
             self.imports_forget();
         } else {
-            self.close_link_page(super::shell::LinkPage::Imports);
+            self.close_link_page(super::shell::LinkPage::Games);
         }
+    }
+
+    /// The levels shown are `game`'s.
+    pub fn imports_pick_game(&mut self, game: StoreGame) {
+        self.imports.tab = StoreGame::all().iter().position(|x| *x == game).unwrap_or(0);
+        self.games_pick_store(game);
     }
 
     /// Whether the kind is one the Imports view converts.

@@ -20,7 +20,7 @@ use crate::engine::{BrushStroke, PaintBrush, Sample};
 use crate::error::Error;
 use crate::gradient::Gradient;
 use crate::heal::{Cell, membrane};
-use crate::mask::Mask;
+use crate::mask::{Combine, Mask};
 use crate::masking::{kept, locked};
 use crate::mesh::{Carry, MeshHit, MeshMap, Taken};
 use crate::rect::Rect;
@@ -409,6 +409,17 @@ impl Painting {
         }
     }
 
+    /// What the stroke covers, through the selection.
+    fn covered(&self, all: Rect) -> Result<Mask, Error> {
+        let mut out = Mask::new(all.w, all.h, 0)?;
+        for r in self.stroke.reached() {
+            let cover = self.cover(r).into_iter();
+            let cover: Vec<u8> = cover.map(|k| (k * 255.0).round() as u8).collect();
+            out.write_changed(r, &cover)?;
+        }
+        Ok(out)
+    }
+
     /// How many pixels the stroke changed.
     fn changed(&self, state: &State) -> usize {
         let Some(n) = crate::document::find(&state.nodes, self.layer) else {
@@ -429,8 +440,16 @@ impl Painting {
 impl Document {
     // ---- strokes ---------------------------------------------------------------
 
+    /// Has the next stroke stay inside `within`, a mask of the picture's
+    /// size, as well as inside what is selected. It holds for that one
+    /// stroke, whether or not it can begin; `None` takes it back.
+    pub fn hold_stroke(&mut self, within: Option<Mask>) {
+        self.within = within;
+    }
+
     /// Starts a stroke, for a drag.
     pub fn begin_stroke(&mut self, paint: &Paint) -> Result<(), Error> {
+        let within = self.within.take();
         if self.active.is_some() {
             return Err(Error::Busy);
         }
@@ -452,6 +471,19 @@ impl Document {
             Ink::CloneOn { from, at } => self.copy_along(paint, from, at)?,
             Ink::Soften { from, radius } => self.softer(paint, from, radius)?,
         };
+        let selected = self.state.selection.clone();
+        let selection = match (within, selected) {
+            (None, selected) => selected,
+            (Some(w), Some(s)) => Some(Arc::new(s.combined(&w, Combine::Intersect)?)),
+            (Some(w), None) if (w.width(), w.height()) == (self.width(), self.height()) => {
+                Some(Arc::new(w))
+            }
+            (Some(_), None) => {
+                return Err(Error::Size(
+                    "the mask is not of the picture's size".to_owned(),
+                ));
+            }
+        };
         self.active = Some(Box::new(Painting {
             layer: id,
             before: self.state.clone(),
@@ -460,7 +492,7 @@ impl Document {
             stroke,
             brush: paint.brush.clone(),
             lock: node.lock_alpha,
-            selection: self.state.selection.clone(),
+            selection,
             dirty: Rect::default(),
         }));
         Ok(())
@@ -558,6 +590,8 @@ impl Document {
     /// Answers how many did.
     pub fn end_stroke(&mut self) -> Result<usize, Error> {
         let a = *self.active.take().ok_or(Error::NoStroke)?;
+        let keeps = std::mem::take(&mut self.keeps);
+        self.covered = None;
         if let Put::Copy { heal: true, .. } = &a.put {
             match a.heal(&mut self.state) {
                 Ok(r) => self.note(r),
@@ -574,6 +608,9 @@ impl Document {
             self.state = a.before;
             return Ok(0);
         }
+        if keeps {
+            self.covered = Some(a.covered(self.bounds())?);
+        }
         if let (Base::Pixels(_), Some(n)) = (&a.base, find_mut(&mut self.state.nodes, a.layer)) {
             n.is_painted();
         }
@@ -581,9 +618,23 @@ impl Document {
         Ok(n)
     }
 
+    /// Has [`Document::take_cover`] answer for the stroke that is being
+    /// painted, or the next one.
+    pub fn keep_cover(&mut self) {
+        self.keeps = true;
+    }
+
+    /// How much of each pixel the last stroke covered, once, when that was
+    /// asked for and the stroke changed something: what is needed to have it
+    /// on another picture too ([`Document::put_through`]).
+    pub fn take_cover(&mut self) -> Option<Mask> {
+        self.covered.take()
+    }
+
     /// Drops the stroke and what it painted.
     pub fn cancel_stroke(&mut self) {
         if let Some(a) = self.active.take() {
+            self.keeps = false;
             self.state = a.before;
             self.note(a.dirty);
         }

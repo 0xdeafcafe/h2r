@@ -12,12 +12,14 @@ use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context, Run};
+use crate::app::sky_list::SkyAction;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, CreatureAction, EncounterAction, NavAction};
 use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
+use screens::world::arrange;
 
 pub mod kit;
 /// New from this.
@@ -129,7 +131,6 @@ impl Studio {
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
-        app.keep_level(now);
         if app.creatures_go(now) {
             crate::perf::keep_drawing("creatures");
         }
@@ -143,9 +144,14 @@ impl Studio {
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::from_iter(shaped);
         self.keys(ui, app, &mut actions);
+        self.turn_to_half(ui, app);
         let page = app.front_page();
         if page != Page::Cinematics {
             screens::cinematic::away(app, &mut self.viewport.camera);
+        }
+        // The Skybox stands in the level to look at its sky.
+        if page != Page::Sky {
+            screens::skybox::rest(app, &mut self.viewport.camera);
         }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
@@ -206,9 +212,16 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let in_fog = world && app.world_tool() == WorldTool::Fog;
+        let day = world && app.fog.placing.day_has_keys(ui.frame_count());
+        let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
         let context = match app.front_page() {
+            Page::World if mist => Context::Fog,
+            // The day of the Sky tool answers its own, as on its page.
+            Page::World if day => Context::Skybox,
             Page::World => Context::Viewport,
-            // The Sound screen answers its own keys.
+            // The Skybox and the Sound screen answer their own keys.
+            Page::Sky => Context::Skybox,
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             // And the Package screen its own.
             Page::Doc(Doc::Package) => Context::Package,
@@ -264,7 +277,7 @@ impl Studio {
                     let first = match app.front_page() {
                         Page::World => interact::Panel::Outliner,
                         Page::Scripts => interact::Panel::Scripts,
-                        Page::Cinematics => interact::Panel::Page,
+                        Page::Cinematics | Page::Sky => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -274,17 +287,24 @@ impl Studio {
                 Command::ClosePage => match app.front_page() {
                     Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
                     Page::Link(page) => app.close_link_page(page),
-                    page @ (Page::Scripts | Page::Cinematics) => app.close_level_page(page),
+                    page @ (Page::Scripts | Page::Cinematics | Page::Sky) => app.close_level_page(page),
                     _ => app.info("The level stays: File > Close map closes it"),
                 },
                 Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Package | Context::Picture | Context::Changes) => {
+                Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Fog tool's keys, on the picked mist.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Fog(fog));
+                }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
                     if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
@@ -298,17 +318,11 @@ impl Studio {
                     actions.push(Action::Clipboard(if command == Command::Copy { ClipAction::Copy(what) } else { ClipAction::Cut(what) }));
                 }
                 Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
-                Command::Take(tool) => app.press_world_tool(tool, ui.time()),
+                Command::Take(tool) => arrange::key(ui, app, &mut self.viewport, tool, ui.time()),
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 Command::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 Command::Along(axis) => {
-                    let kind = match app.world_tool() {
-                        WorldTool::Move => Some(Kind::Grab),
-                        WorldTool::Rotate => Some(Kind::Rotate),
-                        WorldTool::Scale => Some(Kind::Scale),
-                        _ => None,
-                    };
-                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)])),
                         None if axis == 2 && app.level_art_off().is_none() => actions.push(app.other_light()),
                         None => {}
@@ -341,6 +355,9 @@ impl Studio {
                         desk.terrain_drop() || desk.terrain_stop()
                     };
                     if ended {
+                        continue;
+                    }
+                    if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
                         continue;
                     }
                     // Building: an opening being added first, then the work that runs.
@@ -444,6 +461,7 @@ fn answers(place: Context, run: Run) -> bool {
                 | C::Frame
                 | C::FrameAll
                 | C::SnapToGround
+                | C::Row("skybox")
         ),
     }
 }

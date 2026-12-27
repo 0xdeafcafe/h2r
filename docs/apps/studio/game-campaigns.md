@@ -23,7 +23,7 @@ one nearest to opening decides:
 |---|---|---|---|
 | ready | it opens | nothing | **Open its level** |
 | importing | its source is being imported (`level_catalog::IMPORTING`) | **Importing** | none: it opens when the import ends |
-| needs import | its source is not imported yet | **Needs import** | **Imports** |
+| needs import | its source is not imported yet | **Needs import** | **Games** |
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
@@ -32,8 +32,9 @@ one nearest to opening decides:
 map and game, then the levels by game, each with its picture and its state
 where it does not open. One that is in the campaign already is marked and
 can't be added again. The list stays open, so that several are added one
-after another; Return adds the first one found. Under the levels are the
-ways to get more: a disc or a map, a folder of maps, and **Imports**.
+after another; Return adds the first one found, and Escape empties the
+search, then closes the list. Under the levels are the
+ways to get more: a disc or a map, a folder of maps, and **Games**.
 
 A level is in a campaign once, by its map name: the list and
 `CampaignEdit::Add` share the check (`campaign::mission_taken`). The

@@ -60,10 +60,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `playspace terrain` | `playspace_terrain.rs` (over `pathfind::terrain` and the Director's `retail_disc` sampler; [retail-ground.md](../studio-director/retail-ground.md)) |
 | `building report` | `building_cmd.rs`, `building_sheet.rs` (over `building-kit` and `level-read`; [building-pieces.md](../../tools/building-kit/building-pieces.md), "The disc report") |
 | `building make` | `building_make.rs`, `building_hand.rs` (new buildings from a style's own structures, over `building-chunks` and `level-read`; [building-chunks.md](../../tools/building-chunks/building-chunks.md), "Making from the disc") |
-| `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks` and `level-read`; [building-chunks.md](../../tools/building-chunks/building-chunks.md), "Making from the disc") |
-| `building report` | `building_cmd.rs`, `building_sheet.rs` (over `building-kit` and `level-read`; [building-tool.md](../studio/building-tool.md), "The disc report") |
-| `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks` and `level-read`; [building-tool.md](../studio/building-tool.md), "Making from the disc") |
-| `building make` | `building_make.rs` (new buildings from a style's own structures, over `building-chunks`; [building-tool.md](../studio/building-tool.md), "Making from the disc") |
+| `building stand` | `building_stand.rs` (buildings on the ground of a new map, drawn by `level-view`; [building-chunks.md](../../tools/building-chunks/building-chunks.md), "In the game's own picture") |
 | `recipe share\|build\|show` | `recipe_cmd.rs` (a map others build from its recipe, over `starter_map::shared`; [shared-recipes.md](../studio/shared-recipes.md)) |
 | `structures find\|show` | `structures_cmd.rs`, `structures_sheet.rs` (over `structure-pack` and `level-read`; [structure-pack.md](../studio/structure-pack.md), "Finding structures") |
 | `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |

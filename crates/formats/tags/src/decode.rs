@@ -1,6 +1,7 @@
 use crate::wire::Wire;
 use crate::{Error, Result, records::*, wire::*};
 use map::{FourCC, Map, RawPointer, ResourceFile, TagId, TagLocation};
+use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 /// Raw resource location and byte length. Encodings, swizzling and mip packing
@@ -40,6 +41,52 @@ impl ResourceSizes {
         }
         Ok(())
     }
+}
+
+/// How many pictures of `map` name each place in its region of small copies
+/// for far away (docs/formats/tags/low-detail-region.md): two that are alike
+/// may have one between them. A bitmap that does not read counts for none.
+pub fn low_detail_places<R: Read + Seek>(map: &mut Map<R>) -> Result<BTreeMap<u32, u32>> {
+    let bitmaps: Vec<TagLocation> = map
+        .tags()
+        .iter()
+        .filter(|t| t.group == FourCC(*b"bitm"))
+        .filter_map(|t| t.location)
+        .collect();
+    let mut places = BTreeMap::new();
+    // They are nearly all in one region, which is read once.
+    let mut region: Option<(map::AddressSpace, Vec<u8>)> = None;
+    for at in bitmaps {
+        if region.as_ref().is_none_or(|(space, _)| *space != at.space) {
+            let bytes = map.read_file_range(at.space.file_offset, at.space.size.into())?;
+            region = Some((at.space, bytes));
+        }
+        let Some((space, bytes)) = &region else {
+            continue;
+        };
+        let part = |address: u32, len: usize| {
+            let from = address.checked_sub(space.virtual_base)? as usize;
+            bytes.get(from..from.checked_add(len)?)
+        };
+        let header = part(at.address, BitmapHeader::SIZE);
+        let Some(Ok(header)) = header.map(BitmapHeader::decode) else {
+            continue;
+        };
+        let images = header.images;
+        let len = (images.count as usize).checked_mul(BitmapImage::SIZE);
+        let Some(records) = len.and_then(|len| part(images.address, len)) else {
+            continue;
+        };
+        for image in records
+            .chunks_exact(BitmapImage::SIZE)
+            .flat_map(BitmapImage::decode)
+        {
+            if image.low_detail_size > 0 {
+                *places.entry(image.low_detail_offset).or_insert(0) += 1;
+            }
+        }
+    }
+    Ok(places)
 }
 
 /// Pixel format IDs preserve unknown values for forward inspection. The names

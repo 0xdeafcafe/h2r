@@ -726,7 +726,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The World | the renderer's picture with the reason and **Restart game** under it ([level-view.md](level-view.md#who-draws)). With no such picture, and under its **Details**, the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, `The last game stopped: <reason>` on the new start until its picture shows (`recovery.after`), then, when that one ends too, the crash with its log, its crash report and **Restart game** |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count. A game that was played comes back at rest, not in Play. A film, a stage and a package preview are not started again |
 | Another level | an exit belongs to its level (`Play::exited_on`): while another level loads the old one's game is not started, and the next level's first start waits for nothing and owes its own restart |
-| A stop meanwhile | `game.stop` and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
+| A stop meanwhile | `game.stop`, Shift+F5 and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The game's log | everything the game printed, in `<data>/logs/preview/<unix>-<pid>-<n>.log` (`launch::log_file`: when this Studio first started a game, its pid, and the launch's number), beside the `logs/play` of a windowed `h2 play`. It stays after Studio closes. The newest 20 are kept (`launch::LOGS_KEPT`, pruned at each start). The crash screen and `game.status` (`exited.log`, `recovery.log`, `world.run.log`) name the path |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
@@ -823,7 +823,7 @@ Each phase has one primary action (`primary`), **Stop** while something runs, an
 
 | Button | On in | Does |
 |---|---|---|
-| **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
+| **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | Shift+F5's request (`Play::stop_request`), which goes to `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped. A played game whose level loads again is kept at rest ([editor-play.md](editor-play.md)) |
 | More → **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |
 | More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
 | More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
@@ -982,7 +982,7 @@ flowchart LR
 | Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
 | Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
 
-The **Launch round** dialog and the Game panel's **Bots** section pick the
+The toolbar's **Played as** list and the Game panel's **Bots** section pick the
 count (None, 1 to 15) and the difficulty, each from a list, and
 `game.start {bots, bot_difficulty}` sets the same choice (`Play::bots`).
 Every later start passes it (`Launch::bots`) until it is changed, a Forge
@@ -1002,7 +1002,7 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 
 | Part | What |
 |---|---|
-| Start | **Start in Forge** in the Forge variant window, **Forge** in the Launch round dialog (both `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
+| Start | **Start in Forge** in the Forge variant window, **Launch in Forge** in the list of the toolbar's Play (both `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
 | Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../../extensions/forge/forge-editing.md#starting-in-forge)) |
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
@@ -1277,7 +1277,10 @@ Input goes to a launched game only, and only while the panel holds it.
 
 - A click on the picture while the camera is Spartan (which has no pose
   to edit from), or **Take control** in the popped-out Game window,
-  captures the keyboard, the mouse and the gamepad. Escape, a lost
+  captures the keyboard, the mouse and the gamepad. So does getting in a
+  vehicle or taking a character over
+  ([editor-play.md](editor-play.md#get-in-or-take-over)): Escape gives that
+  back first. Escape, a lost
   focus, a hidden panel and a lost game release. While captured, Studio's
   shortcuts are off (`Studio::shortcuts` returns at once) and the Camera
   menu's Play row is disabled.
@@ -1324,13 +1327,18 @@ Input goes to a launched game only, and only while the panel holds it.
   is forgotten when the camera changes. The card at the picture's bottom right
   says who has it, and `game.status` reports it as `controller`.
 
+  While the game is played with the input captured there is nobody to hand it
+  to, and Start takes over the vehicle or the character the player looks at,
+  and gives it back
+  ([editor-play.md](editor-play.md#get-in-or-take-over)).
+
   Studio tells the game with `editor.controller`
   ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#editor-a-paired-editor)),
   once a second while the camera has it (`Play::drive_hands`). Whoever it goes
   to starts with all of it let go (`input::LetGo`): a stick held at the
   hand-over stays held in neither. A game that refuses keeps it.
-- Escape is Studio's: it releases and never reaches the game's pad, where
-  it would be Start.
+- Escape is Studio's: it gives back what was taken over, else releases, and
+  never reaches the game's pad, where it would be Start.
 - A connected game takes no input from Studio. A user who wants to
   drive it uses its window.
 
@@ -1627,7 +1635,7 @@ window to return the picture to World. The agent equivalents are
 | Part | How |
 |---|---|
 | Mechanism | a second winit window Studio owns (`main.rs`, `GameWin`, a `side_window.rs` `SideWindow`) with its own wgpu surface on the main window's instance and device, and its own Dear ImGui context, `WinitPlatform` and `WgpuRenderer`. Only one context is current at a time: `side_window::with_ctx` suspends Studio's around the Game window's events and frame. Dear ImGui's multi-viewport mode (dear-imgui-rs 0.23, `multi-viewport-winit`) was not used: it hands the renderer to a `WinitViewportRoute` and changes every texture registration (`Gpu.renderer`), applies to every popup and tooltip that leaves the main window, and needs a platform backend the headless frames do not have |
-| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause or Resume) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
+| The window | `ui::game_window::GameWindowUi`: a bar (Snap back; in Play, Spartan and Free cam; Take control or Release; Pause, Resume or Play) over the picture, fitted to its aspect, and the panel's status line. It uses plain widgets, since the theme's helpers push the main context's fonts (`theme::load_body_font`). Editing in the picture stays in the dock |
 | Picture | the same `Bridge.picture`; the Game window uploads it to a texture of its own renderer. No second `render.picture.open` is made (`game.status.picture.stream` stays the same) |
 | Dock | while the picture is in the Game window, World offers **Snap back** (`PlayUi::show_engine_picture`) |
 | Input | `app::game_window::GameWindow::feeds`: the docked panel feeds the capture while docked; the Game window feeds it while popped out and only while it has the focus. It plays by the panel's own `game_view::play_input` (click a Player picture or Take control to capture, Escape releases). Losing the focus releases |

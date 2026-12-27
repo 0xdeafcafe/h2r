@@ -66,7 +66,7 @@ const METHODS: &[MethodDef] = &[
         m::GAME_PLAY,
         "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. While the level's game is still starting, Play and walk are kept and made when it is ready (step wait; game.status' play_waits). What the package in front gives the level (the one last saved to, else the one saves go to) is built in first, which takes seconds the first time (game.status' package); package false plays without it from here on, true with it again. Needs the window or --serve",
         r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer","package?":"boolean, kept for the level"}"#,
-        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask|wait","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open","package":"string|null, the one that goes in"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask|wait","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open","package?":"string, the one that goes in"}"#,
         "null",
     ),
     def(
@@ -127,9 +127,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_POSSESSION,
-        "World > Possess. refresh asks the running level for nearby AI units and the current body's abilities. status reads ick's answer without contacting the game. possess takes a listed unit by its eight-digit hex handle, release restores the original player, and ability uses a listed id. Actions require Play in ick's own solo game. Wait for busy to clear and check error after each request",
+        "Get in or take over. refresh asks the running level for nearby AI units and the current body's abilities. status reads ick's answer without contacting the game. possess takes a live unit by its eight-digit hex handle: a character becomes the player's body, and the player's body sits in a vehicle (vehicle, once it does). release gets out of the vehicle, else restores the original player, and ability uses a listed id. Actions require Play in ick's own solo game. Wait for busy to clear and check error after each request",
         r#"{"op":"status|refresh|possess|release|ability","unit?":"string (possess)","id?":"string (ability)"}"#,
-        r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null"}"#,
+        r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null","vehicle":"{unit,name}|null"}"#,
         r#"{"op":"status"}"#,
     ),
     def(
@@ -167,7 +167,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
         m::GAME_POSSESSION => {
-            use crate::play::possession::{Op, request};
+            use crate::play::possession::{Op, find, request};
             let op = match p.str("op")? {
                 "status" => return Ok(app.pairing.possession.status()),
                 "refresh" => Op::Refresh,
@@ -176,7 +176,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     if unit.len() != 8 || !unit.bytes().all(|b| b.is_ascii_hexdigit()) {
                         return Err(err(code::INVALID_PARAMS, "unit must be an eight-digit hex handle"));
                     }
-                    Op::Possess(unit.to_ascii_lowercase())
+                    Op::Take(find(app, &unit.to_ascii_lowercase()).map_err(|why| err(code::REFUSED, why))?)
                 }
                 "release" => Op::Release,
                 "ability" => Op::Ability(p.str("id")?.to_owned()),
@@ -604,7 +604,7 @@ fn walk(app: &mut App, p: &P) -> Reply {
 
 /// `start`, with the package in front or without as `package` says
 /// (`app::play_package`): kept for the level, unless the start is refused.
-/// The answer says which goes in.
+/// The answer says which goes in, and has no `package` when none does.
 pub(super) fn with_or_without(app: &mut App, p: &P, start: impl FnOnce(&mut App) -> Reply) -> Reply {
     let package = p
         .get("package")
@@ -622,7 +622,9 @@ pub(super) fn with_or_without(app: &mut App, p: &P, start: impl FnOnce(&mut App)
         }
     };
     app.read_play_package();
-    reply["package"] = json!(app.play_with().map(|with| &with.name));
+    if let Some(with) = app.play_with() {
+        reply["package"] = json!(with.name);
+    }
     Ok(reply)
 }
 

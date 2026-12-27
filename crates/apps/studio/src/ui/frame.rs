@@ -10,7 +10,8 @@ use dear_imgui_rs::{
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
-use crate::app::shell::{Body, LinkPage, Page};
+use crate::app::shell::{Body, Page};
+use crate::app::shortcuts::Command;
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::ui::kit::tips;
@@ -448,6 +449,7 @@ impl Studio {
         top: f32,
         actions: &mut Vec<Action>,
     ) {
+        self.turn_to_half(ui, app);
         app.sync_bench();
         self.library.follow(app);
         self.frame_keys(ui, app);
@@ -486,6 +488,10 @@ impl Studio {
         if page != Page::Cinematics {
             super::screens::cinematic::away(app, &mut self.viewport.camera);
         }
+        // The Skybox stands in the level to look at its sky the same way.
+        if page != Page::Sky {
+            super::screens::skybox::rest(app, &mut self.viewport.camera);
+        }
         app.frame.dock_seen.clear();
         let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
         self.page_frame(ui, app, gpu, page, r, actions);
@@ -503,48 +509,17 @@ impl Studio {
             // `screens::script` draws it.
             Body::Scripts => {}
             Body::Cinematics => self.cinematics_document(ui, app, gpu, r, actions),
+            // Of a level of Halo 2 alone, whose Skybox screen draws it.
+            Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
-            Body::Page(page) => self.page(ui, app, gpu, page, r),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r),
+            // Every other page is a screen (`ui::screens`), drawn before this.
+            Body::Page(_) => {}
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r, actions);
             }
         }
-    }
-
-    /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Games, Imports and Pose
-    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
-    /// nothing to show (no game paired, no character) and says what to do.
-    fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
-        let _t = crate::perf::span("ui.page");
-        let title = format!("{}###page-body-{}", page.title(), page.key());
-        // Games has two inset panes below its head. They own the page edges.
-        let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
-        let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, dialogs, map_list) = (&mut self.workspace, self.dialogs, &mut self.map_list);
-        window.build(|| match page {
-            // The Engine pages' head is the page's name alone; what the
-            // game reads is their body's.
-            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => {
-                controls::page_head(ui, theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
-                match page {
-                    LinkPage::Session => super::engine_session::draw(ui, app),
-                    LinkPage::Rendering => super::engine_rendering::draw(ui, app),
-                    _ => super::engine_objects::draw(ui, app),
-                }
-            }
-            LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
-            LinkPage::Games => {
-                let _usual = theme::popup_padding(ui);
-                super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
-            }
-
-            LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
-            // The others draw their link on the Bench (`LinkPage::body`).
-            _ => {}
-        });
     }
 
     /// ` steps the divider; Cmd+L goes to the Library, and back. Back and
@@ -583,8 +558,8 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            // Strings and Fonts own their one title (`controls::page_header`).
-            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
+            // Strings owns its one title.
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -685,7 +660,8 @@ impl Studio {
                     }
                 };
                 if !tag_form(l) {
-                    let name = frame::display_name(&l.address, here.as_deref());
+                    let level = here.as_deref().map(|map| app.name_of_map(map));
+                    let name = frame::display_name(&l.address, level.as_deref());
                     let room = ui.content_region_avail()[0];
                     let text = controls::fit_text(ui, &name, room);
                     {
@@ -820,12 +796,13 @@ impl Studio {
                 let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
-                            theme::empty_state_action(
+                            theme::empty_state_keyed(
                                 ui,
                                 theme::icon::MAP,
                                 "No scenario open",
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
+                                tips::Bound::Shell(Command::CommandBar),
                             )
                             .then_some(EmptyBench::OpenScenario)
                         } else if bible {
@@ -944,11 +921,6 @@ impl Studio {
                 let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
             }
-            (Address::Other { kind, .. }, _) if kind == "font" => {
-                let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                let dialogs = self.dialogs;
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
-            }
             // A cutscene and the drafts are the Cinematics page's: the
             // panel has that one UI (docs/apps/studio/cinematics.md).
             (Address::Other { kind, rest }, _) if kind == "cine" => {
@@ -1011,13 +983,10 @@ impl Studio {
         window.build(|| live_rows(ui, app, a));
     }
 
-    /// The Links column: is a, uses, used by, seen in, live, as chips.
+    /// A document that is still a window of its own.
     fn tool_bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
-        let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
-        let three = [list, centre, side];
-        match (app.visible_doc(), app.surface()) {
-            (Some(Doc::Forge), _) => {
+        match app.visible_doc() {
+            Some(Doc::Forge) => {
                 next(r);
                 super::forge_variant::window(
                     ui,
@@ -1029,11 +998,10 @@ impl Studio {
                     &mut self.map_list,
                 );
             }
-            (Some(doc @ Doc::SourceAsset(_)), _) => {
+            Some(doc @ Doc::SourceAsset(_)) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
             }
-            (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             _ => {}
         }
     }
@@ -1082,7 +1050,7 @@ pub(super) fn cinematics_in_front(app: &App) -> bool {
 /// scripts or cinematics, a full-width editor or a page of its own
 /// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Sky | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]
@@ -1162,9 +1130,9 @@ mod page_tests {
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
         agrees(&app, "dock");
 
-        // The Engine pages, Devices and Imports draw their own page, whatever the
+        // The Engine pages, Devices and Games draw their own page, whatever the
         // dock shows or hides, and with no game paired say so.
-        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose, LinkPage::Extract] {
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Extract] {
             app.dispatch(Action::OpenPage(link.key().into()));
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(link));

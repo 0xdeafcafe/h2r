@@ -1,6 +1,7 @@
 //! An invented multiplayer cache: every byte below is made up here. No
 //! layout value, name or data comes from a game file. Used by this crate's
-//! tests and by the editor's screenshot generator (docs/apps/studio/guide/editor-guide.md).
+//! tests and by the editor's headless renders (docs/apps/studio/editor/headless-screenshots.md).
+use map::build::INDEX_VIRTUAL_BASE;
 use map::{FourCC, TagId};
 
 pub const INDEX: usize = 0x1000;
@@ -479,6 +480,80 @@ pub fn fixture_with_textured_bsp_last() -> Vec<u8> {
     metadata_last(fixture_with_textured_bsp())
 }
 
+/// The sides of [`fixture_with_smaller_copies`]'s pictures, and of the small
+/// copy each has for far away.
+pub const COPIES_SIDE: u16 = 8;
+pub const COPIES_FAR_SIDE: u16 = 4;
+/// What the full size with its smaller copies takes in the file, the first
+/// smaller one with those below it, and a small copy for far away.
+pub const COPIES_LODS: [usize; 2] = [0x180, 0x80];
+pub const COPIES_FAR_SIZE: usize = 0x80;
+
+/// [`fixture_with_textured_bsp_last`] whose floor's bitmap (`id(7)`) has three
+/// pictures of [`COPIES_SIDE`] texels with all their smaller copies, each
+/// from its full size and again from its half size, as a map keeps those it
+/// draws at any distance. The map has a region of small copies for far away:
+/// the first picture's own, and one that the other two have between them.
+/// All of [`TEX_BASE_RGBA`], and everything invented.
+pub fn fixture_with_smaller_copies() -> Vec<u8> {
+    const PICTURES: usize = 3;
+    // The tag's own part, and one picture's record.
+    const ROOT: usize = 0x50;
+    const RECORD: usize = 0x74;
+    let mut b = fixture_with_textured_bsp();
+    let [r, g, bl, a] = TEX_BASE_RGBA;
+    let mut lay = |size: usize| {
+        let at = b.len();
+        b.extend([bl, g, r, a].repeat(size / 4));
+        at as u32
+    };
+    let far = lay(2 * COPIES_FAR_SIZE);
+    let chains: [[u32; 2]; PICTURES] = std::array::from_fn(|_| COPIES_LODS.map(&mut lay));
+    put(&mut b, 0x158, far);
+    put(&mut b, 0x15c, 2 * COPIES_FAR_SIZE as u32);
+
+    // The bitmap again after the rest of the metadata, which ends the file.
+    let mut b = metadata_last(b);
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let (index, size) = (word(&b, 0x10) as usize, word(&b, 0x18));
+    let (root, tag_size) = (b.len(), ROOT + PICTURES * RECORD);
+    let address = META + size;
+    b.resize(root + tag_size, 0);
+    let old = META_FILE + TEX_BASE;
+    b.copy_within(old..old + ROOT, root);
+    put(&mut b, root + 0x44, PICTURES as u32);
+    put(&mut b, root + 0x48, address + ROOT as u32);
+    let half = |b: &mut [u8], at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    for (n, chain) in chains.into_iter().enumerate() {
+        let i = root + ROOT + n * RECORD;
+        b.copy_within(old + ROOT..old + ROOT + RECORD, i);
+        half(&mut b, i + 4, COPIES_SIDE);
+        half(&mut b, i + 6, COPIES_SIDE);
+        // 4, 2 and 1 texels.
+        half(&mut b, i + 0x14, 3);
+        for (lod, (at, size)) in chain.into_iter().zip(COPIES_LODS).enumerate() {
+            put(&mut b, i + 0x1c + 4 * lod, at);
+            put(&mut b, i + 0x34 + 4 * lod, size as u32);
+        }
+        // Its small copy: where, how long, and its shape.
+        put(&mut b, i + 0x60, (n.min(1) * COPIES_FAR_SIZE) as u32);
+        put(&mut b, i + 0x64, COPIES_FAR_SIZE as u32);
+        for (o, v) in [(0x68, 11), (0x6a, COPIES_FAR_SIDE), (0x6c, COPIES_FAR_SIDE), (0x6e, 1)] {
+            half(&mut b, i + o, v);
+        }
+    }
+    let groups = word(&b, index + 4) as usize;
+    let entry = index + 32 + groups * 12 + 7 * 16;
+    put(&mut b, entry + 8, address);
+    put(&mut b, entry + 12, tag_size as u32);
+    let len = b.len() as u32;
+    put(&mut b, 8, len);
+    for at in [0x18, 0x1c] {
+        put(&mut b, at, size + tag_size as u32);
+    }
+    b
+}
+
 /// [`fixture_with_textured_level`]'s collision room: open inside
 /// `[0, TEX_FLOOR]` by `[0, TEX_FLOOR]` by `[0, TEX_LEVEL_HEIGHT]`.
 pub const TEX_LEVEL_HEIGHT: f32 = 3.0;
@@ -588,6 +663,45 @@ pub fn fixture_with_textured_level_whole() -> Vec<u8> {
         .find(|&at| word(&b, at) == META + TEX_SBSP as u32 && word(&b, at + 4) == TEX_SBSP_SIZE as u32)
         .expect("the structure's tag entry");
     put(&mut b, entry + 4, size);
+    b
+}
+
+/// The size of [`fixture_retail`]'s tag index: one page, so it has room
+/// for more tags.
+pub const RETAIL_INDEX_SIZE: usize = 0x1000;
+
+/// [`fixture_at_end`] laid out as retail maps are: the tag index is a whole
+/// page at [`INDEX_VIRTUAL_BASE`], the metadata loads right after it, and
+/// every pointer says so. What rebuilds a map
+/// (`map::build::TagSet::from_map`) takes no other, so this is the fixture
+/// to build a package into.
+pub fn fixture_retail() -> Vec<u8> {
+    let mut b = fixture_at_end();
+    let meta_size = b.len() - META_FILE;
+    let base = INDEX_VIRTUAL_BASE + RETAIL_INDEX_SIZE as u32;
+    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let groups = INDEX_VIRTUAL_BASE + 32;
+    let entries = groups + 12 * word(&b, INDEX + 4);
+    put(&mut b, INDEX, groups);
+    put(&mut b, INDEX + 8, entries);
+    // Nothing the fixture holds is a word in this range but its pointers.
+    for at in (INDEX + 32..b.len()).step_by(4) {
+        let w = word(&b, at);
+        if (META..META + meta_size as u32).contains(&w) {
+            put(&mut b, at, w - META + base);
+        }
+    }
+    let old = META_FILE - INDEX;
+    b.splice(META_FILE..META_FILE, std::iter::repeat_n(0, RETAIL_INDEX_SIZE - old));
+    let len = b.len() as u32;
+    for (o, v) in [
+        (8, len),
+        (0x14, RETAIL_INDEX_SIZE as u32),
+        (0x18, meta_size as u32),
+        (0x1c, (RETAIL_INDEX_SIZE + meta_size) as u32),
+    ] {
+        put(&mut b, o, v);
+    }
     b
 }
 
@@ -1531,4 +1645,39 @@ pub fn fixture_with_screen() -> Vec<u8> {
         put(&mut b, e + 8, SCREEN_STRINGS[1 + i]);
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use map::Map;
+    use map::build::{Block, TagPayload, TagSet};
+
+    use super::*;
+    use crate::layout::BlockKind;
+    use crate::scenario::Scenario;
+
+    #[test]
+    fn the_retail_layout_takes_another_tag_and_reads_the_same() {
+        let mut plain = Map::from_reader(Cursor::new(fixture_at_end())).unwrap();
+        let mut map = Map::from_reader(Cursor::new(fixture_retail())).unwrap();
+        assert_eq!(map.index_space().virtual_base, INDEX_VIRTUAL_BASE);
+        let weapons = |s: Scenario| {
+            let b = s.block(BlockKind::Weapons);
+            (b.len(), b.palette.clone())
+        };
+        let held = weapons(Scenario::read(&mut plain).unwrap());
+        assert_eq!(held.0, 2);
+        assert_eq!(weapons(Scenario::read(&mut map).unwrap()), held);
+
+        let mut set = TagSet::from_map(&mut map).unwrap();
+        let class = FourCC(*b"jpt!");
+        set.add_group(class, None, None);
+        set.add_tag(class, "objects\\test\\storm", TagPayload::Built(Block::zeroed(16))).unwrap();
+        let (bytes, _) = set.build().unwrap();
+        let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
+        assert!(built.tags().iter().any(|t| t.group == class && t.name.as_deref() == Some("objects\\test\\storm")));
+        assert_eq!(weapons(Scenario::read(&mut built).unwrap()), held);
+    }
 }

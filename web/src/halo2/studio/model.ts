@@ -68,8 +68,20 @@ export function levelFiles<M extends { path: string }>(maps: readonly M[], level
   return out;
 }
 
-/** What Studio asks for when a screen shows a picture, a model or a sound
- * (crates/apps/h2-web/src/on_demand.rs, `Ask`): runs of a level's files. */
+/** Every map of the level's disc, for Studio to ask for runs of: the level
+ * under its own name, the others under theirs in small letters, as Studio
+ * lists them (crates/apps/studio/src/web/shell.rs, `disc_bytes`). */
+export function discFiles<M extends { path: string }>(maps: readonly M[], level: M): { name: string; map: M }[] {
+  const out = [{ name: fileName(level.path), map: level }];
+  for (const map of maps) {
+    const name = fileName(map.path).toLowerCase();
+    if (!out.some((f) => f.name.toLowerCase() === name)) out.push({ name, map });
+  }
+  return out;
+}
+
+/** What Studio asks for when a screen shows a picture, a model, a sound or a
+ * sky (crates/apps/h2-web/src/on_demand.rs, `Ask`): runs of the disc's files. */
 export interface BytesAsk {
   id: number;
   files: { name: string; runs: [number, number][] }[];

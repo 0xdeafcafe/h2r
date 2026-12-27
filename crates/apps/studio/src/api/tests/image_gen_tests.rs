@@ -141,6 +141,47 @@ fn apply_writes_the_slot_as_an_undo_step_and_discard_takes_it_out() {
     assert_eq!(r["discarded"], true);
 }
 
+/// A picture with layers, made larger than the map's: what is made for it is
+/// as large as it is, takes the place of the layers and gives it back.
+#[test]
+fn a_picture_with_layers_has_what_is_made_at_the_size_it_is_painted_at() {
+    use bitmap_edit::{LayerId, Place};
+    let t = Temp::new("imagegen-layers");
+    let (mut api, mut app) = textured(&t);
+    fake(&mut app, &t);
+    app.picture_open("bitm:levels\\test\\bitmaps\\floor", LayerId::default(), None).unwrap();
+    app.picture_edit(None, |d| d.add_layer("paint", Place::Top)).unwrap();
+    app.picture_resize([8, 8]).unwrap();
+    let layers = |app: &mut App| -> Vec<(String, bool)> {
+        let doc = app.pixels_doc().unwrap().picture();
+        doc.nodes().iter().map(|n| (n.name.clone(), n.visible)).collect()
+    };
+    let (was, looked) = (layers(&mut app), app.pixels_doc().unwrap().composite());
+    let small = floor_pixel(&mut api, &mut app, 2, 2);
+
+    let ask = json!({"prompt": "a badge", "references": [], "bitmap": "floor"});
+    let id = call(&mut api, &mut app, m::IMAGE_GENERATE, ask)["id"].as_u64().unwrap();
+    wait(&mut app, id);
+    let done = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id": id}));
+    assert_eq!((&done["slot"]["width"], &done["fitted"]["width"]), (&json!(8), &json!(8)));
+    call(&mut api, &mut app, m::IMAGE_APPLY, json!({"id": id}));
+    let fitted = app.imagegen.job(id).unwrap().outcome().unwrap().fitted.clone();
+    let (_, _, rgba) = bitmap_edit::decode_png(&std::fs::read(fitted).unwrap()).unwrap();
+    let now = app.pixels_doc().unwrap().composite();
+    let middle = (3 * 8 + 3) * 4;
+    assert_eq!(now[middle..middle + 4], rgba[middle..middle + 4]);
+    assert_eq!(now[3], 0, "nothing of what was there shows where it is clear");
+    let with = layers(&mut app);
+    assert_eq!((with.len(), with[0].1), (was.len() + 1, true));
+    assert!(with[1..].iter().zip(&was).all(|(now, was)| now.0 == was.0 && !now.1));
+    assert_ne!(floor_pixel(&mut api, &mut app, 2, 2), small, "the open map's copy follows");
+
+    let d = call(&mut api, &mut app, m::IMAGE_DISCARD, json!({"id": id}));
+    assert!(d["line"].as_str().unwrap().contains("undone"), "{d}");
+    assert_eq!((layers(&mut app), app.pixels_doc().unwrap().composite()), (was, looked));
+    assert_eq!(floor_pixel(&mut api, &mut app, 2, 2), small);
+}
+
 #[test]
 fn discard_after_later_edits_imports_the_original_back() {
     let t = Temp::new("imagegen-discard-late");

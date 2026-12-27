@@ -7,15 +7,15 @@ next: playing = try it on this Mac first; packages = what goes with it; wrong = 
 
 ## What is where
 - *The list*: *iPhone & iPad*, *Apple TV*, *Quest*, *Quest viewer* and *Xbox*
-- *Set up*: Gets the needed tools ready
-- *Add content*: Your disc and which extras go along
-- *Build, Install and Run*: Makes the app, puts it on, starts it
+- *Setup*: Gets the needed tools ready
+- *Content*: Your disc and which extras go along
+- *Build, Install, Run*: Make the app, put it on, start it
 - *More*: Logs, sending files again and other tools
-- *Refresh*: Looks again for devices
+- *Look again*: Finds devices you have just plugged in (`R`)
 
 ## Things people do first
-1. *Set up once*: Pick your device and follow *Set up*. Apple may ask you to sign in.
-2. *Choose your disc*: In *Add content*, pick the Halo 2 disc image.
+1. *Set up once*: Pick your device and follow *Setup*. Apple may ask you to sign in.
+2. *Choose your disc*: In *Content*, pick the Halo 2 disc image.
 3. *Install*: Press *Build, install and launch*.
 4. *Put an Xbox ready*: Turn on Developer Mode and Device Portal, and type its address.
 5. *Try a headset*: Open *Game > Inspect > VR* and press *Look on USB*.

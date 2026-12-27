@@ -1,5 +1,4 @@
-//! Scripts in VS Code and Zed (docs/apps/studio/guide/editor-guide.md, "Scripts in
-//! VS Code and Zed"): the scenario's HaloScript as a working copy on disk,
+//! Scripts in VS Code and Zed (docs/apps/studio/external-editors.md): the scenario's HaloScript as a working copy on disk,
 //! and the polling that keeps both kinds of script in step with their
 //! files.
 //!

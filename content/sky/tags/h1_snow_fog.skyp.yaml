@@ -12,4 +12,4 @@ atmosphere:
   rayleigh: 1.0
   mie: 3.0
   albedo: 0.85
-world: alpha
+world: delta

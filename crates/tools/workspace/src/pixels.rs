@@ -389,6 +389,16 @@ impl Doc {
     /// image), and `sources/<name>.pixels.json` with one
     /// `sources/<name>.layer<n>.png` per layer, which [`Doc::load`] reads.
     pub fn files(&self, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+        self.write(name, None)
+    }
+
+    /// [`Doc::files`] of the picture of `tag`, whose layers say so: another
+    /// tag's may have the same last name ([`crate::picture_names`]).
+    pub fn files_of(&self, name: &str, tag: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+        self.write(name, Some(tag))
+    }
+
+    fn write(&self, name: &str, tag: Option<&str>) -> Result<Vec<(String, Vec<u8>)>, String> {
         let mut out = vec![(source_path(name), self.png()?)];
         let mut rows = Vec::new();
         for (i, l) in self.layers().iter().enumerate() {
@@ -411,12 +421,14 @@ impl Doc {
                 blend: l.blend,
                 lock: l.lock_alpha,
                 fourth: l.fourth,
+                relief: l.relief,
                 mask,
                 text: l.text.clone(),
                 stripe: l.stripe.clone(),
             });
         }
         let side = Sidecar {
+            tag: tag.map(str::to_owned),
             format: self.format().to_owned(),
             apart: self.doc.is_apart(),
             layers: rows,
@@ -460,6 +472,7 @@ impl Doc {
                 Change::Blend(row.blend),
                 Change::LockAlpha(row.lock),
                 Change::Fourth(row.fourth),
+                Change::Relief(row.relief),
             ];
             for change in changes {
                 d.doc.set(id, change).map_err(text)?;
@@ -517,8 +530,20 @@ pub fn sidecar_path(name: &str) -> String {
     format!("sources/{name}.pixels.json")
 }
 
+/// The tag that the file at a [`sidecar_path`] says its layers are of.
+pub(crate) fn named_tag(json: &[u8]) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Named {
+        tag: Option<String>,
+    }
+    serde_json::from_slice::<Named>(json).ok()?.tag
+}
+
 #[derive(Serialize, Deserialize)]
 struct Sidecar {
+    /// The bitmap they are the layers of, as `bitm:<path>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tag: Option<String>,
     format: String,
     /// The alpha is a channel of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -541,6 +566,9 @@ struct SidecarLayer {
     /// It paints the alpha.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fourth: bool,
+    /// It is pressed into a picture of bumps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    relief: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask: Option<SidecarMask>,
     /// What a layer of text says.

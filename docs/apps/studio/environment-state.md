@@ -37,8 +37,7 @@ tag edit from the Tags tool reach the sky too.
 
 ## Undo
 
-Cmd+Z in the Sky tool, and in the Light tool while a dial was the last thing
-changed, takes back the last of these edits, whatever kind
+Cmd+Z in the Sky tool takes back the last of these edits, whatever kind
 (`app::environment_undo`): a dial, the time of day or sun, the map's world
 (its tag document's step, or the draft over its source) or the clouds
 (`clouds::undo`, which has no redo). Many colours
@@ -48,6 +47,17 @@ were made; a drag is one step (changes of one control within half a second
 join), and a typed value is one step of its own the moment it commits, so
 Cmd+Z right after typing takes it back. While a field is still being typed
 in, Cmd+Z is the text's own.
+
+The Fog tool changes the air of a map made here, which is an edit of its sky,
+and the mist, which is the level's. The Light tool changes the dials and the
+level's lights. Every edit of the list has its number on the counter the map's
+other steps are numbered on ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)),
+so with either tool in hand the list is in the map's timeline
+(`App::environment_next`), and Undo and Redo go in the order the changes were
+made. A new change on either side drops the undone steps of both. **Test**
+`undo_with_the_fog_tool_takes_the_air_and_the_mist_in_the_order_they_were_changed`,
+`a_change_of_the_air_or_the_mist_drops_what_was_undone_of_both`,
+`undo_with_the_light_tool_takes_a_dial_in_its_turn`.
 
 ## Time of day
 
@@ -72,7 +82,7 @@ is open (`daylight::wanted`), as the sun's handle is:
 | ▶ / ❚❚ | Play runs the day from the hour shown (cycle); Pause holds it there (static at that hour) (`set_playing`) |
 | Speed ▾ | how long a day takes: 1 min, 6 min, 24 min, 2 h or Real time, the map's world's day (`wrld` `day_length_hours`, else its kind's: a planet's 24 h, a ring's 1.25 h), at most 24 h (`environment::speeds`, `set_speed`); a running day carries on from where it is |
 | Cycle type ▾ | Static, Cycle, Scripted (below); its tooltip says what each does |
-| ☁ and slider | the `clds` tag's cover, clear to overcast (`app::clouds::set_cover`, a tag edit, live while it drags); once changed the icon puts the saved tag's back; `None` on a map with no `clds` tag |
+| ☁ and slider | the `clds` tag's cover, clear to overcast (`app::clouds::set_cover`, a tag edit, live while it drags); once changed the icon puts the saved tag's back; `None` on a map with no `clds` tag. In the browser the cover is of the clouds the page keeps ([clouds-editor.md](clouds-editor.md#in-the-browser)) |
 
 **The sun's handle.** The sun is drawn in the sky where it stands, the moon
 instead at night. Grab either and drag: the sun follows the pointer over

@@ -401,9 +401,9 @@ pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
     match &group.0 {
         b"bitm" if draft => "Shows the draft's first image, its layers flattened. Its smaller copies and the other images are in Picture.",
         b"bitm" => "Shows the first image at its full size. Its smaller copies and the other images are in Picture.",
-        b"mode" => "Shows the render model's default permutations.",
-        b"hlmt" => "Shows the model, default variant.",
-        _ => "Shows the object's model, default variant.",
+        b"mode" => "Shows the render model's default permutations. The others are in Preview.",
+        b"hlmt" => "Shows the model, default variant. The others are in Preview.",
+        _ => "Shows the object's model, default variant. The others are in Preview.",
     }
 }
 

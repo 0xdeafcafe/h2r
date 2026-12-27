@@ -266,10 +266,6 @@ fn env_world_edits_the_wrld_tag_and_real_time_follows_its_day() {
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world": {"latitude": 10.0}}))), code::INVALID_PARAMS, "a latitude means nothing on a ring");
 }
 
-/// The cloud layer in force is process-global (`sky_clouds::set`): the
-/// tests that edit the clouds take turns.
-static CLOUD_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Every cloud edit puts its layer in the state the renderer reads
 /// (`sky_clouds::get`, what the game's cloud pass, the editor's picture
 /// and the World viewport take) as it is made, an undo puts the old one
@@ -278,7 +274,7 @@ static CLOUD_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-live");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -306,13 +302,63 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     assert!(share(&full) > share(&thin), "more coverage, more cloud in the picture: {full} {thin}");
 }
 
+/// The clouds with depth are taken hold of in the sky, hidden and shown for a
+/// moment (`app::clouds_hands`, `app::clouds`): a drag is one step of Undo,
+/// a drag that is put back is none, and hiding changes nothing that is kept.
+#[test]
+fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
+    use crate::app::clouds;
+    use crate::app::sky_list::{Arrange, Item, Turns};
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-cloud-hands");
+    let (mut app, mut api) = ready(&t);
+    sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    clouds::set_fields(&mut app, &[("altitude", Some(2_000.0)), ("paint_shape", Some(0.0))], "clouds", true).unwrap();
+    let was = clouds::drawn(&mut app).unwrap();
+    app.sky_pick(vec![Item::Volume]);
+    app.sky_list.turns = Turns::Picked;
+
+    let way = |round: f32| sky_edit::way(round, 40.0);
+    for put_back in [true, false] {
+        app.sky_turn_begin(way(0.0)).unwrap();
+        for round in [2.0, 6.0, 10.0] {
+            app.sky_turn_to(way(round), false).unwrap();
+        }
+        assert_ne!(clouds::drawn(&mut app).unwrap().offset, was.offset);
+        app.sky_turn_end(put_back).unwrap();
+        assert!(!app.sky_turning());
+        assert_eq!(clouds::drawn(&mut app).unwrap().offset == was.offset, put_back);
+    }
+    assert!(clouds::undo(&mut app));
+    assert_eq!(clouds::drawn(&mut app).unwrap(), was, "the whole drag is one step");
+
+    app.sky_arrange(&Arrange::Hide(true)).unwrap();
+    assert_eq!((clouds::drawn(&mut app), clouds::hidden(&app)), (None, true));
+    assert!(app.sky_rows().iter().any(|row| row.item == Item::Volume && row.hidden), "its row is still there");
+    let tag = clouds::find(&mut app).unwrap();
+    assert_eq!(clouds::now(&mut app, &tag), Some(was), "the level keeps them");
+    app.sky_arrange(&Arrange::ShowAll).unwrap();
+    assert_eq!(clouds::drawn(&mut app), Some(was));
+
+    let other = sky_clouds::SkyClouds { coverage: 0.77, ..was };
+    clouds::show_now(&mut app, other);
+    assert_eq!(clouds::drawn(&mut app), Some(other));
+    assert_eq!(clouds::now(&mut app, &tag), Some(was), "what is shown for a moment is not kept");
+    clouds::show_over(&mut app);
+    assert_eq!(clouds::drawn(&mut app), Some(was));
+
+    clouds::set_fields(&mut app, &[("paint_shape", Some(1.0))], "clouds", true).unwrap();
+    assert!(app.sky_turn_begin(way(0.0)).is_err(), "the painted sky places them");
+}
+
 /// An item with no `clds` tag in the open map draws at once: Add clouds
 /// puts the source's layer in force with no build, and a field edited in
 /// the yaml on disk is the layer the next frame draws.
 #[test]
 fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-yaml");
     let (mut app, mut api) = ready(&t);
     let sky = sky_package(&t, &mut app);
@@ -336,7 +382,7 @@ fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
 /// clouds change the plain sky (skipped with no GPU).
 #[test]
 fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-style");
     let (mut app, mut api) = ready(&t);
     let sky = sky_package(&t, &mut app);
@@ -345,7 +391,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
     assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
     let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
-    assert_eq!(v["styles"].as_array().map(Vec::len), Some(8), "{v}");
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(10), "{v}");
     assert_eq!(v["styles"][1]["label"], "Nimbus");
 
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
@@ -387,7 +433,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
 #[test]
 fn the_cover_slider_writes_the_coverage_and_puts_it_in_force() {
     use crate::app::clouds::{self, Wrote};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cover-live");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -441,7 +487,7 @@ fn the_cover_slider_writes_the_coverage_and_puts_it_in_force() {
 #[test]
 fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source() {
     use crate::app::clouds;
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-cloud-truth");
     let (mut app, mut api) = ready(&t);
     sky_package(&t, &mut app);
@@ -451,13 +497,10 @@ fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source()
     clouds::sync(&mut app);
     assert_eq!(sky_clouds::loaded(), clouds::drawn(&mut app));
     assert!(sky_clouds::loaded().is_some(), "the map has its layer");
-    // The open map was not built with it, so the game has none yet.
-    let shown = clouds::drawn(&mut app);
-    assert_eq!(clouds::in_the_game(&mut app, shown), None);
+    // The open map was not built with it, so the game is sent it.
+    assert!(!clouds::in_the_map(&mut app));
     assert_eq!(clouds::set_cover(&mut app, Some(0.9), true), Ok(clouds::Wrote::Draft));
-    let shown = clouds::drawn(&mut app);
-    assert!(shown.is_some());
-    assert_eq!(clouds::in_the_game(&mut app, shown), shown, "an edit is sent to the game");
+    assert!(clouds::drawn(&mut app).is_some());
     sky_clouds::set_override("density", Some(0.3)).unwrap();
     let names = clouds::overrides(&app);
     assert!(names.contains(&"clouds.coverage".to_owned()) && names.contains(&"clouds.density".to_owned()), "{names:?}");
@@ -840,7 +883,7 @@ fn env_tab_picks_the_section() {
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
     assert_eq!(v["tab"], "sun");
-    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "world", "bounce", "more"]));
+    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "fog", "world", "bounce", "more"]));
     assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab":"bake"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");
@@ -912,7 +955,7 @@ fn cloud_and_world_drafts_are_unsaved_rows_of_their_own() {
 
     use crate::app::pending_edits::PendingEdit;
     use crate::app::{Answer, Doc, clouds, world_tag};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-source-drafts");
     let (mut app, mut api) = ready(&t);
     target(&mut api, &mut app);
@@ -984,7 +1027,7 @@ fn cloud_and_world_drafts_are_unsaved_rows_of_their_own() {
 #[test]
 fn the_environment_save_writes_the_cloud_draft_with_the_time_of_day() {
     use crate::app::{clouds, environment as env};
-    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = crate::app::clouds::CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("env-save-all");
     let (mut app, mut api) = ready(&t);
     target(&mut api, &mut app);

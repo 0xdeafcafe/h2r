@@ -88,10 +88,12 @@ fn night() -> Sky {
 
 /// Violet overhead and burnt orange low down, with one huge moon over the
 /// hills that everything takes its light from.
+/// The sky of the moonlit graveyard. The fog preset "graveyard" and Studio's
+/// clouds "moonlit" are made to lie under it.
 fn harvest() -> Sky {
     let moon = Orb {
         lit: false,
-        halo: Halo { strength: 0.42.into(), reach: 46.0.into(), colour: Some([1.0, 0.26, 0.13].into()) },
+        halo: Halo { strength: 0.3.into(), reach: 30.0.into(), colour: Some([1.0, 0.3, 0.18].into()) },
         ..Orb::new(Place::At { azimuth: 20.0.into(), up: 17.0.into() }, 24.0)
     };
     let clouds = Clouds {
@@ -109,23 +111,23 @@ fn harvest() -> Sky {
     Sky {
         day: still(23.0),
         backdrop: Backdrop::Gradient(Gradient {
-            top: [0.018, 0.007, 0.05].into(),
-            stops: vec![Stop::new(24.0, [0.075, 0.025, 0.085])],
-            horizon: [0.26, 0.085, 0.045].into(),
+            top: [0.028, 0.009, 0.085].into(),
+            stops: vec![Stop::new(24.0, [0.05, 0.015, 0.1])],
+            horizon: [0.19, 0.068, 0.052].into(),
             below: [0.03, 0.014, 0.018].into(),
             darkens: 0.0.into(),
             ..Gradient::default()
         }),
         layers: vec![
             Layer { strength: 0.8.into(), ..Layer::new("stars", Kind::Stars(stars)) },
-            Layer { tint: [1.0, 0.38, 0.1].into(), ..Layer::new("moon", Kind::Moon(moon)) },
+            Layer { tint: [0.66, 0.3, 0.02].into(), ..Layer::new("moon", Kind::Moon(moon)) },
             Layer { tint: [1.0, 0.86, 0.9].into(), ..Layer::new("clouds", Kind::Clouds(clouds)) },
             Layer {
                 tint: [1.0, 0.62, 0.72].into(),
                 ..Layer::new("hills", Kind::Far(Far { high: 6.0.into(), haze: 0.55.into(), ..Far::default() }))
             },
         ],
-        light: Lit { moon: 0.3.into(), ..Lit::default() },
+        light: Lit { moon: 0.4.into(), ..Lit::default() },
         fog: vec![Fog::everywhere("haze", 20.0, 420.0, 0.5)],
         ..Sky::default()
     }

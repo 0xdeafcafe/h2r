@@ -34,7 +34,7 @@ use super::App;
 
 mod bitmap;
 mod data;
-mod model;
+pub(crate) mod model;
 mod sound;
 mod structure;
 pub mod wav;
@@ -425,6 +425,21 @@ pub struct Extract {
     pub note: Option<String>,
 }
 
+impl Extract {
+    /// Has the options as the typed name lists say. The clips count only
+    /// while animations are written.
+    pub fn read_lists(&mut self) {
+        let [variants, regions, permutations, clips] = &self.lists;
+        let o = &mut self.options;
+        o.variants = names(variants);
+        o.regions = names(regions);
+        o.permutations = if permutations.trim() == "*" { Some(Vec::new()) } else { names(permutations) };
+        if o.animations.is_some() {
+            o.animations = Some(names(clips).unwrap_or_default());
+        }
+    }
+}
+
 /// The items whose path holds every word of `query` (a folder is its
 /// words), of `kinds` (every kind when empty).
 pub fn filter(items: Vec<Item>, query: &str, kinds: &[Kind]) -> Vec<Item> {
@@ -678,13 +693,16 @@ impl App {
     }
 }
 
-/// `files` with the mark in each glb when its geometry is the disc's
+/// `files` with the mark in each glb and OBJ when its geometry is the disc's
 /// ([`super::disc_mark`]).
 fn marked(files: Vec<Out>, of_the_disc: bool) -> Result<Vec<Out>, String> {
     let mark = |f: Out| -> Result<Out, String> {
         match f {
             Out::File(path, glb) if of_the_disc && path.extension().is_some_and(|e| e == "glb") => {
                 Ok(Out::File(path, super::disc_mark::marked_glb(&glb)?))
+            }
+            Out::File(path, obj) if of_the_disc && path.extension().is_some_and(|e| e == "obj") => {
+                Ok(Out::File(path, ::content::disc_mark::seal_obj(&obj)))
             }
             other => Ok(other),
         }

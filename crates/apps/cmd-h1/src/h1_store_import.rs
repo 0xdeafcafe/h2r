@@ -19,10 +19,17 @@ pub fn import(
     r: &Request,
     say_out: &mut dyn FnMut(String),
 ) -> Result<Summary> {
-    if let Some(p) = r.iso.filter(|p| p.is_file()) {
+    import_told(r, say_out, &workspace::Told::default())
+}
+
+/// [`import`], with `told` as each level starts.
+pub fn import_told(r: &Request, say_out: &mut dyn FnMut(String), told: &workspace::Told) -> Result<Summary> {
+    let iso = r.iso.filter(|p| p.is_file());
+    if let Some(p) = iso {
         crate::safe_out::protect(p);
     }
-    let sum = h1_import::import::import(r, say_out)?;
+    let disc = |p: &Path| h1_import::disc::DiscRef::Path(p.to_owned());
+    let sum = import_discs_progress(r, iso.map(disc), &disc(r.h2_disc), say_out, &mut |done, total, stem| told.starts(done, total, stem))?;
     if !r.dry_run {
         for path in drop_converted_maps(r.data) {
             say_out(format!("removed {}: the store holds its level", path.display()));

@@ -114,8 +114,8 @@ pub(crate) fn add(
 
 /// Say in `set` that it is built from the player's own disc
 /// (docs/apps/studio/structure-pack.md, "Built from your disc"): it holds
-/// what was converted from one.
-fn mark(set: &mut TagSet) {
+/// what was converted from one, or lines of its scripts.
+pub(crate) fn mark(set: &mut TagSet) {
     if !set.raw.iter().any(|r| r.bytes == disc_mark::MARK) {
         set.add_raw(disc_mark::MARK.to_vec(), 16);
     }

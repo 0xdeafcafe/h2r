@@ -28,6 +28,7 @@ use crate::api::Api;
 use crate::app::panel_state::Fix;
 use crate::app::patch_store::package_label;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::Command;
 use crate::app::string_drafts::{DraftFilter, DraftKey};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -37,7 +38,7 @@ use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{scroll, still, text};
 use crate::ui::kit::{bar, feedback, tabs};
@@ -174,8 +175,8 @@ impl Strings {
     fn table(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         if level(cx.app).is_none() {
-            let act = Some(("Open a disc or a level\u{2026}", "Opens a file dialog"));
-            if feedback::empty(ui, "strings-closed", Icon::Text, "No level is open", "Its words are listed here once one is", act, room) {
+            let act = Some(("Open a disc or a level\u{2026}", "Opens a file dialog", Bound::Shell(Command::OpenSource)));
+            if feedback::empty_keyed(ui, "strings-closed", Icon::Text, "No level is open", "Its words are listed here once one is", act, room) {
                 crate::ui::states::press_fix(Fix::OpenSource);
             }
             return;

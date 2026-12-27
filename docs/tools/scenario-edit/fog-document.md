@@ -59,6 +59,11 @@ A body `takes` so much of the light that falls on it, and gives it back more
 `towards` the light, 0 to 0.9. A place that `keeps_out` is no mist: the others
 are not in it.
 
+A place's `shape` is seen from above, with a turn in degrees. Its `floor` and
+`ceiling` are heights of the world, or over its `ground` when it has one: a
+sheet of heights over its shape (`Place::laid`). `brushed` is the brush's paint
+over the shape, and `edge` is how far inside its sides it comes in.
+
 A mist's `height`, `colour`, `sight` and `amount`, and a place's `floor`,
 `ceiling`, `colour`, `sight` and `amount`, are one value for all day, or
 `keys`, each `at` an hour from 0 to 24. After the last key of a day a value
@@ -74,7 +79,7 @@ one sees further in.
 | Clusters | each cluster in the mist or over it is told of the plane. One that has a planar fog of its own keeps it |
 | The hour | the tags hold none, so mist with keys lies as it does at the hour there is most of it (`LevelMist::fullest`) |
 | Built again | the tag of an earlier build is replaced, not added to. A document whose mist is gone or `hidden` leaves the tag, and no cluster names it |
-| `body`, `shafts`, `[[place]]` | stay in the document, for a renderer that draws volumes (`Volumes::at`) |
+| `body`, `shafts`, `[[place]]` | stay in the document, for a renderer that draws volumes (`Volumes::at`, [mist.md](../../engine/native-render/post/mist.md)) |
 
 | Refused | What is said |
 |---|---|

@@ -16,6 +16,8 @@ pub struct CreaturesFile {
     pub package: Option<String>,
     /// Why that document is not what is shown. Save leaves it alone.
     pub unread: Option<String>,
+    /// That document, as it was read or last written.
+    pub text: Option<String>,
 }
 
 /// `n` flocks, in words.
@@ -45,19 +47,22 @@ impl App {
         let Some(map) = self.session.map_name().map(str::to_owned) else { return };
         let mut docs = self.level_items(&map, Kind::Creatures).into_iter();
         let Some((pkg, text)) = docs.next() else { return };
+        let shown = patch_store::package_label(&pkg);
         let read = text
+            .clone()
             .and_then(|t| CreaturesDoc::parse(&t))
             .and_then(|d| self.session.open_creatures(&d).map_err(|e| e.to_string()));
         match &read {
-            Ok(()) => self.info(format!("{map}: {} saved in {pkg}", words(self.session.flocks().len()))),
+            Ok(()) => self.info(format!("{map}: {} saved in {shown}", words(self.session.flocks().len()))),
             Err(why) => self.notice(format!(
-                "{map}: the creatures saved in {pkg} are not shown ({why}). Save leaves them as they are"
+                "{map}: the creatures saved in {shown} are not shown ({why}). Save leaves them as they are"
             )),
         }
-        self.level_file.creatures = CreaturesFile { package: Some(pkg.clone()), unread: read.err() };
         for (other, _) in docs {
-            self.notice(format!("{map}: {other} also has creatures for it. A map takes one document, so {pkg}'s is used"));
+            let other = patch_store::package_label(&other);
+            self.notice(format!("{map}: {other} also has creatures for it. A map takes one document, so {shown}'s is used"));
         }
+        self.level_file.creatures = CreaturesFile { package: Some(pkg), unread: read.err(), text: text.ok() };
     }
 
     /// Save the open level's flocks: in the package that has them, else in
@@ -76,6 +81,7 @@ impl App {
                 return Ok(None);
             }
             if let Some((other, _)) = self.level_items(&map, Kind::Creatures).first() {
+                let other = patch_store::package_label(other);
                 return Err(format!(
                     "the creatures: {other} already has some for {map}, which are not the ones shown. Open {map} again to change them"
                 ));
@@ -92,31 +98,34 @@ impl App {
         let changed = package_doc::put_item_file(&data, &pkg, Kind::Creatures, &creatures_doc::file(&map), maps, &text)
             .map_err(|e| format!("the creatures ({e})"))?;
         self.level_file.creatures.package = n.is_some().then(|| pkg.clone());
+        self.level_file.creatures.text = n.is_some().then_some(text);
         if !changed {
             return Ok(None);
         }
         self.packages_changed();
+        let shown = patch_store::package_label(&pkg);
         Ok(Some(match n {
-            Some(n) => format!("saved {map}'s {} in {pkg}", words(n)),
-            None => format!("{map}'s flocks are its own again, so {pkg} has none"),
+            Some(n) => format!("saved {map}'s {} in {shown}", words(n)),
+            None => format!("{map}'s flocks are its own again, so {shown} has none"),
         }))
     }
+}
 
+/// The flocks and the game's copy of the level.
+#[cfg(feature = "native")]
+impl App {
     /// A play copy was made with the flocks as they are.
-    #[cfg(feature = "native")]
     pub(in crate::app) fn creatures_copied(&mut self) {
         self.creatures.copied = Some(self.session.flocks().to_vec());
     }
 
     /// Whether a flock changed since the game's copy was made. The game
     /// reads them as the level loads.
-    #[cfg(feature = "native")]
     pub fn play_creatures_changed(&self) -> bool {
         self.creatures.copied.as_deref().is_some_and(|was| was != self.session.flocks())
     }
 
     /// The creatures the flocks name that the open map has not got.
-    #[cfg(feature = "native")]
     pub fn creatures_missing(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .session

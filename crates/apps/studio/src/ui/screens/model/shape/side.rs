@@ -12,7 +12,7 @@ use geometry_edit::{DEFAULT_LOD_RATIOS, WriteClass};
 use map::TagId;
 
 use super::super::parts::{property, short, thousands, words_in};
-use super::super::{Desk, Facts};
+use super::super::{Bench, Desk, Facts};
 use super::ops::{self, Look, Op, Slot};
 use super::{Now, Shape, act, step};
 use crate::app::mesh_tool;
@@ -277,13 +277,16 @@ impl Shape {
         buttons(ui, || {
             again = act(ui, "shape-unwrap", "Unwrap", Op::Unwrap.does(), off);
             ui.same_line_with_spacing(0.0, space::WORD);
-            open = act(ui, "shape-open-wrap", "Open the wrap", "Shows where on their picture the faces lie, to move them there", None);
+            open = act(ui, "shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4", None);
         });
         if again {
             self.run(cx, now, Op::Unwrap);
         }
         if open {
-            cx.show_pane("wrap");
+            self.opens = of.flatten();
+            cx.app.model_view.state.set_bench(Bench::Wrap);
+            // The material is one of the model this bench is about.
+            cx.app.model_view.state.show_hands(false);
         }
     }
 
@@ -369,7 +372,8 @@ impl Shape {
         let local = self.is_local(cx.app, now.target);
         let said = self.check(cx.app, now.target).cloned();
         let edited = said.as_ref().is_some_and(|c| c.class != WriteClass::Unchanged);
-        let refused = said.as_ref().and_then(|c| c.refused.clone());
+        let own = self.own(cx.app, now.target).cloned();
+        let refused = said.as_ref().and_then(|c| c.refused.clone()).or_else(|| own.as_ref()?.as_ref().err().cloned());
         let wrong = !local || refused.is_some();
         let note = if wrong { "can't be saved" } else if edited { "changed" } else { "nothing wrong" };
         if !self.side.band(ui, "shape-check", "Check", note, wrong) {
@@ -384,7 +388,9 @@ impl Shape {
         if let Some(c) = &said {
             words_in(ui, &format!("{} points, {} faces, {} points moved.", thousands(c.verts), thousands(c.faces), thousands(c.moved)));
         }
-        if edited && let Some(why) = cx.app.geometry_save_refusal() {
+        if own.as_ref().is_some_and(Result::is_ok) {
+            words_in(ui, "A save puts its shape in the model's file. What shots hit and what it bumps by are made from it again when the level is next opened or played.");
+        } else if edited && let Some(why) = cx.app.geometry_save_refusal() {
             words_in(ui, &why);
         }
         // No game runs beside a page.

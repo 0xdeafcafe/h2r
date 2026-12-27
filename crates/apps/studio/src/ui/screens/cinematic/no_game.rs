@@ -3,7 +3,7 @@
 
 use crate::app::App;
 use crate::app::packages::NO_PLAY;
-use crate::ui::screens::world::level_picture;
+use crate::ui::screens::world::drawn_level;
 use crate::ui::shell::{Cell, Cx};
 
 pub(super) const PLAYS: &str = "Space plays it here. The game itself plays it from h2studio.";
@@ -43,5 +43,5 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>) {
     if !cx.app.cinematics.in_shot {
         cx.app.apply_camera_lens();
     }
-    level_picture(cx);
+    drawn_level(cx);
 }

@@ -426,6 +426,9 @@ pub struct Tabs {
     /// HUD opened from the View menu with no screen or HUD picked
     /// ([`Self::hold`]). Closing the tab lets go.
     held: Vec<Doc>,
+    /// The strip as the player set it out ([`App::move_tab`]); empty until
+    /// a tab is moved.
+    order: Vec<Page>,
     /// The tag tabs closed, the latest last: **Reopen closed tab** takes
     /// the latest that is still a tag of the map.
     closed: Vec<map::TagId>,
@@ -501,9 +504,27 @@ impl Tabs {
             Some(i) => {
                 let replaced = self.open[i].doc;
                 self.history.retain(|&d| d != replaced);
+                for page in self.order.iter_mut().filter(|p| **p == Page::Doc(replaced)) {
+                    *page = Page::Doc(tab.doc);
+                }
                 self.open[i] = tab;
             }
             None => self.open.push(tab),
+        }
+    }
+    /// `to` has the tab of `from` from here on, where that is. One that is
+    /// open already keeps its own.
+    fn turn(&mut self, from: Doc, to: Doc) {
+        if self.has(to) {
+            return;
+        }
+        let Some(tab) = self.open.iter_mut().find(|t| t.doc == from) else { return };
+        (tab.doc, tab.bench) = (to, None);
+        for d in self.history.iter_mut().filter(|d| **d == from) {
+            *d = to;
+        }
+        if self.front == Some(from) {
+            self.front = Some(to);
         }
     }
     /// Set or clear the package item a tool document's tab was opened
@@ -653,7 +674,7 @@ impl App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
-            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
@@ -683,11 +704,7 @@ impl App {
                     more => format!("{shown} · {} screens changed", more.len()),
                 }
             }
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
+            Doc::Hud => self.hud.own().map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
             Doc::Rules => self.rules.display_name(),
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
@@ -839,7 +856,7 @@ impl App {
                 let floor = top.map_or(0, |(_, serial)| serial);
                 (top.is_some(), self.doc_redo(id, floor).is_some())
             }
-            Doc::Map if self.tool == ToolKind::Scripts => {
+            Doc::Map if self.scripts_in_front() => {
                 self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();
                     (undo > 0, redo > 0)
@@ -887,11 +904,7 @@ impl App {
                 .map_or((false, false), |open| open.can()),
             Doc::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
             Doc::Ui => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+            Doc::Hud => self.hud_can(),
         }
     }
 
@@ -901,7 +914,8 @@ impl App {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
             Doc::Playlists => self.hoppers.is_open() || self.tabs.held(doc),
             Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
-            Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
+            // A HUD of the level or of a map looked in is its tag's tab.
+            Doc::Hud => self.hud.own().is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
             // Open from their page key until closed; what they edit stays
@@ -1044,15 +1058,16 @@ impl App {
     /// tabs' after `doc`, `Saved` every tab's, `doc` included.
     pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
         let open = self.tabs.list();
-        let at = open.iter().position(|t| t.doc == doc);
+        let strip = self.strip_pages();
+        let place = |doc| strip.iter().position(|p| *p == if doc == Doc::Map { Page::World } else { Page::Doc(doc) });
+        let at = place(doc);
         open.iter()
-            .enumerate()
-            .filter(|&(i, t)| match batch {
-                CloseBatch::Others => t.doc != doc,
-                CloseBatch::Right => at.is_some_and(|at| i > at),
+            .map(|t| t.doc)
+            .filter(|&d| match batch {
+                CloseBatch::Others => d != doc,
+                CloseBatch::Right => at.is_some() && place(d) > at,
                 CloseBatch::Saved => true,
             })
-            .map(|(_, t)| t.doc)
             .filter(|&d| d != Doc::Map && !self.doc_dirty(d))
             .collect()
     }
@@ -1414,6 +1429,20 @@ impl App {
         }
     }
 
+    /// Has tag `to` in the place of the tag in front: its tab, the page it
+    /// is looked at in and the way that was come by stay.
+    pub(crate) fn turn_tag(&mut self, to: TagId) -> Result<(), String> {
+        let address = self.tag_address(to).ok_or("no such tag")?;
+        let Some(from @ Doc::Tag(_)) = self.front_doc() else { return Err("no tag is in front".to_owned()) };
+        let chain = &mut self.frame.chain;
+        let link = chain.cursor.and_then(|c| chain.links.get_mut(c)).ok_or("no tag is in front")?;
+        (link.address, link.selection) = (address, None);
+        self.tabs.turn(from, Doc::Tag(to));
+        self.open_doc(Doc::Tag(to));
+        self.frame.front_seen = self.front_doc();
+        Ok(())
+    }
+
     /// A tab clicked in the strip or focused by shell.focus. Internal tag
     /// navigation already has a chain link and calls focus_doc directly.
     pub(super) fn focus_tab(&mut self, doc: Doc) {
@@ -1646,13 +1675,22 @@ impl App {
         let from = match stack {
             // The tag document names the field its step wrote.
             Some(Stack::Tags) => {
+                // The images that were added with it go along.
+                let serial = if undo { self.tags.step_serial(id) } else { self.tags.redo_serial(id) }.unwrap_or(0);
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    return Err(why);
+                }
                 let step = if undo {
                     self.tags.undo_tag(id)
                 } else {
                     self.tags.redo_tag(id)
                 };
                 self.push_tag_patches();
-                return Ok(step?.map(|label| (Stack::Tags, label)));
+                let step = step?;
+                if step.is_some() {
+                    self.carried_follow(serial, undo);
+                }
+                return Ok(step.map(|label| (Stack::Tags, label)));
             }
             Some(from) if from.take_in(self, id, undo, floor) => from,
             // Chosen from its stack, the step was gone or could not be taken.
@@ -1735,7 +1773,7 @@ impl App {
         let Doc::Tag(id) = doc else {
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step.
-            let tool = if doc == Doc::Map && self.tool == ToolKind::Scripts {
+            let tool = if doc == Doc::Map && self.scripts_in_front() {
                 ToolKind::Scripts
             } else {
                 self.doc_tool(doc)
@@ -1779,6 +1817,13 @@ impl App {
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
+    }
+
+    /// The map's scripts are what is shown: the Scripts page, or the
+    /// Scripts tool, which is not taken by opening the page. The compiles
+    /// are the map's steps then.
+    pub(super) fn scripts_in_front(&self) -> bool {
+        self.tool == ToolKind::Scripts || self.front_page() == Page::Scripts
     }
 
     /// The tag whose tab is in front while the Tags tool shows it: the
@@ -1870,5 +1915,29 @@ mod front_tests {
         assert!(app.tabs.has(Doc::Map));
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
+    }
+
+    /// The tag that comes in another's place has its tab and the way that was
+    /// come by; one with a tab of its own is shown in that.
+    #[test]
+    fn a_tag_comes_in_the_place_of_the_one_in_front() {
+        let t = Temp::new("turn-tag");
+        let mut app = app(&t.0);
+        app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+        app.sync_bench();
+        let other = app.tags.tags().iter().find(|t| t.id != kit_id() && t.group.0 != *b"scnr").map(|t| t.id).unwrap();
+        let strip = |app: &App| app.tabs().iter().map(|t| t.doc).collect::<Vec<_>>();
+        let (was, links) = (strip(&app), app.frame.chain.links.len());
+        app.turn_tag(other).unwrap();
+        let now: Vec<Doc> = was.iter().map(|d| if *d == Doc::Tag(kit_id()) { Doc::Tag(other) } else { *d }).collect();
+        assert_eq!((strip(&app), app.front_doc()), (now.clone(), Some(Doc::Tag(other))));
+        assert_eq!(app.frame.chain.links.len(), links);
+        app.sync_bench();
+        assert_eq!((strip(&app), app.front_doc()), (now, Some(Doc::Tag(other))), "it stays there");
+        app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+        app.sync_bench();
+        let both = strip(&app);
+        app.turn_tag(other).unwrap();
+        assert_eq!((strip(&app), app.front_doc()), (both, Some(Doc::Tag(other))));
     }
 }

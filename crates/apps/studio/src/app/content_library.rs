@@ -1,6 +1,6 @@
-//! The Games page's content library (docs/apps/studio/home.md, "Games"):
-//! everything ick can open, as cards in three sections. No UI here:
-//! `ui::games_page` draws it and `content.list` (`api::content`) reads it.
+//! The content library of `content.list`:
+//! everything ick can open, as cards in three sections. No page shows
+//! it: `content.list` (`api::content`) reads it.
 //!
 //! | Section | Holds | Decided by |
 //! |---|---|---|
@@ -20,7 +20,7 @@ use editor_core::packages::PackageEntry;
 use serde_json::{Value, json};
 
 use super::content_sources::{opens, source_id};
-use super::map_cards::{Card, Kind as CardKind};
+use super::map_cards::Kind as CardKind;
 use super::map_pack::Picture;
 use super::{Action, App, ToolKind};
 
@@ -345,28 +345,6 @@ impl App {
     }
 }
 
-/// What the open source's lists say of `map` of source `s`: the game's name
-/// for it and its card. A source that is not the open one has neither, and
-/// its maps keep their file names.
-fn named<'a>(app: &'a App, s: &Source, map: &str) -> (Option<String>, Option<&'a Card>) {
-    match s.kind {
-        Kind::Halo2Xbox | Kind::Halo2XboxDlc if app.source().is_some_and(|o| o.path() == s.path) => {
-            let card = app.halo2_card(map);
-            (card.map(|c| c.name.clone()), card)
-        }
-        Kind::Halo1Xbox | Kind::Halo1Ce if app.halo1_source().is_some_and(|o| o.path() == s.path) => {
-            let card = app
-                .halo1_map_entries()
-                .into_iter()
-                .find(|e| e.stem.eq_ignore_ascii_case(map))
-                .and_then(|e| e.card);
-            (card.map(|c| c.name.clone()), card)
-        }
-        Kind::MapPack => (app.pack_map_named(map).map(|m| m.name.clone()), None),
-        _ => (None, None),
-    }
-}
-
 /// What the finders (`level_sources`) read of level `map` of `s`: its mode.
 fn level_mode(app: &App, s: &Source, map: &str) -> Option<&'static str> {
     let found = app.content()?.levels.iter().find(|l| l.path == s.path)?;
@@ -384,7 +362,7 @@ pub fn source_items(app: &App, s: &Source, at: usize) -> Vec<Item> {
     s.maps
         .iter()
         .map(|map| {
-            let (name, card) = named(app, s, map);
+            let (title, card) = app.level_name(s.kind, &s.path, map);
             // The open source's card says it; else the finders' own read of the level.
             let mode = match (s.kind, card) {
                 (_, Some(c)) => mode_of(c.kind),
@@ -397,7 +375,7 @@ pub fn source_items(app: &App, s: &Source, at: usize) -> Vec<Item> {
                 section: Section::Official,
                 id: format!("{}#{map}", source_id(s)),
                 widget: format!("content-{at}-{map}"),
-                title: name.unwrap_or_else(|| map.clone()),
+                title,
                 kind: "Map",
                 game: Some(s.kind.game()),
                 mode,
@@ -450,7 +428,7 @@ fn downloaded(app: &App) -> Vec<Item> {
             } else {
                 Action::SelectMap(e.stem.to_owned())
             };
-            out.push(file_item(e.stem, e.label, e.group, Game::Halo2, Pic::Halo2(e.stem.to_owned()), action, "h2"));
+            out.push(file_item(e.stem, &e.label, e.group, Game::Halo2, Pic::Halo2(e.stem.to_owned()), action, "h2"));
         }
     }
     if app.halo1_source().is_some_and(|s| outside(s.path())) {
@@ -460,7 +438,7 @@ fn downloaded(app: &App) -> Vec<Item> {
             } else {
                 Action::SelectHalo1Map(e.stem.to_owned())
             };
-            out.push(file_item(e.stem, e.label, e.group, Game::Halo1, Pic::Halo1(e.stem.to_owned()), action, "h1"));
+            out.push(file_item(e.stem, &e.label, e.group, Game::Halo1, Pic::Halo1(e.stem.to_owned()), action, "h1"));
         }
     }
     newest_first(&mut out);

@@ -334,13 +334,21 @@ fn new_tag_strings_and_kit_share_one_final_metadata_growth() {
     });
     let output = materialise(&doc, &source).unwrap();
     assert!(!output.reserves.is_empty());
-    let map = Map::from_reader(Cursor::new(output.map_bytes())).unwrap();
-    let id = u32::from_le_bytes(output.map_bytes()[offset..offset + 4].try_into().unwrap());
+    // The new string tables go before the index, so the metadata is further
+    // down the file than in the source: read the weapon through the map.
+    let mut map = Map::from_reader(Cursor::new(output.map_bytes())).unwrap();
+    let weapon = map.tags().iter().find(|t| t.group == map::FourCC(*b"weap")).unwrap().id;
+    let root = map.read_tag_bytes(weapon).unwrap();
+    let field = offset - fixture::META_FILE - WEAPON as usize;
+    let id = u32::from_le_bytes(root[field..field + 4].try_into().unwrap());
     assert_eq!(
         tags::StringId(id).resolve(map.strings()).unwrap(),
         Some("invented string")
     );
 }
+
+/// Where the fixture's weapon starts in the metadata.
+const WEAPON: u32 = 0x1100;
 
 // Give the fixture's weapon room for its defined root fields. This test
 // chooses a named scalar from the repository schema and invents its value.
@@ -361,7 +369,7 @@ fn extend_weapon(
         })
         .unwrap();
     let tags = fixture::INDEX + 32 + 4 * 12;
-    let payload = 0x1100;
+    let payload = WEAPON;
     assert!(payload + layout.size < 0x1ff0);
     fixture::put(bytes, tags + 2 * 16 + 12, layout.size);
     fixture::put(bytes, tags + 3 * 16 + 8, fixture::META + 0x1ff0);

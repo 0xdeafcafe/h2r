@@ -69,7 +69,7 @@ goes to it, and the mark at its end saves that one.
 | Action | What happens |
 |---|---|
 | Open where it is edited | The tag on that field, on a level that has it, or the item's own page |
-| Move to | Files the changes in another package, or in a new one, as a save would (`App::move_rows`). What can't move stays, and the Log says why |
+| Move to | Files the changes in another package, or in a new one, as a save would (`App::move_rows`), a picture with its layers and its smaller copies. What can't move stays, and the Log says why |
 | Turn off, Turn on | For tag changes. A file has no switch of its own: the package's is its switch |
 | Take out | Out of the package. Its files stay, and History puts it back |
 
@@ -105,9 +105,8 @@ It is one package alone. `package.diff` answers for the whole load order.
 The page is the same one over the packages in the browser's own storage
 ([web-editor.md](../../studio-web/web-editor.md#packages)). Export downloads
 the `.h2pkg`, Import takes one from a picker or a drop, and there is no folder
-to show. **Not saved yet** has a row for the open map's changed tags, which
-saves into the package saves go to, and one for what of the level no package
-holds (its encounters), which downloads the patched copy.
+to show. **Not saved yet** has a row for the open map's changed tags and one
+for what is placed on the level. Both save into the package saves go to.
 
 ## Keys
 

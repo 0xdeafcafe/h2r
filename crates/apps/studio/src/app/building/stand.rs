@@ -8,16 +8,13 @@ use std::sync::Arc;
 
 use building_chunks::Form;
 use ground_edit::{Join, Op};
-use scenario_edit::geometry::Vec3;
-use starter_map::placed::{self, Building, Placements};
+use starter_map::placed::{self, Building, Placements, joins_of, meet};
 use structure_pack::Stand;
 
 use super::{InHand, Past, SUFFIX, Standing};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, Invalid, Refused};
 
-/// How far round a building the ground eases to its foot, in world units.
-const BLEND: f32 = 3.0;
 /// Why the level takes no edit while it is built.
 const BUILDING: &str = "the building is being built into this level: it opens again when it is in";
 
@@ -57,28 +54,6 @@ pub(crate) struct Placed {
     pub apart: Option<String>,
 }
 
-fn prefix(id: u32) -> String {
-    format!("building-{id}-")
-}
-
-/// The ground made to meet building `id`: a join for each way round it with a
-/// floor of its own, and level ground under the rest.
-fn meet(id: u32, stand: &Stand, rims: &[Vec<Vec3>], pads: &[Vec<Vec3>]) -> Vec<Op> {
-    let join = |name: String, ring: &[Vec3]| Join { id: name, outline: ring.iter().map(|p| stand.point(*p)).collect(), blend: BLEND };
-    let named = prefix(id);
-    let mut out = Vec::new();
-    for (n, ring) in rims.iter().enumerate() {
-        out.push(Op::Join(join(format!("{named}{n}"), ring)));
-    }
-    for (n, ring) in pads.iter().enumerate() {
-        // Letting go again closes the ground and leaves it level.
-        let pad = join(format!("{named}pad-{n}"), ring);
-        let id = pad.id.clone();
-        out.extend([Op::Join(pad), Op::Unjoin { id }]);
-    }
-    out
-}
-
 /// Whether two lists stand the same structures in the same places.
 fn is_same(a: &Placements, b: &Placements) -> bool {
     let one = |p: &structure_pack::Placed| (p.id, p.key.clone(), p.at, p.turn);
@@ -99,7 +74,7 @@ fn with_things(to: &Placements, now: &Placements) -> Placements {
 impl App {
     /// The joins the ground has with building `id`.
     fn joins_with(&self, id: u32) -> Vec<Join> {
-        let named = prefix(id);
+        let named = joins_of(id);
         let joins = self.terrain.sheet().map(|s| s.ground().joins()).unwrap_or_default();
         joins.iter().filter(|j| j.id.starts_with(&named)).cloned().collect()
     }

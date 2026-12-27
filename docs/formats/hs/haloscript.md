@@ -154,10 +154,59 @@ No inspected disc call reaches the null slot.
 
 Builtin names are recovered at inspection time by joining each **builtin call**
 index with its child token's string offset. Across all 30 maps this yields 390
-names, without conflicting spellings for an index. The other 521 descriptors
-remain unnamed; the XBE does not supply the missing names in this layout. No
-outside opcode table fills the gaps. `Catalog::observe` retains the map-derived
-names in memory and rejects conflicting evidence transactionally.
+names, without conflicting spellings for an index. The Map Pack's maps add
+none. The XBE does not supply the missing names in this layout.
+`Catalog::observe` retains the map-derived names in memory and rejects
+conflicting evidence transactionally.
+
+One map calls few of them, a multiplayer map hardly any. `Learnt`
+(`crates/formats/hs/src/learnt.rs`) keeps the names each map's calls give,
+with the map each is from. The names of several maps add up with
+`Learnt::take`, which answers the indices two maps name differently and keeps
+the first. Studio learns them from the whole disc and the Map Pack
+([scripts.md](../../apps/studio/design/scripts.md)).
+
+### Where a name comes from
+
+`Naming::of(catalog, learnt, doc)` gives each builtin the surest name there is
+and says which it is (`NameFrom`, `NameFrom::id`):
+
+| Order | `id` | The name is from | Of the 921 |
+| --- | --- | --- | --- |
+| 1 | `map` | a call in the open map's scripts | |
+| 1 | `host` | `HOST_BUILTINS`, the ten the host adds | 10 |
+| 2 | `disc` | a call in another map's scripts (`Learnt`) | 390 with the map's own |
+| 3 | `halo1` | Halo 1's builtin with the same types at the same place in the list | 101 |
+| 4 | `doc` | the documentation listing the user chose | not counted |
+| 5 | `code` | the engine's function behind the evaluator | 74 |
+
+Without a listing 575 have a name and 346 have only their index. The table of
+`halo1` and `code` names is `crates/formats/hs/src/identified.rs`, each row
+with its index, return type and parameter types. A row names nothing when the
+executable's descriptor is not the one it describes, and the `halo1` rows name
+nothing at all unless every one of them fits: an executable with other tables
+gets no names from them.
+
+- A `halo1` row is a Halo 1 builtin whose return and parameter types are the
+  descriptor's, between neighbours that are Halo 1's neighbours too. Where two
+  descriptors could take the name, neither has it.
+- A `code` row is the name of the engine's function at the descriptor's
+  evaluator. It says what the builtin does, and a script may spell it another
+  way. A body several builtins share, or whose name only describes a field,
+  gives no name.
+- An evaluator of `DISCARDED` does nothing in this game.
+
+`Purpose::of(name)` (`crates/formats/hs/src/purpose.rs`) sorts the named
+builtins into groups by their names, for a list to be read by.
+
+### Builtins that share a name
+
+Some names are two builtins': one takes more arguments than the other (going
+to a point, and going to it within a distance). A call takes the one with as
+many parameters as it has arguments. With none, the compiler says the counts
+there are (`call.arity`); with two alike, it lists their indices
+(`call.ambiguous`), and `#builtin:<index>` picks one. The editor's checks,
+hover and signature help choose the same way.
 
 ### Builtin names from a documentation listing
 
@@ -171,11 +220,12 @@ description lines up to a blank line. A `;` line opens a section, and
 entries after one that names globals are external globals. A text with no
 entries is an error, not an empty listing.
 
-`Naming::new` gives an entry's name to a builtin only when the
+`Naming::of` gives an entry's name to a builtin only when the
 descriptor's return type and parameter types, by type name and in order,
 are the entry's, and the pairing is not ambiguous:
 
-- A map-named builtin whose entry has the same signature is an anchor.
+- A builtin named by the maps, the host or Halo 1 whose entry has the same
+  signature is an anchor.
   The longest run of anchors in the same order in both lists is kept.
   An entry that names a map-named builtin with other types is reported as
   a disagreement. That name never moves.
@@ -481,7 +531,11 @@ types and the calls a cutscene uses: control, objects, cameras, fades,
 sounds, effects, animations. The map's own scripts add theirs: a builtin
 whose calls all have one shape gets those parameters, and one called in
 different shapes is taken without a parameter list. A call neither has is
-`call.unknown`.
+`call.unknown`, unless the catalogue is told of it: `Catalog::signature`
+gives a function's name and types from the executable's catalogue, and
+`Catalog::teach` takes them. A level's document carries them for the scripts
+it changes
+([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
 
 **Tables from a tag.** `Scenario::from_tables(nodes, strings, scripts,
 globals, references)` reads the five tables from their bytes, with no cache

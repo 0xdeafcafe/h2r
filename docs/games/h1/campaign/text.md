@@ -100,7 +100,7 @@ through the Pelican exit animation.
 
 The scenario countdown uses `sim_script::natives::hud_timer` and the same HUD fields that `h1_runtime::h1_hud_text::timer` draws. The Maw's escape script reads `hud_get_timer_ticks` at the finish volume. A positive value starts the finale. Zero or less runs the timeout sequence.
 
-Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
+Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
 
 ## Commands
 

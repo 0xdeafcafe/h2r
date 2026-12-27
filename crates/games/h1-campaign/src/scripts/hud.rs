@@ -6,63 +6,7 @@ use std::collections::HashMap;
 use crate::scripts::translate::H2Builtin;
 
 /// Name, slot, retail evaluator address, return type and parameter types.
-pub const BUILTINS: &[(&str, u16, u32, &str, &[&str])] = &[
-    ("show_hud", 625, 0x002a_a5e0, "boolean", &["boolean"]),
-    (
-        "show_hud_help_text",
-        626,
-        0x002a_a640,
-        "boolean",
-        &["boolean"],
-    ),
-    (
-        "enable_hud_help_flash",
-        628,
-        0x002a_a700,
-        "void",
-        &["boolean"],
-    ),
-    ("hud_help_flash_restart", 629, 0x002a_a770, "void", &[]),
-    ("hud_clear_messages", 664, 0x002a_ae20, "void", &[]),
-    (
-        "hud_set_help_text",
-        665,
-        0x002a_ae40,
-        "void",
-        &["hud_message"],
-    ),
-    (
-        "hud_set_objective_text",
-        666,
-        0x002a_ae90,
-        "void",
-        &["hud_message"],
-    ),
-    (
-        "hud_set_timer_time",
-        667,
-        0x002a_aee0,
-        "void",
-        &["short", "short"],
-    ),
-    (
-        "hud_set_timer_warning_time",
-        668,
-        0x002a_af30,
-        "void",
-        &["short", "short"],
-    ),
-    (
-        "hud_set_timer_position",
-        669,
-        0x002a_af90,
-        "void",
-        &["short", "short", "hud_corner"],
-    ),
-    ("show_hud_timer", 670, 0x002a_b010, "void", &["boolean"]),
-    ("pause_hud_timer", 671, 0x002a_b060, "void", &["boolean"]),
-    ("hud_get_timer_ticks", 672, 0x002a_b0a0, "short", &[]),
-];
+pub use hs::identified::HUD_BUILTINS as BUILTINS;
 
 /// The slots `boot` installs, kept in `h1-contract`.
 pub use h1_contract::hud_builtins::{

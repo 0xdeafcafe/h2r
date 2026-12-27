@@ -3,12 +3,13 @@
 //! tool's pane or of the Light tool's, which opens it and brings it into view
 //! (`ui::screens::world`). `env.tab`, Content > Sky and Level > Lightmaps ask
 //! here.
-#[cfg(feature = "native")]
 use super::App;
 use super::level_tab::LevelTab;
+#[cfg(not(feature = "native"))]
+use super::world_tool::WorldTool;
 
 /// The sections' ids: the Sky tool's, then the Light tool's.
-pub const IDS: [&str; 7] = ["sun", "sky", "clouds", "world", "bounce", "bake", "more"];
+pub const IDS: [&str; 8] = ["sun", "sky", "clouds", "fog", "world", "bounce", "bake", "more"];
 
 /// The asked and the shown section.
 #[derive(Debug)]
@@ -55,6 +56,21 @@ impl App {
         self.env_tab.want = Some(tab);
         self.env_tab.now = tab;
         self.choose_level_tab(tab_of(tab));
+        Ok(tab)
+    }
+}
+
+#[cfg(not(feature = "native"))]
+impl App {
+    /// Asks for section `id`: the World comes in front with the tool that has
+    /// it, and shows it.
+    pub fn env_tab_show(&mut self, id: &str) -> Result<&'static str, String> {
+        let tab = parse(id).ok_or_else(|| format!("tab: one of {}, not {id:?}", IDS.join(", ")))?;
+        self.open_world()?;
+        let tool = if tab_of(tab) == LevelTab::Lighting { WorldTool::Light } else { WorldTool::Sky };
+        self.take_world_tool(tool)?;
+        self.env_tab.want = Some(tab);
+        self.env_tab.now = tab;
         Ok(tab)
     }
 }

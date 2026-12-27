@@ -126,7 +126,7 @@ scripts are here; one of the package can be made meanwhile, and stays shown
 | The picture | the page's own drawing of the level, through the shot's lens, with the people in their poses over it |
 | Play | here, with the lines and the sounds. It starts once the sounds it needs are off the disc |
 | Save | writes the cinematic into the package saves go to. Edits that no package has are in the list of what is not saved |
-| A shot of the level's own | compiles into the open level, as a script does. File > Save patched copy downloads the level with it, so closing the level warns |
+| A shot of the level's own | compiles into the open level, as a script does, and Ctrl or Cmd S saves it with the level |
 | **Bring in a camera** | the page's picker takes the `.jma`, and one dropped on the window comes in too (`crates/apps/studio/src/app/browser/cinematics.rs`) |
 | Plays in the game, looking through a shot there, taking hold of somebody and recording a take | not there: a page has no running game, and each says so |
 

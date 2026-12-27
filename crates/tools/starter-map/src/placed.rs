@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use content::disc_mark;
+use ground_edit::{Join, Op as GroundOp};
 use map::Map;
 use scenario_edit::edit::Op;
 use scenario_edit::{BlockKind, Command, Role, Scenario, Session, SetField, Value};
@@ -146,6 +147,41 @@ pub fn keep_building(data_root: &Path, packed: &Packed) -> Result<()> {
     let at = data_root.join(BUILDINGS).join(file_of(key));
     content::store::write_atomic(&at, &disc_mark::seal(&packed.encode()))
         .map_err(|e| unread(&at, e))
+}
+
+/// How far round a building the ground eases to its foot, in world units.
+const BLEND: f32 = 3.0;
+
+/// What the ground's joins with building `id` of a map begin with.
+pub fn joins_of(id: u32) -> String {
+    format!("building-{id}-")
+}
+
+/// The ground made to meet building `id`: a join for each of `rims`, ways
+/// round it with a floor of its own, and level ground under each of `pads`.
+pub fn meet(
+    id: u32,
+    stand: &Stand,
+    rims: &[Vec<[f32; 3]>],
+    pads: &[Vec<[f32; 3]>],
+) -> Vec<GroundOp> {
+    let named = joins_of(id);
+    let join = |name: String, ring: &[[f32; 3]]| Join {
+        id: format!("{named}{name}"),
+        outline: ring.iter().map(|p| stand.point(*p)).collect(),
+        blend: BLEND,
+    };
+    let rims = rims.iter().enumerate();
+    let mut out: Vec<GroundOp> = rims
+        .map(|(n, ring)| GroundOp::Join(join(n.to_string(), ring)))
+        .collect();
+    for (n, ring) in pads.iter().enumerate() {
+        // Letting go again closes the ground and leaves it level.
+        let pad = join(format!("pad-{n}"), ring);
+        let id = pad.id.clone();
+        out.extend([GroundOp::Join(pad), GroundOp::Unjoin { id }]);
+    }
+    out
 }
 
 /// Where the map `name` of a package keeps its placed structures.

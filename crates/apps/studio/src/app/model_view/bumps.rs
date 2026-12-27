@@ -486,6 +486,9 @@ impl App {
         if let Some(why) = self.model_locked() {
             return Err(why);
         }
+        if targets.iter().any(|t| self.tags.brought_as(t.tag).is_some()) {
+            return Err("What shots hit is made from the shape of this model each time it is saved. Change it on Shape".into());
+        }
         self.sync_modeling();
         let active = self.modeling.session.active;
         let opened: Vec<MeshTarget> = targets.into_iter().filter(|t| !self.modeling.session.is_open(*t)).collect();

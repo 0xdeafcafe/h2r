@@ -35,6 +35,9 @@ const CORNER_HIT: f32 = 10.0;
 const WIRES: usize = 12_000;
 /// How wide the line round something is.
 const RIM: f32 = 2.0;
+/// How far a point that can be picked reaches from its middle, and one that
+/// is.
+const DOTS: [f32; 2] = [1.5, 3.5];
 /// How strong the colour of a filled triangle is.
 const TINT: f32 = 0.7;
 /// How faint the picture is round itself.
@@ -47,11 +50,13 @@ pub(crate) struct View {
     mid: [f32; 2],
     /// It is fitted until it is moved or zoomed.
     fits: bool,
+    /// The arrows are the screen's.
+    arrows_out: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 1.0, mid: [0.0; 2], fits: true }
+        Self { zoom: 1.0, mid: [0.0; 2], fits: true, arrows_out: false }
     }
 }
 
@@ -88,6 +93,12 @@ impl View {
         let next = if nearer { STEPS.iter().find(|z| **z > self.zoom * 1.001) } else { STEPS.iter().rfind(|z| **z < self.zoom * 0.999) };
         self.zoom = next.copied().unwrap_or(self.zoom);
         self.fits = false;
+    }
+
+    /// The arrows do not move the picture: the screen has a mark of its own
+    /// on it that they move.
+    pub(crate) fn leave_arrows(&mut self) {
+        self.arrows_out = true;
     }
 
     /// Moved by `by` points, as a drag in a screen with no tool in hand
@@ -142,6 +153,8 @@ pub(crate) enum Mark<'a> {
     Wash { faces: &'a [Corners], ink: [f32; 4] },
     /// Triangles filled so that the picture shows through a little.
     Tints(&'a [Tinted]),
+    /// The points of something, small, or larger as those that are `picked`.
+    Dots { at: &'a [[f32; 2]], ink: [f32; 4], picked: bool },
     /// Something to take hold of ([`Lies::on_corner`]).
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
@@ -257,7 +270,7 @@ impl Easel<'_> {
         }
         if middle || space && on.held {
             view.slide(io.mouse_delta());
-        } else if on.focused {
+        } else if on.focused && !view.arrows_out {
             for (key, along) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
                 if on.key(ui, key) {
                     view.mid = [0, 1].map(|i| view.mid[i] + along[i] * room[i] * 0.1 / view.zoom);
@@ -277,21 +290,14 @@ impl Easel<'_> {
             return;
         };
         let wide = [b[0] - a[0], b[1] - a[1]];
-        let sharp = lies.zoom >= 2.0 && has_samplers();
-        {
+        square(ui, lies.zoom >= 2.0, || {
             let draw = ui.get_window_draw_list();
-            if sharp {
-                draw.set_sampler_nearest();
-            }
             for (x, y) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)].into_iter().filter(|_| self.around) {
                 let at = [a[0] + x * wide[0], a[1] + y * wide[1]];
                 draw.add_image(picture, at, [at[0] + wide[0], at[1] + wide[1]], [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, AROUND]));
             }
             draw.add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
-            if sharp {
-                draw.set_sampler_linear();
-            }
-        }
+        });
         if lies.zoom >= PIXELS_FROM {
             self.rule(dl, lies, on, 1.0, t::SHADE);
         }
@@ -324,6 +330,20 @@ impl Easel<'_> {
 /// `corner`. It is put on whole points, so no pixel is smeared.
 fn lies(view: &View, corner: [f32; 2], room: [f32; 2]) -> Lies {
     Lies { corner: [0, 1].map(|i| (corner[i] + room[i] * 0.5 - view.mid[i] * view.zoom).round()), zoom: view.zoom }
+}
+
+/// The pictures `draw` draws, each of their pixels square and none smoothed
+/// into the next, where they are drawn at a whole number of points a pixel
+/// (`on`).
+pub(crate) fn square(ui: &Ui, on: bool, draw: impl FnOnce()) {
+    let on = on && has_samplers();
+    if on {
+        ui.get_window_draw_list().set_sampler_nearest();
+    }
+    draw();
+    if on {
+        ui.get_window_draw_list().set_sampler_linear();
+    }
 }
 
 /// Whether what draws the window can show a picture unsmoothed. A test's
@@ -406,6 +426,14 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             let (a, b) = (lies.screen(*from), lies.screen(*to));
             dl.add_line(a, b, dark).thickness(3.0).build();
             dl.add_line(a, b, theme::ink(*ink)).build();
+        }
+        Mark::Dots { at, ink, picked } => {
+            let r = DOTS[usize::from(*picked)];
+            let there = |p: &[f32; 2]| (0..2).all(|i| p[i] >= on.min[i] - r && p[i] <= on.max[i] + r);
+            for p in at.iter().map(|p| lies.screen(*p)).filter(there).take(WIRES) {
+                dl.add_circle(p, r + 1.0, dark).filled(true).build();
+                dl.add_circle(p, r, theme::ink(*ink)).filled(true).build();
+            }
         }
         Mark::Corner { at, held } => {
             let [x, y] = lies.screen(*at);
@@ -535,7 +563,7 @@ mod tests {
 
     #[test]
     fn some_of_the_picture_stays_in_sight() {
-        let mut view = View { zoom: 4.0, mid: [900.0, -40.0], fits: false };
+        let mut view = View { zoom: 4.0, mid: [900.0, -40.0], fits: false, ..View::default() };
         view.settle(SIZE, ROOM);
         assert_eq!(view.mid, [256.0, 0.0]);
     }

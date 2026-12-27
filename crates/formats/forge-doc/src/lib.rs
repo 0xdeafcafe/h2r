@@ -27,6 +27,8 @@ mod wire;
 
 pub use area::{Area, MarkerArea};
 pub use content::{MapId};
+/// The areas and the record a built map keeps them in.
+pub use game_markers;
 pub use content_hash::Sha256;
 pub use document::*;
 pub use entry::{

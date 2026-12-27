@@ -1,7 +1,6 @@
-//! One drag, one typed turn and one clip's first frame are one step each
+//! One drag and one clip's first frame are one step each
 //! (`app::pose_hand`), on the invented stickman of `pose_tests`.
 
-use tags::anim_sample::hamilton;
 
 use super::*;
 use crate::app::tag_tests;
@@ -51,20 +50,6 @@ fn a_whole_drag_is_one_step() {
     assert!(same_turn(app.pose_local(1).unwrap().0, turn(2, 35.0)));
     assert!(app.pose_undo(false).unwrap());
     assert_eq!(app.pose_keyed(1).unwrap(), [false, false], "one Undo takes the whole drag back");
-}
-
-#[test]
-fn a_typed_turn_is_about_the_bone_or_about_the_scene() {
-    let (_t, mut app) = posed("typed");
-    app.pose_set(0, Some(turn(2, 90.0)), None).unwrap();
-    let was = app.pose_world().unwrap()[1].0;
-    app.pose_turn_by(1, 0, 40.0, Space::World, false).unwrap();
-    let now = app.pose_world().unwrap()[1].0;
-    assert!(same_turn(now, hamilton(turn(0, 40.0), was)), "about the scene's x: {now:?}");
-    app.pose_undo(false).unwrap();
-    app.pose_turn_by(1, 0, 40.0, Space::Local, true).unwrap();
-    let now = app.pose_world().unwrap()[1].0;
-    assert!(same_turn(now, hamilton(was, turn(0, 40.0))), "about its own x: {now:?}");
 }
 
 #[test]

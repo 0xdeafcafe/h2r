@@ -19,6 +19,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::live;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -27,12 +28,16 @@ use crate::ui::shell::Cx;
 
 pub(super) const ID: &str = "physics";
 
-/// Rows a list shows before it moves.
+/// Rows there is room for of what moves, of what happened, and of what the
+/// followed one touches, whatever the game has now.
 const ROWS: usize = 8;
+const EVENTS: usize = 5;
+const TOUCHES: usize = 3;
 /// How tall the strip of readings is.
 const STRIP: f32 = 3.0 * size::ROW;
 const PLAYER: &str = "player.0";
 const NO_GAME: &str = "No game is running the level";
+const NOT_READ: &str = "Not read";
 const SPEED: &str = "units a second";
 /// The speed at the top of the strip when nothing went faster.
 const SLOW: f32 = 1.0;
@@ -55,7 +60,7 @@ pub(super) fn holds(app: &App) -> bool {
 }
 
 fn three(v: Option<[f64; 3]>) -> String {
-    v.map_or_else(|| "Not read".to_owned(), |v| v.map(|v| format!("{v:.2}")).join(", "))
+    v.map_or_else(|| NOT_READ.to_owned(), |v| v.map(|v| format!("{v:.2}")).join(", "))
 }
 
 /// What the game calls a body's state, as a person would.
@@ -93,13 +98,16 @@ fn speeds(lab: &PhysicsLab) -> Vec<Bar> {
     lab.samples().iter().enumerate().map(bar).collect()
 }
 
-/// A list of `count` rows, no taller than [`ROWS`] of them.
-fn list(ui: &Ui, id: &str, count: usize, body: impl FnOnce()) {
-    if count <= ROWS {
-        body();
-    } else {
-        scroll(ui, id, [ui.content_region_avail()[0], ROWS as f32 * size::ROW], body);
+/// What is said over the pane.
+fn said(lab: &PhysicsLab) -> Vec<(Level, String)> {
+    if !lab.live() {
+        return vec![(Level::Info, "Play the level to see what moves in it".to_owned())];
     }
+    let mut out: Vec<_> = lab.note.iter().map(|note| (Level::Warning, crate::plain::told(note))).collect();
+    if lab.gone && lab.subject().is_some() {
+        out.push((Level::Warning, "The followed one was not in the level when it was last read".to_owned()));
+    }
+    out
 }
 
 impl Physics {
@@ -108,6 +116,7 @@ impl Physics {
         // Both ask for more readings: the pump's, and the trail in the level.
         cx.app.physics_lab.wanted = true;
         cx.app.physics_lab.drawn_frame = Some(ui.frame_count());
+        let room = live::above(ui, "physics-said", &said(&cx.app.physics_lab), room);
         scroll(ui, "##physics-pane", room, || {
             self.clock(cx);
             if cx.app.physics_lab.live() {
@@ -129,12 +138,6 @@ impl Physics {
         form::band(ui, "physics-clock", "The game", &tick, &mut self.open[0]);
         if self.open[0] {
             clock(ui, cx.app);
-        }
-        let lab = &cx.app.physics_lab;
-        if !lab.live() {
-            land::say(ui, Level::Info, "Play the level to see what moves in it");
-        } else if let Some(note) = &lab.note {
-            land::say(ui, Level::Warning, note);
         }
     }
 
@@ -161,9 +164,6 @@ impl Physics {
             land::say(ui, Level::Info, "Press one in the list to follow it");
             return;
         }
-        if cx.app.physics_lab.gone {
-            land::say(ui, Level::Warning, "It was not in the level when it was last read");
-        }
         readings(cx);
         state_of(ui, &cx.app.physics_lab);
         let (mut stop, mut clear) = (false, false);
@@ -183,15 +183,15 @@ impl Physics {
 
     fn happened(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let events = cx.app.physics_lab.events();
-        if events.is_empty() {
+        if cx.app.physics_lab.subject().is_none() {
             return;
         }
+        let events = cx.app.physics_lab.events();
         form::band(ui, "physics-events", "What happened", &events.len().to_string(), &mut self.open[3]);
         if !self.open[3] {
             return;
         }
-        list(ui, "##physics-happened", events.len(), || {
+        live::list(ui, "##physics-happened", EVENTS, events.len(), "Nothing changed yet", || {
             for (n, e) in events.iter().enumerate().rev() {
                 let tick = format!("tick {}", e.tick);
                 Row::new(&format!("physics-event-{n}"), &e.text).list().note(&tick).does("What changed between two readings, not why").show(ui);
@@ -260,13 +260,10 @@ fn bodies(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let lab = &cx.app.physics_lab;
     let count = lab.bodies.len() + lab.transients.len();
-    if count == 0 {
-        land::say(ui, Level::Info, if lab.focus.is_empty() { "Nothing moves in the level" } else { "Nothing that moves is this near" });
-        return;
-    }
+    let none = if lab.focus.is_empty() { "Nothing moves in the level" } else { "Nothing that moves is this near" };
     let subject = lab.subject();
     let mut chose = None;
-    list(ui, "##physics-bodies", count, || {
+    live::list(ui, "##physics-bodies", ROWS, count, none, || {
         for b in &lab.bodies {
             let on = subject.is_some_and(|s| s.entity.as_ref() == Some(&b.entity) || s.entity.is_none() && s.object.is_some() && s.object == b.object);
             let name = b.object.clone().unwrap_or_else(|| format!("Body {}", b.entity));
@@ -292,15 +289,13 @@ fn bodies(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// The strip of readings: press one to hold it, and the game goes on.
+/// The strip of readings: press one to hold it, and the game goes on. It
+/// stands before the first one is read too.
 fn readings(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let lab = &cx.app.physics_lab;
-    let Some((at, sample)) = lab.cursor() else {
-        land::say(ui, Level::Info, "It is not read yet");
-        return;
-    };
-    let (count, serial, following) = (lab.samples().len(), sample.serial, lab.following());
+    let at = lab.cursor().map(|(at, sample)| (at, sample.serial, sample.tick));
+    let (count, following) = (lab.samples().len(), lab.following());
     let bars = speeds(lab);
     let top = bars.iter().map(|b| b.value).fold(SLOW, f32::max);
     let [x, y] = ui.cursor_screen_pos();
@@ -308,11 +303,12 @@ fn readings(cx: &mut Cx<'_, '_>) {
     let does = "How fast it went, a bar a reading. Press one to see it as it was: the game goes on";
     let chart = Chart { id: "physics-speed", name: "Speed", does, bars: &bars, rules: &[], top: top * 1.05, colour: t::GOLD, picks: true };
     let wide = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
-    let picked = chart.show_in(ui, [wide, STRIP], Some(serial), SPEED).picked;
+    let picked = chart.show_in(ui, [wide, STRIP], at.map(|(_, serial, _)| serial), SPEED).picked;
     end_at(ui, [x, y + STRIP + 2.0 * space::ICON]);
-    let words = format!("{} of {count}, tick {}", at + 1, sample.tick);
+    let words = at.map_or_else(|| NOT_READ.to_owned(), |(at, _, tick)| format!("{} of {count}, tick {tick}", at + 1));
     shown(ui, "physics-reading", Tip::new("Reading", if following { "The newest one" } else { "Held: newer ones come in behind it" }), &words);
     let elsewhere = (lab.map() != cx.app.session.map_name()).then_some("The game runs another level than the one open");
+    let elsewhere = elsewhere.or(at.is_none().then_some("It is not read yet"));
     let (mut latest, mut look) = (false, false);
     land::acts(ui, |w| {
         let half = land::half(w);
@@ -331,26 +327,28 @@ fn readings(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// The shown reading, in numbers.
+/// The shown reading, in numbers. A line stands before its number is read.
 fn state_of(ui: &Ui, lab: &PhysicsLab) {
-    let Some((_, s)) = lab.cursor() else { return };
-    if let Some(name) = &lab.name {
-        shown(ui, "physics-name", Tip::new("Is a", "The tag it was made from").note(name), name.rsplit('\\').next().unwrap_or(name));
-    }
-    shown(ui, "physics-state", Tip::new("Is", "Whether it moves, came to rest, or never moves"), s.state.as_deref().map_or("Not listed", state));
-    let speed = s.speed.map_or_else(|| "Not read".to_owned(), |v| format!("{v:.2} {SPEED}"));
+    let s = lab.cursor().map(|(_, s)| s);
+    let name = lab.name.as_deref().unwrap_or_default();
+    let short = if name.is_empty() { NOT_READ } else { name.rsplit('\\').next().unwrap_or(name) };
+    shown(ui, "physics-name", Tip::new("Is a", "The tag it was made from").note(name), short);
+    let is = s.map_or(NOT_READ, |s| s.state.as_deref().map_or("Not listed", state));
+    shown(ui, "physics-state", Tip::new("Is", "Whether it moves, came to rest, or never moves"), is);
+    let speed = s.and_then(|s| s.speed).map_or_else(|| NOT_READ.to_owned(), |v| format!("{v:.2} {SPEED}"));
     shown(ui, "physics-fast", Tip::new("Speed", "How fast it goes, any way"), &speed);
     for (id, name, does, value) in [
-        ("physics-at", "Place", "Where it is, in the level's units", Some(s.pos)),
-        ("physics-goes", "Goes", "How fast it goes along X, Y and Z", s.velocity),
-        ("physics-spins", "Spins", "How fast it turns about X, Y and Z", s.angular_velocity),
-        ("physics-faces", "Faces", "Which way its front is", s.forward),
+        ("physics-at", "Place", "Where it is, in the level's units", s.map(|s| s.pos)),
+        ("physics-goes", "Goes", "How fast it goes along X, Y and Z", s.and_then(|s| s.velocity)),
+        ("physics-spins", "Spins", "How fast it turns about X, Y and Z", s.and_then(|s| s.angular_velocity)),
+        ("physics-faces", "Faces", "Which way its front is", s.and_then(|s| s.forward)),
     ] {
         shown(ui, id, Tip::new(name, does), &three(value));
     }
-    match &s.contacts {
-        None => shown(ui, "physics-touches", Tip::new("Touches", "What it is against"), "Not read"),
-        Some(rows) if rows.is_empty() => shown(ui, "physics-touches", Tip::new("Touches", "What it is against"), "Nothing"),
+    let contacts = s.and_then(|s| s.contacts.as_deref());
+    live::room(ui, "##physics-contacts", TOUCHES as f32 * size::PROPERTY, || match contacts {
+        None => shown(ui, "physics-touches", Tip::new("Touches", "What it is against"), NOT_READ),
+        Some([]) => shown(ui, "physics-touches", Tip::new("Touches", "What it is against"), "Nothing"),
         Some(rows) => {
             for (n, r) in rows.iter().enumerate() {
                 let note = format!("At {} points, pushed by {:.2}, {:.3} apart. Less than 0 apart is inside it", r.points, r.impulse, r.distance);
@@ -358,7 +356,7 @@ fn state_of(ui: &Ui, lab: &PhysicsLab) {
                 shown(ui, &format!("physics-touches-{n}"), Tip::new(name, "What it is against").note(&note), partner(&r.partner));
             }
         }
-    }
+    });
 }
 
 #[cfg(test)]

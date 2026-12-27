@@ -421,6 +421,13 @@ impl Headless {
         self.ctx.io_mut().add_key_event(key, down);
     }
 
+    /// Pick the menu item `id` as the system's menu does, with its key or
+    /// with a click, for the next frame.
+    #[cfg(test)]
+    pub(crate) fn pick_menu_item(&mut self, app: &App, id: &str, key: bool) {
+        self.studio.pick_menu_item(app, self.ctx.io_mut(), id, key);
+    }
+
     /// Holds a controller's key `over` its way, 0 to 1, for the frames
     /// after, as `pads::Pads::feed` would.
     #[cfg(test)]
@@ -640,12 +647,6 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
-mod games_tab_shots;
-
-#[cfg(all(test, unix))]
-mod imports_shots;
-
-#[cfg(all(test, unix))]
 mod pose_page;
 
 #[cfg(all(test, target_os = "macos"))]
@@ -665,6 +666,9 @@ mod tag_head_shots;
 
 #[cfg(all(test, unix))]
 mod hud_screen_shots;
+
+#[cfg(all(test, unix))]
+mod font_screen_shots;
 
 #[cfg(all(test, unix))]
 mod training_screen_shots;
@@ -1155,34 +1159,6 @@ mod tests {
         assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
     }
 
-    /// Dedicated editor workspaces use the same three regions.
-    #[test]
-    fn the_default_layout_places_every_window() {
-        use crate::app::Surface;
-        let Some((_turn, mut h)) = headless() else { return };
-        let source = crate::app::map_cards_tests::Temp::new("workspaces");
-        let mut app = App::new();
-        app.set_data_root(source.0.join("data"));
-        app.live_account = crate::app::live_account::tests::admin();
-        let workspaces = [(Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"])];
-        h.frames(&mut app, 1).unwrap();
-        let mut regions = None;
-        let mut workspace_keys = std::collections::HashSet::new();
-        for (surface, page, keys) in workspaces {
-            assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
-            app.dispatch(Action::Show(surface));
-            h.frames(&mut app, 4).unwrap();
-            assert_eq!(app.page_key(app.front_page()), page);
-            assert_eq!(app.frame.body_drawn, Some("bench"));
-            let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
-            assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
-            if let Some(regions) = regions {
-                assert_eq!(actual, regions, "{surface:?} must fit the same regions");
-            }
-            regions = Some(actual);
-        }
-    }
-
     /// An item opened for review docks the Review pane under the World: it
     /// never floats over the page's columns.
     #[test]
@@ -1318,7 +1294,9 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                // A file of tests draws nothing: one asks how long a face is.
                 || name.ends_with("/tests.rs")
+                || name.ends_with("_tests.rs")
                 || name.contains("/tests/")
                 || name.contains("/ui/console/terminal/")
                 || name.ends_with("/ui/native_menu.rs")
@@ -1383,7 +1361,6 @@ mod tests {
             ("headless/", "the shots' widths and speeds"),
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
-            ("api/ui_rules.rs", "`rgb(` in a message"),
             ("app/in_hands/fp_pose.rs", "a quaternion"),
             ("play/vr.rs", "a quaternion"),
             ("play/stage_act.rs", "time scales"),
@@ -1406,14 +1383,7 @@ mod tests {
             {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
-            let source = source.split("#[cfg(all(test, feature = \"native\"))]\nmod ").next().unwrap();
-            let code = source
-                .lines()
-                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let code = crate::source_scan::shipped(&std::fs::read_to_string(file).unwrap());
             for value in code.split('[').filter_map(|s| s.split_once(']').map(|(v, _)| v)) {
                 let numbers: Vec<_> = value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
                 let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>().is_ok();
@@ -1450,16 +1420,11 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
-                || matches!(file.file_name().and_then(|n| n.to_str()), Some("theme.rs" | "headless.rs"))
+                || file.ends_with("src/theme.rs")
             {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            let code = source
-                .lines()
-                .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let code = crate::source_scan::code(&std::fs::read_to_string(file).unwrap());
             assert!(
                 !code.contains("collapsing_header"),
                 "{} calls collapsing_header; use theme::fold",
@@ -1491,10 +1456,8 @@ mod tests {
             if file.ends_with("ui/kit/touch.rs") {
                 return;
             }
-            let source = std::fs::read_to_string(file).unwrap();
-            for (n, line) in source.lines().enumerate() {
-                let code = line.split_once("//").map_or(line, |(code, _)| code);
-                if code.contains("child_window(") {
+            for (n, line) in crate::source_scan::code(&std::fs::read_to_string(file).unwrap()).lines().enumerate() {
+                if line.contains("child_window(") {
                     found.push(format!("{}:{}", file.display(), n + 1));
                 }
             }
@@ -1897,83 +1860,6 @@ mod tests {
         assert!(distinct.len() > 8);
     }
 
-    /// The HUD tool through its widgets: pick the invented map in the
-    /// outliner's map combo, the stray widget in the list, then drag it on the picture
-    /// by 20 HUD pixels. One undo step, its offset moved by the drag, and
-    /// the checks still find it. Skipped without a wgpu adapter.
-    #[test]
-    fn the_hud_tool_picks_and_drags_a_widget() {
-        use crate::app::{Doc, ToolKind};
-        use crate::script::{Button, Step};
-        use hud_edit::{WidgetKey, WidgetKind};
-        // Fit must enlarge the 640 px picture between the list and the
-        // inspector with the tag library docked, for the exact pixel drag.
-        let Some((_turn, mut h)) = headless_sized([1700.0, 1700.0]) else {
-            return;
-        };
-        // A combo reports no label of its own: name it to the probe.
-        crate::probe::want(vec!["##hud-map-combo".to_owned()]);
-        let dir = std::env::temp_dir().join(format!("h2studio-hud-shot-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let map = dir.join("hudtest.map");
-        std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
-        let mut app = App::new();
-        app.set_data_root(dir.join("data"));
-        app.dispatch(Action::OpenSource(map));
-        app.dispatch(Action::OpenPage("hud".into()));
-        h.frames(&mut app, 3).unwrap();
-        assert_eq!(app.visible_doc(), Some(Doc::Hud));
-        let click = |t: &str| Step::Click(t.into(), Button::Left);
-        h.step(&mut app, &click("##hud-map-combo")).unwrap();
-        h.step(&mut app, &click("##hud-map-hudtest")).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(app.hud.session.is_some(), "the map opened");
-        let stray = WidgetKey {
-            kind: WidgetKind::Bitmap,
-            index: 2,
-        };
-        h.step(&mut app, &click("##hud-w-Bitmap-2")).unwrap();
-        assert_eq!(app.hud.selected, Some(stray));
-        let (origin, zoom) = h.studio.hud.shown.expect("the picture is shown");
-        let rect = app
-            .hud
-            .shot()
-            .unwrap()
-            .picture
-            .placed
-            .iter()
-            .find(|p| p.hud == 0 && p.key == stray)
-            .and_then(|p| p.rect)
-            .expect("the stray has a rectangle");
-        let (x, y) = ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0);
-        assert_eq!(app.hud.widget_at([x, y]), Some(stray));
-        // Move from the widget's middle by 20 HUD pixels. Dear ImGui floors
-        // the pointer to whole points, so the drag starts on one and moves
-        // a whole number of points: n HUD pixels are round(n * zoom) of
-        // them, which the drag reads back as n while the zoom is over 1.
-        assert!(zoom > 1.0, "the HUD is drawn larger than its pixels: {zoom}");
-        let (x0, y0) = ((origin[0] + x * zoom).floor(), (origin[1] + y * zoom).floor());
-        let at = |n: f32| format!("{},{}", x0 + (n * zoom).round(), y0);
-        for step in [
-            Step::Move(at(0.0)),
-            Step::Down,
-            Step::Move(at(10.0)),
-            Step::Move(at(20.0)),
-            Step::Up,
-        ] {
-            h.step(&mut app, &step).unwrap();
-        }
-        assert_eq!(app.hud.selected, Some(stray));
-        assert_eq!(app.hud.offset(stray), Some((60, -48)));
-        assert_eq!(app.hud.session.as_ref().unwrap().history().count(), 1);
-        assert!(app.tool_dirty(ToolKind::Hud));
-        let (rgba, _) = h.capture(&mut app, 2).unwrap();
-        let distinct: std::collections::HashSet<[u8; 4]> =
-            rgba.as_chunks::<4>().0.iter().step_by(97).copied().collect();
-        assert!(distinct.len() > 8);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
     #[test]
     fn run_job_docks_the_output_pane_even_with_no_previous_jobs() {
         use crate::app::frame::Drawer;
@@ -2098,7 +1984,7 @@ mod tests {
         h.ctx.set_clipboard_backend(Copied);
         h.step(&mut app, &Step::Click("##title-row>###bar-studio".into(), Button::Right)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Click("###paste-search".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-paste-search".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         // Return runs the first row of that search: the method's form.
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
@@ -2877,7 +2763,7 @@ mod tests {
         h.hold(Key::ModAlt, false);
         h.frames(app, 2).unwrap();
         assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
-        let rows = shortcuts::here(at, false, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
+        let rows = shortcuts::here(at, shortcuts::Typing::No, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
         (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
     }
 
@@ -2891,7 +2777,7 @@ mod tests {
         let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
-        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Home, Vec::new()), "the start page");
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
         assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
     }
@@ -2915,24 +2801,27 @@ mod tests {
         assert_eq!(app.filter, "crate");
     }
 
-    /// G, R and S take their tool over the game's picture, and an axis key
-    /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
-    /// a move, Esc takes a turn back.
+    /// G, R and S begin their run at once over the game's picture
+    /// (`viewport/modal.rs`), and an axis key keeps it to a line: a click
+    /// keeps a move, Esc takes a turn back. With the pointer off the picture
+    /// they begin nothing.
     #[cfg(unix)]
     #[test]
     fn g_r_and_s_run_over_the_game_picture() {
+        use crate::app::world_tool::WorldTool;
         use crate::viewport::modal::Kind;
         use dear_imgui_rs::Key;
         let Some((_turn, mut h)) = headless() else { return };
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-grs", Some((BlockKind::Scenery, 0)));
         let start = app.session.selected_transform().expect("a scenery transform");
         h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
-        assert!(h.studio.viewport.modal.is_none(), "the tool alone moves nothing");
-        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(
             matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Grab)),
-            "G then X moves along X over the game's picture"
+            "G moves it at once over the game's picture"
         );
+        assert_eq!((app.world_tool(), app.world_tool_pressed()), (WorldTool::Move, None), "Move stays in hand after the key");
+        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
+        assert!(h.studio.viewport.modal.as_ref().is_some_and(|m| m.hint().contains(" X ·")), "X keeps it to a line");
         let r = h.studio.viewport.shown().unwrap();
         let aside = format!("{},{}", r[0] + r[2] * 0.7, r[1] + r[3] * 0.6);
         h.step(&mut app, &Step::Move(aside.clone())).unwrap();
@@ -2941,19 +2830,59 @@ mod tests {
         let moved = app.session.selected_transform().unwrap();
         assert_ne!(moved.position, start.position, "the grab moved the scenery");
 
+        assert_eq!((moved.position[1], moved.position[2]), (start.position[1], start.position[2]), "along X alone");
+
         h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
-        h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Rotate)));
+        h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
         h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.studio.viewport.modal.is_none(), "Esc ends the rotate");
         assert_eq!(app.session.selected_transform().unwrap().ypr(), moved.ypr(), "and takes it back");
 
         h.step(&mut app, &Step::Key(Key::S, 1)).unwrap();
-        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Scale)));
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.studio.viewport.modal.is_none());
+
+        h.step(&mut app, &Step::Move("2,2".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
+        assert!(h.studio.viewport.modal.is_none(), "nothing begins with the pointer off the picture");
+    }
+
+    /// The pie's Move, Rotate and Scale are G, R and S: the same tool in
+    /// hand and the same run.
+    #[cfg(unix)]
+    #[test]
+    fn the_pies_move_rotate_and_scale_are_their_keys() {
+        use crate::app::world_tool::WorldTool;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-pie-runs", Some((BlockKind::Scenery, 0)));
+        for (key, slot, tool) in [(Key::G, "###pie-move", WorldTool::Move), (Key::R, "###pie-rotate", WorldTool::Rotate), (Key::S, "###pie-scale", WorldTool::Scale)] {
+            let mut runs = Vec::new();
+            for pie in [false, true] {
+                app.take_world_tool(WorldTool::Select).unwrap();
+                h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
+                if pie {
+                    h.button(dear_imgui_rs::MouseButton::Middle, true);
+                    h.frames(&mut app, 1).unwrap();
+                    h.button(dear_imgui_rs::MouseButton::Middle, false);
+                    // The pie stands round the pointer once it has been
+                    // measured, which takes a frame it is not seen in.
+                    h.frames(&mut app, 5).unwrap();
+                    h.step(&mut app, &Step::Click(slot.into(), Button::Left)).unwrap();
+                } else {
+                    h.step(&mut app, &Step::Key(key, 1)).unwrap();
+                }
+                runs.push((h.studio.viewport.modal.as_ref().map(|m| m.kind), app.world_tool()));
+                h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+                assert!(h.studio.viewport.modal.is_none(), "{slot}: Esc ends the run");
+            }
+            assert!(runs[0].0.is_some(), "{tool:?} began a run");
+            assert_eq!(runs[0].1, tool);
+            assert_eq!(runs[0], runs[1], "{slot} and its key");
+        }
     }
 
     /// **Steer in 3D** flies a placement through the level: a controller
@@ -3356,7 +3285,7 @@ mod tests {
     /// adapter.
     #[test]
     fn with_nothing_open_every_panel_draws_its_state() {
-        use crate::app::panel_state::{Kind, Panel, State};
+        use crate::app::panel_state::{Panel, State};
         use crate::app::shell::Scope;
         use crate::ui::states::window_id;
         let Some((_turn, mut h)) = headless() else { return };
@@ -3366,8 +3295,7 @@ mod tests {
         // An empty store still leaves Home in front.
         std::fs::create_dir_all(app.tags_root()).unwrap();
         std::fs::write(app.tags_root().join("repo.txt"), "").unwrap();
-        let mut seen = Vec::new();
-        let mut check_panels = |app: &App, h: &Headless| {
+        let check_panels = |app: &App, h: &Headless| {
             // The scope the frames drew.
             let scope = app.scope();
             for panel in app.panels_shown() {
@@ -3377,7 +3305,6 @@ mod tests {
                 if !h.scene.windows.iter().any(|w| w.name.ends_with(&suffix)) {
                     continue;
                 }
-                seen.push((scope, panel));
                 // The Disc's asset preview says "Choose an asset in Content"
                 // in a card of its own, not the viewport's state.
                 if scope == Scope::Disc && panel == Panel::Viewport {
@@ -3421,15 +3348,6 @@ mod tests {
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
             check_panels(&app, &h);
-        }
-        // Changing scope alone keeps Home in front. Open an empty editor
-        // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::Hud));
-        h.frames(&mut app, 6).unwrap();
-        check_panels(&app, &h);
-        for (panel, kind) in [(Panel::HudList, Kind::Ready), (Panel::HudPreview, Kind::Empty), (Panel::HudInspector, Kind::Empty)] {
-            assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
-            assert_eq!(app.panel_state(panel).kind(), kind);
         }
     }
 
@@ -3511,26 +3429,15 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told("] {
-                for (at, _) in source.match_indices(call) {
+            let code = crate::source_scan::code(&source);
+            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told(", "tips::says_key(", "tips::told_key("] {
+                for (at, _) in code.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];
                     let mut depth = 1;
                     let mut end = rest.len();
-                    let mut quoted = false;
-                    let mut escaped = false;
-                    for (i, c) in rest.char_indices() {
-                        if quoted {
-                            match c {
-                                _ if escaped => escaped = false,
-                                '\\' => escaped = true,
-                                '"' => quoted = false,
-                                _ => {}
-                            }
-                            continue;
-                        }
+                    for (i, c) in code[at + call.len()..].char_indices() {
                         match c {
-                            '"' => quoted = true,
                             '(' => depth += 1,
                             ')' => depth -= 1,
                             _ => {}

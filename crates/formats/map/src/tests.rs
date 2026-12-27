@@ -795,6 +795,40 @@ fn a_moved_tag_reads_from_its_new_copy_and_nothing_else_changes() {
     }
 }
 
+#[test]
+fn a_moved_tag_laid_over_the_source_reads_as_the_written_one() {
+    let bytes = fixture_at_end();
+    let copy: Vec<u8> = (0u8..0x30).collect();
+    let moved = |map: &mut Map<Cursor<Vec<u8>>>, write: bool| {
+        let mut edit = map.edit();
+        let at = edit.append_metadata(&copy, 16).unwrap();
+        edit.move_tag(id(4), at, 0x30).unwrap();
+        if write {
+            let mut out = Cursor::new(Vec::new());
+            edit.write_to(&mut out).unwrap();
+            return out.into_inner();
+        }
+        let mut over = bytes.clone();
+        for (at, run) in edit.over_source().unwrap() {
+            let at = at as usize;
+            over.resize(over.len().max(at + run.len()), 0);
+            over[at..at + run.len()].copy_from_slice(&run);
+        }
+        over
+    };
+    let (mut written, mut over) = (moved(&mut parse(bytes.clone()).unwrap(), true), moved(&mut parse(bytes.clone()).unwrap(), false));
+    assert_eq!(parse(over.clone()).unwrap().read_tag_bytes(id(4)).unwrap(), copy);
+    // The checksum alone is not made again.
+    for whole in [&mut written, &mut over] {
+        whole[0x2d0..0x2d4].fill(0);
+    }
+    assert!(written == over);
+    let mut map = parse(bytes).unwrap();
+    let mut edit = map.edit();
+    edit.append_raw(&[1; 4], 4).unwrap();
+    assert!(edit.over_source().is_err());
+}
+
 /// Where the ordinary metadata loads when it follows the index, as the
 /// header of a retail map has it.
 const NEAR: u32 = 0x8000_0200;

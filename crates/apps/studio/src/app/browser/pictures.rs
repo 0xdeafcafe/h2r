@@ -51,7 +51,8 @@ impl App {
     /// Bitmap `tag` as the disc has it, or [`super::art_reads::READING`].
     pub(super) fn read_disc_bitmap(&self, tag: TagId) -> Result<OpenBitmap, String> {
         let (source, name) = self.bitmap_source(tag)?;
-        self.disc().read(("picture", u64::from(tag.0)), || read_bitmap(&source, tag, name))
+        let table = self.bump_table();
+        self.disc().read(("picture", u64::from(tag.0)), || read_bitmap(&source, tag, name, table.as_ref()))
     }
 
     /// The bitmap `want` names, for whoever has asked with

@@ -1,48 +1,42 @@
 # Burial Mounds (docs/engine/native-render/post/clouds.md, "Levels") uses
 # the alpha moon's sky. Its dome (`sky_dome`, a grey cloud panorama, times
 # `sky_dome_color`, a sunset one) has its cloud painted in; that stays.
-# Over it one painted layer (`moon_clouds`, a `sky_two_alpha_clouds`
-# shader: `moon_layer_tile` under `moon_layer_mask`) lays a sparse, soft
-# patch of dusky orange-brown cloud overhead (mean alpha 0.11, 18% of the
-# mask's texels over a quarter). This layer is that patch with depth
-# (clouds.md, "The Halo 2 veil"): the painted mask places a high, thin,
-# broken veil in the dusk's light. `painted_clouds`
-# keeps the painted layer below the blend band and the sheet above it.
+# One painted layer (`moon_clouds`, a `sky_two_alpha_clouds` shader) lays a
+# sparse, soft patch of dusky orange-brown cloud overhead. This layer is
+# torn rags on the wind in its place, lit from low down.
 # The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
 # tag"): every field by its definition name, a field left out at its
 # default. The fields' notes are in `multiplayer.clds.yaml`.
 block:
   - {path: painted_clouds, op: add}
 fields:
-  # The veil: its cover where the procedural weather places it, all of
-  # it a deck, its base, its depth (about an eighth of the base), and the
-  # opacity of its fullest column (a typical column is a quarter opaque).
-  coverage: 0.18
-  deck: 1.0
-  altitude: 2600.0
-  thickness: 300.0
-  opacity: 0.7
-
-  # The drift, the erosion, the style (0 billows, 1 wisps), the stretch
-  # along the wind and the curl.
+  # Thin rags drawn out along the wind, less than half the sky.
+  coverage: 0.45
+  deck: 0.4
+  altitude: 1200.0
+  thickness: 450.0
+  density: 0.018
+  cloud_type: 0.3
+  style: 0.9
+  stretch: 2.5
+  curl: 1.5
   wind: [2.5, 1.0]
-  detail: 0.5
-  cloud_type: 0.2
-  style: 0.5
-  stretch: 1.4
-  curl: 0.6
 
-  # The pattern, the mottle of Halo 2's tile (eight across the dome): the
-  # shape's tile about 0.45 of the base's height, the detail a sixth of it.
-  shape_size: 1200.0
-  detail_size: 200.0
+  # How large a cloud, its strands and its weather are.
+  shape_size: 1700.0
+  detail_size: 320.0
   weather_size: 20000.0
+  detail: 0.95
+  softness: 0.7
+  edge: 0.7
+  edge_size: 0.35
+  streak: 3.0
+  thin: 0.4
 
-  # The light is the sky's and the sun's alone. A dusk sun whose strength
-  # puts a lit rim at the painted mask's brightest third (luma 0.60); the
-  # sky cube lights the rest. `ambient` holds where the cube is not drawn.
+  # A low orange sun; the sky cube lights the rest. `ambient` holds where
+  # the cube is not drawn.
   sun_tint: [1.0, 0.75, 0.55]
-  sun_strength: 0.5
+  sun_strength: 0.8
   ambient: [0.32, 0.26, 0.23]
   ambient_bottom: 0.6
   sun_azimuth_deg: 40.0
@@ -53,46 +47,17 @@ fields:
   silver: 0.4
   sky_strength: 2.0
 
-  # The reach (the coverage ends from 35% to 80% of it: 10 to 5 degrees
-  # of elevation for this base), the horizon fade, the shafts.
   max_distance: 40000.0
   horizon_fade_deg: 5.0
-  sky_depth: 0.999
   shafts: 0.3
 
-  # The rims: soft.
-  softness: 0.8
-  edge: 0.4
-  edge_size: 0.35
-  streak: 1.8
-  thin: 0.4
-
-  # No grade: the colour is the light's. The tones are the painted
-  # mask's thirds, the reference a capture is judged against.
-  contrast: 1.0
-  paint: 0.0
-  side: 0.0
-  shadow_tone: [0.59, 0.42, 0.36]
-  mid_tone: [0.675, 0.495, 0.405]
-  lit_tone: [0.76, 0.57, 0.45]
-
-  # The crossfade with the painted layer, degrees of elevation.
-  blend_low_deg: 6.0
-  blend_high_deg: 16.0
-
-  # The second layer: cirrus streaks above the veil.
-  cirrus: 0.25
+  cirrus: 0.35
   cirrus_altitude: 5800.0
   cirrus_size: 14000.0
   cirrus_stretch: 6.0
 
-  # The mask: the sky's painted cloud layers place the veil (clouds.md,
-  # "The painted mask").
-  paint_shape: 1.0
-  paint_mean: 0.85
-  paint_spread: 1.0
-  paint_gain: 1.0
-  paint_detail: 0.0
-  paint_height: 0.5
-  paint_slant: 0.5
+  # The painted mask's thirds, the reference a capture is judged against.
+  shadow_tone: [0.59, 0.42, 0.36]
+  mid_tone: [0.675, 0.495, 0.405]
+  lit_tone: [0.76, 0.57, 0.45]
   "painted_clouds[0].shader": 'shad:scenarios\skies\multi\burial_mounds\shaders\moon_clouds'

@@ -10,7 +10,7 @@ use map::TagId;
 
 use crate::app::App;
 use crate::ui::controls;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
@@ -68,10 +68,11 @@ pub(in crate::ui) fn draw(ui: &Ui, app: &mut App) {
         }
         let tip = Tip::new("Name", "What the whole-tag menu lists it by");
         TextField::new("tag-checkpoint-name", tip, "A name for it", ui.content_region_avail()[0]).show(ui, &mut name);
+        let returned = returned(ui);
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::WORD]);
         let off = name.trim().is_empty().then_some("Type a name first");
-        let foot = menu::dialog_foot(ui, "tag-checkpoint", "Keep", false, off);
+        let foot = menu::dialog_foot_typed(ui, "tag-checkpoint", "Keep", off, returned);
         if foot == Some(true)
             && let Err(why) = app.checkpoint_add(id, name.trim())
         {

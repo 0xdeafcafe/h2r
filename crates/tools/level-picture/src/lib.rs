@@ -20,6 +20,7 @@ use frame_scene::ViewFog;
 use frame_types::RenderCamera;
 pub use level_frame::Attached;
 use level_frame::{LevelFrame, Look, Shared, SharedScene, share};
+use native_render::mist::Volume;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::Camera;
@@ -28,9 +29,11 @@ use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
 use sky_edit::Veils;
 
 pub mod air;
+pub mod clouds;
 pub mod dress;
 pub mod layers;
 mod look;
+pub mod mist;
 
 pub use look::LevelLook;
 
@@ -74,6 +77,10 @@ pub struct Level<'a> {
     /// caller's that draws the level's, unless they say those draw the air
     /// (`Veils::air_is_drawn`); with none of either the air is clear.
     pub air: Option<(Arc<Veils>, f32)>,
+    /// Its mists as volumes, in the Game look, and how many seconds they have
+    /// drifted. Nothing of them is drawn under Retail, whose mist is a plane
+    /// of `air`.
+    pub mist: Option<(Vec<Volume>, f32)>,
     /// The caller's own layers of the frame's scene.
     pub scene: Vec<SharedScene>,
 }
@@ -139,6 +146,7 @@ impl LevelPicture {
             camera,
             dressing,
             air,
+            mist,
             mut scene,
         } = level;
         let dressing = dressing.filter(|d| look.view == View::Game && !d.is_empty());
@@ -208,7 +216,13 @@ impl LevelPicture {
         };
         self.tick = self.tick.wrapping_add(1);
         let tick = self.tick;
+        // The frame graph draws the mist in force, as it does the game's:
+        // after the clouds and before what one sees through.
+        let mist = mist.filter(|_| look.view == View::Game && look.fog);
+        let _one = mist::in_force();
+        native_render::mist::set(mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick)));
         let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
+        native_render::mist::set(None);
         Drawn {
             frame,
             names,

@@ -18,6 +18,7 @@ use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
+use crate::app::sky_list::SkyAction;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::Studio;
@@ -117,15 +118,10 @@ impl Editor {
         self.app.session.is_open().then_some(&self.app.session)
     }
 
-    /// Whether the level has edits that neither the page's package nor a
-    /// copy has.
+    /// Whether what is placed on the map, or a mesh of it, has edits that are
+    /// not saved.
     pub fn level_edited(&self) -> bool {
         self.app.map_edited()
-    }
-
-    /// Write what is placed into its package at once.
-    pub fn keep_level(&mut self) {
-        self.app.level_let_go();
     }
 
     /// What the open map has that is saved nowhere.
@@ -133,13 +129,19 @@ impl Editor {
         self.app.unsaved()
     }
 
-    /// Whether a tag, a picture or a mesh has edits no package has.
+    /// Whether a tag, a picture or a clip has edits no package has.
     pub fn tags_edited(&self) -> bool {
         self.app.tags_unsaved()
     }
 
-    /// Save the tags' and the meshes' edits into the package saves go to.
-    pub fn save_tags(&mut self) {
+    /// Whether the open map has something a package may lack: an edit since
+    /// the last save, or a change that only a patched copy has.
+    pub fn can_save(&self) -> bool {
+        self.level_edited() || self.tags_edited() || self.app.level_changed()
+    }
+
+    /// Save what is edited of the open map into the package saves go to.
+    pub fn save_map(&mut self) {
         self.app.dispatch(Action::Save);
     }
 
@@ -220,7 +222,6 @@ impl Editor {
     pub fn files_came_back(&mut self) {
         self.app.water_read_again();
         level_docs::read_again(&mut self.app);
-        self.app.level_came_back();
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
         self.app.cinematics_came();
@@ -268,6 +269,11 @@ impl Editor {
     /// The game type script, in front: a blank one when none is open.
     pub fn show_script(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Rules));
+    }
+
+    /// The Skybox of the open level.
+    pub fn show_skybox(&mut self) {
+        self.app.dispatch(Action::Sky(SkyAction::Open));
     }
 
     /// Open the script whose file is `name` and holds `bytes`.

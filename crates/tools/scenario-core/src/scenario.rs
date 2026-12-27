@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod cameras;
 pub mod data;
 pub mod devices;
 #[cfg(test)]
@@ -21,6 +22,7 @@ pub mod flocks;
 pub mod fog;
 pub mod ground;
 pub mod level;
+mod level_encounters;
 #[cfg(test)]
 mod level_tests;
 pub mod names;
@@ -30,6 +32,7 @@ pub mod object_ids;
 pub mod palette;
 pub mod plants;
 pub mod play_tags;
+mod recordings;
 #[cfg(test)]
 mod palette_tests;
 
@@ -551,11 +554,21 @@ pub struct Scenario {
     /// The recordings block's writes. See [`Self::set_recording_changes`].
     recording_patches: Vec<(u32, Vec<u8>)>,
     recording_grown: Vec<TagGrown>,
+    /// The same as a level document says it. See [`Self::keep_recordings`].
+    recording_doc: Option<content::level_doc::RecordingsDoc>,
+    /// What the map calls its own recordings.
+    recording_names: Vec<String>,
     /// The script tables' writes. See [`Self::set_script_changes`].
     script_patches: Vec<(u32, Vec<u8>)>,
     script_grown: Vec<TagGrown>,
+    /// The same as a level document says it. See [`Self::keep_scripts`].
+    script_doc: Option<content::level_doc::ScriptsDoc>,
+    /// Whether the document does not say all of it.
+    script_doc_short: bool,
     /// The cutscene blocks' writes. See [`Self::set_cinematic_changes`].
     cinematic_patches: Vec<(u32, Vec<u8>)>,
+    /// The camera points they change, as the map has them.
+    cameras: cameras::Cameras,
     /// The payload as read, for the source of a resized data reference.
     payload: std::sync::Arc<[u8]>,
     /// Resized data references: each one's whole current payload, by the
@@ -580,6 +593,8 @@ pub struct Scenario {
     /// when it had none): a save writes the areas again, and
     /// [`Changes::areas`] holds the record only when it differs from this.
     areas_loaded: Vec<u8>,
+    /// The areas the map was opened with, by placement.
+    areas_opened: std::collections::BTreeMap<PlacementId, game_markers::Area>,
     /// The ground label of each netgame flag that has one, by placement
     /// ([`ground`]).
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
@@ -773,6 +788,8 @@ impl Scenario {
         let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut nested);
         let spawn_zones = crate::spawn_zones::SpawnZones::decode(bytes, &mut nested);
         let flocks = flocks::FlockState::decode(bytes, &tags, &mut nested);
+        let cameras = cameras::Cameras::decode(bytes, &mut nested);
+        let recording_names = recordings::decode(bytes, &mut nested);
         encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
@@ -831,9 +848,14 @@ impl Scenario {
             tag_strings: Vec::new(),
             recording_patches: Vec::new(),
             recording_grown: Vec::new(),
+            recording_doc: None,
+            recording_names,
             script_patches: Vec::new(),
             script_grown: Vec::new(),
+            script_doc: None,
+            script_doc_short: false,
             cinematic_patches: Vec::new(),
+            cameras,
             payload: bytes.into(),
             data: std::collections::BTreeMap::new(),
             geometry: GeometryChanges::default(),
@@ -845,6 +867,7 @@ impl Scenario {
             index_slots: 0,
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
+            areas_opened: std::collections::BTreeMap::new(),
             labels: std::collections::BTreeMap::new(),
             level_ids: std::collections::BTreeMap::new(),
             level_next: 1,
@@ -921,6 +944,7 @@ impl Scenario {
             let _ = self.write_area(index, Some(area));
         }
         self.areas_loaded = self.area_record().unwrap_or_default();
+        self.areas_opened = self.areas.clone();
         lost.len()
     }
 
@@ -1159,13 +1183,16 @@ impl Scenario {
 
     /// The kinds of edit the map holds that no edit line says, by name. A
     /// local package holds the tag editor's changes as edit lines and the
-    /// Modeling tool's geometry as a map patch. It holds "placements" as a
-    /// level document ([`level`]), and "plants", "fog" and "creatures" as
-    /// documents of their own ([`plants`], [`fog`], [`flocks`]), which the
-    /// whole map does not write. The rest (the
-    /// encounters, the resized data, the areas, and the recordings,
-    /// scripts, cinematics, bitmaps and sounds written into the map) saves
-    /// only with the whole map: Export map, or a map package.
+    /// Modeling tool's geometry as a map patch. It holds "placements",
+    /// "areas", "AI marks" (the flags' labels, [`ground`], which the whole
+    /// map does not write) and "encounters" as a level document ([`level`]),
+    /// and "plants", "fog" and "creatures" as documents of their own
+    /// ([`plants`], [`fog`], [`flocks`]), which the whole map does not
+    /// write. "scripts" are in the level document as far as
+    /// [`Self::scripts_said`], "recordings" when [`Self::recordings_said`],
+    /// and "cinematics" when [`Self::cameras_doc`] is no error. The rest
+    /// (the resized data, and the bitmaps and sounds written into the map)
+    /// saves only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
             !(g.patches.is_empty()
@@ -1194,8 +1221,11 @@ impl Scenario {
         if self.data_modified() {
             out.push("resized data");
         }
-        if self.area_record().unwrap_or_default() != self.areas_loaded {
+        if self.areas_modified() {
             out.push("areas");
+        }
+        if !self.flag_labels().is_empty() {
+            out.push("AI marks");
         }
         if !self.recording_patches.is_empty() || !self.recording_grown.is_empty() {
             out.push("recordings");
@@ -1224,20 +1254,34 @@ impl Scenario {
         self.changes_with(&self.geometry, &self.bitmap)
     }
 
+    /// [`Self::changes`] without the tag editor's and the Modeling tool's:
+    /// what is placed on the level, and what the other tools changed.
+    pub fn placed_changes(&self) -> Changes {
+        self.changes_over(Changes::default(), &GeometryChanges::default(), &self.bitmap)
+    }
+
     /// [`Self::changes`] with these writes in place of the Modeling and
     /// Textures tools' last ones.
     pub(crate) fn changes_with(&self, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Changes {
-        let mut out = Changes {
+        let tags = Changes {
             patches: self.tag_patches.clone(),
             bsp_patches: self.bsp_patches.clone(),
             tag_grown: self.tag_grown.clone(),
             tree_grown: self.tag_trees.clone(),
             strings: self.tag_strings.clone(),
+            ..Changes::default()
+        };
+        self.changes_over(tags, geometry, bitmap)
+    }
+
+    /// The other tools' writes, after the tag editor's in `tags`.
+    fn changes_over(&self, tags: Changes, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Changes {
+        let mut out = Changes {
             raw_patches: geometry.raw_patches.clone(),
             raw_appends: geometry.raw_appends.clone(),
             geometry_grown: geometry.grown.clone(),
             geometry_refusal: geometry.refusal.clone(),
-            ..Changes::default()
+            ..tags
         };
         // The areas count as a change when they are not the ones the map
         // was opened with; a map opened with areas and left alone has none.
@@ -1517,6 +1561,21 @@ impl Scenario {
         self.recording_grown = grown;
         Ok(())
     }
+    /// Say what the recordings block's writes are in a level document, or
+    /// none for the map's own. Whoever makes them says it, as with
+    /// [`Self::keep_scripts`].
+    pub fn keep_recordings(&mut self, doc: Option<content::level_doc::RecordingsDoc>) {
+        self.recording_doc = doc;
+    }
+    /// The changed recordings as a level document says them.
+    pub fn recordings_doc(&self) -> Option<&content::level_doc::RecordingsDoc> {
+        self.recording_doc.as_ref()
+    }
+    /// Whether [`Self::recordings_doc`] says the block's writes.
+    pub fn recordings_said(&self) -> bool {
+        let written = !self.recording_patches.is_empty() || !self.recording_grown.is_empty();
+        written == self.recording_doc.is_some()
+    }
     /// The recordings block's in-place writes and grown streams.
     pub fn recording_changes(&self) -> (&[(u32, Vec<u8>)], &[TagGrown]) {
         (&self.recording_patches, &self.recording_grown)
@@ -1560,6 +1619,29 @@ impl Scenario {
     /// The script tables' in-place writes and grown tables.
     pub fn script_changes(&self) -> (&[(u32, Vec<u8>)], &[TagGrown]) {
         (&self.script_patches, &self.script_grown)
+    }
+
+    /// Say what the script tables' writes are in a level document: the
+    /// sources of the definitions they change, or none for the map's own
+    /// scripts. Whoever compiles them says it, for a scenario holds tables
+    /// and no source.
+    pub fn keep_scripts(&mut self, doc: Option<content::level_doc::ScriptsDoc>) {
+        self.script_doc = doc;
+        self.script_doc_short = false;
+    }
+    /// Say that no document says the writes as they are. The one there was
+    /// stays, for it is what the package has.
+    pub fn scripts_unsaid(&mut self) {
+        self.script_doc_short = true;
+    }
+    /// The changed scripts as a level document says them.
+    pub fn scripts_doc(&self) -> Option<&content::level_doc::ScriptsDoc> {
+        self.script_doc.as_ref()
+    }
+    /// Whether [`Self::scripts_doc`] says all the script tables' writes.
+    pub fn scripts_said(&self) -> bool {
+        let written = !self.script_patches.is_empty() || !self.script_grown.is_empty();
+        !self.script_doc_short && written == self.script_doc.is_some()
     }
 
     /// Replace the cutscene blocks' writes (all of them, not a delta):

@@ -481,6 +481,8 @@ pub struct GeometrySession {
     /// The edges the last refused surgery would have opened
     /// ([`surgery`]), for the World to draw.
     surgery_refusal: Option<mesh_edit::seal::Seal>,
+    /// Render models a map's save writes nothing of ([`Self::set_apart`]).
+    apart: Vec<TagId>,
 }
 
 /// What [`GeometrySession::classify`] works out for one mesh.
@@ -662,6 +664,19 @@ impl GeometrySession {
     /// Forget every target and step (a newly opened map).
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// The render models whose shapes are kept somewhere else than in the
+    /// map: one made of a mesh file is written in that file. They open and
+    /// are edited as any other, and no write of a save or to a running game
+    /// is of them.
+    pub fn set_apart(&mut self, models: Vec<TagId>) {
+        self.apart = models;
+    }
+
+    /// Whether `t` is of a model that is kept somewhere else.
+    pub fn is_apart(&self, t: Target) -> bool {
+        t.kind == TargetKind::ModeSection && self.apart.contains(&t.tag)
     }
 
     /// The open targets, in the order they were opened.
@@ -1060,6 +1075,11 @@ impl GeometrySession {
         }
     }
 
+    /// The mesh of an open target as it was opened.
+    pub fn original(&self, t: Target) -> Option<&Arc<Mesh>> {
+        self.find(t).map(|o| &o.original)
+    }
+
     /// The op log: every `MeshOp` applied since the target was opened.
     /// Replaying it on the imported mesh gives the current one.
     pub fn ops(&self, t: Target) -> &[MeshOp] {
@@ -1161,7 +1181,7 @@ impl GeometrySession {
     /// `ops` run on a copy of an open target's mesh: the result and what
     /// the last op did, with the refusals that hold before any write.
     fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
-        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
+        if ops.iter().any(|op| matches!(op, MeshOp::UvProject { .. } | MeshOp::UvPlace { .. } | MeshOp::UvSeam { .. } | MeshOp::UvTransform { .. } | MeshOp::UvPin { .. } | MeshOp::UvPinCorners { .. } | MeshOp::UvSelectIsland | MeshOp::UvUnwrap { .. })) {
             let opened = self.find(t).ok_or_else(|| Error::NotOpen(t.id()))?;
             let section = match &opened.source {
                 Source::Structure { section, .. } => Some(section),
@@ -1622,7 +1642,9 @@ impl GeometrySession {
             }
             let mesh = self.mesh(o.target).expect("open");
             let (class, mut refused, export) = self.classify(o);
-            if refused.is_none() && class != WriteClass::Unchanged {
+            if self.is_apart(o.target) {
+                refused = None;
+            } else if refused.is_none() && class != WriteClass::Unchanged {
                 refused = match &o.source {
                     Source::Structure { .. } => self.target_patches(o, &export, class).err(),
                     Source::Model { model, .. } => self
@@ -1661,7 +1683,7 @@ impl GeometrySession {
 
     /// Whether any open target has an edit a save would write or refuse.
     pub fn has_changes(&self) -> bool {
-        self.opened.iter().any(|o| {
+        self.opened.iter().filter(|o| !self.is_apart(o.target)).any(|o| {
             (self.state.get(o.target).is_some() && self.classify(o).0 != WriteClass::Unchanged)
                 || self.state.lower_lods.contains(&o.target)
         }) || self.placed_pieces() > 0
@@ -1881,7 +1903,7 @@ impl GeometrySession {
     /// in each permutation that draws section `s` at level `k`, every
     /// present level below `k` is pointed at `s`.
     fn lod_patches(&self, out: &mut Patches) {
-        for &t in &self.state.lower_lods {
+        for &t in self.state.lower_lods.iter().filter(|t| !self.is_apart(**t)) {
             let Some(Source::Model { model, section, .. }) = self.find(t).map(|o| &o.source)
             else {
                 continue;
@@ -1982,7 +2004,7 @@ impl GeometrySession {
         }
         let mut models: Vec<Arc<ModelSource>> = Vec::new();
         for o in &self.opened {
-            if self.state.get(o.target).is_none() {
+            if self.state.get(o.target).is_none() || self.is_apart(o.target) {
                 continue;
             }
             let (class, refused, export) = self.classify(o);

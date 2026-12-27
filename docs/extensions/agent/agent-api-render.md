@@ -374,7 +374,8 @@ graph's own pass observer.
   of its own on `SceneColour` with no depth, after the view's last
   stage before its sorted transparents: `slots` holds that stage's
   slot, `stages` is `["clouds"]`, and it has one draw for each of the
-  layer's passes, named in `vs` (`Clouds march`, `Clouds resolve`,
+  layer's passes, named in `vs` (`Clouds shade map`, `Clouds shade`,
+  `Clouds march`, `Clouds resolve`,
   `Clouds shaft source`, `Clouds shafts`, `Clouds composite`) with the
   texture each draws in `target`; the layer's first frame on a target
   set lists the five `Clouds noise` compute passes first. Each draw
@@ -1276,7 +1277,8 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted layers it crossfades with ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
 | `world` | the world in force: `source` (`tag`, `level`: a converted store level's `world.yaml`, or `none`: the default planet), `tag` (the `wrld` tag's datum, hex, else `null`) and `in_force` (`sky_light::world::SkyWorld`, `null` with none) |
 | `live_edits` | the live edits of either tag put in force since the map's load |
-| `painted.crossfading` | whether the sky faded a listed layer in the last frame it drew (`sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
+| `painted.hidden` | whether the sky left its listed painted layers out in the last frame it drew, for the volume (`sky_clouds::gave_way`) |
+| `painted.crossfading` | whether it kept them low in the sky instead (the tag's `keep_painted`, `sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
 | `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
 | `sky_light` | the map's sky light and atmosphere item ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"): `map`, `generation`, `in_force` (`native_render::atmosphere::in_force`: the loaded item with the session's dials over it, never `null`: the defaults when no item takes the map), `yaml`, `overrides` (the `sky.*`, `atmo.*` and `fog.aerial` params set this session, by `render.param` name), `source` (`package` or `none`), `path`, `problems` and `package`. Studio's Save to map reads it |
 | `material_look` | the map's material looks ([material-look.md](../../engine/native-render/material-look.md)): `installed`, `map`, `files`, `taken` (each shader a look took, with `specular`, `gloss`, `reflection`, `glow`) and `problems` |

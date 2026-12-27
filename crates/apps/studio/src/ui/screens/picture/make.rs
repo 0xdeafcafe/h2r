@@ -27,7 +27,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{scroll, text};
+use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::screens::parts::named;
 use crate::ui::shell::Cx;
 
@@ -115,6 +115,8 @@ impl Make {
             let left = x + ((room[0] - w) * 0.5).max(0.0).floor();
             ui.set_cursor_screen_pos([left, y + 2.0 * space::EDGE]);
             self.ask(cx, left, w, of, off);
+            // The page ends here until four were asked for.
+            end_at(ui, ui.cursor_screen_pos());
             chosen = self.four(cx, left, w, room[1], of, off);
         });
         chosen
@@ -204,8 +206,10 @@ impl Make {
             _ => "Made on this Mac",
         };
         text_row(ui, w, t::DIM, goes);
-        if now == "codex" && cx.studio.dialogs {
-            self.sign_in(cx, left, w);
+        if now == "codex"
+            && let Some(why) = sign_in(cx, left, w)
+        {
+            self.why = Some(why);
         }
     }
 
@@ -220,35 +224,6 @@ impl Make {
         if let Some(n) = Combo::new("make-brief", tip, names[at], w).choose(ui, &names, at) {
             self.brief = n.checked_sub(1).map(|n| briefs[n].0.clone());
         }
-    }
-
-    /// Codex is not ready, and what to do about that.
-    fn sign_in(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32) {
-        let ui = cx.ui;
-        cx.app.codex_settings();
-        cx.app.codex.refresh_if_stale();
-        let Some((st, _)) = cx.app.codex.status_cached().filter(|(st, _)| !st.ready()) else { return };
-        let [_, y] = ui.cursor_screen_pos();
-        let going = cx.app.codex.signing_in();
-        let (words, does) = if going { ("Cancel", "Gives the sign-in up") } else { ("Sign in", "Opens your browser for ChatGPT's sign-in") };
-        let button = Button::new("make-sign-in", words, does);
-        let room = if st.installed { button.natural(ui) + space::WORD } else { 0.0 };
-        let why = match going {
-            true => "Finish signing in, in your browser".to_owned(),
-            false => st.fix().unwrap_or_else(|| "Codex is signed out".to_owned()),
-        };
-        feedback::message(ui, if going { Level::Info } else { Level::Warning }, &why, w - room);
-        if st.installed {
-            ui.set_cursor_screen_pos([left + w - room + space::WORD, y]);
-            if button.show(ui) {
-                if going {
-                    cx.app.codex.cancel_sign_in();
-                } else if let Err(e) = cx.app.codex.sign_in() {
-                    self.why = Some(e.message);
-                }
-            }
-        }
-        ui.set_cursor_screen_pos([left, y + size::BUTTON + space::ICON]);
     }
 
     fn why_not(&self, app: &App, off: Option<&str>) -> Option<String> {
@@ -390,6 +365,42 @@ impl Make {
         }
         press
     }
+}
+
+/// Codex is not ready, and what to do about that, from `left` and `w` wide.
+/// Why the sign-in failed, if it did. Nothing is asked by an editor with no
+/// window.
+pub(in crate::ui::screens) fn sign_in(cx: &mut Cx<'_, '_>, left: f32, w: f32) -> Option<String> {
+    if !cx.studio.dialogs {
+        return None;
+    }
+    let ui = cx.ui;
+    cx.app.codex_settings();
+    cx.app.codex.refresh_if_stale();
+    let (st, _) = cx.app.codex.status_cached().filter(|(st, _)| !st.ready())?;
+    let [_, y] = ui.cursor_screen_pos();
+    let going = cx.app.codex.signing_in();
+    let (words, does) = if going { ("Cancel", "Gives the sign-in up") } else { ("Sign in", "Opens your browser for ChatGPT's sign-in") };
+    let button = Button::new("make-sign-in", words, does);
+    let room = if st.installed { button.natural(ui) + space::WORD } else { 0.0 };
+    let why = match going {
+        true => "Finish signing in, in your browser".to_owned(),
+        false => st.fix().unwrap_or_else(|| "Codex is signed out".to_owned()),
+    };
+    feedback::message(ui, if going { Level::Info } else { Level::Warning }, &why, w - room);
+    let mut failed = None;
+    if st.installed {
+        ui.set_cursor_screen_pos([left + w - room + space::WORD, y]);
+        if button.show(ui) {
+            if going {
+                cx.app.codex.cancel_sign_in();
+            } else if let Err(e) = cx.app.codex.sign_in() {
+                failed = Some(e.message);
+            }
+        }
+    }
+    ui.set_cursor_screen_pos([left, y + size::BUTTON + space::ICON]);
+    failed
 }
 
 /// The button under one of the four, its right side at `right`.

@@ -79,10 +79,43 @@ pub enum Page {
     Scripts,
     /// The open level's cinematics.
     Cinematics,
+    /// The open level's sky, piece by piece (docs/apps/studio/design/skybox.md).
+    Sky,
     /// A page a link of the chain opens, with no document tab of its own.
     Link(LinkPage),
     /// An open document other than the map.
     Doc(Doc),
+}
+
+impl Page {
+    /// Home and the level begin the strip, and stay there.
+    pub(crate) fn stays_first(self) -> bool {
+        matches!(self, Page::World | Page::Link(LinkPage::Home))
+    }
+}
+
+/// The strip's `pages` as the player set them out: Home and the level, then
+/// `order`'s, then those opened since.
+pub(crate) fn arranged(mut pages: Vec<Page>, order: &[Page]) -> Vec<Page> {
+    if !order.is_empty() {
+        pages.sort_by_key(|page| match order.iter().position(|p| p == page) {
+            _ if page.stays_first() => (0, 0),
+            Some(at) => (1, at),
+            None => (2, 0),
+        });
+    }
+    pages
+}
+
+/// `pages` with `page` put in the gap `slot`, counted with it still where it
+/// is. As they are when it stays first.
+pub(crate) fn moved(mut pages: Vec<Page>, page: Page, slot: usize) -> Vec<Page> {
+    if let Some(from) = pages.iter().position(|p| *p == page).filter(|_| !page.stays_first()) {
+        pages.remove(from);
+        let first = pages.iter().filter(|p| p.stays_first()).count();
+        pages.insert((slot - usize::from(slot > from)).clamp(first, pages.len()), page);
+    }
+    pages
 }
 
 /// A page one kind of chain link opens: one of each, kept in the strip
@@ -112,11 +145,9 @@ pub enum LinkPage {
     /// The guide, on one of its pages (`guide:sound`): Getting started
     /// first (docs/apps/studio/design/guide.md).
     Guide,
-    /// The Halo 1, Halo 3 and Campaign Evolved conversions
-    /// (`imports:Imports`; docs/apps/studio/imports.md).
-    Imports,
-    /// The disc folder's games and the packages: sources with their maps
-    /// (`games:Games`; docs/apps/studio/home.md, "Games").
+    /// Every disc and folder of maps, what became of its levels, and the
+    /// conversions (`games:Games`, and `imports:Imports` as it was;
+    /// docs/apps/studio/design/games.md).
     Games,
     /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
     Pose,
@@ -135,8 +166,6 @@ pub enum LinkPage {
     Make,
     /// The project's history (`tool:history`).
     History,
-    /// The Clouds editor (`tool:clouds`).
-    Clouds,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
     /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
@@ -167,8 +196,8 @@ impl LinkPage {
             ("game", "objects") => LinkPage::Objects,
             ("game", "profiler") => LinkPage::Profiler,
             ("devices", _) => LinkPage::Devices,
-            ("imports", _) => LinkPage::Imports,
-            ("games", _) => LinkPage::Games,
+            // The conversions had a page of their own.
+            ("games" | "imports", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
             ("pkg" | "patch", _) => LinkPage::Packages,
@@ -176,7 +205,6 @@ impl LinkPage {
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
             ("tool", "history") => LinkPage::History,
-            ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
@@ -200,7 +228,6 @@ impl LinkPage {
             LinkPage::Objects => other("game", "objects"),
             LinkPage::Profiler => other("game", "profiler"),
             LinkPage::Devices => other("devices", "builds"),
-            LinkPage::Imports => other("imports", "Imports"),
             LinkPage::Games => other("games", "Games"),
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
@@ -210,7 +237,6 @@ impl LinkPage {
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
-            LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -219,7 +245,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 24] = [
+    pub const ALL: [LinkPage; 22] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -228,7 +254,6 @@ impl LinkPage {
         LinkPage::Objects,
         LinkPage::Profiler,
         LinkPage::Devices,
-        LinkPage::Imports,
         LinkPage::Games,
         LinkPage::Pose,
         LinkPage::Extract,
@@ -238,7 +263,6 @@ impl LinkPage {
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
-        LinkPage::Clouds,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -250,7 +274,13 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Clouds | LinkPage::Strings | LinkPage::Fonts)
+        matches!(self, LinkPage::Make | LinkPage::Strings)
+    }
+
+    /// Whether it is a part of the running game's one screen: these pages
+    /// share a tab, and the page says which part is in front.
+    pub fn of_the_game(self) -> bool {
+        matches!(self, LinkPage::Session | LinkPage::Rendering | LinkPage::Objects)
     }
 
     /// Its key in `shell.tabs` and [`App::open_page`].
@@ -264,7 +294,6 @@ impl LinkPage {
             LinkPage::Objects => "objects",
             LinkPage::Profiler => "profiler",
             LinkPage::Devices => "devices",
-            LinkPage::Imports => "imports",
             LinkPage::Games => "games",
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
@@ -274,7 +303,6 @@ impl LinkPage {
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
-            LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -284,6 +312,8 @@ impl LinkPage {
     }
 
     pub fn from_key(key: &str) -> Option<LinkPage> {
+        // The conversions had a page of their own.
+        let key = if key == "imports" { LinkPage::Games.key() } else { key };
         Self::ALL.into_iter().find(|p| p.key() == key)
     }
 
@@ -298,12 +328,9 @@ impl LinkPage {
             LinkPage::Home => "Home",
             LinkPage::Guide => "Guide",
             LinkPage::Vr => "VR",
-            LinkPage::Session => "Session",
-            LinkPage::Rendering => "Rendering",
-            LinkPage::Objects => "Objects",
+            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "Running game",
             LinkPage::Profiler => "Profiler",
             LinkPage::Devices => "Devices",
-            LinkPage::Imports => "Imports",
             LinkPage::Games => "Games",
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
@@ -312,8 +339,7 @@ impl LinkPage {
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
-            LinkPage::History => "History",
-            LinkPage::Clouds => "Clouds",
+            LinkPage::History => "Versions",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

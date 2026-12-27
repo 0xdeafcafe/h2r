@@ -502,3 +502,36 @@ fn a_map_keeps_the_recipe_and_nothing_of_the_disc() {
     keep_placed(dir.path(), "yard", &Placements::default()).unwrap();
     assert!(!file_in(dir.path(), "yard").exists());
 }
+
+#[test]
+fn the_ground_meets_a_building_where_it_stands() {
+    let ring: Vec<[f32; 3]> = vec![
+        [-1.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [-1.0, 1.0, 0.0],
+    ];
+    let aside = ring.iter().map(|[x, y, z]| [x + 10.0, *y, *z]).collect();
+    let stand = Stand {
+        at: [10.0, 4.0, 2.0],
+        turn: 90.0,
+    };
+    let ops = meet(3, &stand, &[ring.clone()], &[aside]);
+    let [
+        GroundOp::Join(rim),
+        GroundOp::Join(pad),
+        GroundOp::Unjoin { id },
+    ] = &ops[..]
+    else {
+        panic!("{ops:?}");
+    };
+    assert_eq!(rim.outline[0], [11.0, 3.0, 2.0]);
+    assert!(rim.id.starts_with(&joins_of(3)) && rim.id != pad.id);
+    assert_eq!(id, &pad.id);
+    // A ground takes them, and has a hole for the rim alone.
+    let mut ground = ground_edit::Ground::flat([-1, -1], [2, 2], 2.4).unwrap();
+    for op in &ops {
+        ground.apply(op).unwrap();
+    }
+    assert_eq!(ground.joins(), std::slice::from_ref(rim));
+}

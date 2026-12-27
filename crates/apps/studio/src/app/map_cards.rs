@@ -10,8 +10,10 @@
 //!   the campaign levels the Select Level screen shows, keyed by the map
 //!   file stem of each entry's scenario path. Each picture is the bitmap
 //!   tag the entry names, decoded from the main menu map (its raw data in
-//!   that map or `shared.map`). [`halo2_menu_pictures`] gives the Open
-//!   level picker the same pictures of a source that is not open.
+//!   that map or `shared.map`). [`source_levels`] gives Games and the Open
+//!   level picker the same names and pictures of a source that is not open.
+//!   A loose map no such list names (a downloaded one, or one of Halo 2 for
+//!   Windows) says both itself (`ark_install::level_card`).
 //! - **Map Pack**: the installed records ([`super::map_pack`]).
 //! - **Halo 1** (an open Halo 1 disc or folder): `ui.map`'s map and level
 //!   lists (`h1_convert::ui`, as a conversion's card is made) for the name
@@ -19,7 +21,8 @@
 //!   ([`halo1_menu_picture`], `h1_convert::ui::menu_preview`), else the
 //!   level's rendered card under the data root, once `h2 h1 cards` has
 //!   made it (docs/games/h1/level-cards.md). [`halo1_menu_pictures`] reads
-//!   them for the Open level picker from any Halo 1 source.
+//!   them for the Open level picker from any Halo 1 source, a folder of
+//!   Halo Custom Edition with its `bitmaps.map` too.
 //! - **Packages** (yours and converted Halo 1 maps): a converted map's
 //!   store `menu.png` (`h1_store::MENU_PICTURE`), else the manifest's
 //!   `[package] image` and `description` ([`read_packages`]). A picture set
@@ -32,6 +35,7 @@
 //! lists do not name) keeps its file name and a line on what it is; every
 //! surface that shows a level draws the one placeholder for it
 //! (`theme::welcome::poster`).
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -67,10 +71,11 @@ pub struct Card {
 }
 
 /// A source map as the pickers and agent API list it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct MapEntry<'a> {
     pub stem: &'a str,
-    pub label: &'a str,
+    /// What it is called (`app::level_names`).
+    pub label: Cow<'a, str>,
     pub group: MapGroup,
     pub card: Option<&'a Card>,
     pub halo1: bool,
@@ -78,7 +83,7 @@ pub struct MapEntry<'a> {
 
 impl MapEntry<'_> {
     pub fn sort(entries: &mut [Self]) {
-        entries.sort_by_cached_key(|entry| (entry.group.sort_key(entry.label), entry.stem));
+        entries.sort_by_cached_key(|entry| (entry.group.sort_key(&entry.label), entry.stem));
     }
 
     /// Take the final section so callers can put their other maps before it.
@@ -93,6 +98,7 @@ fn map_entries<'a>(
     groups: &HashMap<String, MapGroup>,
     cards: &'a CardSet,
     halo1: bool,
+    name: impl Fn(&'a str, Option<&'a Card>) -> Cow<'a, str>,
 ) -> Vec<MapEntry<'a>> {
     let mut entries: Vec<_> = stems
         .iter()
@@ -112,7 +118,7 @@ fn map_entries<'a>(
             let card = card.filter(|_| group != MapGroup::SharedAndMenu);
             MapEntry {
                 stem,
-                label: card.map_or(stem.as_str(), |card| card.name.as_str()),
+                label: name(stem, card),
                 group,
                 card,
                 halo1,
@@ -221,20 +227,64 @@ pub fn read_halo2(source: &MapSource) -> Result<Cards, String> {
     ))
 }
 
-/// The pictures `mainmenu.map`'s level lists give the Halo 2 disc or folder
-/// at `path` ([`read_halo2`]), by lower-case map stem; empty when it has no
-/// main menu that reads. Blocking.
-pub fn halo2_menu_pictures(path: &Path) -> HashMap<String, Arc<Picture>> {
+/// The cards `mainmenu.map`'s level lists give the Halo 2 disc or folder at
+/// `path` ([`read_halo2`]); none when it has no main menu that reads.
+/// Blocking.
+fn halo2_menu_cards(path: &Path) -> Cards {
     let Ok(source) = MapSource::open(path) else {
-        return HashMap::new();
+        return Cards::default();
     };
     if source.location("mainmenu").is_err() {
+        return Cards::default();
+    }
+    read_halo2(&source).unwrap_or_default()
+}
+
+/// What a game's own files say of a level: the name its menu shows, when it
+/// is not the one everybody knows the map file by, and its picture.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Seen {
+    pub name: Option<String>,
+    pub picture: Option<Arc<Picture>>,
+}
+
+/// What the files of `source` say of each level in it, by lower-case stem,
+/// with nothing of them converted. Blocking.
+pub fn source_levels(source: &level_sources::Found) -> HashMap<String, Seen> {
+    let stems: Vec<&str> = source.levels.iter().filter(|l| l.mode != level_sources::Mode::Shared).map(|l| l.stem.as_str()).collect();
+    if source.game == h1_store::finder::GAME {
+        let mut pictures = halo1_menu_pictures(&source.path, &stems);
+        let seen = |stem: &&str| {
+            let key = stem.to_ascii_lowercase();
+            let picture = pictures.remove(&key);
+            (key, Seen { name: written_name(&source.path, stem), picture })
+        };
+        return stems.iter().map(seen).collect();
+    }
+    if source.game != level_sources::host::GAME {
         return HashMap::new();
     }
-    let Ok(cards) = read_halo2(&source) else {
-        return HashMap::new();
+    // The menu of Halo 2 for Windows is not laid out as the Xbox game's.
+    let windows = source.slug == cmd_import::Kind::Halo2Vista.slug();
+    let mut listed = if windows { Cards::default() } else { halo2_menu_cards(&source.path) };
+    let seen = |stem: &str| {
+        let key = stem.to_ascii_lowercase();
+        if let Some(card) = listed.0.remove(&key) {
+            return Some((key, Seen { name: Some(card.name), picture: card.picture }));
+        }
+        let card = ark_install::level_card::of_file(&level_sources::map_file(&source.path, stem)?)?;
+        let picture = card.picture.and_then(|p| picture(p.width, p.height, p.rgba));
+        Some((key, Seen { name: Some(card.name), picture }))
     };
-    cards.0.into_iter().filter_map(|(stem, card)| Some((stem, card.picture?))).collect()
+    stems.into_iter().filter_map(seen).collect()
+}
+
+/// The name of the map file `stem` in the folder `dir` as somebody wrote it,
+/// when that is more than the stem: a map people made has no other name.
+fn written_name(dir: &Path, stem: &str) -> Option<String> {
+    let file = level_sources::map_file(dir, stem)?;
+    let written = file.file_stem()?.to_str()?;
+    (written != written.to_lowercase()).then(|| written.replace('_', " "))
 }
 
 /// The main menu's raw-resource files in `source`: itself (as the local
@@ -306,9 +356,7 @@ fn linear<R: Read + Seek>(map: &mut Map<R>, id: u32) -> Option<Picture> {
 /// and level lists (`h1_convert::ui`), each with its rendered picture under
 /// `data_root` when there is one. Blocking.
 pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Result<Cards, String> {
-    let ui = source
-        .open_map("ui")
-        .map_err(|e| format!("Halo 1's ui.map: {e:#}"))?;
+    let ui = halo1_ui(source).map_err(|e| format!("Halo 1's ui.map: {e}"))?;
     let mut out = Cards::default();
     for m in maps {
         let lower = m.to_ascii_lowercase();
@@ -342,12 +390,23 @@ pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Resul
     Ok(out)
 }
 
+/// `source`'s `ui.map`. That of a folder is Halo Custom Edition's, which has
+/// its pictures in the `bitmaps.map` beside it: opened as a file it finds it.
+fn halo1_ui(source: &H1Source) -> Result<h1_map::H1Map, String> {
+    match level_sources::map_file(source.path(), "ui") {
+        Some(file) => h1_map::H1Map::open(file).map_err(|e| e.to_string()),
+        None => source.open_map("ui").map_err(|e| format!("{e:#}")),
+    }
+}
+
 /// The picture Halo 1's own menu shows for map `stem` (lower case), read
-/// from `ui.map`'s menu bitmaps (`h1_convert::ui::menu_preview`); `None`
-/// for a map the menu lists do not name, or a `ui.map` whose bitmaps do
-/// not read (Halo PC's keeps them in `bitmaps.map`).
+/// from `ui.map`'s menu bitmaps (`h1_convert::ui::menu_preview`, and
+/// `windows_preview` for the maps Halo for Windows added); `None` for a map
+/// the menu lists do not name, or a `ui.map` whose bitmaps do not read (one
+/// for Windows with no `bitmaps.map` beside it).
 pub fn halo1_menu_picture(ui: &h1_map::H1Map, stem: &str) -> Option<Arc<Picture>> {
-    let rgba = h1_convert::ui::menu_preview(ui, stem).ok()??;
+    let listed = h1_convert::ui::menu_preview(ui, stem).ok().flatten();
+    let rgba = listed.or_else(|| h1_convert::ui::windows_preview(ui, stem).ok().flatten())?;
     let [w, h] = h1_convert::ui::PREVIEW_SIZE;
     picture(w, h, rgba)
 }
@@ -356,7 +415,7 @@ pub fn halo1_menu_picture(ui: &h1_map::H1Map, stem: &str) -> Option<Arc<Picture>
 /// ([`halo1_menu_picture`]), by lower-case stem; empty when it has no
 /// `ui.map` that reads. Blocking.
 pub fn halo1_menu_pictures(path: &Path, stems: &[&str]) -> HashMap<String, Arc<Picture>> {
-    let Ok(ui) = H1Source::open(path).and_then(|s| s.open_map("ui")) else {
+    let Some(ui) = H1Source::open(path).ok().and_then(|s| halo1_ui(&s).ok()) else {
         return HashMap::new();
     };
     stems
@@ -512,21 +571,29 @@ impl App {
     }
 
     pub fn halo2_map_entries(&self) -> Vec<MapEntry<'_>> {
-        map_entries(&self.maps, &self.h2_map_groups, &self.h2_cards, false)
+        let names = &self.content.names;
+        map_entries(&self.maps, &self.h2_map_groups, &self.h2_cards, false, |stem, card| {
+            let read = card.map(|card| card.name.as_str()).or_else(|| names.of_level(level_sources::host::GAME, stem));
+            Cow::Borrowed(read.unwrap_or(stem))
+        })
     }
 
     pub fn halo1_map_entries(&self) -> Vec<MapEntry<'_>> {
-        map_entries(&self.h1_maps, &self.h1_map_groups, &self.h1_cards, true)
+        map_entries(&self.h1_maps, &self.h1_map_groups, &self.h1_cards, true, |stem, card| {
+            Cow::Owned(self.name_in(cmd_import::Game::Halo1, stem, card.map(|card| card.name.as_str())))
+        })
+    }
+
+    /// The open Halo 1 source's card for map `name`, once read.
+    pub(super) fn halo1_card(&self, name: &str) -> Option<&Card> {
+        self.h1_cards.get(name)
     }
 
     /// The open Halo 2 source's card for map `name`, once read.
     pub fn halo2_card(&self, name: &str) -> Option<&Card> {
         self.h2_cards.get(name)
     }
-    /// What the open Halo 2 source calls map `name`, else `name` itself.
-    pub(crate) fn name_of_map(&self, name: &str) -> String {
-        self.halo2_card(name).map_or_else(|| name.to_owned(), |card| card.name.clone())
-    }
+
     /// Shows `card` for map `name`: what the edits make of the disc's
     /// ([`super::map_picture`]).
     pub(super) fn set_halo2_card(&mut self, name: &str, card: Card) {
@@ -542,10 +609,11 @@ impl App {
     }
 
     /// The card of store level `stem` of `game` (a converted Halo 1 or Halo 3
-    /// level): its entry's English name and description, and its game's
-    /// picture as the Open level picker shows it (read from the source's
-    /// files, [`App::level_picture`]), else the one the store keeps beside
-    /// the level (`h1_store::preview_path`: the menu picture first).
+    /// level): its name (`app::level_names`), its entry's English
+    /// description, and its game's picture as the Open level picker shows
+    /// it (read from the source's files, [`App::level_picture`]), else the
+    /// one the store keeps beside the level (`h1_store::preview_path`: the
+    /// menu picture first).
     pub(super) fn store_level_card(&self, game: h1_store::key::Game, stem: &str) -> Option<Card> {
         let root = self.tags_root();
         let entry = h1_store::LevelEntry::find(&root, &format!("{}/{stem}", game.dir())).ok()??.1;
@@ -557,7 +625,7 @@ impl App {
         let picture = from_source.or_else(|| file_picture(&h1_store::preview_path(&root.join(game.dir()), stem)?));
         let en = |m: &std::collections::BTreeMap<String, String>| m.get("en").cloned();
         Some(Card {
-            name: en(&entry.info.names).unwrap_or_else(|| stem.to_owned()),
+            name: self.name_in_store(game, stem),
             description: en(&entry.info.descriptions).unwrap_or_default(),
             picture,
             kind: match entry.kind {
@@ -637,6 +705,7 @@ impl App {
     }
 
     fn take_cards(&mut self, wait: bool) {
+        let reading = self.h2_cards.loading();
         let mut notes = Vec::new();
         for (what, set) in [
             ("the Halo 2 maps' names and pictures", &mut self.h2_cards),
@@ -649,6 +718,12 @@ impl App {
         }
         for n in notes {
             self.info(n);
+        }
+        if reading && !self.h2_cards.loading() && let Some(path) = self.source.as_ref().map(|s| s.path().to_owned()) {
+            for (stem, card) in &self.h2_cards.cards.0 {
+                self.content.names.put(level_sources::host::GAME, &path, stem, Some(&card.name));
+            }
+            self.keep_level_names();
         }
     }
 }

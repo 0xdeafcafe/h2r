@@ -26,6 +26,7 @@ use super::model::free;
 use crate::app::pose::{Angle, Character, RigBench, RigPane, Space, Step, Tool as Does};
 use crate::app::pose_stage::Quality;
 use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::Command;
 use crate::app::{Action, App, frame, pose_ik, stage_light};
 use crate::theme;
 use crate::ui::interact;
@@ -36,7 +37,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::end_at;
-use crate::ui::kit::{bar, feedback, tabs};
+use crate::ui::kit::{bar, feedback, run, tabs};
 use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -55,20 +56,6 @@ const BENCHES: [(&str, &str); 3] = [
 /// How much of the room a bone that is gone to has round it, in model units.
 const NEAR: f32 = 0.12;
 
-/// The keys a typed turn is written with.
-const DIGITS: [(Key, Key, char); 10] = [
-    (Key::Key0, Key::Keypad0, '0'),
-    (Key::Key1, Key::Keypad1, '1'),
-    (Key::Key2, Key::Keypad2, '2'),
-    (Key::Key3, Key::Keypad3, '3'),
-    (Key::Key4, Key::Keypad4, '4'),
-    (Key::Key5, Key::Keypad5, '5'),
-    (Key::Key6, Key::Keypad6, '6'),
-    (Key::Key7, Key::Keypad7, '7'),
-    (Key::Key8, Key::Keypad8, '8'),
-    (Key::Key9, Key::Keypad9, '9'),
-];
-
 /// What the parts of the screen have in hand together.
 struct Hand {
     snap: bool,
@@ -80,15 +67,13 @@ struct Hand {
     drag: Option<(String, Gesture)>,
     /// How a bone that was copied differs from rest.
     copied: Option<([f32; 4], [f32; 3])>,
-    /// An axis and the turn typed for it.
-    turning: Option<(usize, String)>,
     /// The tree goes to the bone that was picked somewhere else.
     go: bool,
 }
 
 impl Default for Hand {
     fn default() -> Self {
-        Self { snap: false, mirror: false, hold: true, drag: None, copied: None, turning: None, go: false }
+        Self { snap: false, mirror: false, hold: true, drag: None, copied: None, go: false }
     }
 }
 
@@ -140,48 +125,6 @@ impl Hand {
             }
         });
         tell(app, done);
-    }
-
-    /// Writes the turn being typed. Whether the keys were for it.
-    fn typed(&mut self, ui: &Ui, app: &mut App) -> bool {
-        let Some(node) = app.pose.selected else {
-            self.turning = None;
-            return false;
-        };
-        let axis = [Key::X, Key::Y, Key::Z].into_iter().position(|k| ui.is_key_pressed(k));
-        if let Some(axis) = axis {
-            self.turning = Some((axis, String::new()));
-            return true;
-        }
-        let Some((axis, words)) = &mut self.turning else { return false };
-        for (key, pad, digit) in DIGITS {
-            if ui.is_key_pressed(key) || ui.is_key_pressed(pad) {
-                words.push(digit);
-            }
-        }
-        if (ui.is_key_pressed(Key::Period) || ui.is_key_pressed(Key::KeypadDecimal)) && !words.contains('.') {
-            words.push('.');
-        }
-        if ui.is_key_pressed(Key::Minus) || ui.is_key_pressed(Key::KeypadSubtract) {
-            match words.strip_prefix('-') {
-                Some(rest) => *words = rest.to_owned(),
-                None => words.insert(0, '-'),
-            }
-        }
-        if ui.is_key_pressed(Key::Backspace) {
-            words.pop();
-        }
-        if ui.is_key_pressed(Key::Escape) {
-            self.turning = None;
-        } else if ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter) {
-            let (axis, degrees) = (*axis, words.parse::<f32>().ok());
-            self.turning = None;
-            if let Some(degrees) = degrees {
-                let done = app.pose_turn_by(node, axis, degrees, app.pose.space, self.mirror);
-                tell(app, done.map_err(|e| e.to_string()));
-            }
-        }
-        true
     }
 }
 
@@ -287,13 +230,12 @@ impl Rig {
         let studio = &mut *cx.studio;
         let who = Rc::new(studio.pose.who(cx.app, cx.gpu, &mut studio.map_list));
         self.who = Some((frame, who.clone()));
-        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
+        if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() && !self.view.goes() {
             self.hand.drag = None;
             self.making.settle();
         }
         if self.bench != cx.app.pose.bench {
             self.bench = cx.app.pose.bench;
-            self.hand.turning = None;
             cx.app.pose.said = None;
             if self.bench == RigBench::Bones && cx.app.pose.tool == Does::Look {
                 cx.app.pose.tool = Does::Move;
@@ -308,7 +250,6 @@ impl Rig {
         let now = (cx.app.pose.selected, cx.app.pose.tool);
         if self.was != now {
             self.hand.go |= self.was.0 != now.0;
-            self.hand.turning = None;
             self.was = now;
             cx.app.pose.said = None;
         }
@@ -319,10 +260,10 @@ impl Rig {
     }
 
     /// The keys of its own, in the part that has the keyboard. The ones that
-    /// walk the bones and type a turn are the picture's.
+    /// walk the bones are the picture's, and what a key began has them all.
     fn keys(&mut self, cx: &mut Cx<'_, '_>, c: &Character, picture: bool) {
         let ui = cx.ui;
-        if !cx.focused || !free(ui) {
+        if !cx.focused || !free(ui) || self.view.goes() {
             return;
         }
         let io = ui.io();
@@ -342,17 +283,15 @@ impl Rig {
             }
             return;
         }
-        if picture && posing && self.hand.typed(ui, app) {
-            return;
-        }
         if bench == RigBench::Match && ui.is_key_pressed(Key::K) && app.pose.matching.open().is_some() {
             let frames = app.pose.matching.frames();
             app.pose.matching.play.toggle(frames);
         }
-        for (key, tool) in [(Key::E, Does::Rotate), (Key::W, Does::Move), (Key::Q, Does::Look)] {
-            if ui.is_key_pressed(key) && (posing || (making && tool != Does::Look)) {
-                app.pose.tool = tool;
-            }
+        if posing || making {
+            self.view.begins(ui, app, &self.hand);
+        }
+        if posing && ui.is_key_pressed(Key::V) {
+            app.pose.tool = Does::Look;
         }
         if ui.is_key_pressed(Key::H) {
             app.pose.bones_hidden = !app.pose.bones_hidden;
@@ -479,8 +418,8 @@ impl Rig {
     fn making_strip(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
         let ui = cx.ui;
         for (tool, id, icon, name, does, key) in [
-            (Does::Rotate, "rig-turn", Icon::Rotate, "Turn", "Rings round the bone turn it at rest", "E"),
-            (Does::Move, "rig-move", Icon::Move, "Move", "Arrows move where the bone rests", "W"),
+            (Does::Rotate, "rig-turn", Icon::Rotate, "Turn", "Rings round the bone turn it at rest. The key starts it at the pointer", "R"),
+            (Does::Move, "rig-move", Icon::Move, "Move", "Arrows move where the bone rests. The key starts it at the pointer", "G"),
         ] {
             if Tool::new(id, icon, name, does).key(Bound::Own(key)).on(cx.app.pose.tool == tool).show(ui) {
                 cx.app.pose.tool = tool;
@@ -525,19 +464,22 @@ impl Rig {
 
     /// What a drag does with the tool in hand.
     fn hint(&self, app: &App) -> &'static str {
+        if self.view.goes() {
+            return run::HOW;
+        }
         if app.pose.bench == RigBench::Bones {
             return match (app.pose.selected, app.pose.tool) {
                 (None, _) => "Click a bone to change it. He stands at rest while his bones are changed.",
-                (Some(_), Does::Rotate) => "Drag a ring to turn the bone at rest. What hangs from it goes with it, and his skin stays.",
-                (Some(_), _) => "Drag an arrow to move where the bone rests. What hangs from it goes with it, and his skin stays.",
+                (Some(_), Does::Rotate) => "Drag a ring to turn the bone at rest, or press R and point. What hangs from it goes with it, and his skin stays.",
+                (Some(_), _) => "Drag an arrow to move where the bone rests, or press G and point. What hangs from it goes with it, and his skin stays.",
             };
         }
         match (app.pose.tool, app.pose.selected) {
             (Does::Look, _) => "Drag the point, and the head and neck turn to it.",
             (_, None) => "Click a bone to pick it. Drag to turn him, scroll to go nearer.",
-            (Does::Rotate, _) => "Drag a ring to turn the bone. Option turns the other side too.",
+            (Does::Rotate, _) => "Drag a ring to turn the bone, or press R and point. Option turns the other side too.",
             (Does::Move, Some(node)) if self.hand.hold && app.pose_limb(node).is_some() => "Drag it where it should be: the limb follows. The diamond says which way it bends.",
-            (Does::Move, _) => "Drag an arrow to move the bone. Option moves the other side too.",
+            (Does::Move, _) => "Drag an arrow to move the bone, or press G and point. Option moves the other side too.",
         }
     }
 }
@@ -616,9 +558,9 @@ impl Screen for Rig {
         let app = &mut *cx.app;
         let faceless = app.pose_nodes().is_ok_and(|n| pose_ik::head_and_neck(n).is_none()).then_some("It has no head to turn");
         for (tool, id, icon, name, does, key, off) in [
-            (Does::Rotate, "rig-turn", Icon::Rotate, "Turn", "Rings round the bone turn it", "E", None),
-            (Does::Move, "rig-move", Icon::Move, "Move", "Arrows move the bone, or a whole limb by its hand or foot", "W", None),
-            (Does::Look, "rig-look", Icon::Target, "Look at", "A point the head and neck turn to", "Q", faceless),
+            (Does::Rotate, "rig-turn", Icon::Rotate, "Turn", "Rings round the bone turn it. The key starts it at the pointer", "R", None),
+            (Does::Move, "rig-move", Icon::Move, "Move", "Arrows move the bone, or a whole limb by its hand or foot. The key starts it at the pointer", "G", None),
+            (Does::Look, "rig-look", Icon::Target, "Look at", "A point the head and neck turn to", "V", faceless),
         ] {
             if Tool::new(id, icon, name, does).key(Bound::Own(key)).on(app.pose.tool == tool).off(off).show(ui) {
                 app.pose.tool = tool;
@@ -651,8 +593,8 @@ impl Screen for Rig {
         pose::dialogs(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose);
         match who.as_ref() {
             Who::NoSource => {
-                let act = Some(("Open Home", "Goes to where a game or a level is opened"));
-                if feedback::empty(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
+                let act = Some(("Open Home", "Goes to where a game or a level is opened", Bound::Shell(Command::Home)));
+                if feedback::empty_keyed(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
                     cx.actions.push(Action::ShowHome);
                 }
             }

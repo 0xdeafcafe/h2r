@@ -174,12 +174,10 @@ pub(super) fn paint(dl: &Paint, a: [f32; 2], b: [f32; 2], along: &Along<'_>, kep
 
 /// Grey squares, to see through a colour to.
 pub(super) fn squares(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
-    fill(dl, a, b, SQUARES[0]);
+    fill(dl, a, b, t::SQUARES[0]);
     let [across, down] = [0, 1].map(|i| ((b[i] - a[i]) / SQUARE).ceil() as usize);
     for (n, m) in (0..down).flat_map(|m| (0..across).map(move |n| (n, m))).filter(|(n, m)| (n + m) % 2 == 1) {
         let at = [a[0] + n as f32 * SQUARE, a[1] + m as f32 * SQUARE];
-        fill(dl, at, [(at[0] + SQUARE).min(b[0]), (at[1] + SQUARE).min(b[1])], SQUARES[1]);
+        fill(dl, at, [(at[0] + SQUARE).min(b[0]), (at[1] + SQUARE).min(b[1])], t::SQUARES[1]);
     }
 }
-
-const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];

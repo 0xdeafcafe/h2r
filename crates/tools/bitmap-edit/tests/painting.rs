@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use bitmap_edit::{
     Across, Align, BlendMode, BrushStroke, Bucket, Canvas, Change, Channels, Combine, CopyFrom,
-    Document, Error, Glyph, GlyphSource, Gradient, GradientKind, Ink, MaskStart, NodeId, Paint,
-    PaintBrush, Place, Pressure, Rect, Sample, Select, Stop, Target, Text, Tip, Turn, Warp, turn,
+    Document, Error, Glyph, GlyphSource, Gradient, GradientKind, Ink, Mask, MaskStart, NodeId,
+    Paint, PaintBrush, Place, Pressure, Rect, Sample, Select, Stop, Target, Text, Tip, Turn, Warp,
+    turn,
 };
 
 const RED: [u8; 4] = [255, 0, 0, 255];
@@ -132,6 +133,37 @@ fn a_stroke_stores_only_the_tiles_it_touched() {
 }
 
 #[test]
+fn what_a_stroke_covered_goes_on_another_picture() {
+    let (mut d, id) = doc(16, 16, WHITE);
+    let stroke = paint(id, hard(8.0, BLACK));
+    d.stroke(&stroke, &path(&[[8.0, 8.0]])).unwrap();
+    assert!(d.take_cover().is_none(), "nobody asked for it");
+    d.undo();
+    d.keep_cover();
+    d.stroke(&stroke, &path(&[[8.0, 8.0]])).unwrap();
+    let cover = d.take_cover().unwrap();
+    assert_eq!((cover.value(8, 8), cover.value(2, 2)), (255, 0));
+    assert!(d.take_cover().is_none());
+
+    // Half as large, it lies in the same place.
+    let mut other = Document::new(8, 8).unwrap();
+    let layer = other.add_layer("pressed", Place::Top).unwrap();
+    assert!(other.put_through(layer, [0, 0, 0, 255], &cover).unwrap() > 0);
+    assert_eq!(px(&other, layer, 4, 4), BLACK);
+    assert_eq!(px(&other, layer, 1, 1), [0; 4]);
+    assert_eq!(other.undo_len(), 2);
+    d.keep_cover();
+    d.begin_stroke(&stroke).unwrap();
+    d.cancel_stroke();
+    d.stroke(&paint(id, hard(4.0, WHITE)), &path(&[[8.0, 8.0]]))
+        .unwrap();
+    assert!(
+        d.take_cover().is_none(),
+        "it was asked for the one that was dropped"
+    );
+}
+
+#[test]
 fn a_stroke_goes_through_the_selection() {
     let (mut d, id) = doc(16, 16, WHITE);
     select(&mut d, 0, 0, 4, 16);
@@ -140,6 +172,42 @@ fn a_stroke_goes_through_the_selection() {
     assert_eq!(px(&d, id, 2, 8), BLACK);
     assert_eq!(px(&d, id, 3, 8), BLACK);
     assert_eq!(px(&d, id, 4, 8), WHITE);
+}
+
+#[test]
+fn one_stroke_is_held_in_a_mask_beside_the_selection() {
+    let (mut d, id) = doc(16, 16, WHITE);
+    let half: Vec<u8> = (0..256).map(|n| if n % 16 < 8 { 255 } else { 0 }).collect();
+    let half = Mask::from_bytes(16, 16, &half).unwrap();
+    let line = path(&[[1.0, 8.0], [15.0, 8.0]]);
+    let brush = paint(id, hard(4.0, BLACK));
+    let black = |d: &Document| {
+        (0..16)
+            .filter(|x| px(d, id, *x, 8) == BLACK)
+            .collect::<Vec<_>>()
+    };
+
+    d.hold_stroke(Some(half.clone()));
+    d.stroke(&brush, &line).unwrap();
+    assert_eq!(black(&d), (0..8).collect::<Vec<_>>());
+    d.undo();
+    d.stroke(&brush, &line).unwrap();
+    assert_eq!(black(&d).len(), 16, "it held for the one stroke");
+    d.undo();
+
+    select(&mut d, 4, 0, 12, 16);
+    d.hold_stroke(Some(half));
+    d.stroke(&brush, &line).unwrap();
+    assert_eq!(black(&d), [4, 5, 6, 7]);
+    d.undo();
+    for selected in [true, false] {
+        d.hold_stroke(Some(Mask::new(4, 4, 255).unwrap()));
+        assert!(d.stroke(&brush, &line).is_err(), "another size");
+        assert!(!d.stroke_active());
+        if selected {
+            d.deselect().unwrap();
+        }
+    }
 }
 
 #[test]

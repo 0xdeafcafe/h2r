@@ -188,8 +188,8 @@ fn ui_check_checks_each_state_of_a_screen() {
 fn the_hud_check_names_the_stray_bitmap() {
     let t = Temp::new("hud");
     let mut app = test_app(&t);
-    // No map in the HUD tool: the check cannot run, and says why.
-    assert!(hud_check(&mut app, None).unwrap_err().contains("HUD tool"));
+    // No HUD is shown: the check cannot run, and says why.
+    assert!(hud_check(&mut app, None).unwrap_err().contains("no HUD is shown"));
     let map = t.0.join("hudtest.map");
     std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
     app.dispatch(Action::OpenSource(map));

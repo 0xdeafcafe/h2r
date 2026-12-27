@@ -13,11 +13,12 @@ next: voice = make their mouth move; cinematic = use the clip in a scene; model 
 - *The timeline*: Under a clip: its frames, keys, sounds and moments
 
 ## Things people do first
-1. *Turn a bone*: In *Pose*, pick it and press `E`, then drag a ring. `W` moves instead.
-2. *Keep the pose*: Press *Save as a clip*.
-3. *Key a clip*: With a clip open, pose them at a frame and press `K`. `Space` plays it.
-4. *Step through it*: `,` goes a frame back and `.` a frame on.
-5. *Borrow a clip*: In *Match*, open a `.glb` or `.gltf` file, then press *Make the clip*.
+1. *Turn a bone*: Click it, point beside them and press `R`, then move the pointer and click. `G` moves it, `S` sizes it in a clip.
+2. *Turn it exactly*: Press `R`, then `X`, `Y` or `Z`, type the degrees and press `Enter`. `Escape` takes it back.
+3. *Keep the pose*: Press *Save as a clip*.
+4. *Key a clip*: With a clip open, pose them at a frame and press `K`. `Space` plays it.
+5. *Step through it*: `,` goes a frame back and `.` a frame on.
+6. *Borrow a clip*: In *Match*, open a `.glb` or `.gltf` file, then press *Make the clip*.
 
 ## What Cmd+S keeps
 The clips and bone changes, in your package. A pose is not in the game until you save it as a clip.

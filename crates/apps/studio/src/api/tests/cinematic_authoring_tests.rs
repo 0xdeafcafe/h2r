@@ -426,7 +426,8 @@ fn a_line_shapes_the_mouth_of_whoever_says_it() {
     let (clip, player) = face(&app, id);
     assert_eq!((clip.at, clip.len), (30, 52), "as long as the line");
     let most = |shape: Shape| (30..82).filter_map(|t| player.mouth_of("miranda", f64::from(t))).map(|a| a.get(shape)).fold(0.0, f64::max);
-    for shape in [Shape::Open, Shape::Closed] {
+    // "o" and "u" are said with round lips and "p" with shut ones.
+    for shape in [Shape::Round, Shape::Closed] {
         assert!(most(shape) > 0.5, "{}: {} at most, in \"Open up\"", shape.name(), most(shape));
     }
     assert_eq!(player.mouth_of("miranda", 29.0), None, "her own before it");

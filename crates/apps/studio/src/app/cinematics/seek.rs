@@ -336,7 +336,7 @@ impl Session {
             }
             if start.elapsed() > self.timeout {
                 let _ = g.call(wire::PAUSE, json!({"on": true}));
-                return Err(format!("the game ran {} ticks of the seek and no more in {:?}", now.tick, self.timeout));
+                return Err(format!("the game ran {} ticks of the seek and no more in {} s", now.tick, self.timeout.as_secs()));
             }
             std::thread::sleep(self.poll);
             now = Self::parse(g.call(wire::SEEK, json!({}))?)?;

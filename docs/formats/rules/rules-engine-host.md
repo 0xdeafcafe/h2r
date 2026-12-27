@@ -575,7 +575,7 @@ on.
 The agent API's `rules.reload`
 ([agent-api.md](../../extensions/agent/agent-api-modes.md#rules-scripts)), and Studio's
 script editor through it
-([editor-guide.md](../../apps/studio/guide/editor-guide.md#game-type-scripts)), put a
+([game-types.md](../../apps/studio/design/game-types.md)), put a
 new blob into the running game. `crates/extensions/game-rules/src/rules/reload.rs`
 decides, purely (`reload::decide`):
 

@@ -5,7 +5,8 @@
 //! It is the native window over one map at a time: open a disc image or
 //! game folder, which the page's disc worker reads where it is, pick a map
 //! on Home, and its tags and then its level open in the native build's own
-//! pages. File > Save patched copy downloads a copy the worker writes.
+//! pages. Save puts the edits into a package that the browser keeps, and
+//! File > Save patched copy downloads a copy the worker writes.
 //! Every native part it does not have is listed in [`gated::GATED`], and
 //! the shell names it where the native editor would offer it.
 //!
@@ -322,12 +323,12 @@ mod tests {
         let said = |unsaved| left_behind("zanzibar.map", "/maps/lockout.map", unsaved);
         assert_eq!(said(Unsaved::default()), None);
         let placed = said(Unsaved { placed: true, ..Unsaved::default() }).unwrap();
-        assert!(placed.contains("lost: what of the level only a patched copy holds") && !placed.contains("offered"), "{placed}");
+        assert!(placed.contains("lost: what you placed") && !placed.contains("offered"), "{placed}");
         let tags = said(Unsaved { tags: true, ..Unsaved::default() }).unwrap();
         assert!(tags.contains("offered when it opens again") && !tags.contains("lost"), "{tags}");
-        // A mesh and a clip are no part of a draft: their edits go with the page.
-        let all = said(Unsaved { placed: true, made: true, shapes: true, clips: true, tags: true }).unwrap();
-        assert!(all.contains("lost: what of the level only a patched copy holds, the tags you made, the shapes you changed, the clips you changed"), "{all}");
+        // A mesh, a clip and a mouth are no part of a draft: their edits go with the page.
+        let all = said(Unsaved { placed: true, made: true, shapes: true, clips: true, mouths: true, tags: true }).unwrap();
+        assert!(all.contains("lost: what you placed, the tags you made, the shapes you changed, the clips you changed, the mouths you drew"), "{all}");
         assert!(all.contains("offered when it opens again"), "{all}");
     }
 

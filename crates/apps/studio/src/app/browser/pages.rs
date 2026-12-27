@@ -1,6 +1,6 @@
-//! The browser window's pages and tabs: Home, the level, and a tab for each
-//! open tag, under the native build's names (`app::shell`), so the strip,
-//! the menus and the screens are the native build's own.
+//! The browser window's pages and tabs: Home, the level and its sky, and a tab
+//! for each open tag, under the native build's names (`app::shell`), so the
+//! strip, the menus and the screens are the native build's own.
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
@@ -13,6 +13,8 @@ use tags::repo::TagKey;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
+use crate::app::level_tab::LevelTab;
+use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 use crate::app::tag_doc::{Access, TagAction};
 use crate::app::{NavAction, kinds, tag_api};
@@ -35,12 +37,16 @@ pub struct Tabs {
     front: Option<Doc>,
     /// The open tabs that have been in front, least recently first.
     history: Vec<Doc>,
-    /// The level's own pages open in the strip (its scripts).
+    /// The level's own pages open in the strip: its sky, its scripts and its
+    /// cinematics.
     level: Vec<Page>,
     /// The one of them that shows while the level's tab is in front.
     own: Option<Page>,
     /// The tool pages open in the strip, in the order they opened.
     links: Vec<LinkPage>,
+    /// The strip as the player set it out ([`App::move_tab`]); empty until a
+    /// tab is moved.
+    order: Vec<Page>,
     /// The tag tabs closed, the latest last.
     closed: Vec<TagId>,
     /// The tab whose document would go with changes nobody saved: a second
@@ -49,6 +55,11 @@ pub struct Tabs {
 }
 
 impl Tabs {
+    /// The open tabs that have been in front, least recently first.
+    pub(in crate::app) fn history(&self) -> &[Doc] {
+        &self.history
+    }
+
     pub fn has(&self, doc: Doc) -> bool {
         self.open.iter().any(|t| t.doc == doc)
     }
@@ -69,7 +80,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Packages | LinkPage::NewPicture => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }
@@ -112,6 +123,11 @@ impl App {
         &self.tabs.open
     }
 
+    /// The link this tab was left on.
+    pub(in crate::app) fn tab_bench(&self, doc: Doc) -> Option<&Link> {
+        self.tabs.open.iter().find(|t| t.doc == doc)?.link.as_ref()
+    }
+
     /// The tab in front.
     pub fn front_doc(&self) -> Option<Doc> {
         self.tabs.front
@@ -124,10 +140,11 @@ impl App {
         if let Some(page) = self.frame.chain.current().and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
+        let level = self.tabs.own.unwrap_or(Page::World);
         match self.tabs.front {
-            Some(Doc::Map) => self.tabs.own.unwrap_or(Page::World),
+            Some(Doc::Map) => level,
             Some(doc) => Page::Doc(doc),
-            None if self.tabs.has(Doc::Map) => Page::World,
+            None if self.tabs.has(Doc::Map) => level,
             None => Page::Link(LinkPage::Home),
         }
     }
@@ -140,7 +157,13 @@ impl App {
         pages.extend(&self.tabs.level);
         pages.extend(self.tabs.links.iter().map(|&p| Page::Link(p)));
         pages.extend(self.tabs.open.iter().map(|t| t.doc).filter(|&d| d != Doc::Map).map(Page::Doc));
-        pages
+        page::arranged(pages, &self.tabs.order)
+    }
+
+    /// Put `page`'s tab in the gap `slot` of the strip, counted with the tab
+    /// still where it is. Home and the level stay first.
+    pub fn move_tab(&mut self, page: Page, slot: usize) {
+        self.tabs.order = page::moved(self.strip_pages(), page, slot);
     }
 
     /// Every tab's name, told apart from a twin, with `* ` while it has
@@ -155,7 +178,7 @@ impl App {
 
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
-            Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             Doc::Tag(id) => match self.tags.tag(id) {
                 Some(t) => format!("{}.{}", tag_api::display_name(&self.tags, id), kinds::group_id(t.group)),
                 None => "Missing tag".to_owned(),
@@ -179,6 +202,7 @@ impl App {
             Page::Tag => "Tag".to_owned(),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
+            Page::Sky => "Sky".to_owned(),
         }
     }
 
@@ -186,6 +210,7 @@ impl App {
     pub fn page_key(&self, page: Page) -> String {
         match page {
             Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
+            Page::Sky => "sky".to_owned(),
             Page::Link(link) => link.key().to_owned(),
             Page::Scripts => "scripts".to_owned(),
             Page::Cinematics => "cinematics".to_owned(),
@@ -288,7 +313,7 @@ impl App {
     pub(in crate::app) fn open_doc(&mut self, doc: Doc) {
         let preview = std::mem::take(&mut self.frame.tab_open) == TabOpen::Preview;
         match doc {
-            Doc::Map if self.tabs.has(Doc::Map) => {}
+            Doc::Map if self.tabs.has(Doc::Map) => self.tabs.own = None,
             Doc::Map => return self.error("no level is open"),
             Doc::Tag(id) if self.tags.tag(id).is_none() => {
                 return self.error(format!("no tag {:#010x} in the open map", id.0));
@@ -350,6 +375,32 @@ impl App {
         }
         self.tabs.set_front(doc);
         self.doc_trail.visit(doc);
+    }
+
+    /// Has tag `to` in the place of the tag in front: its tab, the page it
+    /// is looked at in and the way that was come by stay. One with a tab of
+    /// its own is shown in that.
+    pub(crate) fn turn_tag(&mut self, to: TagId) -> Result<(), String> {
+        let address = self.tags.tag(to).map(|t| Address::tag(&TagKey::new(t.group, &t.name))).ok_or("no such tag")?;
+        let Some(from @ Doc::Tag(_)) = self.front_doc() else { return Err("no tag is in front".to_owned()) };
+        let chain = &mut self.frame.chain;
+        let link = chain.cursor.and_then(|c| chain.links.get_mut(c)).ok_or("no tag is in front")?;
+        (link.address, link.selection) = (address, None);
+        let to = Doc::Tag(to);
+        if !self.tabs.has(to) {
+            for tab in self.tabs.open.iter_mut().filter(|t| t.doc == from) {
+                (tab.doc, tab.link) = (to, None);
+            }
+            for doc in self.tabs.history.iter_mut().filter(|d| **d == from) {
+                *doc = to;
+            }
+            for page in self.tabs.order.iter_mut().filter(|p| **p == Page::Doc(from)) {
+                *page = Page::Doc(to);
+            }
+            self.tabs.front = Some(to);
+        }
+        self.focus_doc(to);
+        Ok(())
     }
 
     /// The front tab keeps the link it is left on.
@@ -495,14 +546,15 @@ impl App {
 
     /// The tabs a tab menu's batch close takes: saved ones, never the level's.
     pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
-        let at = self.tabs.open.iter().position(|t| t.doc == doc);
-        let takes = |i: usize, d: Doc| match batch {
+        let strip = self.strip_pages();
+        let place = |doc| strip.iter().position(|p| *p == if doc == Doc::Map { Page::World } else { Page::Doc(doc) });
+        let at = place(doc);
+        let takes = |d: Doc| match batch {
             CloseBatch::Others => d != doc,
-            CloseBatch::Right => at.is_some_and(|at| i > at),
+            CloseBatch::Right => at.is_some() && place(d) > at,
             CloseBatch::Saved => true,
         };
-        let docs = self.tabs.open.iter().map(|t| t.doc).enumerate();
-        docs.filter(|&(i, d)| takes(i, d) && d != Doc::Map && !self.doc_dirty(d)).map(|(_, d)| d).collect()
+        self.tabs.open.iter().map(|t| t.doc).filter(|&d| takes(d) && d != Doc::Map && !self.doc_dirty(d)).collect()
     }
 
     pub fn batch_close_off(&self, doc: Doc, batch: CloseBatch) -> Option<&'static str> {
@@ -552,7 +604,7 @@ impl App {
 
     // ---- pages -------------------------------------------------------------
 
-    /// The level in front.
+    /// The World in front.
     pub fn open_world(&mut self) -> Result<(), String> {
         if !self.tabs.has(Doc::Map) {
             return Err("no level is open".to_owned());
@@ -565,7 +617,7 @@ impl App {
     /// Bring `page` of the open level to the front, opening it.
     fn open_level_page(&mut self, page: Page) -> Result<(), String> {
         if !self.tabs.has(Doc::Map) {
-            return Err(format!("{} are the open level's: open the level first", self.page_title(page)));
+            return Err(format!("{} is of a level: open one first", self.page_title(page)));
         }
         if !self.tabs.level.contains(&page) {
             self.tabs.level.push(page);
@@ -575,10 +627,25 @@ impl App {
         Ok(())
     }
 
+    /// Whether the level has its tools here.
+    pub(crate) fn level_tools(&self) -> bool {
+        self.tabs.has(Doc::Map) && self.session.is_open()
+    }
+
+    /// The level with `tab` of its tools in front: the Skybox has a page of
+    /// its own, and the rest are the World's.
+    pub fn choose_level_tab(&mut self, tab: LevelTab) -> bool {
+        let opened = if tab == LevelTab::Sky { self.open_level_page(Page::Sky) } else { self.open_world() };
+        opened.is_ok()
+    }
+
     /// Open or bring forward the page `key` names ([`Self::page_key`]).
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
         if key == "world" {
             return self.open_world();
+        }
+        if key == "sky" {
+            return self.open_level_page(Page::Sky);
         }
         if key == "scripts" {
             return self.open_level_page(Page::Scripts);

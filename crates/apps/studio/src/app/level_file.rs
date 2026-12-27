@@ -1,6 +1,6 @@
 //! The open level's document in a package
 //! (docs/tools/scenario-edit/level-document.md, "In Studio"). Save writes
-//! the level's placements, names and volumes as the package's `level` item,
+//! the level's placements, names, volumes and scripts as the package's `level` item,
 //! `levels/<map>.level.toml`, and opening the map reads them back. The
 //! paths' recipes lie beside it.
 //!
@@ -15,11 +15,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ::content::level_doc::{self, LevelDoc};
+use ::content::creatures_doc;
+use ::content::level_doc::{self, LevelDoc, ScriptsDoc};
 use ::content::package::{Kind, Maps};
+use ::workspace::level_recordings::{self, BlockChanges};
+use ::workspace::level_scripts::{self, Writes};
 use ::workspace::patches::Patch;
-use scenario_edit::{BlockKind, Command};
+use scenario_edit::{BlockKind, Command, LevelWrites, Scenario, TagGrown};
 
+use super::patch_store::package_label;
 use super::{App, level_patches, package_doc};
 use crate::viewport::desk::ToolStore as _;
 
@@ -30,13 +34,16 @@ pub struct LevelFile {
     pub package: Option<String>,
     /// Why that document is not the level shown. Save leaves it alone.
     pub unread: Option<String>,
+    /// That document, as it was read or last written.
+    pub text: Option<String>,
     /// The placement patches read into the level and still in their
     /// packages: each package, and its patches' ids with their text then.
     pub patches: Vec<(String, BTreeMap<String, String>)>,
     /// Where its plants are kept ([`super::plants`]).
     #[cfg(feature = "native")]
     pub plants: super::plants::PlantsFile,
-    /// Where its fog is kept ([`super::level_fog`]).
+    /// Where its fog is kept ([`super::level_fog`]). The page keeps it as it
+    /// is changed.
     #[cfg(feature = "native")]
     pub fog: super::level_fog::FogFile,
     /// Where its flocks are kept ([`super::creatures::file`]).
@@ -60,6 +67,38 @@ fn patches_word(n: usize) -> String {
     if n == 1 { "1 placement patch".to_owned() } else { format!("{n} placement patches") }
 }
 
+/// What of a level `doc` keeps, for the line a save says.
+fn kept(doc: &LevelDoc) -> String {
+    let placed = doc.names.is_some() || !doc.named.is_empty() || !doc.blocks.is_empty();
+    let parts = [
+        (placed, "placements"),
+        (!doc.areas.is_empty(), "areas"),
+        (!doc.labels.is_empty(), "AI marks"),
+        (doc.encounters.is_some(), "squads"),
+        (doc.scripts.is_some(), "scripts"),
+        (doc.cameras.is_some(), "camera points"),
+        (doc.recordings.is_some(), "recordings"),
+    ];
+    let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
+    has.join(" and ")
+}
+
+/// The tables of a map's scripts that outgrew it, as a session takes them.
+pub(super) fn grown(w: &Writes) -> Vec<TagGrown> {
+    let table = w.grown.iter();
+    table.map(|g| TagGrown { root: g.root, count: g.count, bytes: g.bytes.clone() }).collect()
+}
+
+/// A block of writes as a session takes them: the patches, and what grew.
+type Taken = (Vec<(u32, Vec<u8>)>, Vec<TagGrown>);
+
+/// The writes to a map's recordings, as a session takes them.
+pub(super) fn recorded(w: BlockChanges) -> Taken {
+    let stream = w.grown.into_iter();
+    let grown = stream.map(|g| TagGrown { root: g.root, count: g.bytes.len() as u32, bytes: g.bytes });
+    (w.patches, grown.collect())
+}
+
 /// What a level save did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Did {
@@ -78,19 +117,13 @@ impl App {
     /// What package saves hold, for the messages that name what they do
     /// not.
     pub fn package_holds(&self) -> &'static str {
-        if self.level_goes_to_package() {
-            "tag edits, pictures, placements, plants, creatures, fog and level geometry only"
+        if cfg!(not(feature = "native")) {
+            "tag edits, placements, areas, AI marks, squads, scripts, camera points, recordings, creatures and level geometry only"
+        } else if self.level_goes_to_package() {
+            "tag edits, pictures, placements, areas, AI marks, squads, scripts, camera points, recordings, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
-    }
-
-    /// The level documents the enabled local packages have for `map`, in
-    /// load order: each one's package, and the document or why it does not
-    /// read.
-    fn level_docs(&self, map: &str) -> Vec<(String, Result<LevelDoc, String>)> {
-        let items = self.level_items(map, Kind::Level).into_iter();
-        items.map(|(pkg, text)| (pkg, text.and_then(|t| LevelDoc::parse(&t)))).collect()
     }
 
     /// The text of each item of `kind` the enabled local packages have for
@@ -244,32 +277,121 @@ impl App {
         self.edits.level_index = None;
     }
 
+    /// What the open map's own file is written over with for `scripts`,
+    /// where `level` says what they name.
+    fn compiled_scripts(&self, level: &Scenario, scripts: &ScriptsDoc) -> Result<Writes, String> {
+        let source = self.session.source().ok_or("no map is open")?;
+        let mut map = source.open().map_err(|e| e.to_string())?;
+        level_scripts::lay(&mut map, scripts, &|ty, name| level.script_value(ty, name))
+    }
+
+    /// Give the map just opened the level `doc` says, with its scripts
+    /// compiled. All of it, or the map stays as it opened.
+    fn show_level_doc(&mut self, doc: &LevelDoc) -> Result<(), String> {
+        let mut writes = LevelWrites::default();
+        if let Some(scripts) = &doc.scripts {
+            let level = self.session.level_with(doc).map_err(|e| e.to_string())?;
+            let made = self.compiled_scripts(&level, scripts)?;
+            writes.scripts = Some((made.patches.clone(), grown(&made)));
+        }
+        if let Some(recordings) = &doc.recordings {
+            let source = self.session.source().ok_or("no map is open")?;
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            writes.recordings = Some(recorded(level_recordings::lay(&mut map, recordings)?));
+        }
+        self.session.open_level(doc, writes).map_err(|e| e.to_string())?;
+        // The Scripts tool reads them from the level, the recordings too.
+        #[cfg(feature = "native")]
+        if doc.scripts.is_some() || doc.recordings.is_some() {
+            self.scripts.for_rev = None;
+        }
+        #[cfg(feature = "native")]
+        if doc.cameras.is_some() {
+            (self.cinematics.for_rev, self.cinematics.read_rev) = (None, None);
+        }
+        Ok(())
+    }
+
+    /// Whether the level's scripts compile against the level as it is now:
+    /// a thing they name may have another name since. The build would refuse
+    /// the whole package, so the level is not saved then.
+    fn check_level_scripts(&self) -> Result<(), String> {
+        let Some(level) = self.session.scenario() else { return Ok(()) };
+        let Some(scripts) = level.scripts_doc() else { return Ok(()) };
+        match self.compiled_scripts(level, scripts) {
+            Ok(_) => Ok(()),
+            Err(why) => Err(format!("the level: {why}. Change the script or the name it says, then save again")),
+        }
+    }
+
     /// Show the level the enabled packages have for the open map.
     fn open_level_item(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
             return;
         };
-        let mut docs = self.level_docs(&map).into_iter();
-        let Some((pkg, doc)) = docs.next() else {
+        // The documents the enabled local packages have for it, in load
+        // order.
+        let mut docs = self.level_items(&map, Kind::Level).into_iter();
+        let Some((pkg, text)) = docs.next() else {
             return;
         };
-        let read = doc.and_then(|d| self.session.open_level(&d).map_err(|e| e.to_string()));
+        let shown = package_label(&pkg);
+        let read = text.clone().and_then(|t| LevelDoc::parse(&t)).and_then(|d| self.show_level_doc(&d));
         match &read {
-            Ok(()) => self.info(format!("{map}: the level saved in {pkg}")),
+            Ok(()) => self.info(format!("{map}: the level saved in {shown}")),
             Err(why) => self.notice(format!(
-                "{map}: the level saved in {pkg} is not shown ({why}). Save leaves it as it is"
+                "{map}: the level saved in {shown} is not shown ({why}). Save leaves it as it is"
             )),
         }
-        self.level_file = LevelFile {
-            package: Some(pkg.clone()),
-            unread: read.err(),
-            ..LevelFile::default()
-        };
         for (other, _) in docs {
             self.notice(format!(
-                "{map}: {other} also has a level for it. A map takes one, so {pkg}'s is used"
+                "{map}: {} also has a level for it. A map takes one, so {shown}'s is used",
+                package_label(&other)
             ));
         }
+        self.level_file = LevelFile {
+            package: Some(pkg),
+            unread: read.err(),
+            text: text.ok(),
+            ..LevelFile::default()
+        };
+    }
+
+    /// Look at where the open level's documents are now, before a save: one
+    /// may have been moved to another package, or taken out of its own.
+    pub(super) fn settle_level_home(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
+            return;
+        };
+        let file = &self.level_file;
+        let level = self.home_now(&map, Kind::Level, &level_doc::file(&map), file.package.as_deref(), file.text.as_deref());
+        let flocks = &file.creatures;
+        let creatures = self.home_now(&map, Kind::Creatures, &creatures_doc::file(&map), flocks.package.as_deref(), flocks.text.as_deref());
+        // One that did not open is no more in the way once it is gone.
+        if level.is_none() {
+            self.level_file.unread = None;
+        }
+        if creatures.is_none() {
+            self.level_file.creatures.unread = None;
+        }
+        self.level_file.package = level;
+        self.level_file.creatures.package = creatures;
+    }
+
+    /// The package that has the document of `kind` for `map` which was read
+    /// from `package` as `text`, or was written there: that one, or one that
+    /// has the same text for it.
+    fn home_now(&self, map: &str, kind: Kind, file: &str, package: Option<&str>, text: Option<&str>) -> Option<String> {
+        if let Some(package) = package {
+            match package_doc::item_file(&self.data_root(), package, kind, file) {
+                Ok(None) => {}
+                // A package that does not read says so in the save.
+                Ok(Some(_)) | Err(_) => return Some(package.to_owned()),
+            }
+        }
+        let text = text?;
+        let there = self.level_items(map, kind).into_iter();
+        there.filter(|(_, has)| has.as_deref() == Ok(text)).map(|(pkg, _)| pkg).next()
     }
 
     /// The recipe file of the open level's paths in its package.
@@ -277,10 +399,10 @@ impl App {
         self.tool_store().level_paths_file(self.session.map_name()?)
     }
 
-    /// Save the open level's placements as a level document: in the package
-    /// that has it, else in `target`. The patches read into it leave their
-    /// packages then. Answers what to say of it; none when there was
-    /// nothing to write.
+    /// Save what was changed of the open level ([`kept`]) as a level
+    /// document: in the package that has it, else in `target`. The
+    /// patches read into it leave their packages then. Answers what to say
+    /// of it; none when there was nothing to write.
     pub(super) fn save_level(&mut self, target: &str) -> Result<Option<String>, String> {
         let saved = self.save_level_item(target)?;
         let mut said: Vec<String> = saved.into_iter().collect();
@@ -329,26 +451,29 @@ impl App {
     /// [`Self::save_level`]'s document.
     fn save_level_item(&mut self, target: &str) -> Result<Option<String>, String> {
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        self.check_level_scripts()?;
         let doc = self.session.level_doc().map_err(|e| e.to_string())?;
         let home = self.level_file.package.clone();
         if doc.is_none() && home.is_none() {
             return Ok(None);
         }
         if home.is_none()
-            && let Some((other, _)) = self.level_docs(&map).first()
+            && let Some((other, _)) = self.level_items(&map, Kind::Level).first()
         {
+            let other = package_label(other);
             return Err(format!(
                 "the placements: {other} already has a level for {map}, which is not the one shown. Open {map} again to edit it"
             ));
         }
         let pkg = home.unwrap_or_else(|| target.to_owned());
+        let shown = package_label(&pkg);
         if let Some(why) = &self.level_file.unread {
             // The level shown is the map's own: with no edits there is
             // nothing to save, and the package keeps what it has.
             return match doc {
                 None => Ok(None),
                 Some(_) => Err(format!(
-                    "the placements: {pkg} has a level for {map} that did not open ({why}), and saving would replace it. Take its level item out of {pkg} first"
+                    "the placements: {shown} has a level for {map} that did not open ({why}), and saving would replace it. Take its level item out of {shown} first"
                 )),
             };
         }
@@ -357,6 +482,7 @@ impl App {
         } else {
             Did::TookOut
         };
+        let what = doc.as_ref().map(kept).unwrap_or_default();
         let text = doc.map(|d| d.to_toml()).transpose()?.unwrap_or_default();
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {
@@ -373,6 +499,7 @@ impl App {
         )
         .map_err(|e| e.to_string())?;
         self.level_file.package = Some(pkg.clone());
+        self.level_file.text = Some(text);
         if changed {
             self.packages_changed();
         }
@@ -389,14 +516,15 @@ impl App {
         }
         if did == Did::TookOut {
             self.level_file.package = None;
+            self.level_file.text = None;
         }
         if !changed && baked {
-            return Ok(Some(format!("saved {map}'s paths in {pkg}")));
+            return Ok(Some(format!("saved {map}'s paths in {shown}")));
         }
         Ok(changed.then(|| match did {
-            Did::Wrote => format!("saved {map}'s placements in {pkg}"),
+            Did::Wrote => format!("saved {map}'s {what} in {shown}"),
             Did::TookOut => {
-                format!("{map}'s placements are the map's own again: took them out of {pkg}")
+                format!("{map} is as the map has it again: took its level out of {shown}")
             }
         }))
     }

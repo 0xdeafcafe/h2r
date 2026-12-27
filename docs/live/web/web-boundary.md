@@ -275,8 +275,8 @@ will be, on fixed, seeded sample data (`web/src/deck/mock.ts`; it says so
 in the filter row). It needs no sign-in and fetches nothing. Run it with
 `bun run dev` in `web/`.
 
-There is no scripted screenshot path for the web app (the only one is the
-editor guide's, `scripts/editor-screenshots.sh`), so this page has no
+There is no scripted screenshot path for the web app (the only one is
+Studio's, `scripts/editor-screenshots.sh`), so this page has no
 picture in `docs/images/`.
 
 ## 4. Decided

@@ -34,10 +34,10 @@ use native_render::HostedFrame;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::Lighting as WorldLook;
 use scenario_edit::render::{Viewport, lock};
-use sky_edit::Veils;
 use timeline::host_clock::Instant;
 
 use super::worn::Worn;
+use crate::app::level_fog::Haze;
 
 /// What a frame's look needs from the document, read before the frame
 /// (natively by `app::environment::level_inputs`).
@@ -57,12 +57,12 @@ pub(crate) struct Inputs {
     pub dressing: Worn,
     /// Its air and mist, where they are not the level's own
     /// (`app::level_fog`).
-    pub air: Option<Arc<Veils>>,
+    pub air: Haze,
 }
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: None }
+        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: Haze::default() }
     }
 }
 
@@ -126,6 +126,8 @@ pub(crate) struct LevelView {
     objects: Option<(String, Loading<ObjectsLayer>)>,
     /// Since when its mist has drifted.
     air_since: Option<Instant>,
+    /// Its mists as the renderer has them.
+    mists: level_mist::LevelMists,
     /// The last frame left the sky or an object out while its pipelines
     /// compiled, or while they loaded.
     pub(crate) warming: bool,
@@ -226,7 +228,7 @@ impl SceneLayer for ObjectsLayer {
             Ok(mut drawn) => {
                 self.error = None;
                 self.warming = drawn.warming;
-                self.left_out = std::mem::take(&mut drawn.placed.left_out);
+                self.left_out = drawn.placed.take_lines();
                 drawn.into_ops()
             }
             Err(why) => {
@@ -552,6 +554,7 @@ impl LevelView {
             }
         }
 
+        let drifted = self.air_since.get_or_insert(started).elapsed().as_secs_f32();
         let level = Level {
             worlds: &worlds,
             objects: (!lit_objects).then_some(&objects),
@@ -559,7 +562,8 @@ impl LevelView {
             fog: vp.atmosphere().view_fog,
             camera: level_picture::camera(camera, size),
             dressing: inputs.dressing.0.clone(),
-            air: inputs.air.as_ref().map(|air| (Arc::clone(air), self.air_since.get_or_insert(started).elapsed().as_secs_f32())),
+            air: inputs.air.veils.as_ref().map(|air| (Arc::clone(air), drifted)),
+            mist: inputs.air.mist.as_ref().map(|mist| (self.mists.shown(mist), drifted)),
             scene,
         };
         let level_picture::Drawn { frame: hosted, names, game_world, gaps: mut all } = self.picture.draw(ctx, level, &look, size);
@@ -582,7 +586,7 @@ impl LevelView {
             // The next frame draws what its pipelines were compiling for.
             crate::perf::keep_drawing("level");
         }
-        if inputs.air.as_ref().is_some_and(|air| air.moves()) {
+        if inputs.air.moves() {
             crate::perf::keep_drawing("mist that drifts");
         }
         self.drawn = Some(Drawn {

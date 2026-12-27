@@ -143,7 +143,7 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
 /// is shown, and none of the panes beside it has the focus.
 pub(in crate::ui) fn wave_has_keys(app: &App) -> bool {
     use interact::Panel;
-    !matches!(app.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics)
+    !matches!(app.front_page(), Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky)
         && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
 }
 
@@ -536,7 +536,8 @@ impl Screen for Lips {
                 }
             }
             Front::Silent(why) => {
-                if feedback::empty(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", why, Some(("Show its wave", "Goes to the sound itself")), room) {
+                let act = Some(("Show its wave", "Goes to the sound itself", Bound::Panel("The sound itself")));
+                if feedback::empty_keyed(ui, "lips-silent", Icon::Mouth, "Nothing opens a mouth for this sound", why, act, room) {
                     tag::show(cx.app, "primary");
                 }
             }

@@ -108,3 +108,39 @@ fn map_setup_says_what_a_map_has_for_it_or_that_it_needs_nothing() {
         assert!(h.scene.find("tools-game-type>##rules-map-show").is_err(), "no level to show it on");
     }
 }
+
+/// On a Mac the system menu has the keys first. With the caret in the
+/// script its own rows still answer: Cmd+S saves it and Shift+Cmd+O lists
+/// its names. In that list's search box the menu keeps its own.
+#[test]
+fn the_menus_keys_are_the_scripts_while_it_is_typed_in() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::play::testing::Temp::new("script-menu-keys");
+    let mut app = opened("Slayer");
+    app.set_data_root(t.0.join("data"));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    app.rules.want_cursor = Some(0);
+    frames(&mut h, &mut app, 3);
+    assert!(app.rules.typing, "the caret is in the script");
+    h.step(&mut app, &Step::Type(" ".into())).unwrap();
+    frames(&mut h, &mut app, 2);
+    assert!(app.rules.dirty());
+
+    h.pick_menu_item(&app, "save", true);
+    frames(&mut h, &mut app, 3);
+    assert!(!app.rules.dirty(), "the script is saved");
+    assert!(app.rules.path.as_ref().is_some_and(|p| p.starts_with(&t.0)), "{:?}", app.rules.path);
+    assert!(app.rules.typing, "and typed in still");
+
+    let names = |h: &Headless| h.scene.items.iter().any(|i| i.label.contains("rules-symbols-search"));
+    assert!(!names(&h));
+    h.pick_menu_item(&app, "maps", true);
+    frames(&mut h, &mut app, 3);
+    assert!(names(&h), "the script's names are listed");
+    assert!(!app.dialog_open("scenarios"), "and not the scenarios");
+
+    h.pick_menu_item(&app, "maps", true);
+    frames(&mut h, &mut app, 1);
+    assert!(app.dialog_open("scenarios"), "a search box is no script");
+}

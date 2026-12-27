@@ -1,4 +1,4 @@
-//! The scenario's placements as a level document
+//! The scenario's placements and encounters as a level document
 //! (docs/tools/scenario-edit/level-document.md): what the author changed of
 //! the map's own rows, and the level it makes again when the map opens.
 //!
@@ -8,8 +8,9 @@
 //! lists by the row of the map whose list it is.
 use std::collections::HashMap;
 
-use content::level_doc::{self, Element, Level, LevelDoc, RowId, Rows, Shape};
+use content::level_doc::{self, AreaDoc, Element, LabelDoc, Level, LevelDoc, RowId, Rows, Shape};
 
+use super::ground::{FlagLabel, LabelKind};
 use super::*;
 
 fn declined(why: impl Into<String>) -> Error {
@@ -48,12 +49,12 @@ fn volume_ids(now: &[Vec<u8>], original: &[Vec<u8>]) -> Vec<RowId> {
 }
 
 impl Scenario {
-    fn tag_text(&self, tag: TagRef) -> Option<String> {
+    pub(super) fn tag_text(&self, tag: TagRef) -> Option<String> {
         let name = self.tags.get(&tag.id)?.name.as_deref()?;
         Some(format!("{}:{name}", tags::defs::fourcc_text(tag.group)))
     }
 
-    fn string_text(&self, id: u32) -> Option<&str> {
+    pub(super) fn string_text(&self, id: u32) -> Option<&str> {
         let own = || {
             self.strings
                 .as_ref()?
@@ -235,9 +236,10 @@ impl Scenario {
             .ok_or_else(|| declined("the map's scenario has no path"))
     }
 
-    /// The level document of the scenario's placements, names and volumes
-    /// for map `map`: none when they are the map's own. An added row keeps
-    /// the number the first document gave it.
+    /// The level document of the scenario's placements, names, volumes,
+    /// areas, labels, encounters, scripts, camera points and recordings for
+    /// map `map`: none when they are the map's own. An added row keeps the
+    /// number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
             for id in &b.ids {
@@ -251,11 +253,79 @@ impl Scenario {
         }
         let tag = self.level_tag()?;
         let (source, now) = (self.level_source()?, self.level_now()?);
-        LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)
+        let placed = LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)?;
+        let mut doc = placed.unwrap_or_else(|| LevelDoc::blank(map, &tag, self.level_next));
+        let flags = Self::flags_of(&now);
+        doc.areas = self.areas_doc(flags);
+        doc.labels = self.labels_doc(flags);
+        doc.encounters = self.encounters_doc()?;
+        doc.scripts = self.scripts_doc().cloned();
+        // What it can't say stays in `edits_beyond_lines`.
+        doc.cameras = self.cameras_doc().unwrap_or_default();
+        doc.recordings = self.recordings_doc().cloned();
+        Ok((!doc.is_empty()).then_some(doc))
+    }
+
+    /// The row ids of the flags of `level`.
+    fn flags_of(level: &Level) -> &[RowId] {
+        let mut lists = level_doc::shapes().iter().zip(&level.blocks);
+        lists
+            .find(|(s, _)| s.kind == Some(BlockKind::NetgameFlags))
+            .map_or(&[][..], |(_, rows)| rows.ids.as_slice())
+    }
+
+    /// The flags whose area is not the one the map was opened with; their
+    /// row ids are `flags`.
+    fn areas_doc(&self, flags: &[RowId]) -> Vec<AreaDoc> {
+        let block = self.block(BlockKind::NetgameFlags);
+        let changed = flags.iter().enumerate().filter_map(|(i, flag)| {
+            let id = block.placement_id(i)?;
+            let (was, now) = (self.areas_opened.get(&id), self.areas.get(&id));
+            (was != now).then(|| AreaDoc {
+                flag: flag.to_string(),
+                area: now.map_or_else(|| level_doc::NO_AREA.to_owned(), ToString::to_string),
+            })
+        });
+        changed.collect()
+    }
+
+    /// What the flags mark for the AI ground.
+    fn labels_doc(&self, flags: &[RowId]) -> Vec<LabelDoc> {
+        let label = |(i, l): (usize, FlagLabel)| LabelDoc {
+            flag: flags[i].to_string(),
+            label: l.kind.text().to_owned(),
+            phase: l.kind.has_phase().then_some(l.phase),
+        };
+        self.flag_labels().into_iter().map(label).collect()
+    }
+
+    /// Give each flag of `labels` its label, and no other one.
+    fn take_labels(&mut self, labels: Vec<(usize, FlagLabel)>) -> Result<()> {
+        self.labels.clear();
+        for (index, label) in labels {
+            self.set_label(index, Some(label))?;
+        }
+        Ok(())
+    }
+
+    /// Whether a flag's area is not the one the map was opened with.
+    pub(super) fn areas_modified(&self) -> bool {
+        self.area_record().unwrap_or_default() != self.areas_loaded
+    }
+
+    /// Give the flags the areas `areas` says.
+    fn take_areas(&mut self, areas: Vec<(usize, Option<&str>)>) -> Result<()> {
+        for (index, text) in areas {
+            let area = text.map(str::parse::<game_markers::Area>).transpose();
+            let area = area.map_err(|e| declined(format!("the area of flag {index}: {e}")))?;
+            self.set_area(index, area)?;
+        }
+        Ok(())
     }
 
     /// Whether the scenario's placements, names or volumes differ from the
-    /// map's own: what a level document holds.
+    /// map's own: what a level document holds besides the flags' areas and
+    /// the encounters.
     pub fn level_modified(&self) -> bool {
         self.blocks
             .iter()
@@ -264,11 +334,15 @@ impl Scenario {
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
     }
 
-    /// Make the placements what `doc` says. For a scenario as its map has
-    /// it: one with edits is refused, and a document that does not fit the
-    /// map changes nothing.
+    /// Make the placements, the areas and the encounters what `doc` says.
+    /// For a scenario as its map has it: one with edits is refused, and a
+    /// document that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
-        if self.level_modified() {
+        let marked = self.areas_modified() || !self.flag_labels().is_empty();
+        let scripted = self.scripts_doc().is_some() || !self.script_patches.is_empty() || !self.script_grown.is_empty();
+        let recorded = self.recordings_doc().is_some() || !self.recordings_said();
+        let marked = marked || recorded || !self.cinematic_patches.is_empty();
+        if self.level_modified() || marked || scripted || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -281,23 +355,17 @@ impl Scenario {
         let source = self.level_source()?;
         doc.check_source(&source).map_err(declined)?;
         let level = doc.apply(&source).map_err(declined)?;
+        let areas = doc.flag_areas(&level).map_err(declined)?;
+        let mut labels = Vec::new();
+        for l in &doc.labels {
+            let at = LevelDoc::flag_at(&level, &l.flag).map_err(declined)?;
+            let kind = LabelKind::of(&l.label)
+                .ok_or_else(|| declined(format!("{:?} is not a label of a flag", l.label)))?;
+            let phase = l.phase.unwrap_or(0);
+            labels.push((at, FlagLabel { kind, phase }));
+        }
         let mut next = self.clone();
-        next.take_level(&source, level)?;
-        next.level_next = next.level_next.max(doc.next);
-        *self = next;
-        Ok(())
-    }
-
-    fn take_level(&mut self, source: &Level, level: Level) -> Result<()> {
-        let by_text: HashMap<String, TagRef> = self
-            .tags
-            .iter()
-            .map(|(id, info)| TagRef {
-                group: info.group,
-                id: *id,
-            })
-            .filter_map(|tag| Some((self.tag_text(tag)?, tag)))
-            .collect();
+        let by_text = next.tags_by_text();
         let find = |text: &str| {
             by_text.get(text).copied().ok_or_else(|| {
                 declined(format!(
@@ -305,6 +373,44 @@ impl Scenario {
                 ))
             })
         };
+        next.take_level(&source, level, &find)?;
+        next.take_areas(areas)?;
+        next.take_labels(labels)?;
+        if let Some(encounters) = &doc.encounters {
+            next.take_encounters(encounters, &find)?;
+        }
+        // The scripts' tables come with [`Self::set_script_changes`], from
+        // whoever compiles them, and the recordings' bytes with
+        // [`Self::set_recording_changes`].
+        next.keep_scripts(doc.scripts.clone());
+        next.keep_recordings(doc.recordings.clone());
+        if let Some(cameras) = &doc.cameras {
+            let patches = self.camera_patches(cameras).map_err(declined)?;
+            next.set_cinematic_changes(patches)?;
+        }
+        next.level_next = next.level_next.max(doc.next);
+        *self = next;
+        Ok(())
+    }
+
+    /// The map's tags by the text a document names them with.
+    fn tags_by_text(&self) -> HashMap<String, TagRef> {
+        self.tags
+            .iter()
+            .map(|(id, info)| TagRef {
+                group: info.group,
+                id: *id,
+            })
+            .filter_map(|tag| Some((self.tag_text(tag)?, tag)))
+            .collect()
+    }
+
+    fn take_level(
+        &mut self,
+        source: &Level,
+        level: Level,
+        find: &dyn Fn(&str) -> Result<TagRef>,
+    ) -> Result<()> {
         self.names.entries = level.names;
         for (at, (shape, rows)) in level_doc::shapes().iter().zip(&level.blocks).enumerate() {
             let was = &source.blocks[at];
@@ -318,7 +424,7 @@ impl Scenario {
                     RowId::Source(n) => Some((&was.elements[*n as usize], &original[*n as usize])),
                     RowId::Added(_) => None,
                 };
-                entries.push(self.level_bytes(shape, e, own, &original, &find)?);
+                entries.push(self.level_bytes(shape, e, own, &original, find)?);
             }
             let Some(kind) = shape.kind else {
                 self.volume_blocks[at - self.blocks.len()].entries = entries;
@@ -394,7 +500,7 @@ impl Scenario {
     }
 
     /// The string ID of `text`, which the map's table must have.
-    fn known_string(&self, text: &str) -> Result<u32> {
+    pub(super) fn known_string(&self, text: &str) -> Result<u32> {
         let index = self
             .strings
             .as_ref()

@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static ON: AtomicBool = AtomicBool::new(true);
 
+/// Why a command that asks for a file is off where no dialog can open.
+pub(super) const NO_WINDOW: &str = "File pickers open in the window only";
+
 /// Whether a picker opens a dialog. A run sets it once, before its first
 /// frame.
 pub fn set(on: bool) {
@@ -60,6 +63,14 @@ impl FileDialog {
     pub fn save_file(self) -> Option<PathBuf> {
         self.0?.save_file()
     }
+}
+
+/// Where to write the map the HUD page has open, with the changes to its
+/// HUDs.
+pub fn hud_map(app: &crate::app::App) -> Option<PathBuf> {
+    let name = app.hud.own()?.name.split(' ').next().unwrap_or("map").to_owned();
+    let dialog = FileDialog::new().set_title("Save map with HUD edits as").add_filter("Map", &["map"]);
+    dialog.set_file_name(format!("{name}_hud.map")).save_file()
 }
 
 #[cfg(test)]

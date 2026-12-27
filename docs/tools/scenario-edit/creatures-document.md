@@ -18,7 +18,7 @@ the map's scenario.
 
 They are not in the [level document](level-document.md), which a flock depends
 on: the area it stays in is one of the level's trigger volumes, and those are
-the level document's, saved beside it.
+the level document's.
 
 ## The file
 

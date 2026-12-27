@@ -131,6 +131,7 @@ impl App {
     /// The first permutation of the `snd!` `path`, decoded once a map. What
     /// is still read from the disc is not kept.
     pub(super) fn cinematic_sound(&mut self, path: &str) -> Result<Arc<Clip>, String> {
+        self.sync_tags();
         let of = (self.sound_key(TagId::NULL).0, self.session.world_rev());
         let voices = &mut self.cinematics.voices;
         if voices.of.as_ref() != Some(&of) {

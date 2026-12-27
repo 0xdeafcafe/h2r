@@ -50,10 +50,10 @@ impl Drawing {
     pub(super) fn passes(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, [w, h]) = (cx.ui, cx.room);
         let p = &cx.app.profiler;
-        let why = p.trouble(Reader::Drawing);
+        let why = p.trouble(Reader::Drawing).map(crate::plain::told);
         let Some((r, d)) = p.showing().and_then(|r| Some((r, r.drawing.as_ref()?))) else {
             let act = p.paired().then_some(("Look at one frame", "Asks the game for the next frame's passes and draws"));
-            let hint = why.unwrap_or("Every draw of a frame is listed only when it is asked for");
+            let hint = why.as_deref().unwrap_or("Every draw of a frame is listed only when it is asked for");
             if feedback::empty(ui, "profiler-no-drawing", Icon::Mesh, "No frame has been looked at", hint, act, [w, h]) {
                 run(cx.app, super::Does::Look);
             }

@@ -32,6 +32,8 @@ pub struct Moves {
     /// World units a second.
     pub speed: f32,
     pub glow: f32,
+    /// How much of the light on it comes back, over its colour.
+    pub takes: f32,
 }
 
 /// The ground a mist lies on.
@@ -55,9 +57,9 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
         sight: 12.0.into(),
         colour: colour.into(),
         soft: 0.6,
-        moves: Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 },
+        moves: Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0, takes: 1.0 },
     };
-    let moves = |torn: f32, size: f32, towards: f32, speed: f32| Moves { torn, size, towards, speed, glow: 0.0 };
+    let moves = |torn: f32, size: f32, towards: f32, speed: f32| Moves { torn, size, towards, speed, glow: 0.0, takes: 1.0 };
     let over = |keys: &[(f64, f32)]| -> Number { keyed(&keys.iter().map(|k| (k.0, on.low + k.1)).collect::<Vec<_>>()) };
     Some(match name {
         "dawn mist" => {
@@ -96,15 +98,16 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
             (Fog { colour: own([0.13, 0.16, 0.09]), ..air(4.0, 95.0, 0.78) }, mist)
         }
         // A brown haze over what is far, and green mist that is brightest on
-        // the ground.
+        // the ground. Its moon is dim and orange: it takes more of that than
+        // its colour says, and glows.
         "graveyard" => {
             let mist = Lies {
-                sight: 9.0.into(),
-                moves: Moves { glow: 0.6, ..moves(0.3, 9.0, 20.0, 0.25) },
-                soft: 0.65,
-                ..lies(3.2, [0.13, 0.30, 0.07])
+                sight: 18.0.into(),
+                moves: Moves { glow: 1.25, takes: 5.0, ..moves(0.45, 12.0, 20.0, 0.25) },
+                soft: 1.0,
+                ..lies(2.6, [0.075, 0.125, 0.045])
             };
-            (Fog { colour: own([0.10, 0.045, 0.04]), ..air(12.0, 190.0, 0.82) }, mist)
+            (Fog { colour: own([0.065, 0.025, 0.032]), ..air(12.0, 190.0, 0.82) }, mist)
         }
         "blizzard" => {
             let mist = Lies {
@@ -234,7 +237,7 @@ fn valley(x: f32, y: f32) -> f32 {
     sides + knolls * smooth(across.abs() / 14.0) + back
 }
 
-const VALLEY: Ground = Ground { low: 0.0, high: 16.0 };
+pub(crate) const VALLEY: Ground = Ground { low: 0.0, high: 16.0 };
 
 /// A preset's air and level mist at an hour, seen over a small valley, four
 /// bytes a pixel from the top left.
@@ -243,14 +246,14 @@ pub fn picture(name: &str, hour: f32, width: usize, height: usize) -> Result<Vec
     for op in give(&sky, name)? {
         sky.apply(&op)?;
     }
-    shown(&sky, &plane(name, &VALLEY)?, hour, width, height)
+    shown(&sky, Some(&plane(name, &VALLEY)?), hour, width, height)
 }
 
 /// The valley under a sky's own fog and a level mist.
-fn shown(sky: &Sky, mist: &Plane, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
+pub(crate) fn shown(sky: &Sky, mist: Option<&Plane>, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let now = sky.drawn(hour, 0.0, Pictures::default())?;
     let light = now.light();
-    let veils = Veils { mists: vec![mist.veil()], ..now.veils() };
+    let veils = Veils { mists: mist.map(Plane::veil).into_iter().collect(), ..now.veils() };
     // The air ends at the sky; mist stands before it.
     let before_sky = Veils { airs: Vec::new(), ..veils.clone() };
     let eye = [-34.0, 2.0, 5.2];

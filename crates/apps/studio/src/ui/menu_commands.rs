@@ -4,7 +4,8 @@
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
 use super::screens::playlists;
-use super::{Studio, frame, hud, interact, screens};
+use super::{Studio, file_dialog, frame, interact, screens};
+use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -16,9 +17,9 @@ impl Studio {
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
             OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
-            | ImportMesh | ReplaceStructure | ExportStructure
+            | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
-            OpenSource | OpenFolder => None,
+            OpenSource | OpenFolder | ImportWav | ImportModel => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
             ShareMap => app.share_map_off(),
             // Local packages open with no scenario; its own are listed when one is.
@@ -27,9 +28,8 @@ impl Studio {
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
-            ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
-            ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
-                .then_some("Edit a HUD widget before exporting"),
+            ExportHud => (!app.hud.own().is_some_and(|s| !s.edited().is_empty()))
+                .then_some("Change a HUD of a map picked on the HUD page first"),
             ImportPng => (!screens::picture::is_open(app, true)).then_some("Open a picture you can paint on"),
             ExportPng => (!screens::picture::is_open(app, false)).then_some("Open a picture"),
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
@@ -40,11 +40,13 @@ impl Studio {
             Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
             Pause | Resume => {
                 let view = self.play.play.displayed_link(app);
-                match (item == Pause, view.paused) {
-                    (true, true) => Some("The game is already paused"),
-                    (false, false) => Some("The game is not paused"),
-                    (true, false) => Request::Pause.refusal(&view),
-                    (false, true) => Request::Resume.refusal(&view),
+                // The two ask for what F6 does: one of them is on.
+                match (item == Pause, self.play.pause_ask(app, &view, false)) {
+                    (true, Some(Request::Resume | Request::Mode { play: true, .. })) => Some("The game is already paused"),
+                    (false, Some(Request::Pause | Request::Mode { play: false, .. })) => Some("The game is not paused"),
+                    (_, Some(ask)) => ask.refusal(&view),
+                    (true, None) => view.controls.pause,
+                    (false, None) => view.controls.resume,
                 }
             }
             // The held editor game can step without a session pause.
@@ -107,8 +109,10 @@ impl Studio {
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
             DeviceBuilds => screens::devices::open(app),
-            ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
+            ExportHud => actions.extend(file_dialog::hud_map(app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
+            ImportWav => made_from_file(app, self.dialogs, MakeKind::Sound),
+            ImportModel => made_from_file(app, self.dialogs, MakeKind::Model),
             ImportPng => screens::picture::bring_in(app),
             ExportPng => actions.extend(screens::picture::write_out(app).map(Action::Bitmap)),
             ExportPlaylist => actions
@@ -137,8 +141,7 @@ impl Studio {
                     app.error(why);
                 }
             }
-            Pause => self.play.play.request(Request::Pause),
-            Resume => self.play.play.request(Request::Resume),
+            Pause | Resume => self.play.pause_or_resume(app, false),
             Step => self.play.step_by(app.pairing.inspect.step_ticks()),
             Edit => self
                 .play
@@ -199,6 +202,25 @@ impl Studio {
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
         app.window_menus.checked = checked;
+    }
+}
+
+/// File > New, Sound from a file and Model from a file: a file dialog, then
+/// `App::make_import` into the package saves go to, under the file's name.
+/// It opens where it is edited.
+fn made_from_file(app: &mut App, dialogs: bool, kind: MakeKind) {
+    if !dialogs {
+        return;
+    }
+    let (title, name, ends): (&str, &str, &[&str]) = match kind {
+        MakeKind::Model => ("Choose a model", "Model source", &["yaml", "yml"]),
+        _ => ("Choose a sound", "WAV", &["wav"]),
+    };
+    let Some(file) = crate::ui::file_dialog::FileDialog::new().set_title(title).add_filter(name, ends).pick_file() else { return };
+    let made = app.save_package(None).and_then(|package| app.make_import(kind, &file, &package, ""));
+    match made {
+        Ok(said) => app.info(said),
+        Err(why) => app.error(why),
     }
 }
 

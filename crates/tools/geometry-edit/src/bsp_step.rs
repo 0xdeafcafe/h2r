@@ -46,9 +46,11 @@ pub fn changes_surface(op: &MeshOp) -> bool {
             | MeshOp::SetWeights { .. }
             | MeshOp::UvSelectIsland
             | MeshOp::UvPin { .. }
+            | MeshOp::UvPinCorners { .. }
             | MeshOp::UvTransform { .. }
             | MeshOp::UvProject { .. }
             | MeshOp::UvPlace { .. }
+            | MeshOp::UvSeam { .. }
             | MeshOp::UvUnwrap { .. }
     )
 }
@@ -189,7 +191,7 @@ impl GeometrySession {
     pub fn rebuild_collision(&mut self, tag: TagId) -> Result<(), String> {
         let target = self.collision_rebuild_target(tag)?;
         let change = self.level_over(target, &[])?;
-        self.record(self.state.clone(), None);
+        self.record(self.state.clone(), None, "rebuild the collision");
         self.put_level(tag, change);
         self.rev += 1;
         Ok(())

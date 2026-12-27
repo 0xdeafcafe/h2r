@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound};
 
 pub(crate) mod catalogue;
 mod actions;
@@ -36,7 +36,7 @@ pub mod popup_anchor;
 pub use popup_anchor::{begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from};
 use popup_anchor::next_window_bounds;
 pub mod page_head;
-pub use page_head::{page_head, stat_line};
+pub use page_head::page_head;
 pub mod card;
 pub use card::{CardHead, card, card_filling, card_filling_above};
 pub mod dock;
@@ -44,8 +44,6 @@ pub mod scrub;
 pub use scrub::{Scrub, Transport, scrub_bar, transport};
 pub mod anchored;
 pub use anchored::{Anchor, Host, anchored_window, toast_window};
-mod framing;
-pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -351,23 +349,28 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
 pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    dropdown(ui, text, id, tip, None, || false, || {})
+    dropdown(ui, text, id, (tip, Bound::None), None, || false, || {})
 }
 
-/// A menu that can also open when a drag crosses its button. The caller
-/// checks the last item's bounds after the button is drawn.
+/// [`menu`], with the keys that open the same list.
+pub(super) fn menu_key<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, key: Bound) -> Option<popup_anchor::AnchoredPopup<'ui>> {
+    dropdown(ui, text, id, (tip, key), None, || false, || {})
+}
+
+/// A [`menu_key`] that can also open when a drag crosses its button. The
+/// caller checks the last item's bounds after the button is drawn.
 pub(super) fn drop_menu<'ui>(
-    ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
+    ui: &'ui Ui, text: &str, id: &str, tip: &str, key: Bound, drag_over: impl FnOnce() -> bool,
 ) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    dropdown(ui, text, id, tip, None, drag_over, || {})
+    dropdown(ui, text, id, (tip, key), None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
 pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
+    dropdown(ui, text, id, (tip, Bound::None), Some(ui.content_region_avail()[0]), || false, || {})
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, (tip, key): (&str, Bound), field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -380,7 +383,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
-        tips::says(ui, tip);
+        tips::says_key(ui, tip, key);
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
@@ -943,9 +946,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     // Breadcrumbs name assets: two open tags can share a leaf name.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")
-        // So are the Imports page's: Halo 1 and Halo 3.
-        && !d.label.contains("###imports-game-")) {
+        && !d.label.contains("###here-tabs-")) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;
@@ -1209,7 +1210,7 @@ mod tests {
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
-        crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
+        crate::probe::Item { label: label.into(), window: window.into(), ..Default::default() }
     }
 
     #[test]

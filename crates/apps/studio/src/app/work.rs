@@ -45,6 +45,7 @@ pub enum Kind {
     Level,
     Scripts,
     Cinematics,
+    Sky,
     Tag,
     Package,
     /// Something of a package that is not a tag of a level.
@@ -57,6 +58,13 @@ pub enum Kind {
     Variant,
     Film,
     Screenshot,
+}
+
+impl Kind {
+    /// The level itself, or a page that is part of it.
+    pub fn of_level(self) -> bool {
+        matches!(self, Self::Level | Self::Scripts | Self::Cinematics | Self::Sky)
+    }
 }
 
 /// One document that was in front.
@@ -115,8 +123,9 @@ impl Item {
         match self.kind {
             Kind::Level if !self.entry.is_empty() => "Level, yours".to_owned(),
             Kind::Level => "Level".to_owned(),
-            Kind::Scripts => format!("Scripts of {}", self.map),
-            Kind::Cinematics => format!("Cinematics of {}", self.map),
+            Kind::Scripts => format!("Scripts of {}", self.title),
+            Kind::Cinematics => format!("Cinematics of {}", self.title),
+            Kind::Sky => format!("Sky of {}", self.title),
             Kind::Tag => self.group_code().map_or_else(|| "Tag".to_owned(), kinds::group_label),
             Kind::Package => "Package".to_owned(),
             Kind::Thing => "In a package".to_owned(),
@@ -150,8 +159,8 @@ impl Item {
     fn touched_by(&self, row: &Row) -> bool {
         match (self.kind, row) {
             (Kind::Package, _) => true,
-            (Kind::Level | Kind::Scripts | Kind::Cinematics, Row::Field(f)) => of_map(&f.maps, &self.map),
-            (Kind::Level | Kind::Scripts | Kind::Cinematics, Row::Patch(p)) => p.after.as_ref().or(p.before.as_ref()).is_some_and(|p| of_map(&p.maps, &self.map)),
+            (kind, Row::Field(f)) if kind.of_level() => of_map(&f.maps, &self.map),
+            (kind, Row::Patch(p)) if kind.of_level() => p.after.as_ref().or(p.before.as_ref()).is_some_and(|p| of_map(&p.maps, &self.map)),
             (Kind::Tag, Row::Field(f)) => self.tag() == Some(f.key.as_str()),
             (Kind::Tag, Row::Patch(p)) => self.tag() == Some(p.key.as_str()),
             (_, Row::File(f)) => f.file.rsplit(['/', '\\']).next() == Some(self.title.as_str()),
@@ -362,6 +371,7 @@ impl App {
             Page::World => of_level(Kind::Level),
             Page::Scripts => of_level(Kind::Scripts),
             Page::Cinematics => of_level(Kind::Cinematics),
+            Page::Sky => of_level(Kind::Sky),
             Page::Tag => {
                 let link = self.frame.chain.current()?;
                 let Address::Tag { key, .. } = &link.address else { return None };
@@ -377,7 +387,7 @@ impl App {
             Page::Link(_) => return None,
             Page::Doc(doc) => self.work_doc(doc)?,
         };
-        let level = matches!(item.kind, Kind::Level | Kind::Scripts | Kind::Cinematics) || matches!(page, Page::Doc(Doc::Tag(_) | Doc::Hud));
+        let level = item.kind.of_level() || matches!(page, Page::Doc(Doc::Tag(_) | Doc::Hud));
         if level {
             item.map = self.loaded_map().or_else(|| self.loaded_halo1())?.to_owned();
             item.entry = self.opened_package().unwrap_or_default().to_owned();
@@ -387,7 +397,7 @@ impl App {
             }
         }
         item.title = match item.kind {
-            Kind::Level | Kind::Scripts | Kind::Cinematics => item.map.clone(),
+            kind if kind.of_level() => self.name_of_opened(&item.map, item.opened().as_ref()),
             Kind::Film | Kind::Screenshot => frame::short_name(&Address::parse(&item.key).ok()?),
             Kind::Tag => {
                 let name = item.tag()?.rsplit('\\').next().unwrap_or_default().to_owned();
@@ -410,7 +420,7 @@ impl App {
                 let key = self.doc_key(doc);
                 return key.starts_with("game-type:").then(|| Item { key, kind: Kind::GameType, ..Item::default() });
             }
-            Doc::Hud if self.hud.session.is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
+            Doc::Hud if self.hud.own().is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
             Doc::Ui if self.ui_screens.pick.is_some() => return Some(Item { key: "ui".into(), kind: Kind::Menu, ..Item::default() }),
             Doc::Playlists if self.hoppers.is_open() => return Some(Item { key: "playlists".into(), kind: Kind::Playlists, ..Item::default() }),
             Doc::Package => Kind::Package,
@@ -486,10 +496,11 @@ impl App {
         let known: Vec<_> = list.iter().filter(|i| i.kind == Kind::Level).filter_map(|i| i.opened()?.identity()).collect();
         list.extend(recent.iter().filter(|r| r.with.identity().is_none_or(|id| !known.contains(&id))).filter_map(Item::of_level));
         list.sort_by_key(|i| std::cmp::Reverse(i.at));
+        let mut list: Vec<Item> = list.into_iter().map(|item| self.with_level_name(item)).collect();
         for item in &mut list {
             item.unsaved = match item.kind {
                 Kind::Level => self.level_is_open(item) && self.doc_dirty(Doc::Map),
-                Kind::Scripts | Kind::Cinematics => false,
+                Kind::Scripts | Kind::Cinematics | Kind::Sky => false,
                 _ => open.iter().any(|(key, id, doc)| (*key == item.key || *id == item.key) && self.doc_dirty(*doc)),
             };
         }
@@ -498,7 +509,19 @@ impl App {
 
     fn work_item(&self, id: &str) -> Option<Item> {
         let kept = self.work.list.now().iter().find(|i| i.id() == id).cloned();
-        kept.or_else(|| self.recent_levels.known().iter().filter_map(Item::of_level).find(|i| i.id() == id))
+        let item = kept.or_else(|| self.recent_levels.known().iter().filter_map(Item::of_level).find(|i| i.id() == id))?;
+        Some(self.with_level_name(item))
+    }
+
+    /// `item` by what its level is called, which may not have been known as
+    /// it was kept.
+    fn with_level_name(&self, item: Item) -> Item {
+        match item.kind {
+            kind if kind.of_level() && !item.map.is_empty() => {
+                Item { title: self.name_of_opened(&item.map, item.opened().as_ref()), ..item }
+            }
+            _ => item,
+        }
     }
 
     /// The name of `id` in the list, or why it is not in it.

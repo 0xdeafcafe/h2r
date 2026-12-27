@@ -153,6 +153,13 @@ fn add_pack(file: &Path, named: &mut HashSet<String>) -> Result<()> {
     Ok(())
 }
 
+/// The hashes of the raw files the texture pack index `file` names.
+pub fn pack_raws(file: &Path) -> Result<HashSet<String>> {
+    let mut named = HashSet::new();
+    add_pack(file, &mut named)?;
+    Ok(named)
+}
+
 /// The hashes the repository at `root` names (module docs), the extent
 /// tables in each of `extents_dirs`, and the texture packs under the data
 /// root beside it (`<root>/../materials`).

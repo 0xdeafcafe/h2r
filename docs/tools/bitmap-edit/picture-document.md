@@ -45,6 +45,25 @@ where the player's colour goes. `Document::set_apart` keeps such an alpha
 out of the blending. Paint over the image leaves it as it was, and only a
 layer marked `fourth` changes it, by how light its paint is.
 
+### Relief
+
+The pixels of a picture of bumps are directions: red along the picture, green
+down it, blue out of it. `Document::set_reliefs` says a picture is one, and
+then a layer added to it is `relief`: its paint is how far a place stands out,
+and it leans the directions under it (`relief.rs`).
+
+| Paint | Does |
+|---|---|
+| white | stands out by two pixels |
+| black | sinks in as far |
+| mid grey, clear | nothing |
+
+Only an edge leans anything, so what is evenly painted has the bumps that were
+there. Opacity and the mask change how far it stands out. A layer of coloured
+pixels put in from elsewhere holds directions of its own and lies over the
+rest, and `Change::Relief` makes either of the other. Two layers of relief
+merge into one; a layer of directions does not merge into one of relief.
+
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
 (`Document::history_bytes`). `Document::as_one` makes the steps of several
@@ -55,7 +74,10 @@ wrote to the same picture, and is no step.
 
 `begin_stroke`, `stroke_to` or `stroke_on` as the pointer moves, then
 `end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
-with `Error::Busy`.
+with `Error::Busy`. After `keep_cover`, `take_cover` has what the stroke
+covered, and `put_through` puts a colour on another picture as far as that.
+`hold_stroke` has the next stroke stay inside a mask as well as the
+selection; `MeshMap::cover_of` makes the one of some of a model's faces.
 
 | Setting | Means |
 |---|---|
@@ -147,6 +169,7 @@ one face.
 |---|---|
 | `at`, `all_at` | the face at a place of the picture, on any copy of one that repeats |
 | `next_at` | the same, and the next one there each time it is asked with the last |
+| `cut` | the same faces with sides that hold nothing together, though they lie in one place |
 | `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
 | `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
 | `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |
@@ -173,10 +196,17 @@ the picture.
 | where another face lies, and the pixel beside that | nothing: `Carried::kept` counts those a moved face wanted |
 | the old place | nothing |
 
-`Holds` says what the numbers are. `Bumps` turn with the face. A `Table` is a
-picture of numbers into 256 of them, which takes the nearest that is as clear.
-`Bitmap::repaint` puts the result in as one step, in a layer that can't be
-painted too.
+`Holds` says what the numbers are. `Bumps` turn with the face.
+
+| The picture | Goes along by |
+|---|---|
+| pixels alone | `Bitmap::repaint` puts the result in as one step, in a layer that can't be painted too |
+| a document | `Document::carry` takes each layer and mask along by itself, as one step, at the size it is painted. What a clear pixel would give of its colour is left out |
+
+A text or a stripe that goes along is pixels from then on. Relief and the
+layers that paint the alpha do not turn. `Document::become_as` makes a changed
+copy of a document one step of it: the change is worked out, and refused if it
+must be, before anything else is done.
 
 ## Recolouring
 

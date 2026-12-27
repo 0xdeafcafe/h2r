@@ -9,6 +9,8 @@ use super::form::{new_area, thing_menu};
 use super::names::{self, Names, TEAMS, severity_icon};
 use crate::app::encounters::{Placing, fresh_name, removal_off};
 use crate::app::encounters_live::Snapshot;
+#[cfg(feature = "native")]
+use crate::app::encounters_live::datum_of;
 use crate::app::EncounterAction as Do;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
@@ -60,6 +62,11 @@ pub(super) struct Shown<'a> {
     pub search: &'a mut String,
     pub focused: bool,
     pub acts: &'a mut Vec<Do>,
+    /// Why nobody can be taken over now, and the live one who was asked for.
+    #[cfg(feature = "native")]
+    pub take_off: Option<&'a str>,
+    #[cfg(feature = "native")]
+    pub take: Option<u32>,
 }
 
 struct Entry {
@@ -243,7 +250,15 @@ impl List {
                 let cells: Vec<&str> = entry.cells.iter().map(String::as_str).collect();
                 let picked = entry.target.is_some() && entry.target == picked_in(self.view, s.selected);
                 let on = row::table_row_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
-                let Some(target) = entry.target else { continue };
+                let Some(target) = entry.target else {
+                    #[cfg(feature = "native")]
+                    if self.view == GAME
+                        && let Some(_menu) = menu::context(ui, &id, &on)
+                    {
+                        take_row(s, GAME, entry.n);
+                    }
+                    continue;
+                };
                 if on.clicked {
                     s.acts.push(Do::Select(Some(target)));
                 }
@@ -257,6 +272,10 @@ impl List {
                     s.acts.push(Do::Remove(target));
                 }
                 if let Some(_menu) = menu::context(ui, &id, &on) {
+                    #[cfg(feature = "native")]
+                    if matches!(self.view, SQUADS | GAME) {
+                        take_row(s, self.view, entry.n);
+                    }
                     thing_menu(ui, target, off, s.acts);
                 }
             }
@@ -272,6 +291,29 @@ impl List {
                 }
             }
         });
+    }
+}
+
+/// The live character of row `n` of `view`: themselves, or the first alive
+/// of the squad.
+#[cfg(feature = "native")]
+fn alive(game: &Snapshot, view: usize, n: usize) -> Option<u32> {
+    let one = if view == GAME { game.actors.get(n) } else { game.actors.iter().find(|a| a.squad == Some(n) && a.unit.is_some()) };
+    u32::from_str_radix(&datum_of(one?.unit.as_deref()?)?, 16).ok()
+}
+
+/// **Take over** in the menu of one who is alive, or of their squad.
+#[cfg(feature = "native")]
+fn take_row(s: &mut Shown<'_>, view: usize, n: usize) {
+    let unit = s.game.and_then(|game| alive(game, view, n));
+    let off = s.take_off.or(match (s.game, unit) {
+        (None, _) => Some("Press In the game first, which reads who is alive"),
+        (_, None) => Some("Nobody of it is alive in the level now"),
+        _ => None,
+    });
+    let does = if view == GAME { "You are them in the running level, until you press Escape" } else { "You are the first of it who is alive, until you press Escape" };
+    if menu::MenuRow::new("squad-take-over", "Take over").does(does).icon(Icon::Players).off(off).show(s.ui) {
+        s.take = unit;
     }
 }
 
@@ -430,6 +472,17 @@ mod tests {
         assert_eq!(order(&all), [2, 0, 1]);
         sort(&mut all, 0, false);
         assert_eq!(order(&all), [1, 0, 2]);
+    }
+
+    #[test]
+    fn a_squad_is_taken_over_by_the_first_of_it_alive() {
+        use crate::app::encounters_live::LiveActor;
+        let one = |squad, unit: Option<&str>| LiveActor { squad, unit: unit.map(str::to_owned), ..LiveActor::default() };
+        let actors = vec![one(Some(2), None), one(None, Some("actor.e1230042")), one(Some(2), Some("actor.e1230044"))];
+        let game = Snapshot { actors, ..Snapshot::default() };
+        assert_eq!(alive(&game, SQUADS, 2), Some(0xe123_0044));
+        assert_eq!((alive(&game, SQUADS, 1), alive(&game, GAME, 0)), (None, None));
+        assert_eq!(alive(&game, GAME, 1), Some(0xe123_0042));
     }
 
     #[test]

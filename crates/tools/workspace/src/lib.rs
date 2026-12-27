@@ -96,6 +96,7 @@ mod bitmap;
 mod bitmap_images;
 mod build;
 mod builders;
+pub mod bumps;
 pub mod card;
 pub mod cache;
 mod convert;
@@ -118,6 +119,7 @@ mod layer;
 pub mod level;
 mod load;
 pub mod loop_file;
+mod map_tail;
 mod map_variants;
 mod maps;
 mod model;
@@ -128,6 +130,7 @@ pub mod h2pkg;
 pub mod patch_layers;
 pub mod patches;
 pub mod journal;
+pub mod picture_names;
 pub mod picture_output;
 pub mod pixels;
 pub mod reach;
@@ -160,6 +163,7 @@ pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
 pub mod colours;
+mod far_copies;
 pub mod stored_colours;
 mod fog_item;
 mod baked_light;
@@ -168,6 +172,8 @@ pub mod stored_picture;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;
+pub mod level_recordings;
+pub mod level_scripts;
 mod rewrite;
 mod sound;
 pub mod stage;
@@ -266,7 +272,7 @@ pub use builders::{
 pub use content::package::Refusal;
 pub use convert::{
     CONVERTERS, ConvertFailed, ConvertSpec, Converted, Converter, Input, InputOff, ItemStamp, Ran,
-    STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
+    STAMPS_DIR, Skipped, Stamp, Told, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
 };
 pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};

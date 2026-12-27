@@ -21,7 +21,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM
-            | m::GET_STARTED_READ | m::GUIDE_READ | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
+            | m::GET_STARTED_READ | m::GUIDE_READ | m::GAMES_LIST | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::CONTENT_LIST | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
             | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_ROWS | m::CHANGE_DISC
@@ -52,7 +52,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::CREATURE_LIST | m::CREATURE_KINDS
             | m::SCRIPT_BUILTINS | m::RULES_GET | m::RULES_VIEW | m::ANIM_LIST
             | m::ANIM_GRAPH | m::ANIM_GRAPH_FIND | m::ANIM_GRAPH_CLIP | m::ANIM_MOUTH_AUTO | m::RIG_READ
-            | m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_FILE_READ | m::MODEL_PHYSICS_SHAPES
+            | m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_WRAP_READ | m::MODEL_NEEDS | m::MODEL_FILE_READ | m::MODEL_BUILD_PARTS | m::MODEL_PHYSICS_SHAPES
             | m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK
             | m::REFERENCE_SAMPLE | m::REFERENCE_BRIEF | m::REFERENCE_SOURCES | m::GEOMETRY_SURVEY
             | m::REFERENCE_ARTICLES | m::REFERENCE_ARTICLE | m::REFERENCE_ARTICLES_CHECK

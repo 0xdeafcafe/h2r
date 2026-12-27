@@ -265,6 +265,51 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
     Ok(out)
 }
 
+/// The models made of files with parts that were changed (`app::modeling`'s
+/// `own`), in the files `filed` puts in the package `list` is of.
+#[derive(Default)]
+struct FiledShapes {
+    models: Vec<TagId>,
+    /// The files that were in the package already, and are written again.
+    again: Vec<String>,
+    /// What was not put in, and why.
+    failed: Vec<String>,
+}
+
+fn file_shapes(doc: &TagDoc, shapes: Vec<super::modeling::OwnShape>, list: &[Patch], filed: &mut FiledCopies) -> FiledShapes {
+    let mut out = FiledShapes::default();
+    for shape in shapes {
+        let name = edit_lines::tag_ref(doc, shape.model).unwrap_or_default();
+        let patch = list.iter().find(|p| p.tag.eq_ignore_ascii_case(&name) && p.new.as_ref().is_some_and(|n| n.is_mesh()));
+        let there = patch.and_then(|p| Some((p, &p.new.as_ref()?.source)));
+        let new = there.and_then(|(_, file)| filed.files.iter_mut().find(|(f, _)| f == file));
+        if new.is_none() && !shape.unsaved {
+            continue;
+        }
+        let glb = match shape.glb {
+            Ok(glb) => glb,
+            Err(why) => {
+                out.failed.push(format!("the shape of {name}: {why}"));
+                continue;
+            }
+        };
+        match (new, there) {
+            (Some((_, bytes)), _) => *bytes = glb,
+            (None, Some((patch, file))) => {
+                out.again.push(file.clone());
+                filed.files.push((file.clone(), glb));
+                filed.tags.push((shape.model, patch.id.clone()));
+            }
+            (None, None) => {
+                out.failed.push(format!("the shape of {name}: another package makes it. Have edits go to that one, and save again"));
+                continue;
+            }
+        }
+        out.models.push(shape.model);
+    }
+    out
+}
+
 /// Take what the page does not show out of `patches`, and say it once for
 /// each package. What is placed is read as the level opens
 /// (`App::read_level_patches`), and a line for every map is not for one that
@@ -274,7 +319,10 @@ fn not_shown(doc: &TagDoc, patches: &mut Vec<(String, Patch)>) -> Vec<String> {
     let mut said: BTreeMap<String, usize> = BTreeMap::new();
     let mut copies: BTreeSet<String> = BTreeSet::new();
     patches.retain(|(pkg, p)| {
-        if super::level_patches::places(p) {
+        // A mouth is read from its file as its sound is
+        // (`App::sound_mouth_given`).
+        let mouth = p.raw.as_ref().is_some_and(|raw| raw.source.ends_with(sound_edit::mouths::EXTENSION));
+        if mouth || super::level_patches::places(p) {
             return false;
         }
         if p.tag.starts_with("scnr:") {
@@ -550,7 +598,12 @@ impl App {
         let mut list = self
             .patches_read(pkg)
             .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
-        let FiledCopies { tags: copies, files: meshes } = file_copies(self.tags_of(of), &map, &mut list)?;
+        let mut filed_copies = file_copies(self.tags_of(of), &map, &mut list)?;
+        let shapes = match of {
+            TagsOf::Open => file_shapes(self.tags_of(of), self.own_shapes(), &list, &mut filed_copies),
+            TagsOf::Browsed => FiledShapes::default(),
+        };
+        let FiledCopies { tags: copies, files: meshes } = filed_copies;
         // The package makes a copy, so no value of the disc's stands under
         // its lines.
         for e in &mut lines.edits {
@@ -613,6 +666,7 @@ impl App {
                 .map_or_else(|| maps_words(&maps_for("")), maps_words),
             ..SaveReceipt::default()
         };
+        out.failed.extend(shapes.failed.iter().cloned());
         let mut left: BTreeMap<(String, String), State> = BTreeMap::new();
         for i in &lines.items {
             if let Some(why) = &i.needs_export {
@@ -636,6 +690,7 @@ impl App {
             match wrote.and_then(|()| self.patches_write_recorded(pkg, &list, Default::default(), Vec::new())) {
                 Ok((receipt, change)) => {
                     out.change = change;
+                    self.shapes_filed(pkg, &shapes, &mut out);
                     let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
                     let mut said = BTreeSet::new();
                     for (tag, id) in &copies {
@@ -793,6 +848,23 @@ impl App {
         #[cfg(not(feature = "native"))]
         failed.extend(not_shown(doc, patches));
         failed
+    }
+
+    /// The files of `shapes` are in package `pkg`, and its patches with them.
+    fn shapes_filed(&mut self, pkg: &str, shapes: &FiledShapes, out: &mut SaveReceipt) {
+        for model in &shapes.models {
+            self.own_shape_saved(*model);
+        }
+        if shapes.again.is_empty() {
+            return;
+        }
+        // The patches are what they were, so nothing else says these files
+        // are not.
+        let locked = package_doc::local_dir(&self.data_root(), pkg).and_then(|dir| package_doc::relock(&dir));
+        out.failed.extend(locked.err().map(|e| format!("{pkg}: {e}")));
+        for file in &shapes.again {
+            self.note_reload(pkg, file);
+        }
     }
 
     /// Put the mesh files `files` in package `pkg`, for the patches that name

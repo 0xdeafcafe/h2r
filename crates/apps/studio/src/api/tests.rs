@@ -360,6 +360,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A mist to put in order.
+        m::FOG_ORDER => {
+            fog_tests::setup(app);
+            let shape = json!({"rectangle": {"at": [0, 0], "size": [4, 4]}});
+            call(api, app, m::FOG_PLACE, json!({"name": "mist-1", "shape": shape}));
+        }
         // A package for the fog to be kept in (api/tests/fog_tests.rs).
         n if n.starts_with("fog.") => fog_tests::setup(app),
         // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
@@ -1282,6 +1288,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
+        // The invented floor that glows. A swing is a new function, which the
+        // full blocks of the map have no room for.
+        m::PIXELS_MATERIAL => {
+            super::models::tests::open_court(app, &t.path("glow.map"), &scenario_edit::fixture::fixture_with_glow());
+            app.dispatch(Action::SetAllowGrowth(true));
+        }
         // The sweep's invented kit (a biped, four weapons), as court.map;
         // the result's example reads sweep 1.
         m::CHECK_SWEEP | m::CHECK_SWEEP_RESULT => {
@@ -1370,6 +1382,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
         }
         m::MODEL_FILE_READ | m::MODEL_FILE_TAKE => super::model_file_tests::ready(app, &t.0),
+        m::MODEL_BUILD_PARTS | m::MODEL_BUILD => super::model_build_tests::ready(app, &t.0),
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {
@@ -2644,6 +2657,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/imports_tests.rs checks the refusals).
                         | m::IMPORTS_CONVERT
                         | m::IMPORTS_OPEN
+                        // Nor a game in the list (app/games_tests.rs).
+                        | m::GAMES_CONVERT
+                        | m::GAMES_TAKE_OFF
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
@@ -4427,7 +4443,7 @@ fn outputs_stay_out_of_git_and_off_the_source() {
     // placement is no edit line, so scratch refuses it and names Export map...
     // (`App::save_to_edit_target`); the map stays unsaved.
     let e = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"})).unwrap_err();
-    assert!(e.message.contains("scratch holds tag edits and level geometry only"), "{}", e.message);
+    assert!(e.message.contains("Unsorted holds tag edits and level geometry only"), "{}", e.message);
     assert!(app.doc_dirty(crate::app::Doc::Map));
     assert!(!app.data_root().starts_with(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(std::fs::read(t.path("example.map")).unwrap(), fixture::fixture());
@@ -4966,7 +4982,7 @@ fn a_window_answers_between_frames() {
     );
     assert_eq!(
         app.log().last().unwrap().status.text(),
-        "moved NetgameFlags 0"
+        "moved netgame flag 0"
     );
 }
 

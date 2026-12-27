@@ -38,6 +38,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         .unwrap_or_else(|| std::env::temp_dir().join("h2boot"));
     game::native_map::set_checkout(checkout.clone());
     let xbe = boot::read_xbe(&disc)?;
+    crate::lend_bumps(&xbe);
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let plan = boot::tier::prepare(&xbe, &disc, &out, boot::tier::Choice::from_env()?, jobs, false)
         .context("the game image the bake boots to its files")?;

@@ -237,11 +237,18 @@ pub enum MeshOp {
     Bevel { width: f32 },
     UvSelectIsland,
     UvPin { pinned: bool },
+    /// The same for corners that are named, each by its face and its number
+    /// round that. It ignores the selection and keeps it.
+    UvPinCorners { corners: Vec<(u32, u32)>, pinned: bool },
     UvTransform { matrix: [[f32; 3]; 2] },
     UvProject { projection: crate::Projection },
     /// Each corner, by its face and its number round that, laid where it
     /// says. It ignores the selection and keeps it; pinned corners stay.
     UvPlace { corners: Vec<(u32, u32, [f32; 2])> },
+    /// Each side, by its face and the corner of that it starts from, is a
+    /// seam or none any more: `UvUnwrap` cuts there. It ignores the
+    /// selection and keeps it.
+    UvSeam { sides: Vec<(u32, u32)>, seam: bool },
     SetMaterial { material: u16 },
     /// Retopology (`ops/remesh.rs`, the agent API's `mesh.retopo`): the
     /// selected faces remeshed into near-equilateral triangles of
@@ -522,9 +529,11 @@ impl Mesh {
             }
             MeshOp::UvSelectIsland => self.select_uv_island()?,
             MeshOp::UvPin { pinned } => self.pin_uv(*pinned)?,
+            MeshOp::UvPinCorners { corners, pinned } => self.pin_corners(corners, *pinned)?,
             MeshOp::UvTransform { matrix } => self.transform_uv(*matrix)?,
             MeshOp::UvProject { projection } => self.project_uv(*projection)?,
             MeshOp::UvPlace { corners } => self.place_uv(corners)?,
+            MeshOp::UvSeam { sides, seam } => self.seam_uv(sides, *seam)?,
             MeshOp::UvUnwrap { angle, margin } => self.uv_unwrap(*angle, *margin)?,
             MeshOp::Remesh { edge_length, faces, sharp, iterations } => {
                 self.remesh(*edge_length, *faces, *sharp, *iterations)?

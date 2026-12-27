@@ -13,6 +13,8 @@
 
 mod blank;
 mod bring;
+#[cfg_attr(not(feature = "native"), path = "no_build.rs")]
+mod build;
 mod bumps;
 mod clips;
 mod damage;
@@ -79,7 +81,7 @@ const PLAIN: [(&str, &str); 3] = [("Model", "The model as it is. 1"), BENCHES[2]
 
 /// The pane a bench works in.
 fn pane_of(bench: Bench) -> &'static str {
-    ["looks", "damage", "wrap", "properties", "bumps"][bench as usize]
+    ["looks", "damage", "properties", "properties", "bumps"][bench as usize]
 }
 
 /// The model as it is this frame.
@@ -98,7 +100,8 @@ impl Facts {
     fn read(app: &mut App, tag: TagId) -> Result<Self, String> {
         let setup = app.model_setup(tag)?;
         if setup.target.hlmt.is_none() {
-            let off = Some("A render model by itself has no looks".to_owned());
+            let what = if setup.target.alone() { "A render model by itself" } else { "What is in your hands" };
+            let off = Some(format!("{what} has no looks"));
             return Ok(Self { tag, off: off.clone(), full: off, setup, plan: None, hurt: None });
         }
         // One whose damage does not read still has its looks.
@@ -242,6 +245,8 @@ pub(in crate::ui) struct Model {
     was: Bench,
     facts: Option<(usize, Read)>,
     tag: Option<TagId>,
+    /// It showed the model of a weapon in the player's hands.
+    hands: bool,
     view: picture::View,
     lay: lay::Lay,
     looks: looks::Table,
@@ -318,6 +323,10 @@ impl Model {
         let facts = Rc::new(Facts::read(cx.app, entry.id));
         let bench = self.bench(cx.app);
         if let Ok(f) = facts.as_ref() {
+            // The two models of a weapon have parts of their own.
+            if std::mem::replace(&mut self.hands, f.setup.target.hands) != f.setup.target.hands {
+                (self.desk.part, self.desk.point) = (None, None);
+            }
             self.damage.look_over(f);
             match bench {
                 Bench::Shape => self.shape.look(cx, f, &mut self.desk),
@@ -333,6 +342,10 @@ impl Model {
             self.was = bench;
             self.desk.go = true;
             cx.show_pane(pane_of(bench));
+            #[cfg(feature = "native")]
+            {
+                self.lay.goes_to = self.shape.opens.take().filter(|_| bench == Bench::Wrap);
+            }
         }
         // An agent's call changes it too.
         self.lay.ways.look = cx.app.model_view.wearing.look;
@@ -376,8 +389,9 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL) {
-            if ui.is_key_pressed(key) && Bench::of(f.setup.target.hlmt.is_none()).contains(&bench) {
+        // With Shift they are what a press picks of a wrap.
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || !io.key_shift()) {
+            if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
         }
@@ -585,9 +599,6 @@ impl Screen for Model {
         if whole && bench != Bench::Wrap {
             panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect), foot("bumps", "Bumps", Icon::Collide)]);
         }
-        if bench == Bench::Shape {
-            panes.push(foot("wrap", "Wrap", Icon::Picture));
-        }
         if bench != Bench::Wrap {
             panes.extend([foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
         }
@@ -646,11 +657,6 @@ impl Screen for Model {
                 }
                 self.bumps.table(cx, f, &mut self.desk);
             }
-            "wrap" => {
-                let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
-                self.lay.beside(cx, f, &self.desk, self.view.piece(), material);
-                cx.app.model_view.wearing.look = self.lay.ways.look;
-            }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
             _ => {
@@ -658,7 +664,7 @@ impl Screen for Model {
                 match bench {
                     Bench::Shape => return self.shape.side(cx, f, &mut self.desk),
                     Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
-                    Bench::Wrap => return self.lay.side(cx, &mut self.side),
+                    Bench::Wrap => return self.lay.side(cx, f, &mut self.side),
                     _ => {}
                 }
                 // What was just started, or is a copy of yours, says what it lacks.
@@ -699,7 +705,7 @@ impl Screen for Model {
         let right = shows + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
-                let alone = f.setup.target.hlmt.is_none();
+                let alone = f.setup.target.alone();
                 if alone {
                     let on = Bench::PLAIN.iter().position(|b| *b == bench).unwrap_or(0);
                     if let Some(n) = tabs::switch(ui, "model-bench", &PLAIN, on) {
@@ -749,7 +755,11 @@ impl Screen for Model {
         let Some(f) = self.last().filter(|f| f.tag == id) else {
             let mut hint = String::new();
             if blank_tag(app).is_some() {
-                let usual = if bring::shows(app, id) { bring::HINT } else { blank::HINT };
+                let usual = match () {
+                    () if bring::shows(app, id) => bring::HINT,
+                    () if build::shows(app, id) => build::HINT,
+                    () => blank::HINT,
+                };
                 hint = self.desk.refused.clone().unwrap_or_else(|| usual.to_owned());
                 cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
             }
@@ -804,7 +814,7 @@ mod tests {
 
     #[test]
     fn each_bench_has_its_words_and_its_pane() {
-        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "wrap", "properties", "bumps"]);
+        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "properties", "properties", "bumps"]);
         for (n, bench) in Bench::ALL.into_iter().enumerate() {
             assert_eq!(bench as usize, n);
         }

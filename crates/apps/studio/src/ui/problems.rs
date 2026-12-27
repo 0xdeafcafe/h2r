@@ -74,13 +74,6 @@ fn level(s: Severity) -> Level {
     }
 }
 
-/// One finding as a line: the severity's mark and the text, as the HUD and
-/// screen editors list the findings of their picture. Whether it is hovered.
-pub fn finding_line(ui: &Ui, severity: Severity, text: &str) -> bool {
-    feedback::explain(ui, level(severity), text, ui.content_region_avail()[0]);
-    ui.is_item_hovered()
-}
-
 /// The findings `keep` keeps, those that say the same together, in the
 /// order of the first of each. A shared message alone is not enough: the
 /// build and the UI can both report a missing file.

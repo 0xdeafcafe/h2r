@@ -279,6 +279,12 @@ impl MapRecipe {
             if !doc.map.eq_ignore_ascii_case(&self.name) {
                 return Err(bad(format!("the placements are those of {}", doc.map)));
             }
+            // A build of a recipe reads neither.
+            for (there, what) in [(doc.scripts.is_some(), "scripts"), (doc.recordings.is_some(), "recordings")] {
+                if there {
+                    return Err(bad(format!("the level's own {what} are changed, and a shared map can't have that yet")));
+                }
+            }
         }
         Ok(())
     }
@@ -382,5 +388,22 @@ mod tests {
         assert_eq!(MapRecipe::decode(&r.encode().unwrap()).unwrap(), r);
         r.level = Some(doc("other").to_toml().unwrap());
         assert!(r.encode().unwrap_err().0.contains("those of other"));
+    }
+
+    #[test]
+    fn a_level_with_scripts_or_recordings_is_refused_with_why() {
+        use crate::level_doc::scripts::{DefineDoc, SCRIPT, ScriptsDoc};
+        let mut doc = LevelDoc::blank("field", r"scnr:scenarios\test\field", 0);
+        let define = DefineDoc {
+            kind: SCRIPT.into(),
+            name: "one".into(),
+            source: "(script static void one\n  (sleep 1))\n".into(),
+            ..DefineDoc::default()
+        };
+        doc.scripts = Some(ScriptsDoc { defines: vec![define], calls: Vec::new() });
+        let mut r = recipe();
+        r.level = Some(doc.to_toml().unwrap());
+        let why = r.encode().unwrap_err().0;
+        assert!(why.contains("the level's own scripts are changed, and a shared map can't have that yet"), "{why}");
     }
 }

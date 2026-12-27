@@ -1,9 +1,8 @@
 //! What wears the picture beside it, to paint on. A stroke on the thing goes
 //! through its skin into the same layers, and the brush's ring is on both
-//! sides at once. In Wrap the skin's outline is over the picture as well, a
-//! face that is picked on either is lit on both, and under the thing is all
-//! that wears the picture (docs/apps/studio/design/picture.md, "Both sides"
-//! and "Wrap").
+//! sides at once. In Wrap the skin's outline is over the picture as well, and
+//! a face that is picked on either is lit on both
+//! (docs/apps/studio/design/picture.md, "Both sides" and "Wrap").
 
 use std::sync::Arc;
 
@@ -13,9 +12,8 @@ use dear_imgui_rs::{Key, TextureId, Ui};
 
 use super::chip::Chip;
 use super::hand::{Hand, Hold, Source};
-use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
+use super::sheet::{How, STILL, Sheet, Within, begin_on, ink, level};
 use super::stripe::{Bands, Pointer, Way};
-use super::worn::Worn;
 use crate::app::App;
 use crate::app::art_reads::Got;
 use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
@@ -36,9 +34,8 @@ use crate::ui::shell::Cx;
 const KEY: &str = "picture-wrap";
 /// How near and how far it is looked at from, as in the Preview pane.
 const FAR: [f32; 2] = [0.05, 5.0];
-/// The least the thing has, and the most of the room the list takes.
+/// The least the thing has.
 const LEAST: f32 = 80.0;
-const LIST: f32 = 0.4;
 /// How far apart, in points, a straight line finds the thing again, and how
 /// many times at most.
 const APART: f32 = 3.0;
@@ -111,8 +108,11 @@ pub(super) struct Wrap {
     /// The ring the picture has while the pointer is on the thing.
     ring: Option<[f32; 2]>,
     skin: Option<Arc<Skin>>,
+    /// What wears it now is not read yet: `skin` is what did before.
+    reading: bool,
     ways: Ways,
-    worn: Worn,
+    /// Something else that wears the picture, for how that lies on it.
+    pub other: Option<Arc<Skin>>,
     /// The face that is picked.
     picked: Option<u32>,
     /// The face the pointer is on: on the thing, and on the picture.
@@ -163,6 +163,8 @@ pub(super) struct Lies {
     ring: Option<([f32; 2], f32)>,
     /// The pieces a chip shows.
     outlined: Vec<Line>,
+    /// Something else that wears it: every piece of that.
+    other: Option<Arc<Skin>>,
 }
 
 impl Lies {
@@ -170,6 +172,9 @@ impl Lies {
         let mut marks = self.laid();
         if !self.outlined.is_empty() {
             marks.push(Mark::Wires { lines: &self.outlined, ink: t::ACCENT });
+        }
+        if let Some(other) = &self.other {
+            marks.push(Mark::Wires { lines: &other.pieces_round, ink: t::ACCENT });
         }
         marks.extend(self.ring.map(|(at, across)| Mark::Ring { at, across, whole: 1.0 }));
         marks
@@ -248,7 +253,8 @@ impl Wrap {
     pub(super) fn lies(&mut self, cx: &mut Cx<'_, '_>, hand: &Hand) -> Lies {
         let ring = self.ring.map(|at| (at, wide(hand)));
         let outlined = self.outlined.as_ref().map(|o| o.lines.on_picture.clone()).unwrap_or_default();
-        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, outlined, ..Lies::default() } };
+        let other = self.other.take();
+        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, outlined, other, ..Lies::default() } };
         let checker = (self.ways.look == Look::Checker).then(|| {
             let squares = cx.app.bitmap_preview.checker([skin.map.width(), skin.map.height()]);
             cx.studio.map_list.picture(cx.gpu, "picture-squares", &squares)
@@ -260,7 +266,7 @@ impl Wrap {
         let picked = on(marked(picked, &skin, self.picked, whole));
         let mut lit = on(marked(here, &skin, self.here.filter(|_| !paints), whole));
         lit.extend(on(marked(there, &skin, self.there.filter(|_| self.ways.picks), whole)));
-        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring, outlined }
+        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring, outlined, other }
     }
 
     /// Has every piece that `faces` are in outlined on both sides from the
@@ -288,9 +294,21 @@ impl Wrap {
     /// Has the faces of what wears the picture while the thing itself is not
     /// drawn.
     pub(super) fn wears(&mut self, cx: &mut Cx<'_, '_>) {
-        match cx.app.bitmap_skin() {
+        let got = cx.app.bitmap_skin();
+        self.reading = got.is_none();
+        match got {
             None => crate::perf::keep_drawing(KEY),
             Some(got) => self.wear(got.ok()),
+        }
+    }
+
+    /// What a stroke that begins on the picture stays inside, for one that
+    /// is held to a piece. Nothing holds it where nothing wears the picture.
+    pub(super) fn within(&self) -> Within {
+        match &self.skin {
+            _ if self.reading => Within::Reading,
+            Some(skin) => Within::Piece(skin.clone()),
+            None => Within::Anywhere,
         }
     }
 
@@ -316,22 +334,14 @@ impl Wrap {
         let known = cx.app.bitmap_preview_users_known(&tag);
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         let now = known.then(|| cx.app.bitmap_preview_subject(&users));
-        let list = if self.plain {
+        if self.plain {
             self.head(cx, room[0], now.as_ref(), &users);
-            0.0
         } else {
             self.tools(cx, room[0], sheet);
-            Worn::height(&users).min((room[1] * LIST).floor())
-        };
-        let stage = [room[0], (room[1] - size::PANE_TOOLS - list).max(LEAST)];
+        }
+        let stage = [room[0], (room[1] - size::PANE_TOOLS).max(LEAST)];
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
         self.stage(cx, stage, got, hand, sheet, bands, how);
-        if let Some(now) = now.filter(|_| !self.plain) {
-            ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + stage[1]]);
-            if let Some(to) = self.worn.draw(cx, [room[0], list], &users, &now) {
-                cx.app.bitmap_preview.pick(&tag, to);
-            }
-        }
     }
 
     /// How long what moves by itself on the thing takes to come round.
@@ -640,7 +650,8 @@ impl Wrap {
         } else {
             None
         };
-        begin_on(app, hand, how, &skin.map, from)?;
+        let within = if app.pixels.one_piece { skin.cover(&[on.face])? } else { None };
+        begin_on(app, hand, how, &skin.map, from, within)?;
         if let Err(why) = app.picture_go(|d| d.stroke_on(&skin.map, on)) {
             app.picture_cancel();
             return Err(why);

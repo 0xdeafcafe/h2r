@@ -68,8 +68,14 @@ fn called(paths: BTreeSet<&str>, ours: &str) -> Vec<String> {
     out
 }
 
+/// The pictures of `made` that lie on it once: those that are painted when
+/// its faces move.
+pub(super) fn once(made: &Made) -> BTreeSet<(TagId, usize)> {
+    made.sheets.iter().filter(|s| s.tile.unwrap_or_default().times == [1.0; 2]).map(|s| (s.bitmap, s.image)).collect()
+}
+
 /// What wears one of `shaders` beside `mode`.
-fn wearing(shaders: &HashSet<TagId>, mode: TagId, graph: &Graph) -> Wearers {
+pub(super) fn wearing(shaders: &HashSet<TagId>, mode: TagId, graph: &Graph) -> Wearers {
     let any = |of: &[TagId]| of.iter().any(|s| shaders.contains(s));
     let name = |id: TagId| graph.names.get(&id).map_or("", String::as_str);
     let models = graph.modes.iter().filter(|(id, of)| *id != mode && any(of)).map(|(id, _)| name(*id)).collect();
@@ -78,13 +84,17 @@ fn wearing(shaders: &HashSet<TagId>, mode: TagId, graph: &Graph) -> Wearers {
 
 impl App {
     /// Who else wears the pictures of material `made` of render model
-    /// `mode` that are painted when its faces move: those that lie on it
-    /// once.
+    /// `mode` that are painted when its faces move ([`once`]).
     pub(crate) fn also_worn(&self, graph: &Graph, mode: TagId, made: &Made) -> Wearers {
-        let ours: BTreeSet<(TagId, usize)> = made.sheets.iter().filter(|s| s.tile.unwrap_or_default().times == [1.0; 2]).map(|s| (s.bitmap, s.image)).collect();
+        self.wearers_of(graph, mode, &once(made))
+    }
+
+    /// Who wears one of `ours`, images of bitmaps, beside `mode`.
+    pub(super) fn wearers_of(&self, graph: &Graph, mode: TagId, ours: &BTreeSet<(TagId, usize)>) -> Wearers {
         // Which image of a bitmap a material shows is asked of those with
         // several alone: a plain one can be on hundreds of materials.
-        let images = |id: TagId| tag_api::read_tag(self.shown_tags(), id).ok().and_then(|t| t["fields"]["bitmaps"].as_array().map(Vec::len)).unwrap_or(1);
+        let stored = |id: TagId| tag_api::read_tag(self.shown_tags(), id).ok().and_then(|t| t["fields"]["bitmaps"].as_array().map(Vec::len)).unwrap_or(1);
+        let images = |id: TagId| stored(id) + self.new_images(id);
         let alone: HashSet<TagId> = ours.iter().map(|(id, _)| *id).filter(|id| images(*id) < 2).collect();
         let shows = |shader: TagId, named: &[TagId]| {
             named.iter().any(|id| alone.contains(id))
@@ -94,10 +104,9 @@ impl App {
         wearing(&shaders, mode, graph)
     }
 
-    /// The same with the map read for it.
-    pub(crate) fn also_worn_now(&self, mode: TagId, made: &Made) -> Result<Wearers, String> {
-        let graph = shader_users::graph(&mut self.shown_map()?.open()?.0, HashSet::new())?;
-        Ok(self.also_worn(&graph, mode, made))
+    /// Which material names which picture, read now.
+    pub(crate) fn worn_graph(&self) -> Result<Graph, String> {
+        shader_users::graph(&mut self.shown_map()?.open()?.0, HashSet::new())
     }
 }
 

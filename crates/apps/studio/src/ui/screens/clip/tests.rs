@@ -2,6 +2,7 @@
 //! `anim.*`'s own tests: what stands in it, and what a press and a key do.
 
 use dear_imgui_rs::Key;
+use tags::anim_keys::Kind;
 
 use super::*;
 use crate::api::anim::tests::anim_map;
@@ -90,12 +91,12 @@ fn the_keys_are_the_buttons() {
     page("clip-keys", |h, app| {
         press(h, app, "tools-clip>##clip-both");
         assert!(app.anim.bench.hands.mirror);
-        for (typed, tool) in [(Key::Q, Does::Pick), (Key::W, Does::Move), (Key::R, Does::Size), (Key::E, Does::Turn)] {
+        for (typed, tool) in [(Key::Q, Does::Pick), (Key::G, Does::Move), (Key::S, Does::Size), (Key::R, Does::Turn)] {
             key(h, app, typed);
             assert_eq!(app.anim.bench.hands.tool, tool, "{typed:?}");
         }
         let was = app.anim.bench.hands;
-        for typed in [Key::A, Key::G, Key::H] {
+        for typed in [Key::A, Key::C, Key::H] {
             key(h, app, typed);
         }
         let now = app.anim.bench.hands;
@@ -108,6 +109,57 @@ fn the_keys_are_the_buttons() {
         assert_eq!(app.anim.bench.frame(), 2, "three frames");
         key(h, app, Key::Home);
         assert_eq!(app.anim.bench.frame(), 0);
+    });
+}
+
+/// G, R and S take the bone with the pointer, as they do in the World: a
+/// number and Return keep a turn in one step of Undo, another key goes over
+/// to that, and Escape takes it all back.
+#[test]
+fn a_key_takes_the_bone_until_it_is_kept_or_taken_back() {
+    page("clip-runs", |h, app| {
+        act(app, &clips::new());
+        frames(h, app, 3);
+        press(h, app, "screen-clip>##clip-start-pose");
+        press(h, app, &format!("pane-clip-bones>arm###clip-bone-{ARM}"));
+        let of = |app: &mut App| {
+            let s = showing(app);
+            let doc = doc_of(app, &s).expect("a new clip has a document");
+            let at = |kind| doc.value_at(ARM, kind, 0.0);
+            (doc.step_serial(), at(Kind::Rotation), at(Kind::Translation))
+        };
+        let before = of(app);
+        let picture = h.scene.items.iter().find(|i| i.label.contains("clip-picture")).map(|i| i.rect).expect("he is drawn");
+        let at = |x: f32, y: f32| Step::Move(format!("{},{}", picture[0] + (picture[2] - picture[0]) * x, picture[1] + (picture[3] - picture[1]) * y));
+        h.step(app, &at(0.6, 0.4)).unwrap();
+        for typed in [Key::R, Key::X, Key::Key3, Key::Key0] {
+            key(h, app, typed);
+        }
+        assert_eq!(app.anim.bench.hands.tool, Does::Turn);
+        assert_ne!(of(app).1, before.1, "he is turned as the number is typed");
+        key(h, app, Key::Enter);
+        let turned = of(app);
+        h.step(app, &at(0.7, 0.3)).unwrap();
+        frames(h, app, 2);
+        assert_eq!(of(app), turned, "it is over: the pointer moves nothing");
+
+        key(h, app, Key::R);
+        h.step(app, &at(0.4, 0.7)).unwrap();
+        frames(h, app, 2);
+        assert_ne!(of(app).1, turned.1, "it follows the pointer");
+        key(h, app, Key::G);
+        h.step(app, &at(0.6, 0.7)).unwrap();
+        frames(h, app, 2);
+        let moved = of(app);
+        assert_eq!((app.anim.bench.hands.tool, moved.1), (Does::Move, turned.1), "G goes over to a move from where he stood");
+        assert_ne!(moved.2, turned.2);
+        key(h, app, Key::Escape);
+        assert_eq!(of(app), turned, "Escape takes it back");
+        assert_eq!(app.anim.bench.lead, Some(ARM), "and lets go of nothing");
+
+        let tag = showing(app).tag;
+        app.dispatch(Action::UndoDoc(Doc::Tag(tag)));
+        assert_eq!(of(app), before, "the turn was one step");
     });
 }
 

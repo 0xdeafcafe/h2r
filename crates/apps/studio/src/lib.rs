@@ -55,6 +55,7 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+pub mod plain;
 
 #[cfg(feature = "native")]
 pub mod ai;
@@ -120,6 +121,8 @@ pub mod probe;
 pub mod script;
 #[cfg(feature = "native")]
 pub mod sim_spike;
+#[cfg(all(test, feature = "native"))]
+pub(crate) mod source_scan;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;

@@ -1,7 +1,7 @@
 # The build's low-detail region
 
 Status: Built.
-Code: `crates/formats/tag-repo-build/src/build.rs` (`Ctx::place_low_detail`), `crates/formats/tags/src/repo/store.rs` (`TagRepo::low_detail_of`). Tests: `crates/formats/tag-repo-build/src/low_detail_tests.rs`.
+Code: `crates/formats/tag-repo-build/src/build.rs` (`Ctx::place_low_detail`), `crates/formats/tags/src/repo/store.rs` (`TagRepo::low_detail_of`), `crates/platform/assets/src/far.rs` (one made of a picture), `crates/tools/workspace/src/far_copies.rs` (a package's). Tests: `crates/formats/tag-repo-build/src/low_detail_tests.rs`, `assets::encode`, `hot_tags::raw`.
 Switch: none.
 
 A retail bitmap image holds, at `+0x60` and `+0x64`, the offset and size
@@ -44,6 +44,29 @@ lays another map's pictures after it, as a fresh build does: a starter's
 `import` gives the set a copy of its map's region first
 (`cli`'s `starter_serve::import::add`), so a donor's bitmaps stop naming
 bytes of the wrong region.
+
+A package that changes a picture lays its new copy itself
+(`crates/tools/workspace/src/far_copies.rs`). A `bitmap` item over one of
+the map's images makes it from the new picture: the first of its smaller
+copies no larger than the old one, the hand-painted one where there is one,
+in the format the image is kept in. A `colours` item recolours the old one.
+Both go after the region's others, since two images may name one copy. A
+picture whose sides are not powers of two is stored in rows, which the
+game's copy cannot be, so it has none.
+
+Studio's paint keeps the region as it is laid (`assets::far`):
+
+| | The small copy |
+|---|---|
+| The level is saved | Made again where the old one is, in its room: a smaller size when it would not fit. At the image's own size and format it keeps the format it had |
+| The game runs beside Studio | Made again when a stroke ends, and written in the game's memory and its file view (`edit.batch`, owner `far`) |
+| Two pictures have one copy (`tags::low_detail_places`) | A save leaves it to the other, and the painted one has none: it is drawn once its first size is read. Live paint leaves it |
+| A volume | Stays, unless its size or format changes: then it has none |
+
+The game reads the region whole when a map starts (`0x12c640`), to an
+address at `0x4e646c`. The first draw of an image from far away puts a
+texture header over the image's `+0x5c` to `+0x70`, whose second word is the
+copy's address and which has no length (`0x12c820`).
 
 ## Interfaces
 

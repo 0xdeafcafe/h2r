@@ -1,12 +1,13 @@
-//! Image generation on the app (docs/apps/studio/guide/editor-guide.md, "Generating
-//! an image"): the slot and the references read from the open map, a job
+//! Image generation on the app (docs/apps/studio/agent-api/agent-api-media.md,
+//! "Generating images"): the slot and the references read from the open map, a job
 //! started on [`crate::imagegen::ImageGen`], and the picture applied,
 //! accepted or discarded through the bitmap's own edits, so the page,
 //! `image.*` and `bitmap.*` make the same undo steps and saves.
 //!
-//! - **Apply** writes the fitted picture into its slot as one
-//!   `BitmapAction::Import` (one undo step), after keeping the slot's
-//!   pixels as `original.png` in the job's directory. From there it shows
+//! - **Apply** writes the fitted picture into its slot as one undo step
+//!   (`App::picture_replace`: into the picture's document where it has one,
+//!   else a `BitmapOp::Import`), after keeping the slot's pixels as
+//!   `original.png` in the job's directory. From there it shows
 //!   where the slot is used: the picture's page, the UI Screens tool's
 //!   picture and `ui.render` (through the disc's picture of the bitmap,
 //!   `UiScreens::show_image`), and the paired game (the Textures tool's
@@ -28,6 +29,9 @@ use super::pixels::MakeFrom;
 use super::shell::Dest;
 use super::textures::BitmapAction;
 use crate::imagegen::{Alpha, Applied, RefOrigin, Reference, Slot, Spec};
+
+/// The layer of a document that has a picture made for it.
+const MADE: &str = "Made";
 
 /// A reference as asked: a PNG file, or an image of a bitmap of the open
 /// map.
@@ -70,9 +74,9 @@ impl App {
         &self.imagegen
     }
 
-    /// Image `image` of bitmap `bitmap` of the open map as a slot: its
-    /// size, and the format a save writes it in (a reshape's when one is
-    /// asked).
+    /// Image `image` of bitmap `bitmap` of the open map as a slot: the size
+    /// it is painted at, which its document may have made another than the
+    /// map's, and the format a save writes it in.
     pub fn image_slot(&mut self, bitmap: &str, image: usize) -> Result<Slot, String> {
         self.sync_textures();
         let tag = self.resolve_bitmap(bitmap)?;
@@ -90,7 +94,7 @@ impl App {
                 open.name, info.kind
             ));
         }
-        let format = match self.textures.reshape.get(&(tag, image)) {
+        let format = match self.textures.wanted(tag, image) {
             Some(r) => r.format,
             None => info
                 .source
@@ -98,20 +102,43 @@ impl App {
                 .map(|s| s.format)
                 .ok_or_else(|| format!("image {image} of {} has no record", open.name))?,
         };
-        if !crate::imagegen::fit::writable(format) {
+        // Bumps kept as numbers have the table of them here, or were refused.
+        if format != tags::PixelFormat::P8Bump && !crate::imagegen::fit::writable(format) {
             return Err(format!(
                 "image {image} of {} is {format:?}, not a picture format ick writes",
                 open.name
             ));
         }
+        let own = self.textures.at_its_size(tag, image).map(|c| (c.width(), c.height()));
+        let (width, height) = own.unwrap_or((info.width, info.height));
         Ok(Slot {
             tag,
             bitmap: open.name.clone(),
             image,
-            width: info.width,
-            height: info.height,
+            width,
+            height,
             format,
+            bumps: self.are_bumps(&open.name, Some(tag), image),
         })
+    }
+
+    /// Writes image `image` of bitmap `tag` to `path` as it is painted, at
+    /// the size it is painted at.
+    pub(super) fn slot_export(&mut self, tag: TagId, image: usize, path: &Path) -> Result<(), String> {
+        let Some(own) = self.textures.at_its_size(tag, image) else {
+            let layer = LayerId::new(image as u32, 0, 0);
+            return self.bitmap_action(BitmapAction::Export { tag, layer, mip: 0, path: path.to_owned() });
+        };
+        let png = bitmap_edit::encode_png(own.width(), own.height(), &own.to_rgba()).map_err(|e| e.to_string())?;
+        std::fs::write(path, png).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Has image `image` of bitmap `tag` be the picture at `path`, as one
+    /// step.
+    fn slot_import(&mut self, tag: TagId, image: usize, path: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (w, h, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.picture_replace(tag, LayerId::new(image as u32, 0, 0), MADE, (w, h), rgba)
     }
 
     /// A new slot for a picture: an image added to `bitmap` after its last
@@ -245,12 +272,7 @@ impl App {
         if let Some(slot) = &slot {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let path = dir.join("input.png");
-            self.bitmap_action(BitmapAction::Export {
-                tag: slot.tag,
-                layer: LayerId::new(slot.image as u32, 0, 0),
-                mip: 0,
-                path: path.clone(),
-            })?;
+            self.slot_export(slot.tag, slot.image, &path)?;
             if let Some(mask) = mask {
                 edit = Some(crate::imagegen::edit::prepare(&dir, &path, mask)?);
             }
@@ -368,23 +390,12 @@ impl App {
             return Ok(format!("image {id} is already in {} image {}", slot.bitmap, slot.image));
         }
         let original = job.dir.join("original.png");
-        let layer = LayerId::new(slot.image as u32, 0, 0);
         self.bitmap_action(BitmapAction::Select {
             tag,
             image: slot.image,
         })?;
-        self.bitmap_action(BitmapAction::Export {
-            tag,
-            layer,
-            mip: 0,
-            path: original.clone(),
-        })?;
-        self.bitmap_action(BitmapAction::Import {
-            tag,
-            layer,
-            rect: None,
-            path: fitted.clone(),
-        })?;
+        self.slot_export(tag, slot.image, &original)?;
+        self.slot_import(tag, slot.image, &fitted)?;
         let rev = self.textures.open.get(&tag).map_or(0, |o| o.bitmap.rev());
         self.show_in_ui(&slot, Some(&fitted));
         if let Some(job) = self.imagegen.job_mut(id) {
@@ -488,12 +499,7 @@ impl App {
                     .and_then(|j| j.outcome())
                     .map(|o| o.fitted.clone())
                     .ok_or_else(|| format!("image {id} has no picture"))?;
-                self.bitmap_action(BitmapAction::Import {
-                    tag: applied.tag,
-                    layer: LayerId::new(applied.image as u32, 0, 0),
-                    rect: None,
-                    path: fitted.clone(),
-                })?;
+                self.slot_import(applied.tag, applied.image, &fitted)?;
                 self.show_in_ui(&slot, Some(&fitted));
                 // Never the bitmap's revision: a discard imports the
                 // original back, as after any later edit.
@@ -532,12 +538,7 @@ impl App {
             self.bitmap_action(BitmapAction::Undo)?;
             "undone"
         } else {
-            self.bitmap_action(BitmapAction::Import {
-                tag: applied.tag,
-                layer: LayerId::new(applied.image as u32, 0, 0),
-                rect: None,
-                path: applied.original.clone(),
-            })?;
+            self.slot_import(applied.tag, applied.image, &applied.original)?;
             "its original pixels imported back (later edits came after it)"
         };
         if let Some(slot) = &slot {

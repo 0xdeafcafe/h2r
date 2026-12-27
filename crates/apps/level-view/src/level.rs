@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
 use level_frame::SharedScene;
+use level_mist::LevelMists;
 use level_picture::layers::NO_COLLISION_GAP;
 use level_picture::{
     GAPS, LevelLook, LevelPicture, NO_DECALS_GAP, NO_DECORATORS_GAP, NO_OBJECTS_GAP, NO_SKY_GAP,
@@ -71,6 +72,8 @@ struct Loaded {
     /// The last frame wore an air of the map's own in the place of the
     /// level's fog ([`Wanted::air`]).
     own_air: bool,
+    /// The map's mists as the renderer has them ([`Wanted::mist`]).
+    mists: LevelMists,
     /// The screen fog, which comes with the game's own worlds.
     fog: Option<Part<Fog>>,
     /// What the read could not bring.
@@ -345,6 +348,8 @@ impl Loaded {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
             ..wanted.look.clone()
         };
+        let seconds = DRIFTS_SINCE.elapsed().as_secs_f32();
+        let mist = wanted.mist.as_ref().map(|m| (self.mists.shown(m), seconds));
         // The model pass stands in for the lit objects until all of them
         // are drawn.
         let (scene, whole) = self.layers(&look, ground);
@@ -359,7 +364,8 @@ impl Loaded {
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
             dressing: wanted.dressing.clone(),
-            air: wanted.air.clone().map(|air| (air, DRIFTS_SINCE.elapsed().as_secs_f32())),
+            air: wanted.air.clone().map(|air| (air, seconds)),
+            mist,
             scene,
         };
         let frame = picture.draw(ctx, level, &look, size).frame;
@@ -818,6 +824,7 @@ mod tests {
                 discs: Vec::new(),
                 bakes: None,
                 custom: false,
+                objects: Vec::new(),
                 keep: false,
             })
             .unwrap();

@@ -9,7 +9,7 @@ use crate::layout::{BlockKind, Role};
 use crate::package::{self, PackageForm, SavedPackage};
 use crate::save::MapSource;
 use crate::save_job::{SaveJob, SaveTo, Saved};
-use crate::scenario::{Changes, Scenario, Value};
+use crate::scenario::{Changes, GeometryChanges, Scenario, Value};
 use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
 use crate::{Error, Result};
@@ -35,6 +35,7 @@ mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use level::LevelWrites;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
@@ -42,6 +43,20 @@ pub use read::{
     ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
 };
 pub use volume_edit::NEW_VOLUME_SIZE;
+
+/// What a save had of the level itself, the tag editor's edits left out.
+#[derive(Default)]
+struct SavedLevel {
+    /// What is placed, and what the tools but the Modeling one changed.
+    placed: Changes,
+    geometry: GeometryChanges,
+}
+
+impl SavedLevel {
+    fn of(scenario: &Scenario) -> Self {
+        Self { placed: scenario.placed_changes(), geometry: scenario.geometry_changes().clone() }
+    }
+}
 
 /// An open map.
 struct Doc {
@@ -57,6 +72,8 @@ struct Doc {
     history: History,
     /// Changes at the last save (or the source's, empty), for `is_dirty`.
     saved: Changes,
+    /// The same without the tag editor's, for `is_level_dirty`.
+    saved_level: SavedLevel,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
     /// The fog at the last save to a package, as the plants.
@@ -506,7 +523,7 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         // An edit made while it is written is a step of its own.
         doc.history.seal();
-        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), to })
+        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), mouths: Vec::new(), to })
     }
 
     /// Whether `job` is of the map open now.
@@ -533,12 +550,16 @@ impl Session {
             }
             (SaveTo::Package { .. }, Saved::File(_)) => unreachable!("a package save writes a package"),
         }
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level = SavedLevel::of(&job.scenario);
+        }
         true
     }
 
     fn record_package_save(&mut self, saved: &SavedPackage, dir: &str, activate: bool, changes: Changes) {
         let doc = self.doc.as_mut().expect("a package save needs an open map");
         doc.saved = changes;
+        doc.saved_level = SavedLevel::of(&doc.scenario);
         doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
@@ -1154,6 +1175,49 @@ impl Session {
             })
     }
 
+    /// [`Self::is_dirty`] of what is placed on the level and what the other
+    /// tools changed: the tag editor's edits are not counted, for a document
+    /// that saves those by themselves.
+    pub fn is_level_dirty(&self) -> bool {
+        self.is_geometry_dirty() || self.is_placed_dirty()
+    }
+
+    /// [`Self::is_level_dirty`] without the Modeling tool's edits.
+    pub fn is_placed_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| {
+            *d.scenario.plants() != d.saved_plants
+                || *d.scenario.fog() != d.saved_fog
+                || d.scenario.flocks() != d.saved_flocks
+                || d.scenario.placed_changes() != d.saved_level.placed
+        })
+    }
+
+    /// [`Self::is_level_dirty`] of the Modeling tool's edits alone.
+    pub fn is_geometry_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| *d.scenario.geometry_changes() != d.saved_level.geometry)
+    }
+
+    /// Count what is placed on the level as saved. The Modeling tool's edits
+    /// are saved by themselves ([`Self::mark_geometry_saved`]), and so are
+    /// the tag editor's.
+    pub fn mark_placed_saved(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level.placed = doc.scenario.placed_changes();
+            doc.saved_plants = doc.scenario.plants().clone();
+            doc.saved_fog = doc.scenario.fog().clone();
+            doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.history.seal();
+        }
+    }
+
+    /// A package has the Modeling tool's edits as `saved` was: those since
+    /// stay unsaved.
+    pub fn mark_geometry_saved(&mut self, saved: GeometryChanges) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level.geometry = saved;
+        }
+    }
+
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         self.doc
@@ -1168,6 +1232,7 @@ impl Session {
     pub fn mark_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
+            doc.saved_level = SavedLevel::of(&doc.scenario);
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
@@ -1270,6 +1335,13 @@ impl Session {
     /// The number of the step [`Self::redo`] takes.
     pub fn redo_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.redo_serial()
+    }
+    /// Leaves [`Self::redo`] none to take: a step was made on another of the
+    /// documents that number theirs with this one's.
+    pub fn forget_undone(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.history.forget_undone();
+        }
     }
     /// The number and the label of each step [`Self::undo`] (`undo`), or
     /// [`Self::redo`], takes, the next one first.
@@ -1521,17 +1593,24 @@ impl Session {
 
     /// Replace the recordings block's writes (see
     /// [`Scenario::set_recording_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown stream is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A stream that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_recording_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        // A recording that went from before a grown one moves its place.
+        let held = doc.scenario.recording_changes().1;
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.bytes == g.bytes || (h.root == g.root && h.count >= g.count))
+        };
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(GROWTH_OFF));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.recording_changes();
             (p.to_vec(), g.to_vec())
@@ -1556,17 +1635,23 @@ impl Session {
 
     /// Replace the script tables' writes (see
     /// [`Scenario::set_script_changes`]), which save with the map and
-    /// count toward [`Self::is_dirty`]. A grown table is refused while
-    /// growth is off.
+    /// count toward [`Self::is_dirty`]. A table that grows past what the
+    /// level has already is refused while growth is off.
     pub fn set_script_changes(
         &mut self,
         patches: Vec<(u32, Vec<u8>)>,
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
-        if !grown.is_empty() && !self.allow_growth {
+        let allow = self.allow_growth;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        let held = doc.scenario.script_changes().1;
+        let grows = |g: &crate::TagGrown| {
+            let mut held = held.iter().chain(&doc.saved.tag_grown);
+            !held.any(|h| h.root == g.root && h.count >= g.count)
+        };
+        if !allow && grown.iter().any(grows) {
             return Err(Error::Refused(SCRIPT_GROWTH_REFUSAL));
         }
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let (old_patches, old_grown) = {
             let (p, g) = doc.scenario.script_changes();
             (p.to_vec(), g.to_vec())

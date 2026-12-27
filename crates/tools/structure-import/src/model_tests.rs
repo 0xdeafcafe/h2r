@@ -1,7 +1,6 @@
 use serde_json::json;
 
 use super::*;
-use crate::scene::{Picture, Triangle};
 
 /// A box from `lo` to `hi` in the file's space, each side with corners of
 /// its own.
@@ -41,6 +40,69 @@ fn a_file_from_the_disc_keeps_its_mark() {
     assert!(notes[0].contains("from your disc"), "{notes:?}");
     let own = keep_bytes(&glb, "glb", None, &Take::default()).unwrap();
     assert!(!disc_mark::holds(&own));
+}
+
+/// Part `i` of the model `plan` is, as it is.
+fn shape_of(plan: &Plan, i: usize) -> Shape {
+    let part = &plan.model.parts[i];
+    Shape {
+        positions: part.vertices.iter().map(|v| v.position).collect(),
+        normals: part.vertices.iter().map(|v| v.normal).collect(),
+        uvs: part.vertices.iter().map(|v| v.uv).collect(),
+        triangles: part.faces.iter().map(|f| (f.vertices, f.paint)).collect(),
+    }
+}
+
+#[test]
+fn a_part_changed_since_is_put_back_in_its_file() {
+    let meshes = vec![block("Lid", [0.0; 3], [1.0; 3], Some(1)), block("Box", [0.0; 3], [2.0; 3], Some(0))];
+    let s = scene(meshes, vec![material("Old Wood", Some([4, 4])), material("Brass", None)]);
+    let bytes = keep_bytes(&glb::write(&s).unwrap(), "glb", None, &Take { scale: Some(0.5), mass: Some(40.0), ..Take::default() }).unwrap();
+    let was = plan(&read(&bytes).unwrap(), "crate", None).unwrap();
+    let mut lid = shape_of(&was, 0);
+    lid.positions.iter_mut().for_each(|p| p[2] += 3.0);
+    let again = read(&reshaped(&bytes, &[(0, lid.clone())]).unwrap()).unwrap();
+    assert_eq!(again.take, Take { mass: Some(40.0), ..Take::default() }, "it is written as it was taken");
+    let now = plan(&again, "crate", None).unwrap();
+    let names = |p: &Plan| (p.model.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>(), p.model.paints.clone());
+    assert_eq!(names(&now), names(&was), "its parts and materials are called what they were");
+    let corners = |s: &Shape| s.triangles.iter().flat_map(|(t, m)| t.map(|v| (s.positions[v as usize], s.uvs[v as usize], *m))).collect::<Vec<_>>();
+    let near = |a: &Shape, b: &Shape| {
+        let (a, b) = (corners(a), corners(b));
+        a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| (a.1, a.2) == (b.1, b.2) && (0..3).all(|k| (a.0[k] - b.0[k]).abs() < 1e-4))
+    };
+    assert!(near(&shape_of(&now, 0), &lid), "the lid is where it was put");
+    assert!(near(&shape_of(&now, 1), &shape_of(&was, 1)), "the box was not touched");
+}
+
+#[test]
+fn a_part_with_nothing_left_goes_and_the_last_stays() {
+    let s = scene(vec![block("lid", [0.0; 3], [1.0; 3], None), block("box", [0.0; 3], [2.0; 3], None)], Vec::new());
+    let bytes = keep_bytes(&glb::write(&s).unwrap(), "glb", None, &Take::default()).unwrap();
+    let now = plan(&read(&reshaped(&bytes, &[(0, Shape::default())]).unwrap()).unwrap(), "crate", None).unwrap();
+    assert_eq!(now.model.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["box"]);
+    let none = reshaped(&bytes, &[(0, Shape::default()), (1, Shape::default())]).unwrap_err();
+    assert!(none.to_string().contains("nothing is left"), "{none}");
+}
+
+#[test]
+fn a_changed_file_from_the_disc_keeps_its_mark_and_one_with_bones_is_refused() {
+    let glb = glb::write(&scene(vec![block("lid", [0.0; 3], [1.0; 3], None)], Vec::new())).unwrap();
+    let marked = keep_bytes(&disc_mark::seal_glb(&glb).unwrap(), "glb", None, &Take::default()).unwrap();
+    assert!(disc_mark::holds(&reshaped(&marked, &[]).unwrap()));
+    let bones = reshaped(&keep_bytes(&skinned(), "glb", None, &Take::default()).unwrap(), &[]).unwrap_err();
+    assert!(bones.to_string().contains("bones"), "{bones}");
+}
+
+#[test]
+fn an_obj_from_the_disc_keeps_its_mark() {
+    let obj = b"o lid\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    let marked = keep_bytes(&disc_mark::seal_obj(obj), "obj", None, &Take::default()).unwrap();
+    let own = keep_bytes(obj, "obj", None, &Take::default()).unwrap();
+    assert!(disc_mark::holds(&marked) && !disc_mark::holds(&own));
+    let (marked, own) = (read(&marked).unwrap().scene, read(&own).unwrap().scene);
+    assert_eq!(marked.meshes, own.meshes, "the mark is no part of the mesh");
+    assert!(marked.notes.iter().any(|n| n.contains("from your disc")), "{:?}", marked.notes);
 }
 
 fn material(name: &str, picture: Option<[u32; 2]>) -> Material {
