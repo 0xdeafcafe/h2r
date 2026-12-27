@@ -109,7 +109,7 @@ impl Skies {
     /// piece that is not there.
     pub fn over(&self, sky: &Sky, files: &Arc<Files>, hour: f32, painted: &Picture) -> (Picture, Vec<String>) {
         let Shown { scene, paints } = self.shown(sky, files, hour);
-        (draw::all_round(&scene, &paints, painted), scene.missing.iter().map(left_out).collect())
+        (draw::all_round(&scene, &paints, painted), said_of(&scene))
     }
 
     /// The pieces the skies of `map` have, in the order they are drawn.
@@ -144,6 +144,18 @@ impl Skies {
         self.with(1, None, |cutter, sources| edit::split(cutter, sources, sky, id)).map_err(|e| e.to_string())
     }
 
+    /// How wide and tall the piece `id` is seen, in units.
+    pub fn seen_size(&self, sky: &Sky, files: &Arc<Files>, id: &str, hour: f32) -> Result<[f32; 2], String> {
+        let size = |cutter: &mut Cutter, sources: &mut dyn Sources| edit::seen_size(cutter, sources, sky, id, hour);
+        self.with(1, Some(files), size).map_err(|e| e.to_string())
+    }
+
+    /// The change that has the piece `id` turn to the eye, or no longer.
+    pub fn faced(&self, sky: &Sky, files: &Arc<Files>, id: &str, on: bool, hour: f32) -> Result<Op, String> {
+        self.with(1, Some(files), |cutter, sources| edit::faced(cutter, sources, sky, id, on, hour))
+            .map_err(|e| e.to_string())
+    }
+
     /// What a build makes of `sky`, short of writing it.
     pub fn check(&self, sky: &Sky, loaded: &built::Loaded, hour: f32) -> Result<Checked, String> {
         // How fine the paint is changes nothing of what fits.
@@ -161,6 +173,18 @@ impl Skies {
 
 fn left_out((id, why): &(String, String)) -> String {
     format!("{id} is left out of the sky: {why}")
+}
+
+/// What of `scene` is not as its document has it, a line each.
+fn said_of(scene: &Scene) -> Vec<String> {
+    let notes = scene.notes.iter().map(|(id, why)| format!("{id}: {why}"));
+    scene.missing.iter().map(left_out).chain(notes).collect()
+}
+
+/// What `note` says of `id`, when it is one of [`said_of`]'s on something
+/// that is there.
+pub(super) fn said<'a>(note: &'a str, id: &str) -> Option<&'a str> {
+    note.strip_prefix(id)?.strip_prefix(": ")
 }
 
 /// Why `id` is left out, when that is what `note` says.
@@ -213,12 +237,12 @@ impl App {
         self.sky_scene = State::default();
     }
 
-    fn need_skies(&mut self) -> Result<Arc<Skies>, String> {
+    pub(super) fn need_skies(&mut self) -> Result<Arc<Skies>, String> {
         self.skies().ok_or_else(|| NO_DISC.to_owned())
     }
 
     /// The level's own sky, and the files it names.
-    fn sky_and_files(&self) -> Result<(Sky, Arc<built::Loaded>), String> {
+    pub(super) fn sky_and_files(&self) -> Result<(Sky, Arc<built::Loaded>), String> {
         let sky = self.level_sky().ok_or(super::environment::level_sky::NONE)?.clone();
         Ok((sky, Arc::clone(self.pairing.environment.own.loaded())))
     }
@@ -283,7 +307,7 @@ impl App {
         for piece in scene.pieces.iter().filter(|p| marked.contains(&p.id)) {
             canvas.mark(camera, &piece.shape, MARK, 0.35);
         }
-        Ok((canvas, scene.missing.iter().map(left_out).collect()))
+        Ok((canvas, said_of(&scene)))
     }
 
     /// The pieces a click at `at` in such a picture would pick, the nearest

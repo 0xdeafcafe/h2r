@@ -1,7 +1,7 @@
 //! A sky of the game's as a document: each part of its model a piece, where
 //! it is.
 
-use sky_edit::{Backdrop, Clock, Cut, Day, Kind, Layer, Lit, Path, Piece, Sky, Sun};
+use sky_edit::{Backdrop, Clock, Cut, Day, Fog, Kind, Layer, Lit, Path, Piece, Sky, Sun, Tint};
 use tags::defs::Record;
 
 use crate::cut::Cutter;
@@ -17,6 +17,9 @@ const CLEARS: i64 = 1 << 5;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
     pub sky: Sky,
+    /// Its fog, which it gives the whole level and `sky` is without: a level
+    /// it is put in may keep its own.
+    pub fog: Option<Fog>,
     /// What of it did not come across, a line each.
     pub notes: Vec<String>,
 }
@@ -36,6 +39,17 @@ fn linear(c: [f32; 3]) -> [f32; 3] {
 
 fn turn(degrees: f32) -> f32 {
     (degrees + 180.0).rem_euclid(360.0) - 180.0
+}
+
+/// The fog the tag `rec` gives a level that has none of its own. The game
+/// mixes the first element of each sky one sees.
+fn foggy(rec: &Record) -> Option<Fog> {
+    let fog = block(rec, "fog_a").first()?;
+    let thickest = float(fog, "max_density").clamp(0.0, 1.0);
+    let starts = float(fog, "start_distance").clamp(0.0, 9e4);
+    let full = float(fog, "opaque_distance").clamp(starts + 1.0, 1e5);
+    let colour = Tint::Own(linear(floats(fog, "color")).into());
+    (thickest > 0.0).then(|| Fog { colour, ..Fog::everywhere("fog", starts, full, thickest) })
 }
 
 /// The light the tag `rec` gives, as a document of nothing else has it. The
@@ -108,7 +122,7 @@ pub fn open(cutter: &mut Cutter, sources: &mut dyn Sources, map: &str, path: &st
         sky.layers.push(Layer::new(id, Kind::Piece(piece)));
     }
     sky.check().map_err(|e| bad(format!("{tag}: {e}")))?;
-    Ok(Opened { sky, notes })
+    Ok(Opened { fog: foggy(&rec), sky, notes })
 }
 
 /// How near the nearest surface of the sky `path` is to the eye, as its tag

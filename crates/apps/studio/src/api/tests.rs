@@ -2762,7 +2762,7 @@ fn every_method_in_methods_has_a_test() {
             // The invented level has no sky tag to open, and its piece is a
             // mesh of its own (`skybox::edit`'s tests split one of a sky).
             (None, Err(e))
-                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT) && e.code == code::REFUSED => {}
+                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT | m::SKYBOX_TAKE) && e.code == code::REFUSED => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))

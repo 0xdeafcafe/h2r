@@ -372,18 +372,19 @@ mod tests {
 
     #[test]
     fn a_piece_is_where_it_stands_in_the_picture_all_round() {
-        let paint = Paint { pictures: Vec::new(), adds: false, times: [1.0, 0.0, 0.0], cover: 1.0 };
+        let paint = Paint { pictures: Vec::new(), adds: false, times: [1.0, 0.0, 0.0], cover: 1.0, haze: None };
         let placed = |shape: Shape| crate::Placed {
             id: "a".into(),
             what: crate::scene::What::Own { mesh: std::sync::Arc::default() },
             stands: sky_edit::Stands { at: [0.0; 3], axes: sky_edit::piece::axes([0.0; 3]), times: [1.0; 3] },
             dye: crate::picture::Dye::NONE,
             art: None,
+            haze: None,
             shape,
         };
         let blue = Picture { width: 128, height: 64, rgba: [0, 0, 255, 255].repeat(128 * 64) };
         // One to the north, one unit wide at one unit off: 90 degrees.
-        let scene = Scene { pieces: vec![placed(square(100.0, 100.0, [0.0, 0.0]))], missing: Vec::new() };
+        let scene = Scene { pieces: vec![placed(square(100.0, 100.0, [0.0, 0.0]))], ..Scene::default() };
         let round = all_round(&scene, &[paint], &blue);
         let at = |x: usize, y: usize| &round.rgba[(y * 128 + x) * 4..][..3];
         assert_eq!(at(64, 32), [255, 0, 0], "north is in the middle");

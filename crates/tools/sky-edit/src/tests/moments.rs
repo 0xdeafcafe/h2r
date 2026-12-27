@@ -340,3 +340,88 @@ fn a_harvest_moon_is_violet_overhead_orange_low_down_and_lights_the_level() {
     assert!(bright(light.above) < bright(lamp.colour), "{light:?}");
     assert!(light.horizon[0] > light.horizon[2], "fog that follows the sky is warm: {light:?}");
 }
+
+#[test]
+fn a_moon_has_the_phase_it_is_given_on_the_side_the_sun_is() {
+    let face = |phase: f32| {
+        let mut sky = low_moon(|orb| {
+            orb.lit = true;
+            orb.phase = Some(phase.into());
+        });
+        // Below the horizon, and to the west of it.
+        sky.day.path = Path::Fixed { azimuth: 60.0, up: -20.0 };
+        sky
+    };
+    let share = |phase: f32| {
+        let sky = face(phase);
+        let now = sky.at(0.0, 0.0, None).expect("a sky");
+        let places = (0..400).map(|k| ((k % 20) as f32 - 9.5, (k / 20) as f32 - 9.5));
+        let on: Vec<f32> = places
+            .filter(|(a, u)| a.hypot(*u) < 9.0)
+            .map(|(a, u)| now.colour(way(a / 20f32.to_radians().cos(), 20.0 + u))[0])
+            .collect();
+        on.iter().filter(|v| **v > 0.02).count() as f32 / on.len() as f32
+    };
+    let of = [0.0, 0.25, 0.5, 1.0].map(share);
+    assert!(of[0] < 0.02 && (of[1] - 0.25).abs() < 0.08 && (of[2] - 0.5).abs() < 0.08 && of[3] > 0.98, "{of:?}");
+    let sky = face(0.5);
+    let now = sky.at(0.0, 0.0, None).expect("a sky");
+    assert!(now.colour(way(6.0, 20.0))[0] > 0.3 && now.colour(way(-6.0, 20.0))[0] < 0.02);
+    // As much of its light is on the ground.
+    let lamp = |phase: f32| face(phase).at(0.0, 0.0, None).expect("a sky").light().moon.map_or(0.0, |l| l.colour[0]);
+    assert!((lamp(0.5) / lamp(1.0) - 0.5).abs() < 0.01 && lamp(0.0) == 0.0);
+}
+
+#[test]
+fn a_moon_lights_the_ground_the_clouds_and_the_haze_as_much_as_it_is_told() {
+    let bare = low_moon(|_| ());
+    let light = |sky: &Sky| sky.at(0.0, 0.0, None).expect("a sky").light();
+    let half = low_moon(|orb| orb.lights.ground = 0.5.into());
+    let red = |sky: &Sky| light(sky).moon.map_or(0.0, |l| l.colour[0]);
+    assert!((red(&half) / red(&bare) - 0.5).abs() < 1e-3);
+    // One that lights nothing leaves the ground to the next.
+    let mut two = low_moon(|orb| orb.lights.ground = 0.0.into());
+    assert!(light(&two).moon.is_none());
+    two.layers.push(Layer::new("other", Kind::Moon(Orb::new(Place::AcrossSun { on: 0.0 }, 2.0))));
+    assert!(light(&two).moon.is_some());
+
+    let clouded = |of: f32| {
+        let mut sky = low_moon(|orb| orb.lights.clouds = of.into());
+        let kind = Clouds { cover: 1.0.into(), moonlit: 0.5.into(), ..Clouds::default() };
+        sky.layers.push(Layer::new("clouds", Kind::Clouds(kind)));
+        bright(sky.at(0.0, 0.0, None).expect("a sky").colour(way(14.0, 40.0)))
+    };
+    assert!((clouded(2.0) / clouded(1.0) - 2.0).abs() < 0.05 && clouded(0.0) < clouded(1.0) * 0.01);
+
+    let hazed = low_moon(|orb| orb.lights.haze = true);
+    let now = hazed.at(0.0, 0.0, None).expect("a sky");
+    let (under, across) = (now.haze(way(0.0, 0.0)), now.haze(way(180.0, 0.0)));
+    assert!(under[0] > 0.08 && under[0] > under[2] * 5.0 && across[0] < under[0] * 0.4, "{under:?} {across:?}");
+    assert!(bright(light(&hazed).horizon) > 0.01 && bright(light(&bare).horizon) == 0.0);
+}
+
+#[test]
+fn a_soft_edge_is_as_wide_as_it_says_and_dark_places_have_their_colour() {
+    let red = |sky: &Sky, a: f32| sky.at(0.0, 0.0, None).expect("a sky").colour(way(a, 0.0))[0];
+    let level = |edge: f32| {
+        low_moon(|orb| {
+            orb.place = Place::At { azimuth: 0.0.into(), up: 0.0.into() };
+            orb.edge = edge.into();
+        })
+    };
+    let (hard, soft) = (Sky { horizon: false, ..level(0.0) }, Sky { horizon: false, ..level(4.0) });
+    assert!(red(&hard, 9.0) > 0.99 && red(&hard, 10.5) == 0.0);
+    assert!((red(&soft, 10.0) - 0.5).abs() < 0.02 && red(&soft, 11.5) > 0.0 && red(&soft, 12.1) == 0.0);
+    assert!(red(&soft, 7.9) > 0.99);
+
+    let grey = crate::Art::from_rgba8(2, 2, &[188u8, 188, 188, 255].repeat(4)).expect("a picture");
+    let art = std::collections::BTreeMap::from([("moon.png".to_owned(), grey)]);
+    let pictures = crate::Pictures { backdrop: None, art: Some(&art) };
+    let mut sky = Sky { horizon: false, ..level(0.0) };
+    let Kind::Moon(orb) = &mut sky.layers[0].kind else { panic!("a moon") };
+    orb.art = Some("moon.png".into());
+    orb.dark = Some([0.0, 0.0, 1.0].into());
+    // Half way in linear light, so half of each.
+    let c = sky.drawn(0.0, 0.0, pictures).expect("a sky").colour([1.0, 0.0, 0.0]);
+    assert!(near(c, [0.5, 0.2, 0.55], 0.02), "{c:?}");
+}

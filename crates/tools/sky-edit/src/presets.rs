@@ -3,7 +3,8 @@
 
 use key_curves::{Curve, Key};
 
-use crate::doc::{Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Orb, Place, Ring, Sky, Stars, Sun};
+use crate::doc::{Backdrop, Clouds, Far, Halo, Kind, Layer, Lit, Orb, Place, Ring, Sky, Stars, Sun};
+use crate::gradient::{Gradient, Stop};
 use crate::{Clock, Colour, Day, Fog, Number, Path, Wind};
 
 /// Every preset by the name a panel shows, a clear day first.
@@ -28,8 +29,10 @@ fn still(hour: f32) -> Day {
     Day { clock: Clock::Still { hour }, ..Day::default() }
 }
 
+/// `middle` is 30 degrees up.
 fn gradient(top: [f32; 3], middle: [f32; 3], horizon: [f32; 3]) -> Gradient {
-    Gradient { top: top.into(), middle: middle.into(), horizon: horizon.into(), ..Gradient::default() }
+    let stops = vec![Stop::new(30.0, middle)];
+    Gradient { top: top.into(), stops, horizon: horizon.into(), ..Gradient::default() }
 }
 
 fn clouds(cover: f32, height: f32, size: f32, ragged: f32) -> Layer {
@@ -106,10 +109,12 @@ fn harvest() -> Sky {
     Sky {
         day: still(23.0),
         backdrop: Backdrop::Gradient(Gradient {
-            middle_up: 24.0.into(),
+            top: [0.018, 0.007, 0.05].into(),
+            stops: vec![Stop::new(24.0, [0.075, 0.025, 0.085])],
+            horizon: [0.26, 0.085, 0.045].into(),
             below: [0.03, 0.014, 0.018].into(),
             darkens: 0.0.into(),
-            ..gradient([0.018, 0.007, 0.05], [0.075, 0.025, 0.085], [0.26, 0.085, 0.045])
+            ..Gradient::default()
         }),
         layers: vec![
             Layer { strength: 0.8.into(), ..Layer::new("stars", Kind::Stars(stars)) },

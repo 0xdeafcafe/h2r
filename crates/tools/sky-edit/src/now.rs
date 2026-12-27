@@ -9,7 +9,8 @@
 use forge_shapes::noise::{fbm, hash, unit as part};
 
 use crate::art::{Art, Pictures};
-use crate::doc::{Backdrop, Clouds, Far, Gradient, Kind, Orb, Place, Ring, Sky, Stars};
+use crate::doc::{Backdrop, Clouds, Far, Kind, Orb, Place, Ring, Sky, Stars};
+use crate::gradient::Rise;
 use crate::{
     Number, Panorama, Result, Vec3, angles, apart, bad, cross, day, dot, mix, mix3, plus, scaled, smooth, times, unit,
     way,
@@ -19,11 +20,19 @@ use crate::{
 const NIGHT: f32 = 0.012;
 /// The disc of the sun is this much brighter than white ground in its light.
 const DISC: f32 = 40.0;
+/// How much of a moon's colour the low air right under it takes, when the
+/// moon lights it.
+const IN_THE_HAZE: f32 = 0.16;
 
 /// How much daylight there is with the sun so far up, 0 to 1: it goes from
 /// 8 degrees over the horizon to 8 under it, as the game's own dusk does.
 pub fn daylight(up: f32) -> f32 {
     smooth((up + 8.0) / 16.0)
+}
+
+/// How bright a colour is.
+pub(crate) fn luma(c: Vec3) -> f32 {
+    dot(c, [0.2126, 0.7152, 0.0722])
 }
 
 /// How much of sunlight comes through the air with the sun so far up, over
@@ -59,6 +68,8 @@ pub struct Now<'a> {
     glows: Vec3,
     halos: Vec<Round>,
     shines: Vec<Shine>,
+    /// The moons that colour the low air.
+    hazes: Vec<Shine>,
     horizon: bool,
     /// The cosine and sine of the sky's turn.
     turn: [f32; 2],
@@ -74,14 +85,14 @@ struct Round {
     colour: Vec3,
 }
 
-/// A moon that lights clouds.
+/// A moon that lights clouds, or the low air.
 struct Shine {
     way: Vec3,
     colour: Vec3,
 }
 
 enum Behind<'a> {
-    Gradient { top: Vec3, middle: Vec3, middle_up: f32, horizon: Vec3, below: Vec3 },
+    Gradient(Rise),
     Picture { picture: &'a Panorama, turn: f32, times: Vec3 },
 }
 
@@ -95,7 +106,7 @@ struct Drawn<'a> {
 
 enum What<'a> {
     Stars(Field),
-    Orb(Disc, Option<&'a Art>),
+    Orb(Disc, Option<&'a Art>, Option<Vec3>),
     Ring(Band, Option<&'a Art>),
     Clouds(Cover),
     Far(Hills),
@@ -118,7 +129,10 @@ pub(crate) struct Disc {
     up: Vec3,
     /// Half of it across, in degrees.
     half: f32,
-    lit: bool,
+    /// Degrees its edge is soft over.
+    soft: f32,
+    /// The way to what lights it; it is bright all over with none.
+    light: Option<Vec3>,
 }
 
 struct Band {
@@ -184,11 +198,11 @@ impl Sky {
         let air = through_air(sun_up, of(&self.sun.redden));
         let over = if self.horizon { smooth((sun_up + 1.0) / 2.0) } else { 1.0 };
         let behind = match &self.backdrop {
-            Backdrop::Gradient(g) => gradient(g, hour, day),
-            Backdrop::Plain(colour) => {
-                let c = day::at(colour, hour);
-                Behind::Gradient { top: c, middle: c, middle_up: 30.0, horizon: c, below: c }
+            Backdrop::Gradient(g) => {
+                let left = mix(1.0, mix(NIGHT, 1.0, day), of(&g.darkens)) * of(&g.strength);
+                Behind::Gradient(Rise::new(g, hour, left))
             }
+            Backdrop::Plain(colour) => Behind::Gradient(Rise::even(day::at(colour, hour))),
             Backdrop::Picture(p) => {
                 let picture =
                     pictures.backdrop.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
@@ -198,7 +212,7 @@ impl Sky {
         };
         let painted = matches!(&self.backdrop, Backdrop::Picture(p) if p.has_sun);
         let mut through_clouds = 1.0;
-        let (mut layers, mut halos, mut shines) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut layers, mut halos, mut shines, mut hazes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for layer in self.layers.iter().filter(|l| !l.hidden) {
             let strength = of(&layer.strength);
             if strength <= 0.0 {
@@ -209,7 +223,7 @@ impl Sky {
                 let up = angles(disc.way)[1] + disc.half;
                 // It is gone a while after the body is under the ground.
                 let risen = if self.horizon { smooth(up / 6.0 + 1.0) } else { 1.0 };
-                let shows = risen * disc.full(sun) * if self.horizon { 1.0 - 0.95 * day } else { 1.0 };
+                let shows = risen * disc.full() * if self.horizon { 1.0 - 0.95 * day } else { 1.0 };
                 let own = scaled(day::at(&layer.tint, hour), strength * shows);
                 let glow = of(&orb.halo.strength);
                 if glow > 0.0 && shows > 0.0 {
@@ -220,7 +234,10 @@ impl Sky {
                     halos.push(Round { way: disc.way, half: disc.half, reach: of(&orb.halo.reach).max(0.1), colour });
                 }
                 if shows > 0.0 && matches!(layer.kind, Kind::Moon(_)) {
-                    shines.push(Shine { way: disc.way, colour: own });
+                    shines.push(Shine { way: disc.way, colour: scaled(own, of(&orb.lights.clouds)) });
+                    if orb.lights.haze {
+                        hazes.push(Shine { way: disc.way, colour: scaled(own, IN_THE_HAZE) });
+                    }
                 }
             }
             let what = match &layer.kind {
@@ -228,7 +245,8 @@ impl Sky {
                     Field::new(stars, hour, if self.horizon { 1.0 - day } else { 1.0 }).map(What::Stars)
                 }
                 Kind::Moon(orb) | Kind::Planet(orb) => {
-                    Some(What::Orb(self.disc(orb, hour), pictures.art(orb.art.as_ref())))
+                    let dark = orb.dark.as_ref().map(|c| scaled(day::at(c, hour), strength));
+                    Some(What::Orb(self.disc(orb, hour), pictures.art(orb.art.as_ref()), dark))
                 }
                 Kind::Ring(ring) => Some(What::Ring(Band::new(ring, self.turn), pictures.art(ring.art.as_ref()))),
                 Kind::Clouds(clouds) => {
@@ -258,6 +276,7 @@ impl Sky {
             glows: scaled(times(colour, air), if self.horizon { day } else { 1.0 }),
             halos,
             shines,
+            hazes,
             horizon: self.horizon,
             turn: [self.turn.to_radians().cos(), self.turn.to_radians().sin()],
             layers,
@@ -273,12 +292,25 @@ impl Sky {
         let right = if dot(side, side) > 1e-6 { unit(side) } else { [0.0, -1.0, 0.0] };
         let up = cross(right, to);
         let (s, c) = day::at(&orb.roll, hour).to_radians().sin_cos();
+        let half = day::at(&orb.size, hour) / 2.0;
+        let light = orb.lit.then(|| {
+            let sun = self.day.sun(hour);
+            let Some(full) = &orb.phase else { return sun };
+            // As far behind it as it is short of full, on the side the sun
+            // is; on its right when the sun is right behind or across.
+            let from = plus(sun, scaled(to, -dot(sun, to)));
+            let side = if dot(from, from) > 1e-6 { unit(from) } else { right };
+            let on = 1.0 - 2.0 * day::at(full, hour).clamp(0.0, 1.0);
+            plus(scaled(to, on), scaled(side, (1.0 - on * on).max(0.0).sqrt()))
+        });
         Disc {
             way: to,
             right: plus(scaled(right, c), scaled(up, -s)),
             up: plus(scaled(up, c), scaled(right, s)),
-            half: day::at(&orb.size, hour) / 2.0,
-            lit: orb.lit,
+            half,
+            // A drawn edge is this much of it, or it has steps.
+            soft: day::at(&orb.edge, hour).max(half * 0.03),
+            light,
         }
     }
 
@@ -312,13 +344,6 @@ impl Sky {
     }
 }
 
-fn gradient(g: &Gradient, hour: f32, day: f32) -> Behind<'static> {
-    let left = mix(1.0, mix(NIGHT, 1.0, day), day::at(&g.darkens, hour)) * day::at(&g.strength, hour);
-    let [top, middle, horizon, below] =
-        [&g.top, &g.middle, &g.horizon, &g.below].map(|c| scaled(day::at(c, hour), left));
-    Behind::Gradient { top, middle, middle_up: day::at(&g.middle_up, hour), horizon, below }
-}
-
 impl Now<'_> {
     /// The colour one sees looking that way.
     pub fn colour(&self, to: Vec3) -> Vec3 {
@@ -336,7 +361,7 @@ impl Now<'_> {
         let still = [to[0] * turned + to[1] * side, to[1] * turned - to[0] * side, to[2]];
         let is = |layer: &&Drawn<'_>| match &layer.what {
             What::Stars(_) => false,
-            What::Orb(disc, _) => apart(to, disc.way) <= disc.half.max(BESIDE),
+            What::Orb(disc, ..) => apart(to, disc.way) <= disc.half.max(BESIDE),
             What::Ring(band, art) => band.at(to, self.sun, art.is_none()).is_some_and(|(_, on)| on > 0.1),
             What::Clouds(cover) => up > 1.0 && cover.at(to).is_some_and(|puff| puff.thick > 0.15),
             What::Far(hills) => up > -1.0 && hills.height(angles(still)[0]) >= up,
@@ -357,11 +382,14 @@ impl Now<'_> {
         self.air(way(azimuth, 1.0))
     }
 
-    pub(crate) fn moons(&self) -> impl Iterator<Item = (Disc, Vec3)> + '_ {
+    /// Its moons, with the colour of each and how much of its light the map
+    /// takes.
+    pub(crate) fn moons(&self) -> impl Iterator<Item = (Disc, Vec3, f32)> + '_ {
         let hour = self.hour;
         self.sky.layers.iter().filter(|l| !l.hidden).filter_map(move |l| match &l.kind {
             Kind::Moon(orb) => {
-                Some((self.sky.disc(orb, hour), scaled(day::at(&l.tint, hour), day::at(&l.strength, hour).max(0.0))))
+                let colour = scaled(day::at(&l.tint, hour), day::at(&l.strength, hour).max(0.0));
+                Some((self.sky.disc(orb, hour), colour, day::at(&orb.lights.ground, hour)))
             }
             _ => None,
         })
@@ -372,14 +400,22 @@ impl Now<'_> {
         plus(self.clear(to), self.round(to))
     }
 
-    /// The light round moons and planets.
+    /// The light round moons and planets, and what moons light of the low
+    /// air.
     fn round(&self, to: Vec3) -> Vec3 {
-        let shown = if self.horizon { smooth(angles(to)[1] / 4.0 + 1.0) } else { 1.0 };
-        self.halos.iter().fold([0.0; 3], |sum, halo| {
+        let [azimuth, up] = angles(to);
+        let shown = if self.horizon { smooth(up / 4.0 + 1.0) } else { 1.0 };
+        let round = self.halos.iter().fold([0.0; 3], |sum, halo| {
             let out = (apart(to, halo.way) - halo.half).max(0.0) / halo.reach;
             // Bright by the edge, with a long soft end.
             let near = 0.55 * (-7.0 * out).exp() + 0.45 * (-3.0 * out).exp();
             plus(sum, scaled(halo.colour, near * shown))
+        });
+        self.hazes.iter().fold(round, |sum, moon| {
+            // Round the horizon from under it, and thinner the higher.
+            let off = apart(way(azimuth, 0.0), way(angles(moon.way)[0], 0.0));
+            let low = (-up.max(0.0) / 9.0).exp() * (0.2 + 0.8 * (-off / 45.0).exp());
+            plus(sum, scaled(moon.colour, low * shown))
         })
     }
 
@@ -387,17 +423,7 @@ impl Now<'_> {
     fn clear(&self, to: Vec3) -> Vec3 {
         let up = angles(to)[1];
         let back = match &self.behind {
-            Behind::Gradient { top, middle, middle_up, horizon, below } => {
-                let middle_up = *middle_up;
-                if up >= middle_up {
-                    mix3(*middle, *top, smooth((up - middle_up) / (90.0 - middle_up)))
-                } else if up >= 0.0 {
-                    let t = up / middle_up;
-                    mix3(*horizon, *middle, t * (2.0 - t))
-                } else {
-                    mix3(*horizon, *below, smooth(-up / 6.0))
-                }
-            }
+            Behind::Gradient(rise) => rise.at(up),
             Behind::Picture { picture, turn, times: by } => {
                 let (s, c) = turn.to_radians().sin_cos();
                 times(picture.sample([to[0] * c + to[1] * s, to[1] * c - to[0] * s, to[2]]), *by)
@@ -436,11 +462,15 @@ impl Now<'_> {
                     let low = if self.horizon { smooth(up / 14.0) } else { 1.0 };
                     plus(c, times(tint, scaled(field.at(still), field.shown * low)))
                 }
-                What::Orb(disc, art) => match disc.at(to, self.sun) {
+                What::Orb(disc, art, dark) => match disc.at(to) {
                     // It is behind the air: its dark side is sky.
                     Some((bright, on)) => {
                         let (paint, cover) = art.map_or(([1.0; 3], 1.0), |a| disc.paint(a, to));
-                        mix3(c, plus(before, scaled(times(tint, paint), bright)), on * cover * above)
+                        let own = match dark {
+                            Some(dark) => mix3(*dark, tint, luma(paint).clamp(0.0, 1.0)),
+                            None => times(tint, paint),
+                        };
+                        mix3(c, plus(before, scaled(own, bright)), on * cover * above)
                     }
                     None => c,
                 },
@@ -540,22 +570,20 @@ impl Field {
 
 impl Disc {
     /// How bright it is that way, and how much of what is behind it hides.
-    fn at(&self, to: Vec3, sun: Vec3) -> Option<(f32, f32)> {
+    fn at(&self, to: Vec3) -> Option<(f32, f32)> {
         let off = apart(to, self.way);
-        if off > self.half * 1.05 {
+        if off > self.half + self.soft * 0.5 {
             return None;
         }
         let wide = self.half.to_radians().sin();
         let (x, y) = (dot(to, self.right) / wide, dot(to, self.up) / wide);
         let flat = (x * x + y * y).min(1.0);
-        let bright = if self.lit {
+        let bright = self.light.map_or(1.0, |light| {
             let out = plus(plus(scaled(self.right, x), scaled(self.up, y)), scaled(self.way, -(1.0 - flat).sqrt()));
             // Rock is as bright at its edge as in its middle.
-            dot(unit(out), sun).max(0.0).powf(0.6)
-        } else {
-            1.0
-        };
-        Some((bright, smooth((1.0 - off / self.half) / 0.03 + 0.5)))
+            dot(unit(out), light).max(0.0).powf(0.6)
+        });
+        Some((bright, smooth((self.half - off) / self.soft + 0.5)))
     }
 
     /// The picture on it that way: a square one, its face filling it.
@@ -564,9 +592,9 @@ impl Disc {
         art.sample(0.5 + dot(to, self.right) / wide, 0.5 - dot(to, self.up) / wide)
     }
 
-    /// The share of the side one sees that the sun lights: 1 for a full moon.
-    pub(crate) fn full(&self, sun: Vec3) -> f32 {
-        if self.lit { (1.0 - dot(self.way, sun)) / 2.0 } else { 1.0 }
+    /// The share of the side one sees that is lit: 1 for a full moon.
+    pub(crate) fn full(&self) -> f32 {
+        self.light.map_or(1.0, |light| (1.0 - dot(self.way, light)) / 2.0)
     }
 }
 
