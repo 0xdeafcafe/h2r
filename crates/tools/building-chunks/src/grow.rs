@@ -142,8 +142,13 @@ pub enum Miss {
     Size,
     /// The game has it already.
     Same,
-    /// A hole, a foot in the air, or a wall with no body.
-    Wrong,
+    /// Something stays open: a hole its structure had, or a joint nothing
+    /// was put against.
+    Hole,
+    /// Its foot does not reach the ground.
+    Foot,
+    /// A wall with no body.
+    Backs,
     /// Not one body, or most of it under the ground.
     Apart,
     /// Stairs that lead nowhere, climb too high or are out of step.
@@ -151,6 +156,10 @@ pub enum Miss {
     /// Flat, or with too little to it, or not what was asked for
     /// ([`Judged::class`]).
     Plain,
+    /// No way in that a player can walk to.
+    Shut,
+    /// Less than half of its outside has any depth.
+    Flat,
 }
 
 impl Miss {
@@ -161,10 +170,14 @@ impl Miss {
             Miss::Crowded => "a wing ran into another part",
             Miss::Size => "too large or too small",
             Miss::Same => "just like one of the game's",
-            Miss::Wrong => "a hole, a foot in the air or a wall with no body",
+            Miss::Hole => "a hole or a joint stays open",
+            Miss::Foot => "a foot in the air",
+            Miss::Backs => "a wall with no body",
             Miss::Apart => "parts in the air or apart, or most of it under the ground",
             Miss::Stairs => "stairs that lead nowhere, climb too high or are out of step",
-            Miss::Plain => "flat walls, too few triangles or no way in",
+            Miss::Plain => "flat walls, too few triangles or no opening",
+            Miss::Shut => "no way in that a player can walk to",
+            Miss::Flat => "no depth on most of its outside",
         }
     }
 }
@@ -194,6 +207,21 @@ pub struct Picked {
     /// begin as the same structure.
     pub twins: usize,
     pub over: usize,
+    /// The same two by the structure each began as.
+    pub left: BTreeMap<usize, [usize; 2]>,
+}
+
+impl Picked {
+    fn leave(&mut self, made: &Made, is_twin: bool) {
+        let left = self.left.entry(made.base).or_default();
+        if is_twin {
+            self.twins += 1;
+            left[0] += 1;
+        } else {
+            self.over += 1;
+            left[1] += 1;
+        }
+    }
 }
 
 /// A step that may be taken, and what counts against it.
@@ -242,6 +270,8 @@ pub struct Styled {
     weights: Vec<f32>,
     areas: Vec<f32>,
     largest: [f32; 2],
+    /// Whether some structure to begin a building from has a front.
+    fronted: bool,
     /// Its openings and stairs, found when one is first asked for.
     patches: OnceLock<Vec<Patch>>,
 }
@@ -265,7 +295,8 @@ impl Styled {
         // looks, unless the style has nothing else.
         let is_building = |i: &usize| classes[*i] == Ok(Class::Building);
         let has_any = (0..sources.len()).any(|i| !sources[i].backdrop && is_building(&i));
-        let counts = |i: &usize| !has_any || is_building(i);
+        // One closed off is another over again.
+        let counts = |i: &usize| (!has_any || is_building(i)) && !sources[*i].is_shut();
         let all = (0..sources.len()).filter(counts);
         let mut own: Vec<usize> = all.filter(sound).collect();
         if own.len() < FEW {
@@ -310,8 +341,11 @@ impl Styled {
             };
             judged.iter().map(of).fold(0.0, f32::max)
         };
+        let weights: Vec<f32> = sources.iter().enumerate().map(weight).collect();
+        let is_fronted = |i: usize| weights[i] > 0.0 && is_building(&i) && judged[i].has_front();
         Styled {
-            weights: sources.iter().enumerate().map(weight).collect(),
+            fronted: (0..sources.len()).any(is_fronted),
+            weights,
             areas: sources.iter().map(|s| s.mass.area()).collect(),
             largest: [side(0), side(1)],
             band,
@@ -341,6 +375,29 @@ impl Styled {
         self.classes[source]
     }
 
+    /// Whether its buildings have to have a front ([`Judged::has_front`]).
+    /// They do unless none of its structures has one: then the style is of
+    /// solid blocks.
+    pub fn wants_a_front(&self) -> bool {
+        self.fronted
+    }
+
+    /// The structure a seed begins one of a class from. The structures that
+    /// are whole, each with its parts, have their turns one after the other,
+    /// so that none is left out for being one of many poor ones.
+    pub fn begins(&self, class: Class, seed: u64) -> Option<usize> {
+        let mut families: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (i, s) in self.sources.iter().enumerate() {
+            if self.weights[i] > 0.0 && self.classes[i] == Ok(class) {
+                families.entry(family(s.own_key())).or_default().push(i);
+            }
+        }
+        let turn = seed % families.len().max(1) as u64;
+        let own = families.into_values().nth(turn as usize)?;
+        let weights: Vec<f32> = own.iter().map(|i| self.weights[*i]).collect();
+        Some(own[Luck::new(seed).weighed(&weights)?])
+    }
+
     /// One building a seed decides, or why it came to nothing.
     pub fn attempt(&self, seed: u64, wish: &Wish) -> std::result::Result<Made, Miss> {
         self.attempt_of(Class::Building, seed, wish)
@@ -353,12 +410,8 @@ impl Styled {
         seed: u64,
         wish: &Wish,
     ) -> std::result::Result<Made, Miss> {
-        let all = self.weights.iter().zip(&self.classes);
-        let weights: Vec<f32> = all
-            .map(|(w, c)| if *c == Ok(class) { *w } else { 0.0 })
-            .collect();
-        let base = Luck::new(seed).weighed(&weights);
-        self.attempt_from(seed, wish, base.ok_or(Miss::NoStep)?, &[])
+        let base = self.begins(class, seed).ok_or(Miss::NoStep)?;
+        self.attempt_from(seed, wish, base, &[])
     }
 
     /// One building a seed decides that goes on from another: `first` is
@@ -429,8 +482,12 @@ impl Styled {
             return Err(Miss::Same);
         }
         // Quick to tell, and so told first.
-        if mass.gaping() != [0.0; 2] {
-            return Err(Miss::Wrong);
+        let [holes, hanging] = mass.gaping();
+        if holes > 0.0 {
+            return Err(Miss::Hole);
+        }
+        if hanging > 0.0 {
+            return Err(Miss::Foot);
         }
         let judged = judge(&mass, &self.materials);
         // What stood apart in the game may still.
@@ -439,7 +496,7 @@ impl Styled {
             return Err(Miss::Apart);
         }
         if judged.wrong(&self.band).is_some() {
-            return Err(Miss::Wrong);
+            return Err(Miss::Backs);
         }
         if judged.missteps(&self.band).is_some() {
             return Err(Miss::Stairs);
@@ -447,6 +504,14 @@ impl Styled {
         // Every doorway is closed or on its outside by here.
         if judged.class(0).ok() != self.classes[base].ok() {
             return Err(Miss::Plain);
+        }
+        if self.fronted && self.classes[base] == Ok(Class::Building) {
+            if !judged.is_entered() {
+                return Err(Miss::Shut);
+            }
+            if !judged.has_front() {
+                return Err(Miss::Flat);
+            }
         }
         let score = self.band.off(&judged)
             + ASKED * wish.off(&judged)
@@ -613,7 +678,11 @@ impl Styled {
                 if e.long > long + NEAR {
                     break;
                 }
-                if self.sources[e.source].backdrop || !may(&here.place, e.source, &e.place) {
+                let theirs = &self.sources[e.source];
+                // What is closed off goes on nothing but itself: the same
+                // structure is there as it was.
+                let is_spare = theirs.is_shut() && e.source != base;
+                if theirs.backdrop || is_spare || !may(&here.place, e.source, &e.place) {
                     continue;
                 }
                 let there = e.end(&self.studies[e.source].cuts);
@@ -767,14 +836,14 @@ impl Styled {
                     left.push(m);
                     continue;
                 }
-                let family = family(&self.sources[m.base].key);
-                let is_kin = |o: &&Made| self::family(&self.sources[o.base].key) == family;
+                let family = family(self.sources[m.base].own_key());
+                let is_kin = |o: &&Made| self::family(self.sources[o.base].own_key()) == family;
                 if out.best.iter().filter(is_kin).count() >= EACH {
-                    out.over += 1;
+                    out.leave(&m, false);
                     continue;
                 }
                 if out.best.iter().any(|o| is_alike(&m, o)) {
-                    out.twins += 1;
+                    out.leave(&m, true);
                     continue;
                 }
                 let shape = Shape::new(&m.mass);
@@ -790,7 +859,7 @@ impl Styled {
                         off(&*theirs) < OWN
                     });
                 if is_twin {
-                    out.twins += 1;
+                    out.leave(&m, true);
                     continue;
                 }
                 kept.push(shape);
@@ -1042,6 +1111,85 @@ mod tests {
     }
 
     #[test]
+    fn each_structure_has_its_turn_and_its_parts_share_it() {
+        let named = ["hall-1", "hall-2-1", "hall-2-2", "hall-2-1-shut", "hall-3"];
+        let sources: Vec<Source> = named.iter().map(|n| source(n, hall(3))).collect();
+        let styled = Styled::new(sources, vec![Material::new("stone_wall", false)]);
+        let mut begun: BTreeMap<&str, usize> = BTreeMap::new();
+        for seed in 0..300 {
+            let base = styled.begins(Class::Building, seed).unwrap();
+            assert_eq!(styled.begins(Class::Building, seed), Some(base));
+            *begun.entry(named[base]).or_default() += 1;
+        }
+        assert_eq!((begun["hall-1"], begun["hall-3"]), (100, 100));
+        assert!(begun.len() == 5 && begun["hall-2-1-shut"] > 10, "{begun:?}");
+        assert_eq!(styled.begins(Class::Spire, 1), None);
+    }
+
+    /// A hall, with a porch 2.4 deep to walk into at one end if it is `open`.
+    fn porched(bays: usize, open: bool) -> Mass {
+        let mut m = hall(bays);
+        // The end wall at x 0.
+        m.skins.retain(|s| s.points().iter().any(|p| p[0] != 0.0));
+        let mut end = |x: f32, y: [f32; 2], z: [f32; 2]| {
+            let ([a, b], [c, d]) = (y, z);
+            crate::fixtures::quad(&mut m, [[x, b, c], [x, a, c], [x, a, d], [x, b, d]]);
+        };
+        if !open {
+            end(0.0, [0.0, 6.0], [0.0, 3.0]);
+            return m;
+        }
+        end(0.0, [0.0, 2.0], [0.0, 3.0]);
+        end(0.0, [4.0, 6.0], [0.0, 3.0]);
+        end(0.0, [2.0, 4.0], [2.0, 3.0]);
+        end(2.4, [2.0, 4.0], [0.0, 2.0]);
+        // Its two sides and its ceiling, seen from in it.
+        let (a, b, x, h) = (2.0, 4.0, 2.4, 2.0);
+        for p in [
+            [[x, a, 0.0], [0.0, a, 0.0], [0.0, a, h], [x, a, h]],
+            [[0.0, b, 0.0], [x, b, 0.0], [x, b, h], [0.0, b, h]],
+            [[0.0, b, h], [x, b, h], [x, a, h], [0.0, a, h]],
+        ] {
+            crate::fixtures::quad(&mut m, p);
+        }
+        m
+    }
+
+    #[test]
+    fn a_building_has_a_way_in_where_its_style_has_one() {
+        let stone = || vec![Material::new("stone_wall", false)];
+        let shut = Styled::new(vec![source("hall-1", porched(4, false))], stone());
+        assert!(!shut.wants_a_front());
+        assert!(!many(&shut, &Wish::default()).is_empty());
+
+        let sources = vec![
+            source("hall-1", porched(4, true)),
+            source("hall-2", porched(5, false)),
+        ];
+        let styled = Styled::new(sources, stone());
+        let judged = styled.studies[0].judged;
+        assert!(judged.is_entered(), "{judged:?}");
+        // The walls of a hall are flat but for its pilasters.
+        assert_eq!(styled.wants_a_front(), judged.has_front());
+        let styled = Styled {
+            fronted: true,
+            ..styled
+        };
+        let tried = (0..80).map(|seed| styled.attempt(seed, &Wish::default()));
+        let (mut refused, mut kept) = (0, 0);
+        for t in tried {
+            match t {
+                Ok(m) => {
+                    kept += 1;
+                    assert!(m.judged.has_front(), "{:?}", m.judged);
+                }
+                Err(miss) => refused += usize::from(matches!(miss, Miss::Shut | Miss::Flat)),
+            }
+        }
+        assert!(refused > 0, "{kept} kept");
+    }
+
+    #[test]
     fn a_seed_always_gives_the_same_building_and_its_file_gives_it_again() {
         let styled = halls();
         let made = many(&styled, &Wish::default());
@@ -1151,6 +1299,8 @@ mod tests {
         // of the others were left out for what.
         assert!((1..=2 * EACH).contains(&count), "{count}");
         assert_eq!(count + picked.twins + picked.over, all);
+        let left = picked.left.values().flatten().sum::<usize>();
+        assert_eq!(left, picked.twins + picked.over);
         for (i, a) in picked.best.iter().enumerate() {
             let shape = Shape::new(&a.mass);
             for b in &picked.best[i + 1..] {

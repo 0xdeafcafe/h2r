@@ -56,6 +56,7 @@ mod fixtures;
 
 pub use along::{Along, Field, Thing, ThingKind, along};
 pub use cap::plinth::{Plinth, plinth};
+pub use cap::shut::{Lid, shut};
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
 pub use collide::{Collided, Collision, Solid, Through, collide};
 pub use cutter::Cutter;

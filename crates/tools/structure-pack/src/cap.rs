@@ -28,6 +28,7 @@ use crate::take::Taken;
 use crate::volume::{Convex, Node, Side, area, whole};
 
 pub mod plinth;
+pub mod shut;
 
 /// Ends this close are one corner.
 const WELD: f32 = 0.02;
@@ -376,42 +377,7 @@ impl Section {
         borders: &[(Vec3, f32)],
         foot: &Foot,
     ) -> Section {
-        let mut weld = Weld::new(WELD);
-        let mut lines: Vec<Line> = Vec::new();
-        for i in on {
-            let e = &edges[*i as usize];
-            if e.ends.iter().any(|p| plane.off(*p).abs() > ON) {
-                continue;
-            }
-            let [a, b] = e.ends.map(|p| {
-                let [x, y] = plane.flat(p);
-                weld.at([x, y, 0.0])
-            });
-            if a == b {
-                continue;
-            }
-            // Solid is behind the face, or beside one that lies in the
-            // plane itself, and belongs on the left.
-            let way = sub(e.ends[1], e.ends[0]);
-            let solid = if dot(plane.n, e.normal).abs() > 0.7 {
-                e.facing
-            } else {
-                scale(e.normal, -1.0)
-            };
-            let left = dot(cross(plane.n, way), solid) >= 0.0;
-            let ends = if left { [a, b] } else { [b, a] };
-            // The two sides of a wall with no thickness are no outline.
-            let other = [ends[1], ends[0]];
-            if let Some(at) = lines.iter().position(|l| l.ends == other) {
-                lines.swap_remove(at);
-            } else {
-                lines.push(Line {
-                    ends,
-                    edge: Some(*i),
-                });
-            }
-        }
-        let nodes: Vec<Vec2> = weld.points.iter().map(|p| [p[0], p[1]]).collect();
+        let (nodes, mut lines) = outlines(&plane, on, edges);
         let broken = closing(&plane, &nodes, &mut lines, borders, foot);
         let (slabs, tangled) = filled(&nodes, &lines);
         let lots = lots(nodes.len(), &lines, &slabs);
@@ -687,6 +653,47 @@ impl Section {
     }
 }
 
+/// The open edges that lie in a plane, as lines between its corners.
+fn outlines(plane: &Plane, on: &[u32], edges: &[OpenEdge]) -> (Vec<Vec2>, Vec<Line>) {
+    let mut weld = Weld::new(WELD);
+    let mut lines: Vec<Line> = Vec::new();
+    for i in on {
+        let e = &edges[*i as usize];
+        if e.ends.iter().any(|p| plane.off(*p).abs() > ON) {
+            continue;
+        }
+        let [a, b] = e.ends.map(|p| {
+            let [x, y] = plane.flat(p);
+            weld.at([x, y, 0.0])
+        });
+        if a == b {
+            continue;
+        }
+        // Solid is behind the face, or beside one that lies in the plane
+        // itself, and belongs on the left.
+        let way = sub(e.ends[1], e.ends[0]);
+        let solid = if dot(plane.n, e.normal).abs() > 0.7 {
+            e.facing
+        } else {
+            scale(e.normal, -1.0)
+        };
+        let left = dot(cross(plane.n, way), solid) >= 0.0;
+        let ends = if left { [a, b] } else { [b, a] };
+        // The two sides of a wall with no thickness are no outline.
+        let other = [ends[1], ends[0]];
+        if let Some(at) = lines.iter().position(|l| l.ends == other) {
+            lines.swap_remove(at);
+        } else {
+            lines.push(Line {
+                ends,
+                edge: Some(*i),
+            });
+        }
+    }
+    let nodes = weld.points.iter().map(|p| [p[0], p[1]]).collect();
+    (nodes, lines)
+}
+
 /// The side of a split that is no side of the recipe's cut.
 const NOWHERE: Side = Side {
     leave: false,
@@ -766,12 +773,12 @@ fn closing(
     let mut broken = Vec::new();
     loop {
         let mut joined = lines.clone();
-        let Err(mut stuck) = join(plane, nodes, &mut joined, borders, foot, false) else {
+        let Err(mut stuck) = join(plane, nodes, &mut joined, borders, foot, 0.0) else {
             *lines = joined;
             return broken;
         };
         let mut joined = lines.clone();
-        match join(plane, nodes, &mut joined, borders, foot, true) {
+        match join(plane, nodes, &mut joined, borders, foot, RUN) {
             Ok(()) if filled(nodes, &joined).1.is_empty() => {
                 *lines = joined;
                 return broken;
@@ -825,8 +832,8 @@ fn filled(nodes: &[Vec2], lines: &[Line]) -> (Vec<Slab>, Vec<usize>) {
 }
 
 /// Closes the outlines that end: along another side of the cut, along the
-/// ground, or over a small gap; `straight`, also along the side of the cut
-/// they are in. Where some can't be, the corners they end at and how near the
+/// ground, or over a small gap; those no further apart than `reach` also
+/// straight along the side of the cut they are in. Where some can't be, the corners they end at and how near the
 /// nearest two are.
 fn join(
     plane: &Plane,
@@ -834,7 +841,7 @@ fn join(
     lines: &mut Vec<Line>,
     borders: &[(Vec3, f32)],
     foot: &Foot,
-    straight: bool,
+    reach: f32,
 ) -> Result<(), (Vec<usize>, f32)> {
     let mut net = vec![0i32; nodes.len()];
     for l in lines.iter() {
@@ -909,7 +916,7 @@ fn join(
         let (a, b) = (group.root(from), group.root(to));
         let there = if a == b { long[a] } else { long[a] + long[b] };
         let is_clear = || !lines.iter().any(|l| crosses(nodes, [from, to], l.ends));
-        (run <= RUN && run <= ROUND * there && is_clear()).then_some(run)
+        (run <= reach && run <= ROUND * there && is_clear()).then_some(run)
     };
     while !ends.is_empty() {
         let nearest = |may: &dyn Fn(usize, usize) -> Option<f32>| {
@@ -926,7 +933,7 @@ fn join(
             best
         };
         let mut best = nearest(&may);
-        if best.is_none() && straight {
+        if best.is_none() && reach > 0.0 {
             best = nearest(&|from, to| along(&lines[..], from, to));
         }
         let Some((_, i, j)) = best else {

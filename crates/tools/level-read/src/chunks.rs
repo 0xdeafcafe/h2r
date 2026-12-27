@@ -220,9 +220,20 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
             p.settle(level, &words, &library);
             p
         });
-        for p in &settled {
-            out.sources
-                .extend(Source::new(level, p, &words, &mut palette));
+        let made = side_by_side(usize::MAX, settled.len(), |i| {
+            // What each has is numbered in one palette below.
+            let (p, mut own) = (&settled[i], Palette::default());
+            let shut = Source::shut(level, p, &words, &mut own);
+            (Source::new(level, p, &words, &mut own), shut, own)
+        });
+        for (source, shut, own) in made {
+            let ids: Vec<u16> = own.materials.iter().map(|m| palette.id(m)).collect();
+            for mut s in source.into_iter().chain(shut) {
+                for skin in &mut s.mass.skins {
+                    skin.material = ids[usize::from(skin.material)];
+                }
+                out.sources.push(s);
+            }
         }
         clock.tick("closed");
         let own = looks.colours(shaders);

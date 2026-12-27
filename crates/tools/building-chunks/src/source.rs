@@ -3,7 +3,9 @@
 
 use building_kit::geom::{Transform, Vec2, Vec3, dot, length, sub};
 use building_kit::{Face, Material};
-use structure_pack::{Joint, Level, Matter, Plinth, Proposal, Recipe, Words, matter, plinth};
+use structure_pack::{
+    Joint, JointKind, Level, Lid, Matter, Plinth, Proposal, Recipe, Words, matter, plinth, shut,
+};
 
 use crate::glow::unlit;
 use crate::mass::{Mass, Palette, Skin, level};
@@ -27,6 +29,8 @@ const INTO: f32 = 0.25;
 /// units, nor their area by more than this share.
 const SIDE: f32 = 0.05;
 const AREA: f32 = 0.002;
+/// What the key of a structure with its joints closed off ends with.
+const SHUT: &str = "-shut";
 /// An edge this little above the ground is on it.
 pub const ON_GROUND: f32 = 0.3;
 
@@ -195,6 +199,59 @@ impl Source {
         words: &Words,
         palette: &mut Palette,
     ) -> Option<Source> {
+        Source::with(level, proposal, words, palette, None)
+    }
+
+    /// The same with every doorway and walkway that led on into something
+    /// else closed off with the level's own stone, as a structure of its own.
+    /// `None` when it had none, when one is wider than a walkway, and when
+    /// anything of it would stay open.
+    pub fn shut(
+        level: &Level,
+        proposal: &Proposal,
+        words: &Words,
+        palette: &mut Palette,
+    ) -> Option<Source> {
+        let settled = &proposal.settled;
+        let is_narrow = |j: &Joint| matches!(j.kind, JointKind::Doorway | JointKind::Bridge);
+        if settled.joints.is_empty()
+            || !settled.closed.left.is_empty()
+            || !settled.joints.iter().all(is_narrow)
+        {
+            return None;
+        }
+        let words_of = words.of(proposal.recipe.kind);
+        let lids: Option<Vec<Lid>> = (settled.joints.iter())
+            .map(|j| shut(level, &proposal.taken, settled, &words_of, j))
+            .collect();
+        let mut out = Source::with(level, proposal, words, palette, Some(&lids?[..]))?;
+        if out.mass.gaping()[0] > 0.0 {
+            return None;
+        }
+        out.key += SHUT;
+        out.name += ", closed off";
+        out.recipe.key.clone_from(&out.key);
+        out.recipe.name.clone_from(&out.name);
+        Some(out)
+    }
+
+    /// Whether its joints are closed off ([`Source::shut`]).
+    pub fn is_shut(&self) -> bool {
+        self.key.ends_with(SHUT)
+    }
+
+    /// The key of the structure it is, joints closed off or not.
+    pub fn own_key(&self) -> &str {
+        self.key.strip_suffix(SHUT).unwrap_or(&self.key)
+    }
+
+    fn with(
+        level: &Level,
+        proposal: &Proposal,
+        words: &Words,
+        palette: &mut Palette,
+        lids: Option<&[Lid]>,
+    ) -> Option<Source> {
         let materials: &[Material] = &level.structure.materials;
         let words = &words.of(proposal.recipe.kind);
         let ids: Vec<u16> = materials.iter().map(|m| palette.id(m)).collect();
@@ -209,7 +266,13 @@ impl Source {
             .faces
             .iter()
             .map(|f| f.face)
-            .chain(patches.flat_map(|p| &p.faces).map(|f| f.face));
+            .chain(patches.flat_map(|p| &p.faces).map(|f| f.face))
+            .chain(
+                lids.into_iter()
+                    .flatten()
+                    .flat_map(|l| &l.faces)
+                    .map(|f| f.face),
+            );
         let is_of_it = |f: &Face| belongs.get(usize::from(f.material)) == Some(&true);
         let skin = |face: Face| -> Option<Skin> {
             let object = match face.part {
@@ -242,17 +305,22 @@ impl Source {
             .iter()
             .flat_map(|(hole, _)| &hole.edges)
             .map(|i| settled.edges[*i as usize].ends);
-        let joints = settled.joints.iter().flat_map(|j| j.edges.iter().copied());
-        let doors = settled.edges.iter().filter(|e| {
+        let open_joints: &[Joint] = if lids.is_some() { &[] } else { &settled.joints };
+        let joints = open_joints.iter().flat_map(|j| j.edges.iter().copied());
+        let is_shut = |i: usize| {
+            let mut closed = lids.into_iter().flatten().flat_map(|l| &l.edges);
+            closed.any(|e| *e as usize == i)
+        };
+        let doors = settled.edges.iter().enumerate().filter(|(i, e)| {
             let left = match e.across {
                 structure_pack::Across::Cut(_) => true,
                 structure_pack::Across::Left { matter, .. } => matter.belongs(),
                 structure_pack::Across::Open => false,
             };
-            left && e.door.is_some()
+            left && e.door.is_some() && !is_shut(*i)
         });
         let mut open: Vec<[Vec3; 2]> = Vec::new();
-        for e in holes.chain(joints).chain(doors.map(|e| e.ends)) {
+        for e in holes.chain(joints).chain(doors.map(|(_, e)| e.ends)) {
             // A doorway is a joint as well.
             if !open.contains(&e) {
                 open.push(e);
@@ -289,7 +357,7 @@ impl Source {
         let mut out = Source::set(recipe, mass, [c, s], backdrop, stands);
         out.plinth = high;
         out.unlit = unlit;
-        out.joints = settled.joints.clone();
+        out.joints = open_joints.to_vec();
         for joint in &mut out.joints {
             joint.at = out.moved.point(joint.at);
             joint.out = out.moved.vector(joint.out);
@@ -387,14 +455,18 @@ mod tests {
         on(hall(3), 0.5, 0.0)
     }
 
-    /// A building in ground that is `z` high at x 0 and rises `by` for each
-    /// unit along x.
-    fn on(mut mass: Mass, z: f32, by: f32) -> Level {
-        let turned = Transform {
+    /// How everything lies in the level.
+    fn turned() -> Transform {
+        Transform {
             turn: [0.8, 0.6],
             offset: [20.0, 10.0, 1.0],
             ..Transform::default()
-        };
+        }
+    }
+
+    /// A building in ground that is `z` high at x 0 and rises `by` for each
+    /// unit along x.
+    fn on(mut mass: Mass, z: f32, by: f32) -> Level {
         let at = |x: f32, y: f32| [x, y, z + by * x];
         crate::fixtures::quad(
             &mut mass,
@@ -406,7 +478,7 @@ mod tests {
             ],
         );
         let count = mass.skins.len();
-        let faces = mass.moved(&turned).skins.into_iter().enumerate();
+        let faces = mass.moved(&turned()).skins.into_iter().enumerate();
         Level {
             structure: Structure {
                 level: "invented".into(),
@@ -469,6 +541,63 @@ cut = [{ prism = [[5, 5], [40, 5], [40, 30], [5, 30]], from = 0, to = 9 }]
         assert_eq!(source.mass.gaping(), [0.0; 2]);
         assert!(!source.hangs && source.buried < 1e-3);
         assert_eq!(source.mass.skins.len(), hall(3).skins.len());
+    }
+
+    /// Six sides of a box from the outside, or of a room from the inside.
+    fn sides(m: &mut Mass, [x, y, z]: Vec3, [u, v, w]: Vec3, inside: bool) {
+        for mut p in [
+            [[x, y, z], [u, y, z], [u, y, w], [x, y, w]],
+            [[u, v, z], [x, v, z], [x, v, w], [u, v, w]],
+            [[x, v, z], [x, y, z], [x, y, w], [x, v, w]],
+            [[u, y, z], [u, v, z], [u, v, w], [u, y, w]],
+            [[x, y, w], [u, y, w], [u, v, w], [x, v, w]],
+            [[x, v, z], [u, v, z], [u, y, z], [x, y, z]],
+        ] {
+            if inside {
+                p.reverse();
+            }
+            crate::fixtures::quad(m, p);
+        }
+    }
+
+    #[test]
+    fn a_structure_open_at_a_walkway_is_there_closed_off_as_well() {
+        // A corridor off the ground, parted in the middle.
+        let mut mass = Mass::default();
+        sides(&mut mass, [0.0, 0.0, 5.0], [12.0, 4.0, 9.0], false);
+        sides(&mut mass, [1.0, 1.0, 6.0], [11.0, 3.0, 8.0], true);
+        let (level, words) = (on(mass, 0.0, 0.0), Words::default());
+        let style = Style::new("invented", "Invented", &["invented"], &[]);
+        let structures = std::slice::from_ref(&level.structure);
+        let library = Library::read(&style, structures, &Settings::default()).unwrap();
+        let mut recipe = recipe();
+        let half = [[-1.0, -1.0], [5.0, -1.0], [5.0, 6.0], [-1.0, 6.0]];
+        recipe.cut = vec![Volume::Prism {
+            prism: half
+                .map(|[x, y]| turned().point([x, y, 0.0]))
+                .map(|p| [p[0], p[1]])
+                .to_vec(),
+            from: 3.0,
+            to: 12.0,
+        }];
+        let mut proposal = Proposal::new(recipe.clone(), take(&level, &recipe, &words));
+        proposal.close(&level, &words, &library);
+        let mut palette = Palette::default();
+        let open = Source::new(&level, &proposal, &words, &mut palette).unwrap();
+        assert!(open.joints.len() == 1 && open.mass.gaping()[0] > 0.0);
+        let shut = Source::shut(&level, &proposal, &words, &mut palette).unwrap();
+        assert!(shut.joints.is_empty());
+        assert_eq!(shut.mass.gaping(), [0.0; 2]);
+        assert!(shut.mass.skins.len() > open.mass.skins.len());
+        assert_eq!(
+            (shut.key.as_str(), shut.own_key(), shut.is_shut()),
+            ("invented-1-shut", "invented-1", true)
+        );
+        assert_eq!((open.own_key(), open.is_shut()), ("invented-1", false));
+
+        // One with nothing open has no other.
+        proposal.settled.joints.clear();
+        assert_eq!(Source::shut(&level, &proposal, &words, &mut palette), None);
     }
 
     #[test]

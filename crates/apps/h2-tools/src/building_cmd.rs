@@ -60,7 +60,7 @@ pub(crate) static HELP: Help = Help {
             "--count <N>",
             "with make: how many buildings to keep (default 12)",
         ),
-        ("--tries <N>", "with make: how many to try (default 1500)"),
+        ("--tries <N>", "with make: how many to try (default 4000)"),
         (
             "--plan <FILE>",
             "with make: a drawn building.yaml whose size, storeys and ways out to come near",
