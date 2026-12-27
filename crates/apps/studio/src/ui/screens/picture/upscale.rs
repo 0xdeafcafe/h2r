@@ -17,7 +17,10 @@ use crate::ui::shell::Cx;
 
 const WHERE: [(&str, &str); 2] = [
     ("Flat", "Compare the full pictures, without any paint"),
-    ("Model", "Compare them on the same object. Pick it in Preview"),
+    (
+        "Model",
+        "Compare them on the same object. Pick it in Preview",
+    ),
 ];
 const KEY: &str = "picture-upscale-";
 const PAIR: [&str; 2] = ["picture-upscale-disc", "picture-upscale-pack"];
@@ -65,13 +68,19 @@ impl Page {
                 });
         }
         bar::gap(ui);
-        let Some(path) = cx.app.pixels.tag.as_deref().and_then(|s| s.strip_prefix("bitm:")) else {
+        let Some(path) = cx
+            .app
+            .pixels
+            .tag
+            .as_deref()
+            .and_then(|s| s.strip_prefix("bitm:"))
+        else {
             return;
         };
         let mut out = cx.app.upscale.excluded(path);
         let tip = Tip::new(
             "Leave out",
-            "Keep all frames of this picture at their original size in every level",
+            "Keep all frames at their original size in every level",
         );
         if button::check(ui, "upscale-skip", &tip, &mut out, false, None)
             && let Err(why) = cx.app.upscale.exclude(path, out)
@@ -95,7 +104,15 @@ impl Page {
             && let Some(tag) = cx.app.pixels.tag.clone()
             && cx.app.bitmap_preview_waits(&tag)
         {
-            feedback::empty(ui, "upscale-reading", Icon::Picture, "Finding what wears it", "", None, room);
+            feedback::empty(
+                ui,
+                "upscale-reading",
+                Icon::Picture,
+                "Finding what wears it",
+                "",
+                None,
+                room,
+            );
             crate::perf::keep_drawing("upscale");
             return;
         }
@@ -138,14 +155,25 @@ impl Page {
             ]
         };
         let shown = if model { &pair } else { self.channels(&pair) };
-        let pictures = [0, 1].map(|i| cx.studio.map_list.picture(cx.gpu, PAIR[i], &shown[i]).map(|id| (id, size)));
+        let pictures = [0, 1].map(|i| {
+            cx.studio
+                .map_list
+                .picture(cx.gpu, PAIR[i], &shown[i])
+                .map(|id| (id, size))
+        });
         self.sight.line = line;
         Compare {
             id: "upscale-compare",
-            tip: Tip::new("Compare", "Drag the line to see each side. The wheel zooms in and out"),
+            tip: Tip::new(
+                "Compare",
+                "Drag the line to see each side. The wheel zooms in and out",
+            ),
             names: [&names[0], &names[1]],
             pictures,
-            missing: ["Could not show the original", "Could not show the larger copy"],
+            missing: [
+                "Could not show the original",
+                "Could not show the larger copy",
+            ],
             pixels: !model,
             ghosts: &[],
             way: Way::Line,
@@ -165,7 +193,8 @@ impl Page {
             .is_some_and(|(first, see, _)| Arc::ptr_eq(first, &pair[0]) && *see == self.see)
         {
             let side = square([pair[0].width, pair[0].height]);
-            let shown = [0, 1].map(|i| channel(&pair[i], self.see, side * (pair[i].width / pair[0].width)));
+            let shown =
+                [0, 1].map(|i| channel(&pair[i], self.see, side * (pair[i].width / pair[0].width)));
             self.shown = Some((pair[0].clone(), self.see, shown));
         }
         &self.shown.as_ref().unwrap().2

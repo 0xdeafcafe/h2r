@@ -224,7 +224,7 @@ const VIEWS: [(&str, &str); 5] = [
     ("Wrap", "How what wears it lies on it, face by face"),
     ("Make", "Has pictures made from words, or from a picture of your own"),
     ("Form", "Every field of the tag, by its name"),
-    ("Upscale", "Compare the original with the larger copy built on this computer"),
+    ("Upscale", "Compare the original and the larger copy"),
 ];
 
 /// As [`Sides::ALL`] has them.
