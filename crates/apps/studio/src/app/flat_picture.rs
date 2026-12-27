@@ -31,6 +31,13 @@ pub(crate) fn bitmap_picture<R: Read + Seek>(
 }
 
 impl super::App {
+    /// Bitmap tag `id`'s image `image` at its base level, as RGBA.
+    pub fn bitmap_picture(&self, id: TagId, image: usize) -> Result<Picture, String> {
+        let mut map = self.open_shown_map()?;
+        let mut files = self.shown_raw_files()?;
+        bitmap_picture(&mut map, &mut files, id, image)
+    }
+
     /// How large the first image of the shown map's bitmap `id` is.
     pub(crate) fn bitmap_size(&self, id: TagId) -> Result<[u32; 2], String> {
         let mut map = self.open_shown_map()?;

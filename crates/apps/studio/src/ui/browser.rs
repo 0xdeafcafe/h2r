@@ -41,6 +41,11 @@ mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
 pub mod toast;
+/// The picture of a material, of the native build's UV layout.
+pub(crate) mod uv {
+    mod picture;
+    pub(in crate::ui) use picture::picture;
+}
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -98,6 +103,7 @@ impl Studio {
         kit::begin_frame(ui);
         app.pixels.begin_frame();
         app.sync_chain();
+        let shaped = app.sync_shape();
         app.desk_mut().terrain_tick();
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
@@ -114,7 +120,7 @@ impl Studio {
         interact::begin_frame(popup);
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
-        let mut actions = Vec::new();
+        let mut actions = Vec::from_iter(shaped);
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
@@ -198,7 +204,7 @@ impl Studio {
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.
-            if chord.key == "Escape" && !(world && self.viewport.hovered()) && self.shell.step_out() {
+            if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
@@ -211,6 +217,11 @@ impl Studio {
                 continue;
             }
             let Some(command) = shortcuts::resolve(context, chord) else { continue };
+            // A part's shape has the plain keys while the pointer is over its
+            // picture or something of it is dragged, as in the native window.
+            if app.shape_has_keys() && !matches!(command, Command::CheatSheet | Command::Home | Command::Row("guide") | Command::Find) {
+                continue;
+            }
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),

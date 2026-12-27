@@ -87,6 +87,10 @@ impl Editor {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }
 
+    pub fn meshes_edited(&self) -> bool {
+        false
+    }
+
     pub fn tags_edited(&self) -> bool {
         false
     }

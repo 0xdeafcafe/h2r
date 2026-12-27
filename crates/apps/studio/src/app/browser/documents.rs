@@ -61,9 +61,10 @@ impl App {
         }
     }
 
-    /// Whether a tag, or a bitmap's pixels, has edits that no package has.
+    /// Whether a tag, a bitmap's pixels or a mesh has edits that no package
+    /// has.
     pub(crate) fn tags_unsaved(&self) -> bool {
-        self.tags.has_edits() || self.pictures_edited()
+        self.tags.has_edits() || self.pictures_edited() || self.meshes_unsaved()
     }
 
     /// Whether the tags differ from the disc's, saved or not.
@@ -78,10 +79,11 @@ impl App {
             || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags into the package saves go to.
+    /// Save what is changed of the tags into the package saves go to, and
+    /// the meshes as a patch of the map, which the disc's worker makes.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
         if !self.tags_unsaved() {
-            self.info("No tag is changed");
+            self.info("No tag and no mesh is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
@@ -93,6 +95,9 @@ impl App {
             let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
             let line = receipt.line_to(&self.package_name(&package));
             if receipt.clean() { self.info(line) } else { left.push(line) }
+        }
+        if self.meshes_unsaved() {
+            left.extend(self.save_bsp().err());
         }
         if left.is_empty() { Ok(()) } else { Err(left.join(". ")) }
     }

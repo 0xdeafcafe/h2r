@@ -170,8 +170,10 @@ pub mod pixels;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
+pub use anim_edit::ik as pose_ik;
 pub mod props;
 pub mod rays;
+pub mod rig;
 /// The structures of the level.
 pub mod rendered_bsp {
     mod list;
@@ -552,6 +554,8 @@ pub struct App {
     map_class: Option<content::package::MapScope>,
     /// The package the geometry asked for with the map is from.
     laid_from: Option<String>,
+    /// What a package has of the edited meshes.
+    meshes_kept: geometry_page::MeshesKept,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
@@ -649,6 +653,7 @@ impl App {
             map: None,
             map_class: None,
             laid_from: None,
+            meshes_kept: Default::default(),
             recent: Vec::new(),
             start: Default::default(),
         };
@@ -696,11 +701,20 @@ impl App {
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
         }
+        if self.model_in_front() {
+            return self.model_can();
+        }
         if self.geometry_takes_undo() {
             return (self.modeling.session.can_undo(), self.modeling.session.can_redo());
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// A model is in front: a change to it can be in any of its tags, and in
+    /// its meshes.
+    fn model_in_front(&self) -> bool {
+        self.front_tag_doc().is_some() && self.shows_model(self.front_page())
     }
 
     /// Whether Undo is the level geometry's: while an area or the whole of it
@@ -853,6 +867,12 @@ impl App {
             Action::Undo | Action::Redo if self.picture_in_front().is_some() => {
                 if let Some(doc) = self.picture_in_front() {
                     self.step_picture(doc, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.model_in_front() => {
+                let undo = action == Action::Undo;
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
                 }
             }
             Action::Undo if self.geometry_takes_undo() => self.run_model(modeling::ModelAction::Undo),

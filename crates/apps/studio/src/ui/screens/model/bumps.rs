@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
+use geometry_edit::Target;
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use map::TagId;
 use scenario_edit::native_view::preview::Matrix;
@@ -15,6 +16,7 @@ use tags::collision::shape_edit::ShapeEdit;
 use super::parts::{Draft, property, thousands, words_in};
 use super::shape::{ARM, Eye};
 use super::{Desk, Facts};
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::app::model_view::bumps::{Body, Bumps, PACKED, SKIN_FACES, Size, Skin};
 use crate::app::App;
@@ -61,6 +63,15 @@ struct Drag {
     by: f32,
 }
 
+/// What reads a skin before it changes it.
+#[derive(Clone, Copy)]
+enum Asked {
+    /// All of them made from the shape.
+    Skins,
+    /// What one is made of.
+    Material(Target, usize),
+}
+
 #[derive(Default)]
 pub(super) struct Bench {
     now: Option<Result<Arc<Bumps>, String>>,
@@ -75,6 +86,8 @@ pub(super) struct Bench {
     draft: Draft,
     /// The place being typed or dragged, until it is let go of.
     placing: Option<(Picked, usize, Vec3)>,
+    /// What was asked for and waits for the disc: it is asked for again.
+    asked: Option<Asked>,
     folded: [bool; 2],
 }
 
@@ -157,7 +170,7 @@ impl Bench {
     }
 
     pub(super) fn leave(&mut self) {
-        (self.now, self.drag, self.placing) = (None, None, None);
+        (self.now, self.drag, self.placing, self.asked) = (None, None, None, None);
     }
 
     fn bumps(&self) -> Option<Arc<Bumps>> {
@@ -176,6 +189,9 @@ impl Bench {
     /// The bar: what the picture shows of them, and the skin made again.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
+        if let Some(asked) = self.asked.take() {
+            self.ask(cx.app, f, desk, asked);
+        }
         let Some(bumps) = self.bumps() else { return };
         bar::gap(ui);
         let off = bumps.moves.is_empty().then_some("It has no shapes to move by");
@@ -193,7 +209,7 @@ impl Bench {
             .icon(Icon::Mesh)
             .off(off);
         if bar::centred(ui, size::BUTTON, || make.show(ui)) {
-            self.make(cx.app, f, desk);
+            self.wants(Asked::Skins);
         }
         bar::next(ui);
         bar::word(ui, "Faces");
@@ -204,19 +220,33 @@ impl Bench {
         }
     }
 
-    fn make(&mut self, app: &mut App, f: &Facts, desk: &mut Desk) {
-        match app.skin_from_shape(f.tag, self.faces() as u32) {
-            Ok(made) => {
-                desk.refused = None;
-                self.no_skins = false;
-                let mut words = format!("{} for shots, on {}", frame::plural(made.faces, "face", "faces"), frame::plural(made.skins, "bone", "bones"));
-                if made.kept > 0 {
-                    words.push_str(&format!(". {} with nothing drawn on it stays as it was", frame::plural(made.kept, "bone", "bones")));
-                }
-                app.info(words);
-            }
-            Err(why) => desk.said(app, &why),
+    /// Asks for it in the next frame.
+    fn wants(&mut self, asked: Asked) {
+        self.asked = Some(asked);
+        crate::perf::keep_drawing("a skin");
+    }
+
+    fn ask(&mut self, app: &mut App, f: &Facts, desk: &mut Desk, asked: Asked) {
+        let done = match asked {
+            Asked::Skins => self.make(app, f),
+            Asked::Material(skin, material) => app.skin_material(skin, material),
+        };
+        if done.as_ref().is_err_and(|why| is_reading(why)) {
+            self.wants(asked);
+            return;
         }
+        answered(app, desk, done);
+    }
+
+    fn make(&mut self, app: &mut App, f: &Facts) -> Result<(), String> {
+        let made = app.skin_from_shape(f.tag, self.faces() as u32)?;
+        self.no_skins = false;
+        let mut words = format!("{} for shots, on {}", frame::plural(made.faces, "face", "faces"), frame::plural(made.skins, "bone", "bones"));
+        if made.kept > 0 {
+            words.push_str(&format!(". {} with nothing drawn on it stays as it was", frame::plural(made.kept, "bone", "bones")));
+        }
+        app.info(words);
+        Ok(())
     }
 
     /// Over the picture: all of it, the one picked with its arms.
@@ -385,7 +415,7 @@ impl Bench {
             }
             Some(Picked::Skin(n)) => {
                 if let Some(skin) = bumps.skins.get(n) {
-                    self.skin(cx, desk, &bumps, skin);
+                    self.skin(cx, &bumps, skin);
                 }
             }
             None => words_in(ui, "Pick a shape in the picture or in the table for its size, what it is made of and the bone it follows."),
@@ -499,7 +529,7 @@ impl Bench {
         self.placing.take().map(|p| p.2).filter(|v| *v != now)
     }
 
-    fn skin(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, bumps: &Bumps, skin: &Skin) {
+    fn skin(&mut self, cx: &mut Cx<'_, '_>, bumps: &Bumps, skin: &Skin) {
         let ui = cx.ui;
         let off = bumps.off.as_deref();
         if !self.band(ui, 0, "bumps-skin", &skin.part, &skin.version) {
@@ -511,8 +541,7 @@ impl Bench {
         let tip = Tip::new("Made of", "What a shot on it sounds like, and the marks it leaves");
         property(ui, "bumps-skin-material", tip, "", off, |w| {
             if let Some(m) = Combo::new("bumps-skin-material-list", tip, &shown, w).off(off).choose(ui, &names, on) {
-                let done = cx.app.skin_material(skin.target, m);
-                answered(cx.app, desk, done);
+                self.wants(Asked::Material(skin.target, m));
             }
         });
         words_in(ui, &format!("{} on the bone {}. Make from the shape makes them again.", frame::plural(skin.faces, "face", "faces"), skin.follows));

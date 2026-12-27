@@ -13,7 +13,6 @@ use bitmap_edit::LayerId;
 use geometry_edit::mesh_edit::{FaceId, Mesh};
 use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind};
 use map::TagId;
-use scenario_edit::geometry::RawFiles;
 use tags::PixelFormat;
 
 use super::laid::Made;
@@ -224,14 +223,16 @@ impl App {
         let (shown, others): (Vec<_>, Vec<_>) = self.model_copies(mode)?.into_iter().partition(|c| c.sections.first().is_some_and(on));
         let shown: BTreeSet<usize> = shown.into_iter().flat_map(|c| c.sections).collect();
         let hidden: BTreeSet<usize> = others.into_iter().flat_map(|c| c.sections).filter(|s| !shown.contains(s)).collect();
-        let source = self.session.source().cloned().ok_or("no level is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        let mut rest = Rest { made: self.all_materials(mode), at: Some(key), ..Rest::default() };
+        let made = self.disc().read(("model materials", u64::from(mode.0)), || Ok(self.all_materials(mode)))?;
+        let hidden: Vec<MeshTarget> = hidden.into_iter().map(|section| MeshTarget::new(TargetKind::ModeSection, mode, section as u32)).collect();
+        let read = if hidden.is_empty() { Vec::new() } else { self.read_meshes("hidden meshes", &hidden)? };
+        let mut rest = Rest { made, at: Some(key), ..Rest::default() };
         let mut session = GeometrySession::default();
-        for section in hidden {
-            let target = MeshTarget::new(TargetKind::ModeSection, mode, section as u32);
-            match session.open(&mut map, &mut raw, target).ok().and_then(|_| session.mesh(target)) {
+        for (target, read) in hidden.into_iter().zip(read) {
+            if let Ok(read) = read {
+                session.open_read(read);
+            }
+            match session.mesh(target) {
                 Some(mesh) => rest.hidden.push((target, mesh.clone())),
                 None => rest.missing += 1,
             }

@@ -122,12 +122,17 @@ impl Editor {
         self.app.map_edited()
     }
 
-    /// Whether a tag has edits no package has.
+    /// Whether a mesh has edits no package has.
+    pub fn meshes_edited(&self) -> bool {
+        self.app.meshes_unsaved()
+    }
+
+    /// Whether a tag, a picture or a mesh has edits no package has.
     pub fn tags_edited(&self) -> bool {
         self.app.tags_unsaved()
     }
 
-    /// Save the tags' edits into the package saves go to.
+    /// Save the tags' and the meshes' edits into the package saves go to.
     pub fn save_tags(&mut self) {
         self.app.dispatch(Action::Save);
     }

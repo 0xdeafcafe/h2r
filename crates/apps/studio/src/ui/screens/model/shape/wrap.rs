@@ -13,6 +13,7 @@ use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, Projection, SelectHow, Sele
 use super::super::parts::tools;
 use super::{Now, Shape, step};
 use crate::app::Action;
+use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::modeling::ModelAction;
 use crate::ui::kit::bar;
@@ -243,7 +244,11 @@ impl Shape {
     fn picture(&mut self, cx: &Cx<'_, '_>, target: Target, material: u16) -> Option<Arc<Picture>> {
         let key = (cx.app.session.world_rev(), cx.app.shown_tags().rev(), target, material);
         if self.wrap.picture.as_ref().is_none_or(|(at, _)| *at != key) {
-            self.wrap.picture = Some((key, uv::picture(cx.app, target, material)));
+            let read = uv::picture(cx.app, target, material);
+            if read.as_ref().is_err_and(|why| is_reading(why)) {
+                return None;
+            }
+            self.wrap.picture = Some((key, read.ok()));
         }
         self.wrap.picture.as_ref()?.1.clone()
     }

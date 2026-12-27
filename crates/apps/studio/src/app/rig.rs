@@ -8,6 +8,7 @@
 //! [`matching`].
 
 pub mod bones;
+#[cfg(feature = "native")]
 pub mod matching;
 
 use anim_edit::Node;

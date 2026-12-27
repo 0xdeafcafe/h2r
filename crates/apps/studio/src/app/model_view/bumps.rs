@@ -24,6 +24,7 @@ use tags::collision::{Bsp, Collision, PhysicsModel, ShapeHeader, ShapeType};
 
 use super::named;
 use super::{Setup, set};
+use crate::app::art_reads::is_reading;
 use crate::app::{App, tag_api};
 
 type Point = [f32; 3];
@@ -322,8 +323,12 @@ impl App {
     }
 
     /// The names of the picture's bones. None of a look that draws nothing.
-    fn drawn_bones(&mut self, setup: &Setup) -> Vec<Option<String>> {
-        self.model_view_piece(&setup.picks()).map(|p| p.node_names.clone()).unwrap_or_default()
+    fn drawn_bones(&mut self, setup: &Setup) -> Result<Vec<Option<String>>, String> {
+        match self.model_view_piece(&setup.picks()) {
+            Ok(piece) => Ok(piece.node_names.clone()),
+            Err(why) if is_reading(&why) => Err(why),
+            Err(_) => Ok(Vec::new()),
+        }
     }
 
     fn string_of(&self, id: StringId) -> String {
@@ -332,20 +337,24 @@ impl App {
 
     fn read_bumps(&mut self, setup: &Setup) -> Result<Bumps, String> {
         let hlmt = setup.target.hlmt.ok_or("a render model by itself bumps into nothing")?;
+        let drawn = self.drawn_bones(setup)?;
+        self.disc().read(("bumps", u64::from(hlmt.0)), || self.bumps_of(setup, hlmt, &drawn))
+    }
+
+    fn bumps_of(&self, setup: &Setup, hlmt: TagId, drawn: &[Option<String>]) -> Result<Bumps, String> {
         let mut out = Bumps { off: self.model_locked(), ..Bumps::default() };
         (out.coll, out.phmo) = (named(self.shown_tags(), hlmt, "collision_model"), named(self.shown_tags(), hlmt, "physics_model"));
         let fields = tag_api::read_tag(self.shown_tags(), hlmt)?["fields"].take();
-        let drawn = self.drawn_bones(setup);
         let mut map = self.open_shown_map_edited()?;
         if let Some(phmo) = out.phmo {
             match PhysicsModel::read(&mut map, phmo) {
-                Ok(model) => self.read_moves(&model, worn_by(&fields, &setup.picks(), "physics"), &drawn, &mut out),
+                Ok(model) => self.read_moves(&model, worn_by(&fields, &setup.picks(), "physics"), drawn, &mut out),
                 Err(e) => out.wrong.push(format!("How it moves can't be read: {e}")),
             }
         }
         if let Some(coll) = out.coll {
             match Collision::read(&mut map, coll) {
-                Ok(model) => self.read_skins(coll, &model, &fields, setup, &drawn, &mut out),
+                Ok(model) => self.read_skins(coll, &model, &fields, setup, drawn, &mut out),
                 Err(e) => out.wrong.push(format!("What shots hit can't be read: {e}")),
             }
         }
@@ -478,23 +487,10 @@ impl App {
             return Err(why);
         }
         self.sync_modeling();
-        let source = self.session.source().cloned().ok_or("no level is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = scenario_edit::geometry::RawFiles::open(&source).map_err(|e| e.to_string())?;
         let active = self.modeling.session.active;
-        let mut opened = Vec::new();
-        let mut done = Ok(());
-        for &t in &targets {
-            if self.modeling.session.is_open(t) {
-                continue;
-            }
-            if let Err(e) = self.modeling.session.open(&mut map, &mut raw, t) {
-                done = Err(e.to_string());
-                break;
-            }
-            opened.push(t);
-        }
-        let done = done.and_then(|()| edit(self));
+        let opened: Vec<MeshTarget> = targets.into_iter().filter(|t| !self.modeling.session.is_open(*t)).collect();
+        let unread = self.open_meshes(&opened)?;
+        let done = unread.into_iter().next().map_or(Ok(()), Err).and_then(|()| edit(self));
         // One that was not changed is let go of again.
         for t in opened {
             self.modeling.session.close(t);

@@ -17,7 +17,6 @@
 //! picture since one of those repainted it ([`App::model_step`]): the
 //! geometry session numbers its steps on the same counter.
 use super::App;
-#[cfg(feature = "native")]
 use super::modeling::ModelAction;
 
 /// Which stack a step of the map is on.
@@ -44,7 +43,6 @@ enum Stack {
     Picture,
     /// What was painted on a picture since it was repainted with a mesh's
     /// step ([`super::textures`]). On a model's page alone.
-    #[cfg(feature = "native")]
     Painted(map::TagId),
 }
 
@@ -106,7 +104,6 @@ impl App {
 
     /// The step Undo (`undo`) or Redo takes next on a model's page: a
     /// mesh's (`None`), or one of the map's.
-    #[cfg(feature = "native")]
     fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
         let mesh = &self.modeling.session;
         let painted = |undo| self.textures.painted_since(undo).map(|(tag, serial)| (Stack::Painted(tag), serial));
@@ -129,14 +126,12 @@ impl App {
     }
 
     /// Whether a model's page can undo, and redo.
-    #[cfg(feature = "native")]
     pub(super) fn model_can(&self) -> (bool, bool) {
         (self.model_next(true).is_some(), self.model_next(false).is_some())
     }
 
     /// One step of the model in front back (`undo`) or again: the newest of
     /// the map's and the open meshes'. `false` with none to take.
-    #[cfg(feature = "native")]
     pub(super) fn model_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         match self.model_next(undo) {
@@ -200,7 +195,6 @@ impl App {
                 }
                 label.is_some()
             }
-            #[cfg(feature = "native")]
             Stack::Painted(tag) => {
                 let done = self.textures_undo_in(tag, undo);
                 if done {

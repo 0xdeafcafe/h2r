@@ -22,7 +22,7 @@ pub enum Scope {
 /// Edits that are not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingEdit {
-    /// The changes of the open map's tags.
+    /// The changes of the open map's tags and meshes.
     Tags,
     /// What is placed on the open map (`Doc::Map`), or a document.
     Doc(Doc),
@@ -62,7 +62,10 @@ impl App {
         let name = |e: &PendingEdit| match *e {
             PendingEdit::Tags => {
                 let n = self.tags.tags().iter().filter(|t| self.doc_dirty(Doc::Tag(t.id))).count();
-                format!("{}, {}", map(), super::frame::plural(n, "changed tag", "changed tags"))
+                let tags = (n > 0).then(|| super::frame::plural(n, "changed tag", "changed tags"));
+                let meshes = self.meshes_unsaved().then(|| "changed meshes".to_owned());
+                let what: Vec<String> = tags.into_iter().chain(meshes).collect();
+                format!("{}, {}", map(), what.join(", "))
             }
             PendingEdit::Doc(Doc::Map) => format!("{}, what is placed on it", map()),
             PendingEdit::Doc(doc) => self.doc_title(doc),

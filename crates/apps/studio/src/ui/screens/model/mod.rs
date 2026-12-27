@@ -16,18 +16,15 @@ mod blank;
 mod bring;
 #[cfg(not(feature = "native"))]
 mod browser;
-#[cfg(feature = "native")]
 mod bumps;
 mod clips;
 mod damage;
-#[cfg(feature = "native")]
 mod lay;
 mod looks;
 pub(super) mod parts;
 mod picture;
 #[cfg(feature = "native")]
 mod port;
-#[cfg(feature = "native")]
 mod shape;
 mod side;
 mod tree;
@@ -39,7 +36,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 #[cfg(not(feature = "native"))]
-use self::browser::{bring, bumps, lay, port, shape};
+use self::browser::{bring, port};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
@@ -344,10 +341,7 @@ impl Model {
             cx.show_pane(pane_of(bench));
         }
         // An agent's call changes it too.
-        #[cfg(feature = "native")]
-        {
-            self.lay.ways.look = cx.app.model_view.wearing.look;
-        }
+        self.lay.ways.look = cx.app.model_view.wearing.look;
         Some(facts)
     }
 
@@ -661,10 +655,7 @@ impl Screen for Model {
             "wrap" => {
                 let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
                 self.lay.beside(cx, f, &self.desk, self.view.piece(), material);
-                #[cfg(feature = "native")]
-                {
-                    cx.app.model_view.wearing.look = self.lay.ways.look;
-                }
+                cx.app.model_view.wearing.look = self.lay.ways.look;
             }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),

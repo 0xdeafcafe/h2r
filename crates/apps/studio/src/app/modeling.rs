@@ -257,9 +257,11 @@ impl App {
             return structure_targets(&self.session);
         };
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
+        self.disc().read(("model sections", u64::from(model.0)), || {
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            geometry_edit::list_model(&mut map, &mut raw, model).map_err(|e| e.to_string())
+        })
     }
 
     pub(super) fn run_model(&mut self, action: ModelAction) {
@@ -448,13 +450,17 @@ impl App {
     /// target stays the one in edit mode), then filled.
     fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<(), String> {
         let lower = self.modeling.session.lower_lod_targets(t).map_err(|e| e.to_string())?;
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        for &x in &lower {
-            self.modeling.session.open(&mut map, &mut raw, x).map_err(|e| e.to_string())?;
+        let all: Vec<Target> = lower.into_iter().chain([t]).collect();
+        match self.open_meshes(&all) {
+            Ok(unread) => unread.into_iter().next().map_or(Ok(()), Err)?,
+            #[cfg(not(feature = "native"))]
+            Err(why) if super::art_reads::is_reading(&why) => {
+                self.reads.again(super::Action::Model(ModelAction::AutoLowerLods { target: t, ratios: ratios.to_vec() }));
+                return Ok(());
+            }
+            Err(why) => return Err(why),
         }
-        self.modeling.session.open(&mut map, &mut raw, t).map_err(|e| e.to_string())?;
+        self.modeling.session.active = Some(t);
         let made = self.modeling.session.auto_lower_lods(t, ratios).map_err(|e| e.to_string())?;
         let levels: Vec<String> =
             made.iter().map(|l| format!("{} at {} ({} faces)", l.target.id(), l.ratio, l.faces)).collect();
@@ -471,8 +477,6 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
-        // The page has no Model screen for a mesh to bring forward.
-        #[cfg(feature = "native")]
         self.shape_opened(t);
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });

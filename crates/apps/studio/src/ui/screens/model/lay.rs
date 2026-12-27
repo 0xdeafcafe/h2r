@@ -31,7 +31,7 @@ use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Survey, Ti
 use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Named, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
-use crate::app::art_reads::{Got, MapKey};
+use crate::app::art_reads::{Got, MapKey, is_reading};
 use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -128,7 +128,8 @@ impl Flat {
     fn read(app: &App, sheet: Option<&Sheet>) -> Self {
         let bitmap = sheet.map(|s| (s.bitmap, s.image));
         let picture = bitmap.ok_or_else(|| "The material has no picture".to_owned());
-        let picture = picture.and_then(|(id, image)| app.worn_picture(id, image)).map(Arc::new);
+        let read = |(id, image): (TagId, usize)| app.disc().read(("picture worn", (u64::from(id.0) << 16) | image as u64), || app.worn_picture(id, image));
+        let picture = picture.and_then(read).map(Arc::new);
         let usual = picture.as_ref().map_or(1.0, |p| bright::usual(p));
         Self { bitmap, rev: Self::rev(app, sheet), picture, usual, solid: None }
     }
@@ -139,6 +140,9 @@ impl Flat {
     }
 
     fn is(&self, app: &App, sheet: Option<&Sheet>) -> bool {
+        if self.picture.as_ref().is_err_and(|why| is_reading(why)) {
+            return false;
+        }
         self.bitmap == sheet.map(|s| (s.bitmap, s.image)) && (app.textures.stroke.is_some() || self.rev == Self::rev(app, sheet))
     }
 
@@ -254,6 +258,9 @@ pub(super) struct Lay {
     off: Option<String>,
     /// Why the last thing asked was not done.
     why: Option<String>,
+    /// What was asked for and waits for the disc, and of which faces: it is
+    /// asked for again.
+    waits: Option<(Arc<Laid>, WrapOp, Vec<u32>)>,
     /// What becomes of the paint of what is moved.
     paint: Paint,
     /// Which material names which picture, of the map that is shown.
@@ -306,6 +313,7 @@ impl Default for Lay {
             tag: None,
             off: None,
             why: None,
+            waits: None,
             paint: Paint::default(),
             graph: None,
             also: None,
@@ -531,7 +539,8 @@ impl Lay {
         let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
         let key = (read.piece.mode, made.material, read.tags);
         if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.also = Some((key, app.also_worn(graph, key.0, made)));
+            let read = app.disc().read(("worn by others", u64::from(made.material)), || Ok(app.also_worn(graph, key.0, made)));
+            self.also = Some((key, read.ok()?));
         }
         self.also.as_ref().map(|(_, also)| Ok(also))
     }
@@ -553,20 +562,29 @@ impl Lay {
         let whole = self.held.as_ref().map(|h| h.parts.iter().flat_map(|p| p.faces.iter().copied()).collect());
         // Some of a piece can be laid out again without the rest of it.
         let faces: Vec<u32> = if op == WrapOp::Flat { picked } else { whole }.unwrap_or_default();
+        self.does(cx.app, tag, laid, op, faces);
+    }
+
+    fn does(&mut self, app: &mut App, tag: TagId, laid: Arc<Laid>, op: WrapOp, faces: Vec<u32>) {
+        self.waits = None;
         let done = match self.off.clone() {
             Some(off) => Err(off),
-            None => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
+            None => app.wrap_edit(tag, &laid, &faces, op, self.paint),
         };
         match done {
+            Err(why) if is_reading(&why) => {
+                crate::perf::keep_drawing("faces moved");
+                self.waits = Some((laid, op, faces));
+            }
             Ok(Done { names, said }) => {
                 self.why = None;
                 if !said.is_empty() {
-                    cx.app.info(said.join(". "));
+                    app.info(said.join(". "));
                 }
                 self.kept = self.picked.filter(|_| !names.is_empty()).map(|what| (names, what));
             }
             Err(why) => {
-                cx.app.info(why.clone());
+                app.info(why.clone());
                 self.why = Some(why);
             }
         }
@@ -666,16 +684,24 @@ impl Lay {
                 self.again = self.kept.is_some();
             }
             self.shows = None;
-            self.read = Some(Read { piece: piece.clone(), tags, made: cx.app.model_materials(piece) });
+            let app = &*cx.app;
+            // It waits for the disc, and is no error of its own.
+            let made = app.disc().read(("materials worn", u64::from(piece.mode.0)), || Ok(app.model_materials(piece)));
+            self.read = made.ok().map(|made| Read { piece: piece.clone(), tags, made });
         }
         if self.part != desk.part {
-            self.part.clone_from(&desk.part);
+            let mut waits = false;
             let version = desk.part.as_ref().and_then(|p| piece.picked.iter().find(|(region, _)| region == p)).map(|(_, v)| v.clone());
             if let (Some(part), Some(version)) = (&desk.part, version) {
                 let first = cx.app.model_part_shaders(f.tag, part, &version).first().map(|(m, _)| *m as u16);
                 if first.is_some() {
                     self.material = first;
                 }
+                // In the browser the part's bytes may be on their way.
+                waits = first.is_none() && cfg!(not(feature = "native"));
+            }
+            if !waits {
+                self.part.clone_from(&desk.part);
             }
         }
         (self.tag, self.off) = (Some(f.tag), cx.app.wrap_off(f.tag));
@@ -714,6 +740,12 @@ impl Lay {
             (self.lit, self.next) = (None, None);
             self.shows = Some(Shows { material: made.material, tile, flat, under: below, laid, survey: OnceCell::new(), cards: OnceCell::new() });
             self.let_go();
+        }
+        let on = self.shows.as_ref().map(|s| s.laid.clone());
+        if let (Some((laid, op, faces)), Some(on)) = (self.waits.take(), on)
+            && Arc::ptr_eq(&laid, &on)
+        {
+            self.does(cx.app, f.tag, laid, op, faces);
         }
         if std::mem::take(&mut self.again) {
             self.pick_again(cx, f.tag);

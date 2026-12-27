@@ -55,14 +55,10 @@ use crate::fields::reference::datum;
 
 pub mod bench;
 pub(crate) mod blank;
-#[cfg(feature = "native")]
 pub mod bright;
-/// The browser has no Bumps bench and no Wrap pane.
-#[cfg(feature = "native")]
 pub(crate) mod bumps;
 pub mod depth;
 pub mod fitted;
-#[cfg(feature = "native")]
 pub(crate) mod laid;
 pub mod looks;
 #[cfg(feature = "native")]
@@ -71,14 +67,10 @@ pub mod pick;
 pub mod raster;
 pub(crate) mod shape;
 pub mod users;
-#[cfg(feature = "native")]
 pub(crate) mod wearers;
 mod worn;
-#[cfg(feature = "native")]
 pub(crate) mod wrap_edit;
-#[cfg(feature = "native")]
 mod wrap_far;
-#[cfg(feature = "native")]
 pub(crate) mod wrap_paint;
 
 /// The groups the Model tab is a view of.
@@ -585,14 +577,10 @@ pub struct ModelView {
     plan: Option<((TagId, u64, Option<usize>), Result<Arc<Plan>, String>)>,
     /// The blows played on that plan.
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
-    #[cfg(feature = "native")]
     shaping: shape::Shaping,
     /// How the way a picture lies is looked at.
-    #[cfg(feature = "native")]
     pub wearing: bench::Wearing,
-    #[cfg(feature = "native")]
     bumps: bumps::Kept,
-    #[cfg(feature = "native")]
     wraps: wrap_edit::Wraps,
     /// The mesh file that is looked at, and the thing it is for
     /// (`app::mesh_model`).

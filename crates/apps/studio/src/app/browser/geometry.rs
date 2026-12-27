@@ -24,6 +24,18 @@ fn too_large(faces: usize) -> Option<String> {
     })
 }
 
+/// Which of the meshes' revisions a package has.
+#[derive(Default)]
+pub(super) struct MeshesKept {
+    /// The one the worker makes a patch of.
+    asked: Option<u64>,
+    /// The one last saved.
+    kept: Option<u64>,
+    /// Whether the last one asked about has a change, which is worked out
+    /// once for it.
+    seen: std::cell::Cell<Option<(u64, bool)>>,
+}
+
 impl App {
     /// Why structure `tag` does not open whole in a page, by the triangles
     /// the picker read.
@@ -40,6 +52,23 @@ impl App {
         self.surgery = Default::default();
         self.reads = Default::default();
         self.modeling.forget();
+        self.meshes_kept = MeshesKept::default();
+    }
+
+    /// Whether a mesh of the level or of a model has edits that no package
+    /// has.
+    pub(crate) fn meshes_unsaved(&self) -> bool {
+        let (g, k) = (&self.modeling.session, &self.meshes_kept);
+        let rev = g.rev();
+        if k.kept == Some(rev) {
+            return false;
+        }
+        if let Some((_, changed)) = k.seen.get().filter(|(at, _)| *at == rev) {
+            return changed;
+        }
+        let changed = g.has_changes();
+        k.seen.set(Some((rev, changed)));
+        changed
     }
 
     /// Done and Escape: back to Select. The open areas and their edits stay.
@@ -62,6 +91,7 @@ impl App {
         let text = format!("{map} level geometry");
         self.info(format!("Making the patch of {map}'s geometry"));
         self.start.reading = Some(format!("the patch of {map}'s geometry"));
+        self.meshes_kept.asked = Some(self.modeling.session.rev());
         self.start.ask(Ask::Patch { text, changes });
         Ok(())
     }
@@ -77,8 +107,10 @@ impl App {
             self.packages_changed();
             Ok((package, put.patch, patch.len()))
         });
+        let asked = self.meshes_kept.asked.take();
         match put {
             Ok((package, file, bytes)) => {
+                self.meshes_kept.kept = asked;
                 let package = self.package_name(&package);
                 self.info(format!(
                     "Saved the level's geometry in {package}: {file} ({bytes} bytes), kept by this browser. The level opens with it from now on, and File > Save patched copy makes a map with it"

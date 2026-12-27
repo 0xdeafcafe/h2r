@@ -530,7 +530,7 @@ impl WebStudio {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
         if let Some(file) = self.file()
-            && let Some(why) = left_behind(file, path, self.editor.level_edited(), self.editor.tags_edited())
+            && let Some(why) = left_behind(file, path, self.editor.level_edited(), self.editor.tags_edited(), self.editor.meshes_edited())
             && self.switch_to.as_deref() != Some(path)
         {
             self.say(Tone::Bad, why);
@@ -764,8 +764,8 @@ impl WebStudio {
             }
             let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
             let map_key = (!material && !script && !sound && !picture).then_some("Ctrl+S");
-            let no_tags = no_map.or((!tags).then_some("No tag has a change to save"));
-            if theme::menu_item(ui, format!("{} Save the tags into the package", icon::SAVE), map_key.filter(|_| tags), false, no_tags) {
+            let no_tags = no_map.or((!tags).then_some("No tag and no shape has a change to save"));
+            if theme::menu_item(ui, format!("{} Save the tags and shapes into the package", icon::SAVE), map_key.filter(|_| tags), false, no_tags) {
                 self.editor.save_tags();
             }
             if theme::menu_item(ui, "Save patched copy", map_key.filter(|_| level), false, no_map) {
@@ -829,12 +829,14 @@ impl WebStudio {
 
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft.
-pub fn left_behind(file: &str, path: &str, level: bool, tags: bool) -> Option<String> {
-    let what = match (level, tags) {
-        (true, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
-        (true, false) => "What you placed is not saved, and is lost",
-        (false, true) => "Changes to its tags are not saved, and are offered when it opens again",
-        (false, false) => return None,
+pub fn left_behind(file: &str, path: &str, level: bool, tags: bool, meshes: bool) -> Option<String> {
+    let what = match (level, meshes, tags) {
+        (true, true, _) => "What you placed and the shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
+        (true, false, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
+        (true, false, false) => "What you placed is not saved, and is lost",
+        (false, true, _) => "Shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
+        (false, false, true) => "Changes to its tags are not saved, and are offered when it opens again",
+        (false, false, false) => return None,
     };
     Some(format!("{file}: {what}. Save from the File menu, or open {path} again to go on"))
 }
