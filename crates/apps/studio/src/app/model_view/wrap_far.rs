@@ -286,10 +286,6 @@ impl App {
         if far.is_empty() {
             return Ok((Vec::new(), said));
         }
-        let shared = &self.model_view.wraps.shared;
-        let all = far.len();
-        far.retain(|(_, s)| !shared.contains(s));
-        stay(all - far.len(), "the shape is in a file every level shares");
         let targets: Vec<MeshTarget> = far.iter().map(|(_, s)| MeshTarget::new(TargetKind::ModeSection, mode, *s as u32)).collect();
         let unread = self.open_meshes(&targets)?;
         stay(unread.len(), "the shape can't be read");

@@ -4,7 +4,7 @@
 //! `tags::geometry_write::encode_section` at the same size, so the block
 //! differs from its source only in those bytes.
 
-use map::RawPointer;
+use map::{RawPointer, ResourceFile};
 use mesh_edit::{Corner, dirty};
 use tags::geometry::{
     Compression, GeometryBlockInfo, ResourceKind, Section, SectionLayout, VertexKind,
@@ -83,6 +83,12 @@ impl SectionSource {
 
     pub fn has_uvs(&self) -> bool {
         self.streams.iter().any(|s| matches!(s.kind, VertexKind::Texcoord | VertexKind::CompressedTexcoord))
+    }
+
+    /// Whether its block is in another cache, which is never written: an
+    /// edit goes into a block of this map's own.
+    pub fn is_away(&self) -> bool {
+        self.block.file != ResourceFile::Local
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -252,18 +258,23 @@ fn write_part_bounds(
     Ok(())
 }
 
-/// The block for `data` and the runs where it differs from the source:
+/// The block for `data`. Refused when it is not the source's size.
+pub(crate) fn whole_block(src: &SectionSource, data: &SectionData) -> Result<Vec<u8>, String> {
+    let e = encode_section(&src.layout, data).map_err(|e| e.to_string())?;
+    if e.block.len() != src.bytes.len() {
+        return Err("the section no longer fits its block".into());
+    }
+    Ok(e.block)
+}
+
+/// The runs where the block for `data` differs from the source:
 /// `(offset in the block, bytes)`. Refused when the encoding is not the
 /// source's size.
 pub(crate) fn block_runs(
     src: &SectionSource,
     data: &SectionData,
 ) -> Result<Vec<(usize, Vec<u8>)>, String> {
-    let e = encode_section(&src.layout, data).map_err(|e| e.to_string())?;
-    if e.block.len() != src.bytes.len() {
-        return Err("the section no longer fits its block".into());
-    }
-    Ok(geometry_write::changed_runs(&src.bytes, &e.block))
+    Ok(geometry_write::changed_runs(&src.bytes, &whole_block(src, data)?))
 }
 
 #[cfg(test)]

@@ -26,7 +26,6 @@ use crate::app::art_reads::is_reading;
 
 /// Why nothing of it can be changed.
 pub(super) const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
-const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
 const NOWHERE: &str = "These faces are not in a part that can be changed";
 pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";
 /// Why nothing is cut or joined.
@@ -91,8 +90,6 @@ impl WrapOp {
 #[derive(Default)]
 pub(crate) struct Wraps {
     at: Option<(Key, Result<Vec<MeshTarget>, String>)>,
-    /// The sections of it that are in a file every level shares.
-    pub(super) shared: BTreeSet<usize>,
     /// What of the model is not shown.
     pub(super) rest: Rest,
     /// Where it is cut and pinned, with the meshes, the model as it is drawn
@@ -381,16 +378,10 @@ impl App {
 
     fn read_wrap_targets(&mut self, mode: TagId, shown: &[(String, Option<String>)]) -> Result<Vec<MeshTarget>, String> {
         let copies = self.model_copies(mode)?;
-        // One that is not listed is not called shared.
-        let shared: BTreeSet<usize> = self.modeling_targets(Some(mode))?.iter().filter(|t| !t.local).map(|t| t.target.index as usize).collect();
-        self.model_view.wraps.shared = shared.clone();
         let mut out = Vec::new();
         for (part, version) in shown {
             let of = copies.iter().find(|c| c.part == *part && Some(&c.version) == version.as_ref());
             let Some(section) = of.and_then(|c| c.sections.first()).and_then(|s| u32::try_from(*s).ok()) else { continue };
-            if shared.contains(&(section as usize)) {
-                return Err(SHARED.to_owned());
-            }
             let target = MeshTarget::new(TargetKind::ModeSection, mode, section);
             if !out.contains(&target) {
                 out.push(target);

@@ -15,7 +15,7 @@ use editor_core::UndoStack;
 use map::{AddressSpace, FourCC, Map, RawPointer, ResourceFile, TagId};
 use mesh_edit::{Export, Mesh, MeshError, MeshOp, OpResult, PolygonFace, dirty, face_flags};
 use tags::geometry::{Compression, RawSource, TagView};
-use tags::geometry_write::changed_runs;
+use tags::geometry_write::{SectionData, changed_runs};
 use tags::model::{MODEL_SECTION, RenderModelGeometry};
 use tags::structure::{
     BUCKET_FLAG_PATCHED, InstancedGeometryDefinition, InstancedGeometryInstance, Lightmap,
@@ -32,7 +32,7 @@ use crate::live::LiveCollision;
 use collision_build::rebuild::{SectionEdit, Tri};
 use crate::skin::{self, Reskin};
 use crate::target::{Target, TargetKind};
-use crate::write::{SectionSource, block_runs, rewrite};
+use crate::write::{SectionSource, block_runs, rewrite, whole_block};
 
 /// Alignment of an appended section block in the file (`map::build` places
 /// local raw resources at least 0x200-aligned, docs/formats/map/map-builder.md).
@@ -100,7 +100,9 @@ impl From<map::Error> for Error {
 pub enum WriteClass {
     /// Nothing a save would write.
     Unchanged,
-    /// No count changes: fixed patches of the vertices and bounds.
+    /// No count changes: fixed patches of the vertices and bounds. A model
+    /// section whose block is in another cache has the block copied into
+    /// the map with them ([`own_writes`]).
     InPlace,
     /// A count changed: a new raw block appended to the map, and the
     /// owner's block info, counts and bounds pointed at it.
@@ -275,9 +277,10 @@ struct RecordAt {
 #[derive(Debug)]
 struct ModelSource {
     tag: TagId,
-    /// Each section, `None` when its block is not in this map.
+    /// Each section, `None` when it has no block. The block can be in
+    /// another cache ([`SectionSource::is_away`]).
     sections: Vec<Option<SectionSource>>,
-    /// Each local section's record.
+    /// Each section's record.
     records: Vec<Option<RecordAt>>,
     compression: Option<Compression>,
     /// The position bounds' 24 bytes (`ModeCompression +0`).
@@ -856,6 +859,22 @@ impl GeometrySession {
         self.rev += 1;
     }
 
+    /// Why an edit of a target whose block is in another cache can't be
+    /// written: that cache never is, and only a model's section gets a block
+    /// of this map's own, where the map takes one.
+    fn away_refusal(&self, o: &Opened) -> Option<String> {
+        if self.is_local(o.target) {
+            return None;
+        }
+        match (&o.source, &o.no_append) {
+            (Source::Model { .. }, None) => None,
+            (Source::Model { .. }, Some(why)) => Some(format!(
+                "its raw block is in a shared cache, which the editor never writes, and this map cannot take a copy of its own: {why}"
+            )),
+            _ => Some("its raw block is in a shared cache, which the editor never writes".to_owned()),
+        }
+    }
+
     fn is_local(&self, t: Target) -> bool {
         match self.find(t).map(|o| &o.source) {
             Some(Source::Structure { section, .. }) => section.block.file == ResourceFile::Local,
@@ -1048,7 +1067,7 @@ impl GeometrySession {
                     target,
                     name,
                     source: Source::Model {
-                        local: model.sections.get(i).is_some_and(Option::is_some),
+                        local: s.raw.file == ResourceFile::Local,
                         model,
                         section: i,
                     },
@@ -1606,20 +1625,16 @@ impl GeometrySession {
             || export.triangles != base.triangles
             || export.materials != base.materials
         {
-            let refused = if !self.is_local(o.target) {
-                Some("its raw block is in a shared cache, which the editor never writes".to_owned())
-            } else {
-                match &o.source {
-                    Source::Structure { bucket_lit, .. } => bucket_lit.clone(),
-                    Source::Model { .. } | Source::Coll { .. } => None,
-                }
-            };
+            let refused = self.away_refusal(o).or_else(|| match &o.source {
+                Source::Structure { bucket_lit, .. } => bucket_lit.clone(),
+                Source::Model { .. } | Source::Coll { .. } => None,
+            });
             let refused = refused.or_else(|| self.reskin(o.target, &export).err());
             return (WriteClass::Grown, refused, export);
         }
         let reskin = self.reskin(o.target, &export);
         if !matches!(reskin, Ok(None)) {
-            return (WriteClass::Grown, reskin.err(), export);
+            return (WriteClass::Grown, self.away_refusal(o).or_else(|| reskin.err()), export);
         }
         let changed = export.corners.iter().any(|c| c.dirty != 0);
         let class = if changed {
@@ -1627,10 +1642,7 @@ impl GeometrySession {
         } else {
             WriteClass::Unchanged
         };
-        let refused = (changed && !self.is_local(o.target)).then(|| {
-            "its raw block is in a shared cache, which the editor never writes".to_owned()
-        });
-        (class, refused, export)
+        (class, self.away_refusal(o).filter(|_| changed), export)
     }
 
     /// `geometry.check` for every open target, or one.
@@ -1789,7 +1801,8 @@ impl GeometrySession {
     /// One model's patches: each edited section in place or grown. The
     /// compression box grows to hold the edited sections' vertices, and
     /// then every section of the model is requantised into it (each at its
-    /// own size, or grown).
+    /// own size, or grown). A section in another cache is copied into this
+    /// map as it is written ([`own_writes`]).
     fn model_patches(
         &self,
         model: &Arc<ModelSource>,
@@ -1842,12 +1855,20 @@ impl GeometrySession {
             }
             let src = src.as_ref().ok_or_else(|| {
                 let why = if edit.is_some() {
-                    "its raw block is in a shared cache, which the editor never writes"
+                    "it has no raw block"
                 } else {
-                    "growing the model's compression box rewrites every section, and this one is in a shared cache"
+                    "growing the model's compression box rewrites every section, and this one has no raw block"
                 };
                 refuse(s, why.into())
             })?;
+            let mut same_size = |data: &SectionData| -> Result<(), String> {
+                if src.is_away() {
+                    let record = model.records[s].as_ref().ok_or("its section record was not read")?;
+                    return own_writes(target(s), no_append.as_deref(), src, record, data, out);
+                }
+                raw_writes(target(s), src, block_runs(src, data)?, &mut out.raw);
+                Ok(())
+            };
             match edit {
                 Some((_, e, WriteClass::Grown)) => {
                     let record = model.records[s]
@@ -1874,22 +1895,12 @@ impl GeometrySession {
                     let mut data = rewrite(src, &e.positions, Some(&e.corners), compression, regrown)
                         .map_err(|r| refuse(s, r))?;
                     skin::rewrite(src, &mut data, e).map_err(|r| refuse(s, r))?;
-                    raw_writes(
-                        target(s),
-                        src,
-                        block_runs(src, &data).map_err(|r| refuse(s, r))?,
-                        &mut out.raw,
-                    );
+                    same_size(&data).map_err(|r| refuse(s, r))?;
                 }
                 None => {
                     let data = rewrite(src, &src.positions, None, compression, true)
                         .map_err(|r| refuse(s, r))?;
-                    raw_writes(
-                        target(s),
-                        src,
-                        block_runs(src, &data).map_err(|r| refuse(s, r))?,
-                        &mut out.raw,
-                    );
+                    same_size(&data).map_err(|r| refuse(s, r))?;
                 }
             }
         }
@@ -2065,9 +2076,41 @@ enum Owner<'a> {
     Model(Option<&'a Reskin>),
 }
 
-/// A grown section's writes: over its old block when the encoding still
-/// fits it (fixed patches), else a [`RawAppend`] with the owner record's
-/// counts and block info sizes and the resource entries. Structure records
+/// The writes of a model section whose block is in another cache, with
+/// `data` of the same size: a block of this map's own, and the pointer word
+/// to it. The block it was drawn from stays as it is, for the other maps.
+fn own_writes(
+    target: Target,
+    no_append: Option<&str>,
+    src: &SectionSource,
+    record: &RecordAt,
+    data: &SectionData,
+    p: &mut Patches,
+) -> Result<(), String> {
+    let bytes = whole_block(src, data)?;
+    if bytes == src.bytes {
+        return Ok(());
+    }
+    if let Some(why) = no_append {
+        return Err(format!("its raw block is in a shared cache, and this map cannot take a copy of its own: {why}"));
+    }
+    p.appended.push(RawAppend {
+        target,
+        bytes,
+        align: RAW_ALIGN,
+        pointer_space: record.at.space,
+        pointer_address: record.at.address + record.info as u32,
+        old: src.block,
+        old_size: src.block_size,
+        writes: Vec::new(),
+        reload: false,
+    });
+    Ok(())
+}
+
+/// A grown section's writes: over its old block when that is this map's and
+/// the encoding still fits it (fixed patches), else a [`RawAppend`] with the
+/// owner record's counts and block info sizes and the resource entries. Structure records
 /// take the section info counts ([`Grown::structure_info`]); model section
 /// records their vertex, triangle and part counts (`+4`, `+6`, `+8`) and,
 /// when their bones changed, those ([`Reskin::record`]). A resource table
@@ -2097,7 +2140,7 @@ fn grown_writes(
             }
         }
     }
-    if g.fits(src) {
+    if g.fits(src) && !src.is_away() {
         let runs = changed_runs(&src.bytes, &g.encoded.block);
         raw_writes(target, src, runs, &mut p.raw);
         diff_writes(record.at, &record.bytes, &rec, &mut p.tags);
@@ -2180,9 +2223,6 @@ fn model_source<R: Read + Seek>(
         .sections
         .iter()
         .map(|s| {
-            if s.raw.file != ResourceFile::Local {
-                return None;
-            }
             SectionSource::new(
                 &s.geometry,
                 &s.block,
@@ -2197,11 +2237,10 @@ fn model_source<R: Read + Seek>(
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            if s.raw.file != ResourceFile::Local {
-                return Ok(None);
-            }
             let address = m.header.sections.address + (i * MODEL_SECTION_RECORD) as u32;
-            record_at(map, space, address, MODEL_SECTION_RECORD, MODEL_BLOCK_INFO).map(Some)
+            let record = record_at(map, space, address, MODEL_SECTION_RECORD, MODEL_BLOCK_INFO);
+            // One in another cache is still drawn when its record does not read.
+            if s.raw.file == ResourceFile::Local { record.map(Some) } else { Ok(record.ok()) }
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let mut lods = Vec::new();

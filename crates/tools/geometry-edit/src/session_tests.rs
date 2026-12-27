@@ -502,6 +502,109 @@ fn many_steps_are_all_or_nothing() {
     assert!(s.mesh(cluster()).unwrap().vert_ids().all(|v| s.mesh(cluster()).unwrap().position(v)[2] == 1.0));
 }
 
+/// The first of two parts of an invented model, a quad each, whose blocks
+/// are in `file`.
+fn model_in(file: map::ResourceFile, no_append: Option<&str>) -> (Target, SectionSource, GeometrySession) {
+    use crate::grow::tests::{b16, descriptors, part, res, section};
+    use tags::geometry::ResourceKind;
+
+    let boxed = Compression { position: [-1.0, 1.0, -1.0, 1.0, 0.0, 2.0], texcoord: [0.0, 1.0, 0.0, 1.0] };
+    let mut rows = Vec::new();
+    for (x, y) in [(-32767i16, -32767i16), (32767, -32767), (-32767, 32767), (32767, 32767)] {
+        for c in [x, y, -32767] {
+            rows.extend(c.to_le_bytes());
+        }
+    }
+    let resources = vec![
+        res(ResourceKind::Block, 0, 0x48, part(6, 0xb, 0)),
+        res(ResourceKind::Block, 8, 8, b16(&[0, 6, 0xffff, 0])),
+        res(ResourceKind::Block, 0x20, 2, b16(&[0, 1, 2, 1, 3, 2])),
+        res(ResourceKind::Block, 0x38, 0x20, descriptors(&[(2, 6)])),
+        res(ResourceKind::VertexBuffer, 0x38, 0, rows),
+    ];
+    let (quad, mut info) = section(MODEL_SECTION, resources);
+    info.block = Some(RawPointer { file, offset: 0x8000 });
+    let positions = quad.vertices(Some(&boxed)).unwrap().positions;
+    let source = SectionSource::new(&quad, &info, MODEL_SECTION, positions, false).unwrap();
+    let field = |address: u32| FieldAt { space: None, address };
+    let record = |n: u32| RecordAt {
+        at: field(0x1000 + n * MODEL_SECTION_RECORD as u32),
+        bytes: vec![0; MODEL_SECTION_RECORD],
+        info: MODEL_BLOCK_INFO,
+        resources_at: field(0x2000 + n * 0x100),
+        resources: info.resources.iter().flat_map(|r| r.encode()).collect(),
+    };
+    let target = Target::new(TargetKind::ModeSection, fixture::id(5), 0);
+    let model = ModelSource {
+        tag: target.tag,
+        sections: vec![Some(source.clone()), Some(source.clone())],
+        records: vec![Some(record(0)), Some(record(1))],
+        compression: Some(boxed),
+        box_at: Some(field(0x3000)),
+        sky: false,
+        lods: Vec::new(),
+        node_maps: vec![Vec::new(), Vec::new()],
+        rigid: vec![None, None],
+        skeleton: Err("it is invented".into()),
+    };
+    let (mesh, _) = Mesh::from_triangles(section_source(&quad, Some(&boxed)).unwrap()).unwrap();
+    let opened = Opened {
+        target,
+        name: "a quad".into(),
+        source: Source::Model { local: file == map::ResourceFile::Local, model: Arc::new(model), section: 0 },
+        original: Arc::new(mesh),
+        no_append: no_append.map(str::to_owned),
+    };
+    let mut s = GeometrySession::new();
+    s.open_read(TargetRead(opened));
+    (target, source, s)
+}
+
+/// A corner of the quad.
+fn corner(s: &GeometrySession, t: Target) -> [f32; 3] {
+    let mesh = s.mesh(t).unwrap();
+    mesh.position(mesh.vert_ids().next().unwrap())
+}
+
+#[test]
+fn a_part_in_a_shared_cache_is_copied_into_the_map_as_it_is_written() {
+    use map::ResourceFile::{Local, Shared};
+
+    // What the same edit writes over a block of the map's own.
+    let (t, source, mut here) = model_in(Local, None);
+    let at = corner(&here, t);
+    lift_on(&mut here, t, at, 0.5);
+    let p = here.changes().unwrap();
+    assert!(p.appended.is_empty() && !p.raw.is_empty());
+    let mut want = source.bytes.clone();
+    for w in &p.raw {
+        want[w.offset as usize..][..w.bytes.len()].copy_from_slice(&w.bytes);
+    }
+
+    let (t, source, mut away) = model_in(Shared, None);
+    assert!(away.changes().unwrap().is_empty());
+    lift_on(&mut away, t, at, 0.5);
+    assert_eq!(away.check(Some(t))[0].refused, None);
+    let p = away.changes().unwrap();
+    assert!(p.raw.is_empty() && p.tags.is_empty(), "the other cache is not written");
+    let [a] = &p.appended[..] else { panic!("{:?}", p.appended) };
+    assert_eq!((a.target, a.old, a.pointer_address), (t, source.block, 0x1000 + MODEL_BLOCK_INFO as u32));
+    assert!(a.bytes == want && a.writes.is_empty() && !a.reload);
+    away.undo();
+    assert!(away.changes().unwrap().is_empty());
+
+    // Past the model's box, the other part is written again too.
+    lift_on(&mut away, t, at, -5.0);
+    let p = away.changes().unwrap();
+    assert!(p.raw.is_empty());
+    assert_eq!(p.appended.iter().map(|a| a.target.index).collect::<Vec<_>>(), [0, 1]);
+
+    let (t, _, mut full) = model_in(Shared, Some("it is full"));
+    lift_on(&mut full, t, at, 0.5);
+    assert!(full.check(Some(t))[0].refused.as_ref().is_some_and(|why| why.contains("it is full")));
+    assert!(full.changes().is_err());
+}
+
 #[test]
 fn a_meshs_class_is_worked_out_once_and_again_after_an_edit() {
     let (_, mut s) = opened();

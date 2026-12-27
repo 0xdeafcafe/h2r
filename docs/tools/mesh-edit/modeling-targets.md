@@ -306,10 +306,13 @@ only (above). Rewriting bucket streams is deferred.
   ([modeling.md](modeling.md), "Retopology, unwrap and LODs"), each a
   grown write with skins through both node maps.
 - **Limits.** 65,535 vertices a section; node indices are bytes into the
-  section's node map; the raw pointer's file. A section whose block is
-  in `shared.map` or another cache is copied into the open map on the
-  first grown write and its pointer made local; an in-place write to it
-  is refused (the editor never writes the shared caches).
+  section's node map.
+- **Shared sections.** The editor never writes the shared caches. A model
+  section whose block is in `shared.map` or another cache is written as a
+  whole block of the open map's own, with its pointer made local, whether
+  the edit grows it or not (`own_writes` and `grown_writes` in
+  `geometry-edit/src/session.rs`). Other maps keep the shared block. It is
+  refused, with the reason, where the open map can't take raw data.
 - **Bones.** Edited through the tags that keep them (`rig.bones`,
   [the rig](../anim-edit/animation-documents.md#bones)).
 - **Deferred.** New sections, regions and permutations, the second

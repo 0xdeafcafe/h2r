@@ -82,8 +82,9 @@ fn shown(app: &mut App, meshes: &Meshes, of: &Made) -> Result<Vec<[u8; 3]>, Stri
 }
 
 /// The hammer's pieces are packed with their paint: its faces show what they
-/// did, from near and from further away, its pictures can be saved, and one
-/// Undo has all of it back.
+/// did, from near and from further away, its shape and its pictures can be
+/// saved, and one Undo has all of it back. Its shape is in a file every level
+/// shares, so the level gets a copy of its own.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
@@ -114,6 +115,10 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     let changes = app.bitmap_changes();
     assert_eq!(changes.refusal, None);
     assert!(!changes.raw_patches.is_empty() || !changes.raw_appends.is_empty(), "its pictures were painted");
+    let shape = app.geometry_writes();
+    assert_eq!(shape.refusal, None);
+    assert!(!shape.raw_appends.is_empty(), "the level has a shape of its own");
+    assert!(shape.raw_patches.iter().all(|p| p.block.file == map::ResourceFile::Local), "the shared file is not written");
 
     app.dispatch(Action::Model(ModelAction::Undo));
     let (near, plain) = copies(&mut app, tag).map_err(why)?;
