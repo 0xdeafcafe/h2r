@@ -1404,6 +1404,36 @@ fn routes_that_edit_the_level_bring_world_forward() {
     assert!(bare.frame.library.showing());
 }
 
+/// The window is named after the tab in front, whatever page it is and
+/// whatever document was in front before it.
+#[test]
+fn the_window_title_names_the_tab_in_front() {
+    let t = Temp::new("title-pages");
+    let mut app = level_app(&t.0);
+    app.open_page("game-content").unwrap();
+    let titled = |app: &App, name: &str| assert_eq!(app.title(), crate::brand::title(Some(name)));
+    titled(&app, "Game content");
+    for link in LinkPage::ALL {
+        app.open_page(link.key()).unwrap();
+        assert_eq!(app.front_page(), Page::Link(link));
+        titled(&app, link.title());
+    }
+    for (page, name) in [(Page::Scripts, "Scripts"), (Page::Cinematics, "Cinematics")] {
+        let key = app.page_key(page);
+        app.open_page(&key).unwrap();
+        titled(&app, name);
+    }
+    for key in ["playlists", "skulls", "campaigns", "ui"] {
+        app.open_page(key).unwrap();
+        let Page::Doc(doc) = app.front_page() else { panic!("{key} is a document") };
+        titled(&app, &app.doc_title(doc));
+    }
+    app.open_page("world").unwrap();
+    titled(&app, &app.doc_title(Doc::Map));
+    app.open_page("home").unwrap();
+    titled(&app, "Start");
+}
+
 /// The level's Scripts and Cinematics are keyed by the level: the open
 /// one's keys open them, another level's are refused.
 #[test]

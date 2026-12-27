@@ -42,7 +42,7 @@ The words, one each across the window and the guide:
 
 | Row | Code | Holds |
 |---|---|---|
-| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
+| Title | `ui/shell/chrome.rs` | the product's mark, the name of the tab in front (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
 | Menus | `ui/native_menu.rs` | every command ([Menus](#menus)). macOS shows the same menus in the system's menu bar too |
 | Toolbar | `ui/shell/toolbar.rs` | history, files, undo, the game, what waits on you, the package ([The toolbar](#the-toolbar)) |
 | Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document, over the document and no wider ([Documents](#documents)) |

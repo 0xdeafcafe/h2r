@@ -573,12 +573,18 @@ impl App {
             .collect()
     }
 
-    /// The front document's tab name, as the strip shows it: the window
-    /// title's (`brand::title`). The open level's when no other tab is in
-    /// front; none with nothing open.
+    /// The name of the tab in front ([`App::front_page`]), as the strip
+    /// shows it: the window title's (`brand::title`). None with nothing open.
     pub fn front_tab_name(&self) -> Option<String> {
-        let front = self.front_doc().or_else(|| self.tabs.has(Doc::Map).then_some(Doc::Map))?;
-        self.tab_names().into_iter().find(|(doc, _)| *doc == front).map(|(_, name)| name)
+        if self.strip_pages() == [Page::Link(LinkPage::Home)] {
+            return None;
+        }
+        let doc = match self.front_page() {
+            Page::World => Doc::Map,
+            Page::Doc(doc) => doc,
+            page => return Some(self.page_title(page)),
+        };
+        self.tab_names().into_iter().find(|(d, _)| *d == doc).map(|(_, name)| name)
     }
 
     /// The editor a tab's document opens in: a tool's for a tool document,
