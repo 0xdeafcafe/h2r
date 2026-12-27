@@ -66,7 +66,8 @@ sequenceDiagram
 With the canvas focused, use the browser’s Copy, Cut and Paste commands or
 Cmd or Ctrl with C, X and V. An active text field owns the command, even
 when read-only. Otherwise the focused pane handles it through Studio’s
-shortcut table. A list or placement travels as Studio’s structured text.
+shortcut table. Studio exports placements and groups of fields as tab-separated
+text and list entries as JSON. It keeps its typed clip for a matching paste.
 A paste without readable plain text leaves the selection alone.
 
 `crates/apps/studio/src/web/run/events.rs` captures the three shortcuts

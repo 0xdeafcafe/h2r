@@ -102,7 +102,11 @@ pub(super) fn give_field_ownership(ui: &Ui, key: Key) {
             let ctx = sys::igGetCurrentContext();
             let owner = (*ctx).ActiveId;
             if owner != 0 && owner == (*ctx).InputTextState.ID {
-                sys::igSetKeyOwner(key as sys::ImGuiKey, owner, sys::ImGuiInputFlags_LockThisFrame as sys::ImGuiInputFlags);
+                sys::igSetKeyOwner(
+                    key as sys::ImGuiKey,
+                    owner,
+                    sys::ImGuiInputFlags_LockThisFrame as sys::ImGuiInputFlags,
+                );
             }
         }
     });
