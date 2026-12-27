@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{FloorTexels, HostObjects, HostPlacement, ShadowGround};
+use game_render::native_objects_glue::host::{FloorTexels, HostLight, HostObjects, HostPlacement, ObjectLight, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -163,8 +163,8 @@ impl Shared {
         let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
         let mut left_out = {
             let mut whole = lock(whole);
-            whole.seconds = shot.seconds;
-            let missing = whole.stand(stood, floor).map_err(Missed::Look)?;
+            whole.seconds = shot.seconds.unwrap_or(0.0);
+            let missing = whole.stand(stood, (!shot.flat).then_some(floor)).map_err(Missed::Look)?;
             let foot = match shot.floor {
                 Floor::Under => stood.first().and_then(|one| whole.bounds(one.object)).map(|round| round.0[2]),
                 Floor::At(z) => Some(z),
@@ -181,7 +181,8 @@ impl Shared {
         let look = Look {
             sky: [clear[0], clear[1], clear[2], 1.0],
             lighting: Lighting::Retail,
-            debug: if shot.flat { DebugMode::Flat } else { DebugMode::default() },
+            // The renderer's own flat look is grey on an object.
+            debug: DebugMode::default(),
             ..Look::noon()
         };
         let mut options =
@@ -299,10 +300,10 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    /// The next frame shows `stood` over `floor`. The objects of one
-    /// definition wear one look in a picture. Gives why each that is left
-    /// out is.
-    fn stand(&mut self, stood: &[Stood], floor: &FloorTexels) -> Result<Vec<String>, String> {
+    /// The next frame shows `stood` in the light of `floor`, or in none:
+    /// [`by_its_colours`]. The objects of one definition wear one look in a
+    /// picture. Gives why each that is left out is.
+    fn stand(&mut self, stood: &[Stood], floor: Option<&FloorTexels>) -> Result<Vec<String>, String> {
         self.stands.clear();
         let mut missing = Vec::new();
         for one in stood {
@@ -337,12 +338,19 @@ impl Whole {
                 key: worn.1 + before.min(EACH - 1),
                 definition,
                 placement: one.place,
-                light: Some(self.objects.light_over(definition, floor)),
+                light: Some(floor.map_or_else(by_its_colours, |floor| self.objects.light_over(definition, floor))),
                 nodes: one.nodes.clone(),
                 colours: self.objects.change_colours(definition),
             });
         }
         Ok(missing)
+    }
+
+    /// How long what moves by itself in the materials of `stood` takes to
+    /// come round, the slowest of them, in seconds.
+    pub fn swing(&self, stood: &[Stood]) -> Option<f64> {
+        let swings = stood.iter().filter_map(|one| self.objects.swing(*self.drawn_as.get(&one.object)?.as_ref().ok()?));
+        swings.reduce(f64::max)
     }
 
     /// The box round `object` at rest in its own space and its own look.
@@ -358,6 +366,14 @@ impl Whole {
         }
         Err(self.objects.gaps().first().cloned().unwrap_or_else(|| "it has no model to draw".to_owned()))
     }
+}
+
+/// The light that shows an object by its colours: as much from everywhere as
+/// draws a base map whole (`ObjectLight`), and none from anywhere.
+fn by_its_colours() -> HostLight {
+    let down = [0.0, 0.0, -1.0];
+    let none = [0.0; 3];
+    ObjectLight { ambient: [0.5; 3], primary: none, primary_direction: down, secondary: none, secondary_direction: down }.into()
 }
 
 /// The model of `geometry` in `wears`. The copy that is seen from further
@@ -507,7 +523,7 @@ mod tests {
     use super::*;
 
     fn shot(flat: bool, floor: Floor) -> Shot {
-        Shot { camera: Camera::default(), size: [64, 48], seconds: 0.0, flat, background: [0.1, 0.1, 0.12], floor }
+        Shot { camera: Camera::default(), size: [64, 48], seconds: None, flat, background: [0.1, 0.1, 0.12], floor }
     }
 
     /// An object stands on a floor paler than what is behind it, so that its
@@ -522,6 +538,14 @@ mod tests {
             let (background, floor) = behind(&bare);
             assert_eq!((background.kind, floor), (Kind::Colour, None));
         }
+    }
+
+    /// By its colours alone it has the same light on every side.
+    #[test]
+    fn an_object_by_its_colours_has_no_lamp() {
+        let HostLight { light, cast } = by_its_colours();
+        assert_eq!((light.primary, light.secondary, cast), ([0.0; 3], [0.0; 3], None));
+        assert_eq!(light.ambient, [0.5; 3], "half range is a base map whole");
     }
 
     /// Pictures of the same objects of the same map share one read while

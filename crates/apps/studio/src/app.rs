@@ -198,6 +198,7 @@ pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
 pub(crate) mod object_picture;
+pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
 pub mod material;
@@ -1251,6 +1252,8 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
     pub(crate) object_lights: object_lights::ObjectLights,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
     pub cinematics: CinematicsTool,
@@ -1606,6 +1609,7 @@ impl App {
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
+            object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),

@@ -48,16 +48,16 @@ pub(super) const PLAY: MethodDef = def(
 pub(super) const SAMPLE: MethodDef = def(
     m::ANIM_SAMPLE,
     "Draw the Model tab's picture to a PNG outside Git: the model with its picks, posed at a frame of the animation playing (or the one named), seen from a camera preset, textured (the game's renderer in the light of view.object_light, else the quick preview with `plain` saying why, else shaded with a note), shaded or wireframe, with bones and markers drawn over. What the variant carries (a turret, a pack) is drawn where it is fitted unless `fitted` is false. The params apply to this picture only",
-    r#"{"tag":"string","animation?":"string|null (default: anim.play's)","frame?":"number (default: the head's)","overlay?":"{animation: string, weight: number}|null","variant?":"integer","picks?":"{region: permutation|null}","shading?":"string (textured, shaded or wireframe)","bones?":"boolean","markers?":"boolean","fitted?":"boolean (default true)","camera?":"string (three_quarter, front, back, left, right or top)","root_motion?":"boolean","plain?":"boolean (textured: true draws the quick preview)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
-    r#"{"tag":"string","animation":"{name,graph,kind,frames,inherited}|null","frame":"number","frames":"integer","shading":"string","picks":"[{region,permutation}]","triangles":"integer","fitted":"[{marker,triangles}]","png":"string","width":"integer","height":"integer","covered":"integer","notes":"[string]","light":"string|null","plain":"string|null","left_out":"[string]"}"#,
+    r#"{"tag":"string","animation?":"string|null (default: anim.play's)","frame?":"number (default: the head's)","overlay?":"{animation: string, weight: number}|null","variant?":"integer","picks?":"{region: permutation|null}","shading?":"string (textured, shaded or wireframe)","bones?":"boolean","markers?":"boolean","fitted?":"boolean (default true)","camera?":"string (three_quarter, front, back, left, right or top)","root_motion?":"boolean","plain?":"boolean (textured: true draws the quick preview)","seconds?":"number (as anim.pose)","size?":"[w,h] (default [640,480])","out?":"string"}"#,
+    r#"{"tag":"string","animation":"{name,graph,kind,frames,inherited}|null","frame":"number","frames":"integer","shading":"string","picks":"[{region,permutation}]","triangles":"integer","fitted":"[{marker,triangles}]","png":"string","width":"integer","height":"integer","covered":"integer","notes":"[string]","light":"string|null","plain":"string|null","left_out":"[string]","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
     r#"{"tag":"bipd:invented\\stickman","animation":"combat:idle","frame":2,"shading":"shaded","bones":true,"out":"$OUT/sample.png"}"#,
 );
 
 pub(super) const PORT: MethodDef = def(
     m::ANIM_PORT,
     "Port animations from one graph to another: nodes map by name (case-insensitive) with map's pairs first, each clip is retargeted for the rest poses (rotation deltas, bone lengths) and opened as a document on the target, then, with save, written into a package as animation items (a clip of the same name replaces the target's; a new one is placed by its name's mode:class:type:action). labels renames clips on the way. preview answers the node table only. A clip made is drawn on the target's model at frame",
-    r#"{"from":"string (a jmad, or a model whose graph is used)","to":"string (likewise)","animations":"[string] (source clip names)","map?":"[{source: integer, target: integer|null}]","labels?":"[{from: string, to: string}]","from_model?":"string","to_model?":"string","preview?":"boolean (default false)","save?":"boolean (default false: documents only)","package?":"string (with save; default the working package, else Unsorted `scratch`)","frame?":"number (default 0)","plain?":"boolean (true draws the quick preview)","size?":"[w,h]","out?":"string"}"#,
-    r#"{"from":"string","to":"string","package?":"string|null (with save: where the clips were saved, Unsorted `scratch` when none was chosen)","nodes":"[{source,source_name,target,target_name}]","unmatched_source":"[integer]","unmatched_target":"[integer]","clips":"[{source,name,doc,replaces,saved,item}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]","light":"string|null","plain":"string|null","left_out":"[string]"}"#,
+    r#"{"from":"string (a jmad, or a model whose graph is used)","to":"string (likewise)","animations":"[string] (source clip names)","map?":"[{source: integer, target: integer|null}]","labels?":"[{from: string, to: string}]","from_model?":"string","to_model?":"string","preview?":"boolean (default false)","save?":"boolean (default false: documents only)","package?":"string (with save; default the working package, else Unsorted `scratch`)","frame?":"number (default 0)","plain?":"boolean (true draws the quick preview)","seconds?":"number (as anim.pose)","size?":"[w,h]","out?":"string"}"#,
+    r#"{"from":"string","to":"string","package?":"string|null (with save: where the clips were saved, Unsorted `scratch` when none was chosen)","nodes":"[{source,source_name,target,target_name}]","unmatched_source":"[integer]","unmatched_target":"[integer]","clips":"[{source,name,doc,replaces,saved,item}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]","light":"string|null","plain":"string|null","left_out":"[string]","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
     r#"{"from":"jmad:invented\\stickman","to":"jmad:invented\\stickman","animations":["combat:idle"],"labels":[{"from":"combat:idle","to":"combat:idle_ported"}],"out":"$OUT/port.png"}"#,
 );
 
@@ -352,7 +352,8 @@ impl Anim {
         let p = P(params);
         let tag = tag_of(app, &p)?;
         let name = p.str("tag")?.to_owned();
-        let size = super::size(&p)?;
+        let asked = super::asked(&p)?;
+        let size = asked.size;
         let animations = app.model_view_animations(tag).map_err(refused)?;
         // The params change this picture only: the shared state comes back
         // after it.
@@ -428,9 +429,8 @@ impl Anim {
         };
         let lit = app.lit();
         let camera = model_view::camera_for(&posed, &state.orbit, size);
-        let plain = p.bool("plain")?;
         let still = (state.shading == Shading::Textured && gpu.is_some()).then(|| {
-            if plain { Err(ASKED_PLAIN.to_owned()) } else { app.posed_still(&posed, camera, size, !lit) }
+            if asked.plain { Err(ASKED_PLAIN.to_owned()) } else { app.posed_still(&posed, camera, size, !lit, asked.seconds) }
         });
         let canvas = model_view::picture(&posed, &state, size, lit, gpu, &mut notes);
         match &still {
@@ -513,14 +513,14 @@ impl Anim {
             match app.anim_doc_pose(doc, frame, None, to_model.as_deref()) {
                 Ok(answer) => match &answer.model {
                     Some(model) => {
-                        let size = super::size(&p)?;
+                        let asked = super::asked(&p)?;
                         let out = match p.opt_str("out")? {
                             Some(o) => PathBuf::from(o),
                             None => studio_proto::output_dir()
                                 .join("anim")
                                 .join(format!("port_{}_{frame}.png", port.clips[0].name.replace(['\\', '/', ':'], "_"))),
                         };
-                        match self.picture(app, model, &out, size, p.bool("plain")?) {
+                        match self.picture(app, model, &out, asked) {
                             Ok((w, h, covered, told)) => {
                                 picture = (json!(out.display().to_string()), w, h, covered);
                                 said = told;

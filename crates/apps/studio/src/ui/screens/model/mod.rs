@@ -25,7 +25,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
-use super::lit_by::{LIGHT_TOOLS_W, light_tools};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -368,6 +368,12 @@ impl Model {
         if !shaping && ui.is_key_pressed(Key::L) {
             cx.app.step_object_light(io.key_shift());
         }
+        if ui.is_key_pressed(Key::T)
+            && let Some(swing) = self.view.swing()
+        {
+            let clock = &mut cx.app.object_clock;
+            if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
+        }
         if ui.is_key_pressed(Key::F) {
             let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
@@ -478,6 +484,7 @@ impl Model {
         bar::gap(ui);
         // A shape that is worked on has the key for what hangs together.
         let next = if self.bench(cx.app) == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        time_tools(cx, ["model-runs", "model-time"], self.view.swing(), Bound::Own("T"));
         light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
@@ -613,7 +620,7 @@ impl Screen for Model {
         let Ok(f) = facts.as_ref() else { return };
         let ui = cx.ui;
         let room = cx.room[0];
-        let right = SHOW_W + bar::GAP + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let right = SHOW_W + bar::GAP + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
                 let bench = self.bench(cx.app);

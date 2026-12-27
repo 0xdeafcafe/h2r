@@ -74,8 +74,10 @@ alone, and the grey words after the field say what it is everywhere else.
 
 **Turret** and the like stand over the preview when the model takes parts, and
 **Lit from** under them: the spot of the open level the model is lit from
-([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). The card
-over a tag shows its model in the same light.
+([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
+whose materials move has **Run** and the time to drag under that
+([level-lights.md](../level-lights.md#what-moves-in-it)). The card
+over a tag shows its model in the same light at the same time.
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a

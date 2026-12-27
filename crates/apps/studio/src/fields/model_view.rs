@@ -52,6 +52,11 @@ pub struct ModelUi {
 }
 
 impl ModelUi {
+    /// How long what moves by itself in the picture takes to come round.
+    pub(crate) fn swing(&self) -> Option<f64> {
+        self.whole.swing()
+    }
+
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some((_, Ok(Drawn { texture: Some(texture), .. }))) = self.shown.take() {
             match texture {

@@ -961,6 +961,7 @@ pub mod method {
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
+    pub const VIEW_OBJECT_TIME: &str = "view.object_time";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).

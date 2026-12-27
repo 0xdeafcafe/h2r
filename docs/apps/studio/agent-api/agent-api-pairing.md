@@ -934,6 +934,12 @@ One game session per Studio instance, launched or connected locally or through a
   when that start is in the shade. The first ask reads the level on a
   worker: ask again while `waiting` is a reason
   ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
+- **What moves in an object's picture.** `view.object_time {}` returns
+  `{seconds, running}`: the one clock of the glows and sliding textures in those
+  same panes. `{"seconds": 2}` stands it there, `{"running": true}` runs it on
+  from where it is, and both together run it from there. A number below 0 is
+  `INVALID_PARAMS`. `model.render` and the `anim.*` pictures take `seconds` of
+  their own ([level-lights.md](../level-lights.md#what-moves-in-it)).
 
 ## Previewing in the session
 

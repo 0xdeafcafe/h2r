@@ -991,3 +991,45 @@ fn disc_model_parts_of_the_containment_shield() {
     assert!(!shield.is_empty(), "the shield's shader draws a part: {r}");
     assert!(shield.iter().all(|p| p["preview"] != "opaque"), "the shield is left out of the preview: {shield:?}");
 }
+
+/// Tartarus's hammer glows by itself: its material swings between two blues
+/// and back every eight seconds. The game's picture of it shows that at the
+/// time asked for, lit and not lit, and is the same picture one swing later.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let d = Dir::new("hammer-glow");
+    let mut app = App::new();
+    app.set_data_root(d.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut api = Api::new();
+    for lit in [true, false] {
+        let mut at = |seconds: f64| -> Option<Vec<u8>> {
+            let out = d.path(&format!("hammer-{lit}-{seconds}.png"));
+            let r = match api.call(&mut app, m::MODEL_RENDER, json!({
+                "tag": r"weap:objects\weapons\melee\gravity_hammer\gravity_hammer", "map": "08b_deltacontrol",
+                "size": [640, 400], "lit": lit, "seconds": seconds, "out": out.display().to_string()
+            })) {
+                Err(e) if e.code == code::NO_GPU => return None,
+                r => r.unwrap_or_else(|e| panic!("{seconds} s: {e}")),
+            };
+            assert_eq!(r["plain"], Value::Null, "the game's renderer draws it: {r}");
+            assert_eq!((&r["seconds"], &r["swing"]), (&json!(seconds), &json!(8.0)), "{r}");
+            Some(image::open(&out).unwrap().to_rgba8().into_raw())
+        };
+        let Some(start) = at(0.0) else { return };
+        // Pixels that are plainly another colour than at the start.
+        let mut other = |seconds: f64| {
+            let now = at(seconds).unwrap();
+            now.chunks_exact(4).zip(start.chunks_exact(4)).filter(|(a, b)| (0..3).any(|c| a[c].abs_diff(b[c]) > 8)).count()
+        };
+        let moved = [2.0, 4.0, 6.0].map(&mut other);
+        // Wherever in its swing it starts, it is there again once at most.
+        assert!(moved.iter().filter(|n| **n > 50).count() >= 2, "lit {lit}: the glow swings: {moved:?}");
+        assert_eq!(other(8.0), 0, "lit {lit}: it is back after its swing");
+    }
+}

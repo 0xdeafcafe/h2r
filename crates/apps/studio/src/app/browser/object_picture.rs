@@ -44,7 +44,7 @@ pub(crate) enum Floor {
 pub(crate) struct Shot {
     pub camera: Camera,
     pub size: [u32; 2],
-    pub seconds: f64,
+    pub seconds: Option<f64>,
     pub flat: bool,
     pub background: [f64; 3],
     pub floor: Floor,

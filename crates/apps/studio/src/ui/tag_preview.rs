@@ -217,7 +217,7 @@ impl Visual {
         let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else { return };
         self.whole.follow(app, &[id], gpu.ctx);
         let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: 0.0, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
+        let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
         self.lit = self.whole.draw(app, gpu, shot, &[Stood::alone(id)]);
     }
 
@@ -347,9 +347,9 @@ pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
     match &group.0 {
         b"bitm" if draft => "Shows the draft's first image, its layers flattened. Its smaller copies and the other images are in Picture.",
         b"bitm" => "Shows the first image at its full size. Its smaller copies and the other images are in Picture.",
-        b"mode" => "Shows the render model's default permutations. No shader animation.",
-        b"hlmt" => "Shows the model, default variant. No shader animation.",
-        _ => "Shows the object's model, default variant. No shader animation.",
+        b"mode" => "Shows the render model's default permutations.",
+        b"hlmt" => "Shows the model, default variant.",
+        _ => "Shows the object's model, default variant.",
     }
 }
 

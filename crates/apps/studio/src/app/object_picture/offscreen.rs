@@ -39,21 +39,38 @@ pub(crate) struct Still {
     pub light: Option<String>,
     /// What of the objects it lacks, each named.
     pub left_out: Vec<String>,
+    /// The time on the clock of what moves in it, and how long the slowest of
+    /// that takes to come round; none when nothing in it moves.
+    pub seconds: f64,
+    pub swing: Option<f64>,
+}
+
+/// How a call asks for its picture.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Asked {
+    pub size: [u32; 2],
+    /// The quick one, by the base maps alone.
+    pub plain: bool,
+    /// The time on the clock of what moves in it.
+    pub seconds: f64,
 }
 
 /// Why a picture is plain that a call asked to be.
 pub(crate) const ASKED_PLAIN: &str = "it was asked for plain";
 
 /// What a call's answer says of its picture: the light it stands in, why it
-/// is plain, and what it lacks. `got` is none for a call that has no
-/// picture.
-pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 3] {
-    let (light, plain, left_out) = match got {
-        Some(Ok(still)) => (json!(still.light), Value::Null, json!(still.left_out)),
-        Some(Err(why)) => (Value::Null, json!(why), json!([])),
-        None => (Value::Null, Value::Null, json!([])),
-    };
-    [("light", light), ("plain", plain), ("left_out", left_out)]
+/// is plain, what it lacks, and the time in it. `got` is none for a call that
+/// has no picture.
+pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 5] {
+    let still = got.and_then(|got| got.as_ref().ok());
+    let plain = got.and_then(|got| got.as_ref().err());
+    [
+        ("light", json!(still.and_then(|still| still.light.as_ref()))),
+        ("plain", json!(plain)),
+        ("left_out", json!(still.map_or(&[][..], |still| &still.left_out[..]))),
+        ("seconds", json!(still.map(|still| still.seconds))),
+        ("swing", json!(still.and_then(|still| still.swing))),
+    ]
 }
 
 impl App {
@@ -111,6 +128,13 @@ impl App {
         ctx.queue.submit([encoder.finish()]);
         let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture)
             .map_err(|e| format!("the picture did not read back: {e:#}"))?;
-        Ok(Still { rgba, size: taken.size, light: (!shot.flat).then_some(light.name), left_out: taken.left_out })
+        Ok(Still {
+            rgba,
+            size: taken.size,
+            light: (!shot.flat).then_some(light.name),
+            left_out: taken.left_out,
+            seconds: shot.seconds.unwrap_or(0.0),
+            swing: lock(&whole).swing(stood),
+        })
     }
 }

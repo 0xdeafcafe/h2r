@@ -124,7 +124,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
 - `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?, lit?,
-  plain?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
+  plain?, seconds?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
   the cache directory's `studio/model/`, never into a Git checkout
   (`REFUSED`). `NO_GPU` where there is no adapter.
 
@@ -134,6 +134,13 @@ several tags is `INVALID_PARAMS` with the candidates.
   `first_person`), and the open map's unsaved edits. The first one on a level
   waits for the level's light and the object's pipelines, at most 30 s each.
   `light` names the light, and `left_out` what that renderer left out.
+
+  `seconds` (0 or more, default 0) is the time of what moves by itself in its
+  materials, a glow or a sliding texture
+  ([level-lights.md](../level-lights.md#what-moves-in-it)). The answer has the
+  `seconds` drawn and `swing`, the longest period in seconds, or null when
+  nothing moves: a glow is seen whole in pictures from 0 to `swing`. Both are
+  null for the plain picture, which has no glow.
 
   Where that renderer refuses it, the picture is the quick preview
   (`scenario_edit::native_view::preview`: base maps on an even background)
@@ -306,7 +313,7 @@ and with the tag's unsaved edits.
   names why a damaged clip does not build (inline data is refused by
   name). With them: `nodes`, and `users`, the map's objects whose `hlmt`
   names the graph.
-- `anim.pose {tag, animation, frame?, overlay?, model?, plain?, size?, out?}`:
+- `anim.pose {tag, animation, frame?, overlay?, model?, plain?, seconds?, size?, out?}`:
   one animation sampled at `frame` (a fractional frame blends the
   neighbours; the default 0; a frame past the end holds the last) and
   posed on the model. `animation` is its name or index. `overlay` is
@@ -328,10 +335,10 @@ and with the tag's unsaved edits.
   disagreement is refused by name). The model is also drawn offscreen
   as `model.render` draws it to a PNG (`out`, or the
   cache directory's `studio/anim/`; never into a Git checkout), with
-  `width`, `height`, `covered`, `light`, `plain` and `left_out` as
+  `width`, `height`, `covered`, `light`, `plain`, `left_out`, `seconds` and `swing` as
   `model.render` gives them; without a
   renderer the transforms still answer and a note names why.
-- `anim.pose {doc, frame?, base?, overlay?, model?, plain?, size?, out?}`:
+- `anim.pose {doc, frame?, base?, overlay?, model?, plain?, seconds?, size?, out?}`:
   the same reply sampled from an editable document using its key
   interpolation. For an overlay document, `base` names or indexes a
   base animation in the same graph. Without `base` the overlay applies
@@ -534,8 +541,8 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
-| `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, plain?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes, light, plain, left_out}` |
-| `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, plain?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes, light, plain, left_out}` |
+| `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, plain?, seconds?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
+| `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, plain?, seconds?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
 
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
   permutations: [{name, probability, hidden}]}]}]`, read from the Tags tool's

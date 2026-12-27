@@ -197,6 +197,11 @@ fn made_of(cx: &Cx<'_, '_>, f: &Facts, state: &ViewState, size: [u32; 2]) -> Str
 }
 
 impl View {
+    /// How long what moves by itself in its materials takes to come round.
+    pub(super) fn swing(&self) -> Option<f64> {
+        self.whole.swing().filter(|_| self.lit)
+    }
+
     /// The points of the model by name.
     pub(super) fn points(&self) -> impl Iterator<Item = &str> {
         let markers = match &self.drawn {
@@ -416,7 +421,8 @@ impl View {
         let of = {
             use std::hash::{Hash, Hasher};
             let mut of = std::hash::DefaultHasher::new();
-            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key()).hash(&mut of);
+            let at = cx.app.object_clock.held().to_bits();
+            (cx.app.shown_tags().rev(), cx.app.model_view_revision(), lit, cx.app.light_key(), at).hash(&mut of);
             of.finish()
         };
         let key = (region.to_owned(), name.to_owned());
