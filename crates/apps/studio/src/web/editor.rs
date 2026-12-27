@@ -507,6 +507,16 @@ impl Editor {
         self.app.match_came(name, bytes);
     }
 
+    pub fn has_colour_tag(&self) -> bool {
+        self.app.front_tag_doc().is_some()
+    }
+
+    pub fn change_colours(&mut self, level: bool) {
+        if let Err(why) = self.app.change_colours(level) {
+            self.app.info(why);
+        }
+    }
+
     /// The Strings page, in front.
     pub fn show_strings(&mut self) {
         self.app.open_tool_page(LinkPage::Strings);

@@ -32,6 +32,7 @@ mod game;
 mod own;
 pub(crate) mod pictures;
 mod sort;
+mod sheet;
 pub(crate) mod together;
 
 use found::Found;

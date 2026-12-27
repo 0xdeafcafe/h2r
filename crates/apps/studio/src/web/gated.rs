@@ -84,11 +84,6 @@ pub const GATED: &[Gated] = &[
         instead: "New scenario builds a level from its own ground, and Geometry changes the walls of one",
     },
     Gated {
-        name: "Many colours of a level changed together",
-        why: "their sheet is not made for the page yet",
-        instead: "each is changed in its own place: in Sky, in Light and in its tag",
-    },
-    Gated {
         name: "The picture the game lists a level by",
         why: "the frame it is taken in is not made for the page yet",
         instead: "none",

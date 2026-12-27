@@ -466,6 +466,14 @@ Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. T
 
 The names are `studio_proto::method`'s; the test `the_names_are_studios` fails when one drifts. Paths and values follow `crates/apps/studio/src/app/tag_api.rs`: `parts[1].speed`, `+0x14` for an unnamed field, enum names, flag-name lists, `group:name` or null for references, hex for data. `tag` takes a datum (`0x...` or a number), `group:name` or a name. Studio's web build calls them in-process (`h2_web::api`); no socket serves them in the browser.
 
+## Change colours together
+
+**Tools > Change level colours together** opens **Colours** and **Change many** in the World. The sheet includes the level's sky, air, water and lights where it has colour fields or its own documents for them. **Tools > Change tag colours together** opens the same controls for the tag in front, with an effect's linked colours where available.
+
+Tick the colours to change and use the swatches to preview the shift. **Keep** applies the batch in one step of Undo and Redo. **File > Save into the package** files the tag changes in the working package. The level's own sky and water are written through their usual package documents.
+
+The browser previews the swatches before applying them to the map. The desktop also previews the level while you drag, compares views and recolours its textures together.
+
 ## Limits
 
 Every native part the web build leaves out is a row of `gated::GATED`, shown in the **Not in the browser** pane and named where the native menu would offer it.
@@ -485,7 +493,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Levels and things of Halo and Halo 3 | `h2studio` converts them from the owner's discs of those games and keeps them on the computer | what the levels of the Halo 2 disc have, and a model brought in from a file |
 | A level made from a mesh, and a level's walls written out as one | the dialog and the export (`ui/mesh_ask.rs`, `app/structure.rs`) are native only | [New scenario](#a-map-made-here), and Geometry for the walls |
-| Many colours of a level changed together | the sheet (`app/colours/`) is native only | each is changed in its own place: in Sky, in Light and in its tag |
 | The picture the game lists a level by | its frame (`ui/screens/world/level_picture.rs`) is native only | none |
 | A camera, a marker or a bone put in its place over the model | Steer in 3D (`ui/screens/tag/steer.rs`) is native only | the tag's fields, and [Bones](#bones) for a character's |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | none |

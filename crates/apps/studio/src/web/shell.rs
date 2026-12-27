@@ -1010,6 +1010,13 @@ impl WebStudio {
                 self.editor.show_changes();
             }
             let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Change level colours together...", None, false, no_level) {
+                self.editor.change_colours(true);
+            }
+            let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
+            if theme::menu_item(ui, "Change tag colours together...", None, false, no_tag) {
+                self.editor.change_colours(false);
+            }
             if theme::menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
                 self.editor.switch_blockout();
             }

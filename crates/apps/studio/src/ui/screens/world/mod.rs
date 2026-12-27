@@ -10,7 +10,6 @@ mod aside;
 mod blockout;
 mod building;
 mod camera;
-#[cfg(feature = "native")]
 mod colours;
 mod creatures;
 pub(super) mod day;
@@ -136,7 +135,6 @@ pub(super) struct World {
     carried: Option<String>,
     properties: Properties,
     go: goto::Go,
-    #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
     #[cfg(not(feature = "native"))]
@@ -162,7 +160,6 @@ impl Default for World {
             carried: None,
             properties: Properties::default(),
             go: Default::default(),
-            #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
             gaps: 0,
@@ -446,7 +443,6 @@ impl Screen for World {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        #[cfg(feature = "native")]
         self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
@@ -534,7 +530,6 @@ impl Screen for World {
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
-        #[cfg(feature = "native")]
         panes.extend(colours::panes(app));
         panes
     }
@@ -552,7 +547,6 @@ impl Screen for World {
         match id {
             PROPERTIES => self.properties.draw(cx),
             _ if self.asides.draw(id, cx) => {}
-            #[cfg(feature = "native")]
             _ if self.colours.draw(id, cx) => {}
             _ => {
                 let n = self.at(cx.app.world_tool());
@@ -623,7 +617,6 @@ impl Screen for World {
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;
-        #[cfg(feature = "native")]
         let hint = colours::status(app).map_or(hint, |(says, cell)| {
             cells.push(cell);
             says

@@ -67,6 +67,8 @@ pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
+#[path = "colours/browser.rs"]
+pub(crate) mod colours;
 pub mod creatures;
 pub mod crumbs;
 pub mod dates;
@@ -790,6 +792,7 @@ pub struct App {
     pub tag_views: tag_view::TagViews,
     /// The tag form's settings.
     pub tag_fields: crate::fields::Settings,
+    pub(crate) colours: colours::Colours,
     /// The tags' draft: which package it goes to, and what a save of it said.
     pub(crate) edits: edit_target::EditState,
     pub(crate) interact: interact::Interact,
@@ -944,6 +947,7 @@ impl App {
             tags: TagDoc::new(tags::registry::Registry::builtin()),
             tag_views: Default::default(),
             tag_fields: Default::default(),
+            colours: Default::default(),
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
