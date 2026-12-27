@@ -30,11 +30,15 @@ pub fn off_chain(doc: Doc) -> bool {
 }
 
 /// The tool document `doc` is the one the bench of `link` opened: the HUD
-/// tool's for a HUD (`nhdt`, `hudg`, `hud:`), UI Screens' for a screen
-/// (`wgit`, `screen:`, ...). It coming to the front keeps the chain.
+/// page for a package's HUD (`hud:`), whose tag's own tab has every other,
+/// UI Screens' for a screen (`wgit`, `screen:`, ...). It coming to the front
+/// keeps the chain.
 pub fn brought_by(link: &Link, doc: Doc) -> bool {
-    let t = super::NodeType::of(&link.address);
-    (doc == Doc::Hud && t == super::NodeType::HUD) || (doc == Doc::Ui && t == super::NodeType::SCREEN)
+    match doc {
+        Doc::Hud => matches!(&link.address, Address::Other { kind, .. } if kind == "hud"),
+        Doc::Ui => super::NodeType::of(&link.address) == super::NodeType::SCREEN,
+        _ => false,
+    }
 }
 
 impl App {
@@ -401,7 +405,8 @@ impl App {
                 }
                 // The HUD and the Screen benches' tools show what the bench does.
                 match fourcc_text(key.group).as_str() {
-                    "nhdt" | "hudg" => self.show_hud(&key),
+                    // A `hudg` has no picture of its own.
+                    "nhdt" => _ = self.hud_show_tag(&key.path),
                     // The sample it is picked in stays.
                     "wgit" if !matches!(&self.ui_screens.pick, Some(Pick::Retail { tag, .. }) if *tag == key.path) => {
                         self.dispatch(crate::app::Action::UiPick(Pick::retail(key.path.clone())));
@@ -445,33 +450,6 @@ impl App {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Brings the HUD tool to the `nhdt` of `key`: the map that holds it
-    /// opened (once), the HUD picked. A `hudg` has no picture of its own.
-    fn show_hud(&mut self, key: &TagKey) {
-        if fourcc_text(key.group) != "nhdt" || self.hud_show_tag(&key.path) {
-            return;
-        }
-        let map = self
-            .index()
-            .ok()
-            .and_then(|ix| ix.reach(&Address::tag(key)))
-            .and_then(|maps| maps.into_iter().next());
-        let Some(map) = map else {
-            return;
-        };
-        if self.hud.opened.as_deref() != Some(map.as_str()) {
-            self.hud_open_map(&map);
-        }
-        let id = self
-            .hud
-            .session
-            .as_ref()
-            .and_then(|s| s.huds.iter().find(|h| h.name == key.path).map(|h| h.id));
-        if let Some(id) = id {
-            self.dispatch(crate::app::Action::HudPick(id));
         }
     }
 

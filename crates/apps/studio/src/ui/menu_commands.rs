@@ -4,7 +4,7 @@
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
 use super::screens::playlists;
-use super::{Studio, frame, hud, interact, screens};
+use super::{Studio, file_dialog, frame, interact, screens};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -27,9 +27,8 @@ impl Studio {
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
-            ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
-            ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
-                .then_some("Edit a HUD widget before exporting"),
+            ExportHud => (!app.hud.own().is_some_and(|s| !s.edited().is_empty()))
+                .then_some("Change a HUD of a map picked on the HUD page first"),
             ImportPng => (!screens::picture::is_open(app, true)).then_some("Open a picture you can paint on"),
             ExportPng => (!screens::picture::is_open(app, false)).then_some("Open a picture"),
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
@@ -107,7 +106,7 @@ impl Studio {
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
             DeviceBuilds => screens::devices::open(app),
-            ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
+            ExportHud => actions.extend(file_dialog::hud_map(app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng => screens::picture::bring_in(app),
             ExportPng => actions.extend(screens::picture::write_out(app).map(Action::Bitmap)),

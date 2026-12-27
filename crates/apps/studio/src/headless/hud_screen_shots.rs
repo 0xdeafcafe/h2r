@@ -1,14 +1,14 @@
 //! The HUD and menu screen (docs/apps/studio/design/hud-ui.md) as pictures:
 //! a HUD of the invented map with a piece picked and moved, the drawing
-//! without the edits, the split screen's shape, every shape at once, a package's HUD, a piece
-//! added to one and a screen of ours. One
-//! PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
+//! without the edits, the split screen's shape, every shape at once, the page
+//! with no HUD on it, its list of maps and a map of its own, a package's HUD,
+//! a piece added to one and a screen of ours. One PNG each in `<temp>/studio-frame-shots/` (`hud-screen-*.png`).
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::graph::Address;
 use crate::app::pieces::Show;
 use crate::app::ui_screens::browse::{Browse, Root};
-use crate::app::{Action, App};
+use crate::app::{Action, App, Doc};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
 use hud_edit::{WidgetKey, WidgetKind};
@@ -85,6 +85,65 @@ fn a_hud_opens_on_its_picture_and_a_piece_is_picked_and_nudged() {
     shot(&mut h, &mut app, "shapes");
     app.shapes.centred = true;
     shot(&mut h, &mut app, "shapes-centred");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The page with no HUD on it, the list of the maps, and the HUD of a map
+/// that is opened for the page alone: it is dragged, undone and saved to
+/// another file, all by its own controls.
+#[test]
+fn a_map_of_the_pages_own_is_picked_changed_and_saved() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("h2studio-hud-own-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let map = dir.join("hudtest.map");
+    std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::OpenPage("hud".into()));
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(app.visible_doc(), Some(Doc::Hud));
+    assert!(h.scene.find("win:###screen-hud").is_ok(), "the page is the HUD screen with nothing on it too");
+    shot(&mut h, &mut app, "none");
+
+    let click = |id: &str| Step::Click(id.into(), Button::Left);
+    h.step(&mut app, &click("###hud-nothing")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, "maps");
+    h.step(&mut app, &click("###huds-map-hudtest")).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(app.hud.own().is_some(), "the map is the page's own");
+    assert!(app.hud_page());
+    let front = app.flat_front().expect("its HUD is in front");
+    assert!(front.is_hud());
+
+    let stray = WidgetKey { kind: WidgetKind::Bitmap, index: 2 };
+    let (_, middle) = h.scene.find("###hud-bitmap:2").unwrap();
+    let from = app.hud.offset(stray).unwrap();
+    // On whole points: Dear ImGui floors the pointer to them.
+    let [x, y] = middle.map(f32::floor);
+    let at = |by: f32| format!("{},{}", x + by, y);
+    for step in [Step::Move(at(0.0)), Step::Down, Step::Move(at(30.0)), Step::Move(at(60.0)), Step::Up] {
+        h.step(&mut app, &step).unwrap();
+    }
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.hud.selected, Some(stray));
+    assert!(app.hud.offset(stray).unwrap().0 > from.0, "it went to the right");
+    assert_eq!(app.hud.own().unwrap().history().count(), 1, "a drag is one step");
+    assert!(app.tool_dirty(crate::app::ToolKind::Hud));
+    shot(&mut h, &mut app, "own");
+
+    app.dispatch(Action::Undo);
+    assert_eq!(app.hud.offset(stray), Some(from));
+    app.dispatch(Action::Redo);
+    let saved = dir.join("saved.map");
+    app.dispatch(Action::HudSaveAs(saved.clone()));
+    assert!(saved.is_file() && !app.tool_dirty(crate::app::ToolKind::Hud));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

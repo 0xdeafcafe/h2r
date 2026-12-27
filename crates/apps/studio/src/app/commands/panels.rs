@@ -211,7 +211,4 @@ pub(crate) const PANELS: &[Panel] = &[
         "Screen inspector",
         Editor(Surface::UiScreens),
     ),
-    Panel::new("hud-list", "HUDs", Editor(Surface::Hud)),
-    Panel::new("hud-preview", "HUD preview", Editor(Surface::Hud)),
-    Panel::new("hud-inspector", "HUD inspector", Editor(Surface::Hud)),
 ];

@@ -349,7 +349,7 @@ the window and the API stay one path.
   tidies a screen's spaces, and writes the file; an icon is regenerated
   or opened in Pixels, so its fix is `REFUSED`.
 - **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
-  the source (or a package) in the HUD tool and lists its `nhdt` tags
+  the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
   (`bitmap:<i>`, `text:<i>`, or a name), every field by its key in
   `hud_edit::layout`'s tables, and where each lands at the HUD state;

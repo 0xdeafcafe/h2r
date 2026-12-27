@@ -410,7 +410,7 @@ impl App {
                 let key = self.doc_key(doc);
                 return key.starts_with("game-type:").then(|| Item { key, kind: Kind::GameType, ..Item::default() });
             }
-            Doc::Hud if self.hud.session.is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
+            Doc::Hud if self.hud.own().is_some() => return Some(Item { key: "hud".into(), kind: Kind::Hud, ..Item::default() }),
             Doc::Ui if self.ui_screens.pick.is_some() => return Some(Item { key: "ui".into(), kind: Kind::Menu, ..Item::default() }),
             Doc::Playlists if self.hoppers.is_open() => return Some(Item { key: "playlists".into(), kind: Kind::Playlists, ..Item::default() }),
             Doc::Package => Kind::Package,

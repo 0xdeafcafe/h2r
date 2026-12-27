@@ -581,7 +581,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
-| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
+| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a package HUD link's HUD page, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
 | the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Home in place of the Bench | nothing open |
@@ -796,7 +796,7 @@ a BSP row or a surface to enter geometry editing.
 **New tag** in the Library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
 map. **New screen tag…** in UI screens offers screen groups for the main menu.
-**New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
+**New HUD tag…** offers HUD groups for the map shown on the HUD page. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source
 with schema defaults into the selected package and opens it through `App::go` (a
 camera track starts from the default unit track: [camera-tracks.md](camera-tracks.md)).

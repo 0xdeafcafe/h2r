@@ -427,8 +427,6 @@ pub enum Action {
     /// An editor embedded beside the level created or opened its own document.
     /// Apply its ordinary dirty guard and add the document tab in the background.
     InLevelPanel(Box<Action>),
-    /// Read HUDs from the actual open scenario, including an authored or packaged map.
-    HudOpenLevel,
     /// Open a disc image, a `.map` file or a folder of maps as the source.
     OpenSource(PathBuf),
     /// Open a map from the source's list.
@@ -1069,7 +1067,7 @@ impl Action {
             | Action::NewHopper
             | Action::NewDefaultHopper
             | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
-            Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
+            Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
             // list (`App::doc_edits`); its text or set stays for the next open.
@@ -2706,13 +2704,9 @@ impl App {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
             },
-            Action::HudOpenLevel => self.hud_open_level(),
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
-            Action::HudPick(id) => {
-                let r = self.hud.pick(id);
-                self.hud_result(r);
-            }
+            Action::HudPick(id) => self.hud_pick(id),
             Action::HudWith(id, on) => {
                 let r = match self.hud.session.as_mut() {
                     Some(s) => s.set_with(id, on),

@@ -2,7 +2,7 @@
 
 Status: Built. The walkthroughs follow the controls in Studio.
 
-Sections 7 to 9 of the editor guide: UI screens, the HUD tool, and tag fields, announcer and voices. The index is [editor-guide.md](editor-guide.md).
+Sections 7 to 9 of the editor guide: UI screens, HUDs, and tag fields, announcer and voices. The index is [editor-guide.md](editor-guide.md).
 
 ## 7. UI screens
 
@@ -53,8 +53,8 @@ signin-code/code-wrong --ui-press up,right`.
 **Make** makes a new picture for an image of a bitmap: a
 menu icon, a screen's art or a HUD widget's picture. It is in the
 switch at the right of every picture's bar. **Pictures it draws**, in a
-screen's Properties, opens the ones that screen has, and a bitmap widget in the
-HUD tool has **Generate image...**. The map it goes into is the one open in
+screen's Properties, opens the ones that screen has, and a right click on a
+picture of a HUD has **Make its picture again**. The map it goes into is the one open in
 Studio (for a menu, open your `mainmenu` map first).
 
 1. **Add one like it**, on a row of **Pictures it draws**, first adds an image to the
@@ -167,96 +167,33 @@ How it works: [Studio Chat](../studio-chat.md).
 
 **HUD** shows a map's HUDs the way the game places them on the screen,
 from the map's own art and the disc's fonts, and lets you fix their
-layout: move a piece, change where it hangs from, swap its art, and save
-the map. Use it when something on a HUD sits in the wrong place, such as
-a converted Halo 1 map's shield bar over its health bar or a grenade
-count spilling out of its box.
+layout: move a piece, change where it hangs from, swap its art. Use it when
+something on a HUD sits in the wrong place, such as a converted Halo 1 map's
+shield bar over its health bar or a grenade count spilling out of its box.
 
-- **HUDs** (left):
-  - **Map** (the menu at the top): the source's multiplayer maps and
-    campaign levels, your packages and **Halo 1 sandbox variants**,
-    then **Shared and menu**. Pick a map to open it in the HUD tool.
-    The filter matches source maps by display name and file name.
-  - **Filter**: one filter under the menu narrows the HUDs and the widgets.
-  - **HUDs** (a folding header): every HUD of that map, grouped by who uses it: players and
-    bipeds, weapons, vehicles, the globals, and the converted Halo 1
-    HUDs. Hover one to see who names it. Click one to show it. A `*`
-    marks a HUD with unsaved edits.
-  - **Widgets** (a folding header): the HUD's pieces in the order the game
-    draws them, art (a box) then text (a page). Click one to select it.
-    The two lists share the panel's one scroll, so a short window scrolls
-    the panel instead of squeezing a list.
-- **HUD** (centre): the HUD on a 640 by 480 screen.
+It opens on the HUD of the level you have open. What each part of the page
+is and every key are in [HUD and menus](../design/hud-ui.md).
 
-```text
- [Full|Half|Quarter] [Fit|100%] [Zoom ##.. 75%] (rects)(frame)
- +----------------------------------------------+
- |  the HUD at 640 x 480, widgets outlined;     |
- |  click one, drag it to move it               |
- +----------------------------------------------+
- State  [Shield ####] [Health #####] [Heat #] [Battery ##]
-        [Frags 2] [Plasmas 1] [Loaded 8] [Magazine 36]
-        [Frag|Plasma] (zoomed) (o) Gate by state flags
-        A [.... .... #... .#..]   B [...]   C [...]   D [...]   (with the gate on)
- > Inputs   [input 3 ####] set by hand (x)
-```
+| To | Do |
+|---|---|
+| Move a piece | Press it in the picture and drag it, or use the arrow keys. A drag is one step of Undo |
+| Set it in numbers | **Properties**, at the right: where it is, the corner it is held to, its art, its text, when it shows |
+| See split screen | **Half** or **Quarter** above the picture. Each has places of its own |
+| See it hurt, empty or zoomed | **State**, at the right below: shield, health, rounds, grenades, the sight |
+| See only what the game would draw | **As the game** in State |
+| Draw a weapon's HUD with the player's | **Drawn with it** in State. The game draws the two together, and the checks then find where they overlap |
+| Find what is wrong | **Checks**, at the foot. A row under the mouse lights up its pieces |
+| See how sure the placing is | **Placement**, at the foot. The frame's top and right edges and the split-screen frames are only assumed: a piece near them can sit elsewhere in the game |
+| Show another HUD | **HUDs**, at the left: the level's, by who uses them, then every other map and your packages |
 
-  - The first row picks **Full**, **Half** or **Quarter** screen (split
-    screen; each widget has its own placement for each), **Fit**, **100%**
-    and the **Zoom** bar (Fit shows the picture whole and keeps the state rows
-    under it in view; the bar goes from 25% to 300%), and two icon toggles: **Outline every widget** (blue: this HUD;
-    amber: a HUD drawn with it; grey: hidden by its state flags) and
-    **Draw the HUD frame**, the frame the game hangs widgets from
-    (green): its corners and centre are the anchors.
-  - Click a widget to select it (white outline). Drag it to move it: that
-    edits its offset for the screen mode shown, and the whole drag is one
-    undo step. Hover to see the HUD pixel under the mouse and the widget
-    there. The picture is the editor for positions: no number box sets an
-    offset.
-  - **State**, under the picture, is bars: shield, health, heat and
-    battery (0 to 100 percent), frags and plasmas (0 to 9), rounds loaded
-    and the magazine (0 to 999); a switch for the grenade type, an icon
-    toggle for zoomed. A bar shows its number on hover or while dragged;
-    a double-click types one. **Gate by state flags** hides what the game
-    would hide in that state (off: every widget is drawn). The game's
-    state words are mostly not known yet, so with the gate on each of the
-    four words (A to D) is a strip of sixteen bits you click; the grenade
-    type and zoom set the bits that are known. **Inputs** lists the values
-    the HUD's widgets read as bars (0 to 10); the ones the editor does not
-    know are 1 until you set one, and a value set by hand has a clear
-    tool.
-- **Inspector** (right):
-  - **Widget**: the selected widget's fields, in the same field panel as
-    the **Tags** tool (section 9): its name, inputs, the words that show
-    and hide it, anchor (which corner of the frame, or the centre),
-    flags, bitmap and shader (pick from the map's tags), the sequence,
-    offset and registration for each screen mode, and its special type;
-    a text widget has its string, fonts and offsets instead of art.
-    Hover a field for what it means and where that comes from. A text's
-    **Justification** sits above the panel under **HUD fields** (the
-    panel shows those bytes as a size it cannot change); an anchor is
-    five dots on a small frame, flags a strip of bits. Each change is
-    an undo step of the HUD tool (typing in one field is one step). The
-    header names the widget with a **bitmap** or **text** badge.
-  - **Checks**: art that half covers other art, art off the screen or
-    outside the frame, and text that spills out of the art it sits on, or
-    over other text. Hover one to outline its widgets in red. Art that
-    sits wholly inside another piece (a panel over its meter) is a layer,
-    not a problem, and is not listed. Under the checks, notes about what
-    could not be drawn (a missing sequence, art that did not decode).
-  - **Draw with (weapon held, vehicle seat)**: the game draws the
-    player's HUD and the weapon's together. Switch on a weapon's or vehicle's
-    HUD to draw it with this one (read-only; open it from the list to
-    edit it). The checks then also catch the two overlapping.
-  - **Placement rules and their proof**: how the editor places
-    widgets, each rule marked E (read in the game's code), V (seen on the
-    disc or in a frame of the game) or D (assumed, not proven yet). The
-    frame's top and right edges and the split-screen frames are D: if a
-    widget near those edges looks wrong in the game, that is why.
-  - **Save map as...**: writes a new `.map`, the source byte for byte
-    except the fields you edited. It never writes over the map it opened.
-    Play it with `H2_MAP_DIR=<that folder> h2 play` (section 11); the
-    file must have the disc's map name.
+### Saving
+
+A HUD of the open level is saved with the level, into your package (Cmd+S).
+
+For a map picked in **HUDs**, **Save map as** writes a new `.map`, the source
+byte for byte except the fields you changed. It never writes over the map it
+opened. Play it with `H2_MAP_DIR=<that folder> h2 play` (section 11); the
+file must have the disc's map name.
 
 What the picture does not show: widgets' animations and flashes, the
 shaders' colours (art is drawn in its own colours, text in light blue),

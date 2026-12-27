@@ -2,24 +2,27 @@
 //! from the player in the paired game, and the states, samples and presses
 //! of a menu. Nothing here is saved.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use boot::ui_kit::input::Input;
 use dear_imgui_rs::{StyleVar, Ui};
-use hud_edit::HudState;
-use hud_edit::state::Grenade;
+use hud_edit::state::{Grenade, Source};
+use hud_edit::{Hud, HudState};
 use serde_json::{Value as Json, json};
 
 use super::Facts;
 use super::picture::states;
+use super::values::{conditions, read_name};
 use crate::app::pieces::Front;
 use crate::app::{Action, App, Pick};
-use crate::ui::kit::button::{self, Button};
-use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::button::{self, Button, Flag, flags};
+use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::tabs;
-use crate::ui::screens::parts::words_in;
+use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// The presses of a pad, two to a row.
@@ -39,6 +42,21 @@ pub(super) struct State {
     follows: bool,
     /// The state the game's HUD is held at.
     held: Option<HudState>,
+    /// The bands that are open, by their words. All start folded.
+    open: BTreeMap<&'static str, bool>,
+}
+
+/// The conditions of the state's word `n` a person sets: the others follow
+/// what the state has already.
+fn by_hand(n: usize) -> Vec<Flag<'static>> {
+    conditions(n).into_iter().filter(|c| c.name.is_empty()).map(|c| Flag { does: "The pieces that wait for it show while it is so. What it is in the game is not known", ..c }).collect()
+}
+
+/// The values the pieces of `hud` read, each once, but for the one that is
+/// always nothing.
+fn read_by(hud: &Hud) -> Vec<u8> {
+    let all: BTreeSet<u8> = hud.widgets.iter().flat_map(|w| w.inputs()).filter(|n| *n != 0).collect();
+    all.into_iter().collect()
 }
 
 /// The state as the game takes it, by the names of its inputs.
@@ -162,11 +180,33 @@ impl State {
         (to.frags, to.plasmas) = (frags as u8, plasmas as u8);
         tick(ui, "state-sight", "Sight", "It looks through the weapon's sight", &mut to.zoomed, None);
         tick(ui, "state-gate", "As the game", "Draws only the pieces the game would at this state", &mut to.gate, None);
+        if to.gate && self.band(ui, "Conditions") {
+            for (n, word) in to.words.iter_mut().enumerate() {
+                let (id, name) = (format!("state-word-{n}"), format!("Set {}", ["A", "B", "C", "D"][n]));
+                let tip = Tip::new(&name, "What else is so in the game, which decides the pieces that show");
+                let mut v = u32::from(*word);
+                Property { id: &id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                    if flags(ui, &id, &mut v, None, &by_hand(n), w, None, None) {
+                        *word = v as u16;
+                    }
+                });
+            }
+        }
+        if self.band(ui, "What the pieces read") {
+            values(cx, &mut to);
+        }
+        if self.band(ui, "Drawn with it") {
+            beside(cx);
+        }
         if to != now {
             // What is set by hand stays: the player's would take it back.
             self.follows &= to.shield == now.shield && to.body == now.body;
             cx.actions.push(Action::HudState(Box::new(to)));
         }
+    }
+
+    fn band(&mut self, ui: &Ui, words: &'static str) -> bool {
+        opens(ui, &format!("state-band-{words}"), words, "", self.open.entry(words).or_default())
     }
 
     /// Between the state and the paired game's.
@@ -195,6 +235,59 @@ impl State {
         }
         end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
         tick(ui, "state-follow", "Follow", "The shield and the health go with the player's as they change", &mut self.follows, none);
+    }
+}
+
+/// The values the HUD's pieces read, as the state gives them. One set here
+/// stays until its mark is pressed.
+fn values(cx: &mut Cx<'_, '_>, to: &mut HudState) {
+    let ui = cx.ui;
+    let all = cx.app.hud.session.as_ref().and_then(|s| s.hud()).map(read_by).unwrap_or_default();
+    if all.is_empty() {
+        return words_in(ui, "No piece of it reads a value");
+    }
+    for n in all {
+        let (value, from) = to.input(n);
+        let by_hand = matches!(from, Source::Manual);
+        let id = format!("state-value-{n}");
+        let name = read_name(n).map_or_else(|| format!("Value {n}"), str::to_owned);
+        let does = match from {
+            Source::Unknown => "What the game hands the pieces here is not known, so they are drawn at 1. Set another to see them at it",
+            Source::Manual => "Set by hand. Its mark takes the state's own again",
+            Source::Known(_) => "What the state above gives the pieces. Set another to see them at it",
+        };
+        let tip = Tip::new(&name, does);
+        let change = if by_hand { Change::Everywhere } else { Change::None };
+        let (mut v, said) = (value, format!("{value:.2}"));
+        let mut moved = false;
+        let hit = Property { id: &id, tip, change, value: &said, ..Property::default() }.show(ui, |w, _| {
+            moved = Number::new(&id, tip, w).step(0.01, 2).ends([0.0, 10.0]).change(change).show(ui, &mut v);
+        });
+        if hit.reset {
+            to.inputs.remove(&n);
+        } else if moved && v.is_finite() {
+            to.inputs.insert(n, v);
+        }
+    }
+}
+
+/// The other HUDs of the map, to draw with this one: the game draws the
+/// player's and the weapon's, or the vehicle's, together.
+fn beside(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let Some(s) = cx.app.hud.session.as_ref() else { return };
+    let others: Vec<_> = s.huds.iter().filter(|h| Some(h.id) != s.current).collect();
+    if others.is_empty() {
+        return words_in(ui, "The map has no other HUD");
+    }
+    for h in others {
+        let mut on = s.with.contains(&h.id);
+        let was = on;
+        let does = format!("Draws {} over this one, as the game does while both are in use. Its pieces are not picked here", h.name);
+        tick(ui, &format!("state-with-{:x}", h.id.0), leaf(&h.name), &does, &mut on, None);
+        if on != was {
+            cx.actions.push(Action::HudWith(h.id, on));
+        }
     }
 }
 
@@ -260,6 +353,30 @@ mod tests {
         }
         let empty = HudState { magazine: 0, rounds_loaded: 0, ..HudState::default() };
         assert_eq!(inputs(&empty)["rounds"], 0.0);
+    }
+
+    #[test]
+    fn a_condition_set_by_hand_is_one_the_state_does_not_set() {
+        let state = HudState { words: [u16::MAX; 4], ..HudState::default() };
+        for (n, word) in state.masks().into_iter().enumerate() {
+            let hand: u16 = by_hand(n).iter().map(|c| 1u16 << c.bit).sum();
+            assert_eq!(word & hand, hand, "the state keeps what is set in {n}");
+        }
+        assert_eq!((by_hand(0).len(), by_hand(1).len()), (13, 16));
+    }
+
+    #[test]
+    fn a_value_is_listed_once_and_nothing_is_not() {
+        let widget = |inputs: [u8; 4]| {
+            let mut bytes = vec![0; hud_edit::WidgetKind::Bitmap.size()];
+            for (n, field) in ["in0", "in1", "in2", "in3"].into_iter().enumerate() {
+                let f = hud_edit::WidgetKind::Bitmap.fields().iter().find(|f| f.key == field).unwrap();
+                bytes[f.offset] = inputs[n];
+            }
+            hud_edit::Widget { key: hud_edit::WidgetKey { kind: hud_edit::WidgetKind::Bitmap, index: 0 }, address: 0, original: bytes.clone(), bytes, name: String::new() }
+        };
+        let hud = Hud { id: map::TagId(0), name: String::new(), widgets: vec![widget([16, 0, 0, 17]), widget([17, 1, 0, 0])] };
+        assert_eq!(read_by(&hud), [1, 16, 17]);
     }
 
     #[test]

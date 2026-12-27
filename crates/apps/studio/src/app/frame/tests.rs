@@ -290,8 +290,7 @@ fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
     use super::sync::brought_by;
     use crate::app::Doc;
     let at = |a: &str| link(a, Scope::Everywhere);
-    assert!(brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Hud));
-    assert!(brought_by(&at("tag:hudg:ui\\hud\\globals"), Doc::Hud));
+    assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Hud), "it has a tab of its own");
     assert!(brought_by(&at("hud:my-hud/trooper"), Doc::Hud));
     assert!(brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Ui));
     assert!(brought_by(&at("screen:my-hud/lobby"), Doc::Ui));

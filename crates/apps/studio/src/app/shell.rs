@@ -683,11 +683,7 @@ impl App {
                     more => format!("{shown} · {} screens changed", more.len()),
                 }
             }
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
+            Doc::Hud => self.hud.own().map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
             Doc::Rules => self.rules.display_name(),
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
@@ -887,11 +883,7 @@ impl App {
                 .map_or((false, false), |open| open.can()),
             Doc::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
             Doc::Ui => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
-            Doc::Hud => self
-                .hud
-                .session
-                .as_ref()
-                .map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+            Doc::Hud => self.hud_can(),
         }
     }
 
@@ -901,7 +893,8 @@ impl App {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
             Doc::Playlists => self.hoppers.is_open() || self.tabs.held(doc),
             Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
-            Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
+            // A HUD of the level or of a map looked in is its tag's tab.
+            Doc::Hud => self.hud.own().is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
             // Open from their page key until closed; what they edit stays

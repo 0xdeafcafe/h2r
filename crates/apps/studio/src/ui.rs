@@ -106,7 +106,6 @@ pub(crate) mod sky;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-mod hud;
 mod small_picture;
 mod asset_maker;
 mod destination;
@@ -245,7 +244,6 @@ pub struct Studio {
     pub states: Vec<states::Shown>,
     reference: reference::CardUi,
     article: reference::ArticleUi,
-    pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
@@ -437,7 +435,6 @@ impl Studio {
             states: Vec::new(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
-            hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
@@ -1387,20 +1384,6 @@ impl Studio {
         }
     }
 
-    fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.hud;
-        let keys = &self.keys.hud;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::tree(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                hud::preview(ui, app, st, fonts, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
-    }
-
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
     /// pane `scenario_panel` gives it) or the World's Find placements
     /// popup, with its filter, commands and pane of its own.
@@ -2137,7 +2120,7 @@ impl Studio {
                     Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
                     Surface::Hud => {
                         if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
-                            hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
+                            file_dialog::hud_map(app).map(Answer::SaveAs)
                         } else {
                             None
                         }

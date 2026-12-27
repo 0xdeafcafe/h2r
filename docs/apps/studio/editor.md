@@ -411,13 +411,9 @@ test-engine hooks. The page's own are `ui::screens::ui_screens::tests`.
 
 The developer's page is [hud-editor.md](../../tools/hud-edit/hud-editor.md): the placement
 rules and their proof, the checks, the save, and how the widget fields
-use the generic field panel (`fields.rs`, named by
-`tag-defs-data/defs/nhdt.txt`) with the HUD tool's own history. `app/hud.rs` (`HudTool`) holds the tool's state
-and its `Hud*` actions. `ui/hud.rs` draws it and uses the shared map
-sections for the source and package picker. The preview prompts for a map
-before showing its controls. The inspector keeps placement rules available
-without a selection and shows the edited HUD count next to **Save map as**
-when changes are pending. The logic lives in
+are named by `tag-defs-data/defs/nhdt.txt`. `app/hud.rs` (`HudTool`) holds the state
+and its `Hud*` actions, `ui/screens/hud/` draws it
+([HUD and menus](design/hud-ui.md)). The logic lives in
 `crates/tools/hud-edit`.
 
 ## Modeling

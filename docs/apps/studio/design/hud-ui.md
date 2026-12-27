@@ -3,8 +3,8 @@
 Status: Built, in the desktop window. One screen for what is drawn flat over
 the game: a HUD (`nhdt`), one of a package (`hud:`), one of Halo 2's menus
 (`wgit`) and one of our own screens.
-Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::shapes`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-edit/src/shapes.rs`, `crates/tools/hud-kit/src/pieces.rs`.
+Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud.rs` (`HudTool`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::shapes`, `app::hud`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`, `crates/tools/hud-edit/src/shapes.rs`, `crates/tools/hud-kit/src/pieces.rs`.
 Switch: none.
 
 ```text
@@ -27,6 +27,33 @@ entry for: a picture or a text of a HUD; a text, button, picture or list of a
 menu. Both kinds are one list of pieces, so the picture, the tree, the keys and
 the snapping are the same for each.
 
+## Which HUD
+
+The page key (`shell.open {page: "hud"}`) and the menu's row go to the open
+level's HUD: the one last shown, else the player's
+(`masterchief`), else the first a player or a biped names. It is that tag's own
+tab, so its Undo, its save and its history are the tag's
+(`App::hud_level`, `App::open_page`).
+
+**HUDs**, a tab at the left, lists every one there is.
+
+| Rows | A press |
+|---|---|
+| The HUDs of the map shown, by who uses them. A star is a change that is not saved | Shows it |
+| The other maps of the disc, and the packages, in folded groups | Opens the map on this page. The open level stays as it is |
+| **Back to** the level, while another map is shown | Closes that map and goes to the level's HUD |
+| **New HUD tag**, beside the search | Starts one in a package of yours |
+
+A map opened here is the page's own (`HudTool::own`). It has the page's tab, one
+history for all its HUDs, and **Save map as**, which writes the map with the
+changes to another file. Its pieces are moved and changed; adding and taking away
+needs a level. A HUD of the level is not drawn while such a map has unsaved
+changes.
+
+**Placement**, a tab at the foot, has the rules the picture is placed by, each
+with how it is known: read in the game's code, seen in the game, or only assumed
+(`hud_edit::place::RULES`).
+
 ## The picture
 
 It is Studio's own draw at 640 by 480, the size the game lays a HUD and a menu
@@ -37,7 +64,8 @@ menu has one shape.
 | Over it | Is |
 |---|---|
 | The dashed frame | Where the game keeps a HUD's corners, or a menu's safe area. Named at its corner |
-| Thin boxes | Every piece, with **Outlines** on |
+| Thin boxes | Every piece, with **Outlines** on. A warning's are yellow, one the state does not draw is faint, and so are those of a HUD drawn with it |
+| Bright boxes | The pieces of the check under the mouse |
 | Accent box | The piece picked, with eight grips where it can be sized |
 | The dot and its line | On a HUD piece: the corner it is held to, and how far it is from it |
 | Accent lines through the picture | What a drag has snapped to |
@@ -237,6 +265,9 @@ What the picture is drawn at. Nothing here is saved.
 | Grenades | How many of each, and which is in the hand |
 | Sight | It looks through the weapon's sight, which hides some pieces and shows others |
 | As the game | Only the pieces the game would draw at this state. Off, every piece is drawn |
+| Conditions | With **As the game**: the four words of the game's state a piece is shown and hidden by. A known one follows the rows above, the others are set by hand |
+| What the pieces read | The value of each input the HUD's pieces read. One nobody knows is 1 until it is set by hand; its mark puts it back |
+| Drawn with it | The HUDs of a weapon or a vehicle to draw with this one, as the game does. They are looked at and not changed, and the checks find what overlaps |
 
 **From the game** takes the shield and the health of the player in the paired
 game, once or, with **Follow**, as they change. **Hold it in the game** makes
@@ -250,7 +281,8 @@ the game's menus has the samples its lists are filled with.
 ## Checks
 
 At the foot: pieces over each other, off the picture or outside the frame, text
-wider than its room. A click picks the pieces it is about. For a package's HUD
+wider than its room. A row under the mouse lights up its pieces, and a click picks
+them, one after the other. For a package's HUD
 they are the pieces unlike the ones they copy with no reason given, and the pieces
 and the values of the package's code that do not meet. The rest of
 its checks draw every moment in every shape: `check.run` with `hud.kit`.
@@ -261,7 +293,8 @@ its checks draw every moment in every shape: `check.run` with `hud.kit`.
 |---|---|
 | It did not open | Why, and **Open its fields** |
 | A package's file has a mistake | Why, with its line. It is drawn as soon as the file is right |
-| Another HUD was opened by a call | **Show it** draws the one in front again |
+| No HUD to show | The page's own tab: **Show the level's HUD**, or **Show the list** when it has none |
+| The HUD of another map is shown | Why the tab in front is not drawn, and **Show this HUD** |
 | The HUD globals (`hudg`) | "It has no picture of its own" and **Open its fields** |
 | No disc | A menu can't be drawn without one: why, and nothing to press |
 | No fonts beside the disc | On the picture: texts are drawn as boxes |

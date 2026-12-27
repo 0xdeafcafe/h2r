@@ -434,7 +434,8 @@ impl App {
     ///   `cinematics:<map>`, refused when `<map>` is not the level open;
     /// - a single-instance tab, opened empty when nothing is in it
     ///   ([`single_doc`]): `ui`, `hud`, `playlists`, `rules`, `skulls`,
-    ///   `campaigns`, `game-content`;
+    ///   `campaigns`, `game-content`. `hud` is the open level's HUD, on its
+    ///   tag's own tab, when the level has one ([`Self::open_hud`]);
     /// - an open tab by its key ([`Self::doc_key`]), or a tool document's
     ///   id that opens it;
     /// - an item by its id: a film (`film:<path>`, played as a double-click
@@ -475,6 +476,9 @@ impl App {
             return self.open_level_page(page);
         }
         if let Some(doc) = single_doc(key) {
+            if doc == Doc::Hud {
+                return self.open_hud();
+            }
             self.open_single(doc);
             return Ok(());
         }
@@ -741,6 +745,29 @@ impl App {
         }
         self.sync_tool_tabs(false);
         self.dispatch(Action::FocusDoc(doc));
+    }
+
+    /// The HUD page: the open level's HUD on its picture, in its tag's tab.
+    /// A map the HUD tool has open for itself, or no HUD at all, has the
+    /// page's own tab.
+    fn open_hud(&mut self) -> Result<(), String> {
+        let level = if self.hud.own().is_some() { None } else { self.hud_level() };
+        let Some(name) = level else {
+            self.open_single(Doc::Hud);
+            return Ok(());
+        };
+        // The level's own, whatever other map was looked in.
+        self.set_browse(None);
+        self.open_page_item(&format!("tag:nhdt:{name}"))?;
+        // Its picture, also for one last seen as fields.
+        if self.flat_front().is_none()
+            && let Some(at) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(at)
+            && matches!(&link.address, Address::Tag { key, .. } if key.path == name)
+        {
+            link.lens = "primary".to_owned();
+        }
+        Ok(())
     }
 
     /// The game type page on `game_type` (`game-type:<key>`, a starter's
