@@ -1202,7 +1202,7 @@ impl HostObjects {
         if !sorted.warming && !sorted.draws.is_empty() {
             out.issued[1] += sorted.draws.len();
             out.sorted = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
+                slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
             }));
         }
         Ok(out)
@@ -1251,7 +1251,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, dynamic: None, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
             }));
         }
         Ok(out)
