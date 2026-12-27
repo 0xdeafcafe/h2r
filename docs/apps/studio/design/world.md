@@ -36,8 +36,8 @@ click does. Everything else stays put. The frame round it is
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
 | K | Sky | Sky and air | Picks the sun, moon or a cloud layer | Turns what **Drag turns** says |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
+| H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
 | Tab | Geometry | Geometry | Picks a point, edge, face or whole piece | A box or a lasso; on a handle, moves it |
-| H | Building | Building | Picks a room or an open edge | A room's wall |
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
@@ -189,10 +189,10 @@ Escape puts it back. An edge that opens the level to the void is red, with
 
 ### Building
 
-The Level pane shows the building alone: floors, rooms, open edges. A click
-on a gold edge fills **Pieces that fit** with what closes it, best first; Tab
-goes through them in place and Return keeps one. A piece that does not fit
-says by how much. **Fill open edges** does the rest.
+**Buildings**, at the bottom, makes some in a style and shows them as cards.
+The one in hand is in the right pane, with what is wrong with it in words, and
+goes over the ground as lines until a press puts it down. Its parts:
+[the Building tool](../building-tool.md#the-tool).
 
 ### Squads and events
 
@@ -240,7 +240,7 @@ Xbox, or the level is over it.
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Light | `light.list`, `light.edit`, `light.place`, `lighting.bake`, `world.lighting` |
 | Geometry | `bsp.whole.build`, `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.whole.check`, `bsp.mesh.snip`, `bsp.mesh.save` |
-| Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
+| Building | `building.styles`, `building.offer`, `building.open`, `building.get`, `building.handles`, `building.step`, `building.fits`, `building.checks`, `building.place`, `building.save` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |
@@ -252,5 +252,3 @@ Xbox, or the level is over it.
   Rooms, Buildings, Events and Cinematics in the Level pane.
 - Geometry has no operation that makes a room or a doorway, and says nothing
   of a room's sound.
-- Building has no Studio calls. The crates named above do the
-  work; the app's side is to be made with the screens.

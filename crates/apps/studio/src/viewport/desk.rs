@@ -16,8 +16,8 @@ use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab, lighting::Editor, map_text::MapText,
-    modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
+    lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, tag_doc::TagDoc, terrain::TerrainTool, textures::Textures, water::Water,
 };
 use scenario_edit::marker_view::game_markers::Palette;
@@ -63,6 +63,8 @@ pub(crate) struct Desk<'a> {
     /// Ground and Paint.
     #[cfg(feature = "native")]
     pub(crate) terrain: &'a TerrainTool,
+    #[cfg(feature = "native")]
+    pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
@@ -220,6 +222,8 @@ pub(crate) struct DeskMut<'a> {
     /// Ground and Paint.
     #[cfg(feature = "native")]
     pub(crate) terrain: &'a mut TerrainTool,
+    #[cfg(feature = "native")]
+    pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
@@ -289,6 +293,8 @@ impl DeskMut<'_> {
             water: self.water,
             #[cfg(feature = "native")]
             terrain: self.terrain,
+            #[cfg(feature = "native")]
+            building: self.building,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,
             #[cfg(feature = "native")]

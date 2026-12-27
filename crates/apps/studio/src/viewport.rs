@@ -48,6 +48,8 @@ mod bsp_build;
 #[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
 #[cfg(feature = "native")]
+pub(crate) mod building_tool;
+#[cfg(feature = "native")]
 pub(crate) mod camera_keys;
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;

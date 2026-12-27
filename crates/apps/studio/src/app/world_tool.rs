@@ -193,7 +193,7 @@ impl App {
         match tool {
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Water => self.water_off(),
-            WorldTool::Ground | WorldTool::Paint if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
+            WorldTool::Ground | WorldTool::Paint | WorldTool::Building if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),

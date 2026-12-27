@@ -124,6 +124,9 @@ impl App {
         if let Some(why) = hand.wrong() {
             return Some(why);
         }
+        if self.building.is_carried() {
+            return Some("Press on the ground to put it down first".into());
+        }
         self.replace_structure_off().map(str::to_owned)
     }
 
@@ -192,8 +195,22 @@ impl App {
         self.building.map = Some(map);
         self.building.names.stands = Some(id);
         self.building.ghost = Some(stand);
+        self.building.carried = false;
+        self.building.stood = self.building.hand.clone().map(|hand| (hand, stand));
         self.building.placing = Some(Placing::First);
         Ok(Placed { id, file, apart })
+    }
+
+    /// Stands the building in hand where its ghost was put down, in the place
+    /// of the one it is in the level already. The map's light is baked after.
+    pub(crate) fn building_stand(&mut self) -> Result<Placed, StructureError> {
+        let tool = &self.building;
+        let at = tool.ghost.filter(|_| !tool.is_carried());
+        let at = at.ok_or_else(|| Refused("press on the ground to put the building down first".into()))?;
+        let over = tool.stands();
+        let placed = self.building_place([at.at[0], at.at[1]], Some(at.at[2]), at.turn, over)?;
+        self.bake_when_built();
+        Ok(placed)
     }
 
     /// The level takes no edit until it opens again, seen as it is now.
@@ -279,6 +296,7 @@ impl App {
         let is_done = done.is_ok();
         if is_done {
             self.building.names.stands = if undo { stood.stood } else { Some(stood.id) };
+            self.building.stood = None;
             self.building.placing = Some(if undo { Placing::Undo } else { Placing::Redo });
         }
         // One that could not start stays the next to take.
@@ -337,6 +355,7 @@ impl App {
         let Some(Past::Stood(stood)) = list.pop() else { return };
         self.ground_step(&stood, way != Placing::Undo);
         self.building.names.stands = if way == Placing::Undo { Some(stood.id) } else { stood.stood };
+        self.building.stood = None;
         match way {
             // It never stood.
             Placing::First => {}
@@ -353,6 +372,7 @@ impl App {
             return;
         }
         (tool.map, tool.ghost) = (package.map(str::to_owned), None);
+        (tool.stood, tool.carried) = (None, true);
         tool.names = Names { name: std::mem::take(&mut tool.names.name), ..Names::default() };
         for list in [&mut tool.past, &mut tool.undone] {
             list.retain(|p| matches!(p, Past::Hand { .. }));
@@ -360,7 +380,7 @@ impl App {
                 if let Past::Hand { names: Some(names), .. } = past {
                     // The files and the numbers are the other map's.
                     for n in names.iter_mut() {
-                        (n.file, n.stands) = (None, None);
+                        (n.file, n.stands, n.at) = (None, None, None);
                     }
                 }
             }

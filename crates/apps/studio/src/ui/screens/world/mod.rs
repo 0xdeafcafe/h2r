@@ -4,6 +4,7 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod building;
 mod events;
 mod geometry;
 mod ground;

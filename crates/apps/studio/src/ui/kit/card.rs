@@ -69,6 +69,18 @@ impl Card<'_> {
         on
     }
 
+    /// Its picture alone, as large as `size`.
+    pub(crate) fn plain(&self, ui: &Ui, size: [f32; 2]) -> Touch {
+        let off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip.key(Bound::Own("Return")));
+        self.picture(ui, on.min, on.max);
+        let dl = theme::paint();
+        line(&dl, on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
+        on.ring(ui, &dl, false);
+        drop(off);
+        on
+    }
+
     /// A card of a pane, `width` wide: its name and its note under it.
     /// With no picture and no icon to stand for one, `nothing` says so in
     /// its place.
