@@ -1,0 +1,119 @@
+# Menu flow
+
+Status: Built.
+Code: `crates/apps/studio/src/app/ui_flow.rs` (the graph), `crates/apps/studio/src/app/ui_flow/game.flow` and `crates/apps/studio/src/app/ui_flow/ours.flow` (the links that were read), `crates/apps/studio/src/app/ui_flow/sites.rs` (the links in a screen's file), `crates/apps/studio/src/app/ui_flow/paths.rs`, `crates/apps/studio/src/app/ui_flow/check.rs`, `crates/apps/studio/src/app/ui_flow/layout.rs`, `crates/apps/studio/src/ui/screens/ui_flow/mod.rs` (`FlowView`), `crates/apps/studio/src/api/ui_flow.rs` (`flow.*`).
+Switch: none.
+
+Flow is the first view of the menus' workspace: every screen of the game and
+of ours as a node, with a line from each button to the screen it opens. The
+workspace's frame, its tree and its Properties are the same for all its views.
+
+```text
+[ Find a screen ] | Fit Unfold Tidy | Checks Export
++-- Start -------+   +-- Main menu --------------+
+| [Start screen] |-->| +----------+              |   +------------+
+| [Choose a    ] |   | |Main menu |  Campaign o--|-->| Campaign   |
+| [ profile    ] |   | | picture  |  Xbox Live o-|-->| 6 screens  |
++----------------+   | +----------+  Settings o--|-->+------------+
++-- Nothing opens these --+                      |
+```
+
+## What is known of a link
+
+Each link keeps where it was read. The map never makes one up: a press nobody
+has read is an open end, drawn as a hollow red dot and counted.
+
+| How | Drawn | Where it is read |
+|---|---|---|
+| Game's code | Grey | `game.flow`, with the instruction's address |
+| Tag | Green | `game.flow`, with the tag's field |
+| Our Rust | Gold | `ours.flow`, with the file and a line of it |
+| Screen's file | Blue | The `open:` of the screen's own file, as it is edited |
+| Assumed | Grey, broken | `game.flow`, with why it is assumed |
+
+How the game's own were read is in
+[ui-screen-links.md](../../../retail/ui-screen-links.md). They were read from
+the code, not pressed in a running game. A test holds every line of
+`ours.flow` against the file it names, so a link whose code moved fails the
+test until it is read again.
+
+A button that does something where it is, and one that only goes back, has no
+line. A screen where B goes back has a dim **B Back** dot; its line would go to
+whatever opened it.
+
+## The map
+
+- An area is a frame round its screens. Areas lie from left to right by how
+  many presses they are from the start of the game, and so do the screens in
+  one. The map starts with Start and Main menu open and every other area
+  folded into one node.
+- A double press on a folded area unfolds it, and one on a frame's title folds
+  it. **Unfold** opens the whole map.
+- **Nothing opens these** holds the screens no start, press or moment of the
+  game leads to. Samples have an area of their own: they show the kit's parts.
+- A node's picture is the screen's real one, asked for while the node is in
+  sight. The pointer over it shows it large.
+- A node can be dragged. **Tidy** puts it back.
+
+| To do | Press |
+|---|---|
+| Pick a screen, here and in the tree | Click it |
+| Open it in Design | Double click it |
+| Walk along the links | The arrows: right to what it opens first, left to what opens it, up and down to the next one there |
+| See what is picked, or the whole map | F |
+| Go to a screen by name, in any area | Type in the search, then Return for each next one |
+| See what a link is | Click its line, or its dot |
+
+## The ways between two screens
+
+Pick one screen, then another with Shift. The way with the fewest presses is
+lit and its names stand over the map; Properties lists the others, the
+shortest first, with every press of the one that is on. **Walk it** plays the
+way in the workspace's preview, each screen with its own opening and closing.
+A way goes through a screen once. B back to a screen that opened it is a step
+too, when no button goes there. A search that finds more than it lists says so
+(`paths::between`).
+
+## Sending a button elsewhere
+
+A line that a screen's file holds can be dragged from its dot to another
+screen of ours. Let go over nothing, or press **Send it elsewhere** in
+Properties, and a list of the screens it can go to opens; its first row makes a
+new screen by the title that is typed. The edit is a step of Undo and is saved
+in `content/ui/screens/<name>.yaml` (`EditAction::SetOpen`). A new screen is
+written at once (`made::make`), and Undo takes back the link to it, not the
+file.
+
+| Link | Can it be sent elsewhere |
+|---|---|
+| A row's, card's, floating action's or Forge property's `open:` | Yes. A Forge property goes to a Forge page only |
+| `picker`, `keyboard` and `act` | No: Rust does them by those names |
+| What our Rust opens | No: Properties names the file |
+| The game's | No: the game's code names the screen, and no tag holds it |
+
+## Checks
+
+| Finding | What it is |
+|---|---|
+| Goes to a screen that isn't there | A file or a table names a screen there is none of |
+| Nothing opens it | It can't be come to from the start of the game or from any moment of it. Samples are left out |
+| No way back | B does nothing on it and no button leaves it |
+| Not known where it goes | An open end |
+
+## Export
+
+**As a picture** writes what is unfolded as an SVG, with names and lines and
+without the game's pictures. **As JSON** writes what `flow.graph` answers.
+
+## API
+
+`flow.graph {area?}`, `flow.path {from, to, most?}`, `flow.check` and
+`flow.link {from, button, to | new}`
+([agent-api-extensions.md](../agent-api/agent-api-extensions.md)). `flow.link`
+makes the edit the drag makes.
+
+## In the browser
+
+The map, the ways, the checks and the exports are the same; an export is a
+download. A link is set in the visitor's copy of the screen's file. A new
+screen is refused with the reason: it is a file of the checkout.

@@ -36,6 +36,10 @@ const WORDS: f32 = 0.4;
 /// The room a fitted graph keeps round it, and a group round its nodes.
 const EDGE: f32 = 32.0;
 const FRAME: f32 = 12.0;
+/// How high a node's picture of a whole screen is, which is 4:3.
+const SCREEN: f32 = (canvas::WIDTH - 2.0 * canvas::PICTURE_EDGE) * 0.75;
+/// A broken line: so much of it drawn, and so much left out, on the screen.
+const DASH: [f32; 2] = [7.0, 5.0];
 
 /// A dot: a row of a node, on the side that takes or the side that gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -76,6 +80,8 @@ pub(crate) struct Node<'a> {
     pub does: &'a str,
     /// It has a picture, and the picture once there is one.
     pub picture: Option<Option<TextureId>>,
+    /// Its picture is a whole screen, 4:3.
+    pub screen: bool,
     pub takes: Vec<Dot<'a>>,
     pub gives: Vec<Dot<'a>>,
     /// What is wrong with it and what to do, beside it in red.
@@ -84,11 +90,15 @@ pub(crate) struct Node<'a> {
     pub off: bool,
 }
 
+/// A line. It is known by the end that takes it, or, where a dot takes
+/// several, by the end that gives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Wire<'a> {
     pub from: End,
     pub to: End,
     pub bends: &'a [[i32; 2]],
+    /// Drawn broken: it may not be so.
+    pub broken: bool,
 }
 
 /// Nodes framed together under a name.
@@ -102,7 +112,7 @@ pub(crate) struct Group<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum On {
     Node(u32),
-    /// A wire, by the end that takes it.
+    /// A wire, by the end it is known by ([`Wire`]).
     Wire(End),
     Sheet,
 }
@@ -116,7 +126,7 @@ pub(crate) enum Hit {
     Moved { places: Vec<(u32, [f32; 2])>, done: bool },
     /// Join two dots; the wire was at `was` before, if it was taken off one.
     Join { from: End, to: End, was: Option<End> },
-    /// Take the wire off an end that takes.
+    /// Take a wire away, by the end it is known by.
     Cut(End),
     /// A new wire was let go over nothing.
     Loose { end: End, at: [f32; 2] },
@@ -125,7 +135,8 @@ pub(crate) enum Hit {
     /// The places a wire goes through.
     Bend { to: End, bends: Vec<[i32; 2]>, done: bool },
     Number { end: End, value: f32, done: bool },
-    /// A dot's value was pressed: its field should show.
+    /// A dot's value was pressed: its field should show. In a view that
+    /// walks, the dot itself.
     Value(End),
     Name { node: u32, name: String },
     /// Group `.0` was named.
@@ -138,6 +149,10 @@ pub(crate) enum Hit {
     Duplicate,
     Copy,
     Paste([f32; 2]),
+    /// In a view that walks: an arrow key, right and down being more.
+    Step([i8; 2]),
+    /// In a view that walks: the title of a group was pressed twice.
+    Fold(usize),
 }
 
 /// The drag in hand.
@@ -167,8 +182,12 @@ pub(crate) struct View {
     at: [f32; 2],
     zoom: usize,
     pub picked: BTreeSet<u32>,
-    /// The wire that is picked, by the end that takes it.
+    /// The wire that is picked, by the end it is known by.
     pub wire: Option<End>,
+    /// The graph is read more than it is made: nothing in it is named, the
+    /// arrows walk along the wires ([`Hit::Step`]), a double press anywhere
+    /// on a node opens it ([`Hit::Picture`]) and one on a group folds it.
+    walks: bool,
     /// Why the line in hand cannot go where the pointer is: for the status
     /// bar.
     pub why: Option<String>,
@@ -189,6 +208,7 @@ impl Default for View {
             zoom: at_zoom(1.0),
             picked: BTreeSet::new(),
             wire: None,
+            walks: false,
             why: None,
             fit: Some(false),
             hand: Hand::None,
@@ -205,6 +225,11 @@ fn at_zoom(zoom: f32) -> usize {
 }
 
 impl View {
+    /// The view of a graph that is read more than it is made.
+    pub(crate) fn walking() -> Self {
+        Self { walks: true, ..Self::default() }
+    }
+
     pub(crate) fn zoom(&self) -> f32 {
         ZOOMS[self.zoom]
     }
@@ -335,7 +360,7 @@ impl Canvas<'_> {
         view.why = None;
         let known: BTreeSet<u32> = self.nodes.iter().map(|n| n.id).collect();
         view.picked.retain(|n| known.contains(n));
-        view.wire = view.wire.filter(|to| self.wires.iter().any(|w| w.to == *to));
+        view.wire = view.wire.filter(|end| self.wires.iter().any(|w| self.known(w) == *end));
         if let Some(picked) = view.fit.take() {
             let some = picked && !view.picked.is_empty();
             let rects: Vec<Rect> = self.nodes.iter().filter(|n| !some || view.picked.contains(&n.id)).map(rect).collect();
@@ -351,6 +376,11 @@ impl Canvas<'_> {
 
     fn node(&self, id: u32) -> Option<&Node<'_>> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// The end wire `w` is known by.
+    fn known(&self, w: &Wire<'_>) -> End {
+        if self.wires.iter().filter(|o| o.to == w.to).nth(1).is_some() { w.from } else { w.to }
     }
 
     fn dot(&self, end: End) -> Option<&Dot<'_>> {
@@ -526,9 +556,10 @@ impl Canvas<'_> {
                     values.push((end, on));
                 }
                 if n.picture.is_some() {
-                    let (p, q) = picture_at(a, z);
+                    let (p, q) = picture_at(n, a, z);
                     ui.set_cursor_screen_pos(p);
-                    let tip = Tip::new(n.name, "Double click to open the picture");
+                    // A whole screen is small here: the pointer shows it large.
+                    let tip = if n.screen { Tip::new(n.name, n.does).note(n.wrong.unwrap_or("")).screen(n.picture.flatten()) } else { Tip::new(n.name, "Double click to open the picture") };
                     picture = Some(touch(ui, &format!("##{}-picture-{}", self.id, n.id), [q[0] - p[0], q[1] - p[1]], &tip));
                 }
             });
@@ -545,10 +576,11 @@ impl Canvas<'_> {
     /// The groups' titles, which move and name them.
     fn touch_groups(&self, ui: &Ui, place: &Place, view: &mut View, hits: &mut Vec<Hit>) -> Vec<(usize, Touch)> {
         let mut out = Vec::with_capacity(self.groups.len());
+        let does = if view.walks { "Drag to move its nodes together. Double click to fold it away" } else { "Drag to move its nodes together. Double click to name it" };
         for (i, g) in self.groups.iter().enumerate() {
             let Some(r) = self.frame(g) else { continue };
             ui.set_cursor_screen_pos(place.to(r.at));
-            let tip = Tip::new(g.name, "Drag to move its nodes together. Double click to name it");
+            let tip = Tip::new(g.name, does);
             let on = aside(ui, || touch(ui, &label(g.name, &format!("{}-group-{i}", self.id)), [r.size[0] * place.zoom, canvas::ROW * place.zoom], &tip));
             if on.pressed {
                 view.pick(g.nodes.iter().copied());
@@ -556,7 +588,12 @@ impl Canvas<'_> {
                 hits.push(Hit::Picked);
             }
             if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-                view.name_group(i, g.name);
+                if view.walks {
+                    view.hand = Hand::None;
+                    hits.push(Hit::Fold(i));
+                } else {
+                    view.name_group(i, g.name);
+                }
             }
             out.push((i, on));
         }
@@ -592,7 +629,7 @@ impl Canvas<'_> {
                 }
             }
             let picture = on.picture.as_ref();
-            if picture.is_some_and(|p| p.hovered) && double {
+            if (picture.is_some_and(|p| p.hovered) || view.walks && on.body.hovered) && double {
                 view.hand = Hand::None;
                 hits.push(Hit::Picture(n.id));
                 continue;
@@ -653,7 +690,7 @@ impl Canvas<'_> {
                 hits.push(Hit::Picked);
             } else if let Some((w, _)) = wire {
                 view.pick([]);
-                view.wire = Some(w.to);
+                view.wire = Some(self.known(w));
                 hits.push(Hit::Picked);
             } else {
                 let base = if more { view.picked.clone() } else { BTreeSet::new() };
@@ -665,7 +702,7 @@ impl Canvas<'_> {
             }
         }
         if right {
-            let on = wire.map_or(On::Sheet, |(w, _)| On::Wire(w.to));
+            let on = wire.map_or(On::Sheet, |(w, _)| On::Wire(self.known(w)));
             if let On::Wire(to) = on {
                 view.pick([]);
                 view.wire = Some(to);
@@ -678,7 +715,7 @@ impl Canvas<'_> {
     /// The line a press on a dot takes hold of: a new one, or the one into a
     /// dot that is joined.
     fn grab(&self, end: End) -> Hand {
-        let held = self.wires.iter().find(|w| !end.gives && w.to == end);
+        let held = self.wires.iter().find(|w| !end.gives && self.known(w) == end);
         let (from, was) = held.map_or((end, None), |w| (w.from, Some(end)));
         let fits = self.nodes.iter().flat_map(ends).filter(|to| self.fits(from, *to).is_some_and(|f| f.is_ok())).collect();
         Hand::Join { from, was, fits }
@@ -742,6 +779,10 @@ impl Canvas<'_> {
                     hits.push(Hit::Picked);
                 }
                 !down
+            }
+            Hand::Join { from, .. } if !down && view.walks && self.dot_under(at) == Some(*from) => {
+                hits.push(Hit::Value(*from));
+                true
             }
             Hand::Join { from, was, .. } => {
                 let over = self.dot_under(at).filter(|e| *e != *from);
@@ -859,6 +900,14 @@ impl Canvas<'_> {
                 _ => {}
             }
         }
+        if view.walks {
+            for (key, by) in [(Key::LeftArrow, [-1, 0]), (Key::RightArrow, [1, 0]), (Key::UpArrow, [0, -1]), (Key::DownArrow, [0, 1])] {
+                if pressed(key) {
+                    hits.push(Hit::Step(by));
+                }
+            }
+            return;
+        }
         if view.picked.is_empty() {
             return;
         }
@@ -941,24 +990,25 @@ impl Canvas<'_> {
     fn paint_wires(&self, dl: &Paint, place: &Place, view: &View, pointer: Option<[f32; 2]>) {
         let moving = matches!(view.hand, Hand::Move { by: Some(_), .. });
         let near = NEAR / place.zoom;
-        let under = pointer.filter(|_| moving || view.hand == Hand::None).and_then(|p| self.wire_under(p, near)).map(|(w, _)| w.to);
+        let under = pointer.filter(|_| moving || view.hand == Hand::None).and_then(|p| self.wire_under(p, near)).map(|(w, _)| self.known(w));
         let off = match &view.hand {
             Hand::Join { was, .. } => *was,
             _ => None,
         };
         for w in self.wires {
-            if off == Some(w.to) {
+            let known = self.known(w);
+            if off == Some(known) {
                 continue;
             }
             let Some(curves) = self.curves(w) else { continue };
-            let picked = view.wire == Some(w.to);
+            let picked = view.wire == Some(known);
             let near_node = view.picked.contains(&w.from.node) || view.picked.contains(&w.to.node);
             let dim = matches!(view.hand, Hand::Join { .. });
             let colour = self.dot(w.from).map_or(t::LINE, |d| d.colour);
             let ink = if picked { t::LINK } else { theme::faded(colour, if dim { 0.3 } else { 1.0 }) };
-            let wide = if picked || under == Some(w.to) || near_node { 3.0 } else { 2.0 };
-            self.paint_line(dl, place, &curves, ink, wide);
-            if picked || under == Some(w.to) {
+            let wide = if picked || under == Some(known) || near_node { 3.0 } else { 2.0 };
+            self.paint_line(dl, place, &curves, ink, wide, w.broken);
+            if picked || under == Some(known) {
                 for b in w.bends {
                     let c = place.to(b.map(|v| v as f32));
                     fill(dl, [c[0] - 4.0, c[1] - 4.0], [c[0] + 4.0, c[1] + 4.0], t::DOCUMENT);
@@ -968,7 +1018,7 @@ impl Canvas<'_> {
         }
     }
 
-    fn paint_line(&self, dl: &Paint, place: &Place, curves: &[[[f32; 2]; 4]], ink: [f32; 4], wide: f32) {
+    fn paint_line(&self, dl: &Paint, place: &Place, curves: &[[[f32; 2]; 4]], ink: [f32; 4], wide: f32, broken: bool) {
         const PIECES: usize = 24;
         let mut points = Vec::with_capacity(curves.len() * PIECES + 1);
         for (n, c) in curves.iter().enumerate() {
@@ -979,7 +1029,13 @@ impl Canvas<'_> {
                 points.push(place.to([0, 1].map(|k| (0..4).map(|j| by[j] * c[j][k]).sum())));
             }
         }
-        dl.add_polyline(points, theme::ink(ink)).thickness((wide * place.zoom).max(1.0)).build();
+        let wide = (wide * place.zoom).max(1.0);
+        if !broken {
+            return dl.add_polyline(points, theme::ink(ink)).thickness(wide).build();
+        }
+        for dash in dashes(&points) {
+            dl.add_polyline(dash, theme::ink(ink)).thickness(wide).build();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -999,7 +1055,7 @@ impl Canvas<'_> {
             text(ui, dl, a[0] + 25.0 * z, a[1], canvas::TITLE * z, b[0] - a[0] - 30.0 * z, ink(t::TEXT), n.name);
         }
         if let Some(picture) = n.picture {
-            let (p, q) = picture_at(a, z);
+            let (p, q) = picture_at(n, a, z);
             fill(dl, p, q, t::WELL);
             match picture {
                 Some(tex) => ui.get_window_draw_list().add_image(tex, p, q, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint])),
@@ -1091,7 +1147,7 @@ impl Canvas<'_> {
                 let to = over.and_then(|e| self.end(e)).unwrap_or(at);
                 let ink = if view.why.is_some() { t::ERROR } else { dot.colour };
                 let curve = if from.gives { canvas::wire(start, to) } else { canvas::wire(to, start) };
-                self.paint_line(dl, place, &[curve], ink, 3.0);
+                self.paint_line(dl, place, &[curve], ink, 3.0, false);
             }
             Hand::Box { from, .. } => {
                 let r = Rect::between(*from, at);
@@ -1117,20 +1173,59 @@ fn ends(n: &Node<'_>) -> impl Iterator<Item = End> {
     side(n.takes.len(), false).chain(side(n.gives.len(), true))
 }
 
+/// How much taller a node is than one with a usual picture.
+fn taller(n: &Node<'_>) -> f32 {
+    if n.screen && n.picture.is_some() { SCREEN - canvas::PICTURE } else { 0.0 }
+}
+
 fn dot_at(n: &Node<'_>, end: End) -> [f32; 2] {
     let place = if end.gives { canvas::output } else { canvas::input };
-    place(n.at, end.row, n.picture.is_some())
+    let [x, y] = place(n.at, end.row, n.picture.is_some());
+    [x, y + taller(n)]
 }
 
 /// The room a node takes on the sheet.
-fn rect(n: &Node<'_>) -> Rect {
-    canvas::node(n.at, n.takes.len().max(n.gives.len()), n.picture.is_some())
+pub(crate) fn rect(n: &Node<'_>) -> Rect {
+    let mut r = canvas::node(n.at, n.takes.len().max(n.gives.len()), n.picture.is_some());
+    r.size[1] += taller(n);
+    r
 }
 
-/// The corners of the picture of a node whose corner is `a`, on the screen.
-fn picture_at(a: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 2]) {
+/// The corners of the picture of `n`, whose corner is `a`, on the screen.
+fn picture_at(n: &Node<'_>, a: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 2]) {
     let p = [a[0] + canvas::PICTURE_EDGE * zoom, a[1] + (canvas::TITLE + canvas::PICTURE_EDGE) * zoom];
-    (p, [p[0] + (canvas::WIDTH - 2.0 * canvas::PICTURE_EDGE) * zoom, p[1] + canvas::PICTURE * zoom])
+    (p, [p[0] + (canvas::WIDTH - 2.0 * canvas::PICTURE_EDGE) * zoom, p[1] + (canvas::PICTURE + taller(n)) * zoom])
+}
+
+/// The drawn pieces of a broken line through `points`.
+fn dashes(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+    let (mut out, mut drawn, mut left) = (Vec::new(), true, DASH[0]);
+    let mut dash: Vec<[f32; 2]> = points.first().copied().into_iter().collect();
+    for pair in points.windows(2) {
+        let [a, b] = [pair[0], pair[1]];
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let mut along = 0.0;
+        while long - along > left {
+            along += left;
+            let at = [0, 1].map(|i| a[i] + (b[i] - a[i]) * along / long);
+            if drawn {
+                dash.push(at);
+                out.push(std::mem::take(&mut dash));
+            } else {
+                dash = vec![at];
+            }
+            drawn = !drawn;
+            left = DASH[usize::from(!drawn)];
+        }
+        left -= long - along;
+        if drawn {
+            dash.push(b);
+        }
+    }
+    if dash.len() > 1 {
+        out.push(dash);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1139,11 +1234,15 @@ mod tests {
 
     fn node(id: u32, at: [f32; 2], takes: usize, gives: usize) -> Node<'static> {
         let dot = Dot { name: "Colour", colour: t::TEXT, ..Dot::default() };
-        Node { id, at, icon: Icon::Colour, name: "Node", does: "", picture: None, takes: vec![dot; takes], gives: vec![dot; gives], wrong: None, off: false }
+        Node { id, at, icon: Icon::Colour, name: "Node", does: "", picture: None, screen: false, takes: vec![dot; takes], gives: vec![dot; gives], wrong: None, off: false }
     }
 
     fn end(node: u32, row: usize, gives: bool) -> End {
         End { node, row, gives }
+    }
+
+    fn wire(from: End, to: End) -> Wire<'static> {
+        Wire { from, to, bends: &[], broken: false }
     }
 
     fn canvas<'a>(nodes: &'a [Node<'a>], wires: &'a [Wire<'a>]) -> Canvas<'a> {
@@ -1183,14 +1282,44 @@ mod tests {
     #[test]
     fn tab_goes_along_the_wires() {
         let nodes = [node(1, [400.0, 0.0], 1, 0), node(2, [0.0, 0.0], 0, 1), node(3, [200.0, 0.0], 1, 1)];
-        let wires = [Wire { from: end(3, 0, true), to: end(1, 0, false), bends: &[] }, Wire { from: end(2, 0, true), to: end(3, 0, false), bends: &[] }];
+        let wires = [wire(end(3, 0, true), end(1, 0, false)), wire(end(2, 0, true), end(3, 0, false))];
         assert_eq!(canvas(&nodes, &wires).order(), [1, 2, 0]);
+    }
+
+    #[test]
+    fn a_dot_that_takes_several_knows_them_by_where_they_come_from() {
+        let nodes = [node(1, [0.0, 0.0], 0, 2), node(2, [300.0, 0.0], 2, 0)];
+        let to = end(2, 0, false);
+        let wires = [wire(end(1, 0, true), to), wire(end(1, 1, true), to), wire(end(1, 0, true), end(2, 1, false))];
+        let c = canvas(&nodes, &wires);
+        assert_eq!(wires.each_ref().map(|w| c.known(w)), [end(1, 0, true), end(1, 1, true), end(2, 1, false)]);
+        let Hand::Join { from, was, .. } = c.grab(to) else { panic!("a line in hand") };
+        assert_eq!((from, was), (to, None), "none of the two comes off: a new one");
+    }
+
+    #[test]
+    fn a_whole_screens_picture_moves_the_rows_down() {
+        let small = Node { picture: Some(None), ..node(1, [0.0, 0.0], 1, 1) };
+        let whole = Node { screen: true, ..small.clone() };
+        let more = SCREEN - canvas::PICTURE;
+        assert_eq!(rect(&whole).size[1], rect(&small).size[1] + more);
+        assert_eq!(dot_at(&whole, end(1, 0, true))[1], dot_at(&small, end(1, 0, true))[1] + more);
+        let (p, q) = picture_at(&whole, [0.0; 2], 2.0);
+        assert!(((q[0] - p[0]) / (q[1] - p[1]) - 4.0 / 3.0).abs() < 0.001);
+        assert_eq!(rect(&Node { picture: None, ..whole }).size, rect(&node(1, [0.0; 2], 1, 1)).size, "no picture, no more room");
+    }
+
+    #[test]
+    fn a_broken_line_is_drawn_in_pieces() {
+        let pieces = dashes(&[[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]]);
+        assert_eq!(pieces, [vec![[0.0, 0.0], [7.0, 0.0]], vec![[12.0, 0.0], [19.0, 0.0]]]);
+        assert!(dashes(&[]).is_empty());
     }
 
     #[test]
     fn a_joined_dot_gives_up_its_wire() {
         let nodes = [node(1, [0.0, 0.0], 0, 1), node(2, [300.0, 0.0], 2, 1), node(3, [600.0, 0.0], 2, 0)];
-        let wires = [Wire { from: end(1, 0, true), to: end(2, 0, false), bends: &[] }];
+        let wires = [wire(end(1, 0, true), end(2, 0, false))];
         let joins = |_: End, to: End| if to.row == 1 { Err("no".to_owned()) } else { Ok(()) };
         let c = Canvas { joins: &joins, ..canvas(&nodes, &wires) };
         let Hand::Join { from, was, fits } = c.grab(end(2, 0, false)) else { panic!("a line in hand") };
@@ -1204,7 +1333,7 @@ mod tests {
     fn a_wire_is_found_by_its_piece() {
         let nodes = [node(1, [0.0, 0.0], 0, 1), node(2, [600.0, 0.0], 1, 0)];
         let bends = [[374, 300]];
-        let wires = [Wire { from: end(1, 0, true), to: end(2, 0, false), bends: &bends }];
+        let wires = [Wire { bends: &bends, ..wire(end(1, 0, true), end(2, 0, false)) }];
         let c = canvas(&nodes, &wires);
         assert_eq!(c.bend_under([372.0, 301.0], 6.0).map(|b| b.1), Some(0));
         let pieces = c.curves(&wires[0]).unwrap();

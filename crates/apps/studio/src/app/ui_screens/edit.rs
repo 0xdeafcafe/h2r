@@ -30,6 +30,7 @@ use crate::app::screen_kit::ui_kit::view::{View, Widget};
 
 use super::{Pick, UiScreens, place_of};
 use crate::App;
+use crate::app::ui_flow::sites;
 
 /// What an edit sets on a widget, in UI units (640 by 480, origin at the
 /// centre, Y up).
@@ -86,6 +87,21 @@ pub enum EditAction {
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
+    /// Send the button `id` of our screen `screen` to the screen `to`, in
+    /// the screen's own file (`super::super::ui_flow`). Any screen of ours,
+    /// not only the one shown.
+    SetOpen {
+        screen: String,
+        id: String,
+        to: String,
+    },
+    /// Make the screen `name` in the checkout's package, and send button
+    /// `from` (a screen, and the id of a button of it) there.
+    NewScreen {
+        name: String,
+        title: String,
+        from: Option<(String, String)>,
+    },
     /// Put a widget (or, with none, the whole screen) back as last loaded
     /// or saved, as one undo step.
     Revert(Option<String>),
@@ -506,7 +522,49 @@ impl App {
         self.ui_screens.redraw();
     }
 
+    /// Sends the button `id` of `screen` to `to`: a screen of ours, and one
+    /// the button may open.
+    fn ui_set_open(&mut self, screen: &str, id: &str, to: &str) -> Result<String, String> {
+        let ours = ui_kit::screens::NAMES.contains(&to) || self.ui_screens.made.iter().any(|n| n == to) || ui_kit::screen_registry::is_sheet_screen(to);
+        if !ours {
+            return Err(format!("{to} is not a screen of ours: a button of ours opens those"));
+        }
+        let site = sites::find(self.ui_screens.edit.ours.doc(screen)?, id)
+            .ok_or_else(|| format!("{}/{screen}.yaml does not say where {id} goes", ours::SCREENS_DIR))?
+            .site;
+        let line = self.ui_screens.edit.ours.edit_doc(screen, &format!("{id} goes to {to}"), |doc| sites::set(doc, &site, to))?;
+        self.ui_screens.redraw();
+        Ok(line)
+    }
+
+    #[cfg(feature = "native")]
+    fn ui_new_screen(&mut self, name: &str, title: &str, from: Option<(String, String)>) -> Result<String, String> {
+        use crate::app::ui_flow::made::{self, Does};
+        // What has to be there for the button is known before a file is made.
+        if let Some((screen, id)) = &from {
+            let doc = self.ui_screens.edit.ours.doc(screen)?;
+            let found = sites::find(doc, id).ok_or_else(|| format!("{}/{screen}.yaml does not say where {id} goes", ours::SCREENS_DIR))?;
+            sites::takes(&found.site, name)?;
+        }
+        let made = made::make(self, name, title, &[("Close".to_owned(), Does::Act("close".to_owned()))]).map_err(made::Not::words)?;
+        if let Some((screen, id)) = from {
+            self.ui_set_open(&screen, &id, name)?;
+        }
+        Ok(format!("made {}", made.file.display()))
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn ui_new_screen(&mut self, _name: &str, _title: &str, _from: Option<(String, String)>) -> Result<String, String> {
+        Err("refused: a new screen is a file of the checkout, which a browser has none of".to_owned())
+    }
+
     fn ui_edit(&mut self, a: EditAction) -> Result<Option<String>, String> {
+        // These name their own screen: none need be shown.
+        let a = match a {
+            EditAction::SetOpen { screen, id, to } => return self.ui_set_open(&screen, &id, &to).map(Some),
+            EditAction::NewScreen { name, title, from } => return self.ui_new_screen(&name, &title, from).map(Some),
+            a => a,
+        };
         let pick = self
             .ui_screens
             .pick
@@ -514,6 +572,7 @@ impl App {
             .ok_or("no screen is shown: pick one first")?;
         let sink = Sink::of(&pick);
         match a {
+            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } => Ok(None),
             EditAction::Select(None) => {
                 self.ui_settle_text();
                 self.ui_screens.edit.selected = None;
@@ -667,6 +726,7 @@ impl App {
             EditAction::Reload => {
                 // Typed text is an unsaved edit: it stays over the file.
                 self.ui_commit_text()?;
+                self.ui_screens.forget_flow();
                 let n = self.ui_screens.edit.ours.reload()?;
                 self.ui_screens.sync_package_art();
                 self.ui_screens.redraw();

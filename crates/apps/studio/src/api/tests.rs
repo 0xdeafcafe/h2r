@@ -99,6 +99,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod ui_flow_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
@@ -1272,6 +1273,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_SETTING_LIST
         | m::UI_SCREEN_NEW
         | m::UI_FLOW
+        | m::FLOW_GRAPH
+        | m::FLOW_PATH
+        | m::FLOW_CHECK
+        | m::FLOW_LINK
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
         | m::UI_ANIMATE => {

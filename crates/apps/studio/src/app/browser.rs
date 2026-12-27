@@ -291,6 +291,8 @@ pub mod pieces;
 #[cfg(feature = "web-screens")]
 pub mod shapes;
 #[cfg(feature = "web-screens")]
+pub mod ui_flow;
+#[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
 pub(crate) mod word_match;

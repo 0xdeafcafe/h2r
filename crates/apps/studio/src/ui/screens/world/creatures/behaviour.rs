@@ -219,6 +219,7 @@ impl Sheet {
             name: "Neighbours",
             does: "The others of the flock that one sees",
             picture: None,
+            screen: false,
             takes: vec![value(N::Sees, t::LINK), value(N::Angle, t::LINK)],
             gives: gives("Seen", "Goes to each rule that is about the others", t::LINK, looks),
             wrong: blind.then_some("They see nobody at 0"),
@@ -239,6 +240,7 @@ impl Sheet {
                 name: rule.name(),
                 does: rule.does(),
                 picture: None,
+                screen: false,
                 takes,
                 gives: gives("Pull", "Join it to its place on Turn, and they do it", hue, on),
                 wrong: (*rule == Rule::Sink && on && flock.sinks.is_empty()).then_some("The flock has no end: put one down"),
@@ -257,6 +259,7 @@ impl Sheet {
             name: "Turn",
             does: "Every pull together is the way one turns",
             picture: None,
+            screen: false,
             takes: pulls,
             gives: gives("Way", "The way it goes", t::GOLD, true),
             wrong: None,
@@ -270,6 +273,7 @@ impl Sheet {
             name: "Speed",
             does: "How fast one goes, as a part of the creature's own speed",
             picture: None,
+            screen: false,
             takes: vec![value(N::Throttle, t::OK), value(N::MaxThrottle, t::OK)],
             gives: gives("Pace", "How fast it goes", t::OK, true),
             wrong: still.then_some("They stay where they are at 0"),
@@ -282,6 +286,7 @@ impl Sheet {
             name: itself.name,
             does: "Each of the flock",
             picture: Some(itself.picture),
+            screen: false,
             takes: vec![
                 Dot { name: "Turn", does: "The way it goes", colour: t::GOLD, joined: true, now: Now::Nothing },
                 Dot { name: "Speed", does: "How fast it goes", colour: t::OK, joined: true, now: Now::Nothing },
@@ -474,7 +479,7 @@ fn missing(ui: &Ui, flock: &Flock) -> Option<Rule> {
 /// The lines there are: from the neighbours to the rules about them, from
 /// each rule the flock has to Turn, and on to the creature.
 fn wires(rules: &[Rule], flock: &Flock) -> Vec<Wire<'static>> {
-    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[] };
+    let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[], broken: false };
     let sees = rules.iter().filter(|r| r.of_others()).map(|r| wire(OTHERS, node_of(*r), 0));
     let pulls = Rule::ALL.iter().enumerate().filter(|(_, r)| flock.has(**r)).map(|(row, r)| wire(node_of(*r), TURN, row));
     sees.chain(pulls).chain([wire(TURN, ITSELF, 0), wire(SPEED, ITSELF, 1)]).collect()
