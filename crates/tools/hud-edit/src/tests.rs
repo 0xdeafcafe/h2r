@@ -565,3 +565,39 @@ fn a_crop_keeps_part_of_a_sprite() {
         [2u8, 0, 0, 255, 3, 0, 0, 255, 2, 1, 0, 255, 3, 1, 0, 255]
     );
 }
+
+#[test]
+fn a_hud_taken_from_a_document_is_drawn_and_never_unsaved() {
+    let (_t, _, mut s, player, _) = open();
+    s.select(player).unwrap();
+    s.move_to(bitmap(2), Mode::Full, (41, -48), false).unwrap();
+    assert!(s.is_dirty());
+    let mut widgets = s.hud().unwrap().widgets.clone();
+    let stray = widgets.iter_mut().find(|w| w.key == bitmap(2)).unwrap();
+    stray.set_offset(Mode::Full, (60, -48));
+    // One taken out of the document is gone here too.
+    widgets.retain(|w| w.key != bitmap(1));
+    s.adopt(player, widgets, Default::default()).unwrap();
+    assert!(!s.is_dirty() && !s.can_undo() && s.patches().is_empty());
+    let st = HudState::default();
+    let now = s.draw(&st).unwrap();
+    let before = s.draw_before(&st).unwrap();
+    assert_eq!(rect(&now, 0, bitmap(2)).x0 - rect(&before, 0, bitmap(2)).x0, 20.0);
+    assert_eq!((now.placed.len(), before.placed.len()), (3, 4));
+    assert_eq!(s.hud().unwrap().widget(bitmap(2)).unwrap().offset(Mode::Full), (60, -48), "looking back changes nothing");
+}
+
+#[test]
+fn a_string_the_map_has_not_got_is_drawn_by_its_name() {
+    let (_t, _, mut s, player, _) = open();
+    s.select(player).unwrap();
+    let mut widgets = s.hud().unwrap().widgets.clone();
+    let text = widgets.iter_mut().find(|w| w.key == TEXT0).unwrap();
+    let new = 0x0400_ffffu32;
+    text.bytes[crate::layout::text::STRING..][..4].copy_from_slice(&new.to_le_bytes());
+    text.bytes[crate::layout::text::FLAGS..][..2].copy_from_slice(&[0, 0]);
+    s.adopt(player, widgets, [(new, "mine".to_owned())].into()).unwrap();
+    let p = s.draw(&HudState::default()).unwrap();
+    let said = p.placed.iter().find(|w| w.key == TEXT0).unwrap().text.clone();
+    assert_eq!(said.as_deref(), Some("<mine>"));
+}

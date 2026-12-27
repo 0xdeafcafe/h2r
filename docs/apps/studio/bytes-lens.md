@@ -115,8 +115,11 @@ and `changed: [{offset, len}]`.
   or data kept outside them is listed and not gone to.
 - A map with more than 4096 nodes is made again when the tag's shape changes
   (`TagDoc::shape_rev`), a smaller one on every edit.
-- Another copy is read at the same place in the tag. After entries were added
-  or taken away, what stands there can be another entry's.
+- Another copy is read field by field (`app/byte_place.rs`): an entry that a
+  list's edit moved is set beside itself, one the copy lacks reads "No such
+  bytes" and counts as a difference. The marks of what is changed and **Put it
+  back** go by the same places. Another tag is read by the field's path; where
+  its lists and data start is not compared, only how many entries they have.
 - Numbers are little-endian, as the game reads them. `tag.bytes` with `big`
   reads the other way.
 

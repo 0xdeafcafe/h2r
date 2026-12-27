@@ -29,7 +29,6 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use editor_core::MapSource;
 use editor_core::tag_bundle;
@@ -68,9 +67,6 @@ pub struct Browse {
     pub doc: TagDoc,
     /// What Save and the Changes account keep of its draft.
     pub(super) notes: super::edit_target::DraftNotes,
-    /// The bitmap preview: the tag it is of and the picture, or why there
-    /// is none.
-    pub preview: Option<(TagId, Result<Arc<Picture>, String>)>,
 }
 
 /// A map reader of any kind. A worker can have it.
@@ -402,7 +398,6 @@ impl App {
             map: name.to_owned(),
             doc,
             notes: Default::default(),
-            preview: None,
         })
     }
 
@@ -810,40 +805,6 @@ pub(crate) fn bitmap_picture<R: Read + Seek>(
 }
 
 impl App {
-    /// [`super::Action::TagPreview`]: decode bitmap tag `id` of the shown
-    /// map for the Tags tool (kept until another is asked for).
-    pub(super) fn preview_tag(&mut self, id: TagId) {
-        self.reads.forget(Kind::Picture);
-        let want = Want::Picture {
-            rev: self.session.world_rev(),
-            map: self.browsing().map(str::to_owned),
-            tag: id,
-        };
-        if self.read_waits(&want, Some(Then::Run(super::Action::TagPreview(id)))) {
-            return;
-        }
-        let r = match self.take_picture(&want) {
-            Some(read) => read,
-            None => self.bitmap_picture(id, 0),
-        }
-        .map(Arc::new);
-        if let Err(e) = &r {
-            self.error(format!("preview: {e}"));
-        }
-        match self.tag_browse.as_mut() {
-            Some(b) => b.preview = Some((id, r)),
-            None => self.tag_preview = Some((id, r)),
-        }
-    }
-
-    /// The bitmap preview of tag `id` of the shown map, once asked for.
-    pub fn tag_picture(&self, id: TagId) -> Option<&Result<Arc<Picture>, String>> {
-        let p = match &self.tag_browse {
-            Some(b) => b.preview.as_ref(),
-            None => self.tag_preview.as_ref(),
-        }?;
-        (p.0 == id).then_some(&p.1)
-    }
 
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks

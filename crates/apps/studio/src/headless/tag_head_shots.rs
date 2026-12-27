@@ -1,8 +1,9 @@
-//! The tag page's bands as pictures (docs/apps/studio/design-standards.md,
-//! "The tag document grid"): the head of a sound tag at 1440, 900, 720 and
-//! 520 wide, clean and with an unsaved change; the Tag actions and the
-//! scope chip's menus open; the tab row of each kind the fixtures hold;
-//! and the status bar. One PNG each in `<temp>/studio-frame-shots/`
+//! The bands over a tag as pictures (docs/apps/studio/design-standards.md,
+//! "The tag document grid"): the head of a sound, which has a page of its
+//! own, at 1440, 900, 720 and 520 wide, clean and with an unsaved change;
+//! its Tag actions and scope chip's menus open; the bar of the Tag and
+//! Model screens over the other kinds the fixtures hold; and the status
+//! bar. One PNG each in `<temp>/studio-frame-shots/`
 //! (`tag-head-<w>-clean.png`, `tag-head-<w>-dirty.png`,
 //! `tag-actions-menu.png`, `tag-scope-menu.png`,
 //! `tag-tabs-<kind>.png`, `tag-status-bar.png`).
@@ -162,19 +163,23 @@ fn each_kinds_tab_row() {
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-sound.png")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 
-    // The weapon opens on its form, with none of the old head above it, and
-    // the bar goes to its own view and back.
+    // The weapon opens on its form, under the Tag screen's bar alone, which
+    // goes to its own view and back.
     let dir = temp("tabs-weapon");
     let (mut app, ..) = crate::app::tag_tests::app(&dir);
     h.frames(&mut app, 4).unwrap();
     open(&mut h, &mut app, slot2(), "primary");
     assert!(h.scene.find("win:###screen-tag").is_ok(), "a weapon opens on the Tag screen");
-    assert!(h.scene.find("##tag-tab-weapon").is_err() && h.scene.find("##tag-tab-data").is_err(), "not on the old page");
+    for id in ["###tag-lens-0", "###tag-reach", "##field-search", "##tag-view", "##tag-head-more"] {
+        assert!(h.scene.find(id).is_ok(), "the Tag screen's bar has {id}");
+    }
+    for id in ["##tag-scope", "###tag-save", "##tag-tab-weapon", "##tag-tab-data"] {
+        assert!(h.scene.find(id).is_err(), "{id} is a page's own head's");
+    }
     assert_eq!(app.tag_fields.tab, crate::fields::rich::DATA_TAB, "its form");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon.png")).unwrap();
     open(&mut h, &mut app, slot2(), "model");
-    assert!(h.scene.find("win:###screen-tag").is_ok(), "its own view is on the same screen");
-    assert_eq!(app.tag_fields.tab, "model", "the weapon's view draws the model");
+    assert!(h.scene.find("win:###screen-model").is_ok(), "its own view is the Model screen");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon-view.png")).unwrap();
 
     // A kind with no view of its own: Tag data first.
