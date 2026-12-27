@@ -36,7 +36,7 @@ pub(super) const METHODS: [MethodDef; 4] = [
         "What a person sets of the VR tuning, a row each: turning, walking, height, the menu's panel, the HUD, the stand-in's lens and the edges of the picture. `set` changes rows by their id as one step of Undo (a choice by its word or its place), `start` begins from a named set. Look shows a change at once, a solo game takes it a moment later, and vr.save writes content/vr/tuning.vr.yaml",
         r#"{"set?":"{id:number|string}","start?":"string"}"#,
         r#"{"rows":"[{id,group,name,does,unit,ends,words,value,saved,off}]","starts":"[{id,name,does,on}]","trouble":"string|null"}"#,
-        r#"{"set":{"turn":"In steps","turn_step_deg":30}}"#,
+        r#"{"set":{"turn_rate_deg":90,"walk_by":"The head looks"}}"#,
     ),
     def(
         m::VR_CONTROLS,
@@ -342,14 +342,14 @@ mod tests {
     fn a_dial_is_set_by_its_word_and_a_start_sets_many_in_one_step() {
         let (_t, mut app, mut api) = set("vr-dials");
         let row = |v: &Value, id: &str| v["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
-        let v = api.call(&mut app, m::VR_COMFORT, json!({"set": {"turn_step_deg": 45, "turn": "in steps"}})).unwrap();
-        assert_eq!((&row(&v, "turn")["value"], &row(&v, "turn_step_deg")["value"]), (&json!(1.0), &json!(45.0)));
-        assert_eq!(row(&v, "turn_rate_deg")["off"], "The stick turns in steps");
+        let v = api.call(&mut app, m::VR_COMFORT, json!({"set": {"turn_rate_deg": 90, "walk_by": "the hand points"}})).unwrap();
+        assert_eq!((&row(&v, "walk_by")["value"], &row(&v, "turn_rate_deg")["value"]), (&json!(1.0), &json!(90.0)));
+        assert_eq!(row(&v, "walk_deadband_deg")["off"], "The hand is followed exactly");
         api.call(&mut app, m::VR_UNDO, json!({})).unwrap();
         assert!(!app.vr_desk.tuning.dirty(), "both went back in one step");
         let v = api.call(&mut app, m::VR_COMFORT, json!({"start": "seated"})).unwrap();
         assert_eq!(v["starts"].as_array().unwrap().iter().find(|s| s["id"] == "seated").unwrap()["on"], true);
-        for bad in [json!({"set": {"turn": "sideways"}}), json!({"set": {"nose": 1}}), json!({"start": "wild"}), json!({"set": {"turn": 1}, "start": "gentle"})] {
+        for bad in [json!({"set": {"walk_by": "sideways"}}), json!({"set": {"turn_step_deg": 30}}), json!({"start": "wild"}), json!({"set": {"walk_by": 1}, "start": "gentle"})] {
             assert_eq!(api.call(&mut app, m::VR_COMFORT, bad.clone()).unwrap_err().code, code::INVALID_PARAMS, "{bad}");
         }
     }

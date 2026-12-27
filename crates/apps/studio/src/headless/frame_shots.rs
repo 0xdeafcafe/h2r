@@ -1516,6 +1516,8 @@ fn vr_page_shots(width: f32) {
         })
     };
 
+    // The headset is on Devices too, so the pane has its picture.
+    crate::app::device_hub::stand_in::give(&mut app, crate::app::device_hub::stand_in::board());
     // The page turns the eye stream on, and shows the left eye beside the
     // controllers.
     h.frames(&mut app, 4).unwrap();
@@ -1549,6 +1551,8 @@ fn vr_page_shots(width: f32) {
     press(&mut h, &mut app, Key::Period);
     assert_eq!(app.vr_desk.frames.picked, Some(10));
     shot(&mut h, &mut app, &dir, "vr-12-speed-and-a-late-one");
+    h.step(&mut app, &Step::Hover("screen-vr>##vr-smooth".into())).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-13-what-smooth-means");
 
     drop(game);
     drop(turn);

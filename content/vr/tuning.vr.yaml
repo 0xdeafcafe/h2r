@@ -63,7 +63,6 @@ hand_aim:
   absorb_eps: 0.35
   turn_dead: 0.15
   turn_rate: 2.1
-  turn_step_deg: 0.0 # over 0 turns by this many degrees a push, at once
   turn_grace: 0.125
   turn_eps: 0.001
   min_cutoff: 2.0

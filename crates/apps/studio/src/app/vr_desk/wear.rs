@@ -19,10 +19,6 @@ pub const M: f32 = 3.048;
 const STANDS: f32 = crate::play::select::EYE_HEIGHT;
 /// How fast the stand-in walks, in world units a second: its own number, about a run.
 const WALKS: f32 = 2.25;
-/// A push of the stick that is a step, and how near its middle it comes back
-/// before the next, as `input_hands::hand_aim` has them.
-const STEP_AT: f32 = 0.5;
-const STEP_AGAIN: f32 = 0.25;
 /// How far up or down a head looks.
 const LOOKS: f32 = 1.55;
 /// How far a hand is put from the head, in metres.
@@ -159,10 +155,15 @@ pub struct Wear {
     panel: f32,
     away_s: f32,
     glides: Option<(f32, f32)>,
-    /// The stick has stepped and has not come back.
-    stepped: bool,
     /// The way walked, from where the body faces.
     walk: Option<f32>,
+}
+
+/// How far the stick `x` turns in `dt` seconds.
+fn stick_turn(t: &Tuning, x: f32, dt: f32) -> f32 {
+    let a = &t.hand_aim;
+    let mag = (x.abs() - a.turn_dead).max(0.0) / (1.0 - a.turn_dead);
+    -x.signum() * mag * a.turn_rate * dt
 }
 
 impl Default for Wear {
@@ -181,7 +182,6 @@ impl Default for Wear {
             panel: 0.0,
             away_s: 0.0,
             glides: None,
-            stepped: false,
             walk: None,
         }
     }
@@ -390,13 +390,13 @@ impl Wear {
     /// floor's height under a place, no higher than it. Whether it moved.
     pub fn step(&mut self, t: &Tuning, sticks: Sticks, dt: f32, floor: impl Fn(V3) -> Option<f32>) -> bool {
         let before = *self;
-        self.heading = wrap(self.heading + self.stick_turn(t, sticks.turn, dt));
-        let face = match t.hand_aim.walk_by {
-            WalkBy::Head => self.yaw,
-            WalkBy::Hand => self.hands[1].yaw,
+        self.heading = wrap(self.heading + stick_turn(t, sticks.turn, dt));
+        // The way walked is dragged along by the head, past a dead band. The
+        // hand is followed as it points.
+        let (face, band) = match t.hand_aim.walk_by {
+            WalkBy::Head => (self.yaw, t.hand_aim.walk_deadband_deg.to_radians()),
+            WalkBy::Hand => (self.hands[1].yaw, 0.0),
         };
-        // The way walked is dragged along by the head, past a dead band.
-        let band = t.hand_aim.walk_deadband_deg.to_radians();
         let walk = self.walk.map_or(face, |w| {
             let off = wrap(face - w);
             if off.abs() <= band { w } else { wrap(face - band * off.signum()) }
@@ -418,17 +418,6 @@ impl Wear {
         *self != before
     }
 
-    fn stick_turn(&mut self, t: &Tuning, x: f32, dt: f32) -> f32 {
-        let a = &t.hand_aim;
-        let step = a.turn_step_deg.to_radians();
-        if step > 0.0 {
-            let turns = x.abs() >= STEP_AT && !self.stepped;
-            self.stepped = turns || self.stepped && x.abs() > STEP_AGAIN;
-            return if turns { -x.signum() * step } else { 0.0 };
-        }
-        let mag = (x.abs() - a.turn_dead).max(0.0) / (1.0 - a.turn_dead);
-        -x.signum() * mag * a.turn_rate * dt
-    }
 
     /// The panel comes round when it was out of view long enough.
     fn follow(&mut self, t: &Tuning, dt: f32) {

@@ -43,22 +43,14 @@ fn tune() -> vr_tuning::HandAim {
     vr_tuning::get().hand_aim
 }
 
-/// How far the stick goes for a turn by steps, and how near its middle it
-/// comes back before the next one.
-const STEP_AT: f32 = 0.5;
-const STEP_AGAIN: f32 = 0.25;
-
 /// The right stick as a turn rate. The rate follows the deflection now, with
 /// no momentum; while the deflection falls it is cut in proportion to how
 /// far it has fallen from where the fall began; a push the other way turns
 /// nothing until `turn_grace` has passed since the stick last pushed the
 /// first way. Time is the tick's `dt`, so the turn does not depend on the
-/// tick rate. With `turn_step_deg` a push turns by that much at once instead,
-/// and again after the stick has come back.
+/// tick rate.
 #[derive(Clone, Copy, Debug, Default)]
 struct StickTurn {
-    /// A push has turned a step, and the stick has not come back since.
-    stepped: bool,
     /// Last tick's shaped deflection (-1..1, dead zone removed).
     prev: f32,
     /// The deflection when the current fall began.
@@ -73,12 +65,6 @@ impl StickTurn {
     /// The rig's turn this tick (radians, +left) from stick x `rx`.
     fn step(&mut self, rx: f32, dt: f32) -> f32 {
         let rx = if rx.is_finite() { rx.clamp(-1.0, 1.0) } else { 0.0 };
-        let step = tune().turn_step_deg.to_radians();
-        if step > 0.0 {
-            let turns = rx.abs() >= STEP_AT && !self.stepped;
-            self.stepped = turns || self.stepped && rx.abs() > STEP_AGAIN;
-            return if turns { -rx.signum() * step } else { 0.0 };
-        }
         let mag = (rx.abs() - tune().turn_dead).max(0.0) / (1.0 - tune().turn_dead);
         let side = if mag > 0.0 { rx.signum() } else { 0.0 };
         let m = side * mag;

@@ -72,15 +72,14 @@ Every row changes the picture at once and is a step of Undo.
 | Part | Sets |
 |---|---|
 | Start from | As shipped, Gentle, Seated or Quick: several rows as one step |
-| Turning | Smoothly or in steps, the step, the speed, how far the stick goes first |
+| Turning | The speed, and how far the stick goes first. The stick turns for as long as it is held, and there is no turn by steps |
 | Walking | Where the head looks or the hand points, and how small a turn is let go |
 | Height | How far the eyes are raised, and how far a head may go up and down |
 | Menu, HUD | Distance, width and drop of the panel, distance and width of the HUD |
 | Lens of the stand-in | What each eye takes in, and how far apart they are |
 
-As shipped, the stick turns smoothly and walking goes where the head looks. A
-seated player needs no mode of their own: Menu held down makes the head's place
-the standing one, which **Sit** and then **Centre** show.
+As shipped, walking goes where the head looks. A seated player needs no mode of
+their own: Menu held down makes the head's place the standing one, which **Sit** and then **Centre** show.
 
 The rows are `content/vr/tuning.vr.yaml`. A solo game takes each one while it
 runs (`vr.tuning.set`), and Save writes the file. Beneath them are the running
@@ -153,8 +152,8 @@ headset app's and stay.
 
 One line says whether it is smooth and, if it is not, whose fault it is and what
 to change (`Told::verdict`). It takes twenty pictures to say. It calls a stream
-smooth when at most one refresh in a hundred showed an old picture; that limit
-is Studio's own and has not been tried on players.
+smooth when at most one refresh in a hundred showed an old picture. That line is
+ick's own: nobody measured it, and no maker of a headset gives it.
 
 Beneath it, a bar has the time from each picture to the next, red when a refresh
 went by with the old one. Press a bar for the frame's own time by who had it:
@@ -198,7 +197,12 @@ from its middle. The middle has a number of its own that no row here lowers.
 
 ## Headset
 
-**Headset** says how far it has come: found on USB, the stream on, a headset
+**Headset** begins with the headset itself: its picture, its name, its model and
+whether it is here, from [Devices](devices.md) (`Hub::headset`), and a button to
+its page there. The picture is a photograph where there is one of that model, and
+the maker's mark where there is not or where none is found.
+
+Then it says how far it has come: found on USB, the stream on, a headset
 taking it, and its head and hands coming in. **Look on USB** changes nothing on
 the headset. **Scene** is what a test opens. **Quest apps** has what is
 installed ([Quest apps on USB](../vr-editor.md#quest-apps-on-usb)). **Motion**

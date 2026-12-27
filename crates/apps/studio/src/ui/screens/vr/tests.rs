@@ -56,6 +56,31 @@ fn the_page_stands_with_its_panes_and_no_game() {
     });
 }
 
+/// The one Devices has is the one the pane names, and its page is a press
+/// away. One that comes moves nothing.
+#[test]
+fn the_headset_is_the_one_that_is_here_and_its_page_is_a_press_away() {
+    use crate::app::device_hub::stand_in::{board, give};
+    use crate::app::shell::{LinkPage, Page};
+    page("vr-headset", |h, app| {
+        const PAGE_OF_IT: &str = "pane-vr-headset>##vr-its-page";
+        let check = |h: &Headless| h.scene.find("pane-vr-headset>###vr-check").unwrap().0;
+        assert!(app.devices.headset().is_none(), "none is found");
+        let before = check(h);
+        give(app, board());
+        frames(h, app, 3);
+        assert_eq!(app.devices.headset().map(|d| d.id.as_str()), Some("quest"), "not the one asleep");
+        assert_eq!(check(h), before);
+        app.devices.picked = Some("quest-2".into());
+        assert_eq!(app.devices.headset().map(|d| d.id.as_str()), Some("quest-2"), "one picked is the one");
+        app.devices.picked = Some("tv".into());
+        assert_eq!(app.devices.headset().map(|d| d.id.as_str()), Some("quest"), "a television is no headset");
+        press(h, app, PAGE_OF_IT);
+        assert_eq!(app.devices.picked.as_deref(), Some("quest"));
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
+    });
+}
+
 /// What the game refuses is said in a place of its own, and what the
 /// headset says of itself fills lines that are there already.
 #[test]

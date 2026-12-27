@@ -1,6 +1,6 @@
 //! The eye frames as the game tells them (`vr.stream.frames`): the live ones,
 //! the measurements kept, and which pictures came late and why
-//! (docs/apps/studio/design/vr.md, "Frames").
+//! (docs/apps/studio/design/vr.md, "Speed").
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -19,8 +19,10 @@ const AFTER: Duration = Duration::from_secs(3);
 /// Fewer pictures than this say nothing of how smooth it is.
 const ENOUGH: usize = 20;
 /// One refresh in this many may go without a new picture in what is still
-/// called smooth. Chosen here, not measured on anybody.
+/// called smooth. ick's own line: not measured on anybody, nor a maker's.
 const SMOOTH: u32 = 100;
+/// What the page says of that line.
+pub const SMOOTH_SAYS: &str = "Smooth is 1 late refresh in 100 or fewer: ick's own line, not measured, nor a maker's";
 
 /// Which frames are looked at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
