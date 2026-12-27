@@ -18,7 +18,7 @@ use crate::app::{Action, App, NavAction, tag_api};
 use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
-use super::inspector;
+use super::issue_marks;
 use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
@@ -345,7 +345,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
     let issues = if app.browsing().is_some() {
         IssueIndex::empty()
     } else {
-        inspector::issues(app)
+        issue_marks::issues(app)
     };
     let mut resolution = None;
     // A field the navigation names (nav.go, tag.view) is focused once;
@@ -394,7 +394,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         &mut st.panel,
         actions,
         fields::PanelRoot::Tags(scene),
-        &mut inspector::tag_field_marks(ui, issues, &mut resolution),
+        &mut issue_marks::of_tag_fields(ui, issues, &mut resolution),
     );
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));

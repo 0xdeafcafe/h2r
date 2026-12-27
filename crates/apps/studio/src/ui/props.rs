@@ -3,7 +3,7 @@
 //! with its unit, help and reset mark; axis-striped X, Y, Z bars; the
 //! facing dial; and the searchable value menu with swatches or glyphs.
 //! The words come from [`crate::app::props`]; the inspector
-//! (`ui/inspector.rs`) lays the rows out and dispatches their edits. The
+//! that uses them lays the rows out and dispatches their edits. The
 //! label column narrows with a narrow panel, as the data-view kit's does,
 //! and a label that does not fit it puts its value on the line under it
 //! rather than being cut.

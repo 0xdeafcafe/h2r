@@ -6,6 +6,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::layers::LayerId;
 
 use super::*;
+use crate::app::environment::SkyPick;
 use crate::app::game_setup::MapMode;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -481,12 +482,46 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
         for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("win:##world-properties").is_err(), "the old inspector is not for a placement");
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
         press(h, app, &format!("{PROPERTIES}>##placed-position-mark"));
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), was);
+    });
+}
+
+#[test]
+fn a_value_the_game_changed_is_taken_or_sent_again() {
+    world("world-placed-conflict", |h, app| {
+        app.pairing.pending.push(serde_json::json!({
+            "target": {"block": "netgame_flags", "index": 0},
+            "field": "position", "at": 0x7b, "conflict": true, "why": "the game changed the field"
+        }));
+        app.pairing.link = Some(crate::play::Play::new().link_view(app).into());
+        for (kind, marked) in [(BlockKind::NetgameFlags, true), (BlockKind::StartingLocations, false)] {
+            app.dispatch(Action::Select(Some((kind, 0))));
+            frames(h, app, 3);
+            for part in ["###take-7b", "###overwrite-7b"] {
+                assert_eq!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), marked, "{kind:?} {part}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_sky_and_the_levels_shape_name_the_tool_that_has_them() {
+    world("world-seen", |h, app| {
+        app.pairing.environment.picked = Some(SkyPick::Sun);
+        frames(h, app, 3);
+        press(h, app, &format!("{PROPERTIES}>###sky-take"));
+        assert_eq!(app.world_tool(), WorldTool::Sky);
+        // A placement picked after it is what Properties is about.
+        app.pairing.environment.picked = None;
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        app.take_world_tool(WorldTool::Select).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###sky-take")).is_err());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###placed")).is_ok());
     });
 }
 

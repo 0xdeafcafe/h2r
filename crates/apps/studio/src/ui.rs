@@ -40,7 +40,6 @@ mod light_dialog;
 mod rebuild;
 mod light_ab;
 mod light_inspect;
-mod world_pick;
 mod physics_lab;
 mod light_env;
 mod light_sky;
@@ -66,7 +65,7 @@ mod viewport_menus;
 mod blockout;
 pub(crate) mod tool_options;
 mod place_tools;
-pub(crate) mod inspector;
+pub(crate) mod issue_marks;
 mod props;
 mod areas;
 mod layers;
@@ -268,7 +267,6 @@ pub struct Studio {
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
     stage_image: frame::stage_lens::StageImage,
     pub textures: textures::TexturesUi,
-    inspector: inspector::InspectorState,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
     pub play: play::PlayUi,
@@ -471,7 +469,6 @@ impl Studio {
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
             textures: textures::TexturesUi::default(),
-            inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
             grip_view: Default::default(),
@@ -1605,7 +1602,7 @@ impl Studio {
         if hierarchy && let Some(b) = scenario.blocks.iter().find(|b| !b.is_empty()) {
             state.seed(&format!("block-{:?}", b.def.kind));
         }
-        let issues = inspector::issues(app);
+        let issues = issue_marks::issues(app);
         let mut b = tree::Build::new(state);
         for block in &scenario.blocks {
             let kind = block.def.kind;
@@ -1641,7 +1638,7 @@ impl Studio {
                     (Some(n), _) => (n.to_owned(), ty.clone().filter(|t| t.as_str() != n).unwrap_or_default(), theme::TEXT),
                     (None, _) => (ty.clone().unwrap_or_else(|| block.def.label.to_owned()), format!("#{i}"), theme::DIM),
                 };
-                if let Some((mark, tone)) = inspector::issue_mark(issues.placement_row(kind, i)) {
+                if let Some((mark, tone)) = issue_marks::of_row(issues.placement_row(kind, i)) {
                     title = format!("{title}  [{mark}]");
                     ink = tone;
                 }

@@ -129,9 +129,7 @@ Write says **Saved to <package>/<file>** only while nothing has changed
 since (the clouds' and the world's `pending`, the sky light's set dials),
 so a draft never reads as saved; a failed Write is the kit's Failed band
 with the reason and **Review again** (`ui::light::wrote_line`). The
-review cuts a long file path in the middle, whole on hover. The sky
-inspector's **Save time of day** and **Save clouds** do the same, with
-**Save again** (`ui::inspector::sky::wrote_line`).
+review cuts a long file path in the middle, whole on hover.
 
 ### Water
 

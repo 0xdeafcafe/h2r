@@ -550,9 +550,9 @@ so going back to the level finds them as they were, and a parked World
 releases captured input. A share set for the class in front (below) turns the
 switch back to unset, which shows the World.
 
-The Inspector beside the World edits a placement's tags in place
-([editor-tags.md](editor-tags.md#the-side-inspector)): no edit there opens
-another page.
+A tag's page edits it with the World beside it
+([editor-tags.md](editor-tags.md#beside-the-world)): no edit there moves the
+level's selection.
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.

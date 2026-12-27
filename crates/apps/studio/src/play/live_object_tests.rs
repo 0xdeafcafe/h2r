@@ -10,7 +10,6 @@ use serde_json::json;
 use super::*;
 use crate::app::{Action, NavAction, Selection};
 use crate::play::testing::Temp;
-use crate::ui::inspector::has_scene_pick;
 
 const UNIT: u32 = 0x0100_0001;
 const HELD: u32 = 0x0100_0002;
@@ -85,16 +84,14 @@ fn a_picked_players_unit_shows_its_player_and_what_it_holds() {
     assert_eq!(value("Carried by"), None);
 }
 
-/// A projectile has no tag in the fixture: its state still shows, and the
-/// Outliner opens Properties for it.
+/// A projectile has no tag in the fixture: its state still shows.
 #[test]
 fn a_loose_object_shows_its_state_without_a_tag() {
     let (_t, mut app) = paired("live-object-loose");
-    assert!(!has_scene_pick(&app));
+    assert_eq!(selected(&app), None);
     pick(&mut app, SHOT);
     let live = selected(&app).unwrap();
     assert_eq!((live.id, live.speed, live.tag.as_deref()), (SHOT, 5.0, None));
-    assert!(has_scene_pick(&app));
 }
 
 #[test]

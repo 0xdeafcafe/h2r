@@ -108,7 +108,7 @@ set every ratio is 1 and the picture is the map's.
 
 ## Sky, clouds and sun in the viewport
 
-Code: `crates/apps/studio/src/app/sky_pick.rs` (`open_sky_pick`, `has_clouds`, `lights`, `handles`, `light_at`), `crates/apps/studio/src/viewport.rs` (`open_sky`, the sky hover in `ViewportView::draw`), `crates/apps/studio/src/viewport/tools.rs` (`tool_input`), `crates/apps/studio/src/ui/inspector/sky.rs` (`draw`, `SKY_FIELDS`), `crates/apps/studio/src/ui/light_sky.rs` (`clouds_head`, `cloud_rows`), `crates/apps/studio/src/app/clouds.rs` (`fields`), `crates/apps/studio/src/fields.rs` (`panel_only`), `crates/apps/studio/src/api/view.rs` (`pick`). Tests: `app::sky_pick::tests`, `app::clouds::tests`, `api::tests::view_pick_tests`.
+Code: `crates/apps/studio/src/app/sky_pick.rs` (`open_sky_pick`, `has_clouds`, `lights`, `handles`, `light_at`), `crates/apps/studio/src/viewport.rs` (`open_sky`, the sky hover in `ViewportView::draw`), `crates/apps/studio/src/viewport/tools.rs` (`tool_input`), `crates/apps/studio/src/ui/screens/world/properties/seen.rs` (`sky`), `crates/apps/studio/src/app/clouds.rs` (`fields`), `crates/apps/studio/src/api/view.rs` (`pick`). Tests: `app::sky_pick::tests`, `app::clouds::tests`, `api::tests::view_pick_tests`.
 
 Everything in the level viewport's sky is clickable. What a plain left
 click (no Alt, no tool armed, the objects mode) picks, in order:
@@ -137,34 +137,9 @@ map's handle takes no click: the sky behind it does. Selecting a
 placement, volume, surface or navigation pick lets go of the sky pick
 (`EnvState::picked`).
 
-While something of the sky is picked the inspector shows its panel (the
-Outliner's Properties too, from the same check,
-`ui::inspector::has_scene_pick`), with
-**Sky | Clouds | Sun** above so each is one click away:
-
-```text
- [ Sky | Clouds | Sun ]
- Time of day                        Clouds                           Sun
-  Hour   h  ───●──────── 14:20       Coverage ─────●─── 0.55           Yaw    °  ──●───────
-         [Play]  Day = 24 min ▾      Altitude ──●────── 1800           Pitch  °  ────●─────
-  Cycle     [Static|Cycle|Scripted]  Wind x   ─●─────── 7.5            Strength  ───●──────
-         [Save time of day]          …every cloud field                       [Reset]
- Sky tag  ascension_sky  Open tag    [Undo] [Save clouds]              + Time of day
-  model, rotation, lights, fog_a, fog_b, sky_fog, clear/fallback/indoor colours
-```
-
-| Panel | Shows | Writes through |
-|---|---|---|
-| Sky | the time of day (hour, Play or Pause, speed, cycle type, Save) and the sky tag's fields that matter up front (`SKY_FIELDS`: the dome model and turn, the sky lights' direction, flare, colour and power, the fogs, the atmosphere and fallback colours), found from the open scenario's skies (`ui::sky::sky_tags`); **Open tag** shows every field | `environment::set_hour`, `set_playing`, `set_speed`, `set_kind`, `save`; the field panel (`fields::panel_only`), so an edit, its undo and its scope are any tag field's |
-| Clouds | where the `clds` tag lives, **Add clouds** for a map with none, every cloud field, coverage first (`clouds::fields`: every `sky_clouds::FIELDS` name valued from the tag now); the range is `play::look::control_of`'s. A field changed since the source has the reset mark | each bar or switch is a tag edit (`clouds::set_field`), a colour's swatch one of its three channels (`clouds::set_fields`; the drag's first frame begins one undo step); **Undo** (`clouds::undo`), **Save clouds** (`clouds::save`, into the source) |
-| Sun | yaw and pitch (the sun's or the path's now), strength, **Reset** for a custom sun, then the time of day | `environment::set_sun`, `set_strength`, `reset_sun` |
-
-When a scenario references several sky tags, select the tag in **Sky**
-before editing its fields. Studio shows the full path of the selected tag.
-The selection leaves the sky assignments of the map's areas unchanged.
-
-The panel's rows are the Environment tool's (`ui::light_sky`); both edit
-the `clds` tag ([Clouds and the world as tags](light-lens.md#clouds-and-the-world-as-tags)).
+While something of the sky is picked, **Properties** says what it is and has
+**Take the Sky tool**, whose pane has the day, the sun, the clouds and the air
+([world.md](design/world.md#sky-and-air)).
 
 `view.pick {uv, select?, size?}` answers what a click at `uv` (0 to 1 over
 the picture) would pick, with the same tests in the same order, and with
