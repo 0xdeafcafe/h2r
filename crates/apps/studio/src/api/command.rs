@@ -6,6 +6,7 @@ use studio_proto::{code, method as m};
 use super::{Api, MethodDef, P, Reply, command_methods, err, scenario};
 use crate::App;
 use crate::app::commands::{self, BarEntry, BarTarget, CommandSources};
+use crate::app::assets::AssetId;
 use crate::app::tag_api;
 
 const MAX_ROWS: usize = 500;
@@ -70,6 +71,13 @@ impl Api {
                     .map_err(|e| err(code::INVALID_PARAMS, format!("in: {e} in the level shown")))?,
             ),
         };
+        let users = match p.get("users_of") {
+            None | Some(Value::Null) => None,
+            Some(tag) => match AssetId::parse(&format!("tag:{}", tag.as_str().unwrap_or_default())) {
+                Ok(AssetId::Tag(key)) => Some(super::nodes::index_of(app)?.users_of(&key)),
+                _ => return Err(err(code::INVALID_PARAMS, format!("users_of: {tag} is not a tag (<group>:<path>)"))),
+            },
+        };
         let limit = if method == m::COMMAND_RUN {
             MAX_ROWS
         } else {
@@ -83,15 +91,11 @@ impl Api {
         };
         let mut fresh = CommandSources::default();
         let sources = self.commands.sources.as_mut().unwrap_or(&mut fresh);
-        let rows = commands::command_rows(
-            app,
-            query,
-            within,
-            extras,
-            &self.commands.recent,
-            limit,
-            sources,
-        );
+        let recent = &self.commands.recent;
+        let rows = match &users {
+            Some(users) => commands::user_rows(app, query, users, recent, limit, sources),
+            None => commands::command_rows(app, query, within, extras, recent, limit, sources),
+        };
 
         if method == m::COMMAND_LIST {
             let entries: Vec<Value> = rows.into_iter().map(|row| {

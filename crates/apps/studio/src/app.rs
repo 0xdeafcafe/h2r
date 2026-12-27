@@ -212,6 +212,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
 pub mod material;
@@ -252,6 +253,7 @@ pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
 mod picture_copies;
+pub(crate) mod picture_levels;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;
@@ -323,6 +325,7 @@ pub mod world;
 pub(crate) mod word_match;
 pub mod world_tool;
 mod world_show;
+pub(crate) mod work;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use doc_save::PlaylistPlace;
@@ -776,6 +779,10 @@ pub enum Action {
     /// editor, or open a voice, package, or authored item in its document
     /// (`app::assets`). Tag editors use the supplied map or the open map.
     OpenAsset { asset: String, map: Option<String> },
+    /// Something of Home's **Where you were**, by its id (`app::work`):
+    /// its level, then its page, with the camera and what was picked as
+    /// they were left. `landed` is the second half, once that level is in.
+    OpenWork { id: String, landed: bool },
     /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
@@ -1025,6 +1032,7 @@ impl Action {
                 dirty_map()
             }
             Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
+            Action::OpenWork { id, landed: false } => app.work_opens(id)?.discards(app),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -1301,6 +1309,8 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
     pub(crate) object_lights: object_lights::ObjectLights,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
     pub cinematics: CinematicsTool,
@@ -1470,6 +1480,8 @@ pub struct App {
     doc_trail: navigation::DocTrail,
     /// The levels last opened, for the Tags home's Continue (`app::tags_side`).
     recent_levels: tags_side::RecentLevels,
+    /// Every document that was in front (`app::work`).
+    work: work::Work,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
     /// is not a second one to remember.
     recent_nested: bool,
@@ -1681,6 +1693,7 @@ impl App {
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
+            object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -1733,6 +1746,7 @@ impl App {
             nav: NavHistory::default(),
             doc_trail: Default::default(),
             recent_levels: Default::default(),
+            work: Default::default(),
             recent_nested: false,
             last_tag_export: None,
             last_tag_import: None,
@@ -1768,6 +1782,7 @@ impl App {
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
         self.palettes = palettes::Palettes::at(&root);
+        self.work = work::Work::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -2138,8 +2153,11 @@ impl App {
         let docked = matches!(action, Action::InLevelPanel(_));
         // An action that needs the level it opens runs again once that
         // level lands, when it loads in the background ([`loading`]).
-        let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
-            .then(|| action.clone());
+        let again = match &action {
+            Action::OpenAsset { .. } | Action::OpenFields { .. } => Some(action.clone()),
+            Action::OpenWork { id, landed: false } => Some(Action::OpenWork { id: id.clone(), landed: true }),
+            _ => None,
+        };
         let started = self.loads.generation();
         let open_before: Vec<Doc> = self.tabs().iter().map(|t| t.doc).collect();
         match action {
@@ -2367,6 +2385,7 @@ impl App {
             Action::Undo => self.edit_run(true),
             Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
+            Action::OpenWork { id, landed } => self.open_work(&id, landed),
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),

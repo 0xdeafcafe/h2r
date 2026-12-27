@@ -1,6 +1,6 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), the light of an object's picture (`view.object_light`), partial bakes. Partial bakes are not yet run on a real level.
+Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), the light and the time of an object's picture (`view.object_light`, `view.object_time`), partial bakes. Partial bakes are not yet run on a real level.
 Code: `crates/apps/studio/src/app/object_lights.rs` and `crates/apps/studio/src/app/object_picture.rs` with `object_picture/` (an object's picture), `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
@@ -149,8 +149,8 @@ lit.
 |---|---|
 | World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
 | Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
-| Animation stage, `anim.pose`, the face | base colours alone, with no floor |
-| An object's picture (below) | base colours alone, with no shadow and no floor |
+| Animation stage, the face | base colours alone, with no floor |
+| An object's picture (below), `model.render`, `anim.pose` | base colours and what shines by itself or reflects, with no shadow and no floor |
 | Shader tab, a tag's model preview | base colours alone |
 
 These stay as they are:
@@ -214,7 +214,7 @@ memory, as a save would write them (`App::model_shape_changes`,
 `bsp_edit::geometry_map`). A model no object of the map has is drawn by
 itself, lit as a piece of scenery is.
 
-The plain picture (base maps, one light from the eye, no shadow) stands in
+The plain picture (base maps, one light from the eye, no shadow, no glow) stands in
 while the object is read and its pipelines compile, and says so at its foot.
 It stays where the game's renderer refuses the object, or a save would refuse
 its shape: the foot of the picture says why. A shape that is worked on is
@@ -227,21 +227,54 @@ call waits until the picture is whole. Its answer names the `light`, says in
 `plain: true` a call asks for the plain one, as the Forge palette's small
 pictures and `check.sweep` do.
 
+### What moves in it
+
+A material can move by itself: a glow that swings between two colours, a
+texture that slides. The game's renderer draws it at a time, and Studio has
+one clock for it (`app::object_clock`), so every picture of an object shows
+the same moment.
+
+| Do | Does |
+|---|---|
+| Run, Stop | The clock runs, 30 steps a second as the game's does, or stands. It runs when Studio starts |
+| Drag the time | Stands it there. The number goes from 0 to the longest period in the object, then starts over |
+| T, ⇧T on Model and Clip | Run or stop, an eighth of the period further |
+
+The button and the number are there while something in the picture moves: beside
+the light on Model and Clip, over the picture on Material, under **Lit from** in
+Preview. The card over a tag runs too. The small pictures of a look's versions
+follow the time that was set, and stand while the clock runs.
+
+What the running game drives is as it is at rest: a shield that is hit, a
+light that goes on with an engine
+([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)).
+The plain picture has no glow and no reflection, so nothing in it moves.
+
+`view.object_time {}` reads the clock, `{"seconds": 2}` stands it there and
+`{"running": true}` runs it on. An agent's pictures do not go by it: each takes
+its own `seconds` (0 when left out), so the same call gives the same picture.
+The answer has the `seconds` drawn and the `swing`, the longest period in the
+picture in seconds, null when nothing in it moves.
+
 ### What the pictures share
 
-All the pictures of the window are drawn by one renderer
-(`object_picture::shared`), so its device, pipelines and targets are there
-once:
+The pictures of the window share what draws them (`object_picture::shared`):
 
 | Shared by | What |
 |---|---|
-| Every picture | The renderer, its pipelines and its targets, the unsaved shapes, the light picked |
+| Every picture | The device, the unsaved shapes, the light picked, the clock |
+| Those of one size | A renderer and its targets, for the four sizes drawn last |
 | Those of the same objects of the same map, in the same state | What was read: geometry, textures, the look each object is in |
 | None: each has its own | The texture that shows it and its size, the objects it follows, what it is of, why it is plain or what it lacks |
 
-The renderer's targets are of the last size drawn, so a picture is laid into
-its own texture before another is drawn. A read goes when the last picture of
+A renderer makes its targets again at another size, so pictures of up to four
+sizes run at once at one draw each. A fifth size takes over the renderer not
+used for longest, which keeps its pipelines. A picture is laid into its own
+texture before another of its size is drawn. A read goes when the last picture of
 it does. A picture of a model and one of an object that has it are two reads.
+
+Pictures of one object in different looks share its read. The last eight looks
+of it are kept, so going from one to another each frame makes none again.
 
 An agent's pictures have a device and a renderer of their own
 (`object_picture::offscreen`), made by the first call, and keep the last four

@@ -250,6 +250,20 @@ fn light_row(cx: &mut Cx<'_, '_>, w: f32) -> f32 {
     size::PANE_TOOLS
 }
 
+/// The clock of what moves by itself in the picture. How tall the row is.
+fn time_row(cx: &mut Cx<'_, '_>, w: f32) -> f32 {
+    let Some(swing) = cx.studio.tags.model.swing() else { return 0.0 };
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    lit_by::run_tool(cx, "tag-preview-runs", Bound::None);
+    let from = x + space::ICON + size::TOOL + bar::NEXT;
+    ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::FIELD)]);
+    lit_by::time_field(cx, "tag-preview-time", (x + w - space::ICON - from).max(size::TOOL), swing);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+    size::PANE_TOOLS
+}
+
 /// The variant shown and the parts picked over it. How tall the row is.
 fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, w: f32) -> f32 {
     let parts: Vec<_> = setup.regions.iter().filter(|r| r.permutations.len() > 1).collect();
@@ -317,7 +331,7 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
             return;
         }
     };
-    let row = setup_row(ui, cx.app, id, &setup, w) + light_row(cx, w);
+    let row = setup_row(ui, cx.app, id, &setup, w) + light_row(cx, w) + time_row(cx, w);
     let [x, y] = ui.cursor_screen_pos();
     let room = [w, (h - row).max(1.0)];
     let studio = &mut *cx.studio;
@@ -436,7 +450,7 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             }
             if let Some(_list) = menu::popup(ui, ROUNDS) {
                 for (n, round) in all.iter().enumerate() {
-                    if MenuRow::new(&format!("tag-preview-round-{n}"), &format!("Track {}", round.name)).does("Opens this track of the looping sound").icon(Icon::Wave).show(ui) {
+                    if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
                         cx.actions.push(open(round.into));
                     }
                 }

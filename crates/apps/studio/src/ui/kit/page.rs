@@ -20,6 +20,7 @@ use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
+use super::portrait::{self, Portrait};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
@@ -43,7 +44,7 @@ mod steer;
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 12] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Start and splash", "Colour", "Steer in 3D",
+    "Home and splash", "Colour", "Steer in 3D",
 ];
 
 /// A state a specimen is held in.
@@ -125,7 +126,6 @@ struct Sample {
     wheels: bool,
     lit: usize,
     tab: usize,
-    head: usize,
     split: f32,
     boards: boards::Boards,
     steer: steer::Steer,
@@ -162,7 +162,6 @@ impl Default for Sample {
             wheels: true,
             lit: 0,
             tab: 1,
-            head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
             steer: steer::Steer::default(),
@@ -215,7 +214,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            9 => start::draw(ui, fonts, &mut s.head),
+            9 => start::draw(ui, fonts),
             10 => colours::draw(ui, &mut s.colours),
             _ => steer::draw(ui, &mut s.steer),
         }
@@ -689,6 +688,16 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
         });
+        row("Card of hardware", &mut |state| {
+            let tip = Tip::new("Quest", "The game in the headset, with no Mac");
+            let card = Card { id: "hardware", tip, note: "Built 2 h ago", picture: None, icon: Icon::Headset, selected: state.on(), off: state.off() };
+            card.drawn(ui, COLUMN - 8.0, 48.0, |at, room| portrait::draw(ui, Portrait::Headset, at, room, state.on()));
+        });
+        row("Card in a set", &mut |state| {
+            let tip = Tip::new("Low gravity", "Everything falls slowly");
+            let card = Card { id: "member", tip, note: "Everything falls slowly", picture: None, icon: Icon::Skull, selected: state.on(), off: state.off() };
+            card.member(ui, COLUMN - 8.0, state != State::Off, &Tip::new("In the set", "Puts it in the set or takes it out"));
+        });
         row("Small card", &mut |state| {
             let tip = Tip::new("minor", "Puts it on the look");
             Card { id: "small", tip, note: "minor damage", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.small(ui, SMALL[0], "");
@@ -944,6 +953,10 @@ fn floats(ui: &Ui) {
         for (level, words) in Level::ALL.into_iter().zip(["The level was read in 0.9 s", "Saved to My package", "Two spawns are inside a wall", "The tag could not be read"]) {
             feedback::message(ui, level, words, 260.0);
         }
+        heading(ui, "How a change stands");
+        feedback::state(ui, "kit-state", None, &Tip::new("Sent \u{b7} Next spawn", "The next one the game makes uses the new value."));
+        ui.same_line();
+        feedback::state(ui, "kit-state-bad", Some(Level::Warning), &Tip::new("Not sent", "The game holds another value."));
         heading(ui, "Progress");
         feedback::progress(ui, 260.0, Some(0.62));
         ui.dummy([1.0, space::EDGE]);

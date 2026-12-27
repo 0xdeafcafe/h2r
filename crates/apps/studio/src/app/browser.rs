@@ -57,6 +57,7 @@ mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod effect_edit;
 pub mod encounters;
 pub mod encounters_live;
 pub mod env_tab;
@@ -69,6 +70,7 @@ pub mod field_range;
 pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
+pub mod fx;
 /// The game type page: its lenses, and where its script is saved.
 pub mod game_setup {
     pub mod game_type;
@@ -118,6 +120,7 @@ pub mod package_doc {
     pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
+pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
 pub mod panes;
@@ -312,6 +315,8 @@ pub enum Action {
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
     Mix(mixes::MixAction),
+    /// What is done to an effect, or to a particle's own curves.
+    Effect(effect_edit::EffectAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -445,7 +450,13 @@ pub struct App {
     pub mixes: mixes::Mixes,
     /// The sound read last, and what plays.
     pub audition: audition::Audition,
+    /// What was copied of an effect.
+    pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// What the last edit of an effect made, for its screen to pick.
+    pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -519,7 +530,10 @@ impl App {
             unkept: None,
             mixes: Default::default(),
             audition: Default::default(),
+            effect_clip: None,
+            effect_made: None,
             art_reads: Default::default(),
+            object_clock: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
             tables: Default::default(),
@@ -823,6 +837,7 @@ impl App {
                 }
             }
             Action::Mix(action) => self.run_mix(action),
+            Action::Effect(action) => self.run_effect(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);

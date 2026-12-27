@@ -1,7 +1,7 @@
 //! Exercise the real key route and click the menu buttons at their drawn positions.
 use super::tagdata_1::{disc_map, find_tag, open_data};
 use super::*;
-use crate::app::tag_tests;
+use crate::app::{Action, tag_tests};
 use dear_imgui_rs::Key;
 use map::TagId;
 use serde_json::json;
@@ -53,6 +53,172 @@ fn down_five_edit_tab_and_escape_keeps_the_value_and_cursor() -> Result<()> {
     assert_eq!(app.tags.read(tag, base + 0x14, 4).unwrap(), sixth, "Escape cancels the next row's edit");
     assert!(h.studio.tags.panel.cursor_on(base + 0x14));
     assert!(!h.studio.tags.panel.editing_row());
+    Ok(())
+}
+
+/// Every part of a row is reached and used from the keys alone: each number
+/// of a run, a reference's buttons, a colour's alpha, a string ID's button,
+/// and the fields nothing names under the line that folds them.
+#[test]
+fn every_part_of_a_row_is_reached_from_the_keys() -> Result<()> {
+    use tags::registry::Registry;
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n  0x10 tagref\n  0x1c string\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("parts", "group weap 0x40
+  0x0 f32[3] place axes=x|y|z
+  0xc u32 count
+  0x10 tagref item groups=itmc
+  0x18 u32 tint view=argb8
+  0x1c string label
+  0x20 unknown 0x20
+").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else { return Ok(()) };
+    let temp = crate::app::shell_tests::Temp::new("tagdata-4-parts");
+    let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::map(), registry);
+    let (tag, base, kit) = (tag_tests::weap_id(), tag_tests::WEAP, scenario_edit::fixture::id(3));
+    h.frames(&mut app, 4)?;
+    open_data(&mut h, &mut app, tag, false)?;
+    h.frames(&mut app, 6)?;
+    let press = |h: &mut Headless, app: &mut App, key: Key, times: usize| -> Result<()> {
+        for _ in 0..times {
+            h.step(app, &Step::Key(key, 1))?;
+            h.frames(app, 2)?;
+        }
+        Ok(())
+    };
+    let word = |app: &App, at: u32| u32::from_le_bytes(app.tags.read(tag, base + at, 4).unwrap().try_into().unwrap());
+    let on = |h: &Headless, at: u32, part: usize| {
+        let p = &h.studio.tags.panel;
+        assert!(p.cursor_on(base + at) && p.cursor_part() == part, "at {} part {}, not {at:#x} part {part}", p.cursor_at(), p.cursor_part());
+    };
+
+    // Right goes along the run, Return types in the one with the ring, and
+    // Tab goes to the next of them before it goes to the next row.
+    press(&mut h, &mut app, Key::DownArrow, 1)?;
+    on(&h, 0, 0);
+    press(&mut h, &mut app, Key::RightArrow, 1)?;
+    on(&h, 0, 1);
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    h.step(&mut app, &Step::Type("7".into()))?;
+    press(&mut h, &mut app, Key::Tab, 1)?;
+    on(&h, 0, 2);
+    h.step(&mut app, &Step::Type("8".into()))?;
+    press(&mut h, &mut app, Key::Tab, 1)?;
+    on(&h, 0xc, 0);
+    assert_eq!([word(&app, 0), word(&app, 4), word(&app, 8)], [2.5f32, 7.0, 8.0].map(f32::to_bits), "x is kept, y and z are typed");
+    // Tab back goes to the last of them.
+    h.hold(Key::ModShift, true);
+    press(&mut h, &mut app, Key::Tab, 1)?;
+    h.hold(Key::ModShift, false);
+    on(&h, 0, 2);
+    press(&mut h, &mut app, Key::Escape, 1)?;
+
+    // The reference: Clear is its last button, and Backspace clears it too.
+    press(&mut h, &mut app, Key::DownArrow, 2)?;
+    on(&h, 0x10, 0);
+    assert_eq!(word(&app, 0x14), kit.0);
+    press(&mut h, &mut app, Key::RightArrow, 3)?;
+    on(&h, 0x10, 2);
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    assert_eq!(word(&app, 0x14), u32::MAX, "cleared from its button");
+    app.dispatch(Action::Undo);
+    h.frames(&mut app, 2)?;
+    assert_eq!(word(&app, 0x14), kit.0, "one undo step");
+    press(&mut h, &mut app, Key::Backspace, 1)?;
+    assert_eq!(word(&app, 0x14), u32::MAX, "cleared from the key");
+    app.dispatch(Action::Undo);
+    h.frames(&mut app, 2)?;
+
+    // A colour's alpha.
+    press(&mut h, &mut app, Key::DownArrow, 1)?;
+    on(&h, 0x18, 0);
+    let tint = word(&app, 0x18);
+    press(&mut h, &mut app, Key::RightArrow, 1)?;
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    h.step(&mut app, &Step::Type("0.5".into()))?;
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    assert_eq!(word(&app, 0x18) & 0xff_ffff, tint & 0xff_ffff, "the colour is kept");
+    assert!([0x7f, 0x80].contains(&(word(&app, 0x18) >> 24)), "its alpha is typed: {:#x}", word(&app, 0x18));
+
+    // What uses the string.
+    press(&mut h, &mut app, Key::DownArrow, 1)?;
+    press(&mut h, &mut app, Key::RightArrow, 1)?;
+    on(&h, 0x1c, 1);
+
+    // The fields nothing names open from the line over them.
+    press(&mut h, &mut app, Key::DownArrow, 1)?;
+    assert!(h.studio.tags.panel.cursor_at().contains("Unnamed"), "{}", h.studio.tags.panel.cursor_at());
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    press(&mut h, &mut app, Key::DownArrow, 1)?;
+    on(&h, 0x20, 0);
+    press(&mut h, &mut app, Key::UpArrow, 1)?;
+    press(&mut h, &mut app, Key::LeftArrow, 1)?;
+
+    // The reference opens from its own button.
+    press(&mut h, &mut app, Key::UpArrow, 3)?;
+    on(&h, 0x10, 0);
+    press(&mut h, &mut app, Key::RightArrow, 1)?;
+    press(&mut h, &mut app, Key::Enter, 1)?;
+    h.frames(&mut app, 4)?;
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+    Ok(())
+}
+
+/// A number outside its field's range is refused, and Option and Return,
+/// Return writes it all the same, as one undo step.
+#[test]
+fn a_number_out_of_range_can_be_kept_anyway() -> Result<()> {
+    use tags::registry::Registry;
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("ranges", "group weap 0x40
+  0x0 f32[3] place axes=x|y|z min=0 max=1
+  0xc u32 count min=0 max=10
+").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else { return Ok(()) };
+    let temp = crate::app::shell_tests::Temp::new("tagdata-4-ranges");
+    let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::map(), registry);
+    let (tag, base) = (tag_tests::weap_id(), tag_tests::WEAP);
+    h.frames(&mut app, 4)?;
+    open_data(&mut h, &mut app, tag, false)?;
+    h.frames(&mut app, 6)?;
+    let press = |h: &mut Headless, app: &mut App, key: Key| -> Result<()> {
+        h.step(app, &Step::Key(key, 1))?;
+        h.frames(app, 2)
+    };
+    let word = |app: &App, at: u32| u32::from_le_bytes(app.tags.read(tag, base + at, 4).unwrap().try_into().unwrap());
+    // How far right and down of the first box, what is typed and what it is.
+    for (at, right, typed, kept) in [(0x4, 1, "1.5", 1.5f32.to_bits()), (0xc, 0, "12", 12)] {
+        press(&mut h, &mut app, Key::DownArrow)?;
+        for _ in 0..right {
+            press(&mut h, &mut app, Key::RightArrow)?;
+        }
+        let (was, x) = (word(&app, at), word(&app, 0));
+        press(&mut h, &mut app, Key::Enter)?;
+        h.step(&mut app, &Step::Type(typed.into()))?;
+        press(&mut h, &mut app, Key::Enter)?;
+        assert_eq!(word(&app, at), was, "{typed} is out of range");
+        h.hold(Key::ModAlt, true);
+        press(&mut h, &mut app, Key::Enter)?;
+        h.hold(Key::ModAlt, false);
+        h.frames(&mut app, 2)?;
+        h.step(&mut app, &Step::Click("###keep-anyway".into(), Button::Left))?;
+        h.frames(&mut app, 3)?;
+        assert_eq!((word(&app, at), word(&app, 0)), (kept, x), "only that number is written");
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2)?;
+        assert_eq!(word(&app, at), was, "one undo step");
+    }
     Ok(())
 }
 

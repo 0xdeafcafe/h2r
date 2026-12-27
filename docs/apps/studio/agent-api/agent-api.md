@@ -106,13 +106,13 @@ After a run that did not end, Studio starts safe and holds the last
 session back ([frame.md](../frame.md#the-session-and-a-safe-start)).
 `session.status` reads the offer as `safe_start`: `null` when there is
 none, else `{held}`, with `held` true when a session waits for Restore.
-`session.safe_start {choice}` answers it as the Start Page's buttons do
+`session.safe_start {choice}` answers it as Home's buttons do
 (`api/mod.rs`, `app/restore.rs`):
 
 | `choice` | Effect | Answer |
 |---|---|---|
 | `safe` | `App::keep_safe_start`: the default layout stays and no game starts; the next clean close writes over the held session | `restored: false` |
-| `restore` | `App::restore_after_crash`: the Start Page's Carry on for the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
+| `restore` | `App::restore_after_crash`: Home's Carry on for the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
 
 Each answer also gives `tool` and `home` as they stand after it. With no
 offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
@@ -121,12 +121,12 @@ offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
 
 ## get_started.read and get_started.continue
 
-The Start Page as the window shows it ([home.md](../home.md#home),
+Home as the window shows it ([home.md](../home.md#home),
 `api/mod.rs`). `get_started.read {}` answers `home`, `attention`, `content` (the
 install's `state`: `looking`, `empty`, `installing`, `missing_content` or
 `ready`, with `levels`, `to_import`, `installing` and `source_open`),
 `safe_start` as `session.status` has it, `continue` and
-`continue_failed`. `continue` is `null` when no session is held, else
+`continue_failed` and `work`. `continue` is `null` when no session is held, else
 what **Carry on** reopens (`title`, `line`, `source`, `level`, `package`,
 `repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
 keep it off and the parts `left_out`.
@@ -142,6 +142,17 @@ An empty array means no such row shows. Reading it starts no repairs.
 answers the plan it applied with `home` and `tool`. It never starts the
 game. It is `REFUSED`, with the blockers, when the session does not
 check out or none is held. `api/tests/gate1_tests.rs` tests both.
+
+`work` is [Where you were](../home.md#where-you-were), the newest first: `id`,
+`title`, `kind`, `map`, `package`, `at` (seconds since 1970), `near`,
+`unsaved` and `changes`, what was changed in it in words.
+
+| Call | Does |
+|---|---|
+| `get_started.open {id}` | Opens the row where it was left, as a double press does. A level that loads in the background lands after the answer |
+| `get_started.forget {id}` | Takes the row off the list. No file is changed |
+
+Both are `REFUSED` for an `id` that is not on the list.
 
 ## content.list
 
@@ -714,7 +725,7 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 ### Pixels
 
-`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
+`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view`, `pixels.stripe`, `pixels.seen`, `pixels.levels` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
 
 ### Pictures into a package
 

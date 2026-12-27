@@ -27,7 +27,7 @@ use crate::voice::clone::{CloneVoice, TRAINED};
 use crate::voice::dataset::{
     self, CHARACTERS, Decoded, DialogueSound, LineSource, Options, Rules, TextFrom,
 };
-use crate::voice::maker::{Lesson, Maker, NEEDS_MINUTES};
+use crate::voice::maker::{Lesson, NEEDS_MINUTES};
 use crate::voice::sidecar::{Backend, Launcher, Progress};
 use crate::voice::{Engine, VoiceError, write_atomic};
 

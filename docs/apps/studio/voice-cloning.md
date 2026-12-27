@@ -59,7 +59,7 @@ committed, and the model runs locally with the network off.
    measured by `sound.measure`'s meter), saved under
    `<data root>/voices/<character>/lines` (or `clips/<clip>.wav`), and
    played. `voice.commit` keeps a clip as it does a Fish line: a `sound` item of
-   the edit target with `tag`, or a file in the checkout with `clip`.
+   the edit target, or with `clip` and `repo` a file in the checkout.
 
 ### Naming a character
 
@@ -357,17 +357,19 @@ alone with why, and the next run asks the failed rows again.
 lines as `sound` items in the edit target. Each item's identity is its target sound or clip
 name. A tag names a sound as a whole, including every permutation.
 
-A line with a tag gets its settings beside its WAV (`voice_batch_keep`), with
-the mouth heard in it:
+A kept line gets its settings beside its WAV (`App::keep_line`), with the
+mouth heard in it. `voice.commit` keeps a line into a package the same way,
+except that a `class` given with its `tag` goes before the one below:
 
 | The tag is | Class | Levels |
 |---|---|---|
 | a sound of the game | the replaced sound's own, kept at the build (`replace: true`) | those that have the sound |
-| any other path | `mission_dialog`, or the one chosen for the line since | every level |
+| any other path, or none (an output name) | `mission_dialog`, or the one chosen for the line since | every level |
 
-The levels come from the Index. With no Index they are the open level, when it
-has the sound, else the level the voice's own copy of the line was read from.
-A line with only an output name is a WAV with no class.
+The levels come from the Index (`App::levels_with_line`). With no Index they
+are the open level, when it has the sound, else the levels the voices'
+datasets read the line from. A new line that is heard instead of a sound of
+the game (`replaces`) is for the same levels.
 
 A row needs an output name or a game line to replace (`Batch::blocked`). A row's failure is shown as a sentence
 (`voice::readable`): a known failure says what to do, a

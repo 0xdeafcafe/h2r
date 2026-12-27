@@ -35,5 +35,5 @@ pub use mix::{Behind, Mixer};
 pub use mouths::Mouths;
 pub use pool::{Audio, Loading, Pool};
 pub use project::{History, Project};
-pub use target::{Looping, Target};
+pub use target::{Looping, Target, When};
 pub use wave::Wave;

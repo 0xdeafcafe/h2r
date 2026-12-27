@@ -9,6 +9,8 @@
 //! The lists come from the functions here, which `tag.choices` returns
 //! too, so the agent API sees the dialog's list.
 use crate::ui::controls;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::tips::Bound;
 use ::tags::registry::{Field, Kind};
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use map::{FourCC, TagId};
@@ -290,7 +292,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
                 }
             }
             ui.separator();
-            done |= theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
+            done |= cancel(ui);
         }
         _ => done = true,
     }
@@ -368,6 +370,11 @@ fn pick(open: &Open, bytes: Vec<u8>, actions: &mut Vec<Action>) {
     actions.push(Action::Tag(TagAction::Seal));
 }
 
+/// Closes the dialog and leaves the field as it is. Whether it was pressed.
+fn cancel(ui: &Ui) -> bool {
+    Button::new("pick-cancel", "Cancel", "Leaves the field as it is").key(Bound::Own("Escape")).show(ui)
+}
+
 /// The row menu can still set an unnamed value without adding a numeric
 /// option to a list of names.
 fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut Vec<Action>, opening: bool) -> bool {
@@ -380,7 +387,8 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         .auto_select_all(true)
         .enter_returns_true(true)
         .build();
-    if entered | theme::button(ui, "Set##pick-number-set", theme::ButtonKind::Primary) {
+    let set = Button::new("pick-number-set", "Set", "Stores the number").tone(Tone::Primary).key(Bound::Own("Return"));
+    if entered | set.show(ui) {
         match number(&open.number, n) {
             Ok(v) => {
                 pick(open, v.to_le_bytes()[..n].to_vec(), actions);
@@ -390,7 +398,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         }
     }
     ui.same_line();
-    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
+    let cancel = cancel(ui);
     if let Some(why) = &open.problem {
         ui.text_colored(theme::WARN, why);
     }
@@ -527,17 +535,16 @@ fn reference(
     let target = open.cursor.and_then(|i| list.get(i)).map(|t| t.id)
         .or_else(|| doc.tag(TagId(current)).map(|t| t.id));
     let mut done = false;
-    if controls::action_off(ui, "Open in tab", "pick-open", target.is_none().then_some("Highlight a tag to open it"))
+    let beside = Button::new("pick-open", "Open in tab", "Opens the highlighted tag, else the field's, in a tab beside. The field keeps its tag")
+        .off(target.is_none().then_some("Highlight a tag to open it"));
+    if beside.show(ui)
         && let Some(id) = target
     {
         actions.push(Action::OpenTagBeside(id));
         done = true;
     }
-    if ui.is_item_hovered() && target.is_some() {
-        ui.set_item_tooltip("Open the highlighted tag (else the field's) in a tab beside; the field keeps its tag");
-    }
     ui.same_line();
-    done |= theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
+    done |= cancel(ui);
     let Some((g, id)) = chosen else {
         return done;
     };

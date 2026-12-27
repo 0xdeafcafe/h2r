@@ -1,7 +1,7 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
 Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/screens/game_content/` (Game content), `ui/screens/game_type/presets/` (the Presets lens; `lines.rs` is what its form has in it), `ui/screens/setup/` (Skulls, Campaigns), `ui/screens/world/mode/` (what Firefight and Siege ask of a level), `ui/screens/game_type/` (the game type screen; `map.rs` is its Map setup), `app/commands/catalogue.rs` (the Content rows and command pane rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
@@ -52,31 +52,15 @@ Game content
 +----------------------+---------------------------------------------+-----------------------+
 
 Game type page: Slayer, Presets lens
-+-------------------------------------------------------------------------------+
-|                                               [Rules|Presets|Map setup]       |
-| Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
-| ▌SWAT      11 changed │ Shields: None · Starting weapon: Battle Rifle ·      |
-|  Duel       5 changed │ Motion sensor off · Score to win: 50 · Time limit…   |
-|                       │ Name          [SWAT              ]                    |
-| [+ New preset]        │ About         [No shields, no motion sensor…     ]    |
-| [Start from…]         │ ⓘ Built-in settings: a disc gives… [Open disc or map…]|
-|                       │ ⌄ Match options 5                                      |
-|                       │▌Score to win  [50] ················ ↺ Game type: 25  |
-|                       │ Time limit (seconds) [480]  8 minutes                  |
-|                       │ Lives per round      [0]    Unlimited                  |
-+-------------------------------------------------------------------------------+
-
-Firefight (a pane of the World)      Siege (a pane of the World)
-+--------------------------------+   +--------------------------------+
-| [Save]       [Test my waves]   |   | [Save]       [Walk phases]     |
-| where it is saved              |   | where it is saved              |
-| Show  [x] Marks in the picture |   | Show  [x] Marks in the picture |
-| v What it needs       4 of 5   |   | v What it needs       5 of 6   |
-| v Places                       |   | v Phases                       |
-| v Crates                       |   | v Phase 1: sites, starts, gates|
-| v Waves: a round, its squads   |   | v The last walk                |
-| v The whole set: lives, skulls |   |                                |
-+--------------------------------+   +--------------------------------+
++----------------------+--------------------------------------------------------------------+
+| Presets              | New Start | Copy Delete | Play Export | Only    [Rules|Presets|Map setup] |
+|  SWAT     11 changed | Name                  [SWAT                                    ]    |
+|  Duel      5 changed | Description           [No shields, no motion sensor             ]    |
+|                      | Shields: None · Starting weapon: Battle Rifle · Motion sensor off  |
+|                      | v Match options 5, 1 changed                                       |
+|                      || Score to win         [50                                       ] was 25 |
+|                      |  Time limit (seconds) [480                             8 minutes]   |
++----------------------+--------------------------------------------------------------------+
 ```
 
 ## How it works
@@ -87,28 +71,30 @@ The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
 index 15 (`content::skull_set::KEYS`).
 
-Over the cards a stat line counts the skulls on (**None on**, **3 on**)
-and the skulls there are. The cards come under **Halo 2 skulls** and
-**Custom skulls**. A card has its on box at its top left, its tier
-(**Gold**, **Silver**, **Custom**) faint at its top right, the skull in
-its tier's colour, bright while it is on, and its name at its foot. The
-cards share the pane's width (at least 104 points each, 80 high, no empty
-strip after the last column, so the custom skulls start in sight at 900
-by 700), and a name takes two lines before it is cut, whole on hover.
+```
++------------------+--------------------------------------------+----------------------+
+| Skull sets       | New                                        | Properties           |
+|  Floaty        2 | Halo 2's skulls                            | v Skull set  2 skulls|
+|  Winter Storm  1 | [ Anger      [x] ] [ Assassins       [ ] ] |   Name  [Floaty    ] |
+|                  | [ Black Eye  [ ] ] [ Blind           [ ] ] |   Saves to  skulls/..|
+|                  | This game's skulls                         | v Low gravity        |
+|                  | [ Low gravity [x]] [ Fall damage     [ ] ] |   In the set  [x] On |
+|                  |                                            | v Effect             |
+|                  |                                            |   Gravity  [0.30 x]= |
++------------------+--------------------------------------------+----------------------+
+```
 
-The on box turns the skull on or off; a click anywhere else on the card
-selects it, apart from whether it is on (`ui::game_setup::skull_card`).
-On and selected look nothing alike: a skull that is on has its card
-tinted in the accent with an accent edge and a tick; the selected card,
-the one the inspector changes, has a plain light outline whether it is on
-or off. Double-click also turns it on or off. A set name wider than its
-field is whole on hover.
+A card has the skull's name, what it does, and at its right the box that
+says whether the set has it (`Card::member`). A press on the box turns the
+skull on or off; a press on the rest of the card picks it, and a double
+press does what the box does. The cards share the width of the page.
 
-The inspector shows the selected skull:
-its switch, what it does, its tier, whether a multiplayer game may name it
-(`live_proto::skulls::MULTIPLAYER`) and the level that stocks it. For our
-skulls it also shows the effect's dials as value bars. A dial's default is
-the effect's constant (`game_core::skulls_custom`).
+**Properties** has the set (its name and where it saves) and the skull
+picked: its box, what it does, its tier, whether a multiplayer game may
+name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
+Our skulls have the effect's dials too, each a number that is dragged or
+typed, with the mark that says it was moved and puts it back. A dial's
+default is the effect's constant (`game_core::skulls_custom`).
 
 Edit > Undo and Redo, and Cmd+Z, while the page is in front take the
 set's own history (`SkullsPage::steps`): a switch is a step, the letters of
@@ -143,11 +129,12 @@ in a campaign on one console; co-op keeps the defaults.
 
 #### Where a set or a campaign saves
 
-The Skulls and Campaigns pages show under **Save** the file it writes and
-the package (`App::skulls_destination`, `App::campaign_destination`).
-Why Save is off is said under it in words (`ui::game_setup::save_reason`).
+Each page's **Properties** says under the name which file Save writes and
+in which package (`App::skulls_destination`, `App::campaign_destination`),
+and the status bar says it too. Why Save can't work is said there in words
+(`ui::screens::setup::saves`).
 With no edit target Save goes to Unsorted (`scratch`), as every other Save
-does (`App::save_package`), and the place under it names Unsorted.
+does (`App::save_package`), and the place names Unsorted.
 
 A page's saved list and where Save writes are read again after a write
 (`GameSetup::written`) and when the edit target changes.
@@ -155,27 +142,23 @@ A page's saved list and where Save writes are read again after a write
 Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
 (`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
-one's key. When the file holds a different one, **Save** is off and the
-page offers **Save as** a copy under a free name (`Winter-Storm 2`, key
+one's key. When the file holds a different one, Save refuses and
+**Properties** offers **Save as** a copy under a free name (`Winter-Storm 2`, key
 `tour_2`) or **Replace** naming the one it overwrites (`SaveAs`).
 `skulls.save` and `campaign.save` refuse with that name, unless
 `replace` makes the page's choice: `true` is Replace, `false` the copy.
 
-Each page's left pane heads its form with **Skull set** or **Campaign**
-and, while it has unsaved edits, **Unsaved changes** beside the heading;
-**New** and **Save** keep a row of their own. Every field keeps its
-label (Name; a campaign's key as **Folder**, its folder in the package)
-above it at any width. With nothing saved, **Saved sets** and **Saved
-campaigns** carry the one line **None in your packages yet** rather than
-a prompt of their own.
+Each page's left pane lists the saved ones, with how many skulls or
+missions each has; a press opens one. **New** is in the page's bar, and
+Save is the window's own (Cmd+S).
 
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
 `campaign.pending`). Cancel keeps the draft and its selection. While
 Save cannot work (a campaign with no mission: `App::setup_save_refusal`,
 the page's own reason), the question says why and offers no Save: its
-first choice goes back to the page with the draft kept (**Return to add a
-mission**, else **Keep editing**), beside **Discard**.
+first choice goes back to the page with the draft kept (**Add a
+mission**, else **Go back to it**), beside **Discard**.
 
 With no package chosen yet, the question's Save asks which, as every Save does
 (`App::hold_target_save`): the question steps aside for the picker and
@@ -242,9 +225,8 @@ World with the same pane beside the picture (`ui/screens/game_type/map.rs`):
 | Presets | the file's presets and the selected one's form | the same file |
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
-Rules and Presets are one file: one dirty mark (Presets adds the numbers
-typed and not yet entered) and one Save (`App::game_type_save`), which
-commits those numbers first (`App::presets_flush`). Map setup has its own.
+Rules and Presets are one file: one dirty mark and one Save
+(`App::game_type_save`). Map setup has its own.
 
 A built-in or example script opens clean:
 it is dirty only once edited, so closing or quitting over an untouched one
@@ -279,32 +261,18 @@ is written back into that text (`Preset` → `rules::preset::render` →
 
 | Area | Holds |
 |---|---|
-| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it changes faint at its right (**11 changed**, counted as **Changed** counts the form's rows: `ui::game_presets::shown_values`; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those, **No changes** only for one that sets nothing; its about and those values as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
-| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes, wrapped and never cut (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560, two lines tall with its words wrapped; Enter commits it, as one line); with no disc one blue line, **Built-in settings: a disc gives the game's own names and ranges**, with **Open disc or map…** beside it; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+| Bar | **New preset** (a free name, nothing set), **Start from** (a copy of one of the file's, or a `.h2variant` file), **Duplicate**, **Delete** (Undo brings it back, so nothing asks), **Play it**, **Export**, and **Only what it changes**. At 32 presets nothing more can be added |
+| **Presets** pane | a row a preset in source order, with how many values it changes (**11 changed**; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those; **No changes** only for one that sets nothing). Its tooltip has its description and those values |
+| Form | **Name** and **Description**, stored when the field is left; what the preset changes in a line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**); with no disc, a line that says so and **Open a disc or a map**; the record's settings in the variant's sections (`Schema::pages_for`), each open when it holds a value the preset sets; then **The script's options** |
 
-**Changed** shows only the values the preset sets, every section holding
-one open, and counts what it shows (`game_presets::shown_values`): a
-value set by a line no source names is in neither count, and Changed
-says how many such lines there are and that Rules shows them.
+**Only what it changes** leaves out every value the preset does not set. A
+value set by a line no source names is in neither count: the form says how
+many such lines there are and that Rules shows them.
 
-A preset that sets nothing shown says so there with **Show all values**. A
-number's meaning follows the text as it is typed (600 reads **10
-minutes** before Enter). **Start from…** is a menu: **The game type's own values** (New
-preset), **A copy of** each preset (`Duplicate` of it), and **A .h2variant
-file…** (Import).
-
-Every row of the form stands on one label column, as wide as its widest
-label needs and at most 45 % of the form (`controls::section_column`). A
-value the preset sets has a 3 pt accent bar left of its label and its
-label bright. The values stand on one column, at most 280 points
-(`Columns`), and after it, in a column of their own, a value the preset
-changes has **↺**, which puts back the game type's own value (the one the
-script makes with no preset, `App::preset_defaults`) and so takes the
-line out of the preset, and that value faint (**Game type: 25**). A value
-the preset leaves has a dim label: it is the game type's own.
-
-A faint dotted leader runs from a short control (a switch, a number) to
-**↺**, so the two read as one row.
+A value the preset changes has the kit's mark of a change, and after it what
+the game type has (**was 25**: what the script makes with no preset,
+`App::preset_defaults`). A press on those words puts it back, and so
+takes the line out of the preset.
 
 The form is a `variants::VariantEditor` over the record the preset makes
 (`variants::game_type::record_for_preset`, opened with
@@ -312,22 +280,15 @@ The form is a `variants::VariantEditor` over the record the preset makes
 preset's lines (`game_type::preset_of`), refusing a change the preset
 cannot hold.
 
-Each setting gets the control its values call for (`game_presets::control_of`):
+Each setting gets the control its values call for (`presets/lines.rs`,
+`control_of`):
 
 | Setting | Control | Read from |
 |---|---|---|
-| two values, off and on | switch | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
-| named values (shields, vehicle sets, respawn modifier) | menu of the names, at most 280 points | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
-| more than 10 named values (the weapons) | a field that opens a picker: a search, **General** (Map Default, None, Random) then the rest **A to Z**, the value held marked; Escape closes it with nothing picked (`game_presets::pick_dialog`) | as above |
-| rounds | menu: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
-| a real number | number field, 96 points, the unit in its label (**Time limit (seconds)**), and faint beside it what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
-
-A number field keeps what is typed, one draft per setting
-(`PresetsPage::drafts`), and commits it on Enter, Tab or a click
-elsewhere; Escape puts back the value. It shows no range until it
-refuses a value: text outside what the setting holds
-(`presets::setting_bounds`) stays at its field, why under it in red, and
-blocks Save, Export and Playtest until corrected.
+| two values, off and on | a box | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
+| named values (shields, vehicle sets, respawn modifier) | a list of the names. More than 10 of them (the weapons) have the names that are no one choice first (Map Default, None, Random), then the rest from A to Z, and a long list has a search | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
+| rounds | a list: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
+| a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Time limit (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
 
 Without the disc's definitions the sections are the built-in model's
 (`variants::schema::FALLBACK_SECTIONS`, one per setting:
@@ -336,12 +297,13 @@ Without the disc's definitions the sections are the built-in model's
 (`Setting <n>`, `presets::unidentified`) has no row: the form leaves its
 value as the preset has it, and the Rules lens shows a line that sets one.
 
-Each change is one step of the lens's own history (`PresetsPage::steps`):
+Each change is one step of the lens's own history (`PresetsPage::steps`), and
+a value dragged is one for all it went through (`PresetsPage::seal`):
 Edit > Undo and Redo, and Cmd+Z, while the lens is in front put back the
 script's text before it. Typing in the Rules lens ends that history, so
 an Undo there is the text's own.
 
-**Playtest** writes the preset as a `.h2variant` to Studio's cache
+**Play it** writes the preset as a `.h2variant` to Studio's cache
 (`<temp>/h2studio-presets/`) and starts it in Launch on the open level.
 **Export** writes the same file where the user picks, the script's
 source with it (`game_type::from_preset`). **Import** makes a preset of
@@ -349,18 +311,14 @@ this file from a `.h2variant`: the values that differ from the defaults,
 under its name or a free one (`game_type::import`); a variant of another
 game type is refused.
 
-A source that does not build shows its first error before anything else
-(`game_presets::script_error`): a red band, **Line 6: expected `}`, found
-the end of the file**, with **Go to line 6**, which puts the Rules lens's
-cursor on the error (`RulesEditor::jump`) and shows that lens; under it
-the script's lines up to the error's, numbered, in the code font at 15 points
-(`EXCERPT_SIZE`), a caret under its column. All of it stands in one
-column at most 1200 points wide (`ERROR_W`), so **Go to line** sits
-beside the message; a line longer than the well scrolls sideways in it
-(`theme::code_pane`), with the caret brought to the middle of the well when it opens,
-when the error moves and when the width changes. The lens changes nothing until it builds. A file with
-no presets leaves the list quiet (**None yet**) and asks once, in the
-form's place: **No presets yet** with **New preset** and **Start from…**.
+A source that does not build shows its first error and nothing else
+(`script_error`): **Line 6: expected `}`, found the end of the file**, with
+**Go to line 6**, which puts the Rules lens's cursor on the error
+(`RulesEditor::jump`) and shows that lens. Under it are the script's lines up
+to the error's, numbered, in the code font, with a caret under its column; a
+line too long for the page is cut round the caret (`lines::excerpt`). The
+lens changes nothing until it builds. A file with no presets says so and
+offers **New preset**.
 
 ### Game types & modes
 
@@ -519,7 +477,7 @@ the ground build read a Studio variant the same way as one made in Forge.
 - A saved skull set and campaign have not been played in the game: the
   picker, the settings and the dials are covered by tests on invented
   packages.
-- **Start mission** has not been run against a live game: tests cover the
+- **Start the mission** has not been run against a live game: tests cover the
   request, the file, the command and the settings the level boot keeps.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.

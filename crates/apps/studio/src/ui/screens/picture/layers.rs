@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bitmap_edit::{BlendMode, Change, Combine, Content, Document, Error, MaskStart, Node, NodeId, Place, resample};
+use bitmap_edit::{Around, BlendMode, Change, Combine, Content, Document, Error, MaskStart, Node, NodeId, Place, resample};
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 
 use super::hand::mix_words;
@@ -95,7 +95,7 @@ impl Layers {
 
     /// The tools and the picked layer's mix, over the layers and `under`,
     /// which go up and down together.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, off: Option<&str>, under: impl FnOnce(&mut Cx<'_, '_>)) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, run: &mut Run, off: Option<&str>, under: impl FnOnce(&mut Cx<'_, '_>, &mut Run)) {
         let Some(nodes) = doc(cx.app).map(|d| d.nodes().to_vec()) else { return };
         self.small.retain(|id, _| nodes.iter().any(|n| n.id == *id));
         self.more.retain(|id| nodes.iter().any(|n| n.id == *id));
@@ -112,7 +112,7 @@ impl Layers {
         let ui = cx.ui;
         scroll(ui, "##picture-layers", [cx.room[0], (cx.room[1] - went).max(1.0)], || {
             ask = self.rows(cx, &nodes, now, disc, off).or(ask.take());
-            under(cx);
+            under(cx, run);
         });
         if let Some(ask) = ask
             && let Err(why) = self.answer(cx.app, ask)
@@ -228,7 +228,13 @@ impl Layers {
                 note: &note,
                 share: &share,
                 picture,
-                icon: if node.text.is_some() { Icon::Text } else { Icon::Picture },
+                icon: if node.text.is_some() {
+                    Icon::Text
+                } else if node.stripe.is_some() {
+                    Icon::Stripe
+                } else {
+                    Icon::Picture
+                },
                 selected: picked,
                 focused: cx.focused,
                 shown: Some(node.visible),
@@ -466,7 +472,17 @@ fn note(node: &Node, disc: bool, alpha: Alpha) -> String {
     if disc {
         return if node.mask.is_some() { "Locked, with a mask" } else { "Locked" }.to_owned();
     }
-    let mut words = vec![mix_words(node.blend)];
+    let mut words = match &node.stripe {
+        Some(s) => vec![match s.around {
+            Around::Flat => "Stripe, flat",
+            Around::Round => "Stripe, round it",
+            Around::Through => "Stripe, straight through",
+        }],
+        None => vec![mix_words(node.blend)],
+    };
+    if node.stripe.is_some() && node.blend != BlendMode::Normal {
+        words.push(mix_words(node.blend));
+    }
     if node.fourth {
         words.push(alpha.label());
     }

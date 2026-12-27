@@ -154,6 +154,8 @@ thread_local! {
 pub struct IntBox {
     pub taken: Option<i64>,
     pub refused: Option<String>,
+    /// The whole number refused this frame for being outside the bounds.
+    pub over: Option<i64>,
 }
 
 /// An integer box `width` wide between `lo` and `hi`, its component
@@ -171,8 +173,9 @@ pub fn integer(ui: &Ui, id: &str, v: i64, width: f32, speed: f32, lo: i64, hi: i
             taken = (n != v).then_some(n);
         })
     });
+    let over = matches!(verdict, Some(Err(_))).then(|| whole(x, i64::MIN, i64::MAX).ok()).flatten();
     let refused = checked(ui, verdict);
-    IntBox { taken, refused }
+    IntBox { taken, refused, over }
 }
 
 /// After a number box (the last item): `verdict` is what became of its
@@ -207,6 +210,11 @@ fn clear_refusal(item: u32) {
             *r = None;
         }
     });
+}
+
+/// The input refused last was kept after all: no box says why any more.
+pub fn forget_refusal() {
+    REFUSED.with(|r| *r.borrow_mut() = None);
 }
 
 /// Why the box with item id `item` refused its last input, if it did.

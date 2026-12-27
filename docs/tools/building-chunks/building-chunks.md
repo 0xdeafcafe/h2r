@@ -1,7 +1,7 @@
 # Buildings from whole structures
 
 Status: Built.
-Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `Filling`, `styles`, `cut`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
+Code: `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/structure-pack/src/cap/plinth.rs` (`plinth`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/parts.rs` (`Part`, `storeys`), `crates/tools/building-chunks/src/patch.rs` (`Block`), `crates/tools/building-chunks/src/shape.rs` (`Shape`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `Filling`, `styles`, `cut`), `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_hand.rs`. Tests: each module's own, and `level_read::chunks::tests`.
 Switch: none.
 
 How [the Building tool](../../apps/studio/building-tool.md) makes a
@@ -29,8 +29,9 @@ disc map ─► structure-pack: find, cut out, close ─► Source: square to th
 
 The ground is at the height 90% of a structure's foot lies under, so that
 foundations stay in it. Where more than half of the structure's area would
-go under with them, its foot climbs a cliff: it is set down on its lowest
-point, and the foot above that counts as open.
+go under with them, its foot climbs a cliff: it is set down where the lowest
+of its foot is. A foot above the ground counts as open, unless a plinth
+carries it down.
 
 A `Section` is the line each face makes in the cut, with its normal,
 material and texture place. Two are the same when no more than 0.05 units of
@@ -55,6 +56,41 @@ the ground does not count.
 A chunk keeps its thickness, trim, base and top, since the cut goes through
 all of it. A placed object under 2 units along the cut is not cut, and goes
 to the side its middle is on.
+
+### The plinth
+
+A structure that stood on a slope or a cliff was closed below by the ground.
+`structure_pack::plinth` carries it down to level ground, before anything is
+cut, repeated or joined:
+
+```
+   ┌──────┐              ┌──────┐
+   │      │              │      │
+   │    ／ ground   ─►   │    ／│
+   │  ／                 │  ／░░│   ░ walls straight down from
+   └／                   └／░░░░│     every edge the ground met
+  ─────────────         ─────────────  level ground
+```
+
+| Edge the ground met or hid | What becomes of it |
+|---|---|
+| The foot of a wall, the end of a floor or a roof | A wall goes straight down from it |
+| An upright one | Closed by the wall that comes down from its upper end |
+| The top of an upright wall | It stays open, and counts as hanging |
+
+Edges that share a corner go down along one line, so a structure the ground
+closed all round is closed again: where a hall ran into a cliff, the wall
+under the end of its roof is the back it never had.
+
+The walls are a flat upright side of the same structure, in level courses,
+cropped along the edge. It is of the stone most of those edges have, then of
+any stone it has, then of anything built. They go 0.25 units into the
+ground.
+
+On a cliff the ground is tried where 0, 10, 25 and 50% of the foot lies
+lower, and the first is taken whose plinth measures no more than half of what
+stands on it. With none, or with no flat side to cut one from, the structure
+is left hanging and is only used for the parts of it that stand.
 
 ### One wing
 
@@ -94,6 +130,22 @@ foot and its head. A ramp is a slope of 1.5 square units or more, between
 about one in one and a half and one in six, from the ground or something
 level to something level.
 
+### Buildings and spires
+
+`Judged::class` says what a structure is good for. Nothing is begun from one
+that is good for nothing, no end comes off it, and it does not count towards
+the style's numbers. `<style>-made.txt` gives the reason beside each.
+
+| Class | Is |
+|---|---|
+| Building | anything that is not one of the others |
+| Spire | at least 1.5 times as high as it is long, and either with no door or window or with less than a triangle to 20 square units of the box round it |
+| neither | depth on under 15% of its walls; or no spire, and less than a triangle to 20 square units; or no door or window, and less than a triangle to 5 |
+
+A doorway that leads on into another structure counts as a door. What comes
+of the steps has to be of the class it began as. Buildings are made unless
+spires are asked for (`Styled::attempt_of`, `make --spires`).
+
 ### One body
 
 `bodies` joins what touches: faces that share a corner, and faces that run
@@ -126,6 +178,7 @@ sections said. A try is thrown away when:
   nowhere where no structure of the style has as many that do
 - it has over 32,767 triangles, is under 3 units wide, or is over 1.6 times
   the style's largest
+- it is flat, has too little to it or no way in ([class](#buildings-and-spires))
 - it is within 3% in area and 0.4 units in every side of a structure the
   game has
 
@@ -136,9 +189,20 @@ from eight ways round. A `Band` holds the numbers of the style's whole
 structures: closed, one body, on the ground, with at most 15% backs. The
 best buildings are nearest to any one of those in depth, corners, ways,
 leaning and openings, each by how far apart the style's own lie, with the
-fewest jumps in texture. At most three begin as the same structure while
-others are left, and two within 8% in area and every side are the same one,
-whatever they began as.
+fewest jumps in texture.
+
+`Styled::pick` keeps fewer than it is asked for rather than fill up with
+more of the same:
+
+- at most two begin as one structure or as parts of it
+- no two are near twins, whichever way round or mirrored: a `Shape` within
+  25% of another's, or within 8% in area and every side
+- none is a near twin (12%) of a structure it is made from
+- up to half are the best of those that join different structures; the rest
+  are the best of all
+
+An end or a top put on is another structure's wherever one fits, and its own
+only where none does.
 
 | Number | Is |
 |---|---|
@@ -222,12 +286,14 @@ all the way round, the opening stays.
 `Shape` is how high a building reaches over each place, seen from above.
 `Styled::nearest` keeps the buildings most like one, whatever style they
 are of, each with the quarter turn that lays the one over the other.
+
 ## Making from the disc
 
 `h2 building make --style KEY --out DIR` finds and closes the style's
 structures as `h2 structures` does, tries 1,500 buildings (`--tries`) and
-keeps 12 (`--count`). Of two structures with the same geometry one is kept,
-and backdrops are left out.
+keeps up to 12 (`--count`), and says so when fewer are worth showing.
+`--spires` makes spires, in files named `<style>-spires`. Of two structures
+with the same geometry one is kept, and backdrops are left out.
 
 `level_read::chunks::Ready` reads them, for this command and for Studio, and
 keeps them in the cache folder once they are cut out
@@ -265,11 +331,13 @@ size, height and number of ways out. It does not follow the plan's rooms.
 | Call | Gives |
 |---|---|
 | `Source::new(level, proposal, words, palette)` | a structure ready to build from |
+| `structure_pack::plinth(level, taken, settled, words, to)` | the walls that carry it down to level ground at `to`, and the edges that stay open |
 | `Cuts::new(mass)`, `chunks(cuts)` | every cut of a building, right across and through single wings, and what lies between two that are the same |
 | `apply(mass, step, sources)` | the building after a step, with its seams measured |
 | `Styled::new(sources, materials)` | a style's structures cut and measured; `studied` takes that work done side by side |
 | `Styled::attempt(seed, wish)` | the `Made` building of a seed, or the `Miss` |
-| `Styled::best(made, count)` | the best, nearest the game's own numbers first, no two alike |
+| `Styled::attempt_of(class, seed, wish)` | the same, of buildings or of spires |
+| `Styled::pick(made, count)` | the best, nearest the game's own numbers first, and how many were left out as twins or as too many of one structure; `best` gives them alone |
 | `Styled::hold(base, steps)`, `take(held, step)` | a building in hand, and it after one more step |
 | `Styled::handles(held)`, `pull`, `fits` | its ends and wings, and what is done at one |
 | `Styled::parts(held)`, `raise`, `close`, `fits_for`, `fits_on` | its storeys, roof, openings and stairs, and what is done to one |
@@ -298,6 +366,8 @@ size, height and number of ways out. It does not follow the plan's rooms.
   only found where a wall is behind it.
 - A niche over 4 units deep goes in as far as 2 units behind its wall, and
   only where what is behind the two walls is the same there.
+- A plinth goes straight down, through anything of the structure below it.
+- A structure whose recipe keeps its ground gets no plinth.
 
 ## Not verified
 

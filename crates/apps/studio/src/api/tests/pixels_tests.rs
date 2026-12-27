@@ -320,6 +320,57 @@ fn what_the_page_shows_is_picked_and_read_back() {
     assert_eq!(sides(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"view": "paint"}))), "model");
 }
 
+/// On the flat sheet, 4 metres of it to a unit, which has the 4 by 4 picture
+/// twice each way.
+#[test]
+fn a_stripe_is_laid_moved_and_painted_over() {
+    let (_t, mut app, mut api) = opened("pixels-stripe");
+    let none = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"subject": "plane"}));
+    assert_eq!((&none["stripe"], &none["parts"], &none["faces"]), (&Value::Null, &json!([]), &json!(0)));
+    assert!((none["long"].as_f64().unwrap() - 304.8).abs() < 1e-2);
+
+    let was = app.pixels.canvas().unwrap().to_rgba();
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "put", "bands": [0.25], "wide": 76.2, "color": "#ff0000", "name": "Band"}));
+    assert_eq!((&v["layer"], &v["layers"][1]["name"]), (&json!(1), &json!("Band")));
+    assert_eq!((&v["faces"], &v["pieces"], &v["stripe"]["around"]), (&json!(2), &json!(1), &json!("round")));
+    // A quarter of the sheet is half of the picture, from a quarter of it.
+    let red = |app: &App| {
+        let c = app.pixels.canvas().unwrap();
+        (0..4).map(|x| c.pixel(x, 0) == [255, 0, 0, 255]).collect::<Vec<_>>()
+    };
+    assert_eq!(red(&app), [false, true, true, false]);
+
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "set", "bands": [0.5]}));
+    assert!((v["stripe"]["wide"].as_f64().unwrap() - 76.2).abs() < 1e-2, "the rest stays");
+    assert_eq!(red(&app), [true, false, false, true]);
+    let v = call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"op": "set", "at": [2.0, 2.0], "around": "flat", "along": "y"}));
+    assert_eq!((&v["stripe"]["along"], &v["stripe"]["around"]), (&json!([0.0, 1.0, 0.0]), &json!("flat")));
+    let undone = call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(undone["changed"], 1);
+    assert_eq!(red(&app), [true, false, false, true], "each is a step");
+
+    for (bad, says) in [
+        (json!({"op": "lay"}), "read, put or set"),
+        (json!({"op": "put"}), "`bands` or `at`"),
+        (json!({"op": "put", "bands": [1.5]}), "0 to 1"),
+        (json!({"op": "put", "bands": [0.5], "wide": 0}), "wider than nothing"),
+        (json!({"op": "put", "bands": [0.5], "skips": ["grip"]}), "piece <n>"),
+        (json!({"op": "set", "layer": 0, "wide": 3}), "is no stripe"),
+        (json!({"op": "set", "layer": 1, "around": "about"}), "flat, round or through"),
+    ] {
+        let e = api.call(&mut app, m::PIXELS_STRIPE, bad.clone()).unwrap_err();
+        assert!(e.message.contains(says), "{bad}: {}", e.message);
+    }
+
+    // It is pixels once something else paints on it.
+    brush(&mut api, &mut app, json!({"points": [[1.5, 1.5]], "color": "#00ff00", "layer": 1}));
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_STRIPE, json!({"layer": 1}))["stripe"], Value::Null);
+    while call(&mut api, &mut app, m::PIXELS_STRIPE, json!({}))["history"]["undo"] != none["history"]["undo"] {
+        assert_eq!(call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}))["changed"], 1);
+    }
+    assert_eq!(app.pixels.canvas().unwrap().to_rgba(), was);
+}
+
 #[test]
 fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
     let (t, mut app, mut api) = opened("pixels-preview");
@@ -403,6 +454,63 @@ fn the_preview_needs_a_document() {
     app.set_data_root(t.path("data"));
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, json!({}))), code::NO_DOCUMENT);
+}
+
+/// The kit's weapon, whose own model is what whoever holds it sees too, in a
+/// level with nobody in it.
+#[test]
+fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
+    const WEAPON: &str = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let t = Temp::new("pixels-seen");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    std::fs::create_dir_all(t.path("out")).unwrap();
+    super::super::models::tests::open_court(&mut app, &t.path("court.map"), &super::super::models::tests::with_first_person());
+    let file = t.path("out/seen.png");
+    let ask = json!({"tag": format!("bitm:{WEAPON}"), "size": [96, 64], "out": file});
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, ask.clone());
+    assert_eq!((&v["object"], &v["way"]), (&json!(format!("weap:{WEAPON}")), &json!("ground")), "{v}");
+    assert_eq!((&v["models"], &v["pictures"]), (&json!(1), &json!(1)));
+    let way = |n: usize| v["ways"][n].clone();
+    assert_eq!([0, 1, 2, 3].map(|n| way(n)["way"].clone()), ["hands", "held", "ground", "far"]);
+    assert_eq!((&way(0)["wears"], &way(0)["at"]), (&json!("same"), &json!([0, 0])));
+    assert_eq!((&way(2)["wears"], &way(2)["at"]), (&json!("same"), &json!([100, 0])));
+    assert!(way(0)["lacks"].is_string(), "the level has no hands");
+    assert!(way(1)["why"].is_string() && way(3)["why"].is_string(), "{v}");
+    assert_eq!(v["players"][0]["on"], true);
+    let was = std::fs::read(&file).unwrap();
+
+    // Paint that is not saved is on every one of them.
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "brush", "points": [[2.0, 2.0]], "size": 400, "hardness": 1, "color": "#ff00ff"}));
+    call(&mut api, &mut app, m::PIXELS_SEEN, ask);
+    assert_ne!(std::fs::read(&file).unwrap(), was);
+    // It has no small copy for the paint to go on too.
+    let e = api.call(&mut app, m::PIXELS_SEEN, json!({"paint_far": true}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+
+    // One of them is on the page until another thing is.
+    let size = json!([96, 72]);
+    let ground = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": size}));
+    let hands = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"way": "hands", "size": size}));
+    assert_eq!((&ground["way"], &hands["way"]), (&json!("ground"), &json!("hands")));
+    assert!(hands["sha"] != ground["sha"] && hands["painted"].as_u64() > Some(0));
+    assert_eq!(hands["lies"]["faces"], way(0)["faces"]);
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({}))["way"], "hands");
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"subject": "cube"}))["way"], Value::Null);
+    assert_eq!(call(&mut api, &mut app, m::PIXELS_VIEW, json!({"way": "ground"}))["way"], "ground");
+    for bad in [json!({"way": "held"}), json!({"way": "far"}), json!({"way": "above"}), json!({"player": 9})] {
+        assert_eq!(code_of(api.call(&mut app, m::PIXELS_VIEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
+/// With no level open there is nothing to keep a change to.
+#[test]
+fn a_change_for_one_level_needs_a_level() {
+    let (_t, mut app, mut api) = opened("pixels-levels");
+    let v = call(&mut api, &mut app, m::PIXELS_LEVELS, json!({}));
+    assert_eq!((&v["everywhere"], &v["level"]), (&json!(true), &Value::Null));
+    assert_eq!(code_of(api.call(&mut app, m::PIXELS_LEVELS, json!({"everywhere": false}))), code::INVALID_PARAMS);
 }
 
 #[test]

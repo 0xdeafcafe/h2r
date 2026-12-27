@@ -225,7 +225,7 @@ impl GameContent {
         }
         bar::gap(ui);
         let row = picked(cx.app);
-        let mut tool = |cx: &mut Cx<'_, '_>, what: RowAction, icon: Icon, words: &str, does: &str, key: Bound| {
+        let tool = |cx: &mut Cx<'_, '_>, what: RowAction, icon: Icon, words: &str, does: &str, key: Bound| {
             let off = match &row {
                 Some(row) if row.actions.contains(&what) => cx.app.game_content_refusal(row, what),
                 Some(_) if what == RowAction::MapSetup => Some("Only Firefight and Siege need anything of a map".to_owned()),

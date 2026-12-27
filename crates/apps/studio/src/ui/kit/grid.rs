@@ -874,7 +874,7 @@ impl Grid<'_> {
             .unwrap_or(&cell.note);
         let opens = cell.takes != Takes::Nothing && cell.off.is_none();
         let tip = Tip::new(name, &cell.does).note(more).key(if opens {
-            Bound::Own("Return")
+            Bound::Focused("Return")
         } else {
             Bound::None
         });

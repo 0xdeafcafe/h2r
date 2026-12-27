@@ -1,6 +1,6 @@
 //! Edits of a stretch and of clips, over an invented source.
 use super::*;
-use crate::{Pool, Target, Wave};
+use crate::{Looping, Pool, Target, Wave, When};
 
 /// One track with one clip of 1000 frames at 0, its source 1000 long.
 fn one() -> (Project, u64, u64) {
@@ -175,6 +175,21 @@ fn a_target_is_saved_with_the_document_and_checked() {
     assert!(with(|t| t.pitch_cents = Some([100, -100])));
     assert!(with(|t| t.tag = "snd!:a".into()));
     assert!(with(|t| t.tag = r"..\a".into()));
+    // How often it is heard, and when, are a detail's to say.
+    assert!(with(|t| t.every = Some([1.0, 2.0])));
+    let detail = Target { every: Some([1.0, 2.0]), when: Some(When::Alternate), looping: Some(Looping::detail(1)), ..p.target.clone().unwrap() };
+    p.target = Some(detail);
+    p.check().unwrap();
+    assert_eq!(Project::from_yaml(&p.to_yaml()).unwrap(), p);
+    let with = |f: fn(&mut Target)| {
+        let mut next = p.clone();
+        f(next.target.as_mut().unwrap());
+        next.check().is_err()
+    };
+    assert!(with(|t| t.every = Some([2.0, 1.0])));
+    assert!(with(|t| t.every = Some([0.0, 0.0])));
+    assert!(with(|t| t.looping = Some(Looping { track: 1, ..Looping::detail(1) })));
+    assert!(with(|t| (t.every, t.when, t.looping) = (None, None, Some(Looping { way_out: true, ..Looping::default() }))));
 }
 
 #[test]

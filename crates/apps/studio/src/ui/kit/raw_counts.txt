@@ -4,9 +4,8 @@
 2 fields/fx.rs
 2 fields/fx/hover.rs
 10 fields/fx/sky.rs
-2 fields/paste.rs
 2 fields/picker.rs
-2 fields/shader.rs
+1 fields/shader.rs
 1 fields/table.rs
 8 fields/view_as_ui.rs
 8 ui.rs
@@ -31,8 +30,6 @@
 2 ui/frame/docking.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
-14 ui/game_presets.rs
-35 ui/game_setup.rs
 3 ui/game_view.rs
 9 ui/games_page.rs
 3 ui/history.rs
@@ -63,13 +60,8 @@
 9 ui/sound.rs
 1 ui/source_view.rs
 2 ui/states.rs
-10 ui/tag_preview.rs
+5 ui/tag_preview.rs
+5 ui/tag_preview/sound.rs
 18 ui/text.rs
 1 ui/toolbar.rs
 5 ui/uv.rs
-1 ui/vr_grip.rs
-3 ui/workspace/devices.rs
-4 ui/workspace/devices/art.rs
-1 ui/workspace/devices/content.rs
-9 ui/workspace/devices/rail.rs
-4 ui/workspace/devices/signing.rs

@@ -195,8 +195,9 @@ channel count is `+4` (0 mono, 1 stereo), and `+5` is 1: Xbox ADPCM in
 whole blocks (`audio::adpcm::encode`: each block's header sample is its
 first frame and the next 63 are 4-bit codes, as read above). The bytes are
 cut at 0x7ff8 (910 mono or 455 stereo blocks) into chunks, each a raw
-resource aligned to 0x200. The sound has one pitch range of one
-permutation: the gestalt rows are a playback of zeros (the flags `0x400`,
+resource aligned to 0x200. The sound has one pitch range, of one
+permutation for the WAV and one for each its sidecar lists: the gestalt rows
+are a playback of zeros (the flags `0x400`,
 `0x800` and `0x1000` take both distances from the class and drop the cone),
 a scale with both multipliers 1.0, the range, the permutation (its
 size the sum of its chunks, its length in milliseconds at `+6`) and its

@@ -83,6 +83,18 @@ fn a_ring_is_as_wide_on_every_piece_however_that_lies() {
 fn a_flat_one_is_on_its_side_only_and_one_straight_through_on_the_far_one_too() {
     let flat = map().stripe(&stripe(Around::Flat), &[]).unwrap();
     assert_eq!(flat.faces, [0, 1]);
+    for (around, leave) in [
+        (Around::Flat, vec![]),
+        (Around::Through, vec![true]),
+        (Around::Round, vec![false, true]),
+    ] {
+        let s = Stripe {
+            bands: vec![0.1, 0.9],
+            ..stripe(around)
+        };
+        let drawn = map().stripe(&s, &leave).unwrap().faces;
+        assert_eq!(map().stripe_faces(&s, &leave).unwrap(), drawn);
+    }
     let through = map().stripe(&stripe(Around::Through), &[]).unwrap();
     assert_eq!(through.faces, [0, 1, 4, 5]);
     assert_eq!(
@@ -92,6 +104,23 @@ fn a_flat_one_is_on_its_side_only_and_one_straight_through_on_the_far_one_too() 
     let left = map().stripe(&stripe(Around::Round), &[true, true]).unwrap();
     assert_eq!(left.faces, (2..8).collect::<Vec<_>>());
     assert_eq!(cover(&left, 14, 8), 0.0);
+}
+
+#[test]
+fn a_way_along_the_model_goes_its_own_way_on_each_piece() {
+    let map = map();
+    let along = [2.0, 0.0, 0.0];
+    let near = |a: Option<[f32; 2]>, b: [f32; 2]| {
+        let a = a.unwrap();
+        assert!(
+            (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5,
+            "{a:?}"
+        );
+    };
+    near(map.way_on(0, along), [1.0 / 32.0, 0.0]);
+    near(map.way_on(2, along), [0.0, -1.0 / 32.0]);
+    assert_eq!(map.way_on(99, along), None);
+    assert_eq!(map.way_on(0, [0.0; 3]), None);
 }
 
 #[test]

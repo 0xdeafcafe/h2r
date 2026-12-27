@@ -96,6 +96,22 @@ impl Opened {
         self.to_json()
     }
 
+    pub(super) fn from_json_pub(v: &Value) -> Option<Self> {
+        Self::from_json(v)
+    }
+
+    /// What opens it by its own words, for a level no catalog has a card
+    /// of. One of a source opened by hand needs that source again.
+    pub(super) fn action(&self) -> Option<super::Action> {
+        Some(match self {
+            Self::Content { slug, path, map } => {
+                OpenWith::Content { kind: cmd_import::Kind::from_slug(slug)?, path: path.into(), map: map.clone() }.action()
+            }
+            Self::Evolved { path, map } => OpenWith::Evolved { path: path.into(), map: map.clone() }.action(),
+            Self::Select(_) | Self::Halo1(_) => return None,
+        })
+    }
+
     fn to_json(&self) -> Value {
         match self {
             Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
@@ -173,11 +189,29 @@ impl RecentLevels {
         self.write();
     }
 
-    /// Take the level `with` opens off the list, however it was opened.
-    pub fn forget(&mut self, root: Option<&Path>, with: &OpenWith) {
+    /// The levels as they were last read.
+    pub(super) fn known(&self) -> &[Recent] {
+        &self.list
+    }
+
+    /// Take the level `id` ([`Opened::identity`]) off the list, however it
+    /// was opened. Answers the entry it had.
+    pub(super) fn take(&mut self, root: Option<&Path>, id: &(cmd_import::Game, String)) -> Option<Recent> {
         self.load(root);
-        let id = Some(with.identity());
-        self.list.retain(|r| r.with.identity() != id);
+        let at = self.list.iter().position(|r| r.with.identity().as_ref() == Some(id))?;
+        let was = self.list.remove(at);
+        self.list.retain(|r| r.with.identity().as_ref() != Some(id));
+        self.write();
+        Some(was)
+    }
+
+    /// Put an entry back in its place by when it was opened.
+    pub(super) fn put_back(&mut self, root: Option<&Path>, was: Recent) {
+        self.load(root);
+        self.list.retain(|r| !r.with.same(&was.with));
+        self.list.push(was);
+        self.list.sort_by_key(|r| std::cmp::Reverse(r.at));
+        self.list.truncate(RECENT_KEEP);
         self.write();
     }
 
@@ -218,7 +252,7 @@ pub fn opened_ago(now: u64, at: u64) -> String {
     }
 }
 
-/// The same as the Start Page says it: `Just now`, `20 minutes ago`,
+/// The same as Home says it: `Just now`, `20 minutes ago`,
 /// `Yesterday`, `Monday`, `12 December`, by the calendar where the user is.
 pub fn opened_on(now: u64, at: u64) -> String {
     day_words(now, at, zone_offset(now), zone_offset(at))
@@ -326,9 +360,14 @@ impl super::App {
     }
 
     /// Take a level off the levels last opened. Its files stay.
-    pub fn forget_level(&mut self, with: &OpenWith) {
+    pub(super) fn recent_take(&mut self, id: &(cmd_import::Game, String)) -> Option<Recent> {
         let root = self.recent_root();
-        self.recent_levels.forget(root.as_deref(), with);
+        self.recent_levels.take(root.as_deref(), id)
+    }
+
+    pub(super) fn recent_put_back(&mut self, was: Recent) {
+        let root = self.recent_root();
+        self.recent_levels.put_back(root.as_deref(), was);
     }
 
     /// The levels opened, newest first.
@@ -883,7 +922,8 @@ mod tests {
         assert_eq!(mem.list(None).len(), 1);
     }
 
-    /// A level is off the list however it was opened, and after a restart.
+    /// A level is off the list however it was opened, and after a restart,
+    /// until it is put back in its place.
     #[test]
     fn a_level_taken_off_the_list_stays_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -891,10 +931,15 @@ mod tests {
         let mut r = RecentLevels::default();
         r.record(root, Opened::Select("lockout".into()), 100);
         r.record(root, Opened::Halo1("lockout".into()), 200);
-        r.forget(root, &OpenWith::Content { kind: cmd_import::Kind::Halo2Xbox, path: "/disc".into(), map: "Lockout".into() });
+        let whole = r.list(root).to_vec();
+        let id = Opened::Content { slug: "halo2".into(), path: "/disc".into(), map: "Lockout".into() }.identity().unwrap();
+        let was = r.take(root, &id).unwrap();
         let left = [Recent { with: Opened::Halo1("lockout".into()), at: 200 }];
         assert_eq!(r.list(root), left);
         assert_eq!(RecentLevels::default().list(root), left);
+        assert_eq!(r.take(root, &id), None);
+        r.put_back(root, was);
+        assert_eq!(RecentLevels::default().list(root), whole);
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub(crate) enum TabHit {
     Show,
     Close,
     Pin,
+    /// A double click: the document fills the window, or the panes come back.
+    Fill,
     /// A right click, or the menu key: its menu is asked for.
     Menu,
 }
@@ -61,7 +63,7 @@ impl DocTab<'_> {
     }
 
     /// Draw it `width` wide. A middle click closes it, and a double click
-    /// pins it.
+    /// pins one that is not pinned and fills the window with another.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<TabHit> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
@@ -92,8 +94,8 @@ impl DocTab<'_> {
         if self.closes && on.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
             hit = Some(TabHit::Close);
         }
-        if self.pinned == Some(false) && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            hit = Some(TabHit::Pin);
+        if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            hit = Some(if self.pinned == Some(false) { TabHit::Pin } else { TabHit::Fill });
         }
         if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
@@ -151,33 +153,6 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
         text(ui, &dl, at.min[0], at.min[1], size::BLOCK, w + 1.0, ink, &shown);
-        at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
-    }
-    hit
-}
-
-/// How tall [`head_tabs`] are.
-pub(crate) const HEAD: f32 = 32.0;
-
-/// A page's parts in larger words at the foot of the picture over it, as
-/// each part's name and what it holds: the one shown is white, over a line.
-pub(crate) fn head_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
-    const LINE: f32 = 3.0;
-    let _larger = ui.push_font_with_size(None::<dear_imgui_rs::FontId>, 16.0);
-    let mut hit = None;
-    for (n, (word, does)) in words.iter().enumerate() {
-        if n > 0 {
-            ui.same_line_with_spacing(0.0, 3.0 * space::WORD);
-        }
-        let w = ui.calc_text_size(word)[0].ceil();
-        let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, HEAD], &Tip::new(word, does));
-        let dl = theme::paint();
-        let ink = if n == on { t::ON_SELECTED } else { at.ease(t::LABEL, t::ON_SELECTED, t::LINK) };
-        text(ui, &dl, at.min[0], at.min[1], HEAD - LINE, w + 1.0, ink, word);
-        if n == on {
-            fill(&dl, [at.min[0], at.max[1] - LINE], at.max, t::ACCENT_HOVER);
-        }
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
     }

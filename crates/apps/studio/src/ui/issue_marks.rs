@@ -5,7 +5,9 @@
 use dear_imgui_rs::Ui;
 use map::TagId;
 
-use super::controls;
+use super::kit::button::Button;
+use super::kit::feedback::{self, Level};
+use super::kit::tips::Tip;
 use crate::app::App;
 use crate::play::issues::{Issue, IssueIndex, Kind};
 use crate::play::{Apply, LinkTone};
@@ -33,17 +35,18 @@ fn problem(ui: &Ui, issue: &Issue, resolution: &mut Option<Apply>) {
     let Some((tone, words)) = mark(issue.kind) else {
         return;
     };
-    theme::link_badge(ui, tone, words);
+    let level = if tone == LinkTone::Error { Level::Error } else { Level::Warning };
+    feedback::state(ui, "issue", Some(level), &Tip::new(words, &issue.text));
     ui.text_wrapped(&issue.text);
     if issue.kind == Kind::Mismatch
         && let Some(at) = issue.at
     {
         let _id = ui.push_id(at as usize);
-        if controls::ghost(ui, "Take the game's value", "take") {
+        if Button::new("take", "Take the game's value", "Puts what the game holds in this field").show(ui) {
             *resolution = Some(Apply::Take(at));
         }
         ui.same_line();
-        if controls::ghost(ui, "Overwrite", "overwrite") {
+        if Button::new("overwrite", "Overwrite", "Sends this field's value to the game again").show(ui) {
             *resolution = Some(Apply::Overwrite(at));
         }
     }

@@ -714,6 +714,24 @@ pub fn object_light(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+/// `view.object_time`: the clock of what moves by itself in the pictures of
+/// an object (`app::object_clock`), read, stood somewhere, run or stopped.
+pub fn object_time(app: &mut App, p: &P) -> Reply {
+    let _ = m::VIEW_OBJECT_TIME;
+    let seconds = p.0.get("seconds").map(|v| v.as_f64().filter(|s| *s >= 0.0).ok_or("seconds: a number, 0 or more"));
+    let running = p.0.get("running").map(|v| v.as_bool().ok_or("running: true or false"));
+    let refused = |why: &str| err(code::INVALID_PARAMS, why);
+    let (seconds, running) = (seconds.transpose().map_err(refused)?, running.transpose().map_err(refused)?);
+    let clock = &mut app.object_clock;
+    if let Some(seconds) = seconds {
+        clock.stand_at(seconds);
+    }
+    if let Some(running) = running {
+        clock.run(running);
+    }
+    Ok(json!({"seconds": clock.now(), "running": clock.runs()}))
+}
+
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
 /// picture, x right, y down) would pick (docs/apps/studio/light-lens.md,
 /// "Sky, clouds and sun in the viewport"), in the order the viewport
