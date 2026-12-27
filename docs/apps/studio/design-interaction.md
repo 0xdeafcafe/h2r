@@ -257,9 +257,17 @@ The window and browser use `ui/interact/navigation.rs` and
 targets. The shared Library can keep focus when a tag preview opens.
 Use `host_shell::words` for the names of keys in the interface.
 
+In World's Level pane, Home and End go to the first and last visible
+placements. They leave the camera and the ground height alone. Page Up
+and Page Down move by the height of the list. Shift extends a range in
+the same block through visible rows in display order. Select All takes
+the visible placements across blocks. Right-clicking outside the pick
+selects the row before opening its menu. Reorder moves one placement.
+
 | What has focus | Copy and Paste |
 |---|---|
 | Plain row or table | Copy the full label or tab-separated cells when the page has no Copy command of its own |
+| Grid | Copy the selected rectangle in reading order, with a tab between cells and a newline between rows. The grid retains the typed cells for Paste |
 | Library tag | Copy the tag's class and full path, without a source level suffix |
 | Tag data | Copy a field's value, a picked group or the picked entries. A block header copies the block. Paste after the current entry or append at the header. Review a group paste before applying it |
 | World | Keep the relative positions around the pointer or camera target. Resolve palette tags by group and full path in the destination. Refuse the whole operation with a reason if any entry cannot travel |

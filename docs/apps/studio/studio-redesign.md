@@ -1818,7 +1818,9 @@ waits for the return to World.
 | Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |
 | Esc | A field panel in the Tags tool | Back from the tag followed |
 | F, Enter (Scene list) | A level | Frame the selection |
-| Up, Down | The Scene list | The placement above, below |
+| Up, Down, Page Up, Page Down | The Scene list | Step through visible placements by row or page |
+| Home, End | The Scene list | First or last visible placement |
+| Cmd+A | The Level pane | Select visible placements in the open groups |
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
 | Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
 | Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
