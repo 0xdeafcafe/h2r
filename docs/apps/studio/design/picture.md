@@ -159,8 +159,26 @@ was opened from, or the first of what is shown.
 | Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
 | In the status bar | "1 layer of yours on Glow, 3 on Colour" |
 
-What the game puts in for a picture a material lacks, and the tables its
-programs read, are not among them.
+Two bands under the layers have the rest of it (`glows.rs`).
+
+**How it glows**, while the glow is painted:
+
+| | |
+|---|---|
+| Dark, Bright | The two colours a glow that swings goes between, whichever comes first. One that stays has one, **Colour**. Pointed at, the clock stands at that moment of the swing, and goes on after |
+| Swings | It stays; Gently, slower at the ends; Evenly; There, then at once back. A curve drawn in the material is "By a curve of its own", until another is chosen |
+| There and back | How long one swing takes. A glow that a value of the object moves has none, and says which value it is |
+| One swing | The colours from its start to its end, and where the clock is. A drag stops it there, on everything that is drawn as in the game |
+
+These are the material's own, a step each in its Undo, and everything with the
+material has them. A glow whose material has no colour for it glows in the
+picture's own colours, and says so.
+
+**Under it** has the material's other pictures, by what each is to it:
+Colour, Glow, Bumps, Detail, Shine. Open has one that can be painted in front
+here and any other in a tab of its own; Pick, a drop and Clear change what the
+material reads there. What the game puts in for a picture a material lacks,
+and the tables its programs read, are not among them.
 
 ## A stripe
 

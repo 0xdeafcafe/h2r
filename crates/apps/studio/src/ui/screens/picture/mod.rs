@@ -6,6 +6,7 @@ mod bring;
 mod chip;
 mod colour;
 mod frames;
+mod glows;
 mod hand;
 mod inter;
 mod laid;
@@ -33,6 +34,7 @@ use map::{FourCC, TagId};
 use self::chip::Chip;
 use self::colour::Colour;
 use self::frames::Frames;
+use self::glows::Glows;
 use self::hand::{Hand, Hold};
 use self::layers::{Layers, is_disc};
 use self::make::Make;
@@ -170,6 +172,7 @@ pub(in crate::ui) struct Picture {
     made: Option<Arc<Material>>,
     /// The picture of that to have in front in its place.
     turn: Option<PaintOn>,
+    glows: Glows,
     seen: seen::Cards,
     tap: Tap,
     /// Which of its copies is shown: 0 is the picture. The app has it in
@@ -748,8 +751,12 @@ impl Screen for Picture {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
                 let mut who = !self.who_folded;
+                let made = self.made.clone();
                 self.layers.draw(cx, &mut self.run, off.as_deref(), |cx, run| {
                     self.bands.fields(cx.ui, cx.app, run, off.as_deref());
+                    if let Some(made) = &made {
+                        self.turn = self.glows.draw(cx, run, made).or(self.turn);
+                    }
                     who::draw(cx.ui, cx.app, &mut who);
                     from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                 });

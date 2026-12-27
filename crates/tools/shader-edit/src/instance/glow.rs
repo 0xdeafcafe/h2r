@@ -16,6 +16,8 @@ const COLOUR: &str = "Self-illumination colour";
 const USUAL: f32 = 4.0;
 /// How much of its colour it has at its darkest, as one begins to swing.
 const DARK: f32 = 0.3;
+/// How many moments of one swing [`Glow::shades`] has.
+const MOMENTS: usize = 64;
 
 /// How the glow goes from its one colour to the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,16 +73,32 @@ pub struct Glow {
     pub seconds: Option<f32>,
     /// The object's own value that moves it, when that does.
     pub by: Option<String>,
+    /// The colour it has at each of as many moments of one swing, as far
+    /// from each other; or as the object's value goes from the least to the
+    /// most. One when it stays as it is.
+    pub shades: Vec<u32>,
+}
+
+fn light(c: u32) -> u32 {
+    let part = |shift: u32| c >> shift & 0xff;
+    299 * part(16) + 587 * part(8) + 114 * part(0)
 }
 
 impl Glow {
     /// The first of [`Self::colours`] is the darkest, not the last.
     pub fn dark_first(&self) -> bool {
-        let light = |c: Option<&u32>| {
-            let part = |shift: u32| c.map_or(0, |c| c >> shift & 0xff);
-            299 * part(16) + 587 * part(8) + 114 * part(0)
-        };
+        let light = |c: Option<&u32>| c.map_or(0, |c| light(*c));
         light(self.colours.first()) <= light(self.colours.last())
+    }
+
+    /// When in a swing it is darkest and when brightest, each a share of it.
+    pub fn moments(&self) -> [f32; 2] {
+        let all = self.shades.iter().map(|c| light(*c)).enumerate();
+        let first = |(n, _): (usize, u32)| n as f32 / self.shades.len() as f32;
+        let dark = all.clone().min_by_key(|(_, l)| *l).map_or(0.0, first);
+        // The last of the brightest is the first that a reversed list has.
+        let bright = all.rev().max_by_key(|(_, l)| *l).map_or(0.0, first);
+        [dark, bright]
     }
 }
 
@@ -130,6 +148,7 @@ impl ShaderTag {
             swing: Swing::Still,
             seconds: None,
             by: None,
+            shades: vec![own],
         };
         let Some((n, f)) = self.glow_curve(slot) else {
             return Some(still);
@@ -138,8 +157,14 @@ impl ShaderTag {
             Driver::Time { seconds } => (Some(seconds / times(&f)), None),
             Driver::Object { function, .. } => (None, Some(function)),
         };
+        let along = if by.is_none() { 1.0 / times(&f) } else { 1.0 };
+        let moment = |i: usize| {
+            let at = i as f32 / MOMENTS as f32 * along;
+            f.output_colour(f.evaluate(at, 0.0))
+        };
         Some(Glow {
             curve: Some(n),
+            shades: (0..MOMENTS).map(moment).collect(),
             colours: f.colour_stops().1,
             swing: Swing::of(&f),
             seconds,

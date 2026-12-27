@@ -908,6 +908,14 @@ fn a_glow_begins_to_swing_changes_and_stays_again() {
     assert_eq!((swings.swing, swings.seconds), (Swing::Gently, Some(4.0)));
     assert_eq!(swings.colours, [0xff26_130a, 0xff80_4020]);
     assert!(swings.dark_first());
+    // Its wave begins at the end colour and is at the first half-way.
+    assert_eq!(swings.shades.len(), 64);
+    let [dark, bright] = swings.moments();
+    assert!(
+        (dark - 0.5).abs() < 0.04 && bright == 0.0,
+        "{dark} {bright}"
+    );
+    assert_eq!(still.moments(), [0.0, 0.0]);
 
     glows(
         &mut s,

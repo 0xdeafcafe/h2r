@@ -887,6 +887,38 @@ fn the_brush_paints_the_colour_or_the_glow_of_one_thing() {
     assert_eq!(painted(&app, &made), None, "nothing else of it is painted");
 }
 
+/// How it glows is under the layers of the glow, and what is dragged there
+/// stands the clock of every picture; what else the material is made of is
+/// opened from there.
+#[test]
+fn the_glow_is_changed_under_its_layers() {
+    use shader_edit::instance::{GlowEdit, Swing};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("glow");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_glow(), FLOOR);
+    app.bitmap_users(&format!("bitm:{FLOOR}")).unwrap();
+    app.picture_paint_on(PaintOn::Glow).unwrap();
+    frames(&mut h, &mut app, 4);
+    let part = |id: &str| format!("pane-picture-layers>##{id}");
+    let there = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
+    assert!(there(&h, "picture-glow-swing-in") && !there(&h, "picture-glow-seconds-in"), "it stays as it is");
+    app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
+    app.picture_glow(&GlowEdit::Seconds(8.0), None).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(there(&h, "picture-glow-seconds-in"));
+    let bar = "pane-picture-layers>##picture-glow-bar-in";
+    let ([a, b, c, d], _) = h.scene.find(bar).unwrap();
+    let at = |share: f32| format!("{},{}", a + (c - a) * share, (b + d) * 0.5);
+    drag(&mut h, &mut app, &at(0.1), &at(0.5));
+    assert!(!app.object_clock.runs());
+    assert!((app.object_clock.now() - 4.0).abs() < 0.2, "{}", app.object_clock.now());
+
+    click(&mut h, &mut app, &part("picture-under-0-open"));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));
+    assert!(!there(&h, "picture-glow-swing-in"));
+}
+
 /// The floor is the level's own: it is seen in one place.
 #[test]
 fn what_only_the_level_wears_has_no_other_ways() {
