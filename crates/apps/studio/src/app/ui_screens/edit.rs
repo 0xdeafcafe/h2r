@@ -19,19 +19,23 @@ pub mod ours;
 pub mod retail;
 pub mod retail_tag;
 pub mod tracks;
+pub mod view;
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
 use crate::app::art_reads::READING;
 use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::parts::IconTo;
 use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition};
 use crate::app::screen_kit::ui_kit::preview::motion;
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
 use crate::app::screen_kit::ui_kit::view::{View, Widget};
+use crate::app::screen_kit::ui_kit::views::Options;
 
 use super::{Pick, UiScreens, place_of};
 use crate::App;
+use crate::app::screen_kit::ui_kit::data::game_links;
 use crate::app::ui_flow::sites;
 
 /// What an edit sets on a widget, in UI units (640 by 480, origin at the
@@ -65,10 +69,12 @@ pub enum EditAction {
     /// Give a text widget a text.
     SetText { id: String, text: String },
     /// Park a retail text or bitmap off screen, as the disc's spare
-    /// blocks are ([`retail_tag`]).
+    /// blocks are ([`retail_tag`]). Of a screen of ours, take off the part
+    /// or the icon the widget is of ([`ours::parts`]).
     Hide { id: String },
     /// Append a copy of a retail text, button or bitmap block to its
-    /// block; the copy is selected ([`retail_tag`]).
+    /// block; the copy is selected ([`retail_tag`]). Of a screen of ours,
+    /// put another of its part or icon beside it.
     Duplicate { id: String },
     /// Set the string ID of a retail title, text or button to the string
     /// named `string` (added to the map when it has none). `shows` is the
@@ -89,6 +95,24 @@ pub enum EditAction {
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
+    /// Put our screen on a view of the kit, with these options ([`view`]).
+    SetView { view: String, options: Options },
+    /// Set an option of the view our screen is on, or put it back to what
+    /// the view has with none.
+    SetOption { name: String, value: Option<String> },
+    /// Put an icon of the catalogue in the header of our settings dialog.
+    SetHeader { icon: String },
+    /// Put a part of the kit on our screen, its top left corner at `at`; it
+    /// is selected.
+    AddPart { part: String, at: [i16; 2] },
+    /// Put an icon of the catalogue on our screen's page, where it is
+    /// selected, or in one of its texts.
+    AddIcon { icon: String, to: IconTo },
+    /// Make a part of the kit of the widgets `ids` of our screen, in place
+    /// of the one of its name.
+    MakePart { ids: Vec<String>, name: String, words: String },
+    /// Take a part out of the kit, once no screen has it.
+    DropPart { name: String },
     /// Set a number of a track the pieces of the game's menus move on, in
     /// the tag that holds it ([`tracks`]). Every piece on it moves so.
     /// `merge` joins the last step of the same number (a drag).
@@ -544,9 +568,38 @@ impl App {
     /// files written. Text the sink refuses stops the save and stays.
     pub(crate) fn ui_save_ours(&mut self) -> Result<Vec<std::path::PathBuf>, String> {
         self.ui_commit_text()?;
-        let written = self.ui_screens.edit.ours.save()?;
+        self.ui_written(ours::Ours::save)
+    }
+
+    /// Runs `save`, with the package there that the game's buttons are sent
+    /// elsewhere by, when it is to be written.
+    fn ui_written(&mut self, save: impl FnOnce(&mut ours::Ours) -> Result<Vec<std::path::PathBuf>, String>) -> Result<Vec<std::path::PathBuf>, String> {
+        let ours = &self.ui_screens.edit.ours;
+        let home = ours.home().filter(|_| ours.edited(ours::SENT)).map(|home| home.id.clone());
+        if let Some(id) = &home {
+            self.save_package(Some(id))?;
+        }
+        let written = save(&mut self.ui_screens.edit.ours);
+        if home.is_some() {
+            self.packages_changed();
+        }
         self.ui_screens.redraw();
-        Ok(written)
+        written
+    }
+
+    /// The buttons of the game's menus that go elsewhere are read from, and
+    /// kept in, the package edits go to.
+    pub(crate) fn ui_links_home(&mut self) {
+        let home = ours::Home { data: self.data_root(), id: self.patch_package(None) };
+        if self.ui_screens.edit.ours.set_home(home) {
+            self.ui_screens.forget_flow();
+        }
+    }
+
+    /// How the screens link together now.
+    pub fn ui_flow(&mut self) -> std::sync::Arc<crate::app::ui_flow::Graph> {
+        self.ui_links_home();
+        self.ui_screens.flow()
     }
 
     /// Why Save is off for the screen shown, when it is one of ours with
@@ -555,7 +608,8 @@ impl App {
     pub fn ui_save_off(&self) -> Option<&'static str> {
         let ours = self.ui_sink() == Some(Sink::Ours);
         let edit = &self.ui_screens.edit;
-        (ours && edit.dirty() && edit.ours.checkout_path().is_none()).then_some(
+        let dirty = edit.dirty_screens().iter().any(|s| s != ours::SENT);
+        (ours && dirty && edit.ours.checkout_path().is_none()).then_some(
             "Our screens save into the h2recomp checkout ick was started from, and it was not \
              started from one: the edits stay in memory",
         )
@@ -576,9 +630,7 @@ impl App {
         if self.typed_screen() == Some(screen) {
             self.ui_commit_text()?;
         }
-        let written = self.ui_screens.edit.ours.save_screen(screen)?;
-        self.ui_screens.redraw();
-        Ok(written)
+        self.ui_written(|ours| ours.save_screen(screen))
     }
 
     /// Drops `screen`'s edits alone, its typed text with them.
@@ -591,9 +643,11 @@ impl App {
     }
 
     /// Sends the button `id` of `screen` to `to`: a screen of ours, and one
-    /// the button may open.
+    /// the button may open. A button of the game's may go to a few of the
+    /// game's own too.
     fn ui_set_open(&mut self, screen: &str, id: &str, to: &str) -> Result<String, String> {
-        let ours = ui_kit::screens::NAMES.contains(&to)
+        let ours = game_links::find(screen, id).is_some()
+            || ui_kit::screens::NAMES.contains(&to)
             || self.ui_screens.made.iter().any(|n| n == to)
             || ui_kit::screen_registry::is_sheet_screen(to)
             || ui_kit::data::links::opened(to);
@@ -607,8 +661,13 @@ impl App {
     }
 
     /// The doc and the entry of it that say where the button `id` of `screen`
-    /// goes: the screen's own file, or `links.yaml` for a screen with none.
+    /// goes: the screen's own file, `links.yaml` for a screen with none, or
+    /// the package's for a button of the game's.
     fn ui_link_site(&mut self, screen: &str, id: &str) -> Result<(String, sites::Site), String> {
+        if game_links::find(screen, id).is_some() {
+            self.ui_links_home();
+            return Ok((ours::SENT.to_owned(), sites::Site::Game(format!("{screen} {id}"))));
+        }
         let own = ui_kit::data::baked(screen).is_some() || self.ui_screens.made.iter().any(|n| n == screen);
         let (file, entry) = if own { (screen, id.to_owned()) } else { (ours::SHARED, format!("{screen} {id}")) };
         let found = sites::find(self.ui_screens.edit.ours.doc(file)?, &entry);
@@ -642,6 +701,11 @@ impl App {
             EditAction::SetOpen { screen, id, to } => return self.ui_set_open(&screen, &id, &to).map(Some),
             EditAction::NewScreen { name, title, from } => return self.ui_new_screen(&name, &title, from).map(Some),
             EditAction::Save => return self.ui_save(),
+            EditAction::DropPart { name } => {
+                let line = self.ui_screens.edit.ours.drop_part(&name)?;
+                self.ui_screens.redraw();
+                return Ok(Some(line));
+            }
             a => a,
         };
         let pick = self
@@ -651,7 +715,7 @@ impl App {
             .ok_or("no screen is shown: pick one first")?;
         let sink = Sink::of(&pick);
         match a {
-            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } | EditAction::Save => Ok(None),
+            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } | EditAction::Save | EditAction::DropPart { .. } => Ok(None),
             EditAction::Select(None) => {
                 self.ui_settle_text();
                 self.ui_screens.edit.selected = None;
@@ -692,6 +756,9 @@ impl App {
                 self.ui_change(&pick, &id, Change::Text(text), false)
             }
             EditAction::Hide { id } => {
+                if let Some(line) = self.ui_take_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "hiding a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -703,6 +770,9 @@ impl App {
                 Ok(Some(line))
             }
             EditAction::Duplicate { id } => {
+                if let Some(line) = self.ui_copy_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "copying a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -744,6 +814,12 @@ impl App {
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }
+            EditAction::SetView { view, options } => self.ui_set_view(&pick, &view, options).map(Some),
+            EditAction::SetOption { name, value } => self.ui_set_option(&pick, &name, value.as_deref()).map(Some),
+            EditAction::SetHeader { icon } => self.ui_set_header(&pick, &icon).map(Some),
+            EditAction::AddPart { part, at } => self.ui_add_part(&pick, &part, at).map(Some),
+            EditAction::AddIcon { icon, to } => self.ui_add_icon(&pick, &icon, &to).map(Some),
+            EditAction::MakePart { ids, name, words } => self.ui_make_part(&pick, &ids, &name, &words).map(Some),
             EditAction::SetTrack { place, part, to, merge } => {
                 let tag = retail_tag::retail_only(&pick, "changing how it moves")?;
                 self.ui_set_track(tag, place, part, to, merge).map(Some)

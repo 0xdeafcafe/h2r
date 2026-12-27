@@ -57,6 +57,7 @@ fn builds(item: &Item) -> Vec<String> {
         Cinematic => words(&["scripts", "camera points", "cutscene flags"]),
         Screens => words(&["wgit", "wgtz"]),
         ScreenEdits => words(&["wgit"]),
+        Links => words(&["menu buttons"]),
         Skin => words(&["skin", "wigl"]),
         _ => Vec::new(),
     }

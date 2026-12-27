@@ -26,6 +26,8 @@ use crate::app::bsp_areas::AreaMode;
 #[cfg(feature = "native")]
 use crate::app::environment::SkyPick;
 #[cfg(feature = "native")]
+use crate::app::own_tags::{OwnAction, shared_of};
+#[cfg(feature = "native")]
 use crate::app::world_pick::Picked;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Selection};
@@ -372,6 +374,29 @@ impl Properties {
         let [x, y, z] = r.point;
         shown(cx.ui, "piece-at", Tip::new("Pressed at", "Where on it the press landed, in world units"), &format!("{x:.2}, {y:.2}, {z:.2}"));
         self.piece_acts(cx, picked);
+        if matches!(r.pick_kind(), Some(PickKind::Cluster | PickKind::Instance)) {
+            Self::piece_own(cx, picked);
+        }
+    }
+
+    /// **Only here**: a material of its own for this part of the level, or
+    /// the shared one again (docs/apps/studio/click-to-edit.md).
+    #[cfg(feature = "native")]
+    fn piece_own(cx: &mut Cx<'_, '_>, picked: &Picked) {
+        let Some(material) = picked.source.tag else { return };
+        let refusal = cx.app.own_refusal();
+        let own = shared_of(&cx.app.tags, material).is_some();
+        let (id, words, icon, does) = if own {
+            ("piece-share", "Back to shared", Icon::Undo, "Gives this part of the level the shared material again, and drops the copy and what was changed of it")
+        } else {
+            ("piece-own", "Only here", Icon::Pin, "Gives every face of this material in this part of the level a copy of it to change. The rest of the level keeps it")
+        };
+        let mut hit = false;
+        land::acts(cx.ui, |w| hit = Button::new(id, words, does).icon(icon).width(w).off(refusal.as_deref()).show(cx.ui));
+        if hit {
+            // What is picked in the picture is what is meant.
+            cx.actions.push(Action::Own(if own { OwnAction::Share(material) } else { OwnAction::Make { tag: material, here: None } }));
+        }
     }
 
     #[cfg(feature = "native")]

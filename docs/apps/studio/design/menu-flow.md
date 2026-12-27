@@ -1,7 +1,7 @@
 # Menu flow
 
 Status: Built.
-Code: `crates/apps/studio/src/app/ui_flow.rs` (the graph), `crates/apps/studio/src/app/ui_flow/game.flow` and `crates/apps/studio/src/app/ui_flow/ours.flow` (the links that were read), `crates/apps/studio/src/app/ui_flow/sites.rs` (the links in the files), `crates/apps/studio/src/app/ui_flow/paths.rs`, `crates/apps/studio/src/app/ui_flow/check.rs`, `crates/apps/studio/src/app/ui_flow/layout.rs`, `crates/apps/studio/src/ui/screens/ui_flow/mod.rs` (`FlowView`), `crates/apps/studio/src/api/ui_flow.rs` (`flow.*`).
+Code: `crates/apps/studio/src/app/ui_flow.rs` (the graph), `crates/apps/studio/src/app/ui_flow/game.flow` and `crates/apps/studio/src/app/ui_flow/ours.flow` (the links that were read), `crates/apps/studio/src/app/ui_flow/sites.rs` (the links in the files), `crates/apps/studio/src/app/ui_flow/paths.rs`, `crates/apps/studio/src/app/ui_flow/check.rs`, `crates/apps/studio/src/app/ui_flow/layout.rs`, `crates/apps/studio/src/app/ui_flow/in_game.rs`, `crates/apps/studio/src/ui/screens/ui_flow/mod.rs` (`FlowView`), `crates/apps/studio/src/api/ui_flow.rs` (`flow.*`).
 Switch: none.
 
 Flow is the first view of the menus' workspace: every screen of the game and
@@ -28,7 +28,7 @@ has read is an open end, drawn as a hollow red dot and counted.
 | Game's code | Grey | `game.flow`, with the instruction's address |
 | Tag | Green | `game.flow`, with the tag's field |
 | Our Rust | Gold | `ours.flow`, with the file and a line of it |
-| Screen's file | Blue | The `links:` and `open:` of the screen's own file, and `content/ui/links.yaml` for a button of ours on a screen with none, as they are edited |
+| Screen's file | Blue | The `links:` and `open:` of the screen's own file, `content/ui/links.yaml` for a button of ours on a screen with none, and the package's `links.yaml` for one of the game's, as they are edited |
 | Assumed | Grey, broken | `game.flow`, with why it is assumed |
 
 How the game's own were read is in
@@ -84,9 +84,10 @@ too, when no button goes there. A search that finds more than it lists says so
 ## Sending a button elsewhere
 
 A line that a file holds can be dragged from its dot to another screen of
-ours. Let go over nothing, or press **Send it elsewhere** in Properties, and a
+ours, and so can seven of the game's own. Let go over nothing, or press **Send it elsewhere** in Properties, and a
 list of the screens it can go to opens. The edit is a step of Undo and is saved
-in the screen's file, or in `content/ui/links.yaml` (`EditAction::SetOpen`).
+in the screen's file, in `content/ui/links.yaml` or in a package
+(`EditAction::SetOpen`).
 Undo and Save are of the link while it was the last edit, whichever screen is
 shown (`App::ui_sink`).
 
@@ -99,12 +100,41 @@ shown (`App::ui_sink`).
 | A Forge property's | No: its page shows that property alone |
 | `picker`, `keyboard` and `act` | No: Rust does them by those names |
 | What our Rust opens | No: Properties says why, and names the file |
-| The game's | No: the game's code names the screen, and no tag holds it. [ui-game-buttons.md](../../../extensions/game/ui-game-buttons.md) is a design for it |
+| Xbox Live, Split screen, System link and Settings on the main menu, Settings' two rows, OptiMatch | Yes, by a package: see below |
+| Another of the game's | No: the game's code names the screen, and no tag holds it. Those that were read say what stops them |
 
 The list's first row makes a new screen by the title that is typed. The game
 has no code for one, so only samples and other made screens can open it. It is
 written at once (`made::make`), and Undo takes back the link to it, not the
 file.
+
+### A button of the game's
+
+The game sends these elsewhere while a package that says so is on
+([ui-game-buttons.md](../../../extensions/game/ui-game-buttons.md)). The line is
+kept in the `links.yaml` of the package edits go to, Unsorted when none is
+chosen (`App::ui_links_home`); a look at the map makes no package. An edit that
+is not saved stays with the package it was made for.
+
+A line that is sent is blue, and **Send it where the game does** takes it out
+of the package. The game reads its packages as it starts, so a saved line shows
+in the next game.
+
+## In the game
+
+**Open it in the game** opens a screen in the game that runs, with its file as
+it is edited here, saved or not: on a line it is the screen the line goes to.
+The screen opens as a press would open it, for player one
+(`play::menu_open`: the game's `ui.reload`, then its `ui.open`). What the game
+says is in the log.
+
+| It is off | Why |
+|---|---|
+| No game is paired, or it is loading | Nothing to open it in |
+| The game is in a level | A screen opens on the main menu |
+| A screen that needs what the press before it gets ready | It would open with nothing in it. It says what it needs |
+| One of the game's own, but for Settings, Player profiles and Game variants | The press that opens it sets it up |
+| Forge's pages and the pause menu's | They open while a match is played |
 
 ## Checks
 
@@ -122,13 +152,14 @@ without the game's pictures. **As JSON** writes what `flow.graph` answers.
 
 ## API
 
-`flow.graph {area?}`, `flow.path {from, to, most?}`, `flow.check` and
-`flow.link {from, button, to | new}`
+`flow.graph {area?}`, `flow.path {from, to, most?}`, `flow.check`,
+`flow.link {from, button, to | new}` and `flow.open {screen?}`
 ([agent-api-extensions.md](../agent-api/agent-api-extensions.md)). `flow.link`
-makes the edit the drag makes.
+makes the edit the drag makes, and `flow.open` is **Open it in the game**.
 
 ## In the browser
 
 The map, the ways, the checks and the exports are the same; an export is a
-download. A link is set in the visitor's copy of the screen's file. A new
-screen is refused with the reason: it is a file of the checkout.
+download. A link is set in the visitor's copy of the screen's file, and one of
+the game's in the visitor's package. A new screen is refused with the reason: it
+is a file of the checkout. No game runs beside the page to open a screen in.

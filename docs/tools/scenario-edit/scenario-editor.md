@@ -666,7 +666,15 @@ and saved in the level document like any other:
 | map (`save_as`, `write_patched`) | refused, naming the tag |
 | play copy (`save_preview`) | in, with its tag built into the copy, when `Scenario::set_play_tags` says what builds it. Else left out with its palette entry, so the rest plays (`Scenario::playable`) |
 
-Its ID counts up from `0xffff0000` and never reaches a file.
+Its ID counts up from `0xffff0000` and never reaches a file. A netgame
+item or a starting item names its tag itself, with no palette, and the
+same holds for it.
+
+A palette keeps the entry of a tag to come that nothing places any more,
+since placements name entries by their place. The level document leaves
+such an entry out at the end of the list, and else lists another of the
+palette's tags there (`Scenario::listed_palette`), so no build is asked
+for the tag.
 
 ### Device groups
 

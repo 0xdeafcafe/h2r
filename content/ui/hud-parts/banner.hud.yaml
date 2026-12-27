@@ -1,0 +1,7 @@
+# Banner: one line in the middle, over the frame's bottom, for three seconds
+name: banner
+elements:
+  - id: banner
+    kind: banner
+    longest: "ROUND OVER"
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}

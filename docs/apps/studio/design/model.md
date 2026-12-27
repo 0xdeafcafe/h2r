@@ -431,7 +431,7 @@ In Shape:
 | Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
 | Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
 | A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
-| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: every level, or this one alone. No mark stands on each value |
+| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: only here, everywhere on this map, or in every map ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)). No mark stands on each value |
 | No room for another look | The plus, **New from this** and **Duplicate** are off and say why |
 
 **Start from one in the game** lists the things of its own kind on the level,

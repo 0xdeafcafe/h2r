@@ -352,16 +352,25 @@ the window and the API stay one path.
 - **How the screens link (design/menu-flow.md).** `api/ui_flow.rs`
   registers `UiFlow`. `flow.graph {area?}` lists every screen and every
   link of the game's and ours with how it is known (`code`, `tag`, `rust`,
-  `file`, `guess`) and, in `fixed`, why it can't be set. `flow.path {from,
+  `file`, `guess`), in `fixed` why it can't be set, and in `was` where the
+  game sends a button of its own that a package sends elsewhere. `flow.path {from,
   to, most?}` answers the ways between two, the shortest first.
   `flow.check` answers the findings and their counts. `flow.link {from,
   button, to}` sends a button of ours to another screen of ours in the
   screen's file, or in `content/ui/links.yaml` for a button on a screen of
-  the game; `coop:guest` is what the button `coop` opens for a guest.
+  the game; `coop:guest` is what the button `coop` opens for a guest. Seven
+  buttons of the game's own menus (`game:6 row.2`) are kept in the
+  `links.yaml` of the package edits go to
+  ([ui-game-buttons.md](../../../extensions/game/ui-game-buttons.md)), which
+  `unsaved` calls `game-links`; `to` as the link's `was` takes one out again.
   `{from, button, new}` sends it to a screen made for it by its title, from
   the samples and from other made ones. `ui.undo` takes it back and
   `ui.save` writes it. A link that no file holds, and a screen the game
-  can't open from there, are `REFUSED` with the reason.
+  can't open from there, are `REFUSED` with the reason. `flow.open {screen}`
+  opens a screen on the main menu of the paired game with its file as it is
+  edited here (the game's `ui.reload`, then `ui.open`) and answers `asked`;
+  without `screen` it says how the last one went: `open`, or `refused` with
+  `why`.
 - **Menus and HUD.** `api/menus.rs`: the page as a whole
   ([hud-ui.md](../design/hud-ui.md#calls)). `menus.set` picks a screen and says what
   everything is drawn at, `menus.render` writes the large picture so, and
@@ -1027,12 +1036,14 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 |---|---|
 | `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted, in_map}`, `in_map` whether the built map has it as it is), null where the level has no sheet; `plate`, the floor plate a ground can take the place of; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`, `built_stays` (why the running game still draws the ground its map was built with); the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
 | `terrain.at {at, radius?}` | `z`, `normal`, `slope` in degrees, `layer`, and the `shape` within `radius` (6) |
-| `terrain.new {at?, blocks?, z?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
+| `terrain.new {at?, blocks?, z?, look?, replace?, take_plate?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. It wears `look`, `grass_and_rock` unless given; `none` leaves it plain. `replace` throws an old sheet away, which Undo does not bring back. `take_plate` puts it in the floor plate's place |
 | `terrain.take_plate {}` | takes the floor plate away from under a ground that is there, and stands what was on it on the ground ([ground.md](../ground.md#what-stands-on-it)): `{taken}` |
 | `terrain.build {}` | builds the ground into the open map and opens it again, the scenario as saved. `NO_DOCUMENT` when the map is not one `map.new` made, `REFUSED` with unsaved edits (`doc.save` first: what the ground carried along is an edit) |
-| `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
+| `terrain.do {ops, name?, things?, swap_teams?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame. With `things`, a `mirror` stands what is on the kept half on the other half as well ([ground.md](../ground.md#mirror)), red and blue changed over unless `swap_teams` is false; the reply's `things` counts what was `copied`, `taken` off the other half and `left_out` |
 | `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
-| `terrain.undo {redo?}`, `terrain.stop {}` | takes a step back or does it again; ends weather or new ground there, keeping what is done |
+| `terrain.adjust {handle, to}` | drags a handle of the last step to a place ([ground.md](../ground.md#handles)): `start`, `end`, `start_height`, `end_height`, `place`, `turn` or `height`. `terrain.state` lists the `handles` there are and where. It stays one step |
+| `terrain.again {}` | what the last step made, from the next seed and in its place: new ground, weather, a noise or cliff stroke. It stays one step |
+| `terrain.undo {redo?}`, `terrain.stop {keep?}` | takes a step back or does it again; ends weather or new ground there, keeping what is done unless `keep` is false |
 | `terrain.tool {hand?, tool?, size?, strength?, soft?, layer?, things?, picked?}` | what the pointer holds and how it is set, for Ground or Paint. A refusal changes nothing |
 
 No level open is `NO_DOCUMENT`. A change that does not read or that the ground cannot take, and a place off the sheet, are `INVALID_PARAMS`. No sheet, a sheet already there, and something else under way are `REFUSED`.

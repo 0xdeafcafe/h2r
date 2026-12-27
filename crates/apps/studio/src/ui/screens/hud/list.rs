@@ -242,6 +242,7 @@ mod tests {
             anchor: hud_edit::shapes::Anchor::Centre,
             text: None,
             notes: Vec::new(),
+            part: None,
         };
         let kind = Sort::Text.words().0;
         assert_eq!(facts(&p, true), format!("{kind}, waits for its code"));

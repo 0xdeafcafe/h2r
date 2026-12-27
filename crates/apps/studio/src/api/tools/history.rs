@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::super::P;
-use super::{Answer, Desk, RpcError, copy, cut_text, more, page, paged};
+use super::{Answer, Desk, RpcError, copy, cut_text, ids, more, page, paged};
 use crate::app::App;
 use crate::app::change_sets::Entry;
 use crate::app::string_drafts::DraftFilter;
@@ -146,7 +146,7 @@ fn unsaved(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     if desk.app.loaded_map().is_some() {
         let account = desk.ask(m::TAG_CHANGES, json!({"state": "unsaved", "saved": false}))?;
         rows.extend(account["changes"].as_array().into_iter().flatten().map(|row| {
-            json!({"id": row["tag"], "path": row["path"], "what": row["words"], "was": row["saved"], "now": row["draft"]})
+            json!({"id": ids::named(desk.app, row["tag"].as_str().unwrap_or_default()), "path": row["path"], "what": row["words"], "was": row["saved"], "now": row["draft"]})
         }));
         if desk.app.session.is_dirty() {
             rows.extend(desk.app.session.steps(true, 0).map(|(_, name)| json!({"id": "level", "what": cut_text(name, 80)})));

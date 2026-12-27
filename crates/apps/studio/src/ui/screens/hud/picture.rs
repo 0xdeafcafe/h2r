@@ -26,6 +26,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::tokens::space;
+use crate::ui::screens::menus;
 use crate::ui::screens::parts::{on_glass, open_tag};
 use crate::ui::shell::Cx;
 
@@ -89,6 +90,9 @@ fn tone(f: &Facts, hot: &[String], p: &Piece, now: bool) -> Tone {
         Tone::Lit
     } else if now && f.checks.iter().any(|c| c.warning && c.pieces.contains(&p.id)) {
         Tone::Wrong
+    } else if p.part.is_some() && f.piece().is_some_and(|on| on.id != p.id && on.part == p.part) {
+        // The rest of the part that is picked goes with it.
+        Tone::Lit
     } else if !p.drawn {
         Tone::Faint
     } else {
@@ -349,10 +353,28 @@ impl Canvas {
                 hit => self.answer(cx, f, desk, hit),
             }
         }
+        if live {
+            self.land(cx, f, corner);
+        }
         self.context(cx, f, desk);
         self.typing.draw(cx, f, &self.view, corner);
         self.says(cx, f, corner, show);
         crate::ui::kit::touch::end_at(ui, corner);
+    }
+
+    /// What is carried from the Kit goes where the pointer is: an icon on the
+    /// piece there, the smallest where several are.
+    fn land(&self, cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2]) {
+        let [x, y] = cx.ui.io().mouse_pos();
+        let area = |p: &Piece| (p.at[2] - p.at[0]) * (p.at[3] - p.at[1]);
+        let under = f.pieces.iter().filter(|p| {
+            let (a, b) = self.view.on_screen(corner, cx.room, &p.at);
+            p.drawn && (a[0]..b[0]).contains(&x) && (a[1]..b[1]).contains(&y)
+        });
+        let over = under.min_by(|a, b| area(a).total_cmp(&area(b))).map(|p| p.id.clone());
+        let (a, b) = self.view.on_screen(corner, cx.room, &[0.0, 0.0, SIZE[0], SIZE[1]]);
+        let at = [(x - a[0]) / (b[0] - a[0]).max(1.0) * SIZE[0], (y - a[1]) / (b[1] - a[1]).max(1.0) * SIZE[1]];
+        menus::kit::land(cx, &f.front, over, at, corner, [corner[0] + cx.room[0], corner[1] + cx.room[1]]);
     }
 
     /// The layers apart from each other, the lowest at the left foot. Its

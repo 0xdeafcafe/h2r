@@ -187,8 +187,11 @@ fn a_missing_key_says_how_to_add_it_and_holds_no_secret() {
     assert_eq!(e, VoiceError::NoKey);
     let text = e.to_string();
     assert!(text.contains("add your Fish Audio key"), "{text}");
-    assert!(text.contains("security add-generic-password -s fish-audio"), "{text}");
-    assert!(text.contains("<your-fish-audio-key>"), "{text}");
+    // A computer that keeps no passwords is told so instead.
+    match key::add_command() {
+        Some(command) => assert!(text.contains(&command) && text.contains("<your-fish-audio-key>"), "{text}"),
+        None => assert!(text.contains("nowhere to keep one"), "{text}"),
+    }
     assert!(!text.contains(secret));
     assert_eq!(f.ready().unwrap_err(), VoiceError::NoKey);
 

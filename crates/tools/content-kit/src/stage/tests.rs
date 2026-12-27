@@ -367,7 +367,7 @@ mod base {
         tags.push(tag(biped.clone(), Region::Metadata, vec![root]));
 
         // The stems and the default bitmaps, each a 16 by 16 image.
-        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::ONE_ALPHA_ENV.stem] {
+        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::SKY_PICTURE.stem] {
             tags.push(tag(
                 TagKey::new(STEM, stem),
                 Region::Metadata,
@@ -574,6 +574,15 @@ fn the_map_is_built_on_an_invented_base() {
     for k in [old_scenario, old_sbsp] {
         assert!(!named(&m, &k), "{k} is not");
     }
+    // The sky is on the template of skies: the one for surfaces is dimmed by
+    // a level's fog.
+    let id = |k: &tags::repo::TagKey| {
+        m.tags().iter().find(|t| t.group == k.group && t.name.as_deref() == Some(k.path.as_str())).map(|t| t.id)
+    };
+    let sky = id(&crate::stage::kit::Keys::new(&p.scenario).sky_shader).expect("the sky's shader");
+    let stem = tags::repo::TagKey::new(crate::stage::kit::STEM, h1_convert::shad::SKY_PICTURE.stem);
+    let stem = id(&stem).expect("the skies' template goes along");
+    assert_eq!(m.read_tag_bytes(sky).unwrap()[4..8], stem.0.to_le_bytes());
     let s = Scenario::read(&mut m).expect("the scenario reads back");
     let mut places = Vec::new();
     for bay in &built.layout.bays {
@@ -1060,10 +1069,10 @@ fn the_scenario_names_the_sky() {
 fn a_base_without_the_skys_stem_is_refused_by_name() {
     let (mut src, base) = base::make();
     src.tags.retain(|t| {
-        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::ONE_ALPHA_ENV.stem)
+        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::SKY_PICTURE.stem)
     });
     match crate::stage::kit::Facts::read(&mut src, &base.globals) {
-        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::ONE_ALPHA_ENV.stem), "{why}"),
+        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::SKY_PICTURE.stem), "{why}"),
         other => panic!("{other:?}"),
     }
 }
@@ -1077,11 +1086,11 @@ mod manifest {
     fn manifest_is_the_retired_constants() {
         let d = data();
         assert_eq!(d.item, "stage");
-        assert_eq!(d.version, 4);
+        assert_eq!(d.version, 5);
         assert_eq!(d.biped, "objects\\characters\\masterchief\\masterchief_mp");
         assert_eq!(d.floor_material, "hard_terrain_stone");
         assert_eq!(d.salt, 0xe174);
-        assert_eq!(crate::stage::version(), 4);
+        assert_eq!(crate::stage::version(), 5);
 
         let s = &d.sky;
         assert_eq!((s.radius, s.segments, s.rings), (1000.0, 48, 24));

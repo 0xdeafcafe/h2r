@@ -828,7 +828,7 @@ mod tests {
     fn the_top_part_is_the_last() {
         let part = |at| Part { at, ..Part::default() };
         let parts = [part([0.0, 0.0, 10.0, 10.0]), part([5.0, 5.0, 20.0, 20.0])];
-        let flat = Flat { id: "t", picture: None, words: "", size: [20.0; 2], parts: &parts, picked: None, frames: &[], outlines: false, beside: &[], held: None };
+        let flat = Flat { id: "t", picture: None, words: "", size: [20.0; 2], parts: &parts, picked: None, frames: &[], outlines: false, beside: &[], held: None, wrongs: &[], measure: None };
         assert_eq!(flat.under([6.0, 6.0]), [1, 0]);
         assert_eq!(flat.under([1.0, 1.0]), [0]);
         assert!(flat.under([20.0, 20.0]).is_empty(), "its ends are not in it");

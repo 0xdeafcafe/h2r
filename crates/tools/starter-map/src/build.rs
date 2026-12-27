@@ -2,7 +2,7 @@
 //! placements, and the derived package.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -26,7 +26,9 @@ use tags::schema::Schema;
 
 use crate::ai;
 use crate::coverage::Census;
+use crate::disc::{Disc, Either, Whole};
 use crate::placed::{self, load_placed};
+use crate::progress;
 use crate::replaced;
 use crate::template::{Kind, Mode, Template, map_name};
 use crate::{Error, Result};
@@ -276,30 +278,36 @@ pub fn build_with(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
+    build_from(template, req, &Whole::new(disc), mesh)
+}
+
+/// [`build_with`] over any disc.
+pub fn build_from<D: Disc>(template: &Template, req: &Request, disc: &D, mesh: Option<&Mesh>) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
     let mut rows = Vec::new();
     let (template, sky) = timing::timed(&mut rows, "prepare", || {
-        let (mut template, sky) = template.prepared(req.kind, disc)?;
+        let (mut template, sky) = template.prepared_from(req.kind, disc)?;
         template.cut_sky(req.kind, &req.name, disc)?;
         Ok::<_, Error>((template, sky))
     })?;
     let (template, sky) = (&template, &sky);
     let common = template.common(req.kind);
     let reading = timeline::host_clock::Instant::now();
-    let base_bytes = disc(common.base)
+    let base_file = disc
+        .open(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let schema = Schema::builtin();
-    let caches = shared_bytes(disc);
-    let id = content_kit::stage::memo::BaseId::of(
-        std::iter::once((common.base, &base_bytes[..]))
-            .chain(caches.iter().map(|(stem, _, bytes)| (*stem, &bytes[..]))),
-    );
+    timing::starts(progress::DISC);
+    let caches = caches_of(disc);
+    let files: Vec<_> =
+        std::iter::once((common.base, &base_file)).chain(caches.iter().map(|(stem, _, file)| (*stem, file))).collect();
+    let memo = disc.memo(&files);
+    drop(files);
     let mut shared = shared_from(schema, caches)?;
-    let map = Map::from_reader(Cursor::new(base_bytes))
+    let map = Map::from_reader(base_file)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, common.base)?;
-    let memo = content_kit::stage::memo::memo_for(id);
     let mut kept = content_kit::stage::memo::Memoised::new(&mut src, memo);
     timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let mut built = build_over_with(template, req, &mut kept, &base, mesh)?;
@@ -319,44 +327,31 @@ pub fn open<R>(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     read: impl FnOnce(&mut dyn TagSource) -> Result<R>,
 ) -> Result<R> {
-    let base_bytes =
-        disc(base).map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
+    let disc = Whole::new(disc);
+    let base_file = disc.open(base).map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
     let schema = Schema::builtin();
-    let mut shared = shared_files(schema, disc)?;
-    let map = Map::from_reader(Cursor::new(base_bytes))
+    let mut shared = shared_from(schema, caches_of(&disc))?;
+    let map = Map::from_reader(base_file)
         .map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     read(&mut src)
 }
 
-/// The shared caches `disc` holds ([`SHARED`]). A map that does not lean on
-/// a cache needs none of them; one that does stops the build naming the
-/// pointer.
-fn shared_files(
-    schema: &'static Schema,
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
-    shared_from(schema, shared_bytes(disc))
+/// The shared caches `disc` holds ([`SHARED`]), by stem. A map that does not
+/// lean on a cache needs none of them; one that does stops the build naming
+/// the pointer.
+fn caches_of<D: Disc>(disc: &D) -> Vec<(&'static str, ResourceFile, D::File)> {
+    SHARED.into_iter().filter_map(|(stem, file)| disc.open(stem).ok().map(|f| (stem, file, f))).collect()
 }
 
-/// The bytes of each shared cache `disc` holds ([`SHARED`]), by stem.
-fn shared_bytes(
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-) -> Vec<(&'static str, ResourceFile, Vec<u8>)> {
-    SHARED
-        .into_iter()
-        .filter_map(|(stem, file)| disc(stem).ok().map(|bytes| (stem, file, bytes)))
-        .collect()
-}
-
-/// The shared caches of [`shared_bytes`], opened.
-fn shared_from(
+/// The shared caches of [`caches_of`], opened.
+fn shared_from<R: Read + Seek>(
     schema: &'static Schema,
-    caches: Vec<(&'static str, ResourceFile, Vec<u8>)>,
-) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
+    caches: Vec<(&'static str, ResourceFile, R)>,
+) -> Result<SharedFiles<R>> {
     let mut shared = SharedFiles::default();
     for (stem, file, bytes) in caches {
-        let map = Map::from_reader(Cursor::new(bytes))
+        let map = Map::from_reader(bytes)
             .map_err(|e| Error::Base(format!("the shared cache {stem}: {e}")))?;
         shared
             .set(schema, file, map)
@@ -649,6 +644,7 @@ pub fn build_over_with(
     let bytes = if of_the_disc { placed::marked(&bytes)? } else { bytes };
 
     // 3. The placements.
+    timing::starts(progress::PLACE);
     let (session, placed) = place(template, req, bytes)?;
     let modes = match kind {
         Kind::Multiplayer => template.multiplayer.modes.clone(),
@@ -1077,7 +1073,7 @@ pub fn place_structures(
     placed: &Placements,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, &Whole::new(disc))
 }
 
 /// [`place_structures`], which asks `go` once the map is built and before
@@ -1090,7 +1086,7 @@ pub fn place_structures_if(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     go: &dyn Fn() -> bool,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, &Whole::new(disc))
 }
 
 /// Builds package `name`, a map [`write`] made, again from what it keeps now:
@@ -1101,7 +1097,17 @@ pub fn build_again(
     name: &str,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change::default(), disc)
+    rebuild(data_root, name, Change::default(), &Whole::new(disc))
+}
+
+/// [`build_again`], or [`place_structures`] with `placed`, over any disc.
+pub fn rebuild_from<D: Disc>(
+    data_root: &Path,
+    name: &str,
+    placed: Option<&Placements>,
+    disc: &D,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed, ..Change::default() }, disc)
 }
 
 /// What is solid in the built map of package `name` besides its ground, for a
@@ -1167,7 +1173,7 @@ pub fn write_again(
         return Ok(written);
     }
     placed::keep_placed(&written.dir, name, &placed)?;
-    rebuild(data_root, name, Change::default(), disc)
+    rebuild(data_root, name, Change::default(), &Whole::new(disc))
 }
 
 /// Replaces the structure of package `name` under `<data>/maps/`, a map
@@ -1196,7 +1202,7 @@ pub fn restructure(
     mesh: &Mesh,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, &Whole::new(disc))
 }
 
 /// What package `name` in `dir` was made from, by its `report`: the template,
@@ -1222,11 +1228,11 @@ pub fn own_eye(dir: &Path, name: &str) -> Option<[f32; 3]> {
     Some(template.eye(kind))
 }
 
-fn rebuild(
+fn rebuild<D: Disc>(
     data_root: &Path,
     name: &str,
     change: Change,
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    disc: &D,
 ) -> Result<Written> {
     let started = timeline::host_clock::Instant::now();
     not_in_git(data_root)?;
@@ -1259,7 +1265,7 @@ fn rebuild(
     let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
-    let (mut template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    let (mut template, _) = template.with_sky(worn).prepared_from(kind, disc)?;
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
     template.cut_sky(kind, name, disc)?;
     let mut rows = Vec::new();
@@ -1316,8 +1322,9 @@ fn rebuild(
     drop(text);
 
     let schema = Schema::builtin();
-    let mut shared = shared_files(schema, disc)?;
-    let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| pkg(&e))?;
+    let caches = caches_of(disc).into_iter().map(|(stem, file, f)| (stem, file, Either::Disc(f))).collect();
+    let mut shared = shared_from(schema, caches)?;
+    let map = Map::from_reader(Either::Held(Cursor::new(bytes))).map_err(|e| pkg(&e))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, name)?;
     timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
@@ -1394,6 +1401,7 @@ fn rebuild(
     let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
     let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
+    timing::starts(progress::PLACE);
     // The package saved in place: the new map its first layer, and what the
     // structures bring its only edits.
     let source = scenario_edit::MapSource {

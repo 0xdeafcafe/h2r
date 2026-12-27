@@ -248,6 +248,10 @@ pub(crate) fn apple_keys() -> bool {
 
 /// What the desktop last said. The first call asks, so the first frames see
 /// nothing set.
+pub(crate) fn device_picture(_: &str, _: u32) -> Option<crate::Rgba> {
+    None
+}
+
 pub(crate) fn look() -> Look {
     for (key, then) in [("color-scheme", Then::Dark), ("accent-color", Then::Accent), ("reduced-motion", Then::Motion)] {
         send(Ask::new(SETTINGS, "Read", vec![Value::str("org.freedesktop.appearance"), Value::str(key)]).then(then));

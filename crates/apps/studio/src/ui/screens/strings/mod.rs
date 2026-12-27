@@ -306,6 +306,7 @@ impl Strings {
         });
         if let Some((id, tag)) = picked {
             self.pick(&id, &tag);
+            cx.show_pane(STRING);
         }
         match does {
             Some(Does::Edit) => edit = true,
@@ -328,7 +329,10 @@ impl Strings {
                 interact::set_system_text(cx.ui, &said);
             }
             Does::CopyName => interact::set_system_text(cx.ui, &line.name),
-            Does::PutBack => cx.app.string_drafts.put_back(&key, Some(&line.text), &line.name),
+            Does::PutBack => {
+                cx.app.string_drafts.put_back(&key, Some(&line.text), &line.name);
+                cx.app.menus.words_last = true;
+            }
             Does::GamesOwn => {
                 let DraftKey { map, language, id, package } = key;
                 let params = json!({"id": id, "language": language, "package": package, "map": map});
@@ -376,6 +380,7 @@ impl Strings {
         bar::next(ui);
         if Tool::new("strings-drop-all", Icon::Delete, "Drop all", "Drops everything typed that is not saved. Undo brings it back").off(saved).show(ui) {
             cx.app.string_drafts.discard(&DraftFilter::default());
+            cx.app.menus.words_last = true;
         }
         if let Some(does) = does {
             self.run(cx, does);

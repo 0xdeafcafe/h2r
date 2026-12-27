@@ -7,7 +7,7 @@ Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try
 Switch: none.
 
 ```text
- Vehicle > warthog > Seats > 0 warthog_d     Edits apply to [Only coagulation] [Find a field] [Form|Bytes]
+ Vehicle > warthog > Seats > 0 warthog_d     Edits apply to [Everywhere on this map] [Find a field] [Form|Bytes]
  | Object
  |  Bounding radius      [2.40                    units]
  |  Acceleration scale   [1.20                         ]  was 1.00
@@ -27,12 +27,12 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 | Part | Click | Else |
 |---|---|---|
 | A step of the path | Goes there | Right click: its siblings |
-| Edits apply to | **Every level** or **Only** the open one | Gold edge while it is one level |
+| Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
 | Find a field | Results at the left of the form | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
 | Vehicle, Biped, Weapon | Its model and how it is put together, under the same bar | A tag opens on its form. A material, an effect or a sky opens on this view |
 
-With no level open there is no choice and the bar says **Every level**.
+With no level open there is no choice and the bar says **In every map**.
 
 ## A field
 
@@ -40,7 +40,7 @@ With no level open there is no choice and the bar says **Every level**.
 |---|---|
 | Click its name | Selects the row |
 | Hover its name | What it does, its name in the files, its range, and what it is on the disc |
-| Right click | Put back, copy, paste, copy to other tags, make it every level's, show its bytes, find who else sets it |
+| Right click | Put back, copy, paste, copy to other tags, move it to **Everywhere on this map** or **In every map**, show its bytes, find who else sets it |
 | Drag a number | Changes it; ⇧ finer, ⌥ coarser. The game shows it as it moves |
 | Click the old value | Puts it back |
 | Drop a tag on a reference | Sets it, if the field takes that kind |
@@ -209,6 +209,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | The form | `tag.form`, `tag.data`, `tag.elements`, `tag.set`, `tag.reset`, `tag.choices` |
 | Lists | `tag.block.add`, `tag.block.insert`, `tag.block.duplicate`, `tag.block.move`, `tag.block.remove`, `tag.take` |
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
+| Only here | `tag.own.read`, `tag.own.list`, `tag.own.make`, `tag.own.share` |
 | Search | `tag.find`, `tag.search`, `library.list` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
 | The package | `tag.save`, `patches.picker`, `patches.rescope` |

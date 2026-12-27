@@ -560,7 +560,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         assert_eq!(app.world_tool(), WorldTool::Fog);
         let came = app.level_air();
         assert_eq!(came.whose, Whose::Level);
-        press(h, app, "pane-world-fog>###fog-start-graveyard");
+        press(h, app, "pane-world-fog>###fog-start-marsh");
         assert_eq!(app.level_air().whose, Whose::Document);
         let mist = app.level_mist().cloned().expect("a preset has both");
         for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {

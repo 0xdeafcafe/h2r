@@ -1,32 +1,38 @@
 # Consoles, phones and headsets
-Build the game and put it on an iPhone or iPad, an Apple TV, a Quest headset or an Xbox. You bring your own disc images. They are read, never changed.
+Play what you make on your own iPhone, iPad, Apple TV, Quest or Xbox, and see how it runs there. Your disc image is read and never changed.
 
-opens: *Tools > Devices*; *Open > A console, phone or headset* on Home
+opens: *Tools > Devices*; the box beside *Play*; *Open > A console, phone or headset* on Home
 keys:
 next: playing = try it on this Mac first; packages = what goes with it; wrong = when something fails
 
 ## What is where
-- *The list*: *iPhone & iPad*, *Apple TV*, *Quest*, *Quest viewer* and *Xbox*
-- *Setup*: Gets the needed tools ready
-- *Content*: Your disc and which extras go along
-- *Build, Install, Run*: Make the app, put it on, start it
-- *More*: Logs, sending files again and other tools
-- *Look again*: Finds devices you have just plugged in (`R`)
+- *Devices*: At the left. Your devices by their own names, those that are here first
+- *Play on*: The large button. It builds, sends, starts and connects, in one go
+- *What is on it*: The maps, packages and saves there, and the room left
+- *Details*: The disc, who signs the game, and each step by hand (`D`)
+- *The game on it*: At the right. Its picture, its log, frame times and memory
+- *Crashes*: The times the game ended by itself there, and where in the game that was
+- *The box beside Play*: Where Play goes: this Mac, or one of your devices
 
 ## Things people do first
-1. *Set up once*: Pick your device and follow *Setup*. Apple may ask you to sign in.
-2. *Choose your disc*: In *Content*, pick the Halo 2 disc image.
-3. *Install*: Press *Build, install and launch*.
-4. *Put an Xbox ready*: Turn on Developer Mode and Device Portal, and type its address.
-5. *Try a headset*: Open *Game > Inspect > VR* and press *Look on USB*.
+1. *Set one up*: Press *Add a device* (`A`) and pick what it is. Each step ticks itself off when it is seen to be done.
+2. *Play on it*: Pick the device and press *Play on* (`P`). The first time takes longest. Later ones send only what changed.
+3. *Play what is open*: Pick the device in the box beside *Play*. From then on *Play* and `F5` go there.
+4. *See what is wrong*: Pick *Warnings* over the log, or type a word to find.
+5. *Hold the game*: Press *Pause* (`K`), then *Step* (`.`) for one tick at a time.
+6. *Get a save back*: Tick it under *What is on it* and press *Bring back*.
+
+## When it stops on the way
+The line of stages shows where it stopped, and under it is what to do. The button there does it. What was built and sent is kept, so trying again is quicker.
 
 ## What Cmd+S keeps
-Nothing here is saved with `Cmd+S`. The app you build stays in its own folder.
+Nothing here is saved with `Cmd+S`. Where Play goes, your disc and who signs the game are kept when you pick them.
 
 ## What the game can't do
-- *Quest viewer* only shows what this Mac draws, so this Mac must stay on.
-- Sending a disc to a Quest takes several gigabytes. Keep the headset awake until the first picture.
+- Play on an iPhone, iPad or Apple TV from Windows or Linux. Apple's tools need a Mac.
+- Run your changes in a game that ick did not build. Play on it once from here first.
+- Send a picture from every device. Where it can't, that is said in the picture's place.
 
 ## What ick can't do yet
-- Set up an Xbox for you. That is done on the console.
-- Move the left hand or try a new button layout in a running headset game.
+- Turn on Developer Mode for you. That is done on the device, and the step says where.
+- Reach your devices from a browser. Use ick on a computer.

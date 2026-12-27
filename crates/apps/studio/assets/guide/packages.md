@@ -8,6 +8,7 @@ next: playing = try what is in it; level = make something to put in; wrong = whe
 ## What is where
 - *The package's page*: A card for each thing in it
 - *About*: Its picture, name, description and who made it
+- *AI notes*: What an AI remembers of it: names, the style, what you turned down. Write your own there. They are never shared
 - *Changes*: Each change, with the game's value and yours
 - *History*: Every save, day by day
 - *Levels*: What each level gets

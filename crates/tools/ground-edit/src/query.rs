@@ -86,10 +86,13 @@ impl Ground {
     /// The ground at a world place; `None` off the sheet and where there is
     /// none.
     pub fn at_place(&self, at: [f32; 2]) -> Option<Point> {
+        let (_, [c, r]) = self.cell_and_part(at.map(f64::from))?;
+        if self.bare(c, r) { None } else { self.sheet_at(at) }
+    }
+
+    /// The same where the ground has a hole: how it lies when that is closed.
+    pub fn sheet_at(&self, at: [f32; 2]) -> Option<Point> {
         let ([u, v], [c, r]) = self.cell_and_part(at.map(f64::from))?;
-        if self.bare(c, r) {
-            return None;
-        }
         let [x, y] = self.falls(c, r)[usize::from(u < v)].map(f64::from);
         let z = f64::from(self.height(c, r)) + u * x + v * y;
         let (dx, dy) = (x / RUN, y / RUN);

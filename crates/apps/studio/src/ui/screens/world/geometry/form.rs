@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{TextureId, Ui};
 use geometry_edit::mesh_edit::{MeshOp, SliceKeep};
+#[cfg(not(feature = "native"))]
+use geometry_edit::Target;
 use geometry_edit::{CollisionState, SnipKind, TargetKind, move_matrix};
 use map::TagId;
 
@@ -549,7 +551,7 @@ fn closed(cx: &mut Cx<'_, '_>) {
         #[cfg(feature = "native")]
         parts::old(ui, "##old-geometry", left, || cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Geometry, cx.actions));
         #[cfg(not(feature = "native"))]
-        one_part(cx, area.is_some());
+        one_part(cx, area);
         return;
     }
     let act = ("Open the level's geometry", "Reads the level's own surface, to work on it as one shape");
@@ -558,18 +560,18 @@ fn closed(cx: &mut Cx<'_, '_>) {
     }
 }
 
-/// One part open by itself in a page, or a level with none to open: the
-/// panel that has the part's own tools is h2studio's.
+/// One part open by itself in a page, or a level with none to open.
 #[cfg(not(feature = "native"))]
-fn one_part(cx: &mut Cx<'_, '_>, open: bool) {
+fn one_part(cx: &mut Cx<'_, '_>, open: Option<Target>) {
     let ui = cx.ui;
-    if !open {
+    let Some(part) = open else {
         land::say(ui, Level::Info, "This level has no surface that can be changed");
         return;
-    }
-    long(ui, Level::Info, "G moves what is selected, E pulls faces out, I draws a smaller face inside and X deletes. The rest of a single part's tools are in h2studio");
+    };
     let off = cx.app.bsp_save_refusal();
     save_row(cx, off.as_deref());
+    let left = [cx.room[0], ui.content_region_avail()[1].max(1.0)];
+    parts::old(ui, "##part-tools", left, || cx.studio.part_tools(ui, cx.app, cx.gpu, part, cx.actions));
 }
 
 fn tiles(cx: &mut Cx<'_, '_>, now: &Now) {

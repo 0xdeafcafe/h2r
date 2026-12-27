@@ -356,6 +356,9 @@ struct Step {
     strings: Vec<String>,
     /// The copies this step put in the document ([`TagDoc::copy_tag`]).
     made: Vec<(TagEntry, copies::Copied)>,
+    /// The copies this step took out of the document
+    /// ([`TagDoc::drop_copies`]), after everything else it did.
+    gone: Vec<(TagEntry, copies::Copied)>,
     /// The step changed a block's count or a data reference's length.
     shape: bool,
     /// The tag the step edits: its document's undo stack
@@ -401,7 +404,7 @@ fn conflicts(a: &Step, b: &Step) -> bool {
     if !a.strings.is_empty() && !b.strings.is_empty() {
         return true;
     }
-    if copies::writes_in(&a.made, b) || copies::writes_in(&b.made, a) {
+    if [&a.made, &a.gone].into_iter().any(|list| copies::writes_in(list, b)) || [&b.made, &b.gone].into_iter().any(|list| copies::writes_in(list, a)) {
         return true;
     }
     a.writes.iter().any(|((ra, aa), _, wa)| {
@@ -474,6 +477,9 @@ struct Loaded {
     left: BTreeMap<u32, (u32, u32)>,
     /// The tags a package adds: copies of the map's own ([`copies`]).
     copies: BTreeMap<TagId, copies::Copied>,
+    /// The copies a package makes that a step took out, with their names
+    /// ([`TagDoc::taken_out`]).
+    taken_out: BTreeMap<TagId, (FourCC, String)>,
     /// The models brought in as mesh files, and the map they are drawn from
     /// ([`brought`]).
     brought: Option<Arc<BroughtMap>>,
@@ -941,6 +947,7 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
+            taken_out: BTreeMap::new(),
             brought: None,
         });
         self.rev += 1;
@@ -2087,6 +2094,9 @@ impl TagDoc {
     fn undo_at(&mut self, i: usize) -> String {
         let mut step = self.undo.remove(i);
         step.undone_at = self.steps.load(Ordering::Relaxed);
+        if let Some(l) = self.loaded.as_mut() {
+            step.gone.iter().rev().for_each(|gone| l.bring_back(gone.clone()));
+        }
         for (at, before, _) in step.writes.iter().rev() {
             self.put(*at, before);
         }
@@ -2104,7 +2114,7 @@ impl TagDoc {
                 l.drop_copy(t.id);
             }
         }
-        if !step.strings.is_empty() || !step.made.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2138,8 +2148,9 @@ impl TagDoc {
             if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
                 l.new_strings.extend(step.strings.iter().cloned());
             }
+            step.gone.iter().for_each(|gone| l.take_out(gone));
         }
-        if !step.strings.is_empty() || !step.made.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2292,6 +2303,7 @@ impl TagDoc {
             one.origins.extend(s.origins);
             one.strings.extend(s.strings);
             one.made.extend(s.made);
+            one.gone.extend(s.gone);
         }
         self.undo.push(one);
         self.sealed = true;
@@ -2356,7 +2368,7 @@ impl TagDoc {
             if let Region::Bsp(space) = region {
                 let bytes = l.disc_diff(region);
                 patches.extend(
-                    changed_runs(&bytes)
+                    changed_runs(&self.without_copies(region, bytes))
                         .into_iter()
                         .map(|(address, bytes)| BspPatch {
                             space,

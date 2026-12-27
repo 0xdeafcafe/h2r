@@ -1,7 +1,40 @@
 //! Wall time of the stages of a build, as the reports carry it
 //! (docs/apps/studio/structure-import.md, "Timings").
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use timeline::host_clock::Instant;
+
+/// Who hears of the stages of the builds of this thread.
+type Hears = Rc<dyn Fn(&'static str)>;
+
+thread_local! {
+    static HEARS: RefCell<Option<Hears>> = const { RefCell::new(None) };
+}
+
+/// Runs `f`, telling `hears` the name of each stage of a build as it starts.
+/// One with many calls is told as often.
+pub fn heard<T>(hears: impl Fn(&'static str) + 'static, f: impl FnOnce() -> T) -> T {
+    /// Puts back who heard before, though `f` panics.
+    struct Back(Option<Hears>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            HEARS.set(self.0.take());
+        }
+    }
+    let _back = Back(HEARS.replace(Some(Rc::new(hears))));
+    f()
+}
+
+/// Says that `stage` starts, for work that no row of a report times.
+pub fn starts(stage: &'static str) {
+    // Not held while it is told: what hears may build something itself.
+    let hears = HEARS.with_borrow(Clone::clone);
+    if let Some(hears) = hears {
+        hears(stage);
+    }
+}
 
 /// How long one stage of a build took.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -33,6 +66,7 @@ pub fn timed<T>(rows: &mut Vec<Timing>, stage: &'static str, f: impl FnOnce() ->
 /// [`timed`] counting `count` calls: 0 for a call that belongs to a stage
 /// another call of which is counted.
 pub fn timed_by<T>(rows: &mut Vec<Timing>, stage: &'static str, count: u32, f: impl FnOnce() -> T) -> T {
+    starts(stage);
     let start = Instant::now();
     let out = f();
     add(rows, stage, start.elapsed().as_secs_f32(), count);
@@ -69,6 +103,20 @@ mod tests {
         assert_eq!(rows[1].count, 0);
         assert!(rows.iter().all(|r| r.seconds >= 0.0));
         assert!(sum(&rows, &["a", "b"]) >= rows[0].seconds);
+    }
+
+    #[test]
+    fn whoever_hears_is_told_each_stage_and_then_no_more() {
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let into = told.clone();
+        let mut rows = Vec::new();
+        timed(&mut rows, "before", || ());
+        heard(move |s| into.borrow_mut().push(s), || {
+            timed(&mut rows, "a", || starts("b"));
+            timed(&mut rows, "a", || ());
+        });
+        timed(&mut rows, "after", || ());
+        assert_eq!(*told.borrow(), ["a", "b", "a"]);
     }
 
     #[test]

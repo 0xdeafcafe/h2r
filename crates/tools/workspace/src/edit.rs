@@ -316,6 +316,10 @@ fn edit_one(cx: &mut Cx<'_>, e: &TagEdit) -> Result<(), String> {
     if e.block.is_empty() && e.set.is_empty() {
         return Ok(());
     }
+    // A structure the map keeps in its file has no payload to lay out anew.
+    if group.0 == *b"sbsp" && !matches!(cx.set.tag(id).map(|t| &t.payload), Some(map::build::TagPayload::Built(_))) {
+        return crate::structure_edit::apply(cx, id, &key, e);
+    }
     let def = def_of(group)?;
     // Retail shaders share compiled parameter arrays across tag payloads.
     // Give the edited shader its own copy so its fields can be set by path.

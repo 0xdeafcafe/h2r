@@ -31,7 +31,8 @@ the level as it is open, unsaved edits too
 |---|---|
 | File > Export > **Export map for this game...** | the whole map for this build ([editor-scenario.md](editor-scenario.md)) |
 | File > Export > **Export map for the original Xbox (2004)...** | makes the file, lists what it leaves out and what it does another way, a line each, then asks where it goes |
-| The menu beside Play | the same two, and **Play it as**: the World's switch |
+| The menu beside Play | the same two |
+| The box beside Play | the World's switch, over your [devices](design/devices.md#from-anywhere) |
 | The World's bar > **Preview as** | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 

@@ -13,8 +13,8 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
+    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -22,6 +22,8 @@ use super::{
 pub(crate) struct ToolView {
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
     pub(crate) whole: bsp_whole::WholeInput,
+    /// The sculpt brush over the part opened by itself.
+    sculpt: sculpt::SculptBrush,
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
@@ -68,6 +70,7 @@ impl ToolView {
         terrain_tool::world(desk, marks);
         self.building.world(desk, marks);
         path_tool::world(desk, marks);
+        blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         encounters::world(desk, marks);
@@ -112,6 +115,8 @@ impl ViewportView {
         let Over { camera, origin, size, by_game } = *over;
         // The people of a cinematic, under every handle.
         self.ghosts(ui, &*stage, gpu, over, free);
+        // The sculpt brush, while it is on (viewport/sculpt.rs).
+        let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
         let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
@@ -119,6 +124,8 @@ impl ViewportView {
         self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, camera, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
+        // Block-out mode: the grid, the gauges and the Draft preview.
+        blockout::overlay(ui, &stage.desk(), camera, origin, size, None, by_game);
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
@@ -137,7 +144,7 @@ impl ViewportView {
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_whole || over_day, using_whole || using_day)
+        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     pub(super) fn hover_rest(
@@ -191,6 +198,11 @@ impl ViewportView {
         }
         // (viewport/building_tool.rs)
         if self.building_input(stage, pointer, press, free, size) {
+            return true;
+        }
+        // Block-out's tools place, pick and resize brushes
+        // (viewport/blockout.rs).
+        if blockout::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
             return true;
         }
         // (viewport/event_tool.rs)

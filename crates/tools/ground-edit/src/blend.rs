@@ -19,6 +19,7 @@
 use forge_shapes::noise::{fbm, hash, signed};
 
 use crate::paint::{FULL, MAX_MATERIALS, Weights};
+use crate::pools::{self, SOAKS};
 use crate::sheet::{CELL, Ground, SIZE};
 use crate::triangles::BlockMesh;
 
@@ -48,9 +49,8 @@ const TURNS: f32 = 0.9;
 const UNEVEN: f32 = 0.09;
 const WIDE: f32 = 18.0;
 const SPECK: f32 = 0.03;
-/// How dark ground under water and just over it is, and how far over it.
+/// How dark ground under water and just over it is.
 const WET: f32 = 0.72;
-const SOAKS: f64 = 0.35;
 /// The share at which a pair stands in for the materials it has not.
 const STAND_IN: f32 = 0.05;
 
@@ -159,6 +159,7 @@ impl Ground {
         let (width, height) = (side(w), side(h));
         let corner = self.place(0, 0);
         let water = self.water().map(f64::from);
+        let dried = self.dry();
         let texels = (width * height) as usize;
         let mut out: Vec<Vec<u8>> = pairs.iter().map(|_| Vec::with_capacity(texels * 4)).collect();
         for y in 0..height {
@@ -178,11 +179,12 @@ impl Ground {
                 }
                 let speck = signed(hash(0x7370_6563, x as i32, y as i32, 0));
                 let mut level = (1.0 + UNEVEN * wide(0x7769_6465, WIDE, 3)) * (1.0 + SPECK * speck);
+                let mut dry = if dried.is_empty() { 1.0 } else { pools::between(&dried, [w, h], [u, v]) };
                 if let Some(water) = water {
                     let z = self.z((u + 1.0).max(0.0) as usize, (v + 1.0).max(0.0) as usize);
-                    let dry = ((f64::from(z) - water) / SOAKS).clamp(0.0, 1.0) as f32;
-                    level *= WET + (1.0 - WET) * dry;
+                    dry = dry.min(((f64::from(z) - water) / SOAKS).clamp(0.0, 1.0) as f32);
                 }
+                level *= WET + (1.0 - WET) * dry;
                 let warm = 0.03 * wide(0x7761_726d, WIDE * 1.7, 2);
                 let tint = [1.0 + warm, 1.0, 1.0 - warm];
                 let colour: [u8; 3] =

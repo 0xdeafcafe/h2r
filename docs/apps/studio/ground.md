@@ -45,9 +45,9 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole`, `paint` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
-| `stamp` | copies a circle or an outline onto another place: turn, scale, soft edge, holes and hand paint too |
+| `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
 | `slice` | cuts along a line and moves its left up or down, the whole side or fading over a reach |
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
@@ -86,6 +86,11 @@ Both work on an area or the whole map, and both are done in steps:
 | Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 20 to 40 of weather |
 | Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
 | Stopped after n | the same op with `time` n | the same op with `stop` n |
+
+In the pane `rain`, `settle` and `time` are **Rain**, **Heat** and **How
+long**; the Erode brush goes on for longer the higher its strength. While
+either runs, **Stop here** and Escape keep what is done and **Put it back**
+gives it up (**Test** `weather_goes_on_as_long_as_it_is_told_and_can_be_put_back`).
 
 Locked ground and joins stay, and so does hand paint; rules follow the new
 shape. The change eases in over `soft` world units from the area's edge and
@@ -160,7 +165,7 @@ name the same ones.
 | `slope` | degrees from level |
 | `height` | world height |
 | `facing` | degrees between the way the ground falls and a direction. Level ground faces no way |
-| `water` | world units from the water's edge, 0 in the water, up to 64 |
+| `water` | world units from the water's edge, 0 in the water, up to 64. The water is the ground's own level, and the lakes, rivers and pools of the level ([water-and-sky.md](water-and-sky.md#in-the-editor)): `Ground::set_pools` says where they are |
 | `curve` | how far the ground stands above what is some way round it: below 0 a hollow, above 0 a ridge |
 | `noise` | seeded, -1 to 1 |
 
@@ -230,6 +235,15 @@ Of two of a kind the first is taken.
 | `desert` | the same, of a dry canyon's | the same |
 | `snow` | snow | dirt on banks, rock on ridges and where it is steep |
 | `forerunner_floor` | Forerunner floor | dirt in hollows, Forerunner wall where it is steep |
+
+A new sheet wears `grass_and_rock` (`Look::FIRST`), so ground that is only
+shaped has rock on its cliffs and sand at its water (**Test**
+`a_new_sheet_wears_ground_until_it_is_told`). While it has that look, New
+ground lays its style's own with it: hills keep it, a canyon and a mesa are
+`desert`, a coast is `island`, snow ridges are `snow`. A look or a layer
+someone chose stays (**Test**
+`new_land_wears_its_own_country_until_a_look_was_chosen`). New map's Ground
+has the same look from the start.
 
 Without what it needs a look is refused, naming it. `Dress.missing` lists
 what it went without. Hand paint stays, in the new material of its kind or
@@ -337,12 +351,12 @@ sheet, one for each level.
 
 | Part | How it is |
 |---|---|
-| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
+| No sheet | A level from the disc has none: its ground is structure, and the pane says so. **Lay a ground sheet** puts a level one under all of it, at its lowest place, in the look [new ground wears](#looks). The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
 | The file | `sources/<map>/terrain.json`: where the sheet is, and the steps that made it, not the heights. A map made by New map has it in its own package, where a build reads it (**Test** `a_map_made_here_keeps_its_ground_where_a_build_reads_it`); any other level has it in the package edits go to. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
 | A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
 | The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
 | No game | The picture shows the sheet's lines round the pointer, not its materials |
-| The browser | The same tools, but for who climbs it and the build. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)) |
+| The browser | The same tools. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)). A map made there has its ground built in ([a map made here](../studio-web/web-editor.md#a-map-made-here)) |
 
 ### What stands on it
 
@@ -419,24 +433,96 @@ The renderer's own process does the same without being told the parts
 | Tool | A press or drag | Held |
 |---|---|---|
 | Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
+| Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
+| Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
+| Hole | takes the ground away along the drag: the mouth of a cave, or of a lift. What is under it is the block-out's ([below](#caves)) | Ctrl closes it, also from inside it (**Test** `a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it`) |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
-| Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
+| Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
 | Erode | wears down what is under the brush; Escape stops it | |
-| Copy | the first press picks the ground, a drag places the copy | Option picks other ground |
+| New land | makes the ground under the brush anew, in a style and from a seed, eased into what is round it. There again makes another one in its place (**Test** `new_land_stays_under_the_brush_and_there_again_is_another_one`) | |
+| Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
-| Mirror | a line: what is on its left is copied over the rest | |
+| Mirror | a line: what is on its left is copied over the rest, with what stands on it ([Mirror](#mirror)) | |
+| Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
-`[` and `]` change the brush's size, with Shift its strength. After a Raise
-or Dig an arrow stands on the hill: dragging it changes that stroke's height.
+`[` and `]` change the brush's size, with Shift its strength. Shift held in
+a drag keeps a line to every 15 degrees. `.`, or **Another one** in the pane,
+does the last step again from the next seed where it has one: new land or
+ground, weather, Roughen, Cliff. It is in the last one's place, still one step
+of Undo, and **Put it back** gives the last one back.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
 checks: holes, and how much of the ground each vehicle cannot climb. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.
+
+### Mirror
+
+Mirror copies the ground on the left of its line, and what stands there, over
+the other half: as in a mirror, or turned half round about the middle of the
+line (`app/terrain/halves.rs`, `scenario_edit::Session::copy_half`). **Takes
+along** and **Teams** in its pane turn the things and the change of teams off.
+
+| What | On the other half |
+|---|---|
+| Weapons, vehicles, items, crates, scenery, machines, controls, lights, sounds, decals, creatures, plants | gone, and those of the kept half in their place, facing the other way round and as far over the ground |
+| Starts, flags and bombs | the same, red's as blue's and blue's as red's. Other teams, and what is nobody's, stay whose they are |
+| A teleporter, a territory or a hill all on the kept half | another one: its channel, its number or its hill is the next that is free. One on both halves stays one |
+| A hill past the eighth | left out, and said: the game counts 8 |
+| A lap's checkpoints | go on from the kept half's last, backwards in a mirror |
+| A flag's area and label | go along |
+| What stands within a quarter of a unit of a mirror's line, or of the middle of a half turn | stays, and is in both halves |
+| What would be past the end of the ground sheet there | stays where it is, and is not copied |
+| Trigger volumes, squads, flocks, water, buildings of the block-out | stay as they are |
+
+A copy has no name for scripts, and a copied device is in its first one's
+group. The things are a step of the level and the ground one of the ground:
+Undo and Redo with Ground in hand take both, and a handle of the line takes the
+things to where it then is (**Test**
+`a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
+`its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). Where
+the ground is the same on both halves already, the things still go, and are a
+step alone. When something else in the level was changed since, they stay at
+Undo, and the editor says so.
+
+### Caves
+
+The sheet has one height at a place, so no tool of Ground makes a roof over
+its own floor. A cave, a tunnel or an overhang is a piece under the ground or
+on it, with **Hole** where one goes in:
+
+| Step | With |
+|---|---|
+| 1. The way in | Cut out for the approach, Cliff for the face, Hole for the mouth |
+| 2. The cave | the block-out's floor, wall and roof pieces under the hill, or a `tunnel` or `cave` of a plan ([blockout.md](blockout.md)); Geometry to give it rock's shape |
+| 3. The mouth | rocks from Paint's Things over the edge of the hole, or for a structure with a measured rim `Op::Join` by `terrain.do` ([Joins](#joins)) |
+
+### Handles
+
+What a tool just did has handles on it while that tool is in hand
+(`app/terrain/grips.rs`). A drag of one does the step again from there, so
+it is still one step of Undo, and Escape puts it back.
+
+| After | Dots go over the level | Arrows go up and down |
+|---|---|---|
+| Raise, Dig, Cut out, Cliff | | the height of the stroke |
+| Flatten | the way it rises, once it is not level | how steep it is |
+| Ramp | its foot, its top | the height of each |
+| Slice | the ends of the line | how far the side moves |
+| Mirror | the ends of the line | |
+| Pull up | where it is | how far it is pulled |
+| Copy | where it is; the blue one on its rim turns it | |
+| Water | | how high it stands |
+
+What it comes to stands beside the handle: a ramp's angle and rise, a line's
+length and way, a turn. Shift turns and lays lines by 15 degrees. What stands
+on the ground goes along. A place the ground cannot take is passed over: the
+step stays as it last could be (**Test**
+`a_handle_changes_the_step_it_is_on_and_escape_puts_it_back`).
 
 ### Paint's two sides
 
@@ -456,7 +542,7 @@ The calls are `terrain.*`
 
 ## Not verified
 
-- How the ring and the marks look on screen. No picture of them has been taken.
+- How the ring, the marks and the handles look on screen. No picture of them has been taken.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.

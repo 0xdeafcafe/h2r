@@ -31,7 +31,7 @@ const PRESET: MethodDef = def(
     "Give the level a preset's air and mist, as one step of Undo (doc.undo). `name` is one fog.state lists. It takes the place of the air and the mist there is. INVALID_PARAMS for a name there is not, REFUSED where they cannot be kept: a map made here needs a sky first",
     r#"{"name":"string"}"#,
     STATE_RESULT,
-    r#"{"name":"graveyard"}"#,
+    r#"{"name":"marsh"}"#,
 );
 
 const AIR: MethodDef = def(

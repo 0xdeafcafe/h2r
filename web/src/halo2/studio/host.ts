@@ -13,13 +13,15 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
+import { build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
+import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -28,10 +30,16 @@ let current: MapReport | null = null;
 /** The open map with a package's patch laid over it, as a file of the
  * worker's: it is read, and saved, in the place of the disc's. */
 let laid: { map: MapReport; handle: number } | null = null;
+/** The open map when it was built here (madeMaps.ts), as a file of the
+ * worker's: no disc has it. */
+let made: { map: MapReport; handle: number } | null = null;
 let kept: Remembered | null = null;
 
+/** Where the worker finds `map` as it is with no patch laid over it. */
+const bareOf = (disc: Opened, map: MapReport): Where => (made?.map === map ? { handle: made.handle } : disc.where(map));
+
 /** Where the worker finds `map`. */
-const whereIs = (disc: Opened, map: MapReport): Where => (laid?.map === map ? { handle: laid.handle } : disc.where(map));
+const whereIs = (disc: Opened, map: MapReport): Where => (laid?.map === map ? { handle: laid.handle } : bareOf(disc, map));
 
 const push = (e: HostEvent) => queue.push(e);
 const fail = (e: unknown) => {
@@ -51,6 +59,8 @@ async function openFiles(files: File[], name: string) {
   push({ kind: "reading", name });
   stopCut();
   stopLists();
+  stopBuild();
+  forgetLevels();
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
@@ -58,21 +68,42 @@ async function openFiles(files: File[], name: string) {
   current = null;
   // The worker let go of every file with the disc before.
   laid = null;
+  made = null;
   queue.push(...hostEvents(name, opened.report));
 }
 
-/** Open a map, with `patch` laid over it when Studio keeps one. A patch that
- * does not go on is said, and the disc's own map opens. */
-async function openMap({ path, sha256 }: MapAsk, patch?: Uint8Array) {
+/** The package Studio hands over, its files out of `bytes`. */
+const packageOf = ({ name, layer, files }: MadeAsk, bytes: Uint8Array): Package => ({ name, layer, files: parted(files, bytes) });
+
+/** The map built here that `p` is the package of, held by the worker. */
+async function holdMade(p: Package, path: string): Promise<{ map: MapReport; handle: number }> {
+  const file = await whole(p);
+  // The maps it was built as before are let go once its package is known to
+  // be kept: what a visit begins with is.
+  if (!isNew(p.name)) await forget(p.name, p.layer).catch(() => {});
+  const map: MapReport = { path, name: p.name, kind: "multiplayer", scenario: "", bytes: file.size, tags: 0, groups: [] };
+  return { map, handle: await ask<number>({ op: "hold", file }) };
+}
+
+/** Open a map, with a patch laid over it when Studio keeps one. A patch that
+ * does not go on is said, and the disc's own map opens. `bytes` has the patch
+ * and then the files of a map built here. */
+async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, bytes = new Uint8Array()) {
   const disc = opened;
-  const m = maps.find((x) => x.path === path);
-  if (!disc || !m) throw new Error(`${path} is not a map of the open disc.`);
+  if (!disc) throw new Error("Open your disc first: a map's sounds and pictures are on it.");
   const file = fileName(path);
   push({ kind: "reading", name: file });
+  const built = own ? await holdMade(packageOf(own, bytes.subarray(patchLen)), path) : null;
+  const m = built?.map ?? maps.find((x) => x.path === path);
+  if (!m) throw new Error(`${path} is not a map of the open disc.`);
+  const bare = built ? { handle: built.handle } : disc.where(m);
+  const letGo = async (held: { handle: number } | null) => {
+    if (held) await ask({ op: "doc.unlay", handle: held.handle });
+  };
   let next: typeof laid = null;
-  if (sha256 && patch) {
+  if (sha256 && patchLen > 0) {
     try {
-      const r = await ask<DocLaid>({ op: "doc.lay", ...disc.where(m), name: file, sha256, patch: patch.slice().buffer });
+      const r = await ask<DocLaid>({ op: "doc.lay", ...bare, name: file, sha256, patch: bytes.slice(0, patchLen).buffer });
       next = { map: m, handle: r.handle };
     } catch (e) {
       push({ kind: "unlaid", file, why: (e as Error).message ?? String(e) });
@@ -81,15 +112,17 @@ async function openMap({ path, sha256 }: MapAsk, patch?: Uint8Array) {
   // The map before is read until this one is there.
   let r: DocOpened;
   try {
-    r = await ask<DocOpened>({ op: "doc.open", ...(next ? { handle: next.handle } : disc.where(m)) });
+    r = await ask<DocOpened>({ op: "doc.open", ...(next ? { handle: next.handle } : bare) });
   } catch (e) {
-    if (next) await ask({ op: "doc.unlay", handle: next.handle });
+    await letGo(next);
+    await letGo(built);
     throw e;
   }
-  const before = laid;
+  const before = [laid, made];
   laid = next;
+  made = built;
   current = m;
-  if (before) await ask({ op: "doc.unlay", handle: before.handle });
+  for (const held of before) await letGo(held);
   push({ kind: "opened", file, ranges: new Uint8Array(r.ranges), laid: laid !== null });
 }
 
@@ -136,7 +169,7 @@ async function patch(text: string, changes: Uint8Array) {
   if (!opened || !m) throw new Error("No map is open.");
   const file = fileName(m.path);
   try {
-    const r = await ask<DocPatched>({ op: "doc.patch", ...opened.where(m), over: laid?.handle, text, changes: changes.slice().buffer });
+    const r = await ask<DocPatched>({ op: "doc.patch", ...bareOf(opened, m), over: laid?.handle, text, changes: changes.slice().buffer });
     push({ kind: "patched", file, sha256: r.sha256, patch: new Uint8Array(r.patch) });
   } catch (e) {
     push({ kind: "patched", file, why: (e as Error).message ?? String(e) });
@@ -149,7 +182,7 @@ async function sum() {
   if (!opened || !m) throw new Error("No map is open.");
   const file = fileName(m.path);
   try {
-    const { sha256 } = await ask<DocSummed>({ op: "doc.sum", ...opened.where(m) });
+    const { sha256 } = await ask<DocSummed>({ op: "doc.sum", ...bareOf(opened, m) });
     push({ kind: "summed", file, sha256 });
   } catch (e) {
     push({ kind: "summed", file, why: (e as Error).message ?? String(e) });
@@ -174,6 +207,46 @@ async function cut(level: string) {
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return;
     push({ kind: "cut", level, why: (e as Error).message ?? String(e) });
+  }
+}
+
+/** Every map of the open disc by its file name in small letters, for a worker
+ * of its own. */
+function everyMap(disc: Opened): DiscFile[] {
+  return maps.map((map) => {
+    const { handle, inside } = disc.where(map);
+    const file = disc.file(handle);
+    if (!file) throw new Error("The disc is not open any more.");
+    return { name: fileName(map.path).toLowerCase(), file, inside };
+  });
+}
+
+/** Build a package on the levels of the open disc, and hand Studio a row for
+ * each it changes. What stops the build asks for nothing more. */
+async function pack({ ask: what, files }: PackAsk, bytes = new Uint8Array()) {
+  try {
+    if (!opened) throw new Error("Open your Halo 2 disc first: a package is built on its levels.");
+    const rows = await buildPackage(what, everyMap(opened), parted(files, bytes), (at) => push({ kind: "packing", ...at }));
+    push({ kind: "packed", rows: JSON.stringify(rows) });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "packed", why: (e as Error).message ?? String(e) });
+  }
+}
+
+/** Build a map of the visitor's own out of the open disc, and hand Studio what
+ * changed of its files. What stops the build asks for nothing more. */
+async function buildMap({ ask: what, own }: BuildAsk, bytes = new Uint8Array()) {
+  try {
+    const disc = opened;
+    if (!disc) throw new Error("Open your Halo 2 disc first: a map is built out of it.");
+    const files = everyMap(disc);
+    const got = await build(what, files, own ? packageOf(own, bytes) : null, (at) => push({ kind: "building", ...at }));
+    const all = joined(got.files);
+    push({ kind: "built", name: got.name, notes: got.notes, files: all.named, bytes: all.bytes, gone: got.gone, unkept: got.unkept });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "built", why: (e as Error).message ?? String(e) });
   }
 }
 
@@ -279,6 +352,24 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "stopCut":
       stopCut();
+      break;
+    case "build":
+      await buildMap(JSON.parse(text) as BuildAsk, bytes);
+      break;
+    case "stopBuild":
+      stopBuild();
+      break;
+    case "pack":
+      await pack(JSON.parse(text) as PackAsk, bytes);
+      break;
+    case "stopPack":
+      stopPackage();
+      break;
+    case "packedLevel":
+      download(builtLevel(text), `${text}.map`);
+      break;
+    case "forgetMade":
+      await forget(text);
       break;
     case "lists":
       await lists(text === "read").catch((e) => {

@@ -1,0 +1,13 @@
+# Icon and number: a number with a small picture at its right, in a right corner
+name: icon-text
+elements:
+  - id: icon-text
+    kind: text
+    font: hud
+    justify: end
+    longest: "999"
+    at: {anchor: bottom-right, full: [0, 0], half: [0, 0], quarter: [0, 0]}
+  - id: icon-text.icon
+    kind: gauge
+    glyphs: {first: 58926, steps: 1, size: [12, 12]}
+    at: {anchor: bottom-right, full: [2, 5], half: [2, 5], quarter: [2, 5]}

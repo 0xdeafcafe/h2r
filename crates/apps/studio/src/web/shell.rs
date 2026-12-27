@@ -14,11 +14,13 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
+use ::workspace::one_level::LevelRow;
 
 use super::editor::{Editor, Gpu};
 use super::files::Files;
 use super::gated;
 use super::kept::Kept;
+use super::made::{self, Built, Own};
 use super::start::{Ask, Disc, Lay};
 use crate::theme::{self, icon};
 
@@ -143,6 +145,16 @@ pub enum Incoming {
     /// still to be read, `failed` could not be, and `unkept` is why the
     /// browser does not have them for the next visit.
     Lists { missing: usize, of: usize, failed: Vec<String>, unkept: Option<String> },
+    /// The step the build of a map is at: `done` of `of` are behind it.
+    Building { doing: String, done: usize, of: usize },
+    /// The map asked for by [`Request::Build`], or why there is none. A build
+    /// that was stopped sends nothing.
+    Built(Result<Built, String>),
+    /// The level the build of a package is at: `done` of `of` are behind it.
+    Packing { doing: String, done: usize, of: usize },
+    /// What a [`Request::Pack`] made of each level the package changes, or why
+    /// it made none. A build that was stopped sends nothing.
+    Packed(Result<Vec<LevelRow>, String>),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -168,9 +180,10 @@ pub enum Request {
     PickMap,
     /// Open the disc or folder the site remembers.
     ContinueLast,
-    /// Open the map at this [`DiscMap::path`] of the open disc, with its
-    /// saved geometry laid over it.
-    OpenMap { path: String, lay: Option<Lay> },
+    /// Open the map at this [`DiscMap::path`] of the open disc, or the one
+    /// made here at [`made::path_of`], whose package is `own`, with its saved
+    /// geometry laid over it.
+    OpenMap { path: String, lay: Option<Lay>, own: Option<Own> },
     /// Read the scenario document of the map opened last.
     OpenScenario,
     /// Read parts of the open map's files (`h2_web::on_demand`).
@@ -214,6 +227,21 @@ pub enum Request {
     Lists { read: bool },
     /// End that reading, which then sends nothing.
     StopLists,
+    /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
+    /// "A map made here"), or the package `own` again.
+    Build { ask: String, own: Option<Own> },
+    /// End the build that runs, which then sends nothing.
+    StopBuild,
+    /// Build a package on levels of the open disc
+    /// (docs/apps/studio-web/web-editor.md, "A package built"), with the
+    /// `files` of what the build applies.
+    Pack { ask: String, files: Vec<(String, Vec<u8>)> },
+    /// End the build that runs, which then sends nothing.
+    StopPack,
+    /// Download this level as that build made it.
+    PackedLevel(String),
+    /// Let go of the maps built for the package of this name.
+    ForgetMade(String),
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -321,6 +349,8 @@ pub struct WebStudio {
     /// A map asked for while the open one has edits: opened on a second
     /// ask.
     switch_to: Option<String>,
+    /// The map made here that is on its way.
+    awaits: Option<String>,
     /// The files a document opens: the open map, over what the tools wrote.
     files: Files,
     kept: Kept,
@@ -337,7 +367,7 @@ impl WebStudio {
     pub fn new() -> Self {
         let files = Files::new();
         files.install();
-        Self { editor: Editor::new(), switch_to: None, files, kept: Kept::default(), requests: Vec::new() }
+        Self { editor: Editor::new(), switch_to: None, awaits: None, files, kept: Kept::default(), requests: Vec::new() }
     }
 
     /// What the page should do, in order; taken once.
@@ -376,11 +406,16 @@ impl WebStudio {
             Incoming::Listing { map, done, of } => self.editor.map_listing(&map, done, of),
             Incoming::Listed { map, got } => self.editor.map_listed(&map, got),
             Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
+            Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
+            Incoming::Built(got) => self.editor.map_built(got),
+            Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
+            Incoming::Packed(got) => self.editor.package_built(got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_playlists(&name) => self.editor.playlists_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
@@ -436,7 +471,9 @@ impl WebStudio {
         // The decoded ranges are the copy that is kept.
         drop(sent);
         // Its packages' models are built on the file by its name.
-        let was = self.editor.start_mut().file.replace(file.clone());
+        let made = self.awaits.take().filter(|name| made::path_of(name).ends_with(&format!("/{file}")));
+        let start = self.editor.start_mut();
+        let was = (start.file.replace(file.clone()), std::mem::replace(&mut start.made, made));
         let loaded = loaded.and_then(|map| {
             let bytes = self.disc_bytes(vec![(file.clone(), map)]);
             let files = self.files.with_disc(&bytes).map_err(|e| e.to_string())?;
@@ -457,7 +494,8 @@ impl WebStudio {
                 }
             }
             Err(e) => {
-                self.editor.start_mut().file = was;
+                let start = self.editor.start_mut();
+                (start.file, start.made) = was;
                 self.say(Tone::Bad, format!("{file}: {e}"));
             }
         }
@@ -569,30 +607,42 @@ impl WebStudio {
 
     /// Ask for the open map again, as the disc has it.
     pub fn ask_bare(&mut self) {
-        let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
-        let open = maps.filter(|m| Some(m.file()) == self.file()).map(|m| m.path.clone()).next();
+        let start = self.editor.start();
+        let mut maps = start.disc.iter().flat_map(|disc| &disc.maps);
+        let disc_s = || maps.find(|m| Some(m.file()) == start.file.as_deref()).map(|m| m.path.clone());
+        let open = start.made.as_deref().map(made::path_of).or_else(disc_s);
         if let Some(path) = open {
             self.ask_map_with(&path, false);
         }
     }
 
     fn ask_map_with(&mut self, path: &str, saved: bool) {
-        if let Some(name) = self.editor.start().reading.clone() {
-            return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
+        let name = made::name_of(path);
+        let called = name.unwrap_or(path);
+        if let Some(reading) = self.editor.start().reading.clone() {
+            return self.say(Tone::Info, format!("{reading} is being read: open {called} after it"));
         }
         if let Some(file) = self.file()
-            && let Some(why) = left_behind(file, path, self.editor.unsaved())
+            && let Some(why) = left_behind(file, called, self.editor.unsaved())
             && self.switch_to.as_deref() != Some(path)
         {
             self.say(Tone::Bad, why);
             self.switch_to = Some(path.to_owned());
             return;
         }
+        let own = match name.map(|name| self.files.in_written(|| made::own(name, false))).transpose() {
+            Ok(own) => own,
+            Err(why) => return self.say(Tone::Bad, why),
+        };
+        if own.is_some() && self.editor.start().disc.is_none() {
+            return self.say(Tone::Bad, "Open your Halo 2 disc first: a map you made takes its sounds and shared pictures from it");
+        }
+        self.awaits = name.map(str::to_owned);
         self.switch_to = None;
         // The level before goes first: two do not fit beside each other.
         self.editor.close_level();
         let lay = if saved { self.editor.saved_geometry(path.rsplit(['/', '\\']).next().unwrap_or(path)) } else { None };
-        self.requests.push(Request::OpenMap { path: path.to_owned(), lay });
+        self.requests.push(Request::OpenMap { path: path.to_owned(), lay, own });
     }
 
     /// The open map's file name.
@@ -641,7 +691,8 @@ impl WebStudio {
         self.switch_to = None;
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
-            self.editor.start_mut().bytes = None;
+            let start = self.editor.start_mut();
+            (start.bytes, start.made) = (None, None);
             self.files = self.files.without_map();
             self.files.install();
             self.say(Tone::Info, format!("Closed {file}"));
@@ -719,6 +770,12 @@ impl WebStudio {
                 Ask::StopCut => self.requests.push(Request::StopCut),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
+                Ask::Build { ask, own } => self.requests.push(Request::Build { ask, own }),
+                Ask::StopBuild => self.requests.push(Request::StopBuild),
+                Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
+                Ask::StopPack => self.requests.push(Request::StopPack),
+                Ask::PackedLevel(map) => self.requests.push(Request::PackedLevel(map)),
+                Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -743,7 +800,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -772,6 +829,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Open map files...").icon(icon::MAP).show(ui) {
                 self.requests.push(Request::PickMap);
+            }
+            if theme::MenuEntry::new("New scenario...").icon(icon::MAP_PLUS).show(ui) {
+                self.editor.new_map();
             }
             if theme::MenuEntry::new("New material").icon(icon::PALETTE).show(ui) {
                 self.editor.new_material();
@@ -820,6 +880,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
+            if theme::menu_item(ui, "Download the sound", None, false, no_sound) {
+                self.editor.download_sound();
+            }
             let picture = self.editor.picture_in_front();
             let no_picture = (!picture).then_some("Open a picture that a package adds first");
             if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
@@ -836,7 +899,11 @@ impl WebStudio {
             {
                 self.editor.save_setup();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen && setup.is_none()).then_some("Ctrl+S");
+            let playlists = self.editor.playlists_in_front();
+            if playlists && theme::menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
+                self.editor.save_playlists();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -886,6 +953,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Campaigns").show(ui) {
                 self.editor.show_campaigns();
             }
+            if theme::MenuEntry::new("Playlists").show(ui) {
+                self.editor.show_playlists();
+            }
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();
             }
@@ -893,6 +963,9 @@ impl WebStudio {
                 self.editor.show_changes();
             }
             let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
+                self.editor.switch_blockout();
+            }
             if theme::menu_item(ui, "Scripts", None, false, no_level) {
                 self.editor.show_scripts();
             }
@@ -901,9 +974,6 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();
-            }
-            for tool in gated::TOOLS {
-                gated_item(ui, tool, gated::TOOLS_ROW);
             }
             ui.separator();
             gated_item(ui, "Play", "Play and pair");
@@ -943,7 +1013,7 @@ pub struct Unsaved {
     pub tags: bool,
 }
 
-/// What is not saved of the open map `file` when the map at `path` takes its
+/// What is not saved of the open map `file` when the map `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft; the rest goes.
 pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
     let lost = [(unsaved.placed, "what you placed"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew"), (unsaved.cinematics, "the cinematics you changed"), (unsaved.setup, "the Firefight or Siege setup you changed")];

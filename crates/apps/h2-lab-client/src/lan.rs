@@ -3,30 +3,23 @@
 //! its key against a fresh challenge before speaking the lab protocol.
 //!
 //! This is the driver's end and what both ends say. The listener, the
-//! stored pairing and who is let in are the host's (`h2-lab`'s `lan`).
+//! stored pairing and who is let in are the host's (`h2-lab`'s `lan`). The
+//! connection under it is `paired-link`'s, as the devices' is.
 
 pub mod peers;
-pub mod tls;
 
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::mem::size_of;
 use std::net::SocketAddr;
 
 use anyhow::{Context, Result, ensure};
-use ring::digest;
-use ring::hmac;
-use ring::rand::{SecureRandom, SystemRandom};
+pub use paired_link::{ACCEPTED, AUTH, DENIED, Key, fingerprint, proof, random, read_array, send, verify};
 
 use self::peers::Peer;
 
-/// The first byte of a connection: what it is for.
-pub const AUTH: u8 = 1;
+/// The first byte of a connection that spends a pairing code. One that is
+/// paired begins with [`AUTH`].
 pub const PAIR: u8 = 2;
-/// The host's answer to either.
-pub const ACCEPTED: u8 = 1;
-pub const DENIED: u8 = 0;
-
-pub type Key = [u8; 32];
 pub type PairSecret = [u8; 16];
 
 pub fn connect(host: &str, addr: SocketAddr) -> Result<impl Read + Write + Send + use<>> {
@@ -78,14 +71,29 @@ pub fn pair_with(addr: SocketAddr, peer: &Peer, secret: &PairSecret) -> Result<(
     Ok(())
 }
 
-pub fn proof(key: &Key, challenge: &Key) -> hmac::Tag {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    hmac::sign(&key, challenge)
-}
+/// The lab's connection: `paired-link`'s, in the lab's name.
+pub mod tls {
+    use std::net::{SocketAddr, TcpStream};
+    use std::sync::Arc;
 
-pub fn verify(key: &Key, challenge: &Key, proof: &Key) -> bool {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
-    hmac::verify(&key, challenge, proof).is_ok()
+    use anyhow::Result;
+    use paired_link::Key;
+    use paired_link::tls::{self, Speaks};
+    pub use paired_link::tls::{ClientStream, ServerStream};
+
+    const LAB: Speaks = Speaks { alpn: b"h2lab/1", other: "lab host" };
+
+    pub fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<rustls::ServerConfig>)> {
+        tls::identity(LAB, private_key)
+    }
+
+    pub fn accept(config: Arc<rustls::ServerConfig>, socket: TcpStream) -> Result<ServerStream> {
+        tls::accept(LAB, config, socket)
+    }
+
+    pub fn connect(addr: SocketAddr, pins: Vec<Key>) -> Result<(ClientStream, Key)> {
+        tls::connect(LAB, addr, pins)
+    }
 }
 
 pub fn pair_code(pin: Key, secret: PairSecret) -> String {
@@ -104,32 +112,6 @@ pub fn parse_pair_code(code: &str) -> Result<(Key, PairSecret)> {
         .map_err(|_| anyhow::anyhow!("invalid lab pairing code"))?;
     let (pin, secret) = bytes.split_at(size_of::<Key>());
     Ok((pin.try_into().unwrap(), secret.try_into().unwrap()))
-}
-
-pub fn fingerprint(bytes: &[u8]) -> Key {
-    digest::digest(&digest::SHA256, bytes)
-        .as_ref()
-        .try_into()
-        .unwrap()
-}
-
-pub fn random<const N: usize>() -> Result<[u8; N]> {
-    let mut bytes = [0; N];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| anyhow::anyhow!("getting randomness for the lab handshake"))?;
-    Ok(bytes)
-}
-
-pub fn read_array<const N: usize>(stream: &mut impl Read) -> io::Result<[u8; N]> {
-    let mut bytes = [0; N];
-    stream.read_exact(&mut bytes)?;
-    Ok(bytes)
-}
-
-pub fn send(stream: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
-    stream.write_all(bytes)?;
-    stream.flush()
 }
 
 #[cfg(test)]

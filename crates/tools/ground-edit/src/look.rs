@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::materials::{Biome, SOURCES};
 use crate::paint::{Paint, Repaint};
+use crate::regenerate::Style;
 use crate::rules::{By, Rule, When};
 use crate::sheet::Ground;
 use crate::{Result, bad};
@@ -87,7 +88,22 @@ fn lay(strength: f32, ragged: f32, when: When) -> Rule {
     Rule { strength, ragged, ..Rule::new(0, vec![when]) }
 }
 
+impl Style {
+    /// What new ground of this style is made of, unless it is told.
+    pub fn look(self) -> Look {
+        match self {
+            Style::Hills => Look::GrassAndRock,
+            Style::Canyon | Style::Mesa => Look::Desert,
+            Style::Coast => Look::Island,
+            Style::SnowRidges => Look::Snow,
+        }
+    }
+}
+
 impl Look {
+    /// What a new sheet wears until it is told: grass, with dirt on banks,
+    /// rock where it is steep and sand at the water.
+    pub const FIRST: Look = Look::GrassAndRock;
     pub const ALL: [Look; 6] =
         [Look::GrassAndRock, Look::Island, Look::Sand, Look::Desert, Look::Snow, Look::ForerunnerFloor];
 

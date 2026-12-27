@@ -16,7 +16,9 @@ use super::picture::bitmap_of;
 use super::{Desk, Facts, block_of};
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
+use crate::app::menus::kit::{Ask as KitAsk, Tab};
 use crate::app::menus::measure;
+use crate::app::menus::parts::OnScreen;
 use crate::app::pieces::{Front, Piece, Sort, key_of};
 use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
@@ -31,8 +33,9 @@ use crate::ui::kit::string_id::{StringField, StringHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
+use crate::ui::screens::menus;
 use crate::ui::screens::model::parts::Draft;
-use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens};
+use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -188,6 +191,19 @@ impl Values {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, words: &mut super::Said<'_>) {
         let ui = cx.ui;
         let Some(piece) = f.piece() else {
+            // A screen of ours is what its view and its options make it.
+            if let Front::Ours(screen) = &f.front {
+                let mut on = false;
+                scroll(ui, "##hud-view", cx.room, || {
+                    on = menus::kit::of_screen(cx, &mut self.draft, screen, f.off());
+                    if on {
+                        words_in(ui, "Press a piece in the picture for its own values");
+                    }
+                });
+                if on {
+                    return;
+                }
+            }
             let hint = "Press one in the picture, or in the list of pieces";
             feedback::empty(ui, "hud-none-picked", Icon::Select, "No piece is picked", hint, None, cx.room);
             return;
@@ -558,15 +574,37 @@ impl Values {
         back(cx, of, &path, &done);
     }
 
+    /// The part or the icon of the kit the piece is of.
+    fn part(&mut self, cx: &mut Cx<'_, '_>, on: &OnScreen) {
+        let ui = cx.ui;
+        if !self.band(ui, if on.icon { "Icon" } else { "Part" }, false) {
+            return;
+        }
+        fact(ui, "hud-part", "Is", "What the kit calls it", &on.words);
+        fact(ui, "hud-part-id", "Name here", "What the screen's file calls it", &on.id);
+        if !on.icon {
+            words_in(ui, "Its pieces move, copy and go together");
+        }
+        let does = "Brings the Kit forward with it picked: what it is for, and the screens that have it";
+        if button(ui, Button::new("hud-part-show", "Show it in the Kit", does)) {
+            let tab = if on.icon { Tab::Icons } else { Tab::Parts };
+            cx.app.menus.kit = Some(KitAsk { tab, name: Some(on.name.clone()) });
+        }
+    }
+
     fn menu(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece) {
         let ui = cx.ui;
+        let on = cx.app.menus_part(&f.front, piece);
+        if let Some(on) = &on {
+            self.part(cx, on);
+        }
         if self.band(ui, "Place", false) {
             self.box_of(cx, f, desk, piece, 0);
             self.margins(cx, f, desk, piece);
         }
         let Front::Menu(_) = &f.front else {
             if piece.text.is_some() && self.band(ui, "Text", false) {
-                self.typed(cx, desk, piece);
+                self.typed(cx, desk, piece, on.and_then(|on| on.own));
             }
             return self.drawn_by_ours(cx, f, piece);
         };
@@ -670,25 +708,31 @@ impl Values {
     }
 
     /// The words of a piece of ours. They are the app's until Return, so a
-    /// save has them.
-    fn typed(&mut self, cx: &mut Cx<'_, '_>, desk: &Desk, piece: &Piece) {
+    /// save has them. `own` is what the part it is of says there, to put
+    /// back.
+    fn typed(&mut self, cx: &mut Cx<'_, '_>, desk: &Desk, piece: &Piece, own: Option<String>) {
         let ui = cx.ui;
         let Some(on) = cx.app.ui_screens.pick.clone() else { return };
         let shown = piece.text.clone().unwrap_or_default();
         let tip = Tip::new("Words", "What it writes. Return keeps it, Escape puts it back");
         let mut done = None;
-        Property { id: "hud-words", tip, value: &shown, selected: desk.type_it, ..Property::default() }.show(ui, |w, _| {
+        let was = own.unwrap_or_else(|| shown.clone());
+        let change = if was == shown { Change::None } else { Change::Everywhere };
+        let hit = Property { id: "hud-words", tip, change, was: &was, value: &shown, selected: desk.type_it, ..Property::default() }.show(ui, |w, _| {
             let field = cx.app.ui_screens.edit.text_field(&on, &piece.id, &shown);
             let id = format!("hud-words-{}", field.generation);
             if desk.type_it {
                 ui.set_keyboard_focus_here();
             }
-            TextField::new(&id, tip, "Type the words", w).show(ui, &mut field.text);
+            TextField::new(&id, tip, "Type the words", w).change(change).show(ui, &mut field.text);
             if ui.is_item_deactivated() {
                 done = Some(if ui.is_key_pressed(Key::Escape) { EditAction::DropText } else { EditAction::CommitText });
             }
         });
         cx.actions.extend(done.map(Action::UiEdit));
+        if hit.reset && change != Change::None {
+            cx.actions.extend([EditAction::DropText, EditAction::SetText { id: piece.id.clone(), text: was }].map(Action::UiEdit));
+        }
     }
 
     /// What a picture of ours draws, which its code picks.

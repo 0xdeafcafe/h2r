@@ -64,10 +64,10 @@ pub use crate::ui_kit::screen_ids::OBJECT_ACTIONS as OBJECT_ACTIONS_SCREEN;
 
 /// The Forge screens with a page of their own in `h2 ui preview`
 /// ([`pages::live`]); the rest of [`Kind::ALL`] are only named by `Open` rows.
-const PREVIEWED: [&str; 20] = [
+const PREVIEWED: [&str; 19] = [
     "forge.objects", "forge.properties", "forge.tools", "forge.settings", "forge.link",
     "forge.question", "forge.menu", "forge.controls", "forge.games", "forge.variants",
-    "forge.variant", "forge.map-limits", "forge.waves", "forge.rounds", "forge.round",
+    "forge.variant", "forge.waves", "forge.rounds", "forge.round",
     "forge.wave", "forge.squads", "forge.squad", "forge.wave-problems", "forge.enemy-types",
 ];
 
@@ -438,7 +438,6 @@ pub fn prepare(kind: Kind) -> Result<(), String> {
         }
         Kind::Variants => variants::list_sheet(&f.variants, f.filename.as_deref()),
         Kind::Controls => sheet::controls(),
-        Kind::MapLimits => map_limits::sheet(&f.map_limits),
         Kind::Objects
         | Kind::Properties
         | Kind::Coordinates

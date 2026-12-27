@@ -133,6 +133,8 @@ fn receipt(method: &str, params: &Value, before: Option<&str>, reply: &Value) ->
         m::PACKAGE_ITEM_REMOVE => format!("Took an item out of {id}. Its file stays in the folder."),
         m::PACKAGE_PLAY => format!("Playing {id} on {}.", params["map"].as_str().unwrap_or("its map")),
         m::PACKAGE_CHECK => format!("Checked {id}."),
+        // The browser's, which goes on (`app::package_levels`).
+        m::PACKAGE_BUILD if reply["building"] == true => format!("Building {id} out of your disc\u{2026}"),
         m::PACKAGE_BUILD => format!("Built {id}."),
         _ => format!("{method} done for {id}. The Log has its reply."),
     }

@@ -32,61 +32,83 @@ fn every_screen_passes_the_fallback_checks_but_the_known_ones() {
 }
 
 /// Without a disc: every screen in every state drawn from the synthetic
-/// source, a PNG and a JSON each, and the sheet.
-#[test]
-fn every_state_draws_without_a_disc() {
-    let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", timeline::process_id()));
-    let from = crate::ui_kit::preview::From::Synthetic;
-    let sheet = crate::ui_kit::preview::write_sheet(&from, &dir).unwrap();
-    assert!(sheet.exists());
-    // One picture per screen and state, none overwritten by another
-    // screen built from the same spec (skulls and skulls.h1).
-    let mut stems = Vec::new();
-    for name in NAMES {
-        for (state, _) in states(name).unwrap() {
-            let stem = format!("{name}-{state}");
-            assert!(dir.join(format!("{stem}.png")).exists(), "{stem}");
-            stems.push(stem);
+/// source, a PNG and a JSON each, and the sheet, in parts by screen that run
+/// side by side.
+mod every_state_draws {
+    use super::*;
+    use crate::ui_kit::{layout, preview};
+
+    /// A test for each part, and the parts there are.
+    macro_rules! parts {
+        ($($test:ident: $part:literal),* $(,)?) => {
+            const PARTS: &[usize] = &[$($part),*];
+            $(
+                #[test]
+                fn $test() {
+                    draws($part);
+                }
+            )*
+        };
+    }
+    parts! {
+        part_0: 0, part_1: 1, part_2: 2, part_3: 3,
+        part_4: 4, part_5: 5, part_6: 6, part_7: 7,
+    }
+
+    /// The screens of part `part`: one in [`PARTS`] of them, so that a
+    /// family of large ones is shared out.
+    fn screens_of(part: usize) -> Vec<&'static str> {
+        NAMES.into_iter().skip(part).step_by(PARTS.len()).collect()
+    }
+
+    /// Every screen is in one part, and has one picture per state, none
+    /// overwritten by another screen built from the same spec (skulls and
+    /// skulls.h1).
+    #[test]
+    fn the_parts_are_every_screen_and_every_states_files_are_its_own() {
+        let mut drawn: Vec<_> = PARTS.iter().flat_map(|p| screens_of(*p)).collect();
+        let mut names = NAMES.to_vec();
+        drawn.sort_unstable();
+        names.sort_unstable();
+        assert_eq!(drawn, names);
+        let mut stems = std::collections::BTreeSet::new();
+        for name in NAMES {
+            for (state, _) in states(name).unwrap() {
+                let stem = format!("{name}-{state}");
+                assert!(stems.insert(stem.clone()), "{stem} is two states' file");
+            }
         }
     }
-    let n = stems.len();
-    stems.sort();
-    stems.dedup();
-    assert_eq!(stems.len(), n, "every state's files are its own");
-    let json: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(dir.join("signin-code-code-wrong.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(json["state"], "code-wrong");
-    assert!(
-        json["widgets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|w| w["id"] == "title")
-    );
-    // And every state passes the layout checks that need no art.
-    let mut issues = Vec::new();
-    for name in NAMES {
-        let all = states(name).unwrap();
-        assert!(!all.is_empty(), "{name}");
-        for (state, spec) in all {
-            let (v, _) = from.draw(&spec, &state).unwrap();
-            let r = crate::ui_kit::layout::check(
-                &v,
-                from.source(),
-                &crate::ui_kit::layout::Rules::for_spec(&spec),
-            );
-            issues.extend(
-                r.issues
-                    .iter()
-                    .filter(|i| !known(name, i))
-                    .map(|i| format!("{name}/{state}: {i}")),
-            );
+
+    /// Part `part`'s states: their files, and the layout checks that need no
+    /// art.
+    fn draws(part: usize) {
+        let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{part}-{}", timeline::process_id()));
+        let from = preview::From::Synthetic;
+        let names = screens_of(part);
+        let sheet = preview::write_sheet_of(&from, &dir, &names).unwrap();
+        assert!(sheet.exists());
+        let mut issues = Vec::new();
+        for name in &names {
+            let all = states(name).unwrap();
+            assert!(!all.is_empty(), "{name}");
+            for (state, spec) in all {
+                let stem = format!("{name}-{state}");
+                assert!(dir.join(format!("{stem}.png")).exists(), "{stem}");
+                let json = std::fs::read(dir.join(format!("{stem}.json"))).unwrap();
+                let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+                assert_eq!(json["state"], state.as_str(), "{stem}");
+                if stem == "signin-code-code-wrong" {
+                    assert!(json["widgets"].as_array().unwrap().iter().any(|w| w["id"] == "title"));
+                }
+                let v = from.view(&spec, &state).unwrap();
+                let r = layout::check(&v, from.source(), &layout::Rules::for_spec(&spec));
+                issues.extend(r.issues.iter().filter(|i| !known(name, i)).map(|i| format!("{name}/{state}: {i}")));
+            }
         }
+        assert!(issues.is_empty(), "{issues:#?}");
+        std::fs::remove_dir_all(&dir).ok();
     }
-    assert!(issues.is_empty(), "{issues:#?}");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// The faults our screens have today, `screen: kind widgets`: a picture at
@@ -478,6 +500,27 @@ fn the_catalogues_icons_are_on_the_disc_at_their_sizes() {
             if !right {
                 wrong.push(format!("{}: {tag} {image} is {got:?}, not {:?}", icon.name, icon.size));
             }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each picture of the catalogue that a page can have is drawn through a
+/// block of the game's that shows its bitmap, with the image the block has.
+#[test]
+fn an_icon_on_a_page_has_a_block_of_the_games() {
+    use crate::ui_kit::parts::BLOCKS;
+    use crate::ui_kit::preview::Disc;
+    let Some(iso) = disc_iso() else { return };
+    let disc = Disc::open(&iso).unwrap();
+    let mut wrong = Vec::new();
+    for b in BLOCKS {
+        let screen = disc.screen(b.screen);
+        let block = screen.as_ref().and_then(|s| s.panes.get(usize::from(b.pane))?.bitmaps.get(usize::from(b.index)));
+        let art = crate::ui_kit::view::Art::Screen { screen_id: b.screen, pane: b.pane, index: b.index, image: b.image };
+        let tag = disc.art_bitmap(&art).map(|(tag, _)| tag);
+        if tag.as_deref() != Some(b.tag) || block.map(|x| x.image) != Some(b.image) {
+            wrong.push(format!("{b:?}: {tag:?}, image {:?}", block.map(|x| x.image)));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

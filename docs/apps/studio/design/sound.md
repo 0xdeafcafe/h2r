@@ -28,9 +28,10 @@ over: a change is a line in a list, and the sound is made again from the file
 each time.
 
 In the browser the screen is the same but for Record, which says the page has
-no microphone, and Save downloads the finished sound
-as a WAV: there is no package to keep its tracks in, and no running game to
-hear it in ([web-editor.md](../../studio-web/web-editor.md#saving)).
+no microphone, and **Download it**, which gives the finished sound as a WAV in
+the place of a running game to hear it in. Save puts the sound and its tracks in
+the package in the page's own files
+([web-editor.md](../../studio-web/web-editor.md#saving)).
 
 ## Hands on it
 

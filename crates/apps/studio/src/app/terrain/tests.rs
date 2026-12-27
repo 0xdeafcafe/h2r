@@ -12,7 +12,7 @@ const NONE: Held = Held { other: false, smooth: false, take: false };
 /// The invented map with level ground, two blocks by two, from -32 to 32.
 fn on_ground(t: &Temp) -> App {
     let mut app = level_app(&t.0);
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
     opened(&mut app);
     app
 }
@@ -51,7 +51,7 @@ fn steps(app: &App) -> Vec<String> {
 #[test]
 fn a_recipe_reads_back_as_it_was_written_a_step_to_a_line() {
     let lock = Step::new("Lock", vec![Op::Lock { area: Area::Circle { at: [1.0, 2.0], radius: 3.0 }, on: true }]);
-    let recipe = Recipe { at: [-2, 1], blocks: [3, 1], z: 0.5, steps: vec![lock, Step::new("Water", vec![Op::Water { level: None }])] };
+    let recipe = Recipe { at: [-2, 1], blocks: [3, 1], z: 0.5, steps: vec![lock, Step::new("Water", vec![Op::Water { level: None }])], pools: Vec::new() };
     let text = recipe.text().unwrap();
     assert_eq!(text.lines().count(), 4, "{text}");
     assert_eq!(Recipe::parse(&text).unwrap(), recipe);
@@ -116,11 +116,78 @@ fn a_stroke_is_one_step_of_undo_and_of_the_file() {
 }
 
 #[test]
+fn flatten_takes_a_slope_and_its_arrow_makes_it_steeper() {
+    let t = Temp::new("terrain-angle");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Flatten;
+    app.terrain.shape = Bristles { size: 6.0, strength: 1.0, ..app.terrain.shape };
+    (app.terrain.ways.angle, app.terrain.ways.way) = (20.0, 90.0);
+    drag(&mut app, &[[0.0, 0.0, 1.0]], NONE);
+    let up = 20.0_f32.to_radians().tan();
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.02, "{a} is not {b}");
+    near(height(&app, [0.0, 0.0]), 1.0);
+    near(height(&app, [0.0, 2.0]), 1.0 + 2.0 * up);
+    near(height(&app, [0.0, -2.0]), 1.0 - 2.0 * up);
+
+    let grips = app.terrain.grips();
+    assert_eq!(grips.iter().map(|g| g.which.id()).collect::<Vec<_>>(), ["turn", "height"]);
+    let at = grips[1].at;
+    app.desk_mut().terrain_adjust(grips::Which::Up, [at[0], at[1], at[2] + 6.0 * (1.0 - up)]).unwrap();
+    near(height(&app, [0.0, 2.0]), 3.0);
+    assert_eq!(steps(&app), ["Flatten"], "still the one step");
+
+    // Option takes the slope that is there, for the next place.
+    app.terrain.ways.level = None;
+    drag(&mut app, &[[0.0, 1.0, 2.0]], Held { take: true, ..NONE });
+    near(app.terrain.ways.level.unwrap(), 2.0);
+    assert!((app.terrain.ways.angle - 45.0).abs() < 1.0 && (app.terrain.ways.way - 90.0).abs() < 1.0, "{:?}", app.terrain.ways);
+    assert_eq!(steps(&app).len(), 1);
+}
+
+#[test]
+fn water_rises_under_a_drag_and_is_one_step_with_a_beach() {
+    let t = Temp::new("terrain-water");
+    let mut app = level_app(&t.0);
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() };
+    app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
+    opened(&mut app);
+    hill(&mut app, -6.0);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Water;
+    let level = |app: &App| app.terrain.sheet().unwrap().ground().water();
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    let bottom = height(&app, [0.0, 0.0]);
+    app.desk_mut().terrain_down([0.0, 0.0, bottom], NONE);
+    assert_eq!(app.terrain.upright(), Some([0.0, 0.0, bottom]), "the drag is up and down");
+    app.desk_mut().terrain_drag([0.0, 0.0, bottom + 2.0]);
+    let first = level(&app).unwrap();
+    assert!((first - bottom - 2.0).abs() < 0.03, "{first}");
+    app.desk_mut().terrain_drag([0.0, 0.0, bottom + 4.0]);
+    app.desk_mut().terrain_up();
+    assert_eq!(steps(&app).iter().filter(|s| *s == "Water").count(), 1);
+    let ground = app.terrain.sheet().unwrap().ground();
+    let sand = ground.block_ids().filter(|&b| ground.patch(b) != was.patch(b)).count();
+    assert!(sand > 0, "its shore is painted");
+
+    // Its arrow, and a press in the water, go on from where it stands.
+    let stood = level(&app).unwrap();
+    app.desk_mut().terrain_adjust(grips::Which::Up, [0.0, 0.0, stood + 0.5]).unwrap();
+    assert!((level(&app).unwrap() - stood - 0.5).abs() < 0.03);
+    drag(&mut app, &[[0.0, 0.0, bottom], [0.0, 0.0, bottom - 1.0]], NONE);
+    assert!((level(&app).unwrap() - stood + 0.5).abs() < 0.06, "{:?}", level(&app));
+    drag(&mut app, &[[0.0, 0.0, bottom]], Held { other: true, ..NONE });
+    assert_eq!(level(&app), None);
+    app.dispatch(Action::Undo);
+    assert!(level(&app).is_some());
+}
+
+#[test]
 fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
     let t = Temp::new("terrain-home");
     let mut app = level_app(&t.0);
     app.opened_package = Some("yard".into());
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
     opened(&mut app);
     hill(&mut app, 3.0);
     let folder = content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
@@ -179,6 +246,68 @@ fn the_arrow_draws_the_last_hill_again_and_stays_one_step() {
 }
 
 #[test]
+fn a_trench_has_a_level_floor_and_its_arrow_makes_it_deeper() {
+    let t = Temp::new("terrain-trench");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    let mound = Stroke::new(Brush::Raise { by: 2.0 }, vec![[10.0, 0.0]], 4.0);
+    app.desk_mut().terrain_do("Mound", vec![Op::Stroke(mound)]).unwrap();
+    app.terrain.tool = ShapeTool::CutOut;
+    app.terrain.shape.size = 2.0;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [10.0, 0.0, 3.0]], NONE);
+    assert_eq!((height(&app, [0.0, 0.0]), height(&app, [10.0, 1.0])), (-2.0, -2.0), "3 under where it began");
+    assert_eq!(height(&app, [0.0, 2.5]), 1.0, "past its wall");
+    let (at, by) = app.terrain.hill().unwrap();
+    assert_eq!((at[2], by), (-2.0, -3.0));
+    app.desk_mut().terrain_lift(-2.0);
+    app.desk_mut().terrain_drag([10.0, 0.0, -3.0]);
+    app.desk_mut().terrain_up();
+    assert_eq!((height(&app, [0.0, 0.0]), steps(&app)), (-3.0, vec!["Mound".to_owned(), "Cut out".to_owned()]));
+}
+
+#[test]
+fn a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it() {
+    let t = Temp::new("terrain-hole");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Hole;
+    app.terrain.shape.size = 3.0;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [6.0, 0.0, 1.0]], NONE);
+    let open = |app: &App| app.terrain.sheet().unwrap().ground().at_place([3.0, 0.0]).is_none();
+    assert!(open(&app));
+    assert_eq!(steps(&app), ["Hole"]);
+
+    let down = Ray { origin: [3.0, 0.0, 9.0], dir: [0.0, 0.0, -1.0] };
+    app.terrain.tool = ShapeTool::Raise;
+    assert_eq!(app.terrain.hit(&down), None, "there is no ground to raise");
+    app.terrain.tool = ShapeTool::Hole;
+    let at = app.terrain.hit(&down).unwrap();
+    assert_eq!(at, [3.0, 0.0, 1.0]);
+    app.terrain.shape.size = 8.0;
+    drag(&mut app, &[at], Held { other: true, ..NONE });
+    assert!(!open(&app));
+    assert_eq!(height(&app, [3.0, 0.0]), 1.0);
+    assert_eq!(steps(&app), ["Hole", "Close a hole"]);
+}
+
+#[test]
+fn a_cliff_is_on_the_left_on_both_halves() {
+    let t = Temp::new("terrain-cliff");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Cliff;
+    (app.terrain.shape.size, app.terrain.ways.ragged) = (8.0, 0.0);
+    app.terrain.ways.halves = Halves::EastWest;
+    // North along x 10: its left is towards the middle.
+    drag(&mut app, &[[10.0, -10.0, 1.0], [10.0, 10.0, 1.0]], NONE);
+    for x in [8.0, -8.0] {
+        assert!(height(&app, [x, 0.0]) > 4.5, "{x}: {}", height(&app, [x, 0.0]));
+    }
+    assert_eq!((height(&app, [12.0, 0.0]), height(&app, [-12.0, 0.0])), (1.0, 1.0));
+    assert_eq!(steps(&app), ["Cliff"]);
+}
+
+#[test]
 fn a_ramp_follows_the_pointer_and_is_laid_when_it_lets_go() {
     let t = Temp::new("terrain-ramp");
     let mut app = on_ground(&t);
@@ -194,6 +323,63 @@ fn a_ramp_follows_the_pointer_and_is_laid_when_it_lets_go() {
     let half = height(&app, [0.0, 0.0]);
     assert!((half - 3.0).abs() < 0.1, "{half}");
     assert_eq!(steps(&app), ["Ramp"]);
+}
+
+#[test]
+fn a_handle_changes_the_step_it_is_on_and_escape_puts_it_back() {
+    let t = Temp::new("terrain-grips");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::PullUp;
+    app.terrain.shape.size = 4.0;
+    assert!(app.terrain.grips().is_empty(), "nothing was pulled yet");
+    drag(&mut app, &[[0.0, 0.0, 1.0], [0.0, 0.0, 3.0]], NONE);
+    assert_eq!(app.terrain.grips().iter().map(|g| g.which).collect::<Vec<_>>(), [Which::Place, Which::Up]);
+    // Its height, then its place: one step, and the ground it left is as it was.
+    app.desk_mut().terrain_grip(Which::Up, [0.0, 0.0, 3.0]);
+    assert!(app.terrain.upright().is_some());
+    app.desk_mut().terrain_drag([0.0, 0.0, 4.5]);
+    app.desk_mut().terrain_up();
+    assert!((height(&app, [0.0, 0.0]) - 4.5).abs() < 0.01);
+    app.desk_mut().terrain_grip(Which::Place, [0.0, 0.0, 4.5]);
+    assert_eq!((app.terrain.upright(), app.terrain.level()), (None, Some(4.5)));
+    app.desk_mut().terrain_drag([12.0, 8.0, 4.5]);
+    app.desk_mut().terrain_up();
+    assert_eq!(height(&app, [0.0, 0.0]), 1.0);
+    assert!((height(&app, [12.0, 8.0]) - 4.5).abs() < 0.01);
+    assert_eq!(steps(&app), ["Pull up"]);
+    app.desk_mut().terrain_grip(Which::Place, [12.0, 8.0, 4.5]);
+    app.desk_mut().terrain_drag([-12.0, 8.0, 4.5]);
+    app.step_out();
+    assert_eq!((height(&app, [-12.0, 8.0]), steps(&app).len()), (1.0, 1));
+    assert!((height(&app, [12.0, 8.0]) - 4.5).abs() < 0.01);
+    app.dispatch(Action::Undo);
+    assert_eq!((height(&app, [12.0, 8.0]), steps(&app).len()), (1.0, 0));
+    app.dispatch(Action::Redo);
+    app.terrain.tool = ShapeTool::Ramp;
+    assert!(app.terrain.grips().is_empty(), "another tool has the pointer");
+}
+
+#[test]
+fn a_copy_lands_turned_over_on_the_other_half() {
+    let t = Temp::new("terrain-copy");
+    let mut app = on_ground(&t);
+    // A hill with one side to it: what stands east of the picked middle.
+    let mound = Stroke::new(Brush::Raise { by: 3.0 }, vec![[-18.0, -20.0]], 2.0);
+    app.desk_mut().terrain_do("Mound", vec![Op::Stroke(mound)]).unwrap();
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Copy;
+    (app.terrain.shape.size, app.terrain.shape.soft) = (5.0, 0.0);
+    app.terrain.ways.halves = Halves::EastWest;
+    app.desk_mut().terrain_down([-20.0, -20.0, 1.0], NONE);
+    assert_eq!(app.terrain.source, Some([-20.0, -20.0]));
+    drag(&mut app, &[[-10.0, 10.0, 1.0], [-12.0, 10.0, 1.0]], NONE);
+    assert_eq!((height(&app, [-10.0, 10.0]), height(&app, [10.0, 10.0])), (4.0, 4.0));
+    assert_eq!((height(&app, [-14.0, 10.0]), height(&app, [14.0, 10.0])), (1.0, 1.0));
+    app.terrain.ways.flip = true;
+    drag(&mut app, &[[-12.0, -8.0, 1.0], [-12.0, -6.0, 1.0]], NONE);
+    assert_eq!((height(&app, [-14.0, -6.0]), height(&app, [14.0, -6.0])), (4.0, 4.0));
+    assert_eq!(steps(&app), ["Mound", "Copy", "Copy"]);
 }
 
 #[test]
@@ -229,6 +415,107 @@ fn weather_runs_a_step_a_frame_and_stops_where_it_is() {
     app.terrain = TerrainTool::default();
     opened(&mut app);
     assert_eq!(app.terrain.sheet().unwrap().ground().patch([1, 1]), was, "the file has the part that was done");
+}
+
+#[test]
+fn weather_goes_on_as_long_as_it_is_told_and_can_be_put_back() {
+    let t = Temp::new("terrain-cancel");
+    let mut app = on_ground(&t);
+    hill(&mut app, 8.0);
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.terrain.ways.long = 7.0;
+    app.desk_mut().terrain_wear().unwrap();
+    assert_eq!(app.terrain.running(), Some(("Wear it down", 0, 7)));
+    app.desk_mut().terrain_tick();
+    app.desk_mut().terrain_tick();
+    assert_ne!(app.terrain.sheet().unwrap().ground(), &was, "it shows as it goes");
+    assert!(app.desk_mut().terrain_cancel());
+    assert_eq!(app.terrain.sheet().unwrap().ground(), &was);
+    assert_eq!(steps(&app), ["Raise"], "it is no step");
+    assert!(!app.desk_mut().terrain_cancel() && app.terrain.running().is_none());
+}
+
+fn run_out(app: &mut App) {
+    for _ in 0..500 {
+        if app.terrain.running().is_none() {
+            return;
+        }
+        app.desk_mut().terrain_tick();
+    }
+    panic!("it is still running");
+}
+
+#[test]
+fn new_land_stays_under_the_brush_and_there_again_is_another_one() {
+    let t = Temp::new("terrain-land");
+    let mut app = on_ground(&t);
+    hill(&mut app, 2.0);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Land;
+    app.terrain.shape = Bristles { size: 12.0, soft: 0.5, ..app.terrain.shape };
+    let ground = |app: &App| app.terrain.sheet().unwrap().ground().clone();
+    let before = ground(&app);
+    let press = |app: &mut App, at: [f32; 2]| {
+        app.desk_mut().terrain_down([at[0], at[1], 1.0], NONE);
+        app.desk_mut().terrain_up();
+        run_out(app);
+    };
+    press(&mut app, [10.0, 10.0]);
+    let first = ground(&app);
+    assert_ne!(first, before);
+    assert_eq!((height(&app, [-20.0, -20.0]), height(&app, [10.0, 23.0])), (1.0, 1.0), "nothing past the brush");
+    press(&mut app, [11.0, 9.0]);
+    let second = ground(&app);
+    assert_ne!(second, first);
+    assert_eq!((steps(&app), app.terrain.ways.seed), (vec!["Raise".to_owned(), "New land".to_owned()], 2));
+    app.dispatch(Action::Undo);
+    assert_eq!(ground(&app), before, "however many were tried");
+    app.dispatch(Action::Redo);
+
+    // Another one can be given up, and the last is back.
+    app.desk_mut().terrain_again().unwrap();
+    app.desk_mut().terrain_tick();
+    assert!(app.desk_mut().terrain_cancel());
+    assert_eq!((ground(&app), steps(&app).len()), (second, 2));
+}
+
+#[test]
+fn another_one_changes_the_bumps_and_not_the_step() {
+    let t = Temp::new("terrain-again");
+    let mut app = on_ground(&t);
+    assert!(app.desk_mut().terrain_again().is_err() && !app.terrain.seeded());
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Roughen;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [6.0, 0.0, 1.0]], NONE);
+    assert!(app.terrain.seeded());
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.desk_mut().terrain_again().unwrap();
+    assert_ne!(app.terrain.sheet().unwrap().ground(), &was);
+    assert_eq!(steps(&app), ["Roughen"]);
+    hill(&mut app, 2.0);
+    assert!(app.desk_mut().terrain_again().unwrap_err().starts_with("Raise is not made from a seed"));
+    assert_eq!(steps(&app).len(), 2);
+}
+
+#[test]
+fn new_land_wears_its_own_country_until_a_look_was_chosen() {
+    let t = Temp::new("terrain-country");
+    let mut app = level_app(&t.0);
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() };
+    app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
+    opened(&mut app);
+    let bottom = |app: &App| app.coat().unwrap().materials[0].name.clone();
+    let renew = |app: &mut App, style: Style| {
+        app.terrain.ways.style = style;
+        app.desk_mut().terrain_renew().unwrap();
+        app.desk_mut().terrain_tick();
+        assert!(app.desk_mut().terrain_stop());
+    };
+    renew(&mut app, Style::SnowRidges);
+    assert_eq!((bottom(&app).as_str(), steps(&app)), ("ground/sentinel_snow", vec!["Look".to_owned(), "New ground".to_owned()]));
+    app.coat_look(Look::Sand).unwrap();
+    renew(&mut app, Style::SnowRidges);
+    assert_eq!(bottom(&app), "ground/zanzibar_sand", "it was chosen");
 }
 
 #[test]

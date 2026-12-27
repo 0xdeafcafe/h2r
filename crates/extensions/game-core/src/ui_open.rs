@@ -8,8 +8,10 @@
 //! stack, so it is refused in a game; a screen of the dialogs' window
 //! (`ui_kit::dialog_tag`) opens over a screen beneath it and is refused
 //! with the reason. A screen whose class is not built has no loader and is
-//! refused by name. Edits to the screen's doc are `ui.reload`; a screen
-//! already open keeps what it drew.
+//! refused by name. Three of the game's own that read nothing the press
+//! before them left open too, by their numbers (`game:19`,
+//! `ui_kit::data::game_links::SCREENS`). Edits to the screen's doc are
+//! `ui.reload`; a screen already open keeps what it drew.
 
 use agent::sim::calls::{self, Arg, Call, GameStep};
 use agent::{Access, Agent, GameCtx};
@@ -17,6 +19,7 @@ use agent_proto::{RpcError, code, method};
 use guest_layout::points;
 use serde_json::{Value, json};
 
+use crate::ui_kit::data::game_links::SCREENS;
 
 /// Ticks `ui.open` waits for the guest call (one tick makes it).
 const CALL_TICKS: u64 = 30;
@@ -43,14 +46,24 @@ fn screen_of(params: &Value) -> Result<&str, RpcError> {
         .ok_or_else(|| invalid("screen: wants the screen's name".into()))
 }
 
+/// The loader of `screen`: ours once its class is built, or one of the
+/// game's that opens without the press before it.
+fn loader_of(screen: &str) -> Option<u32> {
+    let game = SCREENS.iter().find(|(name, _)| *name == screen).map(|&(_, loader)| loader);
+    game.or_else(|| crate::list_class::loader_of(screen))
+}
+
 /// The guest calls that open `screen`, given its `loader` (`None`: no class
 /// built), whether it is a dialog, and whether a game is running.
 pub fn steps(screen: &str, loader: Option<u32>, dialog: bool, ingame: bool) -> Result<Vec<GameStep>, RpcError> {
     let Some(loader) = loader else {
-        return Err(RpcError::new(
-            code::INVALID_PARAMS,
-            format!("{screen} is not a screen of ours, or its class is not built"),
-        ));
+        let why = if screen.starts_with("game:") {
+            let open: Vec<&str> = SCREENS.iter().map(|(name, _)| *name).collect();
+            format!("{screen} is set up by the press that opens it: of the game's own, {} open", open.join(", "))
+        } else {
+            format!("{screen} is not a screen of ours, or its class is not built")
+        };
+        return Err(RpcError::new(code::INVALID_PARAMS, why));
     };
     if ingame {
         return Err(unavailable("a game is running: ui.open opens on the main menu's stack"));
@@ -72,7 +85,7 @@ pub fn steps(screen: &str, loader: Option<u32>, dialog: bool, ingame: bool) -> R
 pub fn install(agent: &Agent, calls: Option<calls::Shared>) {
     agent.add_game_method(method::UI_OPEN, Access::Act, move |params, ctx| {
         let screen = screen_of(&params)?.to_owned();
-        let loader = crate::list_class::loader_of(&screen);
+        let loader = loader_of(&screen);
         let dialog = loader.is_some_and(|l| crate::ui_kit::dialog_tag::by_loader(l).is_some());
         let mut ingame = false;
         let read = ctx.reader.with_guest(&mut |g| {
@@ -119,6 +132,9 @@ mod tests {
     #[test]
     fn a_screen_that_cannot_open_is_refused_with_the_reason() {
         assert_eq!(steps("x", None, false, false).unwrap_err().code, code::INVALID_PARAMS);
+        let e = steps("game:30", loader_of("game:30"), false, false).unwrap_err();
+        assert!(e.message.contains("game:19, game:193, game:60"), "{}", e.message);
+        assert!(steps("game:19", loader_of("game:19"), false, false).is_ok());
         let e = steps("x", Some(1), false, true).unwrap_err();
         assert_eq!(e.code, code::UNAVAILABLE);
         assert!(e.message.contains("game is running"));

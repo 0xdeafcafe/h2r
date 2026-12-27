@@ -4,11 +4,13 @@
 //! picked large ([`shelf`]), and the design has the pieces of the one that is
 //! open ([`super::hud`]). The list at the left is the same for all three
 //! ([`tree`]), and so is the bar that says how large a window everything is
-//! drawn in and in which words ([`preview`]). The strings are the table at
-//! the foot ([`words`], and [`super::strings`] for every one there is).
+//! drawn in and in which words ([`preview`]). What a screen can be made of is
+//! a pane beside the list ([`kit`]). The strings are the table at the foot ([`words`], and [`super::strings`] for every one there is).
 
 mod about;
+pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
+mod parts;
 mod preview;
 mod shelf;
 mod timeline;
@@ -25,13 +27,14 @@ use super::strings::Strings;
 use super::ui_flow::FlowView;
 #[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
+use crate::app::menus::kit::{Ask, Tab};
 use crate::app::menus::places::{Place as Met, Row};
 use crate::app::menus::{MenusAction, View, front_for, mode_for};
 use crate::app::pieces::Front;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
-use crate::app::ui_screens::edit::ours::SHARED;
+use crate::app::ui_screens::edit::ours::{PARTS, SENT, SHARED};
 use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
@@ -48,6 +51,7 @@ use hud_edit::Mode;
 const TREE: &str = "screens";
 const PROPERTIES: &str = "properties";
 const STRINGS: &str = "strings";
+const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 #[cfg(feature = "native")]
@@ -79,6 +83,7 @@ pub(super) struct Menus {
     shelf: shelf::Shelf,
     about: about::About,
     words: words::Words,
+    kit: kit::Kit,
     moving: timeline::Moving,
     pictures: pictures::Pictures,
     rows: Rows,
@@ -134,6 +139,30 @@ fn open_off(_app: &mut App, _pick: &Pick) -> Option<&'static str> {
     None
 }
 
+/// Starts a screen of the user's own for the main menu.
+#[cfg(feature = "native")]
+fn new_tag(cx: &mut Cx<'_, '_>, _front: Option<&Front>) {
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").show(cx.ui) {
+        crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
+    }
+}
+
+/// Copies the screen that is picked to a tag of the visitor's own. It is
+/// built into the map that is open.
+#[cfg(not(feature = "native"))]
+fn new_tag(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
+    let pick = cx.app.ui_screens.pick.clone().filter(|_| front.is_some_and(Front::is_menu));
+    let (tag, off) = match &pick {
+        Some(pick @ Pick::Retail { tag, .. }) => (Some(tag), open_off(cx.app, pick).map(|_| "Its map is not the one that is open. Open it on Home, to copy this")),
+        _ => (None, Some("Pick one of the game's screens first: a new one starts as a copy of it")),
+    };
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Copies the screen that is picked to a name of your own, in the package saves go to").off(off).show(cx.ui)
+        && let Some(tag) = tag
+    {
+        crate::ui::bring::open(cx.app, &format!("wgit:{tag}"), true);
+    }
+}
+
 /// Opens `pick`, in the state it names, to change its pieces.
 fn open(cx: &mut Cx<'_, '_>, pick: &Pick) {
     if cx.app.ui_screens.pick.as_ref() != Some(pick) {
@@ -179,11 +208,7 @@ fn verbs(cx: &mut Cx<'_, '_>) {
     if hud::alone(cx.app, cx.page) || front.as_ref().is_some_and(Front::is_hud) {
         hud::huds::new_tag(cx);
     } else {
-        let off = (!cfg!(feature = "native")).then_some("A new screen is built into the main menu's map, which h2studio does");
-        if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").off(off).show(ui) {
-            #[cfg(feature = "native")]
-            crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
-        }
+        new_tag(cx, front.as_ref());
     }
     bar::next(ui);
     let off = match (&front, cx.app.ui_screens.pick.clone()) {
@@ -229,6 +254,10 @@ impl Menus {
             self.every = every;
             cx.show_pane(STRINGS);
         }
+        if let Some(ask) = cx.app.menus.kit.take() {
+            self.kit.go(ask.tab, ask.name.as_deref());
+            cx.show_pane(KIT);
+        }
         self.moving.follow(cx);
         self.hud.follow_level(cx);
         let designs = cx.app.menus_view() == View::Design;
@@ -272,6 +301,19 @@ impl Menus {
             &self.icons
         };
         self.hud.pane_with(PROPERTIES, cx, &mut |cx, front, piece| words.draw(cx, icons, front, piece));
+    }
+
+    /// What the screen that is open can be made of.
+    fn kit(&mut self, cx: &mut Cx<'_, '_>) {
+        let front = self.front(cx);
+        #[cfg(feature = "native")]
+        let icons = self.strings.icons(cx.app);
+        #[cfg(not(feature = "native"))]
+        let icons = {
+            self.icons.sync(cx.app);
+            &self.icons
+        };
+        self.kit.draw(cx, icons, front.as_ref());
     }
 
     /// The table at the foot: the strings of the one picked, or every one.
@@ -345,7 +387,7 @@ impl Screen for Menus {
         if cx.app.menus.walk.on {
             walk::presses(cx, free);
         } else if free {
-            preview::keys(ui, cx);
+            preview::keys(ui, cx, true);
             timeline::keys(ui, cx, front.as_ref());
         }
         match cx.app.menus_view() {
@@ -369,6 +411,7 @@ impl Screen for Menus {
         } else {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
+        panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
         panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
         panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         #[cfg(feature = "native")]
@@ -391,7 +434,7 @@ impl Screen for Menus {
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         match id {
-            TREE | PROPERTIES | MOVING => None,
+            TREE | PROPERTIES | MOVING | KIT => None,
             #[cfg(feature = "native")]
             STRINGS => Some(app.menus_unsaved_words()).filter(|n| *n > 0).map(|n| n.to_string()),
             #[cfg(feature = "native")]
@@ -402,12 +445,18 @@ impl Screen for Menus {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        // The tables at the foot have keys of their own.
+        let looks = !matches!(id, STRINGS | MOVING | "string" | "unsaved");
+        if looks && cx.focused && !cx.app.menus.walk.on && model::free(cx.ui) {
+            preview::keys(cx.ui, cx, false);
+        }
         match id {
             TREE => {
                 let alone = hud::alone(cx.app, cx.page);
                 self.tree.draw(cx, &self.rows, alone);
             }
             PROPERTIES => self.properties(cx),
+            KIT => self.kit(cx),
             STRINGS => self.table(cx),
             MOVING => {
                 let front = self.front(cx);
@@ -476,9 +525,11 @@ impl Screen for Menus {
                 // Where the buttons of the game's screens go is of no screen
                 // of ours: the map shows it.
                 let changed = cx.app.ui_screens.edit.dirty_screens();
-                if let Some(screen) = changed.iter().find(|s| *s != SHARED) {
+                if let Some(screen) = changed.iter().find(|s| ![SHARED, SENT, PARTS].contains(&s.as_str())) {
                     cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen.clone()))));
                     cx.show_pane(PROPERTIES);
+                } else if changed.iter().any(|s| s == PARTS) {
+                    cx.app.menus.kit = Some(Ask { tab: Tab::Parts, name: None });
                 } else if !changed.is_empty() {
                     cx.actions.push(Action::Menus(MenusAction::View(View::Flow)));
                 }

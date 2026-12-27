@@ -223,8 +223,9 @@ fn missing(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
     feedback::message(cx.ui, Level::Warning, &words, cx.room[0]);
 }
 
-/// The keys of the bar, for the document while it has the keyboard.
-pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>) {
+/// The keys of the bar, for the document and the panes about what is in it.
+/// Playing it goes on in the document, so that starts it.
+pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>, document: bool) {
     use dear_imgui_rs::Key;
     let io = ui.io();
     if io.key_ctrl() || io.key_super() || io.key_alt() || io.key_shift() {
@@ -236,7 +237,7 @@ pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>) {
             cx.actions.push(Action::Menus(MenusAction::Players(n as u8 + 1)));
         }
     }
-    if hit(Key::P) {
+    if document && hit(Key::P) {
         let on = cx.app.menus.walk.on;
         cx.actions.push(Action::Menus(MenusAction::Play(!on)));
     }

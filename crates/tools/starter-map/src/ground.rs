@@ -14,7 +14,7 @@
 //! any other mesh. [`Ready::dress`] then puts the ground's own in their place.
 
 use std::collections::HashMap;
-use std::io::{Cursor, ErrorKind};
+use std::io::{Cursor, ErrorKind, Read, Seek};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -24,6 +24,7 @@ use blockout_build::ground::{self as disc_ground, Found, Part};
 use blockout_build::materials::Resolved;
 use content_kit::stage::brushed::{Blend, Brushed, Chart, ChartPoint, Lighting, Material, Picture, Relief};
 use content_kit::stage::texture::{self, Image};
+use content_kit::stage::timing;
 use ground_edit::blend::{Pair, Tones, settle};
 use ground_edit::{Budget, Ground, Kind, Look};
 use map::{Map, ResourceFile, TagId};
@@ -34,10 +35,8 @@ use structure_import::{Options, Scene};
 pub use ground_edit::recipe::{FILE, Recipe};
 
 use crate::build::SHARED;
-use crate::{Error, Result};
-
-/// Reads a map of the disc by its file stem.
-type Disc<'a> = dyn Fn(&str) -> std::result::Result<Vec<u8>, String> + 'a;
+use crate::disc::{Disc, Whole, length};
+use crate::{Error, Result, progress};
 
 /// How far under its lowest place the ground reaches down, in world units: a
 /// block of earth, solid to whatever comes at it from beside or below.
@@ -157,16 +156,25 @@ fn over_name([a, b]: Pair) -> String {
 
 /// The ground of `recipe`, with every material that shows on it read from
 /// the level that has it. A shader no list has is looked for in `base`.
-pub fn ready(recipe: &Recipe, base: &str, disc: &Disc) -> Result<Ready> {
+pub fn ready(
+    recipe: &Recipe,
+    base: &str,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Ready> {
+    ready_from(recipe, base, &Whole::new(disc))
+}
+
+/// [`ready`] over any disc.
+pub fn ready_from<D: Disc>(recipe: &Recipe, base: &str, disc: &D) -> Result<Ready> {
     let mut ready = shaped(recipe)?;
     let names: Vec<String> = ready.ground.paint().materials.iter().map(|m| m.name.clone()).collect();
     let shows = |k: usize| ready.pairs.iter().any(|p| p.contains(&k));
-    let mut read = Read::default();
     let cloths = names.iter().enumerate().map(|(k, name)| match shows(k) {
-        true => cloth(name, base, disc, &mut read).map(Some),
+        true => cloth(name, base, disc).map(Some),
         false => Ok(None),
     });
-    let cloths = cloths.collect::<Result<Vec<_>>>()?;
+    // More than one of them may be of the same level.
+    let cloths = disc.held(|| cloths.collect::<Result<Vec<_>>>())?;
     ready.wear(cloths);
     Ok(ready)
 }
@@ -174,7 +182,7 @@ pub fn ready(recipe: &Recipe, base: &str, disc: &Disc) -> Result<Ready> {
 /// Collision that nothing meets, for a map with nothing left in it: a scrap
 /// far under everything.
 pub fn nothing_solid() -> Result<tags::collision::Bsp> {
-    let gone = gone(&Recipe { at: [0, 0], blocks: [1, 1], z: -100.0, steps: Vec::new() })?;
+    let gone = gone(&Recipe { at: [0, 0], blocks: [1, 1], z: -100.0, steps: Vec::new(), pools: Vec::new() })?;
     let (scene, options) = gone.under(None)?;
     let built = structure_import::build(&scene, &options, &|_| None).map_err(fail)?;
     Ok(built.brushed.collision)
@@ -264,14 +272,6 @@ fn known<T>(with: impl FnOnce(&mut Known) -> T) -> T {
     with(KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(Known::new))
 }
 
-/// The maps of the disc that are read for one ground: each once, however many
-/// of its materials are of the same level.
-#[derive(Default)]
-struct Read {
-    levels: HashMap<String, Arc<[u8]>>,
-    shared: Option<Vec<(ResourceFile, Arc<[u8]>)>>,
-}
-
 /// `image`, a square of ground, as the cloth of `name`.
 fn woven(name: String, image: Image, across: f32, made_of: &'static str) -> Result<Cloth> {
     let square = disc_ground::Picture { width: image.width, height: image.height, rgba: image.pixels };
@@ -282,7 +282,7 @@ fn woven(name: String, image: Image, across: f32, made_of: &'static str) -> Resu
 }
 
 /// The material `name`, from the level that has it.
-fn cloth(name: &str, base: &str, disc: &Disc, read: &mut Read) -> Result<Cloth> {
+fn cloth<D: Disc>(name: &str, base: &str, disc: &D) -> Result<Cloth> {
     let starter = Starter::builtin().map_err(fail)?;
     let shader = match starter.resolve(name).map_err(fail)? {
         Resolved::Base(shader) => shader,
@@ -294,29 +294,26 @@ fn cloth(name: &str, base: &str, disc: &Disc, read: &mut Read) -> Result<Cloth> 
         None => (starter.map_of_path(&shader).unwrap_or(base), Part::Whole),
     };
     let why = |e: &dyn std::fmt::Display| fail(format!("{name}, which {level} has: {e}"));
-    let bytes = match read.levels.get(level) {
-        Some(bytes) => bytes.clone(),
-        None => {
-            let bytes: Arc<[u8]> = disc(level).map_err(|e| why(&e))?.into();
-            read.levels.insert(level.to_owned(), bytes.clone());
-            bytes
-        }
-    };
-    let key = (tags::repo::sha256(&bytes[..bytes.len().min(2_048)]), name.to_owned());
+    let [mut level_file, mut raw] = disc.pair(level).map_err(|e| why(&e))?;
+    let mut start = Vec::new();
+    level_file.by_ref().take(2_048).read_to_end(&mut start).map_err(|e| why(&e))?;
+    level_file.rewind().map_err(|e| why(&e))?;
+    let key = (tags::repo::sha256(&start), name.to_owned());
     if let Some(cloth) = known(|all| all.get(&key).cloned()) {
         return Ok(cloth);
     }
-    // A folder of maps may have no shared ones. What needs one says so.
-    let shared = read.shared.get_or_insert_with(|| {
-        let read = |(stem, file): (&str, ResourceFile)| Some((file, Arc::<[u8]>::from(disc(stem).ok()?)));
-        SHARED.into_iter().filter_map(read).collect()
-    });
+    timing::starts(progress::DISC);
     let mut files = ResourceFiles::new();
-    files.set_bytes(ResourceFile::Local, bytes.clone());
-    for (file, bytes) in shared.iter() {
-        files.set_bytes(*file, bytes.clone());
+    let len = length(&mut raw).map_err(|e| why(&e))?;
+    files.set_reader(ResourceFile::Local, raw, 0, len);
+    for (stem, file) in SHARED {
+        // A folder of maps may have no shared ones. What needs one says so.
+        if let Ok(mut raw) = disc.open(stem) {
+            let len = length(&mut raw).map_err(|e| why(&e))?;
+            files.set_reader(file, raw, 0, len);
+        }
     }
-    let mut map = Map::from_reader(Cursor::new(bytes)).map_err(|e| why(&e))?;
+    let mut map = Map::from_reader(level_file).map_err(|e| why(&e))?;
     let found = Found::named(&mut map, &shader, part).map_err(|e| why(&e))?;
     let laid = disc_ground::laid(&mut map, &mut Raw(&mut files), found.shader).map_err(|e| why(&e))?;
     let laid = laid.ok_or_else(|| why(&format!("none of its faces are drawn with {shader}")))?;

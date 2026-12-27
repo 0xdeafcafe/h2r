@@ -46,7 +46,7 @@ page of your own notes on the level. The page looks like this:
 | Words | As the game draws them: an icon is the picture its font has, an empty box where it has none. Gold is what is not the game's own |
 | State | **Changed** is saved in the package, **Not saved** is only typed |
 | Search | The name, the key and what it says, as it is typed |
-| String pane | The words to type in, how long they are of the 255 the game holds, how they look in the game, the game's own when the package has others, and the other tables that hold the string and change with it |
+| String pane | In front once a string is pressed. The words to type in, how long they are of the 255 the game holds, how they look in the game, the game's own when the package has others, and the other tables that hold the string and change with it |
 | **Icons...** | Every icon of the game's font. A press puts it in at the cursor, where it stands by its code (`‹E100›`) |
 | **Put back** | Drops what was typed since it was saved |
 | **Use the game's words** | Takes the package's words out (`strings.reset`). Undo brings them back as words that are not saved |

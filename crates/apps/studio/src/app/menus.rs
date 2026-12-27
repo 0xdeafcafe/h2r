@@ -5,6 +5,7 @@
 //! that is changed are views of one page, so all of this stays from one to
 //! the next.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use elsewhere::Where;
@@ -18,6 +19,7 @@ use tags::say::Say;
 #[cfg(feature = "native")]
 use super::frame;
 use super::graph::Address;
+use super::map_pack::Picture;
 use super::pieces::{Fix, Front, Show};
 use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, LinkPage, Page};
@@ -26,9 +28,11 @@ use super::{Action, App, Pick};
 
 pub mod elsewhere;
 pub mod huds;
+pub mod kit;
 pub mod layers;
 pub mod measure;
 pub mod moments;
+pub mod parts;
 pub mod places;
 pub mod seen;
 pub mod texts;
@@ -166,6 +170,13 @@ pub struct Menus {
     pub elsewhere: elsewhere::Elsewhere,
     inks: Option<((Front, u64), Arc<measure::Inks>)>,
     layers: layers::Kept,
+    /// The icons that are read from the level that is open, by their name,
+    /// and how many tags it had then. None in one: it does not have it.
+    level_icons: HashMap<String, (usize, Option<Arc<Picture>>)>,
+    /// The Kit pane is to come in front, on this.
+    pub kit: Option<kit::Ask>,
+    /// How many icons were put on a piece.
+    icons_put: u64,
 }
 
 impl Default for Menus {
@@ -194,6 +205,9 @@ impl Default for Menus {
             elsewhere: elsewhere::Elsewhere::default(),
             inks: None,
             layers: layers::Kept::default(),
+            level_icons: HashMap::new(),
+            kit: None,
+            icons_put: 0,
         }
     }
 }
@@ -217,6 +231,8 @@ pub enum MenusAction {
     Design(Front),
     /// Go through these screens, one press after another.
     Walk(Vec<WalkStep>),
+    /// Open a screen in the game that runs, by its id in the map.
+    InGame(String),
     /// Go through the menus with the pad from the one picked, or stop.
     Play(bool),
     /// A press of the pad on the way.
@@ -243,6 +259,21 @@ pub enum MenusAction {
     GoTo(Where),
     /// Put a fault right, as one step of Undo.
     Mend(Front, Fix),
+    /// Put an icon of the catalogue where it goes: on a piece, or where on
+    /// the picture it was dropped, in pixels.
+    UseIcon {
+        front: Front,
+        piece: Option<String>,
+        at: Option<[f32; 2]>,
+        icon: String,
+    },
+    /// Put a part of the kit on a screen of ours, where it was dropped or
+    /// where there is room.
+    UsePart {
+        front: Front,
+        at: Option<[f32; 2]>,
+        part: String,
+    },
     /// Keep what was typed over the words, and the edits of what is open.
     #[cfg(feature = "native")]
     Save,
@@ -407,6 +438,7 @@ impl App {
                 self.walk_go(front);
                 Ok(())
             }
+            MenusAction::InGame(screen) => self.flow_open(&screen),
             MenusAction::Size(size) => {
                 self.menus.size = size;
                 self.menus_now();
@@ -482,6 +514,8 @@ impl App {
                 }
                 None => Err("It could not be put right by itself".into()),
             },
+            MenusAction::UseIcon { front, piece, at, icon } => self.menus_use_icon(&front, piece.as_deref(), at, &icon),
+            MenusAction::UsePart { front, at, part } => self.menus_use_part(&front, &part, at),
         };
         if let Err(why) = done {
             self.error(why);

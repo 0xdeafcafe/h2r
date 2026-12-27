@@ -156,7 +156,7 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
         && let SaveTarget::File(path) = app.save_target()
         && path.exists()
     {
-        return Some((Why::SavingOver, "press Save in Studio (Cmd+S)".to_owned()));
+        return Some((Why::SavingOver, host_shell::words::say("press Save in Studio (Cmd+S)").into_owned()));
     }
     written_over(method, params).map(|_| (Why::SavingOver, "name a file that is not there yet, or save it in Studio".to_owned()))
 }

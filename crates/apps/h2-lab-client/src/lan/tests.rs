@@ -6,14 +6,12 @@ use std::slice::from_ref;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
-use ring::signature::Ed25519KeyPair;
-
 use super::*;
 use crate::private;
 
 fn host() -> (Key, Arc<rustls::ServerConfig>) {
-    let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
-    tls::identity(key.as_ref().to_vec()).unwrap()
+    let (key, _) = paired_link::new_identity().unwrap();
+    tls::identity(key).unwrap()
 }
 
 /// Answers one connection with `host`.

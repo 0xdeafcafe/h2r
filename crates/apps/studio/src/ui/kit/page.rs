@@ -13,6 +13,7 @@ use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
 use super::field::{self, Change, Combo, Limit, Number, Shown, Slider, TagField, TextField, Vector};
+use super::device::Model;
 use super::find::{self, CommandPane, Found, Kind};
 use super::findings::{self, Finding};
 use super::form::{self, Property};
@@ -21,7 +22,7 @@ use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
-use super::portrait::{self, Portrait};
+
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
@@ -40,14 +41,15 @@ pub(super) mod cells;
 mod choices;
 mod colours;
 mod live;
+mod past;
 mod speech;
 mod start;
 mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 13] = [
+pub(crate) const PARTS: [&str; 14] = [
     "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
-    "Home and splash", "Colour", "Steer in 3D", "Conversation",
+    "Home and splash", "Colour", "Steer in 3D", "Conversation", "History",
 ];
 
 /// A state a specimen is held in.
@@ -133,6 +135,7 @@ struct Sample {
     boards: boards::Boards,
     steer: steer::Steer,
     speech: speech::Speech,
+    past: past::Past,
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
@@ -171,6 +174,7 @@ impl Default for Sample {
             boards: boards::Boards::default(),
             steer: steer::Steer::default(),
             speech: speech::Speech::default(),
+            past: past::Past::default(),
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
@@ -221,7 +225,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             1 => buttons(ui, &mut s),
             2 => fields(ui, &mut s),
             3 => tag_form(ui, &mut s),
-            4 => rows(ui, &mut s),
+            4 => rows(ui, fonts, &mut s),
             5 => panes(ui, &mut s),
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
@@ -229,7 +233,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             9 => start::draw(ui, fonts),
             10 => colours::draw(ui, &mut s.colours),
             11 => steer::draw(ui, &mut s.steer),
-            _ => speech::draw(ui, &mut s.speech),
+            12 => speech::draw(ui, &mut s.speech),
+            _ => past::draw(ui, &mut s.past),
         }
     });
 }
@@ -338,6 +343,9 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                 Button::new("press", "Build level", "Builds the level and says what is wrong with it").tone(tone).off(state.off()).show(ui);
             });
         }
+        row("A page's own", &mut |state| {
+            Button::new("big", "Play", "Starts the game there").icon(Icon::Play).tone(Tone::Primary).big().off(state.off()).show(ui);
+        });
         row("With an icon", &mut |state| {
             Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::OpenSource)).off(state.off()).show(ui);
         });
@@ -659,7 +667,7 @@ fn inspector(ui: &Ui, s: &mut Sample) {
 
 const DOCS: [(&str, Icon, bool); 3] = [("coagulation", Icon::Level, true), ("warthog.vehicle", Icon::Vehicle, true), ("battle_rifle.weapon", Icon::Weapon, false)];
 
-fn rows(ui: &Ui, s: &mut Sample) {
+fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     states(ui, "##kit-rows", |row| {
         row("Tree row", &mut |state| {
             let live = state == State::Live;
@@ -710,7 +718,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
             Strip { id: "strip", tip, note: "font 1", picture: None, nothing: "Being drawn", selected: [state.on(), true] }.show(ui);
         });
         row("Picture tile", &mut |state| {
-            let tip = Tip::new("account", "Shows it at the right. A double press opens it");
+            let tip = Tip::new("skulls", "Shows it at the right. A double press opens it");
             Plate { id: "plate", tip, picture: None, nothing: "Being drawn", mark: Some((Icon::Warning, "2")), selected: state.on() }.show(ui, 120.0);
         });
         row("Card row", &mut |state| {
@@ -724,7 +732,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Card of hardware", &mut |state| {
             let tip = Tip::new("Quest", "The game in the headset, with no Mac");
             let card = Card { id: "hardware", tip, note: "Built 2 h ago", picture: None, icon: Icon::Headset, selected: state.on(), off: state.off() };
-            card.drawn(ui, COLUMN - 8.0, 48.0, |at, room| portrait::draw(ui, Portrait::Headset, at, room, state.on()));
+            let model = Model::new(crate::devices::Kind::Quest, "Quest 3");
+            card.drawn(ui, COLUMN - 8.0, 48.0, |at, [w, h]| model.plate(ui, fonts, [at[0] - w * 0.5, at[1] - h * 0.5], [w, h], if state.off().is_some() { 0.5 } else { 1.0 }));
+        });
+        row("A model with no picture", &mut |_| {
+            let at = ui.cursor_screen_pos();
+            Model::new(crate::devices::Kind::Xbox, "Xbox Series S").plate(ui, fonts, at, [48.0, 42.0], 1.0);
+            end_at(ui, [at[0], at[1] + 42.0]);
         });
         row("Card in a set", &mut |state| {
             let tip = Tip::new("Low gravity", "Everything falls slowly");
@@ -1073,6 +1087,7 @@ mod tests {
             colour: "Colour",
             steer_in_3d: "Steer in 3D",
             conversation: "Conversation",
+            history: "History",
         }
 
         #[test]

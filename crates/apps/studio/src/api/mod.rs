@@ -48,6 +48,7 @@ mod plan;
 mod concepts;
 mod look;
 mod level_values;
+mod own_tags;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;
@@ -160,8 +161,8 @@ pub(crate) mod models;
 mod names;
 mod nav;
 mod new_map;
+mod devices;
 mod xbox;
-pub(crate) use new_map::holds_line as new_map_holds_line;
 mod scenery;
 mod game;
 mod game_wait;
@@ -1612,6 +1613,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","summary?":"string","rows?":"[as copy.read]","state":"string"}"#,
         r#"{"id":"example","row":0,"take":true}"#,
     ),
+    def(
+        m::NOTES_READ,
+        "The notes assistants and the owner keep on a package: names, its style, what was turned down. They are kept on this machine, and no package holds one. `package` is the one edits go to when it is left out",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","notes":"[{id,by:owner|assistant,text}]","most":"integer"}"#,
+        "{}",
+    ),
+    def(
+        m::NOTES_WRITE,
+        "Add a note on a package (`text`), or change (`note` and `text`) or remove (`note` alone) one an assistant wrote. Whoever calls this writes as an assistant: the owner's own notes are written on the package's page, and changing one is REFUSED. A note is one line of up to 240 letters, and a package has up to 40",
+        r#"{"package?":"string","note?":"integer","text?":"string"}"#,
+        r#"{"package":"string","done":"{id,was,now}","notes":"[as notes.read]"}"#,
+        r#"{"text":"The red base is called Alpha"}"#,
+    ),
 ];
 
 /// The parsed shape: field name, required.
@@ -1697,6 +1712,8 @@ pub struct Api {
     made: tools::Made,
     /// The copy of the owner's level this Studio holds for an assistant.
     copy: Option<tools::copy::Copy>,
+    /// What the tools were asked and what they answered.
+    pub(crate) tally: tools::Tally,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1733,6 +1750,7 @@ impl Api {
             lent: None,
             made: Default::default(),
             copy: None,
+            tally: Default::default(),
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };
@@ -1882,6 +1900,7 @@ impl Api {
             "get_started" => get_started(app, method, &p),
             "tools" => tools::call(self, app, method, &p),
             "copy" => tools::copy::call(self, app, method, &p),
+            "notes" => tools::notes::call(app, method, &p),
             "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),

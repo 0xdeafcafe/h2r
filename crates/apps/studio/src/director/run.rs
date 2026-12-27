@@ -917,8 +917,6 @@ fn prepare(
         cadence_s: opts.cadence_s,
         tuning: json!({"pace": PaceTuning::default(), "gate": GateTuning::default()}),
         film: None,
-        original: false,
-        stock_variant: None,
     };
     let writer = Writer::create(dir, &row).map_err(|e| format!("creating the run file: {e}"))?;
     let mut started = json!({

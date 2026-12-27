@@ -18,7 +18,6 @@ pub(super) fn does(name: &str) -> &'static str {
     match name {
         "dawn mist" => "Pale mist in the low places, and a little haze",
         "marsh" => "Dull green mist about the knees, and murk behind it",
-        "graveyard" => "Green mist on the ground, under a brown haze",
         "blizzard" => "White all round, and little to see",
         "dust" => "Sand in the air, blown one way",
         "Flood spores" => "Yellow murk that lies on the floor in patches",
@@ -97,6 +96,6 @@ mod tests {
             assert!(!does(name).is_empty(), "{name}");
             assert_eq!(picture(name).rgba.len(), 132 * 78 * 4);
         }
-        assert_eq!(Starts::names()[5], "Flood spores");
+        assert_eq!(Starts::names()[4], "Flood spores");
     }
 }

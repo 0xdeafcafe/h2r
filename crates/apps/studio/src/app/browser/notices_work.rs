@@ -12,9 +12,15 @@ pub(crate) const KINDS: &[Kind] = &[Kind::Build, Kind::Read];
 
 const MAPS: &str = "maps";
 const BUILDING: &str = "building";
+const MADE: &str = "made-map";
+const PACKAGE: &str = "package";
 
 fn share(done: usize, of: usize) -> Option<f32> {
     (of > 0).then(|| done as f32 / of as f32)
+}
+
+fn ended(well: bool) -> End {
+    if well { End::Done } else { End::Failed }
 }
 
 impl App {
@@ -26,6 +32,12 @@ impl App {
         if let Some(at) = self.building.progress() {
             out.push(Runs { key: BUILDING.into(), kind: Kind::Build, share: share(at.done, at.of) });
         }
+        if let Some((done, of)) = self.made_maps.at() {
+            out.push(Runs { key: MADE.into(), kind: Kind::Build, share: share(done, of) });
+        }
+        if let Some(r) = &self.package_levels.running {
+            out.push(Runs { key: PACKAGE.into(), kind: Kind::Build, share: r.part() });
+        }
         out
     }
 
@@ -36,6 +48,8 @@ impl App {
             (MAPS, Stage::Failed(_)) => Some(End::Failed),
             (BUILDING, _) if self.building.problem().is_some() => Some(End::Failed),
             (BUILDING, _) => Some(End::Done),
+            (MADE, _) => self.made_maps.went().map(ended),
+            (PACKAGE, _) => self.package_levels.went.map(ended),
             _ => None,
         }
     }
@@ -44,7 +58,16 @@ impl App {
     pub(super) fn show_long_job(&mut self, key: &str, _kind: Kind) {
         if key == MAPS {
             self.open_tool_page(LinkPage::Home);
-        } else if let Err(why) = self.open_page("world") {
+            return;
+        }
+        let built = self.package_levels.built.as_ref().filter(|_| key == PACKAGE);
+        let page = match built {
+            Some(built) => format!("package:{}", built.id),
+            // It was not built, and the log says why.
+            None if key == PACKAGE => return self.open_tool_page(LinkPage::Packages),
+            None => "world".to_owned(),
+        };
+        if let Err(why) = self.open_page(&page) {
             self.error(why);
         }
     }

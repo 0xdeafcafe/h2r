@@ -585,6 +585,7 @@ impl App {
                 anchor: d.held,
                 text: d.text.clone(),
                 notes: read.departs.iter().filter(|x| x.element == e.id).map(departed).collect(),
+                part: None,
             })
         };
         Some(shot.elements.iter().filter_map(piece).collect())

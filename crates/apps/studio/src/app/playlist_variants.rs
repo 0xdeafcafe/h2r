@@ -1,16 +1,19 @@
 //! The Forge map variants a playlist entry can be given
 //! (docs/live/live-server/admin/live-admin.md, "Map variants on entries"):
 //! the ones the Browser's **Forge variants** kind lists, which are the
-//! package set's `map-variant` items and the variants saved in the game or
-//! fetched from Live. An entry keeps the id of the map a variant builds
-//! (`MapId`), so the same document in two places is one choice.
+//! package set's `map-variant` items and, where there is a game, the
+//! variants saved in it or fetched from Live. An entry keeps the id of the
+//! map a variant builds (`MapId`), so the same document in two places is one
+//! choice.
 
 use content::MapId;
 use hopper_edit::map_variants::MapVariantChoice;
 use hopper_edit::model::EditRecord;
 use serde_json::{Value, json};
 
-use super::{App, forge_variants};
+use super::App;
+#[cfg(feature = "native")]
+use super::forge_variants;
 
 impl App {
     /// Read again the map variants the entries' picker offers.
@@ -21,16 +24,18 @@ impl App {
                 out.push(choice);
             }
         };
-        for p in forge_variants::packaged(&self.package_set()) {
+        for v in ::workspace::map_variants(&self.package_set().loaded()) {
+            let Ok(doc) = ::workspace::read_map_variant(&v.bytes) else { continue };
             // One without an id does not validate, so it builds no map.
-            let Ok(id) = p.doc.id() else { continue };
+            let Ok(id) = doc.id() else { continue };
             add(MapVariantChoice {
-                id: MapId::forge(p.doc.base.sha256, id),
-                name: p.doc.title,
-                map: p.doc.base.map,
-                asset: p.asset,
+                id: MapId::forge(doc.base.sha256, id),
+                name: doc.title,
+                map: doc.base.map,
+                asset: format!("item:{}:{}", v.package, v.item),
             });
         }
+        #[cfg(feature = "native")]
         match forge_variants::stored(&self.data_root()) {
             Ok(stored) => {
                 for s in stored {
@@ -79,7 +84,7 @@ pub fn label(choices: &[MapVariantChoice], id: Option<MapId>) -> String {
         None => "No map variant".to_owned(),
         Some(id) => match choices.iter().find(|c| c.id == id) {
             Some(c) => c.name.clone(),
-            None => format!("Map variant {:.8} (not on {})", id.to_string(), host_shell::words::this_computer()),
+            None => format!("Map variant {:.8} ({})", id.to_string(), if cfg!(feature = "native") { format!("not on {}", host_shell::words::this_computer()) } else { "not in your packages".to_owned() }),
         },
     }
 }

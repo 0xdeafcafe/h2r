@@ -91,7 +91,6 @@ pub const FAMILIES: &[Family] = &[
     Family::new("forge games", 0x20ff_c400, 0x20),
     Family::new("forge variants", 0x20ff_c420, 0x40),
     Family::new("forge variant", 0x20ff_c460, 0x20),
-    Family::new("forge map limits", 0x20ff_c480, 0x20),
     Family::new("forge waves", 0x20ff_c4a0, 0x20),
     Family::new("forge rounds", 0x20ff_c4c0, 0x20),
     Family::new("forge round", 0x20ff_c4e0, 0x20),
@@ -125,7 +124,7 @@ pub const FAMILIES: &[Family] = &[
     Family::new("campaign picker info", TABLE + 0x0900_0000, 0x40),
     Family::new("variant page", TABLE + 0x0a00_0000, 0x100),
     // `list_class::Lines`: 0x20 ids a class, room for 64 classes (Forge's
-    // twelve list screens, Game Setup's four, the three settings pages,
+    // eleven list screens, Game Setup's four, the three settings pages,
     // Theater's pause menu, and more).
     Family::new("ui lines", TABLE + 0x0b00_0000, 0x800),
     Family::new("clanker card", TABLE + 0x0c00_0000, 0x40),

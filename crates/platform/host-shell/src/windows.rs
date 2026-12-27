@@ -27,6 +27,10 @@ pub(crate) fn apple_keys() -> bool {
     false
 }
 
+pub(crate) fn device_picture(_: &str, _: u32) -> Option<crate::Rgba> {
+    None
+}
+
 pub(crate) fn look() -> Look {
     let Ok(settings) = UISettings::new() else { return Look::default() };
     let colour = |of| settings.GetColorValue(of).ok();

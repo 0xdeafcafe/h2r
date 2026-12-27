@@ -111,7 +111,7 @@ fn a_search_with_nothing_offers_the_way_back() {
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
         press(h, app, "screen-menus>##menus-size", Button::Left);
-        press(h, app, "###menus-size-21:9", Button::Left);
+        press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
         press(h, app, "screen-menus>##menus-ids-1", Button::Left);
         assert!(app.menus.ids);
@@ -139,7 +139,7 @@ fn the_page_of_the_huds_says_so_where_there_are_none() {
 #[test]
 fn it_plays_and_another_pick_stands_still() {
     page(|h, app| {
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         let rest = app.ui_screens.shot().unwrap().rev;
         press(h, app, "pane-menus-timeline>##ui-round", Button::Left);
@@ -167,7 +167,7 @@ fn it_plays_and_another_pick_stands_still() {
 #[test]
 fn another_moment_is_picked_and_rest_is_one_press_away() {
     page(|h, app| {
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         app.menus.play.pick(Moment::Close);
         app.menus.play.hold(0.1);
@@ -175,7 +175,7 @@ fn another_moment_is_picked_and_rest_is_one_press_away() {
         assert!(h.studio.busy() != Some("menus-moment"), "it is held");
         press(h, app, "pane-menus-timeline>##ui-rest", Button::Left);
         assert!(!app.menus.play.shows);
-        let motion = app.menus_motion(&Front::Ours("account".into())).unwrap();
+        let motion = app.menus_motion(&Front::Ours("kit.choices".into())).unwrap();
         assert!(motion.fixed.is_some() && motion.length > 0.0, "the kit's code has its times");
         assert!(motion.lines.iter().any(|l| l.id == "pane"), "{:?}", motion.lines);
     });
@@ -184,7 +184,7 @@ fn another_moment_is_picked_and_rest_is_one_press_away() {
 #[test]
 fn the_menus_are_gone_through_with_the_keys() {
     page(|h, app| {
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         press(h, app, "screen-menus>##menus-walk", Button::Left);
         assert!(app.menus.walk.on);
@@ -193,7 +193,7 @@ fn the_menus_are_gone_through_with_the_keys() {
         assert_eq!(app.menus_picked(), Some(Front::Ours(OURS.into())), "the first one closes, and the next is there");
         app.dispatch(Action::Menus(MenusAction::Press(Input::B)));
         frames(h, app, 120);
-        assert_eq!(app.menus_picked(), Some(Front::Ours("account".into())), "and back");
+        assert_eq!(app.menus_picked(), Some(Front::Ours("kit.choices".into())), "and back");
         press(h, app, "screen-menus>##menus-walk-end", Button::Left);
         assert!(!app.menus.walk.on);
     });
@@ -268,12 +268,88 @@ fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
     });
 }
 
+fn kit(h: &mut Headless, app: &mut App, tab: Tab, name: &str) {
+    app.menus.kit = Some(Ask { tab, name: Some(name.to_owned()) });
+    // It is laid out, brought in front, and its picture drawn.
+    frames(h, app, 12);
+}
+
+fn view_of(app: &mut App, name: &str) -> (Option<String>, usize) {
+    let doc = app.ui_screens.edit.ours.doc(name).unwrap();
+    (doc.view.clone(), doc.options.len())
+}
+
+#[test]
+fn the_kit_puts_a_screen_on_a_view_and_its_options_are_among_its_values() {
+    page(|h, app| {
+        pick(app, "layout.list");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, Tab::Views, "list");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-view-list").is_ok());
+        assert!(app.ui_screens.sample("list", &Default::default()).is_some(), "it is drawn once it is in sight");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("kit-open-place")), "with no piece picked its options are its values");
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetOption { name: "place".into(), value: Some("left".into()) }));
+        frames(h, app, 3);
+        press(h, app, "pane-menus-kit>###menus-kit-use-view", Button::Left);
+        assert_eq!(view_of(app, "layout.list"), (Some("list".to_owned()), 0), "as the view has it, with nothing tried");
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(view_of(app, "layout.list").1, 1, "it was one step");
+    });
+}
+
+#[test]
+fn an_icon_is_found_by_its_name_and_says_where_it_goes() {
+    page(|h, app| {
+        pick(app, "clankers");
+        frames(h, app, 3);
+        kit(h, app, Tab::Icons, "crown");
+        assert!(h.scene.find("pane-menus-kit>##menus-kit-icon-crown").is_ok(), "it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-use-icon", Button::Left);
+        let icon = app.ui_screens.edit.ours.doc("clankers").unwrap().settings.clone().unwrap().icon;
+        assert_eq!(icon.as_deref(), Some("crown"));
+        press(h, app, "pane-menus-kit>##menus-kit-icon", Button::Left);
+        h.step(app, &Step::Type("no such icon".into())).unwrap();
+        frames(h, app, 3);
+        press(h, app, "pane-menus-kit>###menus-kit-no-icon", Button::Left);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("##menus-kit-icon-")), "every icon is listed again");
+    });
+}
+
+fn parts_on(app: &mut App, name: &str) -> usize {
+    app.ui_screens.edit.ours.doc(name).unwrap().parts.len()
+}
+
+#[test]
+fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
+    use crate::app::screen_kit::ui_kit::views::{OptionValue, Options};
+    page(|h, app| {
+        pick(app, "layout.list");
+        let left: Options = [("place".to_owned(), OptionValue::Choice("left".to_owned()))].into_iter().collect();
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetView { view: "list".into(), options: left }));
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, Tab::Parts, "note");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_ok());
+        let key = app.ui_screens.part_key("note");
+        assert!(app.ui_screens.page(&key).is_some(), "it is drawn once it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(parts_on(app, "layout.list"), 1, "{:?}", app.ui_screens.edit.last_error);
+        let front = Front::Ours("layout.list".into());
+        let on = app.piece_picked(&front).expect("it is picked");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-part-show")), "its values say which part it is");
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Hide { id: on }));
+        frames(h, app, 3);
+        assert_eq!(parts_on(app, "layout.list"), 0);
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(parts_on(app, "layout.list"), 1, "it was one step");
+    });
+}
+
 #[test]
 fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
     page(|h, app| {
         pick(app, "kit.example");
         app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetText { id: "title".into(), text: "Example One".into() }));
-        pick(app, "account");
+        pick(app, "kit.choices");
         frames(h, app, 3);
         press(h, app, "##status-row>###changed", Button::Left);
         assert_eq!(picked(app).unwrap().0, "kit.example");

@@ -33,6 +33,7 @@ pub mod sound_mouth;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
+pub mod lsnd;
 pub mod music;
 pub mod sound_replace;
 pub mod bot_nav;
@@ -105,6 +106,7 @@ mod stage;
 pub mod level_catalog;
 mod level_names;
 pub(crate) mod campaign_evolved_scan;
+pub mod device_hub;
 pub mod store_levels;
 pub mod map_cards;
 pub(crate) mod map_picture;
@@ -198,7 +200,9 @@ pub mod model_view;
 pub(crate) mod mesh_model;
 pub(crate) mod model_build;
 pub mod modeling;
+pub mod playlist_edit;
 pub mod playlist_live;
+mod playlist_save;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
@@ -283,6 +287,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod working_package;
 pub mod level_values;
+pub mod own_tags;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
@@ -298,6 +303,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod package_share;
 pub mod package_journal;
+pub mod past;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;
@@ -307,6 +313,7 @@ pub mod problems;
 pub mod reference;
 pub mod review;
 pub(crate) mod change_sets;
+pub(crate) mod assistant_notes;
 pub(crate) mod assistants;
 pub mod agent_edit;
 pub mod rush_session;
@@ -376,8 +383,9 @@ pub mod world_tool;
 mod world_show;
 pub(crate) mod work;
 pub mod workspace;
-pub use commands::{PlaylistEdit, Refused};
-pub use doc_save::PlaylistPlace;
+pub use commands::Refused;
+pub use playlist_edit::PlaylistEdit;
+pub use playlist_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
 pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
@@ -900,6 +908,8 @@ pub enum Action {
     HistoryCommand { method: &'static str, params: serde_json::Value },
     /// Show or hide the Versions page.
     HistoryWindow(bool),
+    /// Do what the History page, or an entry shown elsewhere, asks for.
+    Past(past::Ask),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
     ForkAsset { asset: String },
@@ -999,6 +1009,9 @@ pub enum Action {
     /// A list command with what changes with it (a deep copy, index
     /// fields renumbered), one undo step (`app::tag_structure`).
     Structure(tag_structure::Command),
+    /// A tag of its own for one use on the level, or the shared one again
+    /// ([`own_tags`]).
+    Own(own_tags::OwnAction),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -1245,6 +1258,8 @@ pub struct App {
     pub update: crate::update::Update,
     /// The local device build, deployment or live debug session.
     pub device_build: crate::device_build::DeviceBuild,
+    /// The person's devices, and which of them Play goes to.
+    pub devices: device_hub::Hub,
     /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
     pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
@@ -1615,6 +1630,8 @@ pub struct App {
     pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
+    /// Everything that was done, and what the History page shows of it.
+    pub past: past::Past,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
     /// Disposable editor observations served by `rules.view`.
@@ -1736,6 +1753,7 @@ impl App {
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
+            devices: Default::default(),
             rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
@@ -1882,6 +1900,7 @@ impl App {
             package_document: Default::default(),
             package_share: Default::default(),
             history: Default::default(),
+            past: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
             shader_overrides: Default::default(),
@@ -2304,6 +2323,9 @@ impl App {
         if let Some(front) = self.front_doc()
             && frame::sync::off_chain(front)
             && !open_before.contains(&front)
+            // The table of strings is of the same workspace as the screen
+            // picked there: it stays the page.
+            && !(front == Doc::Ui && self.front_page() == shell::Page::Link(shell::LinkPage::Strings))
         {
             self.leave_home();
             // As `sync_bench` does once the frame sees it: a document with
@@ -2554,6 +2576,7 @@ impl App {
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::New(what) => self.make_new(what),
             Action::HistoryWindow(shown) => self.history.shown = shown,
+            Action::Past(ask) => self.run_past(ask),
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
             Action::RevertAsset { asset } => self.revert_asset(&asset),
@@ -2849,6 +2872,11 @@ impl App {
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
             Action::Structure(c) => self.run_structure(c),
+            Action::Own(action) => {
+                if let Some(tag) = self.own_action(action) {
+                    self.open_tab(Doc::Tag(tag));
+                }
+            }
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
@@ -2958,25 +2986,7 @@ impl App {
         }
         let done = match tool {
             ToolKind::Scenario => self.map_step(undo),
-            // The receipt names the change and the playlist ("Undid
-            // Description change in Rumble Pit"), read from the step
-            // itself, and that playlist comes forward.
-            ToolKind::Playlists => {
-                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
-                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
-                if done {
-                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
-                    let verb = if undo { "Undid" } else { "Redid" };
-                    match change {
-                        Some((i, what)) => {
-                            self.hopper_selected = i;
-                            self.info(format!("{verb} {what}"));
-                        }
-                        None => self.info(format!("{verb} a step past the save")),
-                    }
-                }
-                done
-            }
+            ToolKind::Playlists => self.step_playlists(undo),
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step, and the action logs
@@ -3178,13 +3188,7 @@ impl App {
                 Ok(n) => self.info(format!("saved {} ({n} bytes)", path.display())),
                 Err(e) => self.error(e.to_string()),
             },
-            Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => {
-                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
-                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
-                }
-                Err(err) => self.error(format!("entry {}: {err}", e + 1)),
-            },
+            Action::SetEntryVariant(h, e, v) => self.give_entry_variant(h, e, &v),
             Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();

@@ -15,7 +15,8 @@
 //!   down, which ends as the same ground the whole stroke would give.
 //! - [`stamp`]: ground copied elsewhere, or onto the other half of the map.
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
-//!   locks. [`water`]: the lakes a water level makes.
+//!   locks. [`water`]: the lakes a water level makes. [`pools`]: where the
+//!   level's other water stands, for the shores.
 //! - [`paint`]: up to four materials, blended: rules lay them by themselves
 //!   ([`rules`]), and hand paint lies over the rules. [`materials`]: the
 //!   ground and cliffs of the disc's levels, which it is made of. [`look`]:
@@ -52,6 +53,7 @@ pub mod op;
 pub mod outline;
 pub mod paint;
 pub mod patch;
+pub mod pools;
 pub mod query;
 mod rain;
 pub mod recipe;
@@ -81,6 +83,7 @@ pub use mesh_edit::Falloff;
 pub use op::Op;
 pub use paint::{Fill, Material, Paint, Repaint, Weights};
 pub use patch::Patch;
+pub use pools::Stretch;
 pub use query::{Climb, Climber, Point, Relief};
 pub use recipe::{Recipe, Step};
 pub use regenerate::{Regenerate, Style};

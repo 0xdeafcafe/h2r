@@ -607,6 +607,23 @@ fn placed_lines(
     Ok(lines)
 }
 
+/// Picture `a` as the class makes it: the game's block it is drawn through,
+/// and the image it shows, which for an icon is seldom the block's own.
+fn panel_picture(a: &crate::ui_kit::view::PaneArt) -> Option<(crate::list_class::PictureSpec, i16)> {
+    let crate::ui_kit::view::Art::Screen { screen_id, pane, index, image } = a.art else { return None };
+    let block = crate::ui_kit::data::ArtDoc { screen: screen_id, pane, index, image };
+    let spec = crate::list_class::PictureSpec {
+        screen_id: u32::from(screen_id.unsigned_abs()),
+        pane: u32::from(pane),
+        bitmap: u32::from(index),
+        image: crate::ui_kit::parts::image_of_block(&block),
+        at: a.at,
+        // The class gives it the pane's.
+        animation: 0,
+    };
+    Some((spec, image))
+}
+
 /// A button besides the rows' ([`KitScreen::extra`]): its input, and what
 /// it does, as a line to log.
 struct Extra {
@@ -646,6 +663,8 @@ pub struct KitScreen {
     /// The texts its view places that belong to no row: a dialog's words, a
     /// form's error, a table's cells ([`KitScreen::from_doc`]).
     placed: Vec<HeaderLine>,
+    /// The pictures its view and its parts place.
+    pictures: Vec<crate::ui_kit::view::PaneArt>,
     /// Lines read each time they are drawn, by id ([`KitScreen::line`]).
     live_lines: Vec<(String, Get<String>)>,
     /// The live lines last drawn, and the tab: a change draws them again.
@@ -767,6 +786,11 @@ impl KitScreen {
                 return Err(bad("options.columns", "a kit screen has one list: two columns need a class of their own"));
             }
             s.placed = placed_lines(doc, p)?;
+            s.pictures = p.pictures();
+            let most = crate::list_class::MAX_PANEL_ART;
+            if s.pictures.len() > most {
+                return Err(bad("parts", &format!("{} pictures on a screen that draws {most}: take some out", s.pictures.len())));
+            }
         }
         for (id, r) in &doc.rows {
             let Some(n) = id.strip_prefix("row.").and_then(|n| n.parse::<usize>().ok()) else {
@@ -859,6 +883,7 @@ impl KitScreen {
             doc_rows: Vec::new(),
             header: None,
             placed: Vec::new(),
+            pictures: Vec::new(),
             live_lines: Vec::new(),
             lines_drawn: Mutex::new(Vec::new()),
             tabs: None,
@@ -1261,9 +1286,11 @@ impl KitScreen {
         if let Some((picture, _)) = self.header_icon() {
             c = c.picture(picture);
         }
-        if !self.header_lines().is_empty() {
-            c = c.panel(Panel {
-                art: Vec::new(),
+        if !self.header_lines().is_empty() || !self.pictures.is_empty() {
+            let pictures = self.pictures.iter().filter_map(panel_picture);
+            let (art, images): (Vec<_>, Vec<_>) = pictures.unzip();
+            c = c.panel_images(images).panel(Panel {
+                art,
                 texts: self
                     .header_lines()
                     .iter()
@@ -1526,6 +1553,7 @@ impl Describe for KitScreen {
             s.art = vec![crate::ui_kit::dialog::quick_icon(icon)];
             s.content.required_icons.push("art.0".into());
         }
+        s.art.extend(self.pictures.iter().cloned());
         s.texts = self
             .header_lines()
             .iter()
@@ -1773,7 +1801,7 @@ mod tests {
         );
         let h = s.header().expect("a header");
         assert_eq!(h.icon, Some(icon::CROWN));
-        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id, l.text.as_str())).collect();
+        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id.as_str(), l.text.as_str())).collect();
         assert_eq!(lines, [("header.name", "The name"), ("header.about", "What it is for.")]);
         assert_eq!(h.lines[0].block.rect, QUICK_NAME_TEXT.rect);
         assert_eq!(h.lines[1].block.rect, SETTINGS_ABOUT_TEXT.rect);

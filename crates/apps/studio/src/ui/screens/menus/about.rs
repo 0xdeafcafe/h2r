@@ -215,12 +215,12 @@ impl About {
         }
         let off = open_off(cx.app, pick);
         for (n, f) in found.iter().enumerate() {
-            let place = f.ids.join(", ");
+            let place = f.pieces.join(", ");
             let id = format!("ui-found-{n}");
             let row = Finding::new(&id, Level::Error, &f.text, &place).does(off.unwrap_or("Opens the screen with the piece picked"));
             if row.show(ui).0.is_some() && off.is_none() {
                 open(cx, pick);
-                cx.actions.push(Action::UiEdit(EditAction::Select(f.ids.first().cloned())));
+                cx.actions.push(Action::UiEdit(EditAction::Select(f.pieces.first().cloned())));
             }
         }
         if !skipped.is_empty() {

@@ -231,6 +231,7 @@ the workspace checks are in
 | `input` | platform | Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp | [input.md](platform/input/input.md) | done, foundation only |
 | `input-hands` | platform | The headset's hands for h2recomp: the controller poses, hand aim, admission, commands, gestures, the headset pad backend (docs/platform/input/input.md) | [input.md](platform/input/input.md) |  |
 | `material-look` | platform | Per-material look dials as data a content package's material-look item sets (docs/engine/native-render/material-look.md) | [material-look.md](engine/native-render/material-look.md) |  |
+| `paired-link` | platform | A connection between two machines of one person that were paired: TLS 1.3 with a pinned raw key on one end, a keyed answer to a fresh challenge from the other (docs/platform/paired-link/paired-link.md) | [paired-link.md](platform/paired-link/paired-link.md) |  |
 | `sky-clouds` | platform | A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md) | [clouds.md](engine/native-render/post/clouds.md) |  |
 | `sky-light` | platform | A map's atmosphere and sky-light dials as data a content package's sky-light item sets (docs/engine/native-render/lighting/dynamic-live-gi.md) | [dynamic-live-gi.md](engine/native-render/lighting/dynamic-live-gi.md) |  |
 | `sound-clips` | platform | The one sound decoder: a snd! permutation to PCM, with a keyed clip cache and chunk streaming |  |  |
@@ -395,7 +396,9 @@ the workspace checks are in
 | `cmd-host` | apps | H2's dedicated-host commands: the host supervisor and the server's map (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-import` | apps | H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `cmd-live` | apps | H2's Live commands: accounts, admin, art, maps, mods and their captures, the Map Pack and lighting (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
+| `device-link` | apps | What a person's computer and the game on their own device say to each other: the pairing, what the device holds by hash, its log, and the agent API of the game there (docs/apps/device-play/device-link.md) | [device-link.md](apps/device-play/device-link.md) | in progress |
 | `device-pack` (bin `device-pack`) | apps | Device bundle layout, disc selection and cross-platform clang module packer |  |  |
+| `device-play` | apps | Playing on a person's own iPhone, iPad, Apple TV, Quest or Xbox: works out what is stale, builds, signs, installs, sends what changed, starts the game and follows it (docs/apps/device-play/device-play.md) | [device-play.md](apps/device-play/device-play.md) | in progress |
 | `h2-lab` (bin `h2-lab`) | apps | The lab's program: a remote job host on Unix, and the driver's commands everywhere (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-lab-client` | apps | The driver's side of the lab: finds a host, pairs with it, sends it jobs and relays a game's session (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |

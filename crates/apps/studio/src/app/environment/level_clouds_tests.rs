@@ -66,6 +66,23 @@ fn clouds_are_added_changed_and_taken_out_a_step_at_a_time() {
 }
 
 #[test]
+fn a_map_made_here_has_its_clouds_in_its_sky() {
+    let t = Temp::new("level-clouds-made");
+    let mut app = opened(&t);
+    let layer = SkyClouds { coverage: 0.6, ..SkyClouds::default() };
+    let own = &mut app.pairing.environment.own;
+    own.made = Some(super::super::level_sky::Made { eye: [0.0; 3], worn: None });
+    assert!(add(&mut app).unwrap_err().contains("a sky first"));
+    let depth = crate::app::clouds::fields_text(&layer);
+    app.pairing.environment.own.sky = level_docs::Kept::read(Ok(Some(sky_edit::Sky { depth, ..sky_edit::Sky::default() })));
+    assert_eq!(now(&app), Some(layer));
+    // An edit is held until it is written, and so is taking them out.
+    let more = SkyClouds { coverage: 0.9, ..layer };
+    assert_eq!((swap(&mut app, Some(more)), now(&app)), (Some(layer), Some(more)));
+    assert_eq!((swap(&mut app, None), now(&app)), (Some(more), None));
+}
+
+#[test]
 fn clouds_of_the_games_own_are_shown_and_stay_and_a_file_that_does_not_read_is_left() {
     let t = Temp::new("level-clouds-given");
     let mut app = opened(&t);

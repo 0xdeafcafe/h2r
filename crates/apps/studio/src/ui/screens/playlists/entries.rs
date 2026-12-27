@@ -9,8 +9,8 @@ use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
 use hopper_edit::players;
 use live_proto::hopper::{MAX_RECORDS, defaults};
 
-use super::{FULL, GAP, LAST, Writing, edit};
-use crate::app::playlist_live::game_name;
+use super::{FULL, GAP, LAST, Writing, edit, own};
+use crate::app::playlist_edit::game_name;
 use crate::app::{App, PlaylistEdit, playlist_variants};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{CARD, Card, PICTURE_ROW};
@@ -30,9 +30,8 @@ const RIGHT: f32 = WEIGHT_W + 72.0;
 
 /// The picture of the level with map id `map`.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, map: u32) -> Option<TextureId> {
-    let file = defaults::map_file(map)?;
-    let picture = cx.app.halo2_card(file)?.picture.clone()?;
-    cx.studio.map_list.picture(cx.gpu, &format!("playlist:{file}"), &picture)
+    let (key, picture) = own::picture(cx.app, map)?;
+    cx.studio.map_list.picture(cx.gpu, &key, &picture)
 }
 
 /// What an entry plays: the game type's name, and its kind in words.

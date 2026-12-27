@@ -818,6 +818,10 @@ screen beneath it), and `INVALID_PARAMS` for a name with no class built. It
 answers `{screen, loader, queued}`; read `ui.stack` or `game.preview
 {what: "ui"}` for what opened. Use `ui.reload` first for an edited doc.
 
+`ui.open` takes three of the game's own screens too, by their numbers:
+`game:19` (Settings), `game:193` (Player profiles) and `game:60` (Game
+variants). The others are set up by the press that opens them.
+
 `hud.inputs.set {inputs: {<name or byte>: number|null}, clear?}` holds HUD
 inputs for the HUD's draw only (`render_bridge::hud_held`, read where the
 Rust walk gives a widget its four inputs). Names are `shield`, `body`,

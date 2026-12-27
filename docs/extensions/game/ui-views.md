@@ -1,6 +1,6 @@
 # Views: whole arrangements of a menu, by name
 
-Status: Built. Twelve views; 33 of our 95 screens are on them, the rest are listed in `views::BY_HAND`. The game draws what "In the game" lists. In Studio: design.
+Status: Built. Twelve views; 33 of our 93 screens are on them, the rest are listed in `views::BY_HAND`. The game draws what "In the game" lists. Studio's Kit pane shows each and puts a screen on one ([hud-ui.md](../../apps/studio/design/hud-ui.md#kit)).
 Code: `crates/extensions/game-core/src/ui_kit/views.rs`, `content/ui/design.yaml`. Tests: `ui_kit::views::tests`, `game::core_whole_game_tests::ui_kit_screens`.
 
 A screen names a view and its options, and gives its words. The view places
@@ -84,6 +84,12 @@ column. A view chooses the skin; no screen does.
 Left out, `rows` is as many as fit over what is under them. A table starts
 16 under the last bar or the description, its values in the right two fifths.
 
+A picture or a frame borrowed from one of the game's screens with a list
+goes only with a list in that screen's place. So `picture: map` is the level
+select's block at `left` and the lobby's, the same size, at `right`; and a
+list as wide as the page has the Controls screen's frame, but none under
+tabs, which move it down.
+
 Two columns are the level select's column twice, at the page's left and
 right, level: the rows run on from the foot of the first, and left and right
 cross between them (`Placed::across`). Tabs are a line of names over the
@@ -96,6 +102,13 @@ first row, which moves down 32 for them.
  | ...          |  | Row 11       |  | Row 2                        |
  the focused row's help              the focused row's help
 ```
+
+## Where a detail puts things
+
+The action, the words on the lobby's panel and the picture under it share
+the left edge. The facts are beside the panel. The ticks are under the facts
+and never higher than the panel's foot, so they start at `column_right` and
+two of the longest fit side by side.
 
 ## Dialogs
 
@@ -146,7 +159,11 @@ panel texts and pictures.
 | `settings`, `picker`, `code`, `floating` | their own classes |
 
 A screen has at most 40 panel texts (`list_class::MAX_PANEL_TEXTS`), so a
-scoreboard of three figures has at most 12 names.
+scoreboard of three figures has at most 12 names, and at most four pictures
+(`list_class::MAX_PANEL_ART`).
+
+What a view leaves room for is filled with [parts](ui-parts.md): a label and
+its value, a note, an icon.
 
 ## What is refused
 
@@ -196,13 +213,13 @@ code makes its rows gives a sample (`screens::full_page`).
 
 ## What our screens repeat
 
-Our 95 screens, the `design.*` specimens left out, by what each is.
+Our 93 screens, the `design.*` specimens left out, by what each is.
 "On a view" counts the ones that name one.
 
 | Arrangement | Screens | On a view |
 |---|---:|---|
-| List as wide as the page, no description | 14 | `coop`, `layout.list` |
-| The same with a description | 8 | `layout.list.description`, `.texts`, `.top`, `.columns`, `.tabs` |
+| List as wide as the page, no description | 13 | `coop`, `layout.list` |
+| The same with a description | 7 | `layout.list.description`, `.texts`, `.top`, `.columns`, `.tabs` |
 | List in one column, with a description, a picture or a table | 18 | `campaign-home`, `skulls`, `skulls.h1`, `layout.list.level-select`, `.side`, `.right`, `.table`, `.sections`, `.states` |
 | Form, scoreboard | 2 | `layout.form`, `layout.scoreboard` |
 | Detail page | 4 | `mods.detail`, `layout.detail` |

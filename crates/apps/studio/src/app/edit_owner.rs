@@ -156,6 +156,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return words(EditOwner::Doc(doc));
         }
+        if self.of_menus(self.front_page()) {
+            return words(EditOwner::Tool(self.tool));
+        }
         let mut chain = Vec::new();
         if self.water_in_turn() {
             chain.push(EditOwner::Water);

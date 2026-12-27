@@ -50,6 +50,25 @@ fn a_body_says_how_large_and_deep_it_is_and_who_is_under_it() {
 }
 
 #[test]
+fn the_ground_is_told_where_the_bodies_are_and_not_of_its_own_level() {
+    let mut ground = bowls();
+    ground.apply(&GroundOp::Water { level: Some(-2.5) }).expect("water");
+    let pools = laid(&ground, vec![lake([20.0, 32.0], 1.0)]);
+    let stands = pools.stands(&ground);
+    assert!(stands.iter().all(|s| s[2] == 512), "the lake's alone: {stands:?}");
+    let cells: i32 = stands.iter().map(|s| s[1]).sum();
+    let area = pools.get("lake-1").expect("the lake").extent(&ground).area;
+    assert!((cells as f32 / 4.0 - area).abs() < area * 0.15, "{cells} cells, {area} square units");
+    assert!(ground.set_pools(&stands).is_ok());
+    assert!(Waters::default().lay(&ground).expect("laid").stands(&ground).is_empty());
+    // A river is as high at each place as it runs there.
+    let slope = shaped(2, |x, _| 8.0 - x / 8.0);
+    let runs = laid(&slope, vec![river(&[([4.0, 32.0], 4.0), ([60.0, 32.0], 4.0)], 0.5)]).stands(&slope);
+    let (most, least) = runs.iter().fold((i32::MIN, i32::MAX), |(a, b), s| (a.max(s[2]), b.min(s[2])));
+    assert!(most - least > 5 * 512, "{least} to {most}");
+}
+
+#[test]
 fn a_ford_is_judged_only_when_it_is_known() {
     let ground = trench();
     let pools = Waters::default().lay(&ground).expect("laid");

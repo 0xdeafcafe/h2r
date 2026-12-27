@@ -9,13 +9,12 @@
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
-use std::path::Path;
-
 use serde_json::{Value, json};
-use starter_map::{Kind, replaced};
+use starter_map::Kind;
 
 use super::App;
 use super::assets::NewTagScope;
+use super::new_map::NewMapForm;
 
 /// One dialog an agent can open and close.
 pub struct DialogInfo {
@@ -46,68 +45,6 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
-
-/// The New scenario dialog's fields.
-#[derive(Clone, Debug)]
-pub struct NewMapForm {
-    pub title: String,
-    pub kind: Kind,
-    /// A starter's name (`map.templates`).
-    pub template: &'static str,
-    /// The new map takes the place of the one of its name.
-    pub replace: bool,
-    /// The map name looked up last, and what is said of the map that has it.
-    pub there: (String, Option<There>),
-    /// Build was pressed: the dialog closes when the new map opens.
-    pub built: bool,
-}
-
-/// A map that has the name the dialog was given.
-#[derive(Clone, Debug, PartialEq)]
-pub struct There {
-    pub title: String,
-    /// What it has that a new map in its place has not.
-    pub holds: String,
-}
-
-impl NewMapForm {
-    /// The map that is called `name`, looked up when the name is another. The
-    /// yes to replacing was to the last one.
-    pub fn look_up(&mut self, data: &Path, name: &str) -> Option<&There> {
-        if self.there.0 != name {
-            if !self.there.0.is_empty() {
-                self.replace = false;
-            }
-            self.there = (name.to_owned(), There::of(data, name));
-        }
-        self.there.1.as_ref()
-    }
-}
-
-impl There {
-    fn of(data: &Path, name: &str) -> Option<Self> {
-        if name.is_empty() || !content::store::maps_dir(data).join(name).exists() {
-            return None;
-        }
-        let mut holds = vec!["its level".to_owned(), "all that is placed in it".to_owned()];
-        holds.extend(replaced::holds(data, name));
-        let last = holds.pop().unwrap_or_default();
-        Some(There { title: replaced::title(data, name), holds: format!("{} and {last}", holds.join(", ")) })
-    }
-}
-
-impl Default for NewMapForm {
-    fn default() -> Self {
-        Self {
-            title: String::new(),
-            kind: Kind::Multiplayer,
-            template: starter_map::FIRST,
-            replace: false,
-            there: Default::default(),
-            built: false,
-        }
-    }
-}
 
 /// What the dialogs hold that the app owns, and the requests between the
 /// socket and the window's popups.

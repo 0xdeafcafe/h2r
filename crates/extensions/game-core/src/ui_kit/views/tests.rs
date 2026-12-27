@@ -108,6 +108,14 @@ fn a_list_is_where_its_options_say() {
     assert_eq!(rows_of(right.list()).right, 259, "its bars end at the page's right");
     assert_eq!(right.rect("description").unwrap()[1], -258);
 
+    // A picture or a frame of a screen with a list goes with that list alone.
+    let screen_of = |p: &Placed, id: &str| p.widgets[id].art.as_ref().map(|a| a.screen);
+    assert_eq!(screen_of(&left, "art.1"), Some(crate::skulls_menu::LEVEL_SELECT_SCREEN_ID));
+    let right = placed("list", &[("place", "right"), ("picture", "map")]);
+    assert_eq!((screen_of(&right, "art.0"), right.rect("art.0")), (Some(14), Some([177, -258, -30, -38])));
+    assert_eq!(full.list().bitmaps_left_of, i16::MAX);
+    assert_eq!(placed("list", &[("tabs", "3")]).list().bitmaps_left_of, i16::MIN, "moved down, it has no frame");
+
     assert_eq!(placed("list", &[("place", "top")]).list().visible, 3);
     assert_eq!(placed("list", &[("rows", "5")]).list().visible, 5);
     assert_eq!(placed("list", &[]).list().visible, 8);
@@ -392,9 +400,13 @@ fn every_view_has_a_sample_with_nothing_wrong() {
                 continue;
             }
             let spec = sample(view.name, &mix).unwrap_or_else(|e| panic!("{} {mix:?}: {e}", view.name));
+            if let ("list", Some(OptionValue::Number(rows))) = (view.name, mix.get("rows")) {
+                let columns = if mix.get("columns") == Some(&OptionValue::Number(2)) { 2 } else { 1 };
+                assert_eq!(spec.rows.len(), *rows as usize * columns, "{mix:?}: as many rows as it shows");
+            }
             let drawn = from.view(&spec, "sample").unwrap();
             let r = crate::ui_kit::findings::of_view(&drawn, from.source(), crate::ui_kit::layout::Rules::for_spec(&spec), Vec::new());
-            let wrong: Vec<_> = r.findings.iter().filter(|f| ["unsafe", "text_overlap", "on_other_art"].contains(&f.kind.as_str())).collect();
+            let wrong: Vec<_> = r.findings.iter().filter(|f| ["unsafe", "text_overlap", "on_other_art", "misplaced"].contains(&f.kind.as_str())).collect();
             assert!(wrong.is_empty(), "{} {mix:?}: {wrong:?}", view.name);
         }
     }

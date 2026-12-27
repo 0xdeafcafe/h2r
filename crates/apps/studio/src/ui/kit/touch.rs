@@ -349,6 +349,11 @@ pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     child(ui, id, size, WindowFlags::empty(), body);
 }
 
+/// [`scroll`] for things side by side: it goes on to the right.
+pub(crate) fn across(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    child(ui, id, size, WindowFlags::HORIZONTAL_SCROLLBAR, body);
+}
+
 /// [`scroll`] for a sheet that moves in its own way: no bars, and the
 /// wheel is its own.
 pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {

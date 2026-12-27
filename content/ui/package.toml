@@ -49,7 +49,7 @@ maps = ["mainmenu", "shared", "single_player_shared"]
 inputs = [
     "icons.yaml",
     "links.yaml",
-    "screens/account.yaml",
+    "parts.yaml",
     "screens/browser.filters.yaml",
     "screens/campaign-home.yaml",
     "screens/campaign-rally.yaml",
@@ -82,7 +82,6 @@ inputs = [
     "screens/forge.enemy-types.yaml",
     "screens/forge.games.yaml",
     "screens/forge.link.yaml",
-    "screens/forge.map-limits.yaml",
     "screens/forge.object-actions.yaml",
     "screens/forge.menu.yaml",
     "screens/forge.objects.yaml",

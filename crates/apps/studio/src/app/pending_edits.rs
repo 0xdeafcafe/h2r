@@ -34,7 +34,7 @@ use super::game_setup::game_type::Lens;
 use super::scripts::nav::Key as ScriptKey;
 use super::shader_override::Key as ShaderKey;
 use super::string_drafts::{DraftFilter, DraftGroup};
-use super::ui_screens::edit::ours::SHARED;
+use super::ui_screens::edit::ours::{PARTS, SENT, SHARED};
 use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
 
 /// Why the list cannot save a shader override's draft, and what does: it
@@ -430,7 +430,15 @@ impl App {
             .into_iter()
             .map(|screen| {
                 PendingEdit::Draft(Draft {
-                    label: if screen == SHARED { "Where buttons go · links.yaml".to_owned() } else { format!("UI screen · {screen}.yaml") },
+                    label: match screen.as_str() {
+                        SHARED => "Where buttons go · links.yaml".to_owned(),
+                        PARTS => "Parts of the kit · parts.yaml".to_owned(),
+                        SENT => {
+                            let package = self.ui_screens.edit.ours.home().map_or("the package", |home| &home.id);
+                            format!("Where the game's buttons go · links.yaml in {package}")
+                        }
+                        _ => format!("UI screen · {screen}.yaml"),
+                    },
                     page: Some(self.doc_key(Doc::Ui)),
                     item: Item::UiScreen { screen },
                 })
@@ -975,8 +983,14 @@ impl App {
             Item::Tab(_) | Item::Vr => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
-            Item::UiScreen { screen } if screen == SHARED => {
+            Item::UiScreen { screen } if screen == SHARED || screen == SENT => {
                 self.dispatch(super::Action::Menus(super::menus::MenusAction::View(super::menus::View::Flow)));
+                self.bring_tool_forward(ToolKind::UiScreens);
+                return Ok(());
+            }
+            Item::UiScreen { screen } if screen == PARTS => {
+                self.dispatch(super::Action::Menus(super::menus::MenusAction::View(super::menus::View::Design)));
+                self.menus.kit = Some(super::menus::kit::Ask { tab: super::menus::kit::Tab::Parts, name: None });
                 self.bring_tool_forward(ToolKind::UiScreens);
                 return Ok(());
             }

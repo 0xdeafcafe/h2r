@@ -36,6 +36,7 @@ pub(crate) struct Button<'a> {
     width: Option<f32>,
     key: Bound,
     height: Option<f32>,
+    big: bool,
     off: Option<&'a str>,
 }
 
@@ -58,6 +59,12 @@ impl<'a> Button<'a> {
     /// As tall as the field it stands beside.
     pub(crate) fn beside_field(mut self) -> Self {
         self.height = Some(size::FIELD);
+        self
+    }
+
+    /// The one thing a page is there to do: taller, and its words strong.
+    pub(crate) fn big(mut self) -> Self {
+        (self.big, self.height) = (true, Some(size::BIG_BUTTON));
         self
     }
 
@@ -86,11 +93,16 @@ impl<'a> Button<'a> {
     }
 
     fn content(&self, ui: &Ui) -> f32 {
+        let _strong = self.big.then(|| theme::push_bold(ui));
         ui.calc_text_size(self.words)[0] + self.icon.map_or(0.0, |_| size::ICON + space::ICON)
     }
 
     pub(crate) fn natural(&self, ui: &Ui) -> f32 {
-        let pad = if self.tone == Tone::Link { 0.0 } else { 2.0 * space::WORD };
+        let pad = match self.tone {
+            Tone::Link => 0.0,
+            _ if self.big => 4.0 * space::WORD,
+            _ => 2.0 * space::WORD,
+        };
         (self.content(ui) + pad).ceil()
     }
 
@@ -124,7 +136,10 @@ impl<'a> Button<'a> {
             icon::draw(ui, icon, [x, mid(on.min[1], h, size::ICON)]);
             x += size::ICON + space::ICON;
         }
-        text(ui, &dl, x, on.min[1], h, on.max[0] - x, ink, self.words);
+        {
+            let _strong = self.big.then(|| theme::push_bold(ui));
+            text(ui, &dl, x, on.min[1], h, on.max[0] - x, ink, self.words);
+        }
         if self.tone == Tone::Link && on.hovered {
             fill(&dl, [x, on.max[1] - 4.0], [on.max[0], on.max[1] - 3.0], ink);
         }
