@@ -32,6 +32,9 @@ pub(in crate::ui) mod games;
 #[cfg(not(feature = "native"))]
 #[path = "games/browser.rs"]
 mod games;
+/// Words with the game's own button pictures.
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod glyphs;
 mod guide;
 pub(in crate::ui) mod home;
 mod colour;

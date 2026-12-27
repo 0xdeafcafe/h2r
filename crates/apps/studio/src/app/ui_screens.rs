@@ -339,6 +339,12 @@ impl UiScreens {
         self.drawn(("the words of a language", language as u64), |s| Ok(s.disc().map(|disc| disc.coverage(language))))?.ok()?
     }
 
+    /// The fonts of the disc, once it is read.
+    #[cfg(not(feature = "native"))]
+    pub fn fonts(&mut self) -> Option<&preview::Fonts> {
+        self.disc().map(|disc| &disc.fonts)
+    }
+
     /// Whether a disc's files are given, read or not.
     pub(super) fn has_files(&self) -> bool {
         self.files.is_some()

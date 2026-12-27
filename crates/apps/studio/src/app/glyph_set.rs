@@ -1,8 +1,7 @@
 //! The game font's icon glyphs (docs/apps/studio/frame.md, "Content" >
 //! "Text"): the private-use characters (U+E000 to U+F8FF) a localized
 //! string holds for the game's buttons and symbols, as the glyph pictures
-//! the Font editor reads ([`font_edit::OpenFont::sheet`]), and the text
-//! forms around them.
+//! the font file holds ([`GameGlyphs`]), and the text forms around them.
 //!
 //! A string holds an icon as one private-use character. The Text bench
 //! draws it as the glyph's picture, and its edit field holds it as the token
@@ -15,7 +14,8 @@ use std::sync::Arc;
 
 use font::icons::{BUTTON_UNITS, Button, MENU_KEY_UNITS};
 
-use super::font_edit::{self, OpenFont, Origin};
+#[cfg(feature = "native")]
+use super::font_edit::{self, Origin};
 use super::map_pack::Picture;
 
 /// The private-use range the game's icons are in.
@@ -198,6 +198,12 @@ pub fn describe(unit: u16) -> String {
     }
 }
 
+/// RGBA8 from ARGB4444.
+pub fn rgba8(p: u16) -> [u8; 4] {
+    let n = |s: u16| ((p >> s) & 15) as u8 * 17;
+    [n(8), n(4), n(0), n(12)]
+}
+
 /// Every icon glyph of the game font, drawn once on one sheet.
 #[derive(Clone, Debug)]
 pub struct GameGlyphs {
@@ -217,48 +223,60 @@ pub struct GameGlyphs {
 }
 
 impl GameGlyphs {
-    /// The icon glyphs of `open`; `None` when it has none with pixels.
-    pub fn from_font(open: &OpenFont) -> Option<Self> {
-        let units: Vec<u16> = open
-            .rows
-            .iter()
-            .map(|r| r.unit)
-            .filter(|u| PUA.contains(&u32::from(*u)) && open.glyph_rgba(*u).is_some())
+    /// The icon glyphs of the font file `name` holding `bytes`; `None` when
+    /// it does not read or has none with pixels.
+    pub fn of(name: &str, bytes: &[u8]) -> Option<Self> {
+        let font = font::Font::parse(bytes).ok()?;
+        // A unit the font lacks reads its first record, or the one a
+        // character that is none reads.
+        let stand = font.glyph_index(0xffff);
+        let found: Vec<(u16, font::Glyph)> = (*PUA.start() as u16..=*PUA.end() as u16)
+            .filter(|unit| ![0, stand].contains(&font.glyph_index(*unit)))
+            .filter_map(|unit| Some((unit, font.glyph(unit).ok().filter(|g| !g.pixels.is_empty())?)))
             .collect();
-        if units.is_empty() {
+        if found.is_empty() {
             return None;
         }
-        let (ascent, descent) = {
-            let f = open.font();
-            (f.header.ascent, f.header.descent)
-        };
-        let line = (i32::from(ascent) + i32::from(descent)).clamp(8, 64) as u32 + 2;
+        let line = (i32::from(font.header.ascent) + i32::from(font.header.descent)).clamp(8, 64) as u32 + 2;
         // A weapon's is much wider than it is tall.
-        let wide: Vec<u32> = units.iter().map(|u| open.glyph_rgba(*u).map_or(line, |(w, _, _)| w.clamp(1, MOST))).collect();
+        let wide: Vec<u32> = found.iter().map(|(_, g)| u32::from(g.record.width).clamp(1, MOST)).collect();
         let cell = wide.iter().copied().max().unwrap_or(line).max(line);
-        let sheet = Arc::new(open.sheet(&units, cell, COLS));
-        let place = units.iter().enumerate().map(|(i, u)| (*u, i)).collect();
-        Some(Self { font: open.name.clone(), units, cell, cols: COLS, sheet, place, wide, line })
+        let (width, height) = (COLS * cell, (found.len() as u32).div_ceil(COLS) * cell);
+        let mut rgba = vec![0u8; (width * height * 4) as usize];
+        for (n, (_, glyph)) in found.iter().enumerate() {
+            let (n, across) = (n as u32, u32::from(glyph.record.width));
+            // In the middle of its cell, from the top.
+            let (left, top) = (n % COLS * cell + (cell - wide[n as usize]) / 2, n / COLS * cell);
+            for (at, pixel) in glyph.pixels.iter().enumerate() {
+                let (x, y) = (at as u32 % across, at as u32 / across);
+                if x < cell && y < cell {
+                    let at = (((top + y) * width + left + x) * 4) as usize;
+                    rgba[at..at + 4].copy_from_slice(&rgba8(*pixel));
+                }
+            }
+        }
+        let units: Vec<u16> = found.iter().map(|(unit, _)| *unit).collect();
+        let place = units.iter().enumerate().map(|(n, unit)| (*unit, n)).collect();
+        let sheet = Arc::new(Picture { width, height, rgba });
+        Some(Self { font: name.to_owned(), units, cell, cols: COLS, sheet, place, wide, line })
     }
 
-    /// The icons of the font in `origin` that has the most: the one the
-    /// game draws its button codes with. Fonts that do not read are passed
-    /// over; none with an icon is an error that says so.
+    /// The icons of the font that has the most, the first of those that
+    /// have as many: the one the game draws its button codes with. None
+    /// with an icon is an error that says so.
+    pub fn best(fonts: impl IntoIterator<Item = Option<Self>>) -> Result<Self, String> {
+        let most = fonts.into_iter().flatten().reduce(|best, g| if g.units.len() > best.units.len() { g } else { best });
+        most.ok_or_else(|| "no font here has icon glyphs (U+E000 to U+F8FF)".to_owned())
+    }
+
+    /// The [`Self::best`] of the fonts in `origin`. One that does not read
+    /// is passed over.
+    #[cfg(feature = "native")]
     pub fn load(origin: &Origin) -> Result<Self, String> {
         let mut listed = font_edit::list(origin)?;
         // The fonts the game's table names come first, in table order.
         listed.sort_by_key(|f| f.slots.first().copied().unwrap_or(usize::MAX));
-        let mut best: Option<Self> = None;
-        for f in listed {
-            let Ok(bytes) = font_edit::read(origin, &f.name) else { continue };
-            let Ok(open) = OpenFont::new(f.name.clone(), origin.clone(), bytes) else { continue };
-            if let Some(g) = Self::from_font(&open)
-                && best.as_ref().is_none_or(|b| g.units.len() > b.units.len())
-            {
-                best = Some(g);
-            }
-        }
-        best.ok_or_else(|| "no font here has icon glyphs (U+E000 to U+F8FF)".to_owned())
+        Self::best(listed.iter().map(|f| Self::of(&f.name, &font_edit::read(origin, &f.name).ok()?)))
     }
 
     /// Where `unit`'s picture is on the sheet, as UV corners.
@@ -266,7 +284,7 @@ impl GameGlyphs {
         let n = *self.place.get(&unit)?;
         let (i, wide) = (n as u32, self.wide[n]);
         let (w, h) = (self.sheet.width as f32, self.sheet.height as f32);
-        // `OpenFont::sheet` puts it in the middle of its cell, from the top.
+        // `of` puts it in the middle of its cell, from the top.
         let (x, y) = (i % self.cols * self.cell + (self.cell - wide) / 2, i / self.cols * self.cell);
         Some(([x as f32 / w, y as f32 / h], [(x + wide) as f32 / w, (y + self.line) as f32 / h]))
     }
@@ -344,8 +362,8 @@ mod tests {
 
     #[test]
     fn a_font_with_no_icons_gives_no_glyphs() {
-        let bytes = font_edit::tests::invented();
-        let open = OpenFont::new("conduit-8".into(), Origin::File("conduit-8".into()), bytes).unwrap();
-        assert!(GameGlyphs::from_font(&open).is_none());
+        assert!(GameGlyphs::of("conduit-8", &font_edit::tests::invented()).is_none());
+        assert!(GameGlyphs::of("none", &[]).is_none());
+        assert!(GameGlyphs::best([None, None]).is_err());
     }
 }

@@ -10,9 +10,9 @@
 //! changes, the Not saved pane lists what is left, and Save writes what the
 //! page lists.
 
-pub(in crate::ui::screens) mod drawn;
 mod labels;
 mod lines;
+mod pick;
 mod side;
 
 use std::collections::BTreeSet;
@@ -22,7 +22,6 @@ use serde_json::json;
 use studio_proto::method;
 use tags::localization::Language;
 
-use self::drawn::Icons;
 use self::lines::{Line, Of, many};
 use crate::api::Api;
 use crate::app::menus::texts::language_name;
@@ -43,6 +42,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{scroll, still, text};
 use crate::ui::kit::{bar, feedback, tabs};
+use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::tag;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -287,7 +287,7 @@ impl Strings {
                         0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &line.name, w)),
                         1 => {
                             let said = draft.unwrap_or(&line.text).lines().next().unwrap_or_default();
-                            drawn::words(ui, sheet, [x, y], size::ROW, w, marked, said);
+                            glyphs::words(ui, sheet, [x, y], size::ROW, w, marked, said);
                         }
                         _ => _ = text(ui, &theme::paint(), x, y, size::ROW, w, marked, state),
                     }
