@@ -138,7 +138,6 @@ impl Studio {
         // The system's Reduce Motion snaps every transition.
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);
-        kit::begin_frame(ui);
         app.pixels.begin_frame();
         app.sync_chain();
         let shaped = app.sync_shape();
@@ -193,7 +192,6 @@ impl Studio {
             app.frame.library.focus = true;
         }
         self.lips_face.end_frame(gpu);
-        kit::end_frame(ui);
         if let Some(mut scroll) = restart_scroll::end() {
             for key in scroll.take_dropped() {
                 app.error(format!("Workspace: scroll position for {key} no longer fits"));

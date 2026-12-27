@@ -10,7 +10,7 @@ use super::controls::{self, Mark, ToolItem};
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::app::{Action, art_reads::is_reading, map_pack::Picture, modeling::ModelAction};
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, touch};
 use crate::{App, theme, viewport::Gpu};
 
 /// What a drag on the layout does to the selected corners.
@@ -136,7 +136,7 @@ impl Panel {
                 origin[1] + (p[1] - lo[1]) * side / span,
             ]
         };
-        tips::told(ui, ui.invisible_button("##uv-layout", [side; 2]), "UV layout: where each face takes its part of the picture from");
+        touch::aside(ui, || touch::touch(ui, "##uv-layout", [side; 2], &tips::Tip::new("UV layout", "Where each face takes its part of the picture from")));
         let draw = ui.get_window_draw_list();
         let clip = draw.push_clip_rect(origin, [origin[0] + side, origin[1] + side], true);
         draw.add_rect(origin, [origin[0] + side, origin[1] + side], theme::BAR_BG)

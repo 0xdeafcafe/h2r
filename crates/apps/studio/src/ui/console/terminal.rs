@@ -10,7 +10,7 @@ mod streams;
 
 use crate::app::App;
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, touch};
 use dear_imgui_rs::{Ui, WindowFlags};
 use portable_pty::PtySize;
 use session::Session;
@@ -116,7 +116,9 @@ impl Terminal {
                 let view = backend.view();
                 let (rows, cols) = (view.rows, view.cols);
                 let origin = ui.cursor_screen_pos();
-                tips::told(ui, ui.invisible_button("##shell-grid", [f32::from(cols) * cell[0], f32::from(rows) * cell[1]]), "Terminal: click to type in it, drag to pick text to copy");
+                let size = [f32::from(cols) * cell[0], f32::from(rows) * cell[1]];
+                let tip = tips::Tip::new("Terminal", "Click to type in it, drag to pick text to copy");
+                touch::aside(ui, || touch::touch(ui, "##shell-grid", size, &tip));
                 self.selection
                     .update(ui, &mut **backend, origin, cell, rows, cols);
                 let view = backend.view();

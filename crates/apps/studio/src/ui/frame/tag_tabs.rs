@@ -7,7 +7,7 @@
 //! own have it: the Tag screen has a bar (`screens::tag::bar`).
 use super::*;
 use crate::app::live::Target;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, touch};
 use crate::ui::tags::grid::TABS_H;
 use crate::ui::tags::keys;
 
@@ -102,12 +102,11 @@ impl Studio {
             let w = words + mark_w;
             // The hit area reaches half a gap either side of the words.
             ui.set_cursor_screen_pos([x - TAB_GAP * 0.5, sy]);
-            let clicked = ui.invisible_button(format!("##tag-tab-{tab_id}"), [w + TAB_GAP, TABS_H]);
-            let hot = ui.is_item_hovered();
             let key = ["tab_1", "tab_2", "tab_3", "tab_4", "tab_5"].get(i).map_or(tips::Bound::None, |id| keys::bound(id));
-            tips::says_key(ui, format!("{label}: {}", view_does(label)), key);
+            let tip = tips::Tip::new(label, view_does(label)).key(key);
+            let hit = touch::touch(ui, &format!("##tag-tab-{tab_id}"), [w + TAB_GAP, TABS_H], &tip);
             let dl = theme::paint();
-            dl.add_text([x, text_y], if on || hot { theme::TEXT } else { theme::DIM }, label);
+            dl.add_text([x, text_y], if on || hit.hovered || hit.held { theme::TEXT } else { theme::DIM }, label);
             if let Some(m) = m {
                 let c = [x + words + MARK_GAP + MARK * 0.5, sy + TABS_H * 0.5];
                 let ink = match m {
@@ -123,7 +122,8 @@ impl Studio {
             if on {
                 dl.add_rect([x, sy + TABS_H - UNDERLINE], [x + w, sy + TABS_H], theme::ACCENT).filled(true).build();
             }
-            if clicked && !on {
+            hit.ring(ui, &dl, false);
+            if hit.clicked && !on {
                 go = Some(tab_id);
             }
             x += w + TAB_GAP;

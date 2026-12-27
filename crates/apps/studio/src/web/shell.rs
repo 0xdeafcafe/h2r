@@ -24,7 +24,8 @@ use super::kept::Kept;
 use super::made::{self, Built, Own};
 use super::restart::{self, MapRecord, Session as RestoreSession};
 use super::start::{Ask, Disc, Lay};
-use crate::theme::{self, icon};
+use crate::theme::icon;
+use crate::ui::kit::{self, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 
 /// The most Studio holds for one map's tags: the bytes the disc worker's
 /// load read (the header, tag index, strings and metadata; never the map's
@@ -967,10 +968,12 @@ impl WebStudio {
     /// One frame of the window: the menu bar, and under it the page in
     /// front.
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
+        kit::begin_frame(ui);
         self.shortcuts(ui);
         self.menu_bar(ui);
         let area = ui.main_viewport();
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
+        kit::end_frame(ui);
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
             let changed = self.kept.changed(&self.files);
@@ -1058,230 +1061,238 @@ impl WebStudio {
     }
 
     fn menu_bar(&mut self, ui: &Ui) {
-        let Some(_bar) = ui.begin_main_menu_bar() else {
-            return;
-        };
+        menu::viewport_bar(ui, "web-menu", &["&File", "&Edit", "&Window", "&Tools", "&Help"], |ui, head| {
+            match head {
+                0 => self.file_menu(ui),
+                1 => self.edit_menu(ui),
+                2 => self.editor.window_menu(ui),
+                3 => self.tools_menu(ui),
+                4 => self.help_menu(ui),
+                _ => {}
+            }
+        });
+    }
+
+    fn file_menu(&mut self, ui: &Ui) {
         let no_map = self.file().is_none().then_some("Open a map first");
-        if let Some(_m) = ui.begin_menu("File") {
-            if theme::MenuEntry::new("Open disc image...").icon(icon::DISC).key("Ctrl+O").show(ui) {
-                self.requests.push(Request::PickDisc);
-            }
-            if theme::MenuEntry::new("Open game folder...").icon(icon::FOLDER_OPEN).key("Ctrl+Shift+O").show(ui) {
-                self.requests.push(Request::PickFolder);
-            }
-            if theme::MenuEntry::new("Open map files...").icon(icon::MAP).show(ui) {
-                self.requests.push(Request::PickMap);
-            }
-            if theme::MenuEntry::new("New scenario...").icon(icon::MAP_PLUS).show(ui) {
-                self.editor.new_map();
-            }
-            if theme::menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
-                self.requests.push(Request::PickLevelMesh);
-            }
-            if theme::MenuEntry::new("New material").icon(icon::PALETTE).show(ui) {
-                self.editor.new_material();
-            }
-            if theme::MenuEntry::new("Open material...").show(ui) {
-                self.requests.push(Request::PickMaterial);
-            }
-            if theme::MenuEntry::new("Open game type script...").show(ui) {
-                self.requests.push(Request::PickScript);
-            }
-            if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
-                self.editor.new_picture();
-            }
-            if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
-                self.editor.new_sound();
-            }
-            if theme::MenuEntry::new("Open a sound...").show(ui) {
-                self.editor.pick_sound();
-            }
-            if let Some(name) = self.editor.start().remembered.clone()
-                && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
-            {
-                self.requests.push(Request::ContinueLast);
-            }
-            ui.separator();
-            let (words, off) = match self.scenario() {
-                Some(_) => ("Show the level", None),
-                None => ("Open the level", no_map.or_else(|| self.editor.start().reading.as_ref().map(|_| "Something is being read"))),
-            };
-            if theme::MenuEntry::new(words).why(off).show(ui) {
-                self.show_level();
-            }
-            // The key saves what is in front.
-            let material = self.editor.material_in_front();
-            let no_material = (!material).then_some("Open one of your own materials first");
-            if theme::menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
-                self.editor.save_material();
-            }
-            let script = self.editor.script_in_front();
-            let no_script = (!script).then_some("Open the game type script first");
-            if theme::menu_item(ui, "Save the script", script.then_some("Ctrl+S"), false, no_script) {
-                self.editor.save_script();
-            }
-            let sound = self.editor.sound_in_front();
-            let no_sound = (!sound).then_some("Open a sound first");
-            if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
-                self.editor.save_sound();
-            }
-            if theme::menu_item(ui, "Download the sound", None, false, no_sound) {
-                self.editor.download_sound();
-            }
-            let picture = self.editor.picture_in_front();
-            let no_picture = (!picture).then_some("Open a picture that a package adds first");
-            if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
-                self.editor.save_picture();
-            }
-            let screen = self.editor.screen_in_front();
-            let no_screen = (!screen).then_some("Change a UI screen of ours first");
-            if theme::menu_item(ui, "Keep the UI screens", screen.then_some("Ctrl+S"), false, no_screen) {
-                self.editor.save_screen();
-            }
-            let setup = self.editor.setup_in_front();
-            if let Some(words) = setup
-                && theme::menu_item(ui, words, Some("Ctrl+S"), false, None)
-            {
-                self.editor.save_setup();
-            }
-            let playlists = self.editor.playlists_in_front();
-            if playlists && theme::menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
-                self.editor.save_playlists();
-            }
-            let font = self.editor.font_in_front();
-            if font && theme::menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
-                self.editor.save_font();
-            }
-            let pose = self.editor.pose_in_front();
-            if pose && theme::menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
-                self.editor.save_pose();
-            }
-            let strings = self.editor.strings_in_front();
-            let strings_off = (!self.editor.strings_can_save()).then_some("The displayed language has no unsaved strings");
-            if strings && theme::menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
-                self.editor.save_strings();
-            }
-            let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
-            let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
-            if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
-                self.save_map();
-            }
-            if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
-                self.save();
-            }
-            let structure_off = no_map.or_else(|| self.editor.structure_export_off());
-            if theme::menu_item(ui, "Export structure as GLB...", None, false, structure_off)
-                && let Some(file) = self.file().map(str::to_owned)
-            {
-                let (lay, from_disc) = self.editor.structure_export(&file);
-                self.requests.push(Request::ExportStructure { file, lay, from_disc });
-            }
-            if theme::menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
-                self.editor.export_xbox();
-            }
-            if theme::menu_item(ui, "Close map", None, false, no_map) {
-                self.close();
-            }
-            if theme::MenuEntry::new("Open a package...").icon(icon::PACKAGE).show(ui) {
-                self.requests.push(Request::PickPackage);
-            }
-            ui.separator();
-            if theme::MenuEntry::new("Back to h2r").show(ui) {
-                self.requests.push(Request::Navigate("../".to_owned()));
-            }
+        if MenuRow::new("Open disc image...", "Open disc image...").icon(Icon::Disc).key(Bound::Own("Ctrl+O")).show(ui) {
+            self.requests.push(Request::PickDisc);
         }
-        if let Some(_m) = ui.begin_menu("Edit") {
-            let no_undo = (!self.editor.can_undo()).then_some("Nothing to undo");
-            if theme::menu_item(ui, format!("{} Undo", icon::UNDO), Some("Ctrl+Z"), false, no_undo) {
-                self.editor.undo();
-            }
-            let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
-            if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, no_redo) {
-                self.editor.redo();
-            }
-            ui.separator();
-            let allowed = self.editor.unverified_geometry();
-            if theme::menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
-                self.editor.allow_unverified_geometry(!allowed);
-            }
+        if MenuRow::new("Open game folder...", "Open game folder...").icon(Icon::FolderOpen).key(Bound::Own("Ctrl+Shift+O")).show(ui) {
+            self.requests.push(Request::PickFolder);
         }
-        if let Some(_m) = ui.begin_menu("Window") {
-            self.editor.window_menu(ui);
+        if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
+            self.requests.push(Request::PickMap);
         }
-        if let Some(_m) = ui.begin_menu("Tools") {
-            if theme::menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
-                self.editor.show_hud();
-            }
-            if theme::MenuEntry::new("Game types").show(ui) {
-                self.editor.show_game_types();
-            }
-            if theme::MenuEntry::new("Game type script").show(ui) {
-                self.editor.show_script();
-            }
-            if theme::MenuEntry::new("Skulls").show(ui) {
-                self.editor.show_skulls();
-            }
-            if theme::MenuEntry::new("Campaigns").show(ui) {
-                self.editor.show_campaigns();
-            }
-            if theme::MenuEntry::new("Playlists").show(ui) {
-                self.editor.show_playlists();
-            }
-            if theme::MenuEntry::new("Strings").show(ui) {
-                self.editor.show_strings();
-            }
-            if theme::MenuEntry::new("Fonts").show(ui) {
-                self.editor.show_fonts();
-            }
-            if theme::MenuEntry::new("Skybox").show(ui) {
-                self.editor.show_skybox();
-            }
-            if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
-                self.editor.show_changes();
-            }
-            let no_level = self.scenario().is_none().then_some("Open the level first");
-            if theme::menu_item(ui, "Change level colours together...", None, false, no_level) {
-                self.editor.change_colours(true);
-            }
-            let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
-            if theme::menu_item(ui, "Change tag colours together...", None, false, no_tag) {
-                self.editor.change_colours(false);
-            }
-            if theme::menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
-                self.editor.switch_blockout();
-            }
-            if theme::menu_item(ui, "Scripts", None, false, no_level) {
-                self.editor.show_scripts();
-            }
-            if theme::menu_item(ui, "Cinematics", None, false, no_level) {
-                self.editor.show_cinematics();
-            }
-            if theme::menu_item(ui, "New camera track...", None, false, no_level) {
-                self.editor.new_camera_track();
-            }
-            if theme::menu_item(ui, "Pose a character", None, false, no_level) {
-                self.editor.show_pose();
-            }
-            if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
-                self.editor.show_screens();
-            }
-            ui.separator();
-            gated_item(ui, "Play", "Play and pair");
-            gated_item(ui, "Console", "Console");
-            ui.separator();
-            if theme::MenuEntry::new("Settings").show(ui) {
-                self.editor.show_settings();
-            }
+        if MenuRow::new("New scenario...", "New scenario...").icon(Icon::New).show(ui) {
+            self.editor.new_map();
         }
-        if let Some(_m) = ui.begin_menu("Help") {
-            if theme::MenuEntry::new("Keyboard shortcuts").show(ui) {
-                self.editor.show_keys();
-            }
-            if theme::MenuEntry::new("What is not in the browser").icon(icon::INFO).show(ui) {
-                self.editor.show_missing();
-            }
-            ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
+        if menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {
+            self.requests.push(Request::PickLevelMesh);
         }
+        if MenuRow::new("New material", "New material").icon(Icon::Material).show(ui) {
+            self.editor.new_material();
+        }
+        if MenuRow::new("Open material...", "Open material...").show(ui) {
+            self.requests.push(Request::PickMaterial);
+        }
+        if MenuRow::new("Open game type script...", "Open game type script...").show(ui) {
+            self.requests.push(Request::PickScript);
+        }
+        if MenuRow::new("New picture", "New picture").icon(Icon::Picture).show(ui) {
+            self.editor.new_picture();
+        }
+        if MenuRow::new("New sound", "New sound").icon(Icon::Sound).show(ui) {
+            self.editor.new_sound();
+        }
+        if MenuRow::new("Open a sound...", "Open a sound...").show(ui) {
+            self.editor.pick_sound();
+        }
+        if let Some(name) = self.editor.start().remembered.clone()
+            && menu_item(ui, &format!("Continue with {name}"), None, false, None)
+        {
+            self.requests.push(Request::ContinueLast);
+        }
+        menu::rule(ui);
+        let (words, off) = match self.scenario() {
+            Some(_) => ("Show the level", None),
+            None => ("Open the level", no_map.or_else(|| self.editor.start().reading.as_ref().map(|_| "Something is being read"))),
+        };
+        if MenuRow::new(words, words).off(off).show(ui) {
+            self.show_level();
+        }
+        // The key saves what is in front.
+        let material = self.editor.material_in_front();
+        let no_material = (!material).then_some("Open one of your own materials first");
+        if menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
+            self.editor.save_material();
+        }
+        let script = self.editor.script_in_front();
+        let no_script = (!script).then_some("Open the game type script first");
+        if menu_item(ui, "Save the script", script.then_some("Ctrl+S"), false, no_script) {
+            self.editor.save_script();
+        }
+        let sound = self.editor.sound_in_front();
+        let no_sound = (!sound).then_some("Open a sound first");
+        if menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
+            self.editor.save_sound();
+        }
+        if menu_item(ui, "Download the sound", None, false, no_sound) {
+            self.editor.download_sound();
+        }
+        let picture = self.editor.picture_in_front();
+        let no_picture = (!picture).then_some("Open a picture that a package adds first");
+        if menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
+            self.editor.save_picture();
+        }
+        let screen = self.editor.screen_in_front();
+        let no_screen = (!screen).then_some("Change a UI screen of ours first");
+        if menu_item(ui, "Keep the UI screens", screen.then_some("Ctrl+S"), false, no_screen) {
+            self.editor.save_screen();
+        }
+        let setup = self.editor.setup_in_front();
+        if let Some(words) = setup
+            && menu_item(ui, words, Some("Ctrl+S"), false, None)
+        {
+            self.editor.save_setup();
+        }
+        let playlists = self.editor.playlists_in_front();
+        if playlists && menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
+            self.editor.save_playlists();
+        }
+        let font = self.editor.font_in_front();
+        if font && menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
+            self.editor.save_font();
+        }
+        let pose = self.editor.pose_in_front();
+        if pose && menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
+            self.editor.save_pose();
+        }
+        let strings = self.editor.strings_in_front();
+        let strings_off = (!self.editor.strings_can_save()).then_some("The displayed language has no unsaved strings");
+        if strings && menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
+            self.editor.save_strings();
+        }
+        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
+        let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
+        if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, Bound::Own)).off(no_edits).show(ui) {
+            self.save_map();
+        }
+        if menu_item(ui, "Save patched copy", None, false, no_map) {
+            self.save();
+        }
+        let structure_off = no_map.or_else(|| self.editor.structure_export_off());
+        if menu_item(ui, "Export structure as GLB...", None, false, structure_off)
+            && let Some(file) = self.file().map(str::to_owned)
+        {
+            let (lay, from_disc) = self.editor.structure_export(&file);
+            self.requests.push(Request::ExportStructure { file, lay, from_disc });
+        }
+        if menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
+            self.editor.export_xbox();
+        }
+        if menu_item(ui, "Close map", None, false, no_map) {
+            self.close();
+        }
+        if MenuRow::new("Open a package...", "Open a package...").icon(Icon::Package).show(ui) {
+            self.requests.push(Request::PickPackage);
+        }
+        menu::rule(ui);
+        if MenuRow::new("Back to h2r", "Back to h2r").show(ui) {
+            self.requests.push(Request::Navigate("../".to_owned()));
+        }
+    }
+
+    fn edit_menu(&mut self, ui: &Ui) {
+        let no_undo = (!self.editor.can_undo()).then_some("Nothing to undo");
+        if MenuRow::new(&format!("{} Undo", icon::UNDO), "Undo").icon(Icon::Undo).key(Bound::Own("Ctrl+Z")).off(no_undo).show(ui) {
+            self.editor.undo();
+        }
+        let no_redo = (!self.editor.can_redo()).then_some("Nothing to redo");
+        if MenuRow::new(&format!("{} Redo", icon::REDO), "Redo").icon(Icon::Redo).key(Bound::Own("Ctrl+Shift+Z")).off(no_redo).show(ui) {
+            self.editor.redo();
+        }
+        menu::rule(ui);
+        let allowed = self.editor.unverified_geometry();
+        if menu_item(ui, "Allow unverified geometry writes", None, allowed, None) {
+            self.editor.allow_unverified_geometry(!allowed);
+        }
+    }
+
+    fn tools_menu(&mut self, ui: &Ui) {
+        if menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
+            self.editor.show_hud();
+        }
+        if MenuRow::new("Game types", "Game types").show(ui) {
+            self.editor.show_game_types();
+        }
+        if MenuRow::new("Game type script", "Game type script").show(ui) {
+            self.editor.show_script();
+        }
+        if MenuRow::new("Skulls", "Skulls").show(ui) {
+            self.editor.show_skulls();
+        }
+        if MenuRow::new("Campaigns", "Campaigns").show(ui) {
+            self.editor.show_campaigns();
+        }
+        if MenuRow::new("Playlists", "Playlists").show(ui) {
+            self.editor.show_playlists();
+        }
+        if MenuRow::new("Strings", "Strings").show(ui) {
+            self.editor.show_strings();
+        }
+        if MenuRow::new("Fonts", "Fonts").show(ui) {
+            self.editor.show_fonts();
+        }
+        if MenuRow::new("Skybox", "Skybox").show(ui) {
+            self.editor.show_skybox();
+        }
+        if MenuRow::new("Changes", "Changes").icon(Icon::Package).show(ui) {
+            self.editor.show_changes();
+        }
+        let no_level = self.scenario().is_none().then_some("Open the level first");
+        if menu_item(ui, "Change level colours together...", None, false, no_level) {
+            self.editor.change_colours(true);
+        }
+        let no_tag = (!self.editor.has_colour_tag()).then_some("Open a tag first");
+        if menu_item(ui, "Change tag colours together...", None, false, no_tag) {
+            self.editor.change_colours(false);
+        }
+        if menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
+            self.editor.switch_blockout();
+        }
+        if menu_item(ui, "Scripts", None, false, no_level) {
+            self.editor.show_scripts();
+        }
+        if menu_item(ui, "Cinematics", None, false, no_level) {
+            self.editor.show_cinematics();
+        }
+        if menu_item(ui, "New camera track...", None, false, no_level) {
+            self.editor.new_camera_track();
+        }
+        if menu_item(ui, "Pose a character", None, false, no_level) {
+            self.editor.show_pose();
+        }
+        if menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
+            self.editor.show_screens();
+        }
+        menu::rule(ui);
+        gated_item(ui, "Play", "Play and pair");
+        gated_item(ui, "Console", "Console");
+        menu::rule(ui);
+        if MenuRow::new("Settings", "Settings").show(ui) {
+            self.editor.show_settings();
+        }
+    }
+
+    fn help_menu(&mut self, ui: &Ui) {
+        if MenuRow::new("Keyboard shortcuts", "Keyboard shortcuts").show(ui) {
+            self.editor.show_keys();
+        }
+        if MenuRow::new("What is not in the browser", "What is not in the browser").icon(Icon::Info).show(ui) {
+            self.editor.show_missing();
+        }
+        ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
     }
 }
 
@@ -1321,11 +1332,16 @@ pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
     Some(format!("{file}: {}. Save from the File menu, or open {path} again to go on", said.join("; ")))
 }
 
+/// A menu command with its existing item ID and optional shortcut.
+fn menu_item(ui: &Ui, words: &str, key: Option<&'static str>, checked: bool, off: Option<&str>) -> bool {
+    MenuRow::new(words, words).key(key.map_or(Bound::None, Bound::Own)).mark(checked).off(off).show(ui)
+}
+
 /// A menu item for a part the browser leaves out: greyed, with why.
 fn gated_item(ui: &Ui, label: &str, name: &str) {
     let why = match gated::find(name) {
         Some(g) => format!("Not in the browser: {}", g.why),
         None => "Not in the browser".to_owned(),
     };
-    theme::menu_item(ui, label, None, false, Some(&why));
+    menu_item(ui, label, None, false, Some(&why));
 }

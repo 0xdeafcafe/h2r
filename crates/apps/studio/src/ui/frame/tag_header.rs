@@ -14,7 +14,7 @@ use crate::app::tag_api;
 use crate::app::tag_doc::Access;
 use crate::theme::icon;
 use crate::ui::console::TagRequest;
-use crate::ui::kit::tips;
+use crate::ui::kit::{button::Tool, icon::Icon, tips, touch};
 use crate::ui::tags as sheet;
 use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
 use crate::ui::tags::keys;
@@ -60,7 +60,7 @@ const ICONS_UNDER: f32 = 900.0 + RAIL_GROWTH;
 const SHORT_UNDER: f32 = 720.0 + RAIL_GROWTH;
 const TAG_ACTIONS: &str = "Tag actions";
 const SAVE: &str = "Save";
-/// The scope chip's menu's ID (`controls::popup_anchor`).
+/// The scope chip's menu's ID (`crate::ui::kit::popup_anchor::popup_anchor`).
 const SCOPE_MENU: &str = "##tag-scope-menu";
 
 /// What the scope chip says, owned: the maps edits reach (the package is
@@ -381,10 +381,10 @@ impl Chip<'_> {
 
     /// Draw it `w` wide at screen `at` (its top-left) under `id`; its words
     /// cut in the middle to fit. Whether it was clicked.
-    fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32) -> bool {
+    fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32, tip: &tips::Tip<'_>) -> bool {
         ui.set_cursor_screen_pos(at);
-        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]); // tip: the caller's
-        let hot = ui.is_item_hovered();
+        let on = touch::touch(ui, id, [w.max(1.0), CHIP_H], tip);
+        let hot = on.hovered || on.held;
         let dl = theme::paint();
         let [x, y] = at;
         let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
@@ -415,7 +415,8 @@ impl Chip<'_> {
         if self.chevron {
             theme::chevron_on(&dl, [x + w - CHIP_PAD - CHEVRON * 0.5, mid], theme::Chevron::Down, 3.5, theme::DIM);
         }
-        clicked
+        on.ring(ui, &dl, false);
+        on.clicked
     }
 }
 
@@ -561,15 +562,16 @@ impl Studio {
             ui.text_colored(ink, glyph);
         }
         ui.set_cursor_screen_pos(tile);
-        ui.invisible_button("##tag-head-tile", [TILE, TILE]);
-        tips::says(ui, format!("{kind_word} ({group})"));
+        let kind_explain = format!("{kind_word} ({group})");
+        let kind_tip = tips::Tip::new(&kind_explain, "");
+        touch::aside(ui, || touch::touch(ui, "##tag-head-tile", [TILE, TILE], &kind_tip));
 
         // The title line: every part on its centre.
         let line_mid = sy + TITLE_TOP + TITLE_H * 0.5;
         let chip_top = (line_mid - CHIP_H * 0.5).round();
         {
             let _title = ui.push_font(self.fonts.title);
-            let shown = controls::fit_text(ui, &name, head.title.w);
+            let shown = crate::ui::kit::overlay::fit_text(ui, &name, head.title.w);
             ui.set_cursor_screen_pos([sx + head.title.x, (line_mid - ui.text_line_height() * 0.5).round()]);
             ui.text_colored(theme::TEXT, &shown);
             if shown != name {
@@ -577,8 +579,7 @@ impl Studio {
             }
         }
         if let Some(k) = head.kind {
-            kind_chip.draw(ui, "##tag-head-kind", [sx + k.x, chip_top], k.w);
-            tips::says(ui, format!("{kind_word} ({group})"));
+            touch::aside(ui, || kind_chip.draw(ui, "##tag-head-kind", [sx + k.x, chip_top], k.w, &kind_tip));
         }
         let scope_at = [sx + head.scope.x, chip_top];
         let shown = match &target {
@@ -586,21 +587,28 @@ impl Studio {
             Writes::ReadOnly(_) => scope_text.clone(),
         };
         let scope_chip = Chip { text: &shown, ..scope_chip };
-        let scope_clicked = scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w);
-        let scope_rect = controls::popup_anchor::last_item_rect(ui);
-        match &target {
-            Writes::To(_) => tips::says(ui, format!("Package: {package} · {reach} · Click to choose another package")),
-            Writes::ReadOnly(why) => tips::says(ui, why),
-        }
+        let scope_clicked = match &target {
+            Writes::To(_) => {
+                let note = format!("{package} · {reach}");
+                let tip = tips::Tip::new("Package", "Click to choose another package").note(&note);
+                scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w, &tip)
+            }
+            Writes::ReadOnly(why) => {
+                let tip = tips::Tip::new("Package", why);
+                touch::aside(ui, || scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w, &tip))
+            }
+        };
+        let scope_rect = crate::ui::kit::popup_anchor::last_item_rect(ui);
         self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], shown));
         if scope_clicked && matches!(target, Writes::To(_)) {
-            controls::open_popup_from(ui, SCOPE_MENU, scope_rect);
+            crate::ui::kit::popup_anchor::open_popup_from(ui, SCOPE_MENU, scope_rect);
         }
         if let Some(u) = head.unsaved {
-            if unsaved_chip(head.unsaved_short).draw(ui, "##tag-head-unsaved", [sx + u.x, chip_top], u.w) {
+            let name = format!("{} not saved", frame::plural(unsaved, "change", "changes"));
+            let tip = tips::Tip::new(&name, "Shows them in Changes");
+            if unsaved_chip(head.unsaved_short).draw(ui, "##tag-head-unsaved", [sx + u.x, chip_top], u.w, &tip) {
                 select_lens(app, "changes");
             }
-            tips::says(ui, format!("{} not saved: show them in Changes", frame::plural(unsaved, "change", "changes")));
         }
 
         // The path line: the crumbs, then Copy.
@@ -624,13 +632,12 @@ impl Studio {
                 }
             }
             ui.set_cursor_screen_pos([start, text_y]);
-            ui.invisible_button("##tag-head-path", [(x - start).max(1.0), ui.text_line_height()]);
-            tips::says(ui, &key.path);
+            touch::aside(ui, || touch::touch(ui, "##tag-head-path", [(x - start).max(1.0), ui.text_line_height()], &tips::Tip::new(&key.path, "")));
             let copy_at = [(start + (x - start).min(head.path.w) + COPY_GAP).round(), (path_mid - COPY * 0.5).round()];
-            if copy_button(ui, "##tag-path-copy", copy_at) {
+            ui.set_cursor_screen_pos(copy_at);
+            if Tool::new("tag-path-copy", Icon::Copy, "Copy path", "Puts the tag's name and kind on the clipboard").side(COPY).show(ui) {
                 crate::ui::interact::set_system_text(ui, &tag);
             }
-            tips::says(ui, "Copy path: puts the tag's name and kind on the clipboard");
         }
 
         // The commands, on the title line's centre (or the second row's).
@@ -676,7 +683,7 @@ impl Studio {
         let save = format!("{SAVE}###tag-save");
         let pressed = kind.draw_sized(ui, &save, SAVE_W);
         // An action of the controls' grammar, at the head's fixed width.
-        controls::record(controls::Kind::Action, &save);
+        crate::ui::kit::audit::record(crate::ui::kit::audit::Kind::Action, &save);
         off.end();
         tips::says_key(ui, &format!("Save to {package}"), keys::bound("save"));
         if pressed {
@@ -698,7 +705,7 @@ impl Studio {
     /// other local packages, a new one). Where a save applies is the Save
     /// receipt's (`ui/tags/receipt.rs`), not this chip's.
     fn scope_menu(&mut self, ui: &Ui, app: &mut App, package: &str) {
-        let Some(_menu) = controls::begin_popup_below(ui, SCOPE_MENU) else { return };
+        let Some(_menu) = crate::ui::kit::popup_anchor::begin_popup_below(ui, SCOPE_MENU) else { return };
         #[derive(Clone)]
         enum Pick {
             Scratch,
@@ -751,27 +758,11 @@ pub(super) fn select_lens(app: &mut App, lens: &str) {
     }
 }
 
-/// The 18-point ghost Copy button at screen `at`. Whether it was clicked.
-fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
-    ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [COPY, COPY]); // tip: the caller's
-    let hot = ui.is_item_hovered();
-    let dl = theme::paint();
-    if hot {
-        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(theme::CONTROL_R).filled(true).build();
-    }
-    let _icon = theme::icon_size(ui, 13.0);
-    let size = ui.calc_text_size(icon::COPY);
-    let ink = if hot { theme::TEXT } else { theme::FAINT };
-    dl.add_text([(at[0] + (COPY - size[0]) * 0.5).round(), (at[1] + (COPY - size[1]) * 0.5).round()], ink, icon::COPY);
-    clicked
-}
-
 /// The chain's links as a menu on Back and Forward (a right-click): the
 /// last [`frame::Chain::CAP`] places this page was at, newest first, each
 /// as its tag and tab (`battle_rifle › Model`); a pick goes there.
 fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>, id: &str) {
-    let Some(_menu) = controls::context_menu(ui, id) else { return };
+    let Some(_menu) = crate::ui::kit::popup_anchor::context_menu(ui, id) else { return };
     let chain = &app.frame.chain;
     let mut go = None;
     for (i, link) in chain.links.iter().enumerate().rev() {

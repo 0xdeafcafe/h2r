@@ -26,7 +26,7 @@ use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
 use crate::app::sky_list::SkyAction;
 use crate::app::{Action, App};
-use crate::theme;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::Studio;
 use crate::ui::frame::Rect;
 
@@ -866,12 +866,12 @@ impl Editor {
     /// ticked while they show, and all of them back where they start.
     pub fn window_menu(&mut self, ui: &Ui) {
         for (id, words, shown) in self.studio.panes(&self.app) {
-            if theme::MenuEntry::new(words).checked(shown).show(ui) {
+            if MenuRow::new(words, words).mark(shown).show(ui) {
                 self.studio.pick_pane(id);
             }
         }
-        ui.separator();
-        if theme::MenuEntry::new("Reset the panes").show(ui) {
+        menu::rule(ui);
+        if MenuRow::new("Reset the panes", "Reset the panes").show(ui) {
             self.app.frame.panes.reset();
         }
     }

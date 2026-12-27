@@ -20,7 +20,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, StyleColor};
 use super::*;
 use crate::app::dock::{Area, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, touch};
 
 /// What the dock keeps between frames: the World tool the last frame saw
 /// (`None` before the first frame), so a tool newly chosen shows the side
@@ -293,7 +293,7 @@ impl Studio {
                 let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
                 ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
                 if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
-                    crate::ui::controls::open_popup_below(ui, RAIL_MORE_LIST);
+                    crate::ui::kit::popup_anchor::open_popup_below(ui, RAIL_MORE_LIST);
                 }
                 tips::says(ui, format!("Out of view: {}; scroll the rail or pick one here", names.join(", ")));
                 let rows: Vec<controls::MenuRow<Panel>> = hidden
@@ -304,7 +304,7 @@ impl Studio {
                         Some(controls::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
                     })
                     .collect();
-                crate::ui::controls::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
+                crate::ui::kit::popup_anchor::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
             })
             .flatten()
     }
@@ -333,20 +333,22 @@ impl Studio {
     /// double click gives the size back to the window.
     fn dock_divider(&mut self, ui: &Ui, app: &mut App, d: &Divider, locked: bool) {
         let r = rect_of(d.rect);
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // Narrower than Dear ImGui's smallest window, which would cover
         // the regions' edges.
-        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
+        let look = theme::Around::default()
+            .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0, 0.0])
+            .pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowMinSize, [1.0, 1.0])
+            .colour(StyleColor::WindowBg, [0.0; 4]);
         let name = format!("##dock-divider-{}", d.cut.id());
         // Appearing must not move keyboard focus to the resize handle.
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
-        let window = pinned(ui.window(&name), r, flags);
-        window.build(|| {
+        pinned(ui.window(&name), r, flags).build(|| {
+            drop(look);
             let _popups = theme::popup_padding(ui);
             let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
-            ui.invisible_button("##divider", r.size);
-            let hot = ui.is_item_hovered() || ui.is_item_active();
+            let tip = tips::Tip::new("Divider", "Drag to resize, double-click to follow the window");
+            let on = touch::aside(ui, || touch::touch(ui, "##divider", r.size, &tip));
+            let hot = on.hovered || on.held;
             if hot && !locked {
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }
@@ -367,9 +369,6 @@ impl Studio {
                         dock.set_side_width(width);
                     }
                 }
-            }
-            if !locked {
-                tips::says(ui, "Drag to resize, double-click to follow the window");
             }
             // Nothing at rest: the gap under it is the rule.
             if hot {

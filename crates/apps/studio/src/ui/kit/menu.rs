@@ -11,8 +11,7 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, label, line, mid, text, tight, touch};
 use crate::theme;
-use crate::ui::controls;
-use crate::ui::controls::popup_anchor::{self, AnchoredPopup, Rect};
+use crate::ui::kit::popup_anchor::{self, AnchoredPopup, Rect};
 
 /// The popup's one point border and two points of vertical inset.
 const POPUP_INSET: [f32; 2] = [1.0, 3.0];
@@ -94,7 +93,7 @@ fn popup_press(ui: &Ui) -> (Option<u32>, Option<Press>) {
 /// Open a list under the last item. The caller passes whether the press
 /// that opened it is still down.
 pub(crate) fn open_below(ui: &Ui, id: &str, held: bool) {
-    controls::open_popup_below(ui, id);
+    crate::ui::kit::popup_anchor::open_popup_below(ui, id);
     if held {
         start_press(ui, ui.get_id(id).raw());
     }
@@ -158,8 +157,8 @@ pub(super) fn popup_over<'ui>(ui: &'ui Ui, id: &str, field: Rect, on: usize, row
     let screen = ui.io().display_size()[1];
     let mid = field.min[1] + (field.max[1] - field.min[1] - size::MENU_ROW) * 0.5;
     let y = (mid - pad - on as f32 * size::MENU_ROW).min(screen - tall).max(0.0).round();
-    controls::next_popup_size([field.max[0] - field.min[0], 0.0], [f32::MAX, (screen - y).max(size::MENU_ROW)]);
-    controls::next_popup_at([field.min[0], y], ui);
+    crate::ui::kit::popup_anchor::next_popup_size([field.max[0] - field.min[0], 0.0], [f32::MAX, (screen - y).max(size::MENU_ROW)]);
+    crate::ui::kit::popup_anchor::next_popup_at([field.min[0], y], ui);
     begin_popup(ui, id)
 }
 
@@ -184,8 +183,8 @@ pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Opti
         return None;
     }
     let screen = ui.io().display_size();
-    controls::next_popup_size([width, 0.0], [width, screen[1]]);
-    controls::next_popup_at([at[0].min(screen[0] - width).max(0.0), at[1].max(0.0)], ui);
+    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, screen[1]]);
+    crate::ui::kit::popup_anchor::next_popup_at([at[0].min(screen[0] - width).max(0.0), at[1].max(0.0)], ui);
     begin_popup(ui, id)
 }
 
@@ -194,7 +193,7 @@ pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Opti
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if ui.is_item_clicked_with_button(MouseButton::Right) || on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
-        controls::open_popup_below(ui, &list);
+        crate::ui::kit::popup_anchor::open_popup_below(ui, &list);
     }
     popup(ui, &list)
 }
@@ -425,7 +424,7 @@ pub(crate) fn sub_with_icon(ui: &Ui, id: &str, words: &str, does: &str, off: Opt
     let screen = ui.io().display_size();
     let measured = child.filter(|child| child.id == popup).map(|child| child.size);
     let at = submenu_position(row, measured.unwrap_or([LEAST_W, 0.0]), screen);
-    controls::next_popup_size([0.0; 2], screen);
+    crate::ui::kit::popup_anchor::next_popup_size([0.0; 2], screen);
     popup_anchor::next_at(at);
     if let Some(_menu) = begin_popup(ui, &list) {
         let back = ui.is_window_focused() && ui.is_key_pressed(Key::LeftArrow);
@@ -538,7 +537,30 @@ pub(crate) fn group(ui: &Ui, words: &str) {
 /// capitals. Option and the letter, or F10 and the arrows, open one;
 /// while one is open, pointing at another opens that. `ask` opens one
 /// from outside. `rows` draws the open menu's rows.
-pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut rows: impl FnMut(&Ui, usize)) {
+pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, rows: impl FnMut(&Ui, usize)) {
+    bar_with_labels(ui, id, heads, ask, false, rows);
+}
+
+/// The viewport's menu bar. It reserves its height in the viewport's
+/// work area. Each heading keeps its existing label as its item ID.
+pub(crate) fn viewport_bar(ui: &Ui, id: &str, heads: &[&str], rows: impl FnMut(&Ui, usize)) {
+    let pad = ((size::MENU_BAR - ui.text_line_height()) * 0.5).max(0.0);
+    let look = theme::Around::default().pair(sys::ImGuiStyleVar_FramePadding, [space::FIELD, pad]);
+    let window = ui.begin_main_menu_bar();
+    drop(look);
+    let Some(_window) = window else { return };
+    super::bar::top(ui, super::bar::Top::Menu, ui.window_size()[0]);
+    bar_with_labels(ui, id, heads, None, true, rows);
+}
+
+fn bar_with_labels(
+    ui: &Ui,
+    id: &str,
+    heads: &[&str],
+    ask: Option<usize>,
+    heading_is_id: bool,
+    mut rows: impl FnMut(&Ui, usize),
+) {
     let list = |n: usize| format!("##{id}-{n}");
     let open = (0..heads.len()).find(|n| ui.is_popup_open(list(*n)));
     let pointer = menu_hovered(ui);
@@ -554,7 +576,8 @@ pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut row
             ui.same_line_with_spacing(0.0, 0.0);
         }
         let w = (ui.calc_text_size(&words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::WORD).ceil();
-        let on = touch(ui, &label(&words, &format!("{id}-head-{n}")), [w, size::MENU_BAR], &Tip::new(&words, "Opens its menu"));
+        let item = if heading_is_id { mnemonic(head).0 } else { label(&words, &format!("{id}-head-{n}")) };
+        let on = touch(ui, &item, [w, size::MENU_BAR], &Tip::new(&words, "Opens its menu"));
         if (pressed || moved) && ui.is_mouse_hovering_rect(on.min, on.max) {
             hot = Some(n);
         }
@@ -745,7 +768,7 @@ pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off
     if leave.show(ui) {
         hit = Some(Foot::Leaves);
     }
-    if hit.is_none() && theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
+    if hit.is_none() && theme::posed().is_none() && off.is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui) {
         hit = Some(Foot::Does);
     }
     hit
