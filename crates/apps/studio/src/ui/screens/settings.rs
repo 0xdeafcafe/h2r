@@ -16,15 +16,24 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
 
+#[cfg(feature = "native")]
+mod assistant;
+
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
 pub(super) struct Settings {
     notices: bool,
+    #[cfg(feature = "native")]
+    assistant: assistant::Assistant,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notices: true }
+        Self {
+            notices: true,
+            #[cfg(feature = "native")]
+            assistant: Default::default(),
+        }
     }
 }
 
@@ -91,6 +100,9 @@ impl Screen for Settings {
                     }
                 }
             });
+            // A page in a browser has no assistant.
+            #[cfg(feature = "native")]
+            self.assistant.draw(cx);
         });
         if let Some((kind, on)) = turned
             && let Err(why) = cx.app.notices.set(kind, on)

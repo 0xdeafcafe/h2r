@@ -60,3 +60,6 @@ asked, **Allow notifications** asks: nothing else does in a browser.
 
 The kinds that are off are kept in `studio/notices.json` under the data root
 (`app/kept.rs`), for every window. A kind that is new is on.
+
+The same page has the assistant's skills and servers of tools
+([Assistant](assistant.md#skills)).

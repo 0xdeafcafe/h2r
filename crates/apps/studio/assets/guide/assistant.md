@@ -20,6 +20,15 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 5. *Look at bigger work*: Open *Review* and press a row. *Accept* keeps it, *Discard* leaves it out.
 6. *Say it again*: Press a message of yours, then *Edit and send again*.
 
+## Skills and tools of your own
+1. *Open the settings*: *Tools > Settings*, or *Skills and tools* under *Connections*.
+2. *Add a skill*: A skill is a page it reads before a kind of work. *Add from a folder* or *Add from a link* shows what is in it and what it can run. *Add* keeps a copy.
+3. *Add tools*: *Add a server* takes the command or the link of an MCP server. The command runs on your computer, so add only what you trust. Keys go in the Keychain.
+4. *Test it*: The button beside a server says which tools it brings.
+5. *Choose where it is on*: Everywhere, with this package, or off.
+
+It asks you before it uses a tool you added. Nothing in a package from somebody else is added by itself.
+
 ## What only you can do
 - Accept or keep what was made, turn a package on, and send one out.
 - Start what may cost money, save over a file, and delete. When it wants one of these, it shows you a button.
@@ -29,4 +38,4 @@ What the assistant changes in a level or a tag waits to be saved like a change o
 
 ## What ick can't do yet
 - The assistant in the web browser. It is in ick for your computer.
-- Skills and tools of your own for it.
+- Tools from a site that has its own sign-in page. One that takes a key works.

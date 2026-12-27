@@ -3,7 +3,7 @@
 //! holds one conversation, a thread of Codex's.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ use super::{MCP, Setup};
 
 /// Where a key goes when the owner uses one: a variable only the provider
 /// below reads, and that no command it runs is given.
-const KEY_ENV: &str = "ICK_OPENAI_KEY";
+pub(super) const KEY_ENV: &str = "ICK_OPENAI_KEY";
 const KEY_PROVIDER: &str = "ick-key";
 
 /// The process of a conversation.
@@ -52,6 +52,12 @@ pub(super) struct Codex {
     pictures: PathBuf,
 }
 
+/// The skills a folder has for Codex, each turned off.
+fn skills_of(folder: &Path) -> Vec<Value> {
+    let all = std::fs::read_dir(folder.join(".agents").join("skills")).into_iter().flatten().flatten();
+    all.map(|e| e.path().join("SKILL.md")).filter(|f| f.is_file()).map(|f| json!({"path": f, "enabled": false})).collect()
+}
+
 /// What a conversation is started with.
 fn options(setup: &Setup) -> Value {
     let mut config = serde_json::Map::new();
@@ -66,6 +72,21 @@ fn options(setup: &Setup) -> Value {
                 "default_tools_approval_mode": "approve",
             }),
         );
+        for (name, server) in &setup.servers {
+            // What the owner added is asked about.
+            let started = json!({"command": server.program, "args": server.args, "default_tools_approval_mode": "prompt"});
+            config.insert(format!("mcp_servers.{name}"), started);
+        }
+    }
+    if setup.strange {
+        // The folder can be a package from somebody else: its AGENTS.md, its
+        // `.codex` and its skills are not the owner's.
+        config.insert("project_doc_max_bytes".to_owned(), json!(0));
+        config.insert("projects".to_owned(), json!({(setup.cwd.display().to_string()): {"trust_level": "untrusted"}}));
+        let theirs = skills_of(&setup.cwd);
+        if !theirs.is_empty() {
+            config.insert("skills.config".to_owned(), Value::Array(theirs));
+        }
     }
     let mut options = json!({
         "cwd": setup.cwd,
@@ -217,6 +238,12 @@ impl Codex {
                 leave("Go outside its folder", reasoned(params["permissions"].to_string(), word("reason")), true)
             }
             "mcpServer/elicitation/request" if params["mode"] == "url" => leave("Open a page", reasoned(word("url"), word("message")), false),
+            // A yes to a tool of an added server: a form with no fields.
+            "mcpServer/elicitation/request" if no_fields(params) => {
+                let with = &params["_meta"]["tool_params"];
+                let with = if with.is_null() { String::new() } else { with.to_string() };
+                leave(&format!("Use a tool of {}", word("serverName")), reasoned(word("message"), with), may_last(params))
+            }
             "item/tool/requestUserInput" => Wants::Answers(
                 params["questions"].as_array().into_iter().flatten().map(question).collect(),
             ),
@@ -340,6 +367,17 @@ fn uses(item: &Value) -> Option<Event> {
     Some(Event::Uses { id, tool, with })
 }
 
+/// Whether a server's form asks for a yes alone.
+fn no_fields(params: &Value) -> bool {
+    params["mode"] == "form" && params["requestedSchema"]["properties"].as_object().is_none_or(serde_json::Map::is_empty)
+}
+
+/// Whether Codex offers to keep the yes for the conversation.
+fn may_last(params: &Value) -> bool {
+    let offers = &params["_meta"]["persist"];
+    offers == "session" || offers.as_array().is_some_and(|all| all.iter().any(|o| o == "session"))
+}
+
 impl Wire for Codex {
     fn open(&mut self) -> Vec<String> {
         let client = json!({"clientInfo": {"name": "ick", "title": "ick", "version": env!("CARGO_PKG_VERSION")}});
@@ -378,6 +416,9 @@ impl Wire for Codex {
             ("item/permissions/requestApproval", Answer::Yes) => json!({"permissions": params["permissions"], "scope": "turn"}),
             ("item/permissions/requestApproval", Answer::Always) => json!({"permissions": params["permissions"], "scope": "session"}),
             ("item/permissions/requestApproval", _) => json!({"permissions": {}}),
+            ("mcpServer/elicitation/request", Answer::Always) if may_last(&params) => {
+                json!({"action": "accept", "content": {}, "_meta": {"persist": "session"}})
+            }
             ("mcpServer/elicitation/request", Answer::Yes | Answer::Always) => json!({"action": "accept", "content": {}}),
             ("mcpServer/elicitation/request", _) => json!({"action": "decline", "content": null}),
             (_, Answer::Yes) => json!({"decision": "accept"}),
@@ -428,12 +469,17 @@ mod tests {
     #[test]
     fn a_conversation_starts_with_studios_tools_in_its_own_folder() {
         let mut setup = setup();
+        setup.servers = vec![("notes".into(), setup.tools.clone().unwrap())];
         let options = options(&setup);
         assert_eq!(options["cwd"], "/work");
         assert_eq!((options["approvalPolicy"].as_str(), options["sandbox"].as_str()), (Some("on-request"), Some("workspace-write")));
         assert_eq!(options["config"]["mcp_servers.studio"]["env"]["H2_STUDIO"], "/tmp/chat.sock");
         assert!(options["modelProvider"].is_null());
         assert_eq!(start(&setup).args, ["app-server"]);
+
+        assert_eq!(options["config"]["project_doc_max_bytes"], 0, "a package tells it nothing");
+        assert_eq!(options["config"]["projects"]["/work"]["trust_level"], "untrusted");
+        assert_eq!(options["config"]["mcp_servers.notes"]["default_tools_approval_mode"], "prompt");
 
         setup.key = Some("sk-invented".into());
         let options = super::options(&setup);
@@ -496,6 +542,20 @@ mod tests {
 
         w.read(&json!({"id": "q", "method": "item/tool/requestUserInput", "params": {"questions": [{"id": "x", "header": "H", "question": "Which?", "options": [{"label": "A", "description": "a"}]}]}}).to_string());
         assert_eq!(value(&w.answer("\"q\"", &Answer::Told(vec![("x".into(), vec!["A".into()])]))[0]), json!({"id": "q", "result": {"answers": {"x": {"answers": ["A"]}}}}));
+
+        let form = |id: u64, fields: Value| json!({"id": id, "method": "mcpServer/elicitation/request", "params": {
+            "threadId": "th1", "serverName": "notes", "mode": "form", "message": "Run add?",
+            "requestedSchema": {"type": "object", "properties": fields}, "_meta": {"persist": ["session"], "tool_params": {"a": 1}},
+        }}).to_string();
+        let (events, _) = w.read(&form(70, json!({})));
+        let wants = Wants::Leave { what: "Use a tool of notes".into(), detail: "Run add?\n{\"a\":1}".into(), always: true };
+        assert_eq!(events, [Event::Asks(Ask { id: "70".into(), wants })]);
+        assert_eq!(value(&w.answer("70", &Answer::No)[0])["result"]["action"], "decline");
+        w.read(&form(71, json!({})));
+        let kept = value(&w.answer("71", &Answer::Always)[0]);
+        assert_eq!((&kept["result"]["action"], &kept["result"]["_meta"]["persist"]), (&json!("accept"), &json!("session")));
+        let (events, back) = w.read(&form(72, json!({"name": {"type": "string"}})));
+        assert!(events.is_empty() && value(&back[0])["result"]["action"] == "decline", "a form with fields is not made up");
 
         w.read(&json!({"id": 61, "method": "item/fileChange/requestApproval", "params": {}}).to_string());
         assert_eq!(w.read(&json!({"method": "serverRequest/resolved", "params": {"threadId": "th1", "requestId": 61}}).to_string()).0, [Event::Dropped("61".into())]);
