@@ -7,6 +7,7 @@ use std::cell::Cell;
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseCursor, StyleColor, TextCallbackData, Ui};
 
 use super::button::{Button, Tool};
+use super::colour::{ColourField, Kept};
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
@@ -349,18 +350,18 @@ impl<'a> TextField<'a> {
 
 /// The text box every field that is typed in shares. `trail` is kept
 /// clear at its right.
-struct Input<'a> {
-    id: &'a str,
-    tip: Tip<'a>,
-    hint: &'a str,
-    width: f32,
-    height: f32,
-    trail: f32,
-    secret: bool,
-    change: Change,
+pub(super) struct Input<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub hint: &'a str,
+    pub width: f32,
+    pub height: f32,
+    pub trail: f32,
+    pub secret: bool,
+    pub change: Change,
 }
 
-fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
+pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + look.width, y + look.height];
     let dl = theme::paint();
@@ -624,55 +625,9 @@ impl Vector<'_> {
     }
 }
 
-/// A colour: a swatch that opens the picker beside it, and its hex to
-/// type. A swatch dragged onto another copies its colour.
+/// A colour as the display shows it, in a field.
 pub(crate) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, change: Change, off: Option<&str>) -> bool {
-    let _off = theme::off(ui, off);
-    let mut moved = false;
-    let on = touch(ui, &format!("##{id}-swatch"), [size::FIELD * 1.6, size::FIELD], &tip);
-    let dl = theme::paint();
-    let [r, g, b] = *value;
-    fill(&dl, on.min, on.max, [r, g, b, 1.0]);
-    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
-    on.ring(ui, &dl, false);
-    let bytes = value.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    let mut hex = format!("#{:02X}{:02X}{:02X}", bytes[0], bytes[1], bytes[2]);
-    drag::carry(ui, &on, || Carried { what: Cargo::Colour(*value), name: hex.clone(), icon: Icon::Colour, picture: None, count: 1 });
-    let list = format!("##{id}-picker");
-    if on.clicked && off.is_none() {
-        menu::open_below(ui, &list, false);
-    }
-    if let Some(_picker) = menu::popup(ui, &list) {
-        moved |= ui.color_picker3("##picker", value);
-    }
-    if off.is_none()
-        && let Some(Carried { what: Cargo::Colour(c), .. }) =
-            drag::land(ui, on.min, on.max, |c| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Copy the colour here".into())))
-    {
-        *value = c;
-        moved = true;
-    }
-    ui.same_line_with_spacing(0.0, space::ICON);
-    let hex_id = format!("{id}-hex");
-    let name = format!("{} as hex", tip.name);
-    let hex_tip = Tip::new(&name, "Type it as #RRGGBB");
-    let w = (width - size::FIELD * 1.6 - space::ICON).max(1.0);
-    let look = Input { id: &hex_id, tip: hex_tip, hint: "#RRGGBB", width: w, height: size::FIELD, trail: 0.0, secret: false, change };
-    if input(ui, &look, &mut hex) && let Some(typed) = parse_hex(&hex) {
-        *value = typed;
-        moved = true;
-    }
-    moved
-}
-
-/// `#RRGGBB`, with or without its mark.
-fn parse_hex(words: &str) -> Option<[f32; 3]> {
-    let digits = words.trim().trim_start_matches('#');
-    if digits.len() != 6 {
-        return None;
-    }
-    let n = u32::from_str_radix(digits, 16).ok()?;
-    Some([16, 8, 0].map(|shift| ((n >> shift) & 0xff) as f32 / 255.0))
+    ColourField::new(id, tip, width, Kept::Screen).change(change).off(off).show(ui, value).changed
 }
 
 /// A slider between two ends: a press jumps there and a drag follows, a
@@ -992,14 +947,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_colour_is_typed_as_hex() {
-        assert_eq!(parse_hex("#FF0000"), Some([1.0, 0.0, 0.0]));
-        assert_eq!(parse_hex(" 00ff00 "), Some([0.0, 1.0, 0.0]));
-        assert_eq!(parse_hex("#FFF"), None);
-        assert_eq!(parse_hex("#GG0000"), None);
-    }
-
-    #[test]
     fn a_reference_takes_only_its_classes() {
         let tag = |class: &str| Carried {
             what: Cargo::Tag { path: "objects\\warthog".into(), class: class.into() },
@@ -1022,7 +969,7 @@ mod tests {
         };
         assert_eq!(field.judge(&tag("hlmt")), Some(Ok("Use as model".into())));
         assert_eq!(field.judge(&tag("snd!")), Some(Err("It takes hlmt, not snd!".into())));
-        let colour = Carried { what: Cargo::Colour([0.0; 3]), ..tag("hlmt") };
+        let colour = Carried { what: Cargo::Colour(super::super::colour::Colour::default()), ..tag("hlmt") };
         assert_eq!(field.judge(&colour), None);
     }
 }

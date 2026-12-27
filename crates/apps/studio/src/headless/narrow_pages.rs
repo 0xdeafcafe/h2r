@@ -2,7 +2,7 @@
 //! (docs/apps/studio/ui-quality-gate.md, "Narrow pages"), drawn headless
 //! at 900x640 and 1280x800 with the gate's geometry, text and control
 //! checks, each scoped to the page's own windows: Captures' head, UI
-//! Screens with a screen picked, Environment's sun, and the document strip
+//! Screens with a screen picked, the World's Sky, and the document strip
 //! with every link page open. One PNG each in `<temp>/studio-frame-shots/`.
 use super::*;
 use crate::app::level_tab::LevelTab;
@@ -87,12 +87,12 @@ fn ui_screens_wraps_its_controls_and_fits_the_picture() {
     drop(turn);
 }
 
-/// Environment's sweep and speeds take a row under the sun ball, so no
-/// speed runs under the scrollbar (the review's finding 5).
+/// The Sky tool's pane keeps its day, its clock and its bands inside its
+/// width, so nothing runs under the scrollbar (the review's finding 5).
 #[test]
-fn environment_shows_every_daylight_speed() {
+fn the_sky_keeps_its_rows_off_the_scrollbar() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let t = crate::app::shell_tests::Temp::new("narrow-environment");
+    let t = crate::app::shell_tests::Temp::new("narrow-sky");
     super::tests::browser_tree(&t.0.join("data"));
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -104,16 +104,16 @@ fn environment_shows_every_daylight_speed() {
             crate::app::shell_tests::registry(),
         );
         app.choose_level_tab(LevelTab::Environment);
-        checked(&mut h, &mut app, "environment", &["level-light"], |_| {});
+        checked(&mut h, &mut app, "sky", &["pane-world-sky"], |_| {});
     }
     drop(turn);
 }
 
-/// With every link page open the strip folds the switches to glyphs; each
-/// keeps its own glyph and its word as its control's name (the review's
-/// finding 3).
+/// With every link page open some tabs have no room on the strip. Each one
+/// on it keeps its word as its name, and Open documents lists them all.
 #[test]
-fn the_strip_names_every_destination_when_it_folds_to_glyphs() {
+fn every_open_page_is_named_on_the_strip_or_in_its_list() {
+    use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("narrow-strip");
     super::tests::browser_tree(&t.0.join("data"));
@@ -132,14 +132,24 @@ fn the_strip_names_every_destination_when_it_folds_to_glyphs() {
         checked(&mut h, &mut app, "strip", &["##document-tabs"], |h| {
             for link in LinkPage::ALL {
                 let id = format!("###page-{}", link.key());
-                let control = h.controls.iter().find(|d| d.label.ends_with(&id));
-                assert!(
-                    control.is_some_and(|d| d.label.contains(link.title())),
-                    "{size:?}: {} is not named on the strip: {control:?}",
-                    link.title()
-                );
+                if let Some(tab) = h.scene.items.iter().find(|i| i.window.contains("##document-tabs") && i.label.ends_with(&id)) {
+                    assert!(tab.label.contains(link.title()), "{size:?}: {} is not named on its tab: {}", link.title(), tab.label);
+                }
             }
         });
+        h.step(&mut app, &Step::Click("##document-overflow".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        let rows = |h: &Headless| -> Vec<String> { h.scene.items.iter().map(|i| i.label.clone()).filter(|l| l.contains("###menu-page-")).collect() };
+        let mut listed = rows(&h);
+        // In a low window the list scrolls.
+        let row = listed.first().expect("the list is open").clone();
+        h.step(&mut app, &Step::Hover(row)).unwrap();
+        h.step(&mut app, &Step::Wheel(-100.0)).unwrap();
+        listed.extend(rows(&h));
+        for link in LinkPage::ALL {
+            let id = format!("###menu-page-{}", link.key());
+            assert!(listed.iter().any(|l| l.ends_with(&id) && l.contains(link.title())), "{size:?}: {} is not in the list: {listed:?}", link.title());
+        }
     }
     drop(turn);
 }

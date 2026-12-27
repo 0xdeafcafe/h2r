@@ -36,6 +36,7 @@ use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -74,10 +75,9 @@ fn front(app: &App, page: Page) -> Option<Front> {
     if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
-    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let (link, key) = tag::front(app)?;
     let effect = key.group == EFFE;
-    let lens = if effect { "effect" } else { alone::lens_of(key.group)? };
-    if frame::tab_of(&link.address, &link.lens) != lens {
+    if !(effect || alone::opens(key.group)) || frame::tab_of(&link.address, &link.lens) != "effect" {
         return None;
     }
     Some(match tag::entry(app) {
@@ -291,7 +291,7 @@ impl EffectScreen {
             let from = doc.tags().iter().find(|t| t.group == EFFE && t.name == path).map(|t| t.id);
             cx.actions.extend(from.map(|from| Action::Effect(EffectAction::StartFrom { tag, from })));
         }
-        ui.set_cursor_screen_pos([x, y + h]);
+        end_at(ui, [x, y + h]);
     }
 
     /// What is let go over the picture starts where the clock is.

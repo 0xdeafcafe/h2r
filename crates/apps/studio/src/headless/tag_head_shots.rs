@@ -204,10 +204,11 @@ fn the_status_bar_says_the_selection_problems_and_live() {
     h.frames(&mut app, 4).unwrap();
     open(&mut h, &mut app, slot2(), "data");
     // The bar is under the form, the window's full width.
-    let (bar, _) = h.scene.find("win:###status-tag").expect("the status bar");
+    let (bar, _) = h.scene.find("win:##status-row").expect("the status bar");
     assert!((bar[3] - bar[1] - crate::ui::kit::tokens::size::STATUS).abs() < 0.5, "{bar:?}");
     let (page, _) = h.scene.find("win:###screen-tag").expect("the form");
     assert!(bar[1] >= page[3] - 0.5, "under the form: {bar:?} {page:?}");
+    h.scene.find("##status-row>###live").expect("whether the game takes the edits");
     h.screenshot(&mut app, 4, &shots().join("tag-status-bar.png")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }

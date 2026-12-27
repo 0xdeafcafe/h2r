@@ -39,6 +39,10 @@ pub trait Assets {
     fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _map: &str) -> Result<Vec<TagKey>, take::Why> {
         Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from")))
     }
+    /// The tags of the map `map`, for what is cut out of it: a sky's pieces.
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        Err(format!("this build has no tag tree to read {map} from"))
+    }
 }
 
 /// A tag tree to take other maps' tags from, for a build with no asset
@@ -56,6 +60,10 @@ impl Assets for Takes {
 
     fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str) -> Result<Vec<TagKey>, take::Why> {
         take::add(&self.0, set, key, from, map)
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        take::another(&self.0, map)
     }
 }
 
@@ -178,6 +186,11 @@ impl Assets for OfMap<'_> {
             Some(tree) => take::add(tree, set, key, from, map),
             None => Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         }
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        let tree = self.tree.as_ref().ok_or_else(|| format!("this build has no tag tree to read {map} from"))?;
+        take::another(tree, map)
     }
 }
 

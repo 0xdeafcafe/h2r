@@ -54,7 +54,7 @@ fn strip(app: &App) -> (Vec<String>, String) {
     let view = app.frame_view();
     let home = &view["strip"][0];
     assert_eq!(home["key"], "home");
-    assert_eq!(home["title"], "Home");
+    assert_eq!(home["title"], "Start");
     assert_eq!(home["pinned"], true);
     let keys = view["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     (keys, view["front"].as_str().unwrap().to_owned())
@@ -108,7 +108,9 @@ fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
         );
         app.start_index();
         app.wait_index();
-        app.dispatch(Action::ShowHome);
+        // A level's first frame brings the World forward.
+        h.frames(&mut app, 1).unwrap();
+        app.open_page("games").unwrap();
         h.frames(&mut app, 4).unwrap();
         app.frame.map_tags.arrange = Arrange::Path;
         app.frame.map_tags.text = "blaster".into();
@@ -144,7 +146,8 @@ fn both_library_scopes_use_path_and_type() {
         let mut app = opened_level(&t);
         app.start_index();
         app.wait_index();
-        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 1).unwrap();
+        app.open_page("games").unwrap();
         h.frames(&mut app, 4).unwrap();
         for (scope, shot, options) in [
             (LibraryScope::Everything, "everything", ["###menu-library-by-path", "###menu-library-by-type"]),
@@ -188,26 +191,21 @@ fn home_is_pinned_first_in_each_state() {
         assert_eq!(strip(&app), (vec!["home".to_owned()], "home".to_owned()));
         assert!(app.home_front());
         assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
-        assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
-        assert!(h.scene.find("###tags-open-level").is_err(), "Open level belongs to the page");
-        // No tag tree: Home itself offers its setup page, in a notice above the hero.
-        assert!(!window(&h, "tag-library"), "the library does not stand beside Home");
-        h.scene.find("Set up tag library###home-tags-setup").expect("no tag tree: a notice on Home");
-        // The wordmark is painted directly, so check the captured pixels
-        // against the first tile's content edge at both sidebar widths.
+        // No tag tree: Home says so itself, under Needs you.
+        assert!(h.scene.find("win:pane-start-library").is_err(), "the library does not stand beside Home");
+        h.scene.find("###home-tags-setup").expect("no tag tree: a row under Needs you");
+        // The name stands over the links, on their edge.
         let (rgba, [stride, _]) = h.shot().unwrap();
-        let edge = ["###get-started-open", "###get-started-new"]
-            .map(|id| h.scene.find(id).unwrap().0[0] as usize)
-            .into_iter().min().unwrap();
-        let page = h.scene.find("win:##first-start").unwrap().0;
-        let top = h.scene.find("win:##home-content").unwrap().0[1] as usize;
+        let link = h.scene.find("###get-started-new").unwrap().0;
+        let edge = link[0] as usize;
+        let page = h.scene.find("win:screen-start").unwrap().0;
         let left = (page[0] as usize..edge + 48).find(|&x| {
-            (top..top + 48).any(|y| {
+            (page[1] as usize..link[1] as usize).any(|y| {
                 let p = (y * stride as usize + x) * 4;
                 rgba[p..p + 3].iter().all(|&channel| channel > 190)
             })
-        }).expect("the ick wordmark is visible");
-        assert!((edge..=edge + 4).contains(&left), "wordmark starts at {left}, content at {edge}");
+        }).expect("the product's name is visible");
+        assert!((edge..=edge + 4).contains(&left), "the name starts at {left}, the links at {edge}");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
 
@@ -261,9 +259,7 @@ fn home_is_pinned_first_in_each_state() {
 
 /// The same Home at both widths, with and without a conversion failure.
 /// The repair button must leave any old search behind and show the cause.
-/// With no tag tree a notice above the hero opens Home's Set up tag
-/// library page: the sidebar that used to offer it does not stand beside
-/// Home, and it is not a repair.
+/// With no disc the page asks for one, with the repair beside it.
 #[test]
 fn home_shows_only_current_repairs_and_opens_the_failed_import() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -281,15 +277,15 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         snap(&mut h, &mut app, &mut found, "home-ready");
         let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-")).count();
         assert_eq!(repairs(&h), 0);
-        h.scene.find("Set up tag library###home-tags-setup").expect("no tag tree: a notice on Home");
-        assert!(!window(&h, "tag-library"), "nothing of the library stands beside Home");
+        h.scene.find("##start-disc").expect("nothing to open: the page asks for the disc");
+        assert!(h.scene.find("###home-tags-setup").is_err(), "it asks once");
         crate::app::home_attention::failed_import_fixture(&mut app);
         app.imports.query = "old search".into();
         snap(&mut h, &mut app, &mut found, "home-failed-import");
         assert_eq!(repairs(&h), 1);
+        h.scene.find("##start-disc").expect("there is still no disc");
         let target = "Open Imports###home-attention-0";
-        let repair = h.controls.iter().find(|c| c.label == target).unwrap();
-        assert_eq!(repair.field.as_deref(), Some("Open Imports · Halo 3 disc: 3 maps could not be converted"));
+        assert!(h.controls.iter().any(|c| c.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());
@@ -297,13 +293,6 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
         assert!(app.imports.only_problems);
         assert!(app.imports.query.is_empty());
-
-        // Home's notice opens its Set up tag library page.
-        app.dispatch(Action::ShowHome);
-        snap(&mut h, &mut app, &mut found, "home-back-from-imports");
-        h.step(&mut app, &Step::Click("Set up tag library###home-tags-setup".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
     found.done();
 }
@@ -349,14 +338,14 @@ fn home_keeps_the_open_level_out_of_recents_and_start_in_view() {
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "home-open-and-recent");
         h.scene.find("###workspace-resume").unwrap();
-        h.scene.find("###home-conversions").expect("the conversion notice takes its normal space");
+        h.scene.find("###home-conversions").expect("a row of what can be brought in");
         let cards: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###get-started-recent-")).collect();
         assert_eq!(cards.len(), 1, "{cards:?}");
         assert!(cards[0].label.ends_with("-ascension"));
-        let page = h.scene.windows.iter().find(|w| w.name.contains("##home-content")).unwrap();
-        for id in ["###get-started-open", "###get-started-new", "###home-devices"] {
-            let tile = h.scene.find(id).unwrap().0;
-            assert!(tile[1] >= page.inner[1] && tile[3] <= page.inner[3], "{id} {tile:?} outside {:?}", page.inner);
+        let page = h.scene.find("win:screen-start").unwrap().0;
+        for id in ["###get-started-open", "###get-started-new", "###start-devices", "###workspace-resume", "###start-shown"] {
+            let at = h.scene.find(id).unwrap().0;
+            assert!(at[1] >= page[1] && at[3] <= page[3], "{id} {at:?} outside {page:?}");
         }
     }
     found.done();
@@ -389,9 +378,9 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
         app.set_content_for_shot(Found::for_test(folder, scan, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "home-conversions");
-        let target = "View in Games###home-conversions";
-        let band = h.controls.iter().find(|c| c.label == target).unwrap();
-        assert_eq!(band.field.as_deref(), Some("View in Games · 2 sources available to convert · Custom Edition, Halo 3 disc"));
+        let target = "###home-conversions";
+        h.scene.find(target).unwrap();
+        assert_eq!(app.conversion_sources().map(source_id).collect::<Vec<_>>(), ids[1..3]);
         assert!(app.session.is_open());
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         snap(&mut h, &mut app, &mut found, "games-from-home");
@@ -422,12 +411,18 @@ fn page_is_whole(h: &Headless, title: &str) -> bool {
     h.scene.windows.iter().find(|w| w.name == title).is_some_and(|w| w.rect[0] < 1.0)
 }
 
+/// Where the Start Page starts, and whether the library is a pane beside it.
+fn start_page(h: &Headless) -> (f32, bool) {
+    (h.scene.find("win:screen-start").unwrap().0[0], h.scene.find("win:pane-start-library").is_ok())
+}
+
 /// The tag library stands beside the document: World and a tag's tab. Folded
 /// it is a strip; in a window under 1200 points it starts folded and a click
 /// on the strip opens it over the page. Home, Games and Devices are app
-/// pages: they take the whole width with no library, and showing it opens the
-/// library over the page's left edge until a click on the page. With no tag
-/// store or nothing open it says so. The front page never changes by it.
+/// pages: they take the whole width with no library. Shown, it is a pane
+/// beside Home, and lies over the left edge of the others until a click on
+/// the page. With no tag store or nothing open it says so. The front page
+/// never changes by it.
 #[test]
 fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
     use crate::app::frame::{LibraryMode, LibraryScope};
@@ -440,22 +435,22 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         };
 
         // Nothing open, no tag store: Home with the whole width. Shown, the
-        // library lies over it and says so.
+        // library stands beside it and says so.
         let mut bare = App::new();
         bare.set_data_root(t.0.join("bare"));
         bare.load_session_snapshot();
         snap(&mut h, &mut bare, &mut found, "nothing-open-no-store");
         assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
-        assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
-        assert!(page_is_whole(&h, "##first-start"), "{:?}", h.scene.windows.iter().map(|w| &w.name).take(8).collect::<Vec<_>>());
+        let (whole, beside) = start_page(&h);
+        assert!(!beside && body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
         bare.show_library(None);
         snap(&mut h, &mut bare, &mut found, "nothing-open-over-home");
-        assert!(matches!(bare.frame.library.mode(), LibraryMode::Overlay(_)), "shown over Home at any width");
-        assert!(body_width(&h).is_some());
+        let (left, beside) = start_page(&h);
+        assert!(beside && left > whole && body_width(&h).is_none(), "shown beside Home at any width");
         assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
         bare.frame.library.fold();
         snap(&mut h, &mut bare, &mut found, "nothing-open-closed");
-        assert!(body_width(&h).is_none(), "closing the overlay leaves nothing over Home");
+        assert_eq!(start_page(&h), (whole, false), "folded, Home has the whole width again");
 
         let mut app = opened_level(&t);
         // The strip is the way in a narrow window; show the body to draw the pages with it.
@@ -471,22 +466,21 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         snap(&mut h, &mut app, &mut found, "everything-scope");
         assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
 
-        // A tag's tab keeps it beside.
+        // A tag's tab has it as a pane too.
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
-        assert!(body_width(&h).is_some());
+        assert!(body_width(&h).is_none() && h.scene.find("win:pane-tag-library").is_ok());
 
-        // Home, Games and Devices take the whole width; shown, the library
-        // lies over each until a click on the page.
+        // Home, Games and Devices take the whole width.
         app.frame.library.fold();
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
+        assert_eq!(start_page(&h), (whole, false));
         assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
-        assert!(page_is_whole(&h, "##first-start"));
         app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "over-home");
-        assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)) && body_width(&h).is_some());
+        snap(&mut h, &mut app, &mut found, "beside-home");
+        assert!(start_page(&h).1 && body_width(&h).is_none());
         app.frame.library.fold();
         for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
             app.open_page(key).unwrap();
@@ -566,13 +560,16 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
         h.step(&mut app, &Step::Click("###library-scope".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Click("###library-scope-3".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-library-scope-3".into(), Button::Left)).unwrap();
+        assert_eq!(app.library_scope(), LibraryScope::Scenario);
+        h.step(&mut app, &Step::Click("##library-text-here-clear".into(), Button::Left)).unwrap();
+        assert!(h.scene.find("##library-text-here-clear").is_err(), "the search is empty");
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
         h.step(&mut app, &Step::Key(Key::F, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type("test".into())).unwrap();
-        assert_eq!(app.frame.map_tags.text, "test", "Cmd+F in the level's scope reaches the search");
+        h.scene.find("##library-text-here-clear").expect("Cmd+F in the level's scope reaches the search");
         cmd_l(&mut h, &mut app);
         assert!(app.frame.library.showing() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);

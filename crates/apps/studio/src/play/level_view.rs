@@ -17,15 +17,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ::content::plants_doc::PlantRow;
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
+use sky_edit::Veils;
+
 
 use self::compare::Comparison;
 use self::edits::{Edits, Painting};
@@ -124,10 +125,15 @@ struct Wanted {
     size: Option<[u32; 2]>,
     /// The placements of the level that opened at this `world_rev`.
     place: Option<(u64, Vec<Placement>)>,
+    /// The creatures that go about that level.
+    life: Option<(u64, Vec<Placement>)>,
     /// The open level's bitmaps being painted, by tag; none lets one go.
     images: BTreeMap<u32, Option<Painting>>,
     /// What the level that opened at this `world_rev` wears.
     dress: Option<(u64, Worn)>,
+    /// The air and mist of the level that opened at this `world_rev`; none
+    /// for its own.
+    air: Option<(u64, Option<Arc<Veils>>)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
@@ -148,7 +154,9 @@ impl Wanted {
             || self.look.is_some()
             || self.size.is_some()
             || self.place.is_some()
+            || self.life.is_some()
             || self.dress.is_some()
+            || self.air.is_some()
             || self.ground.is_some()
             || self.plants.is_some()
             || !self.images.is_empty()
@@ -159,7 +167,8 @@ impl Wanted {
     fn merge(&mut self, mut newer: Wanted) {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
-                (self.place, self.dress, self.ground, self.plants, self.pose) = (None, None, None, None, None);
+                (self.place, self.life, self.dress, self.air) = (None, None, None, None);
+                (self.ground, self.plants, self.pose) = (None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -168,7 +177,9 @@ impl Wanted {
         self.look = newer.look.or(self.look.take());
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
+        self.life = newer.life.or(self.life.take());
         self.dress = newer.dress.or(self.dress.take());
+        self.air = newer.air.or(self.air.take());
         self.ground = match (self.ground.take(), newer.ground) {
             (Some((on, mut waits)), Some((world, laid))) if on == world => {
                 waits.merge(laid);
@@ -330,6 +341,11 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         {
             let _ = call(&mut client, control, wire::method::PLACE, json!(PlaceParams { serial, placements }))?;
         }
+        if let Some((world, placements)) = wanted.life
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let _ = call(&mut client, control, wire::method::LIFE, json!(PlaceParams { serial, placements }))?;
+        }
         if let Some((world, worn)) = wanted.dress
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
@@ -339,6 +355,12 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                 }
                 Err(why) => control.said().refused = Some(why),
             }
+        }
+        if let Some((world, air)) = wanted.air
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let air = air.map(|air| Veils::clone(&air));
+            let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air }))?;
         }
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
@@ -407,7 +429,7 @@ fn dress(files: &Path, serial: u64, worn: &Worn) -> Result<DressParams, String> 
         [] => None,
         pools => Some(write("water.json", &serde_json::to_vec(pools).map_err(|e| e.to_string())?)?),
     };
-    Ok(DressParams { serial, sky, fog: dressing.fog, water })
+    Ok(DressParams { serial, sky, water })
 }
 
 /// The running process and its picture. Dropping it ends both.
@@ -513,17 +535,47 @@ impl Process {
     }
 }
 
+/// How often the creatures on the move are given: each time the process
+/// lays all the level's things out anew.
+const LIFE_EVERY: Duration = Duration::from_millis(50);
+/// Where the creatures' places in their block begin, clear of the level's
+/// own placements of it.
+const LIFE_FROM: usize = 0x4000;
+
+/// The flocks' creatures for the process, when it lacks them as they are.
+fn life(life: &crate::app::creatures::life::Life, sent: Option<(u64, Instant)>, now: Instant) -> Option<Vec<Placement>> {
+    let due = match sent {
+        // A level with none was never told of any.
+        None => !life.shown().is_empty(),
+        Some((serial, at)) => serial != life.serial() && now.saturating_duration_since(at) >= LIFE_EVERY,
+    };
+    let of = |(n, one): (usize, &crate::app::creatures::life::Shown)| {
+        Some(Placement {
+            block: scenario_edit::BlockKind::Creatures.name().into(),
+            index: LIFE_FROM + n,
+            position: one.at,
+            axes: one.axes,
+            scale: one.size,
+            object: one.tag?.0,
+        })
+    };
+    due.then(|| life.shown().iter().enumerate().filter_map(of).collect())
+}
+
 /// What the process was last told of the open level.
 #[derive(Debug, Default)]
 struct Sent {
     /// `Session::world_rev`: another level opened.
     world: Option<u64>,
     placements: Option<u64>,
+    /// The preview of the flocks it was last given, and when.
+    life: Option<(u64, Instant)>,
     look: Option<LevelLook>,
     dress: Worn,
+    air: Option<Arc<Veils>>,
     /// It has a height sheet.
     ground: bool,
-    plants: BTreeMap<(String, bool), Arc<Vec<PlantRow>>>,
+    plants: plants::Sets,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }
@@ -853,7 +905,9 @@ impl LevelView {
             // The open clears the process's camera, placements, images,
             // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
+            self.sent.air = None;
             self.sent.ground = false;
+            self.sent.life = None;
             self.sent.plants.clear();
             self.edits = Edits::default();
             self.sent.world = Some(world);
@@ -869,12 +923,20 @@ impl LevelView {
             self.sent.dress = inputs.dressing.clone();
             wanted.dress = Some((world, inputs.dressing));
         }
+        if self.sent.air != inputs.air {
+            self.sent.air = inputs.air.clone();
+            wanted.air = Some((world, inputs.air));
+        }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
         wanted.plants = plants::Laid::of(app, &mut self.sent.plants).map(|laid| (world, laid));
         let revision = app.session.placement_rev();
         if self.sent.placements != Some(revision) {
             self.sent.placements = Some(revision);
             wanted.place = Some((world, app.session.markers().iter().filter_map(Placement::of).collect()));
+        }
+        if let Some(living) = life(&app.creatures.life, self.sent.life, now) {
+            self.sent.life = Some((app.creatures.life.serial(), now));
+            wanted.life = Some((world, living));
         }
         if let Some(size) = size.filter(|s| self.sent.size != Some(*s)) {
             let held = self.sizing.filter(|(s, _)| *s == size).unwrap_or((size, now));
@@ -909,7 +971,12 @@ impl Play {
         crate::app::environment::level_docs::tick(app, timeline::host_clock::Instant::now());
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
+        if app.creatures_go(now) {
+            crate::perf::keep_drawing("creatures");
+        }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
+        // The running game has the creatures of its own copy.
+        app.creatures.drawn = !self.picture_shown(app) && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.
         app.place_tools.plants_drawn =

@@ -299,10 +299,11 @@ impl Cx<'_, '_> {
         let key = (self.tag, group[0].address);
         let focus = self.st.focus_target.filter(|(tag, _)| *tag == self.tag).map(|(_, a)| a);
         let marked = group.iter().any(|r| r.edited || r.live.is_some());
-        // The toggle, an element nothing names and a focus open it every
-        // frame (row::opens with the marks left out).
-        let forced = self.st.settings.unnamed || no_names || group.iter().any(|r| focus == Some(r.address));
-        let reveal = self.st.reveal_foot.take_if(|k| *k == key).is_some();
+        // The toggle and an element nothing names open it every frame. A
+        // focus ends with the frame that shows its row, so it opens it once
+        // (row::opens with the marks left out).
+        let forced = self.st.settings.unnamed || no_names;
+        let reveal = self.st.reveal_foot.take_if(|k| *k == key).is_some() || group.iter().any(|r| focus == Some(r.address));
         if reveal || (marked && !self.st.auto_opened.contains(&key)) {
             self.st.unnamed_open.insert(key);
         }

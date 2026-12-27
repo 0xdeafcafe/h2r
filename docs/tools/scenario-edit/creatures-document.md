@@ -1,6 +1,6 @@
 # The creatures document
 
-Status: Built as data: a level's flocks are read, edited as undo steps, kept in a document and built into the map.
+Status: Built: a level's flocks are read, edited as undo steps, kept in a document and built into the map. Studio's tool for them is [creatures.md](../../apps/studio/creatures.md).
 Code: `crates/formats/content/src/creatures_doc.rs` (`CreaturesDoc`, `Flock`, `NUMBERS`, `Rule`, `MANNERS`), `crates/tools/scenario-core/src/scenario/flocks.rs` (`FlockState`), `crates/tools/scenario-edit/src/session/flocks.rs` (`Session::edit_flocks`), `crates/tools/workspace/src/creatures_item.rs` (the build). Tests: beside each.
 Switch: none.
 
@@ -149,6 +149,7 @@ fish, herd, swarm, passing through). They are this project's own.
 
 ## Related
 
+- [creatures.md](../../apps/studio/creatures.md): the Creature tool, its graph, the preview, the play copy and the calls.
 - [level-document.md](level-document.md): the placements and trigger volumes.
 - [plants-document.md](plants-document.md): the other document beside it.
 - [Halo 3's creatures and flocks](../../games/h3/scenario.md#creatures-and-flocks): what the importer makes of a Halo 3 flock.

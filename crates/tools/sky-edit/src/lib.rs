@@ -5,6 +5,10 @@
 //!   before it, fog, weather and wind. [`Op`] changes it, and gives the op
 //!   that undoes it.
 //! - [`dial`]: every number and colour of it by name, for a panel.
+//! - [`arrange`]: what is done to its layers in a list, one or many.
+//! - [`turn`]: the sky, or a layer of it, dragged round.
+//! - [`piece`]: [`Piece`], scenery that is a shape: cut from a sky of the
+//!   game's by name, or a mesh of the map's own, and how it stands.
 //! - [`day`]: the clock, and where the sun stands at an hour.
 //! - [`now`]: [`Now`], the sky at one moment, and its colour any way one
 //!   looks.
@@ -12,7 +16,10 @@
 //! - [`panorama`]: a sky as one picture: read, mended at its seam and poles,
 //!   painted on, or drawn from layers.
 //! - [`light`]: the light a sky gives the map, so the two match.
-//! - [`air`]: fog areas, rain, snow and wind.
+//! - [`air`]: the fog of the air, rain, snow and wind.
+//! - [`mist`]: mist over a level, and all of its fog as an eye sees it
+//!   ([`Veils`]).
+//! - [`fogs`]: air and mist to start from.
 //! - [`presets`]: skies to start from.
 //! - [`game`]: what of it a running game takes today, and what it cannot
 //!   draw.
@@ -24,27 +31,38 @@
 //! The crate opens no file, starts no thread and knows no window.
 
 pub mod air;
+pub mod arrange;
 pub mod art;
 pub mod day;
 pub mod dial;
 pub mod doc;
+pub mod fogs;
 pub mod game;
 pub mod light;
+pub mod mist;
 pub mod now;
 pub mod panorama;
+pub mod piece;
 pub mod presets;
+pub mod turn;
 
-pub use air::{Air, Area, Fall, Falls, Fog, Lightning, Low, Ramp, Shape, Strike, Tint, Volume, Weather, Wind};
+pub use air::{
+    Air, Area, Beyond, Fall, Falls, Fog, Frame, Lightning, Low, Ramp, Ramps, Shape, Sight, Standing, Strike, Tint,
+    Volume, Weather, Wind,
+};
+pub use arrange::Clip;
 pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
 pub use doc::{
-    Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Model, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
+    Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
 };
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
+pub use mist::{Plane, Sheets, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
+pub use piece::{Cut, GameCut, Piece, Stands};
 
 /// A number that may change over the day, keyed by the hour.
 pub type Number = key_curves::Keyed<f32>;
@@ -130,7 +148,7 @@ pub fn angles(way: Vec3) -> [f32; 2] {
 }
 
 /// Degrees from one way to another.
-pub(crate) fn apart(a: Vec3, b: Vec3) -> f32 {
+pub fn apart(a: Vec3, b: Vec3) -> f32 {
     let c = cross(a, b);
     dot(c, c).sqrt().atan2(dot(a, b)).to_degrees()
 }

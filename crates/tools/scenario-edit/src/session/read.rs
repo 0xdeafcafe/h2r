@@ -257,6 +257,8 @@ pub fn read_map_offering(
         history: History::default(),
         saved: Changes::default(),
         saved_plants: Default::default(),
+        saved_fog: Default::default(),
+        opened_plants: Default::default(),
         world,
         world_failed,
         water,

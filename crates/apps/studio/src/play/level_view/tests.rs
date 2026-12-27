@@ -43,17 +43,17 @@ fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
 /// files the process reads.
 #[test]
 fn what_the_map_wears_crosses_as_files() {
-    use level_picture::dress::{Dome, Dressing, Haze, Pool};
+    use level_picture::dress::{Dome, Dressing, Pool};
     let t = Temp::new("level-view-dress");
     let pool = Pool { colour: [0.1; 3], clarity: 2.0, ripples: 0.0, shine: 0.0, corners: vec![[0.0; 5]; 3], triangles: vec![[0, 1, 2]] };
     let worn = Dressing {
         sky: Some(Dome { width: 2, height: 1, rgba: vec![7; 8] }),
-        fog: Some(Haze::CLEAR),
+
         water: vec![pool.clone()],
     };
     let worn = Worn(Some(Arc::new(worn)));
     let params = dress(&t.0, 4, &worn).unwrap();
-    assert_eq!((params.serial, params.fog), (4, Some(Haze::CLEAR)));
+    assert_eq!(params.serial, 4);
     assert_eq!(std::fs::read(params.sky.unwrap().file).unwrap(), [7; 8]);
     let water: Vec<Pool> = serde_json::from_slice(&std::fs::read(params.water.unwrap()).unwrap()).unwrap();
     assert_eq!(water, [pool]);
@@ -61,8 +61,13 @@ fn what_the_map_wears_crosses_as_files() {
 
     let mut wanted = Wanted { dress: Some((1, worn)), ..Default::default() };
     assert!(wanted.tells());
+    let mut hazy = Wanted { air: Some((1, Some(Arc::new(Veils::default())))), ..Default::default() };
+    assert!(hazy.tells(), "clear air is not the level's own");
+    hazy.merge(Wanted { air: Some((1, None)), ..Default::default() });
+    assert_eq!(hazy.air, Some((1, None)), "its own again");
+    wanted.merge(hazy);
     wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
-    assert!(wanted.dress.is_none(), "another level wears its own");
+    assert!(wanted.dress.is_none() && wanted.air.is_none(), "another level wears its own");
 }
 
 /// The open level's edited copy leaves what waits for the level.
@@ -328,4 +333,40 @@ fn a_level_view_that_is_off_says_so_and_shows_nothing() {
     assert!(!view.enabled, "tests start no process");
     assert!(!view.shows(0) && !view.coming(0));
     assert_eq!(view.json(0)["state"], "off");
+}
+
+/// The flocks' creatures go to the process when it lacks them, and no
+/// oftener than it can lay them out.
+#[test]
+fn creatures_go_to_the_process_as_they_move() {
+    use ::content::creatures_doc::Manner;
+    use crate::app::{Action, CreatureAction};
+    let t = Temp::new("level-view-life");
+    let map = t.0.join("example.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"crea")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.edits_to_target();
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.sync_tags();
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    app.creatures_go(at(0));
+    assert_eq!(life(&app.creatures.life, None, at(0)), None, "a level with none is told of none");
+
+    let area = scenario_edit::volumes::Frame { origin: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], size: [12.0, 12.0, 6.0] };
+    app.creature_apply(CreatureAction::Hold { creature: None, manner: Manner::from_id("birds") }).unwrap();
+    app.creature_apply(CreatureAction::Add { name: None, area }).unwrap();
+    app.creatures_go(at(10));
+    let first = life(&app.creatures.life, None, at(10)).unwrap();
+    assert!(!first.is_empty() && first.iter().all(|p| p.index >= LIFE_FROM && p.marker().is_ok()));
+    let sent = Some((app.creatures.life.serial(), at(10)));
+    assert_eq!(life(&app.creatures.life, sent, at(900)), None, "they stand");
+
+    app.creatures.on = true;
+    app.creatures_go(at(910));
+    app.creatures_go(at(960));
+    assert_eq!(life(&app.creatures.life, sent, at(30)), None, "it was told a moment ago");
+    assert_ne!(life(&app.creatures.life, sent, at(960)), Some(first));
 }

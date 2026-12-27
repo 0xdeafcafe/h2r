@@ -1,10 +1,9 @@
 //! Bitmap, model and sound previews shared by the tag form, the command pane
 //! and the hover card ([`Card`]) every tag list and reference row offers to
 //! (docs/apps/studio/frame.md, "Tag hover card").
-use std::cell::RefCell;
 use std::sync::Arc;
 
-use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
+use dear_imgui_rs::{Key, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
@@ -19,6 +18,10 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
+use super::peek::{CARD_W, card_pos, words};
+pub(crate) use super::peek::{PeekKind, offer, offer_keyboard, peek_kind};
+#[cfg(test)]
+use super::peek::place_line;
 
 type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey, u64, Option<u64>, bool);
 
@@ -316,24 +319,11 @@ impl Visual {
 /// `draft` is a bitmap shown from its Pixels draft.
 pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
     match &group.0 {
-        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Mips and the other images are in Pixels.",
-        b"bitm" => "Shows the first image at its top mip. Mips and the other images are in Pixels.",
+        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Its smaller copies and the other images are in Picture.",
+        b"bitm" => "Shows the first image at its full size. Its smaller copies and the other images are in Picture.",
         b"mode" => "Shows the render model's default permutations. No shader animation.",
         b"hlmt" => "Shows the model, default variant. No shader animation.",
         _ => "Shows the object's model, default variant. No shader animation.",
-    }
-}
-
-/// A count of what draws a tag with its scope named, so it is never read
-/// as another count (placed, referenced): `Drawn by 3 objects in
-/// ascension`, `Drawn by no object in ascension`. `noun` is the singular
-/// and the plural.
-pub(crate) fn drawn_by(n: usize, (one, many): (&str, &str), map: Option<&str>) -> String {
-    let scope = map.map_or_else(|| "this map".to_owned(), str::to_owned);
-    match n {
-        0 => format!("Drawn by no {one} in {scope}"),
-        1 => format!("Drawn by 1 {one} in {scope}"),
-        n => format!("Drawn by {n} {many} in {scope}"),
     }
 }
 
@@ -644,8 +634,6 @@ fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {
 /// How long the pointer (or a list's cursor) rests on a tag before its
 /// picture or waveform is read. Its identity shows at once.
 pub(crate) const PEEK_DELAY: f32 = 0.27;
-/// The card's content width.
-const CARD_W: f32 = 320.0;
 /// The card's picture slot: the card's width at the 4:3 the model renders
 /// take ([`HOVER_SIZE`]); a bitmap is fitted and centred in it.
 const CARD_SLOT: [f32; 2] = [CARD_W, CARD_W * 0.75];
@@ -654,86 +642,6 @@ const WAVE_H: f32 = 56.0;
 /// The most tags walked, and hops, to find the bitmap an effect or decal uses.
 const TEXTURE_BUDGET: usize = 48;
 const TEXTURE_DEPTH: usize = 3;
-
-/// What the card can show for a tag of a group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PeekKind {
-    /// A bitmap or a framed model.
-    Picture,
-    /// A waveform, silent until Space.
-    Sound { looping: bool },
-    Stage,
-    /// The first bitmap a shader or legacy particle reaches, labelled as
-    /// such: it is not the rendered result.
-    Texture,
-    /// Identity only.
-    Info,
-}
-
-pub(crate) fn peek_kind(group: map::FourCC) -> PeekKind {
-    match &group.0 {
-        b"bitm" | b"mode" => PeekKind::Picture,
-        b"snd!" => PeekKind::Sound { looping: false },
-        b"lsnd" => PeekKind::Sound { looping: true },
-        b"deca" | b"effe" | b"prt3" => PeekKind::Stage,
-        b"PRTM" | b"shad" => PeekKind::Texture,
-        _ if crate::app::kinds::kind(group).preview == crate::app::kinds::Preview::ModelRender => PeekKind::Picture,
-        _ => PeekKind::Info,
-    }
-}
-
-#[derive(Clone)]
-struct Offer {
-    key: TagKey,
-    /// The row's screen rectangle: the card stands beside it.
-    min: [f32; 2],
-    max: [f32; 2],
-    /// Lines under the identity (what a click does, what a field takes).
-    note: String,
-}
-
-thread_local! {
-    static OFFER: RefCell<Option<Offer>> = const { RefCell::new(None) };
-}
-
-fn put(ui: &Ui, key: &TagKey, note: &str) {
-    // The card says all a part's own tip would.
-    crate::ui::kit::tips::withdraw();
-    let offer = Offer { key: key.clone(), min: ui.item_rect_min(), max: ui.item_rect_max(), note: note.to_owned() };
-    OFFER.with(|o| *o.borrow_mut() = Some(offer));
-}
-
-/// Call right after an item that names the tag `key`: while the pointer is on
-/// it the card shows beside it. It never takes focus or a click.
-pub(crate) fn offer(ui: &Ui, key: &TagKey, note: &str) {
-    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        put(ui, key, note);
-    }
-}
-
-/// The same for the row a list's own keyboard cursor is on; the pointer wins
-/// when it offered first this frame.
-pub(crate) fn offer_keyboard(ui: &Ui, key: &TagKey, note: &str) {
-    if OFFER.with(|o| o.borrow().is_none()) {
-        put(ui, key, note);
-    }
-}
-
-/// Where the card stands: right of the row, else left of it, else inside the
-/// screen's left edge; raised as far as it must be to end on screen.
-fn card_pos(min: [f32; 2], max: [f32; 2], card: [f32; 2], origin: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
-    const GAP: f32 = 12.0;
-    let right = origin[0] + screen[0];
-    let x = if max[0] + GAP + card[0] <= right {
-        max[0] + GAP
-    } else if min[0] - GAP - card[0] >= origin[0] {
-        min[0] - GAP - card[0]
-    } else {
-        (right - card[0]).max(origin[0])
-    };
-    let y = min[1].min(origin[1] + screen[1] - card[1]).max(origin[1]);
-    [x, y]
-}
 
 /// The first of the tags `start` reaches, breadth first in reference order,
 /// that `hit` accepts; `start` itself is not asked.
@@ -777,40 +685,6 @@ pub(crate) fn texture_of(app: &App, key: &TagKey) -> Option<TagKey> {
     doc.tag(bitmap).map(|t| TagKey::new(t.group, &t.name))
 }
 
-/// What the card says at once: leaf, type and game, the literal path, and
-/// whether the shown map holds it.
-fn identity(app: &App, key: &TagKey) -> [String; 4] {
-    let leaf = crate::app::tag_tree::leaf(&key.path).to_owned();
-    let kind = crate::app::kinds::group_word(key.group)
-        .map_or_else(|| crate::app::kinds::group_id(key.group), str::to_owned);
-    let here = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)).is_some();
-    let maps = app
-        .index_now()
-        .and_then(|ix| ix.reach(&crate::app::graph::Address::tag(key)))
-        .map_or(0, |maps| maps.len());
-    let place = place_line(app.shown_map_name(), here, maps);
-    [leaf, format!("{kind} · Halo 2"), key.path.clone(), place]
-}
-
-/// Where the card says the tag is: its map count, and whether the map
-/// the Tags tool shows (`shown`, the one the scope chip names) holds it
-/// (`In 32 maps, not 00a_introduction`).
-pub(crate) fn place_line(shown: Option<&str>, here: bool, maps: usize) -> String {
-    let count = match maps {
-        0 => None,
-        1 => Some("In 1 map".to_owned()),
-        n => Some(format!("In {n} maps")),
-    };
-    match (shown, count) {
-        (Some(map), Some(count)) if here => format!("{count}, {map} among them"),
-        (Some(map), Some(count)) => format!("{count}, not {map}"),
-        (Some(map), None) if here => format!("In {map}"),
-        (Some(map), None) => format!("Not in {map}"),
-        (None, Some(count)) => count,
-        (None, None) => "In no map read yet".to_owned(),
-    }
-}
-
 /// What a card or pane says in place of a preview it cannot show: the
 /// shown map lacks the tag, and opening the tag shows one of its maps.
 pub(crate) const OPEN_TO_PREVIEW: &str = "Open the tag to preview it";
@@ -836,9 +710,7 @@ pub(crate) struct Card {
 
 impl Card {
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-        let offer = OFFER
-            .with(|o| o.borrow_mut().take())
-            .filter(|_| !ui.is_mouse_down(MouseButton::Left) && !ui.is_key_pressed(Key::Escape));
+        let offer = super::peek::offered(ui);
         if self.auditioning.as_ref().is_some_and(|key| offer.as_ref().is_none_or(|o| o.key != *key)) {
             app.sound_stop();
             self.auditioning = None;
@@ -880,20 +752,7 @@ impl Card {
         }
         let Some(_tip) = ui.begin_tooltip() else { return };
         ui.dummy([CARD_W, 0.0]);
-        let [leaf, kind_line, path, place] = identity(app, &offer.key);
-        let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
-        ui.text_colored(colour, glyph);
-        ui.same_line();
-        ui.text(leaf);
-        ui.text_disabled(kind_line);
-        {
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + CARD_W);
-            ui.text_wrapped(path);
-            ui.text_disabled(place);
-            if !offer.note.is_empty() {
-                ui.text_disabled(&offer.note);
-            }
-        }
+        words(ui, app, &offer);
         // The picture's or waveform's place is laid out from the first
         // frame at its final size, a skeleton in it until it is read, so the
         // card never changes shape when it arrives (`theme::preview_slot`).
@@ -1060,14 +919,9 @@ mod tests {
         assert_eq!(no_preview("  ").1, "The preview could not be drawn.");
     }
 
-    /// A count names its scope, and a preview is behind the draft only
-    /// for a list grown in its own tag.
+    /// A preview is behind the draft only for a list grown in its own tag.
     #[test]
-    fn a_count_names_its_scope_and_a_grown_list_makes_the_preview_stale() {
-        let objects = ("object", "objects");
-        assert_eq!(drawn_by(3, objects, Some("ascension")), "Drawn by 3 objects in ascension");
-        assert_eq!(drawn_by(1, objects, Some("ascension")), "Drawn by 1 object in ascension");
-        assert_eq!(drawn_by(0, objects, None), "Drawn by no object in this map");
+    fn a_grown_list_makes_the_preview_stale() {
         assert!(behind_draft(&[0x1010], 0x1000, 0x40));
         assert!(!behind_draft(&[0x1040], 0x1000, 0x40), "the next tag's");
         assert!(!behind_draft(&[], 0x1000, 0x40));

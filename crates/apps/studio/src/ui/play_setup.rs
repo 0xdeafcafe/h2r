@@ -1,7 +1,7 @@
-//! The Play setup button beside the editor's Play and Playtest: the open
-//! map's sandbox and, on a multiplayer map, its starting loadout
-//! (`crate::play::setup`). The popup stages its picks; only Apply hands
-//! them over, which restarts the editor game.
+//! Play setup: the open map's sandbox and, on a multiplayer map, its
+//! starting loadout (`crate::play::setup`). Playtest has a button for it
+//! and the toolbar's **Played as** a row. The popup stages its picks; only
+//! Apply hands them over, which restarts the editor game.
 //!
 //! A caller that draws it twice in one window wraps each in `Ui::push_id`.
 
@@ -126,6 +126,47 @@ fn same_map(map: &str, open: Option<&str>) -> bool {
     open == Some(map)
 }
 
+/// The popup's list, as `controls::menu` names it.
+const LIST: &str = "##play-setup-list";
+
+/// The popup by itself, under the part just drawn, for the toolbar's
+/// **Played as**: it opens when `shell.dialog` or a row there asks.
+pub(super) fn popup(ui: &Ui, app: &mut App) {
+    let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+    let owner = ui.get_id("play-setup");
+    // The request stands until the popup has lived through a frame: a pane
+    // that appears takes the focus, which puts a popup away.
+    if !ui.is_window_appearing() && app.dialogs.wanted("play-setup") == Some(true) {
+        if ui.is_popup_open(LIST) {
+            app.dialogs.take_want_if("play-setup", true);
+        } else {
+            controls::open_popup_below(ui, LIST);
+        }
+    }
+    if !ui.is_popup_open(LIST) {
+        return put_away(app, owner);
+    }
+    sized(ui);
+    if let Some(_popup) = super::kit::menu::popup(ui, LIST) {
+        body(ui, app, map, owner);
+    }
+}
+
+fn sized(ui: &Ui) {
+    let screen = ui.io().display_size();
+    let width = WIDTH.min(screen[0] - 16.0).max(200.0);
+    controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+}
+
+/// The popup of `owner` is not open: its picks go.
+fn put_away(app: &mut App, owner: dear_imgui_rs::Id) {
+    if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
+        DRAFT.with(|d| *d.borrow_mut() = None);
+        app.dialogs.show("play-setup", false);
+        app.dialogs.take_want_if("play-setup", false);
+    }
+}
+
 /// The Play setup button and its popup.
 pub(super) fn button(ui: &Ui, app: &mut App) {
     let Some(map) = app.session.map_name().map(str::to_owned) else {
@@ -133,7 +174,6 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
         return;
     };
     let owner = ui.get_id("play-setup");
-    const LIST: &str = "##play-setup-list";
     // New dock windows take focus as they appear, which can dismiss a
     // popup opened earlier in the same frame. Keep the request queued
     // until its host is settled, including in a fresh shell.capture.
@@ -148,15 +188,9 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
     } else {
         controls::fit_text(ui, &summary(&current), room)
     };
-    let screen = ui.io().display_size();
-    let width = WIDTH.min(screen[0] - 16.0).max(200.0);
-    controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+    sized(ui);
     let Some(_popup) = controls::menu(ui, &text, "play-setup", "") else {
-        if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
-            DRAFT.with(|d| *d.borrow_mut() = None);
-            app.dialogs.show("play-setup", false);
-            app.dialogs.take_want_if("play-setup", false);
-        }
+        put_away(app, owner);
         // No popup was begun, so the button is still the last item.
         if ui.is_item_hovered() {
             let tip = CHOICES.with(|c| describe(&current, c.borrow_mut().get_or_insert_with(read_choices)));
@@ -164,7 +198,11 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
         }
         return;
     };
+    body(ui, app, map, owner);
+}
 
+/// What the open popup draws.
+fn body(ui: &Ui, app: &mut App, map: String, owner: dear_imgui_rs::Id) {
     if app.dialogs.take_want_if("play-setup", false) {
         ui.close_current_popup();
         app.dialogs.show("play-setup", false);
@@ -185,6 +223,7 @@ pub(super) fn button(ui: &Ui, app: &mut App) {
         }
         _ => {
             CHOICES.with(|c| *c.borrow_mut() = Some(read_choices()));
+            let current = setup::current(app);
             let multiplayer = setup::multiplayer(app);
             Draft {
                 owner,

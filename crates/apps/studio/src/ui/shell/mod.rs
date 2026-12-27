@@ -33,36 +33,32 @@ pub(super) mod chrome;
 #[cfg(not(feature = "native"))]
 #[path = "browser_chrome.rs"]
 pub(super) mod chrome;
-#[cfg(feature = "native")]
 pub(super) mod doc_tabs;
-// The browser has none of the window's own panes, so what draws one is
-// never reached there.
-#[cfg_attr(not(feature = "native"), allow(unreachable_code, unreachable_patterns, unused_variables))]
 mod docks;
 mod focus;
 #[cfg(feature = "native")]
 mod foot;
 mod places;
-#[cfg(feature = "native")]
 pub(super) mod tab_menu;
-#[cfg(feature = "native")]
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
 #[cfg(feature = "native")]
 mod window_panes;
-
-use dear_imgui_rs::{Ui, WindowFlags};
-
 #[cfg(not(feature = "native"))]
-use self::chrome::window_panes;
+#[path = "browser_panes.rs"]
+mod window_panes;
+
+use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
+
 use super::Studio;
-use super::frame::Rect;
+use super::frame::{Rect, pinned};
 use super::kit::icon::Icon;
 use super::kit::tips::Bound;
 use super::kit::tokens::size;
 use crate::app::shell::Page;
 use crate::app::{Action, App};
+use crate::theme;
 use crate::viewport::Gpu;
 
 /// Where a pane first sits.
@@ -266,6 +262,9 @@ pub(crate) struct Shell {
     /// The part it is on its way to, and for how many frames more it is
     /// looked for.
     want: Option<(Part, u8)>,
+    /// Escape sent the keyboard back to the document this frame: it goes
+    /// in the next, so the same press is not the page's too.
+    stepped: bool,
     /// The places docked, in the order Option and a number go to them.
     docked: Vec<Place>,
     /// The pane that fills the window.
@@ -277,7 +276,6 @@ pub(crate) struct Shell {
     /// The pane picked in the Window menu, for the next frame.
     picked: Option<&'static str>,
     /// What was done to a document's tab, until the frame is drawn.
-    #[cfg(feature = "native")]
     tab: Option<doc_tabs::Asked>,
 }
 
@@ -292,6 +290,17 @@ impl Default for Shell {
 /// is in it does.
 const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROLL_WITH_MOUSE);
 
+/// A row of the frame, `r` big, `body` drawn from its top left.
+fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+    pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
+        // What opens from the row has its own inset.
+        let _popups = theme::popup_padding(ui);
+        body();
+    });
+}
+
 impl Shell {
     pub(crate) fn new() -> Self {
         Self::with(super::screens::all(), super::screens::shared())
@@ -304,12 +313,12 @@ impl Shell {
             parts: Vec::new(),
             has: Part::Document,
             want: None,
+            stepped: false,
             docked: Vec::new(),
             filled: None,
             out: None,
             page: None,
             picked: None,
-            #[cfg(feature = "native")]
             tab: None,
         }
     }

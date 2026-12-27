@@ -473,6 +473,14 @@ fn commit(data: &Path, dir: &Path, manifest: &Manifest) -> Res<Loaded> {
     Ok(loaded)
 }
 
+/// Writes the lock of the package in `dir` again: a file of it changed.
+pub(super) fn relock(dir: &Path) -> Res<()> {
+    let loaded = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
+    let lock = dir.join(LOCK_FILE);
+    content::store::write_atomic(&lock, loaded.package.lock.to_toml().as_bytes())
+        .map_err(|e| Failed(format!("{}: {e}", lock.display())))
+}
+
 /// Save an editor's source, updating its original item when it belongs to
 /// this target. A new document gets an unused path even if the title matches.
 pub(super) fn put_document(
@@ -888,6 +896,56 @@ pub fn set(data: &Path, id: &str, path: &str, value: &Value) -> Res {
     Ok(v)
 }
 
+/// The file a package's own picture goes in, by its form.
+const PICTURE: &str = "picture";
+
+/// `package.picture`: the PNG or JPEG at `from` becomes the package's
+/// picture (`[package] image`), copied into its folder; `None` takes the
+/// picture off, and leaves its file.
+pub fn picture(data: &Path, id: &str, from: Option<&Path>) -> Res {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let before = &loaded.package.manifest;
+    let mut manifest = before.clone();
+    let Some(from) = from else {
+        manifest.package.image = None;
+        let l = commit(data, &dir, &manifest)?;
+        Wrote::manifest(before, &manifest).record(id, &dir, Vec::new())?;
+        return Ok(changed(id, &l));
+    };
+    let bytes = std::fs::read(from).map_err(|_| Params(format!("Can't read the picture {}", from.display())))?;
+    if bytes.len() > live_proto::map_variants::MAX_PREVIEW {
+        return Err(Refused(format!("The picture is over {} KB", live_proto::map_variants::MAX_PREVIEW / 1024)));
+    }
+    content::map_list::decode_image(&bytes)
+        .map_err(|e| Refused(format!("{} is not a PNG or JPEG Studio can read: {e}", from.display())))?;
+    let form = if bytes.starts_with(b"\x89PNG") { "png" } else { "jpg" };
+    let rel = format!("{PICTURE}.{form}");
+    let path = dir.join(&rel);
+    let old = std::fs::read(&path).ok();
+    // An item's own file is not written over.
+    if before.items.iter().any(|i| i.source.as_ref() == Some(&rel) || i.inputs.contains(&rel)) {
+        return Err(Refused(format!("an item of {id} is {rel}: rename its file first")));
+    }
+    let failed = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
+    content::store::write_atomic(&path, &bytes).map_err(failed)?;
+    manifest.package.image = Some(rel.clone());
+    let l = commit(data, &dir, &manifest).inspect_err(|_| {
+        let _ = match &old {
+            Some(old) => std::fs::write(&path, old),
+            None => std::fs::remove_file(&path),
+        };
+    })?;
+    Wrote {
+        files: vec![(rel.as_str(), old.as_deref(), Some(bytes.as_slice()))],
+        ..Wrote::manifest(before, &manifest)
+    }
+    .record(id, &dir, Vec::new())?;
+    let mut v = changed(id, &l);
+    v["image"] = json!(rel);
+    Ok(v)
+}
+
 fn item_index(m: &Manifest, index: usize) -> Res<()> {
     if index >= m.items.len() {
         return Err(Params(format!(
@@ -1153,6 +1211,36 @@ pub fn put_item_file(
         return Err(e);
     }
     journal_file(id, &dir, rel, Some(item), old.as_deref(), Some(text.as_bytes()))?;
+    Ok(true)
+}
+
+/// Has the package say `item` for the file `source` of its kind, in place of
+/// what it says of that file already, or say nothing of it; and locks it,
+/// since the file itself may have changed. A tag its item names stays named.
+/// Answers whether anything was written.
+pub(super) fn keep_item(data: &Path, id: &str, kind: Kind, source: &str, item: Option<Item>) -> Res<bool> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let was = &loaded.package.manifest;
+    let mut manifest = was.clone();
+    let at = manifest.items.iter().position(|i| i.kind == kind && i.source.as_deref() == Some(source));
+    match (at, item) {
+        (Some(at), Some(item)) => {
+            let tag = manifest.items[at].tag.take().or(item.tag);
+            manifest.items[at] = Item { tag, ..item };
+        }
+        (None, Some(item)) => manifest.items.push(item),
+        (Some(at), None) => {
+            manifest.items.remove(at);
+        }
+        (None, None) => {}
+    }
+    let locked = std::fs::read_to_string(dir.join(LOCK_FILE)).ok();
+    if manifest == *was && locked.as_deref() == Some(&*loaded.package.lock.to_toml()) {
+        return Ok(false);
+    }
+    commit(data, &dir, &manifest)?;
+    Wrote::manifest(was, &manifest).record(id, &dir, Vec::new())?;
     Ok(true)
 }
 
@@ -1885,6 +1973,12 @@ pub(crate) fn receipt(method: &str, params: &Value, before: Option<&str>, reply:
             Some(out) => format!("Exported {id} to {out}."),
             None => format!("Exported {id}."),
         },
+        m::PACKAGE_PICTURE if reply["image"].is_string() => format!("{id} has a new picture."),
+        m::PACKAGE_PICTURE => format!("{id} has no picture."),
+        m::PACKAGE_ITEM_REMOVE => format!("Took an item out of {id}. Its file stays in the folder."),
+        m::PACKAGE_PLAY => format!("Playing {id} on {}.", params["map"].as_str().unwrap_or("its map")),
+        m::PACKAGE_CHECK => format!("Checked {id}."),
+        m::PACKAGE_BUILD => format!("Built {id}."),
         _ => format!("{method} done for {id}. The Log has its reply."),
     }
 }

@@ -17,8 +17,8 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, palette, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, path_tool,
+    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -38,8 +38,6 @@ const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
 pub(crate) struct ToolView {
     /// The Plan bench draft's sketch, for the Plan layer.
     underlay: blockout::UnderlayTexture,
-    /// The editing mode's floating tool palette (`viewport::palette`).
-    pub(super) palette: palette::Palette,
     /// The sculpt brush over the target in edit mode.
     sculpt: sculpt::SculptBrush,
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
@@ -61,6 +59,10 @@ pub(crate) struct ToolView {
     pub(crate) building: building_tool::BuildingInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
+    /// The Creature tool's press ([`creatures`]).
+    pub(crate) creature: creatures::CreatureInput,
+    /// The Sky tool's press ([`sky_tool`]).
+    pub(super) sky: sky_tool::SkyInput,
     /// What is not placed yet ([`ghost`]).
     pub(crate) ghost: ghost::Ghosts,
 }
@@ -78,7 +80,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.whole.under_way()
+        self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -92,8 +94,10 @@ impl ToolView {
         camera_track::world(marks);
         decals::world(desk, marks);
         readiness::world(desk, marks);
+        round_marks::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
+        self.creature.world(desk, marks);
         self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
@@ -187,8 +191,10 @@ pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     camera_track::overlay(ui, camera, rect, by_game);
     decals::overlay(ui, desk, camera, rect, by_game);
     readiness::overlay(ui, desk, camera, rect, by_game);
+    round_marks::overlay(ui, desk, camera, rect, by_game);
     spots_overlay::overlay(ui, desk, camera, rect, by_game);
     encounters::overlay(ui, desk, camera, rect, by_game);
+    creatures::overlay(ui, desk, camera, rect);
     game_setup::overlay(ui, desk, camera, rect, by_game);
 }
 
@@ -249,7 +255,6 @@ impl ViewportView {
         gpu: &mut Gpu<'_>,
         over: &Over<'_>,
         free: bool,
-        actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
         // What is not placed yet, under every handle.
@@ -271,21 +276,20 @@ impl ViewportView {
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
+        // The Fog tool's ring and arrow.
+        fog_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The building in hand, and the arrows it is pulled by.
         self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
-        // The Path tool's curves and points, and its piece picker.
+        // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        stage.path_pieces(ui);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        // The editing mode's floating palette: its tools, Done and Esc.
-        let over_done = self.status_done(ui, &mut stage.desk_mut(), origin, size, actions);
-        (over_brush || over_whole || over_day || over_done, using_brush || using_whole || using_day)
+        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     /// The pointer moved to `uv`, along `ray`. `free` says nothing of the
@@ -359,8 +363,17 @@ impl ViewportView {
         if pool_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
+        // (viewport/fog_tool.rs)
+        if fog_tool::input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
         // (viewport/light_tool.rs)
         if self.light_input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/sky_tool.rs)
+        let open = free && self.tools.sky_hover.is_some();
+        if !self.tool_armed() && self.tools.sky_input(ui, stage, pointer, press, open, size) {
             return true;
         }
         // Ground and Paint draw on the level's height sheet
@@ -386,6 +399,10 @@ impl ViewportView {
         if !on {
             self.tools.squad.put_away();
         } else if encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // (viewport/creatures.rs)
+        if self.creature_input(stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // Scatter's area drag and its brush, the launcher's target and its
@@ -452,8 +469,73 @@ impl ViewportView {
         if let Some(r) = self.lighting_gizmo(ui, stage, origin, size, view, proj) {
             return Some(r);
         }
+        // The Creature tool's selected flock, or a place of one.
+        if let Some(r) = self.creature_gizmo(ui, stage, origin, size, view, proj) {
+            return Some(r);
+        }
         // The Squad tool's selected spawn or firing position.
         self.encounter_gizmo(ui, stage, origin, size, view, proj)
+    }
+
+    /// The gizmo on what is selected with the Creature tool
+    /// (docs/apps/studio/creatures.md): it moves, turns and sizes a flock's
+    /// area, moves a place, and turns where they come from. A whole drag is
+    /// one undo step.
+    fn creature_gizmo(
+        &mut self,
+        ui: &Ui,
+        stage: &mut dyn Stage,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        use crate::app::CreatureAction;
+        let handle = creatures::handle(&stage.desk())?;
+        let mut model = handle.matrix()?;
+        let start = model;
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let slot = GizmoSurface::Viewport.index();
+        gizmo_look::begin(&gizmo, size, self.handle[slot]);
+        let kind = handle.op(self.op);
+        let op = match (&handle, kind) {
+            (creatures::Handle::Place(..), GizmoOp::Rotate) => Operation::ROTATE_Z,
+            _ => volume_gizmo_operation(kind),
+        };
+        let mode = if self.local || kind == GizmoOp::Scale { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
+        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
+        if let Some(snap) = gizmo_snap(kind, &snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera: *stage.desk().session.camera(),
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
+        if !r.1 {
+            self.drag[slot] = None;
+        }
+        if changed {
+            let action = handle.dragged(stage.desk().session.flocks(), kind, &model);
+            if let Some(action) = action {
+                stage.dispatch(action);
+                self.tools.creature.handles = true;
+            }
+        }
+        // Its own drag only: the pane and the pointer drag too.
+        if !r.1 && std::mem::take(&mut self.tools.creature.handles) {
+            stage.dispatch(StageAction::Creature(CreatureAction::EndGesture));
+        }
+        Some(r)
     }
 
     /// The gizmo on the level's geometry being edited, in the placements'

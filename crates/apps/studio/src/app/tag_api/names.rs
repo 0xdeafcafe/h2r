@@ -19,6 +19,29 @@ fn readable(text: &str) -> Option<&str> {
     .then_some(text)
 }
 
+/// A block's API name: `netgame_flags`.
+pub fn block_name(kind: BlockKind) -> String {
+    let mut out = String::new();
+    for (i, c) in format!("{kind:?}").chars().enumerate() {
+        if c.is_ascii_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// The tag the `bytes` of a field of `kind` name, when it is one that names
+/// a tag.
+pub(crate) fn reference_target(kind: &Kind, bytes: &[u8]) -> Option<TagId> {
+    let datum = match kind {
+        Kind::TagRef { .. } => bytes.get(4..8)?,
+        Kind::Datum { .. } => bytes.get(..4)?,
+        _ => return None,
+    };
+    Some(TagId(u32::from_le_bytes(datum.try_into().ok()?)))
+}
+
 /// The last named path component, excluding stripped-name placeholders.
 pub fn path_leaf(path: &str) -> Option<&str> {
     readable(

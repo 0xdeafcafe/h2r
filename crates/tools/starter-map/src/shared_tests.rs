@@ -77,13 +77,15 @@ fn only_the_player_s_documents_are_taken() {
     put(sources, "terrain.json", b"{}");
     put(sources, "terrain-built.json", b"{}");
     put(sources, "sky-worn.json", b"{}");
+    put(sources, "fog.toml", b"version = 1\n");
+    put(sources, "fog-built.toml", b"version = 1\n");
     put(sources, "notes.txt", b"mine");
     put(sources, "structure.yaml", b"file: structure.glb\norigin: /Users/someone/Desktop/yard.glb\n");
     let why = documents(sources).unwrap_err().to_string();
     assert!(why.contains("structure.glb is not in its package"), "{why}");
     put(sources, "structure.glb", b"glTF");
     let got = documents(sources).unwrap();
-    assert_eq!(got.texts.keys().collect::<Vec<_>>(), ["structure.yaml", "terrain.json"]);
+    assert_eq!(got.texts.keys().collect::<Vec<_>>(), ["fog.toml", "structure.yaml", "terrain.json"]);
     assert_eq!(got.parts.keys().collect::<Vec<_>>(), ["structure.glb"]);
     let yaml = &got.texts["structure.yaml"];
     assert!(yaml.contains("yard.glb") && !yaml.contains("someone"), "{yaml}");

@@ -138,7 +138,7 @@ pub mod method {
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
     /// The lightmaps in the World (Content > Lightmaps): show the
-    /// Environment tool's Bake section, and the World's shading.
+    /// Light tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -212,6 +212,10 @@ pub mod method {
     pub const PACKAGE_CHECK: &str = "package.check";
     pub const PACKAGE_BUILD: &str = "package.build";
     pub const PACKAGE_EXPORT: &str = "package.export";
+    pub const PACKAGE_PICTURE: &str = "package.picture";
+    pub const PACKAGE_SHARE_CHECK: &str = "package.share.check";
+    pub const PACKAGE_SHARE: &str = "package.share";
+    pub const PACKAGE_SHARED: &str = "package.shared";
     pub const PACKAGE_STACK: &str = "package.stack";
     pub const PACKAGE_MOVE: &str = "package.move";
     pub const PACKAGE_IMPORT_CHECK: &str = "package.import.check";
@@ -298,11 +302,11 @@ pub mod method {
     pub const CLOUDS_RENDER: &str = "clouds.render";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
-    // The Environment tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every
+    // The Sky tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
-    // The Environment tool's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
+    // The Light tool's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
     // "Bake"): `h2 lighting lightmaps` as a console job, its phases, the
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
@@ -315,7 +319,7 @@ pub mod method {
     pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
     pub const LIGHTING_RECIPE: &str = "lighting.recipe";
     pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
-    // The Environment tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
+    // The Light tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
     // named dial sets with the A|B flip, term views and the per-light inspector.
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
@@ -331,7 +335,7 @@ pub mod method {
     pub const LIGHT_PRESETS: &str = "light.presets";
     // What lights one spot (docs/apps/studio/level-lights.md).
     pub const LIGHTING_AT: &str = "lighting.at";
-    // The Environment tool's time of day (api/environment.rs;
+    // The Sky tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
@@ -476,6 +480,15 @@ pub mod method {
     // Colour fields of a tag (api/colours.rs).
     pub const TAG_COLOURS: &str = "tag.colours";
 
+    // Sets of colours, and many colours changed together
+    // (api/colour_sets.rs; docs/apps/studio/design/colour.md).
+    pub const COLOUR_SETS: &str = "colour.sets";
+    pub const COLOUR_MAKE: &str = "colour.make";
+    pub const COLOUR_CHANGE: &str = "colour.change";
+    pub const COLOUR_READ_GAME: &str = "colour.read_game";
+    pub const COLOUR_FOUND: &str = "colour.found";
+    pub const COLOUR_SHIFT: &str = "colour.shift";
+
     // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
     // "Effects, particles, decals and sky").
     pub const FX_READ: &str = "fx.read";
@@ -562,6 +575,11 @@ pub mod method {
     pub const LIPSYNC_READ: &str = "lipsync.read";
     pub const LIPSYNC_SET: &str = "lipsync.set";
     pub const LIPSYNC_AUTO: &str = "lipsync.auto";
+    // The Lips screen: a line, its words and the mouth that says them
+    // (api/lips.rs, app/lips.rs).
+    pub const LIPS_VIEW: &str = "lips.view";
+    pub const LIPS_DO: &str = "lips.do";
+    pub const LIPS_LINES: &str = "lips.lines";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";
@@ -756,6 +774,21 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
+    pub const TRAIN_SETUP: &str = "train.setup";
+    pub const TRAIN_START: &str = "train.start";
+    pub const TRAIN_PAUSE: &str = "train.pause";
+    pub const TRAIN_STOP: &str = "train.stop";
+    pub const TRAIN_RESUME: &str = "train.resume";
+    pub const TRAIN_STATUS: &str = "train.status";
+    pub const TRAIN_STEP: &str = "train.step";
+    pub const TRAIN_RUNS: &str = "train.runs";
+    pub const TRAIN_OPEN: &str = "train.open";
+    pub const TRAIN_WATCH: &str = "train.watch";
+    pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_MODELS: &str = "train.models";
+    pub const TRAIN_COMPARE: &str = "train.compare";
+    pub const TRAIN_PLAY: &str = "train.play";
 
     pub const PLAYLIST_OPEN: &str = "playlist.open";
     pub const PLAYLIST_LIST: &str = "playlist.list";
@@ -763,6 +796,10 @@ pub mod method {
     pub const PLAYLIST_SET: &str = "playlist.set";
     pub const PLAYLIST_ENTRY: &str = "playlist.entry";
     pub const PLAYLIST_ENTRY_VARIANT: &str = "playlist.entry_variant";
+    pub const PLAYLIST_LIVE_OPEN: &str = "playlist.live.open";
+    pub const PLAYLIST_LIVE_CHANGES: &str = "playlist.live.changes";
+    pub const PLAYLIST_LIVE_PUBLISH: &str = "playlist.live.publish";
+    pub const PLAYLIST_LIVE_RESTORE: &str = "playlist.live.restore";
 
     pub const COMMAND_LIST: &str = "command.list";
     pub const COMMAND_RUN: &str = "command.run";
@@ -964,8 +1001,31 @@ pub mod method {
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    // Its pieces, and the game's own skies (api/skybox.rs;
+    // docs/apps/studio/design/skybox.md).
+    pub const SKYBOX_LIBRARY: &str = "skybox.library";
+    pub const SKYBOX_OPEN: &str = "skybox.open";
+    pub const SKYBOX_PIECES: &str = "skybox.pieces";
+    pub const SKYBOX_ADD: &str = "skybox.add";
+    pub const SKYBOX_SPLIT: &str = "skybox.split";
+    pub const SKYBOX_MESH: &str = "skybox.mesh";
+    pub const SKYBOX_RENDER: &str = "skybox.render";
+    pub const SKYBOX_PICK: &str = "skybox.pick";
+    pub const SKYBOX_CHECK: &str = "skybox.check";
+    // Its list, as the Sky tool has it (app/sky_list.rs).
+    pub const SKYBOX_LIST: &str = "skybox.list";
+    pub const SKYBOX_SELECT: &str = "skybox.select";
+    pub const SKYBOX_ARRANGE: &str = "skybox.arrange";
+    pub const SKYBOX_TURN: &str = "skybox.turn";
+    pub const SKYBOX_COPY: &str = "skybox.copy";
+    pub const SKYBOX_PASTE: &str = "skybox.paste";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
+    // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
+    pub const FOG_STATE: &str = "fog.state";
+    pub const FOG_PRESET: &str = "fog.preset";
+    pub const FOG_AIR: &str = "fog.air";
+    pub const FOG_MIST: &str = "fog.mist";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -1090,7 +1150,7 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
-    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    // A render model's mesh (docs/apps/studio/model-editor.md, "Agent API").
     pub const MESH_OPEN: &str = "mesh.open";
     pub const MESH_OP: &str = "mesh.op";
     pub const MESH_STATS: &str = "mesh.stats";
@@ -1164,6 +1224,7 @@ pub mod method {
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
+    pub const IMAGE_STOP: &str = "image.stop";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
     pub const MAKE_KINDS: &str = "make.kinds";
@@ -1242,6 +1303,12 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Creature tool: flocks and herds (docs/apps/studio/creatures.md).
+    pub const CREATURE_LIST: &str = "creature.list";
+    pub const CREATURE_KINDS: &str = "creature.kinds";
+    pub const CREATURE_SELECT: &str = "creature.select";
+    pub const CREATURE_EDIT: &str = "creature.edit";
+    pub const CREATURE_TOOL: &str = "creature.tool";
     // The Event tool (docs/apps/studio/events.md).
     pub const EVENTS_LIST: &str = "events.list";
     pub const EVENTS_SELECT: &str = "events.select";
@@ -1415,6 +1482,8 @@ pub mod method {
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
     pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
     pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
+    pub const MODEL_LOOK_OWN_HEALTH: &str = "model.look.own_health";
+    pub const MODEL_LOOK_USERS: &str = "model.look.users";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1436,6 +1505,7 @@ pub mod method {
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
     pub const HUD_KIT_READ: &str = "hud.kit.read";
     pub const HUD_KIT_SET: &str = "hud.kit.set";
+    pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";

@@ -16,12 +16,13 @@ use super::sky_pick::{self, Lights};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
 use super::world_pick::{Picked, Source, taken};
+use super::world_tool::WorldTool;
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
 use crate::play::select::{self, Hit};
 use crate::viewport::StageAction;
-use crate::ui::{camera_track, forge_palette, path_tool};
+use crate::ui::{camera_track, forge_palette};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::mirror::Scene;
 use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
@@ -83,6 +84,10 @@ impl Stage for App {
         Some(self)
     }
 
+    fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
+        (self.world_tool() == WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
+    }
+
     fn light_position(&mut self, id: &str) -> Option<Vec3> {
         lighting::find(self, id)?.position
     }
@@ -133,10 +138,6 @@ impl Stage for App {
 
     fn camera_track_scrub(&mut self, pitch: f32) {
         crate::api::camera_track::scrub_at(pitch);
-    }
-
-    fn path_pieces(&mut self, ui: &Ui) {
-        path_tool::pieces_dialog(ui, self);
     }
 
     fn camera_track_menu(&mut self, ui: &Ui, asset: &str, id: &str) {
@@ -207,6 +208,23 @@ impl Sky for App {
 
     fn pick(&mut self, pick: Option<SkyPick>) {
         self.pairing.environment.picked = pick;
+    }
+
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool) {
+        use super::sky_list::Press;
+        self.sky_click(way, if more { Press::More } else if run { Press::Run } else { Press::One });
+    }
+
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String> {
+        self.sky_turn_begin(from)
+    }
+
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String> {
+        self.sky_turn_to(to, level)
+    }
+
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String> {
+        self.sky_turn_end(put_back)
     }
 
     fn say(&mut self, why: String) {

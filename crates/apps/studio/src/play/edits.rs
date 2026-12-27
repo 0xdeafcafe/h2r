@@ -611,6 +611,18 @@ impl Play {
             row["target"] = json!({"panel": "pending"});
             pending.push(row);
         }
+        if app.fog_changed_in_play() {
+            let why = "the level's fog changed since the play copy was made, and the game reads it as the level loads";
+            let mut row = tag_sync::row("scenario", tag.clone(), "fog", Effect::Reload, why);
+            row["target"] = json!({"panel": "pending"});
+            pending.push(row);
+        }
+        if app.play_creatures_changed() {
+            let why = "a flock changed since the play copy was made, and the game reads them as the level loads";
+            let mut row = tag_sync::row("scenario", tag.clone(), "the level's flocks", Effect::Reload, why);
+            row["target"] = json!({"panel": "pending"});
+            pending.push(row);
+        }
         d.writes.retain(|w| {
             let def = scenario_edit::layout::block(w.block).field(w.field);
             let absent = def.is_some_and(|f| f.ty == scenario_edit::FieldType::TagRef)
@@ -1215,6 +1227,7 @@ impl Play {
         if let Some(document) = app.session.map_name().map(crate::play::look::bare) {
             app.sky_takes_into(&file, &document)?;
             app.brought_to_play(&file, &document);
+            app.fog_to_play(&file, &document);
         }
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()

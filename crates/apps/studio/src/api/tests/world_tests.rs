@@ -141,7 +141,7 @@ fn the_clouds_panel_has_the_renderers_cloud_parameters_and_no_others() {
     }
 }
 
-/// The Environment tool's dials are the renderer's parameters and no
+/// The Sky tool's dials are the renderer's parameters and no
 /// others, each in its group; a dial moved is the state at once.
 #[test]
 fn the_light_lens_has_exactly_the_renderers_parameters_and_a_move_is_the_state() {
@@ -385,7 +385,7 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let tools = v["tools"].as_array().unwrap();
     let off = |id: &str| tools.iter().find(|t| t["id"] == id).unwrap_or_else(|| panic!("{id}"))["off"].clone();
     assert!(off("move").is_null());
-    for id in ["place", "path", "volume", "ground", "paint", "water", "sky", "light"] {
+    for id in ["place", "path", "volume", "ground", "paint", "water", "sky", "fog", "light"] {
         assert_eq!(off(id), json!("Open a level first"), "{id}");
         assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"tool": id}))), code::REFUSED, "{id}");
     }

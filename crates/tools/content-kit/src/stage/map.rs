@@ -942,7 +942,8 @@ pub struct Rebuild {
 /// The tags of a map this build made that [`rebuild_over`] hides from it:
 /// every `sbsp` and `ltmp`, every key of `keys.all()` but the scenario,
 /// and every tag under the stage's picture folders
-/// (`<dir>\bitmaps\import\`, `<dir>\shaders\import\`, [`picture_keys`]).
+/// (`<dir>\bitmaps\import\`, `<dir>\shaders\import\`, [`picture_keys`]) and
+/// its sky's ([`Keys::sky_pieces`]).
 /// `held` is the map's tags.
 pub fn rebuild_hidden(keys: &Keys, held: &[TagKey]) -> HashSet<TagKey> {
     let own: HashSet<TagKey> = keys
@@ -953,6 +954,8 @@ pub fn rebuild_hidden(keys: &Keys, held: &[TagKey]) -> HashSet<TagKey> {
     let folders = [
         keys.beside("bitmaps\\import\\"),
         keys.beside("shaders\\import\\"),
+        // What a sky with pieces in it is made of.
+        format!("{}\\", keys.sky_pieces()),
     ];
     let under = |path: &str| {
         folders.iter().any(|f| {
@@ -1254,7 +1257,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
             roots.push(k.clone());
         }
     }
-    roots.push(facts.stem.clone());
+    roots.extend([facts.stem.clone(), facts.sky_stem.clone()]);
     // Kept whether or not it is used yet: ground may be laid on the map later.
     roots.extend(facts.blend.clone());
     roots.extend(facts.fixed.iter().map(|(_, k, _)| k.clone()));

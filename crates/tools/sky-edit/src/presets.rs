@@ -3,7 +3,7 @@
 
 use key_curves::{Curve, Key};
 
-use crate::doc::{Backdrop, Clouds, Far, Gradient, Kind, Layer, Orb, Place, Ring, Sky, Stars, Sun};
+use crate::doc::{Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Orb, Place, Ring, Sky, Stars, Sun};
 use crate::{Clock, Colour, Day, Fog, Number, Path, Wind};
 
 /// Every preset by the name a panel shows, a clear day first.
@@ -12,6 +12,7 @@ pub fn all() -> Vec<(&'static str, Sky)> {
         ("clear day", clear()),
         ("golden evening", evening()),
         ("night under the ring", night()),
+        ("harvest moon", harvest()),
         ("storm", storm()),
         ("snowfall", snowfall()),
         ("a day that runs", running()),
@@ -41,7 +42,7 @@ fn stars() -> Layer {
 }
 
 fn moon(on: f32) -> Layer {
-    let orb = Orb { place: Place::AcrossSun { on }, size: 2.6.into(), roll: 0.0.into(), lit: true, art: None };
+    let orb = Orb::new(Place::AcrossSun { on }, 2.6);
     Layer { tint: [0.9, 0.92, 1.0].into(), ..Layer::new("moon", Kind::Moon(orb)) }
 }
 
@@ -82,6 +83,49 @@ fn night() -> Sky {
     }
 }
 
+/// Violet overhead and burnt orange low down, with one huge moon over the
+/// hills that everything takes its light from.
+fn harvest() -> Sky {
+    let moon = Orb {
+        lit: false,
+        halo: Halo { strength: 0.42.into(), reach: 46.0.into(), colour: Some([1.0, 0.26, 0.13].into()) },
+        ..Orb::new(Place::At { azimuth: 20.0.into(), up: 17.0.into() }, 24.0)
+    };
+    let clouds = Clouds {
+        cover: 0.4.into(),
+        drift: 0.8.into(),
+        size: 150.0,
+        ragged: 0.9,
+        stretch: 4.5,
+        along: 78.0,
+        wisps: 0.75,
+        moonlit: 0.55.into(),
+        ..Clouds::default()
+    };
+    let stars = Stars { count: 2_400, size: 0.22.into(), ..Stars::default() };
+    Sky {
+        day: still(23.0),
+        backdrop: Backdrop::Gradient(Gradient {
+            middle_up: 24.0.into(),
+            below: [0.03, 0.014, 0.018].into(),
+            darkens: 0.0.into(),
+            ..gradient([0.018, 0.007, 0.05], [0.075, 0.025, 0.085], [0.26, 0.085, 0.045])
+        }),
+        layers: vec![
+            Layer { strength: 0.8.into(), ..Layer::new("stars", Kind::Stars(stars)) },
+            Layer { tint: [1.0, 0.38, 0.1].into(), ..Layer::new("moon", Kind::Moon(moon)) },
+            Layer { tint: [1.0, 0.86, 0.9].into(), ..Layer::new("clouds", Kind::Clouds(clouds)) },
+            Layer {
+                tint: [1.0, 0.62, 0.72].into(),
+                ..Layer::new("hills", Kind::Far(Far { high: 6.0.into(), haze: 0.55.into(), ..Far::default() }))
+            },
+        ],
+        light: Lit { moon: 0.3.into(), ..Lit::default() },
+        fog: vec![Fog::everywhere("haze", 20.0, 420.0, 0.5)],
+        ..Sky::default()
+    }
+}
+
 fn storm() -> Sky {
     let mut sky = Sky {
         backdrop: Backdrop::Gradient(gradient([0.1, 0.12, 0.15], [0.14, 0.16, 0.19], [0.2, 0.22, 0.24])),
@@ -108,12 +152,12 @@ fn snowfall() -> Sky {
 }
 
 /// A number keyed by the hour. The hours of a preset are in order.
-fn keyed(keys: &[(f64, f32)]) -> Number {
+pub(crate) fn keyed(keys: &[(f64, f32)]) -> Number {
     let made = Curve::new(keys.iter().map(|&(at, v)| Key::new(at, v)).collect());
     made.map_or_else(|_| keys[0].1.into(), Number::Curve)
 }
 
-fn coloured(keys: &[(f64, [f32; 3])]) -> Colour {
+pub(crate) fn coloured(keys: &[(f64, [f32; 3])]) -> Colour {
     let made = Curve::new(keys.iter().map(|&(at, v)| Key::new(at, v)).collect());
     made.map_or_else(|_| keys[0].1.into(), Colour::Curve)
 }
@@ -144,13 +188,7 @@ fn running() -> Sky {
 }
 
 fn space() -> Sky {
-    let planet = Orb {
-        place: Place::At { azimuth: 70.0.into(), up: 18.0.into() },
-        size: 46.0.into(),
-        roll: 0.0.into(),
-        lit: true,
-        art: None,
-    };
+    let planet = Orb::new(Place::At { azimuth: 70.0.into(), up: 18.0.into() }, 46.0);
     Sky {
         day: Day { path: Path::Fixed { azimuth: 150.0, up: 32.0 }, ..Day::default() },
         sun: Sun { colour: [1.0, 0.98, 0.95].into(), redden: 0.0.into(), glow: 0.12.into(), ..Sun::default() },

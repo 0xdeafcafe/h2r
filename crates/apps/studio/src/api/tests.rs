@@ -28,6 +28,7 @@ mod blockout_tests;
 mod game_tests;
 mod stage_tests;
 mod playtest_tests;
+mod training_tests;
 mod image_gen_tests;
 #[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
@@ -47,6 +48,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod creatures_tests;
 mod events_tests;
 mod mix_tests;
 mod names_tests;
@@ -111,8 +113,11 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod colour_tests;
 mod level_sky_tests;
+mod fog_tests;
 mod level_water_tests;
+mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -234,7 +239,7 @@ fn evolved_paks(t: &Temp) -> PathBuf {
 }
 
 /// The example params of `d` with the test's paths and values in.
-fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
+fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
     let mut text = d.example.to_owned();
     let out = t.path("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -265,6 +270,9 @@ fn example(d: &MethodDef, t: &Temp, _app: &mut App) -> Value {
         std::fs::create_dir_all(&defs).unwrap();
         text = text.replace("$DEFINITIONS", &defs.display().to_string());
     }
+    if text.contains("$SEEN") {
+        text = text.replace("$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
+    }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
@@ -282,6 +290,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // A built-in has scenarios of its own.
+        m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
+        // A script's scenarios are kept beside its file.
+        m::RULES_SCENARIOS_KEEP => {
+            app.rules.open_starter("Slayer").unwrap();
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            app.rules.save(Some(&t.path("out/slayer.rules"))).unwrap();
+        }
+        // The name on line 8 is misspelt.
+        m::RULES_FIX => {
+            let text = app.rules.text.replace("score(killer, kill_points)", "score(killer, kill_point)");
+            app.rules.set_text(text);
+        }
         // A run's trace to make the page from (`director::replay::tests`).
         m::DIRECTOR_REPLAY => {
             std::fs::create_dir_all(t.path("out")).unwrap();
@@ -336,13 +357,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A package for the fog to be kept in (api/tests/fog_tests.rs).
+        n if n.starts_with("fog.") => fog_tests::setup(app),
+        // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
+        n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
-        m::PALETTES_READ => palettes_tests::disc(t),
+        m::PALETTES_READ | m::COLOUR_READ_GAME => palettes_tests::disc(t),
+        // A set to change (api/tests/colour_tests.rs).
+        m::COLOUR_CHANGE => colour_tests::setup(api, app),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -501,6 +528,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
             app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
         }
+        // The package `mine`, a picture for it, and an account to share as.
+        m::PACKAGE_PICTURE | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARE | m::PACKAGE_SHARED => {
+            use crate::app::package_share::tests as share;
+            app.live_account = crate::app::live_account::tests::admin();
+            share::package(&t.path("data"), "", share::EDIT_ITEM);
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/picture.png"), share::png()).unwrap();
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
         m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
@@ -580,7 +615,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::SOUND_MOUTH => {
+        m::SOUND_MOUTH | m::LIPS_VIEW | m::LIPS_DO | m::LIPS_LINES => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
@@ -757,7 +792,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
-        m::TAG_COLOURS => {
+        m::TAG_COLOURS | m::COLOUR_FOUND | m::COLOUR_SHIFT => {
             // A map whose weapon tag has an invented colour field of
             // every form.
             let map = t.path("colour.map");
@@ -912,6 +947,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_FLAG_REMOVE
         | m::CINEMATIC_TITLE_SET
         | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
+        m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT | m::CREATURE_EDIT | m::CREATURE_TOOL => creatures_tests::level(api, app, t),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
@@ -1081,7 +1117,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 c(m::BITMAP_SPRITE_ADD, json!({"bitmap": "floor", "sequence": 0}));
             }
         }
-        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD | m::IMAGE_REFIT => {
+        m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | m::IMAGE_RESULT | m::IMAGE_APPLY | m::IMAGE_ACCEPT | m::IMAGE_DISCARD | m::IMAGE_STOP | m::IMAGE_REFIT => {
             // The invented textured map's floor is the slot; the fake
             // source draws the picture (never the real generator).
             let map = t.path("textured.map");
@@ -1114,6 +1150,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // Playlists are a Live admin's tool.
             app.live_account = crate::app::live_account::tests::admin();
             call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+        }
+        // A Live that serves the built-in playlists, with these open here
+        // and one renamed.
+        m::PLAYLIST_LIVE_OPEN | m::PLAYLIST_LIVE_CHANGES | m::PLAYLIST_LIVE_PUBLISH | m::PLAYLIST_LIVE_RESTORE => {
+            app.live_account = crate::app::live_account::tests::serving().0;
+            if name != m::PLAYLIST_LIVE_OPEN {
+                call(api, app, m::PLAYLIST_LIVE_OPEN, Value::Null);
+                call(api, app, m::PLAYLIST_SET, json!({"playlist": 0, "title": "Renamed"}));
+            }
+            if name == m::PLAYLIST_LIVE_RESTORE {
+                let seen = app.playlist_live.hash();
+                call(api, app, m::PLAYLIST_LIVE_PUBLISH, json!({"seen": seen}));
+            }
         }
         m::PLAYLIST_ENTRY_VARIANT => {
             app.live_account = crate::app::live_account::tests::admin();
@@ -1155,8 +1204,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             m::TAG_EXPORT,
             json!({"tag": "itmc", "out": t.path("out/kit.h2tag").display().to_string()}),
         ),
+        // The training examples meet a run of one finished step, over rounds
+        // that are written down, and a saved clanker.
+        _ if name.starts_with("train.") => training_tests::example(name, app, t),
         // The kit methods' examples meet a kit HUD of a temporary checkout.
-        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
+        m::HUD_KIT_LIST | m::HUD_KIT_READ | m::HUD_KIT_SET | m::HUD_KIT_REVERT | m::HUD_KIT_NEW | m::HUD_KIT_RENDER => {
             hud_kit_tests::kit_example(api, app, t);
         }
         m::UI_SELECT
@@ -1293,9 +1345,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
+            if name == m::MODEL_LOOK_OWN_HEALTH {
+                app.edits_to_target();
+            }
             app.dispatch(Action::OpenSource(map));
             // The fixture's model has no damage: its first list grows.
             if name == m::MODEL_DAMAGE_SET {
@@ -2536,7 +2591,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Environment tool dial, and a save reads the game's layer.
+                        // So does a Sky tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         // The invented map has no clds tag (env_tests.rs gives it one).
@@ -2588,6 +2643,12 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIVE_SIGN_IN
                         | m::FORGE_UPLOAD
                 ) && e.code == code::REFUSED => {}
+            // So the set-up's own run was refused, and there is none to keep.
+            (None, Err(e))
+                if d.name == m::MAKE_CODE_KEEP
+                    && e.code == code::INVALID_PARAMS
+                    && e.message == "no run 1"
+                    && app.make_code_report(None).is_err() => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).
             (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
@@ -2701,6 +2762,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::TERRAIN_TAKE_PLATE | m::TERRAIN_BUILD)
                     && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // The invented level has no sky tag to open, and its piece is a
+            // mesh of its own (`skybox::edit`'s tests split one of a sky).
+            (None, Err(e))
+                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT) && e.code == code::REFUSED => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))
@@ -2770,6 +2835,8 @@ fn every_method_in_methods_has_a_test() {
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
+            // A clanker is seated in a paired game (`training_tests`).
+            (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No run was left unended here (`gate1_tests` offers a safe start).
@@ -5007,7 +5074,7 @@ fn the_hud_window_and_the_api_make_identical_documents() {
 
 /// The viewport gizmo's drag (its actions, as `viewport.rs` dispatches
 /// them) and `scenario.move` make the same map, one undo step each; the
-/// playlist text fields' edits (`PlaylistEdit`, as `ui/playlists.rs`
+/// playlist text fields' edits (`PlaylistEdit`, as the Playlists screen
 /// applies them) and `playlist.set` the same playlists.
 #[test]
 fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
@@ -5126,7 +5193,7 @@ fn placement_chain_uses_the_current_tag_document_and_stops_at_cycles() {
 }
 
 #[test]
-fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
+fn a_field_and_tag_set_make_identical_documents_and_saves() {
     let window = Temp::new("inspector-tag");
     let socket = Temp::new("inspector-api");
     let mut ui = crate::app::tag_tests::placement_app(&window.0);
@@ -5139,8 +5206,8 @@ fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
     let t = ui.tags.tag(root).unwrap();
     let f = &ui.tags.layout(root).unwrap().fields[0];
     let action = crate::fields::write_action(root, t.address + f.offset, 4.25f32.to_le_bytes().to_vec(), &f.name);
-    ui.dispatch(crate::ui::inspector::tag_action(action));
-    ui.dispatch(crate::ui::inspector::tag_action(Action::Tag(crate::app::TagAction::Seal)));
+    ui.dispatch(action);
+    ui.dispatch(Action::Tag(crate::app::TagAction::Seal));
     call(&mut api, &mut agent, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.25}));
 
     assert_eq!(ui.tags.patches(), agent.tags.patches());
@@ -5187,7 +5254,7 @@ fn reference_jump_and_history_restore_the_tag_and_field() {
     assert_eq!(before["selected"], pick);
 
     let jump = crate::fields::reference_action(Some(&[weapon]), "", "model", model);
-    app.perform(crate::ui::inspector::tag_action(jump), false).unwrap();
+    app.perform(jump, false).unwrap();
     let arrived = call(&mut api, &mut app, m::NAV_STATUS, json!({}));
     assert_eq!(arrived["selected"], pick);
     assert_eq!(arrived["tag"], scenario::tag_id(model));

@@ -6,6 +6,7 @@ use serde_json::Value;
 use studio_proto::code;
 
 use super::err;
+pub use crate::app::tag_api::block_name;
 
 /// A call's params (always an object by the time a method sees them).
 pub struct P<'a>(pub &'a Value);
@@ -141,16 +142,4 @@ fn squash(s: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>()
         .to_ascii_lowercase()
-}
-
-/// A block's API name: `netgame_flags`.
-pub fn block_name(kind: BlockKind) -> String {
-    let mut out = String::new();
-    for (i, c) in format!("{kind:?}").chars().enumerate() {
-        if c.is_ascii_uppercase() && i > 0 {
-            out.push('_');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
-    out
 }

@@ -57,13 +57,13 @@ const SAVE: MethodDef = def(
     m::PIXELS_SAVE,
     "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. `effect` is live when nothing but texels changed, else reload",
     r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
-    r#"{"package":"string","patch":"string","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
+    r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
     r#"{"package":"mine"}"#,
 );
 
 const PREVIEW: MethodDef = def(
     m::BITMAP_PREVIEW,
-    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the sphere) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. Neither is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
+    "The Pixels bench's 3D preview: the document (edits included, alpha ignored) wrapped on an object of the shown map that draws the bitmap, or on a shape. `users` are the objects whose render model has a material whose shader names the bitmap (bitmap, shader, render model, object), objects first, then render models no object draws; at most 64. `subject` picks what is drawn: a user's tag, `sphere`, `cube` or `plane`, `first` (the first user, else the plane) or `auto` (the default: the user the bitmap was opened from, else the bench's last pick for it, else the first); `why` says how an unpicked subject was chosen. `from` (tags as `group:path`, nearest first) stands in for the frame chain the bitmap was opened along: the object, its render model or one of its shaders picks that user. The pick and the mode are the bench's too. `mode` `mapping` (the default) draws the draft's colour on every face of a material that names it, lit from the eye; `shaded` puts it in the slot it fills (`slot`: base, detail, bump or other, from the bitmap's usage and name), bump maps as tangent-space normals, under a key light. Neither is the game's material program: `rendered` says why that is not offered, `limits` what the mode leaves out. `yaw`, `pitch` (radians) and `zoom` (times the framing distance) turn the camera; `out` writes the picture as a PNG (outside Git). Drawn on the CPU, so it needs no GPU; faces of other materials keep their own base maps. `painted` counts the triangles of the materials that name the bitmap, `covered` the pixels the subject covers. With no map open there are no users and the shapes draw",
     r#"{"tag?":"string (bitm:<path>; opened in Pixels when it is not the document)","subject?":"auto|first|sphere|cube|plane|<user tag>","mode?":"mapping|shaded","from?":"string|[string] (group:path, nearest first)","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w, h] (16 to 2048, default [480, 360])","out?":"string (a PNG path outside Git)"}"#,
     r#"{"tag":"string","subject":"{kind:shape,shape}|{kind:user,tag}","why":"string|null","from":"[string]","mode":"mapping|shaded","renderer":"cpu-mapping|cpu-shaded","slot":"{role:base|detail|bump|other,usage:string|null,applied,how}","rendered":"{available:false,why}","limits":"[string]","users":"[{tag,group,name,model,materials,shaders}]","shapes":"[string]","width":"integer","height":"integer","triangles":"integer","painted":"integer","covered":"integer","notes":"[string]","file?":"string","sha":"string (the picture's FNV-1a hash)"}"#,
     r#"{"subject":"cube","mode":"shaded","yaw":0.6,"out":"$OUT/preview.png"}"#,
@@ -472,14 +472,16 @@ fn save(app: &mut App, p: &P) -> Reply {
         .map_err(|e| err(code::REFUSED, e))?;
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let name = ::workspace::pixels::name_of(&tag);
+    let own = app.own_picture_saved(&tag, &id);
+    let source = own.clone().unwrap_or_else(|| ::workspace::pixels::source_path(&name));
     let live = argb && app.pixels.live.is_some_and(|(_, s)| s == sized);
     Ok(json!({
         "package": pkg,
-        "patch": id,
+        "patch": own.is_none().then_some(id),
         "tag": tag,
-        "source": ::workspace::pixels::source_path(&name),
+        "source": source,
         "files": [
-            ::workspace::pixels::source_path(&name),
+            source,
             format!("sources/{name}.pixels.json"),
         ],
         "effect": if live { "live" } else { "reload" },
@@ -508,7 +510,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
     if let Some(s) = p.opt_str("subject")? {
         app.bitmap_preview.chosen = match s {
             "auto" => None,
-            "first" => Some(users.first().map_or(Subject::Shape(Shape::Sphere), |u| Subject::User(u.key()))),
+            "first" => Some(users.first().map_or(Subject::Shape(Shape::Plane), |u| Subject::User(u.key()))),
             _ => match Shape::parse(s) {
                 Some(shape) => Some(Subject::Shape(shape)),
                 None => {

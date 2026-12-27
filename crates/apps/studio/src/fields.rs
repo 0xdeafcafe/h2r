@@ -41,9 +41,11 @@ pub mod curve;
 pub mod find;
 mod flags;
 pub mod form;
+#[cfg(feature = "native")]
 pub mod fx;
 mod level;
 mod marks;
+#[cfg(feature = "native")]
 pub mod model_view;
 mod paste;
 pub mod picker;
@@ -183,11 +185,8 @@ pub struct Settings {
     /// ([`rich::tab`]): `""` or `fields` for the field panel. Not saved
     /// with the layout.
     pub tab: String,
-    /// The colour picker's recent colours, newest first, as `#aarrggbb`
-    /// ([`colour::remember`]).
+    /// The colours picked last, newest first ([`colour::to_remember`]).
     pub recent_colours: Vec<String>,
-    /// The colour picker's saved palette, as `#aarrggbb`.
-    pub saved_colours: Vec<String>,
     /// The colour a swatch's **Copy** holds, as `#aarrggbb`, for any
     /// colour field's **Paste**. Not saved with the layout.
     pub colour_clip: String,
@@ -215,9 +214,6 @@ impl Settings {
         }
         for hex in &self.recent_colours {
             out.push_str(&format!("RecentColour={hex}\n"));
-        }
-        for hex in &self.saved_colours {
-            out.push_str(&format!("SavedColour={hex}\n"));
         }
         for key in &self.open_lists {
             out.push_str(&format!("OpenList={key}\n"));
@@ -251,15 +247,10 @@ impl Settings {
             {
                 out.view_as.insert(key.to_owned(), kind);
             } else if let Some(v) = line.strip_prefix("RecentColour=")
-                && colour::parse_hex(v).is_some()
+                && colour::remembered(v).is_some()
                 && out.recent_colours.len() < colour::RECENT
             {
                 out.recent_colours.push(v.to_owned());
-            } else if let Some(v) = line.strip_prefix("SavedColour=")
-                && colour::parse_hex(v).is_some()
-                && out.saved_colours.len() < colour::SAVED
-            {
-                out.saved_colours.push(v.to_owned());
             } else if let Some(v) = line.strip_prefix("OpenList=")
                 && !v.is_empty()
             {
@@ -462,8 +453,6 @@ pub struct PanelState {
     /// The page draws the curve editor in a panel of its own
     /// ([`curve::panel`]), not as a dialog over the form.
     pub curve_docked: bool,
-    /// The colour dialog, while open.
-    colour: Option<colour::Open>,
     /// The review of a paste of copied fields, while open.
     review: Option<paste::Review>,
     /// The labels the pick dialog lists this frame (every one, clipped or
@@ -567,10 +556,13 @@ impl PanelState {
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
         self.recent = app.saved_tags(true);
-        self.issues = match (self.link, &app.pairing.link) {
-            (Link::Off, _) | (_, None) => None,
-            (_, Some(link)) => Some(link.issues.clone()),
-        };
+        #[cfg(feature = "native")]
+        {
+            self.issues = match (self.link, &app.pairing.link) {
+                (Link::Off, _) | (_, None) => None,
+                (_, Some(link)) => Some(link.issues.clone()),
+            };
+        }
     }
 
     /// Keep a settings change the panel made (call after drawing).
@@ -796,51 +788,11 @@ pub fn tag_panel(
     );
 }
 
-/// The root panel in the inspector, with reference buttons that keep the
-/// placement selection and remember the source field.
-pub fn inspector_panel(
-    ui: &Ui,
-    doc: &TagDoc,
-    tag: TagId,
-    trail: &[TagId],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-) {
-    panel_with_marks(
-        ui,
-        doc,
-        tag,
-        &[],
-        st,
-        actions,
-        PanelRoot::Inspector(trail),
-        &mut |_, _| {},
-    );
-}
-
 pub(crate) enum PanelRoot<'a> {
     /// The Tags tool: the one-page form ([`form`]).
     Tags(Option<&'a Scenario>),
-    Inspector(&'a [TagId]),
     /// A tool's own panel over one element ([`panel`]).
     Element,
-}
-
-/// The root of `tag` showing only the root fields named in `only` (by
-/// their definition names, drawn in the layout's order, every other root
-/// field and the Unnamed fields group left out): a tool's panel of the
-/// fields that matter up front, edited as [`panel`] edits (the inspector's
-/// Sky panel, docs/apps/studio/light-lens.md, "Sky, clouds and sun in the
-/// viewport"). A list among them opens its elements whole.
-pub fn panel_only(
-    ui: &Ui,
-    doc: &TagDoc,
-    tag: TagId,
-    only: &'static [&'static str],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-) {
-    panel_inner(ui, doc, tag, &[], st, actions, PanelRoot::Element, &mut |_, _| {}, Some(only));
 }
 
 /// The panel gives its caller each field address just after the widget is drawn.
@@ -854,21 +806,6 @@ pub(crate) fn panel_with_marks(
     root: PanelRoot<'_>,
     mark_field: &mut dyn FnMut(TagId, u32),
 ) {
-    panel_inner(ui, doc, tag, path, st, actions, root, mark_field, None);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn panel_inner(
-    ui: &Ui,
-    doc: &TagDoc,
-    tag: TagId,
-    path: &[(u32, u32)],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-    root: PanelRoot<'_>,
-    mark_field: &mut dyn FnMut(TagId, u32),
-    only: Option<&'static [&'static str]>,
-) {
     st.drawn.clear();
     st.drawn_y.clear();
     st.expandable = None;
@@ -877,10 +814,9 @@ fn panel_inner(
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;
     };
-    let (trail, scene, form) = match root {
-        PanelRoot::Tags(scene) => (None, scene, true),
-        PanelRoot::Inspector(trail) => (Some(trail), None, false),
-        PanelRoot::Element => (None, None, false),
+    let (scene, form) = match root {
+        PanelRoot::Tags(scene) => (scene, true),
+        PanelRoot::Element => (None, false),
     };
     let mut cx = Cx {
         ui,
@@ -888,7 +824,6 @@ fn panel_inner(
         tag,
         st,
         actions,
-        trail,
         scene,
         mark_field,
         prefix: element_prefix(doc, tag, path),
@@ -896,7 +831,6 @@ fn panel_inner(
         jump_y: None,
         depth: 0,
         form,
-        only,
         row: None,
         math_asked: None,
     };
@@ -920,7 +854,6 @@ fn panel_inner(
     drop(density);
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
-    colour::draw(ui, doc, st, actions);
     paste::draw(ui, doc, tag, st, actions);
 }
 
@@ -951,7 +884,6 @@ struct Cx<'a, 'm> {
     tag: TagId,
     st: &'a mut PanelState,
     actions: &'a mut Vec<Action>,
-    trail: Option<&'a [TagId]>,
     scene: Option<&'a Scenario>,
     prefix: String,
     mark_field: &'m mut dyn FnMut(TagId, u32),
@@ -964,9 +896,6 @@ struct Cx<'a, 'm> {
     depth: usize,
     /// The tag page's form, which has the row cursor and its keys.
     form: bool,
-    /// The root fields drawn, by name ([`panel_only`]); taken by the root
-    /// element, so the elements of a list among them show whole.
-    only: Option<&'static [&'static str]>,
     /// The Sheet row being drawn ([`Cx::label`] to [`Cx::tail`]).
     row: Option<RowAt>,
     /// The row menu asked for a float run's math popover (by field
@@ -1093,13 +1022,8 @@ impl Cx<'_, '_> {
     }
 
     fn element(&mut self, at: u32, layout: &Arc<Layout>) {
-        let only = self.only.take();
         let shown = row::rows(self.doc, self.tag, at, layout, &self.st.context(&self.prefix));
-        let (mut named, mut unnamed) = row::split(&shown);
-        if let Some(only) = only {
-            named.retain(|r| only.contains(&r.field.name.as_str()));
-            unnamed.clear();
-        }
+        let (mut named, unnamed) = row::split(&shown);
         let root = self.form && self.depth == 0;
         if !root && named.iter().all(|r| r.field.section.is_empty()) {
             return self.section_rows(at, layout, &named, &unnamed);

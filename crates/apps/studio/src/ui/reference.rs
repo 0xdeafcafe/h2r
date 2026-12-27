@@ -3,8 +3,7 @@
 //! faction with a state mark, then Sources and Retro notes, then the
 //! Encyclopedia by faction and kind), the card page a `reference:<id>`
 //! address opens in the frame (the article page of `article:<slug>` is
-//! `article.rs`), and the **Style** aside the block-out brush bench and the
-//! image editor carry.
+//! `article.rs`).
 //!
 //! What the lists hold is `app::reference`; what the page reads is
 //! `api/reference/page.rs`. The evidence pictures are the local captures
@@ -346,54 +345,6 @@ fn plain_title(title: &str) -> String {
     title.replace("**", "").replace("__", "").replace('`', "")
 }
 
-/// The **Style** aside: the cards that apply to `uses` (plan tips, and for
-/// an asset tool the palettes and materials), each opening its card.
-/// Nothing is drawn when the art bible is empty.
-pub fn style_aside(ui: &Ui, app: &mut App, id: &str, uses: &[&str], asset: bool) {
-    if !ready(app) {
-        return;
-    }
-    let cards = app.reference.applying(uses, asset);
-    if !theme::fold_count(ui, &format!("Style##style-{id}"), cards.len(), false) {
-        return;
-    }
-    if cards.is_empty() {
-        ui.text_disabled("No reference card applies here");
-        return;
-    }
-    let mut open = None;
-    for e in &cards {
-        let (glyph, colour) = state_mark(e.state);
-        let trailing = if app.reference.plan.contains(&e.id) || app.reference.asset.contains(&e.id) {
-            "Picked"
-        } else {
-            bible::state_name(e.state)
-        };
-        let hit = theme::tree_row(
-            ui,
-            &format!("##style-{id}-{}", e.id),
-            theme::TreeRow {
-                depth: 0,
-                open: None,
-                selected: false,
-                icon: Some((glyph, colour)),
-                label: e.name(),
-                note: Some(bible::kind_name(e.kind)),
-                trailing: Some(trailing),
-            },
-        );
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Open the card");
-        }
-        if hit {
-            open = Some(e.id.clone());
-        }
-    }
-    if let Some(card) = open {
-        app.reference_open(&card);
-    }
-}
-
 struct Read {
     id: String,
     at: Instant,
@@ -445,7 +396,7 @@ impl CardUi {
         let mut pics = HashMap::new();
         if let Ok(p) = &page {
             for c in &p.captures {
-                let pic = c.png.as_ref().and_then(|f| super::image_gen::picture(f));
+                let pic = c.png.as_ref().and_then(|f| super::small_picture::picture(f));
                 pics.insert(c.id.clone(), pic);
             }
             // A picture the file still holds keeps its texture.

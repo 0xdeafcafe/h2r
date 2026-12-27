@@ -9,6 +9,7 @@
 //!   and cube face layout, so nothing is decoded twice.
 //! - [`convert`] builds a Halo 2 `bitm` block tree whose image LOD points at
 //!   the same bytes, in the [`crate::models::Converted`] shape.
+//! - [`picture`] builds one from a picture of our own.
 //!
 //! Layouts and evidence: `docs/games/h1/assets/bitmaps.md`. No game data is in
 //! this crate or its tests; real maps are read only by `#[ignore]` tests,
@@ -19,6 +20,7 @@ pub mod atlas;
 pub mod convert;
 pub mod decode;
 pub mod mask;
+pub mod picture;
 pub mod store;
 
 pub use convert::{LightmapPages, convert_bitmap, lightmap_pages};

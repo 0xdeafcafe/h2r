@@ -325,9 +325,6 @@ pub struct PathTool {
     pub drag: Option<Drag>,
     /// The picked path was changed and is not written yet.
     pub dirty: bool,
-    /// The piece picker, for piece `i` (one past the last adds a piece).
-    pub picker: Option<usize>,
-    pub query: String,
     /// A new path set aside while a placed one is picked.
     draft: Option<PathDoc>,
     /// The path the one in hand was before an undo took its pieces.
@@ -509,7 +506,7 @@ impl App {
         if self.level_goes_to_package() {
             // A package was given the pictures as they are.
             let pictures = self.textures.not_kept().is_empty();
-            beyond.retain(|kind| !matches!(*kind, "placements" | "plants") && !(pictures && *kind == "bitmaps"));
+            beyond.retain(|kind| !matches!(*kind, "placements" | "plants" | "creatures" | "fog") && !(pictures && *kind == "bitmaps"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }
@@ -804,7 +801,7 @@ impl DeskMut<'_> {
         // had it when the tool returns.
         if self.path_tool.on && self.read().path_off().is_some() {
             self.path_tool.cancel_drag();
-            (self.path_tool.on, self.path_tool.picker) = (false, None);
+            self.path_tool.on = false;
         }
         let world = self.session.world_rev();
         if self.path_tool.world != Some(world) {
@@ -854,7 +851,6 @@ impl DeskMut<'_> {
         } else {
             self.path_tool.cancel_drag();
             self.path_settle();
-            self.path_tool.picker = None;
         }
         self.path_tool.on = on;
         Ok(())
@@ -906,9 +902,9 @@ impl DeskMut<'_> {
         }
     }
 
-    /// Esc: the drag, the picker, the point, the picked path, the tool.
+    /// Esc: the drag, the point, the picked path, the tool.
     pub(crate) fn path_step_out(&mut self) {
-        if self.path_tool.cancel_drag() || self.path_tool.picker.take().is_some() || self.path_tool.point.take().is_some() {
+        if self.path_tool.cancel_drag() || self.path_tool.point.take().is_some() {
             return;
         }
         let done = if self.path_tool.id.is_some() { self.path_select(None) } else { self.path_set_tool(false) };

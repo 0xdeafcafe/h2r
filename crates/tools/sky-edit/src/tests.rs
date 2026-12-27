@@ -5,9 +5,12 @@ use key_curves::{Curve, Key};
 
 mod airs;
 mod documents;
+mod fogs;
 mod games;
+mod hands;
 mod moments;
 mod pictures;
+mod pieces;
 
 fn keyed(keys: &[(f64, f32)]) -> Number {
     Number::Curve(Curve::new(keys.iter().map(|&(at, v)| Key::new(at, v)).collect()).expect("keys"))

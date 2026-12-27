@@ -147,6 +147,7 @@ impl Open {
             fog: self.vp.atmosphere().view_fog,
             camera: level_picture::camera(camera, size),
             dressing: None,
+            air: None,
             scene: Vec::new(),
         };
         let drawn = self.picture.draw(ctx, level, &look, size);

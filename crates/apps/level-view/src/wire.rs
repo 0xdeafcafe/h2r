@@ -5,8 +5,9 @@
 use std::path::PathBuf;
 
 pub use level_picture::LevelLook;
-pub use level_picture::dress::{Haze, Pool};
+pub use level_picture::dress::Pool;
 use serde::{Deserialize, Serialize};
+pub use sky_edit::Veils;
 
 pub mod method {
     /// Reads a map in the background and draws it; a newer open replaces
@@ -17,11 +18,17 @@ pub mod method {
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
     pub const PLACE: &str = "level.place";
+    /// The creatures that go about the level, all of them: drawn beside the
+    /// placements, which stay as they are.
+    pub const LIFE: &str = "level.life";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
-    /// What the map wears over its own picture: a sky, a fog and water, all
-    /// of it each call ([`level_picture::dress`]).
+    /// What the map wears over its own picture: a sky and water, all of it
+    /// each call ([`level_picture::dress`]).
     pub const DRESS: &str = "level.dress";
+    /// The air and the mist over the picture, all of it each call
+    /// ([`level_picture::air`]).
+    pub const AIR: &str = "level.air";
     /// Blocks of the height sheet under the level, and which it has.
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
@@ -33,8 +40,10 @@ pub mod method {
         STATUS,
         LOOK,
         PLACE,
+        LIFE,
         IMAGE,
         DRESS,
+        AIR,
         GROUND,
         PLANTS,
         agent_proto::method::STATUS,
@@ -178,7 +187,7 @@ pub struct Placement {
     pub object: u32,
 }
 
-/// `level.place`'s params.
+/// `level.place`'s and `level.life`'s params.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceParams {
@@ -221,12 +230,21 @@ pub struct DressParams {
     /// The sky as one picture, twice as wide as high ([`level_picture::dress::Dome`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky: Option<Pixels>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fog: Option<Haze>,
     /// A file with a JSON list of [`Pool`]s, read before the call is
     /// answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<PathBuf>,
+}
+
+/// `level.air`'s params.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AirParams {
+    /// The open it is of; refused for another.
+    pub serial: u64,
+    /// The level's own fog is drawn without it. An empty one is clear air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<Veils>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian
@@ -253,6 +271,11 @@ pub struct PlantSet {
     /// They are of the stroke in hand, beside those already laid of the set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// They are not to be laid: the client's document had them when it
+    /// opened. A map built with that document has them of its own, and its
+    /// own are not drawn there. Never with `held`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built: bool,
     /// The plants, [`PLANT_BYTES`] each, read before the call is answered.
     /// Without it the set has none any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]

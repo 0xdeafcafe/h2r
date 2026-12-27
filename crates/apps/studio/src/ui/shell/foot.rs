@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::chrome::row;
+use super::row;
 use crate::app::App;
 use crate::app::activity::Task;
 use crate::app::frame::Drawer;
@@ -237,7 +237,9 @@ mod tests {
             }
             assert!(h.scene.find("##status-row>###link-pill").is_ok(), "at {width}");
             for name in ["##edge-row", "##status-row"] {
-                let mut rects: Vec<[f32; 4]> = h.scene.items.iter().filter(|i| i.window == name && i.rect[2] > i.rect[0]).map(|i| i.rect).collect();
+                // Dear ImGui names the window itself as an item of it.
+                let parts = h.scene.items.iter().filter(|i| i.window == name && i.label != name && i.rect[2] > i.rect[0]);
+                let mut rects: Vec<[f32; 4]> = parts.map(|i| i.rect).collect();
                 rects.sort_by(|a, b| a[0].total_cmp(&b[0]));
                 assert!(rects.iter().all(|r| r[0] >= 0.0 && r[2] <= width), "{name} at {width}: {rects:?}");
                 assert!(rects.windows(2).all(|p| p[0][2] <= p[1][0] + 0.5), "{name} at {width}: {rects:?}");

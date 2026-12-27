@@ -1,0 +1,155 @@
+//! `web/editor.rs` where the browser build's `app` and `ui` are not
+//! compiled: the native build has its own by those names, and a test of
+//! the web build alone has neither. The map is read and kept, and no frame
+//! draws it.
+
+use std::marker::PhantomData;
+use std::path::Path;
+
+use dear_imgui_rs::Ui;
+use h2_web::doc::WebDoc;
+use h2_web::scenario::{self, Session};
+use map::FourCC;
+use scenario_edit::{SaveJob, Saved};
+
+use super::files::Files;
+use super::shell::Tone;
+use super::start::Start;
+
+/// The GPU, which nothing here uses.
+pub struct Gpu<'a>(PhantomData<&'a ()>);
+
+/// The open map, and what was said.
+#[derive(Default)]
+pub struct Editor {
+    start: Start,
+    tags: Option<WebDoc>,
+    level: Option<Session>,
+    level_front: bool,
+    saving: Option<SaveJob>,
+    pub said: Vec<(Tone, String)>,
+}
+
+impl Editor {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn start(&self) -> &Start {
+        &self.start
+    }
+
+    pub fn start_mut(&mut self) -> &mut Start {
+        &mut self.start
+    }
+
+    pub fn say(&mut self, tone: Tone, text: &str) {
+        self.said.push((tone, text.to_owned()));
+    }
+
+    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+        let tags = scenario::load_tags(files.fs(), path, tags::registry::Registry::builtin())?;
+        let level = tags.tags().iter().any(|t| t.group == FourCC(*b"scnr"));
+        self.close();
+        self.tags = Some(tags);
+        Ok(level)
+    }
+
+    pub fn tags(&self) -> usize {
+        self.tags.as_ref().map_or(0, |t| t.tags().len())
+    }
+
+    pub fn open_level(&mut self, session: Session) {
+        self.level = Some(session);
+        self.level_front = true;
+    }
+
+    pub fn close_level(&mut self) {
+        self.level = None;
+        self.level_front = false;
+        self.saving = None;
+    }
+
+    pub fn close(&mut self) {
+        self.close_level();
+        self.tags = None;
+    }
+
+    pub fn scenario(&self) -> Option<&Session> {
+        self.level.as_ref()
+    }
+
+    pub fn edited(&self) -> bool {
+        self.level.as_ref().is_some_and(Session::is_dirty)
+    }
+
+    pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let Some(level) = self.level.as_mut().filter(|l| l.is_dirty()) else {
+            return Ok(None);
+        };
+        let job = level.file_save(name).map_err(|e| e.to_string())?;
+        let changes = job.carried().map_err(|e| e.to_string())?;
+        self.saving = Some(job);
+        Ok(Some(changes))
+    }
+
+    pub fn saved(&mut self, bytes: u64) {
+        if let (Some(job), Some(level)) = (self.saving.take(), self.level.as_mut()) {
+            level.landed(&job, &Saved::File(bytes));
+        }
+    }
+
+    pub fn material_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn new_material(&mut self) {}
+
+    pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_material(&mut self) -> bool {
+        false
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.level.as_ref().is_some_and(Session::can_undo)
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.level.as_ref().is_some_and(Session::can_redo)
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(level) = &mut self.level {
+            level.undo();
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(level) = &mut self.level {
+            level.redo();
+        }
+    }
+
+    pub fn show_level(&mut self) {
+        self.level_front = self.level.is_some();
+    }
+
+    pub fn show_home(&mut self) {
+        self.level_front = false;
+    }
+
+    pub fn show_keys(&mut self) {
+        self.level_front = false;
+    }
+
+    pub fn show_missing(&mut self) {}
+
+    pub fn level_in_front(&self) -> bool {
+        self.level_front
+    }
+
+    pub fn frame(&mut self, _ui: &Ui, _gpu: &mut Gpu<'_>, _pos: [f32; 2], _size: [f32; 2]) {}
+
+    pub fn window_menu(&mut self, _ui: &Ui) {}
+}

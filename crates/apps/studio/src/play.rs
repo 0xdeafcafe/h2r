@@ -23,6 +23,7 @@ pub mod link_watch;
 pub mod predict;
 pub(crate) mod display;
 pub mod crash_report;
+pub mod effect;
 pub mod exit;
 pub mod figure;
 pub mod h2_settings;
@@ -58,6 +59,7 @@ mod warm_copy;
 pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
+mod clankers;
 pub mod notes;
 mod edits;
 mod feedback;
@@ -96,6 +98,7 @@ mod profiler;
 mod rebuild;
 pub mod try_it;
 pub use edits::Apply;
+pub use effect::LinkTone;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(all(test, unix))]
@@ -255,16 +258,6 @@ impl LinkState {
     pub fn can_edit(&self) -> bool {
         matches!(self, Self::Viewing { .. } | Self::Editing { .. })
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkTone {
-    Idle,
-    Notice,
-    View,
-    Live,
-    Warn,
-    Error,
 }
 
 /// The game this editor started (`game.status`'s `own`).
@@ -1215,6 +1208,7 @@ impl Play {
                     // reach it only as the write target package's items.
                     app.sky_takes_for_store(&document)?;
                 }
+                app.fog.in_play = app.session.fog().cloned();
             } else if let Some(document) = app.session.map_name().map(look::bare) {
                 // The copy is exact (the package rewrite leaves it alone), so
                 // the tags a 3D sky pick copied into the map's package (its
@@ -1225,6 +1219,7 @@ impl Play {
                     app.info(said);
                 }
                 app.brought_to_play(&copy, &document);
+                app.fog_to_play(&copy, &document);
             }
             (data, map_dir, level, from_store)
         };
@@ -2153,6 +2148,7 @@ impl Play {
         {
             app.update.set_game_stale(true);
         }
+        app.training.gate = self.training_gate(app);
         self.reap_child(app, now);
         if matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
             self.look_for_guest_stop(app, now);
@@ -2478,6 +2474,7 @@ impl Play {
                     }
                 }
                 Request::Film(op) => self.film_request(app, op),
+                Request::Seat(params) => self.seat_clankers(&params),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
                         self.game_refusal(app, why);
@@ -3001,6 +2998,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
+            (Purpose::Seat, result) => self.seat_answer(app, result),
             (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),

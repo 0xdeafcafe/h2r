@@ -2,11 +2,10 @@
 //! document"): a write into a block or data the map stores once for
 //! several tags is refused (`tag_doc::SHARED_PREFIX`) until the tab
 //! answers **Edit both**, once. The refused edit is held here with the
-//! other tags' names, so the page can ask (`ui/tags/receipt.rs`), or the
-//! side panel's inspector beside the World (`ui/inspector.rs`), and run
-//! it on the answer; the refusal is still logged, so an API call that
+//! other tags' names, so the page can ask (`ui/tags/receipt.rs`) and run it
+//! on the answer; the refusal is still logged, so an API call that
 //! meets it is refused as before. Any other refusal of an edit is kept by
-//! the tag it named ([`App::tag_refusal`]) for the inspector to say inline.
+//! the tag it named ([`App::tag_refusal`]) for its page to say.
 use map::TagId;
 
 use super::tag_doc::{SHARED_PREFIX, TagAction};
@@ -29,6 +28,7 @@ pub struct SharedAsk {
 pub(crate) fn action_tag(a: &TagAction) -> Option<TagId> {
     match a {
         TagAction::Write(w) => Some(w.tag),
+        TagAction::WriteMany(many) => many.writes.first().map(|(tag, _, _)| *tag),
         TagAction::SetPhysicsShape { tag, .. }
         | TagAction::Block { tag, .. }
         | TagAction::SetString { tag, .. }
@@ -104,6 +104,7 @@ impl App {
 
     /// Open Export map... for what Save left that no package can hold
     /// (the receipt's **Export map…**).
+    #[cfg(feature = "native")]
     pub fn ask_export(&mut self) {
         self.offer_export();
     }

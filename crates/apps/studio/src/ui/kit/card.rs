@@ -117,6 +117,11 @@ pub(crate) const SMALL_PICTURE: [f32; 2] = [SMALL[0], 52.0];
 /// A picture row, and the picture in it.
 pub(crate) const PICTURE_ROW: f32 = 60.0;
 const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
+/// How tall a way to go on is, its icon's inset and size, and how much its
+/// two lines close up.
+pub(crate) const CHOICE: f32 = 50.0;
+const CHOICE_ICON: [f32; 2] = [13.0, 22.0];
+const CHOICE_TIGHT: f32 = 4.0;
 
 impl Card<'_> {
     fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
@@ -147,6 +152,27 @@ impl Card<'_> {
         let room = CARD[0] - 2.0 * space::EDGE;
         text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
         text(ui, &dl, x, y + size::ROW - 1.0, size::ROW, room, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        drop(off);
+        on
+    }
+
+    /// One of a few ways to go on, `width` wide: its icon, what it is and a
+    /// line about it. The one Return takes is `selected`.
+    pub(crate) fn choice(&self, ui: &Ui, width: f32) -> Touch {
+        let off = theme::off(ui, self.off);
+        let tip = if self.selected { self.tip.key(Bound::Own("Return")) } else { self.tip };
+        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });
+        line(&dl, on.min, on.max, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        let x = on.min[0] + CHOICE_ICON[0];
+        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], 1.0);
+        let x = x + CHOICE_ICON[1] + space::EDGE;
+        let room = on.max[0] - x - space::WORD;
+        let y = mid(on.min[1], CHOICE, 2.0 * size::ROW - CHOICE_TIGHT);
+        text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
+        text(ui, &dl, x, y + size::ROW - CHOICE_TIGHT, size::ROW, room, t::DIM, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on

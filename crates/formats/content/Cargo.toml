@@ -13,6 +13,8 @@ serde_json.workspace = true
 toml = { workspace = true }
 content-hash.workspace = true
 thiserror.workspace = true
+# Numbers of a mist that change over the day.
+key-curves.workspace = true
 # The app data directory under the default data root.
 host-dirs.workspace = true
 # The copy-time header checksum repaired after the file layers.

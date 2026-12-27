@@ -251,7 +251,8 @@ command then fails after printing the rest.
 
 - An animal is placed as any object is, and no map on the disc does it: they
   come from flocks and squads. What one does on its own, with no flock, has
-  not been seen in the game.
+  not been seen in the game. One that goes about is a flock
+  ([creatures.md](creatures.md)).
 - The limits for a loose rock are chosen, not measured over the disc.
 - A crate with a physics body is said to move when pushed. A tag that fixes
   its body in place is not told apart.

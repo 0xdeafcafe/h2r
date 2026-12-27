@@ -1,5 +1,5 @@
 //! A strip of bars, one a frame, with named lines across it: frame times
-//! and what else is measured once a frame. A screen gives it the values and
+//! and what else is measured once a frame or a reading. A screen gives it the values and
 //! keeps which is picked. The newest is at the right; with more of them
 //! than there is room for, each bar is the longest of those it stands for.
 
@@ -100,14 +100,19 @@ fn longest(bars: &[Bar], fit: &Fit, n: usize) -> Option<Bar> {
 }
 
 impl Chart<'_> {
-    /// Draw it `size` big. `picked` is the bar picked.
+    /// Draw it `size` big, of times in ms. `picked` is the bar picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>) -> ChartHit {
+        self.show_in(ui, size, picked, "ms")
+    }
+
+    /// [`Self::show`], of values in `unit`.
+    pub(crate) fn show_in(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str) -> ChartHit {
         let [x, y] = ui.cursor_screen_pos();
         let right = x + size[0] - 1.0;
         let fit = Fit::new(self.bars.len(), size[0] - 2.0);
         let mouse = ui.io().mouse_pos()[0];
         let under = fit.at(mouse, right).and_then(|n| longest(self.bars, &fit, n));
-        let said = under.map(|b| said(&b, &fit)).unwrap_or_default();
+        let said = under.map(|b| said(&b, &fit, unit)).unwrap_or_default();
         let mut tip = Tip::new(self.name, self.does).note(&said);
         if self.picks {
             tip = tip.key(Bound::Own("Left, Right"));
@@ -169,10 +174,10 @@ impl Chart<'_> {
 }
 
 /// The bar under the pointer, in words.
-fn said(bar: &Bar, fit: &Fit) -> String {
+fn said(bar: &Bar, fit: &Fit, unit: &str) -> String {
     let of = if fit.each > 1 { format!(", the longest of {}", fit.each) } else { String::new() };
     let gap = if bar.gap { ". Some before it are missing" } else { "" };
-    format!("{:.1} ms, number {}{of}{gap}", bar.value, bar.id)
+    format!("{:.1} {unit}, number {}{of}{gap}", bar.value, bar.id)
 }
 
 /// Where the keyboard goes.

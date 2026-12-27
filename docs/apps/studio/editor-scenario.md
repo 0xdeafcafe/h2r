@@ -103,17 +103,16 @@ side panel (300 pt)                  narrow (170 pt)
 
 ### Geometry picks
 
-A collision surface or a pathfinding pick picked in the World shows on the data-view kit under **Properties** (`ui/inspector.rs`):
-a page header with its name, kind and **Frame**, then folds of fact rows.
-Both are read only: the write chip says so.
+A collision surface or a part of the ground the AI or bots walk on, picked
+in the World, has its own rows in **Properties**
+(`ui/screens/world/properties/seen.rs`): what it is, what it leads to and
+**Go to it**. Both are read only.
 
-Something worth saying of the selected geometry is a notice under the
-header: what is wrong, why it matters, where it is (BSP, surface or
-polygon, and its centre), and **Frame it**, which puts it in view.
+Something worth saying of a surface is over its rows, the worst of these:
 
 | Notice | Tone | Where it comes from |
 |---|---|---|
-| Its plane or corners are not numbers | Amber | A collision surface (`surface_notices`) |
+| Its plane or corners are not numbers | Amber | A collision surface (`wrong`) |
 | Only n corners | Amber | Fewer than three ring points |
 | It has no area | Amber | Its corners lie on one line |
 | Corners up to d wu off its plane | Amber | A ring point more than 0.05 wu off the plane, as Map Review's geometry check |
@@ -273,9 +272,9 @@ official pictures are in the repository.
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
-the level kind's glyph). Home's hero and recent cards and the Open
-level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
-it. A source card (Import, unsupported) keeps its glyph. The World
+the level kind's glyph). The Games page's cards and the Open
+level picker's (`theme::map_card` with `MapCardLook::poster`) use
+it; the Start Page draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.
 
@@ -383,8 +382,8 @@ tool counts the selected tag's raw pointers by map through its layout
 (`app::shared_refs::raw_homes`) and shows a line such as `raw data lives
 in a shared map: shared.map (3)` when any is outside this map.
 
-The selected tag's Overview (`ui/inspector.rs`, using `app::tag_doc::Access`
-and `TagEntry::elsewhere`) identifies its scope and write access: a tag
+The selected tag's page (using `app::tag_doc::Access` and
+`TagEntry::elsewhere`) identifies its scope and write access: a tag
 editable in the open scenario, a read-only scenario tag with its reason, a
 payload supplied by a shared map, or a tag whose payload is unavailable.
 This reports where the bytes come from; it does not make shared payloads
@@ -427,8 +426,8 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's **New
-map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
+**File > New scenario…** (also **File > New > New scenario...**, the Start Page's
+**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 
 | Part | What it is |
@@ -902,6 +901,8 @@ plant is no placement (`app/plants.rs`).
   Until then, and where the game draws the World, dots say where they are
   while the brush or the eraser is in hand.
 - The plants the level shipped with are not listed, and no eraser takes them.
+- A map built with the package that is on shows the package's plants once, and
+  the eraser takes them ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
 - A map saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,

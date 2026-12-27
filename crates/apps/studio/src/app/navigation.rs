@@ -3,9 +3,25 @@
 use map::TagId;
 use scenario_edit::{BlockKind, Session};
 
-use super::{App, Doc, Selection, SelectionRevision, tag_api};
+use super::{App, Doc, tag_api};
 
 const HISTORY_LIMIT: usize = 128;
+
+/// The inspected document and subject, including placement changes made by undo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SelectionRevision {
+    world: u64,
+    primary: Option<(BlockKind, usize)>,
+    volume: Option<usize>,
+    navigation: u64,
+}
+
+/// The primary subject of the scenario inspector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    Placement(BlockKind, usize),
+    Tag(map::TagId),
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum NavAction {
@@ -174,6 +190,16 @@ impl NavHistory {
 }
 
 impl App {
+    /// The open map's tag named `name`, of `group` when given.
+    pub(crate) fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {
+        self.sync_tags();
+        self.tags
+            .tags()
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(name) && group.is_none_or(|g| t.group.0 == g))
+            .map(|t| t.id)
+    }
+
     /// Changes to any source of the inspector's selection, without cloning its history.
     pub(crate) fn selection_revision(&self) -> SelectionRevision {
         SelectionRevision {
@@ -209,11 +235,15 @@ impl App {
         }
     }
 
-    /// Bring a document to the front without recording a visit.
+    /// Bring a document to the front without recording a visit. The page in
+    /// front is the document's too.
     fn show_replayed(&mut self, doc: Doc) {
         self.doc_trail.replay = true;
         self.open_doc(doc);
         self.doc_trail.replay = false;
+        // The browser's `open_doc` brings the tab's link with it.
+        #[cfg(feature = "native")]
+        self.bench_follows(doc);
     }
 
     /// The documents visited and the cursor, for tests and `shell` readers.
@@ -241,9 +271,12 @@ impl App {
         taken: bool,
         pick: impl FnOnce(&mut scenario_edit::Session) -> scenario_edit::Result<T>,
     ) -> Option<T> {
+        #[cfg(feature = "native")]
         if taken {
             self.pairing.environment.picked = None;
         }
+        #[cfg(not(feature = "native"))]
+        let _ = taken;
         let before = self.nav_location();
         let made = pick(&mut self.session);
         let made = self.ok_or_log(made)?;

@@ -1,0 +1,371 @@
+//! The sky as a scene (docs/apps/studio/design/skybox.md): the pieces of the
+//! open level's own sky, cut from the open disc, drawn, picked and added; and
+//! the game's own skies to take them from.
+//!
+//! The document is `environment::level_sky`'s and every change is one of its
+//! ops. What is here reads the disc, and keeps what it has read for as long
+//! as that disc is open ([`Skies`]).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use sky_edit::{GameCut, Kind, Layer, Op, Piece, Sky};
+use skybox::scene::Paint;
+use skybox::{Camera, Canvas, Cutter, Entry, Files, Opened, Picture, Scene, Sources, draw, edit, library, open};
+use starter_map::sky as built;
+
+use super::App;
+
+/// Reads a map of the disc by its file's name.
+type Disc = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+
+/// Rows of the paint behind a picture of the sky.
+const PAINT_ROWS: usize = 512;
+/// The most a picture has a side.
+pub const LARGEST: usize = 2_048;
+
+/// The skies of the open disc, each map read when a piece of it is first
+/// asked for.
+pub struct Skies {
+    held: Mutex<Held>,
+}
+
+struct Held {
+    disc: Disc,
+    cutter: Cutter,
+    /// The level's own files that the cutter has some of.
+    own: Arc<Files>,
+    library: BTreeMap<String, Arc<Vec<Entry>>>,
+}
+
+/// The pieces of a sky at an hour, with what each is drawn with.
+#[derive(Clone, Debug, Default)]
+pub struct Shown {
+    pub scene: Scene,
+    pub paints: Vec<Paint>,
+}
+
+/// What a build says of a sky before there is one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Checked {
+    pub pieces: usize,
+    pub triangles: usize,
+    /// What the build leaves out or does otherwise, a line each.
+    pub notes: Vec<String>,
+    /// Why there is no build at all.
+    pub refused: Option<String>,
+}
+
+impl Skies {
+    fn new(disc: Disc) -> Skies {
+        let held = Held { disc, cutter: Cutter::default(), own: Arc::default(), library: BTreeMap::new() };
+        Skies { held: Mutex::new(held) }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        // All of it is read from the disc and stays true.
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `f` with the disc beside `files`, the level's own; so many maps of it
+    /// are open at once at the most.
+    fn with<T>(
+        &self,
+        most: usize,
+        files: Option<&Arc<Files>>,
+        f: impl FnOnce(&mut Cutter, &mut dyn Sources) -> T,
+    ) -> T {
+        let mut held = self.lock();
+        let Held { disc, cutter, own, .. } = &mut *held;
+        if let Some(files) = files.filter(|files| !Arc::ptr_eq(files, own)) {
+            cutter.forget_own();
+            *own = Arc::clone(files);
+        }
+        let own = Arc::clone(own);
+        built::with_sources(most.max(1), &own, &**disc, |sources| f(cutter, sources))
+    }
+
+    /// The pieces of `sky` at `hour`. One that cannot be cut or drawn is in
+    /// the scene's `missing`.
+    pub fn shown(&self, sky: &Sky, files: &Arc<Files>, hour: f32) -> Shown {
+        self.with(built::maps_of(sky), Some(files), |cutter, sources| {
+            let mut scene = Scene::at(sky, hour, cutter, sources);
+            let mut paints = Vec::new();
+            for piece in std::mem::take(&mut scene.pieces) {
+                match piece.paint(cutter, sources) {
+                    Ok(paint) => {
+                        paints.push(paint);
+                        scene.pieces.push(piece);
+                    }
+                    Err(why) => scene.missing.push((piece.id, why.to_string())),
+                }
+            }
+            Shown { scene, paints }
+        })
+    }
+
+    /// The pieces over `painted`, the paint all round, and a line for each
+    /// piece that is not there.
+    pub fn over(&self, sky: &Sky, files: &Arc<Files>, hour: f32, painted: &Picture) -> (Picture, Vec<String>) {
+        let Shown { scene, paints } = self.shown(sky, files, hour);
+        (draw::all_round(&scene, &paints, painted), scene.missing.iter().map(left_out).collect())
+    }
+
+    /// The pieces the skies of `map` have, in the order they are drawn.
+    pub fn library(&self, map: &str) -> Result<Arc<Vec<Entry>>, String> {
+        if let Some(known) = self.lock().library.get(map) {
+            return Ok(Arc::clone(known));
+        }
+        let read = self.with(1, None, |cutter, sources| library::of_map(cutter, sources, map));
+        let read = Arc::new(read.map_err(|e| e.to_string())?);
+        self.lock().library.insert(map.to_owned(), Arc::clone(&read));
+        Ok(read)
+    }
+
+    /// The sky tags of `map`, by path.
+    pub fn skies(&self, map: &str) -> Result<Vec<String>, String> {
+        let read = self.with(1, None, |_, sources| library::skies(sources.map(map)?));
+        Ok(read.map_err(|e| e.to_string())?.into_iter().map(|(key, _, _)| key.path).collect())
+    }
+
+    /// The sky `path` of `map` as a document of pieces.
+    pub fn open(&self, map: &str, path: &str) -> Result<Opened, String> {
+        self.with(1, None, |cutter, sources| open::open(cutter, sources, map, path)).map_err(|e| e.to_string())
+    }
+
+    /// The piece `cut` as it stands in the sky it is from.
+    pub fn at_home(&self, cut: &GameCut) -> Result<Piece, String> {
+        self.with(1, None, |cutter, sources| edit::at_home(cutter, sources, cut)).map_err(|e| e.to_string())
+    }
+
+    /// The changes that take the piece `id` apart.
+    pub fn split(&self, sky: &Sky, id: &str) -> Result<Vec<Op>, String> {
+        self.with(1, None, |cutter, sources| edit::split(cutter, sources, sky, id)).map_err(|e| e.to_string())
+    }
+
+    /// What a build makes of `sky`, short of writing it.
+    pub fn check(&self, sky: &Sky, loaded: &built::Loaded, hour: f32) -> Result<Checked, String> {
+        // How fine the paint is changes nothing of what fits.
+        let painted = skybox::files::painted(sky, hour, 64, loaded.pictures()).map_err(|e| e.to_string())?;
+        let made = self.with(built::maps_of(sky), Some(&loaded.files), |cutter, sources| {
+            skybox::build::prepare(sky, hour, painted, "check", cutter, sources)
+        });
+        let pieces = sky.pieces().count();
+        Ok(match made {
+            Ok(made) => Checked { pieces, triangles: made.triangles(), notes: made.notes.clone(), refused: None },
+            Err(why) => Checked { pieces, refused: Some(why.to_string()), ..Checked::default() },
+        })
+    }
+}
+
+fn left_out((id, why): &(String, String)) -> String {
+    format!("{id} is left out of the sky: {why}")
+}
+
+/// Why `id` is left out, when that is what `note` says.
+pub(super) fn why_out<'a>(note: &'a str, id: &str) -> Option<&'a str> {
+    note.strip_prefix(id)?.strip_prefix(" is left out of the sky: ")
+}
+
+/// The disc's skies, for as long as that disc is open.
+#[derive(Default)]
+pub struct State {
+    skies: Option<Arc<Skies>>,
+}
+
+/// What a piece is made of, for [`App::sky_add_piece`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum New {
+    Game(GameCut),
+    /// A mesh in the level's package.
+    Own(String),
+}
+
+/// Where a new piece goes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Goes {
+    /// Degrees round and up from the eye; as its own sky has it when not
+    /// given.
+    pub to: Option<[f32; 2]>,
+    /// Units from the eye.
+    pub far: Option<f32>,
+    /// Its place in the order; the nearest when not given.
+    pub order: Option<usize>,
+    pub id: Option<String>,
+}
+
+/// Why nothing can be read.
+pub const NO_DISC: &str = "Open your Halo 2 disc first: the pieces of a sky are cut from its levels";
+
+impl App {
+    /// The skies of the open disc.
+    pub fn skies(&mut self) -> Option<Arc<Skies>> {
+        if self.sky_scene.skies.is_none() {
+            let source = self.source.as_ref()?;
+            self.sky_scene.skies = Some(Arc::new(Skies::new(super::new_map::reader(source))));
+        }
+        self.sky_scene.skies.clone()
+    }
+
+    /// Another disc was opened.
+    pub(super) fn forget_skies(&mut self) {
+        self.sky_scene = State::default();
+    }
+
+    fn need_skies(&mut self) -> Result<Arc<Skies>, String> {
+        self.skies().ok_or_else(|| NO_DISC.to_owned())
+    }
+
+    /// The level's own sky, and the files it names.
+    fn sky_and_files(&self) -> Result<(Sky, Arc<built::Loaded>), String> {
+        let sky = self.level_sky().ok_or(super::environment::level_sky::NONE)?.clone();
+        Ok((sky, Arc::clone(self.pairing.environment.own.loaded())))
+    }
+
+    /// The sky `path` of `map` as a document: the open level's when neither
+    /// is given, the map's first when the path is not.
+    pub fn sky_open(&mut self, map: Option<&str>, path: Option<&str>) -> Result<Opened, String> {
+        let skies = self.need_skies()?;
+        let own = super::light_sets::map_of(self);
+        let map = map.map(str::to_owned).or_else(|| own.clone()).ok_or("Open a level, or name one")?;
+        let path = match path {
+            Some(path) => path.to_owned(),
+            None => {
+                let first = (own.as_deref() == Some(&*map))
+                    .then(|| self.pairing.environment.own.sky_tags().first().cloned())
+                    .flatten();
+                let first = match first {
+                    Some(path) => Some(path),
+                    None => skies.skies(&map)?.into_iter().next(),
+                };
+                first.ok_or_else(|| format!("{map} has no sky"))?
+            }
+        };
+        skies.open(&map, &path)
+    }
+
+    /// The pieces of the level's own sky at `hour`, the hour it stands at
+    /// with none.
+    pub fn sky_shown(&mut self, hour: Option<f32>) -> Result<Shown, String> {
+        let (sky, loaded) = self.sky_and_files()?;
+        let hour = hour.unwrap_or_else(|| sky.day.hour(0.0));
+        Ok(self.need_skies()?.shown(&sky, &loaded.files, hour))
+    }
+
+    /// The level's own sky from `camera`, the pieces called `marked` washed
+    /// over; and what is not in it, a line each.
+    pub fn sky_picture(
+        &mut self,
+        camera: &Camera,
+        [width, height]: [usize; 2],
+        hour: Option<f32>,
+        marked: &[String],
+    ) -> Result<(Canvas, Vec<String>), String> {
+        const MARK: [f32; 3] = [1.0, 0.62, 0.1];
+        if !(1..=LARGEST).contains(&width) || !(1..=LARGEST).contains(&height) {
+            return Err(format!("a picture has 1 to {LARGEST} pixels a side"));
+        }
+        let (sky, loaded) = self.sky_and_files()?;
+        let hour = hour.unwrap_or_else(|| sky.day.hour(0.0));
+        let paint = sky
+            .drawn(hour, 0.0, loaded.pictures())
+            .and_then(|now| now.panorama(PAINT_ROWS, true))
+            .map_err(|e| e.to_string())?;
+        let paint = Picture { width: paint.width() as u32, height: paint.height() as u32, rgba: paint.to_rgba8() };
+        let mut canvas = Canvas::new(width, height, [0.0; 3]);
+        canvas.backdrop(camera, |way| draw::towards(&paint, way));
+        if sky.pieces().next().is_none() {
+            return Ok((canvas, Vec::new()));
+        }
+        let Shown { scene, paints } = self.need_skies()?.shown(&sky, &loaded.files, hour);
+        canvas.scene(camera, &scene, &paints);
+        for piece in scene.pieces.iter().filter(|p| marked.contains(&p.id)) {
+            canvas.mark(camera, &piece.shape, MARK, 0.35);
+        }
+        Ok((canvas, scene.missing.iter().map(left_out).collect()))
+    }
+
+    /// The pieces a click at `at` in such a picture would pick, the nearest
+    /// first, each with how far off it is there.
+    pub fn sky_hits(
+        &mut self,
+        camera: &Camera,
+        size: [usize; 2],
+        at: [f32; 2],
+        hour: Option<f32>,
+    ) -> Result<Vec<(String, f32)>, String> {
+        let Shown { scene, paints } = self.sky_shown(hour)?;
+        let hits = scene.hits_from(camera.eye, &paints, camera.way(at, size));
+        Ok(hits.into_iter().map(|(i, far)| (scene.pieces[i].id.clone(), far)).collect())
+    }
+
+    /// Puts a piece in the level's own sky, one step of Undo. Answers its id.
+    pub fn sky_add_piece(&mut self, new: New, goes: &Goes) -> Result<String, String> {
+        let (sky, _) = self.sky_and_files()?;
+        let (mut piece, name) = match new {
+            New::Game(cut) => {
+                let name = cut.shader.rsplit('\\').next().unwrap_or_default().to_owned();
+                (self.need_skies()?.at_home(&cut)?, name)
+            }
+            New::Own(mesh) => (edit::own(&mesh), mesh),
+        };
+        if goes.to.is_some() || goes.far.is_some() {
+            let there = piece.at.each_ref().map(|n| n.at(0.0));
+            // The whole sky is turned after its pieces are put.
+            let to = goes.to.map_or_else(|| sky_edit::angles(there), |[round, up]| [round - sky.turn, up]);
+            piece = edit::seen_at(piece, to, goes.far);
+        }
+        let id = goes.id.clone().unwrap_or_else(|| sky.free_id(&name));
+        if sky.layer(&id).is_some() {
+            return Err(format!("the sky has a {id} already"));
+        }
+        let layer = Layer::new(id.clone(), Kind::Piece(piece));
+        self.level_sky_edit(&Op::PutLayer { layer, at: goes.order })?;
+        Ok(id)
+    }
+
+    /// Makes the piece `id` one piece for each of its separate bits, one step
+    /// of Undo. Answers their ids.
+    pub fn sky_split_piece(&mut self, id: &str) -> Result<Vec<String>, String> {
+        let (sky, _) = self.sky_and_files()?;
+        let ops = self.need_skies()?.split(&sky, id)?;
+        self.level_sky_edit_all(&ops)?;
+        let put = |op: &Op| if let Op::PutLayer { layer, .. } = op { Some(layer.id.clone()) } else { None };
+        Ok(ops.iter().filter_map(put).collect())
+    }
+
+    /// What a build makes of the level's own sky.
+    pub fn sky_check(&mut self) -> Result<Checked, String> {
+        let (sky, loaded) = self.sky_and_files()?;
+        let mut out = self.need_skies()?.check(&sky, &loaded, sky.day.hour(0.0))?;
+        out.notes.extend(loaded.missing.iter().cloned());
+        Ok(out)
+    }
+
+    /// Puts the mesh `from` (`.glb`) in the package, for a piece to name.
+    /// Answers the name.
+    pub fn sky_add_mesh(&mut self, from: &Path) -> Result<String, String> {
+        let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
+        let bytes = std::fs::read(from).map_err(|e| said(&e))?;
+        if content::disc_mark::holds(&bytes) {
+            let why = "it is geometry of the disc. Take the piece from the Library: it goes in by its name";
+            return Err(said(&why));
+        }
+        structure_import::sky::piece(&bytes).map_err(|e| said(&e))?;
+        super::environment::level_sky::keep_file(self, from, "glb", &bytes)
+    }
+}
+
+/// The names of `sky`'s own files, each with where it is in `sources`.
+pub(super) fn own_files(sources: &Path, sky: &Sky) -> Result<Vec<PathBuf>, String> {
+    let at = |(name, ending): (String, &str)| {
+        let at = if ending == "glb" { built::mesh_file(sources, &name) } else { built::picture_file(sources, &name) };
+        at.map_err(|e| e.to_string())
+    };
+    skybox::files::named(sky).into_iter().map(at).collect()
+}
+
+#[cfg(test)]
+#[path = "sky_scene_tests.rs"]
+mod tests;

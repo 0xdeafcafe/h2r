@@ -127,7 +127,7 @@ const CLOUDS_RENDER: MethodDef = def(
 
 const LIGHT_PARAMS: MethodDef = def(
     m::LIGHT_PARAMS,
-    "The Environment tool's dials (docs/apps/studio/light-lens.md): every parameter the paired game's `render.param` lists and no others, in groups `sun` (drawn as the Sun strip, `world.sun`), `lightmaps`, `bounce`, `clouds` and `other`, each `{name, label, value, set, about, control}`: `value` the set one, else the game's (a cloud field's from the layer in force), `control` `{kind: slider, min, max}` (widened to take the value), `switch` or `choice` with its `choices`. Also the Sun strip (`sun`), the lighting choice, and the cloud layer's `map`, `source`, `path` and why Save to map cannot run (`save`, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false)",
+    "The Sky and the Light tool's dials (docs/apps/studio/light-lens.md): every parameter the paired game's `render.param` lists and no others, in groups `sun` (drawn as the Sun strip, `world.sun`), `lightmaps`, `bounce`, `clouds` and `other`, each `{name, label, value, set, about, control}`: `value` the set one, else the game's (a cloud field's from the layer in force), `control` `{kind: slider, min, max}` (widened to take the value), `switch` or `choice` with its `choices`. Also the Sun strip (`sun`), the lighting choice, and the cloud layer's `map`, `source`, `path` and why Save to map cannot run (`save`, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false)",
     "{}",
     r#"{"paired":"boolean","offered":"boolean","groups":"[{id,label,params:[{name,label,value,set,about,control}]}]","sun":"object","lighting":"string|null","clouds":"{map,source,path,save:string|null}","note":"string|null"}"#,
     "{}",
@@ -135,7 +135,7 @@ const LIGHT_PARAMS: MethodDef = def(
 
 const LIGHT_SET: MethodDef = def(
     m::LIGHT_SET,
-    "Set one of the paired game's parameters live, as a Environment tool dial does: `render.param {name, value}` at the next frame, `value` a number or null (its default; a `clouds.*` one's is the map's `clds` tag's). A second set before the frame replaces the first, so a dial dragged is one set a frame. The game keeps it across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list (`light.params` lists them). A private render override: no package, tag or sim state changes (`sky_light.save` saves the atmosphere dials)",
+    "Set one of the paired game's parameters live, as a Sky tool dial does: `render.param {name, value}` at the next frame, `value` a number or null (its default; a `clouds.*` one's is the map's `clds` tag's). A second set before the frame replaces the first, so a dial dragged is one set a frame. The game keeps it across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list (`light.params` lists them). A private render override: no package, tag or sim state changes (`sky_light.save` saves the atmosphere dials)",
     r#"{"name":"string","value":"number|null"}"#,
     r#"{"requested":"boolean","name":"string","value":"number|null"}"#,
     r#"{"name":"lightmap.scale","value":1.4}"#,
@@ -305,7 +305,7 @@ const SKY_LIGHT_SAVE: MethodDef = def(
     r#"{"write":true}"#,
 );
 
-/// `light.params`: the Environment tool's dials, read now.
+/// `light.params`: the Sky tool's dials, read now.
 fn light_params(app: &mut App) -> Reply {
     app.pairing.engine.refresh_now();
     let paired = app.pairing.published.is_some();

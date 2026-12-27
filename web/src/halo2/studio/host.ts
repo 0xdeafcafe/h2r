@@ -133,6 +133,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "openScenario":
       await openScenario();
       break;
+    case "pickMaterial":
+      for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "download":
+      download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
+      break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
       break;

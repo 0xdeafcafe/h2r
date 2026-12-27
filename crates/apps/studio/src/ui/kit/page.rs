@@ -22,7 +22,7 @@ use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::tabs::{self, DocTab};
-use super::tile::{Layer, Tile};
+use super::tile::{Layer, Small, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, passed_by, scroll, text};
@@ -35,11 +35,12 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod choices;
+mod colours;
 mod start;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 10] =
-    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
+pub(crate) const PARTS: [&str; 11] =
+    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash", "Colour"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,7 @@ struct Sample {
     angle: f32,
     vector: [f32; 3],
     colour: [f32; 3],
+    colours: colours::Colours,
     slider: f32,
     flags: u32,
     string: String,
@@ -141,6 +143,7 @@ impl Default for Sample {
             angle: 90.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
+            colours: colours::Colours::default(),
             slider: 0.6,
             flags: 0b10_0101,
             string: "driver".into(),
@@ -204,7 +207,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            _ => start::draw(ui, fonts, &mut s.head),
+            9 => start::draw(ui, fonts, &mut s.head),
+            _ => colours::draw(ui, &mut s.colours),
         }
     });
 }
@@ -653,6 +657,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let shown = Some(state != State::Changed);
             Layer { id: "layer", tip, note: "Painted by hand", share: "18%", picture: None, icon: Icon::Material, selected: state.on(), focused: true, shown }.show(ui);
         });
+        row("Small picture", &mut |state| {
+            let tip = Tip::new("Picture 3", "Works on this one").note("64 \u{d7} 64");
+            Small { id: "small", tip, picture: None, size: [64, 64], on: state.on() }.show(ui, 44.0);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -761,11 +769,14 @@ fn panes(ui: &Ui, s: &mut Sample) {
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Options of the tool in hand");
     let from = ui.cursor_screen_pos();
-    bar::ground(ui, 900.0, size::TOOLBAR);
-    bar::ends(ui, 900.0, size::TOOL, |end| match end {
+    // Too narrow for the last of them: the arrow has it.
+    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::tools(ui, "kit-more", 200.0, size::TOOL, |end, _| match end {
         bar::End::Left => {
             bar::word(ui, "Axes");
             Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
+            bar::gap(ui);
+            Combo::new("kit-grid", Tip::new("Grid", "How far one step of a move is"), "0.1", 64.0).bar().choose(ui, &["0.1", "0.5"], 0);
         }
         bar::End::Right => {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);

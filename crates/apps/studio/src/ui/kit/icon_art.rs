@@ -101,6 +101,10 @@ icons! {
         r##"<path fill='#d0d0d0' d='M0 4h5l1.500 1.500H11V7h4l-2.500 7H0z'/><path fill='#2d2d30' d='M3 8.200h10.200l-1.500 4.600H1.500z'/><path fill='#4ea6ea' d='M9 0h5v5h-1.800V3.100L9.800 5.500 8.500 4.200 10.900 1.800H9z'/>"##
     Search "Search."
         r##"<path fill='none' stroke='#d0d0d0' stroke-width='2.4' d='M10 10l4.500 4.500'/><circle cx='6.500' cy='6.500' r='4.300' fill='none' stroke='#d0d0d0' stroke-width='1.700'/>"##
+    Dropper "Take a colour from the window."
+        r##"<path fill='#d0d0d0' d='M9.300 2.700l1.700-1.700c1.300-1.300 5.300 2.700 4 4l-1.700 1.700 1 1-1.500 1.500-6-6 1.500-1.500z'/><path fill='#4ea6ea' d='M7 5l4 4-5.500 5.500-3 .5-1.500 1-1-1 1-1.500.5-3z'/>"##
+    Square "A colour by its saturation and brightness."
+        r##"<path fill='#d0d0d0' d='M1 1h14v14H1z'/><path fill='#4ea6ea' d='M2.300 13.700L13.700 2.300v11.400z'/><path fill='#fff' d='M2.300 2.300h11.400L2.300 13.700z'/>"##
     Pin "Keep a tab or a pane."
         r##"<path fill='#d0d0d0' d='M4.500 1h7v1.200h-1V8H12v1.300H8.700V14H7.300V9.300H4V8h1.500V2.200h-1z'/><path fill='#2d2d30' d='M6.700 2.200h1.600V8H6.700z'/>"##
     Close "Close, remove."
@@ -291,6 +295,8 @@ icons! {
         r##"<path fill='#d0d0d0' d='M0 2h6v4H0zM0 10h6v4H0z'/><path fill='#4ea6ea' d='M10 6h6v4h-6z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.3' d='M6 4c3 0 2 4 4 4M6 12c3 0 2-4 4-4'/>"##
     Bone "Bones."
         r##"<path fill='#d0d0d0' d='M4 1.500a2 2 0 0 1 2 3l5 5a2 2 0 1 1 1 3 2 2 0 1 1-3-1l-5-5a2 2 0 1 1-1-3 2 2 0 0 1 1-2z'/>"##
+    Creature "An animal, a flock."
+        r##"<path fill='#d0d0d0' d='M3 5.500a1.700 2.200 0 1 0 .1 0zM6 1.500a1.700 2.300 0 1 0 .1 0zM10 1.500a1.700 2.300 0 1 0 .1 0zM13 5.500a1.700 2.200 0 1 0 .1 0z'/><path fill='#d99a4e' d='M8 8c2 0 2.500 1.800 3.700 3 1.500 1.600.5 3.700-1.500 3.500-1-.1-1.400-.4-2.200-.4s-1.200.3-2.200.4c-2 .2-3-1.900-1.500-3.500C5.500 9.800 6 8 8 8z'/>"##
     Weight "How far a bone pulls."
         r##"<path fill='#4ea6ea' d='M1 14h14V9z'/><path fill='#7cc36e' d='M1 14h9l0-3.200z'/><path fill='#e8685c' d='M12 14h3V9l-3 1z'/><path fill='#d0d0d0' d='M7 1h2v5h2L8 9 5 6h2z'/>"##
     Rag "A body that falls."

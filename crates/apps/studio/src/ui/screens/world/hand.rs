@@ -85,22 +85,31 @@ pub(crate) trait Hand {
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
-    use super::{arrange, building, events, place, squads};
+    use super::{arrange, place};
+    #[cfg(feature = "native")]
+    use super::{building, creatures, events, squads};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
     }
     all.push(Box::new(place::Place::default()));
-    all.push(Box::new(place::Path));
+    #[cfg(feature = "native")]
+    all.push(Box::new(place::Path::default()));
     all.push(Box::new(place::Volume));
-    all.push(Box::new(super::ground::Ground::default()));
-    all.push(Box::new(super::paint::Paint::default()));
-    all.push(Box::new(super::water::Water::default()));
-    all.push(Box::new(super::sky::Sky::default()));
-    all.push(Box::new(super::light::Light::default()));
-    all.push(Box::new(building::Building::default()));
-    all.push(Box::new(super::geometry::Geometry::default()));
-    all.push(Box::new(squads::Squads::default()));
-    all.push(Box::new(events::Events::default()));
+    // The rest work on what the browser does not have.
+    #[cfg(feature = "native")]
+    {
+        all.push(Box::new(super::ground::Ground::default()));
+        all.push(Box::new(super::paint::Paint::default()));
+        all.push(Box::new(super::water::Water::default()));
+        all.push(Box::new(super::sky::Sky::default()));
+        all.push(Box::new(super::fog::Fog::default()));
+        all.push(Box::new(super::light::Light::default()));
+        all.push(Box::new(building::Building::default()));
+        all.push(Box::new(super::geometry::Geometry::default()));
+        all.push(Box::new(squads::Squads::default()));
+        all.push(Box::new(creatures::Creatures::default()));
+        all.push(Box::new(events::Events::default()));
+    }
     all
 }

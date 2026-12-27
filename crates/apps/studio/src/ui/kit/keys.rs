@@ -36,6 +36,8 @@ struct Keys {
     typed: (String, f64),
     /// Tab was a form's last frame ([`hold_tab`]).
     tab_held: bool,
+    /// The part that has the ring and is not drawn, and for how many frames.
+    lost: (sys::ImGuiID, u8),
 }
 
 thread_local! {
@@ -122,6 +124,14 @@ pub(super) fn begin(ui: &Ui) {
         }
         crate::perf::keep_drawing("keys");
     }
+    // Dear ImGui sends Tab to the next text field of the window even while
+    // nobody steers. A page's own Tab is the page's, so it goes there only
+    // from a field or in a menu.
+    if !steering() && !popup && !ui.io().want_text_input() {
+        // SAFETY: names the key's owner on the UI thread's context; it holds
+        // until the key is let go.
+        unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, ui.get_id("##keys-tab").raw(), 0) };
+    }
     hold(ui, clicked);
 }
 
@@ -163,9 +173,41 @@ fn other_key() -> bool {
     keys.into_iter().any(|key| !option.contains(&key) && unsafe { sys::igIsKeyDown_Nil(key) })
 }
 
+/// The part with the ring went (a list let go of its row, a page changed):
+/// Dear ImGui looks for the next part after it and never finds it, so Tab
+/// does nothing. With the ring put away Tab begins at the window's first
+/// part, and Shift+Tab at its last. Called once every window is drawn.
+fn find_ring() {
+    if !steering() {
+        return;
+    }
+    // SAFETY: reads and edits the current context on the UI thread, inside
+    // a frame.
+    unsafe {
+        let ctx = &*sys::igGetCurrentContext();
+        let id = if ctx.NavIdIsAlive { 0 } else { ctx.NavId };
+        let frames = KEYS.with(|k| {
+            let lost = &mut k.borrow_mut().lost;
+            *lost = match *lost {
+                _ if id == 0 => (0, 0),
+                (was, n) if was == id => (id, n.saturating_add(1)),
+                _ => (id, 1),
+            };
+            lost.1
+        });
+        match frames {
+            // A part may miss the one frame in which its page is changing.
+            1 => crate::perf::keep_drawing("keys"),
+            2 => sys::igSetNavCursorVisible(false),
+            _ => {}
+        }
+    }
+}
+
 /// The labels over the parts drawn this frame. Called after the last
 /// window.
 pub(super) fn draw(ui: &Ui) {
+    find_ring();
     let labels = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().labels));
     if labels.is_empty() {
         return;

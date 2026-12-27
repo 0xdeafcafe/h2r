@@ -2,7 +2,7 @@
 //! new one to [`all`] and take its page out of the old panels.
 
 #[cfg(not(feature = "native"))]
-mod browser_world;
+mod browser_start;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
@@ -15,16 +15,20 @@ mod effect;
 mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
-#[cfg(feature = "native")]
 mod library;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod lips;
 mod material;
 #[cfg(feature = "native")]
 mod model;
 #[cfg(feature = "native")]
-mod parts;
+pub(in crate::ui) mod package;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod playlists;
+mod parts;
 mod pick;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
 #[cfg(feature = "native")]
@@ -33,12 +37,12 @@ mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
+mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
-pub(in crate::ui) mod voice;
-/// Not the browser's yet: it draws `browser_world` until this names nothing
-/// the browser lacks.
+mod training;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod voice;
 pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
@@ -46,6 +50,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
+        Box::new(start::Start::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -54,19 +59,31 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(picture::Picture::default()),
+        Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
+        Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
+        Box::new(lips::Lips::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(training::Training::default()),
     ]
 }
 
-/// The browser's, which has a level screen of its own.
+/// The browser's, which has a Home of its own.
 #[cfg(not(feature = "native"))]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
+    vec![
+        Box::new(world::World::default()),
+        Box::new(browser_start::BrowserStart::default()),
+        Box::new(shortcuts::Shortcuts::default()),
+        Box::new(material::Material::default()),
+        Box::new(tag::Tag::default()),
+    ]
 }
 
 /// The tools the World's strip has, in its order. `world.tool` offers the
@@ -77,13 +94,6 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 }
 
 /// The panes several screens have, in the order of their tabs.
-#[cfg(feature = "native")]
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
     vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
-}
-
-/// The Library reads files and packages the browser has none of.
-#[cfg(not(feature = "native"))]
-pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    Vec::new()
 }

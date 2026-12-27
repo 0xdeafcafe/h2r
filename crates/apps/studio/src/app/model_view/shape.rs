@@ -1,0 +1,177 @@
+//! A part's shape while it is worked on (docs/apps/studio/design/model.md,
+//! "Shape"): the copies of it that are drawn from further and further away,
+//! one of them shown up close, and the Model screen kept with the mesh that
+//! is in edit mode (`App::sync_shape`).
+
+use geometry_edit::mesh_edit::Mesh;
+use geometry_edit::{Target as MeshTarget, TargetKind};
+use map::TagId;
+use scenario_edit::native_view::preview::SectionEdit;
+
+use crate::app::{Action, App, NavAction, tag_api};
+
+/// The sections a version is drawn from, by the tag's fields, nearest first.
+const BY_DISTANCE: [&str; 6] = ["lod5_section", "lod4_section", "lod3_section", "lod2_section", "lod1_section", "lod0_section"];
+
+/// One version of a part, and the sections that draw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Copies {
+    pub part: String,
+    pub version: String,
+    /// Nearest first, each once. None for a version that draws nothing.
+    pub sections: Vec<usize>,
+}
+
+/// What the Model screen has of the mesh in edit mode.
+#[derive(Debug, Default)]
+pub(crate) struct Shaping {
+    /// The mesh it works on, and whether it said so since the last frame.
+    on: Option<MeshTarget>,
+    drawn: bool,
+    /// The plain keys are its own.
+    keys: bool,
+    /// The mesh edit mode was on last frame.
+    seen: Option<MeshTarget>,
+    /// The mesh edit mode was put on from somewhere else, for the screen to
+    /// go to.
+    asked: Option<MeshTarget>,
+}
+
+/// `mesh` drawn in place of section `near`: a copy that is seen from further
+/// away, up close. The model is at rest then, so all of it can follow one
+/// bone and stay where it is.
+pub(super) fn laid(near: usize, mesh: &Mesh) -> SectionEdit {
+    let e = mesh.export();
+    SectionEdit {
+        section: near,
+        uvs: e.corners.iter().map(|c| c.uv).collect(),
+        normals: e.corners.iter().map(|c| c.normal).collect(),
+        skins: vec![Some(([0; 4], [255, 0, 0, 0])); e.positions.len()],
+        positions: e.positions,
+        // Its parts are its own, not the near one's.
+        groups: vec![u16::MAX; e.triangles.len()],
+        triangles: e.triangles,
+        materials: e.materials,
+    }
+}
+
+/// The copies in `mode`, a render model as `tag_api::read_tag` gives it.
+fn copies_of(mode: &serde_json::Value) -> Vec<Copies> {
+    let none = Vec::new();
+    let rows = |v: &serde_json::Value| v.as_array().unwrap_or(&none).clone();
+    let name = |v: &serde_json::Value, kind: &str, i: usize| match v["name"].as_str() {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => format!("{kind} {i}"),
+    };
+    let mut out = Vec::new();
+    for (r, region) in rows(&mode["fields"]["regions"]).iter().enumerate() {
+        for (p, version) in rows(&region["permutations"]).iter().enumerate() {
+            let mut sections = Vec::new();
+            for field in BY_DISTANCE {
+                if let Some(s) = version[field].as_i64().and_then(|s| usize::try_from(s).ok())
+                    && !sections.contains(&s)
+                {
+                    sections.push(s);
+                }
+            }
+            out.push(Copies { part: name(region, "region", r), version: name(version, "permutation", p), sections });
+        }
+    }
+    out
+}
+
+/// The version section `section` is of, and which copy of it that is. A
+/// section two versions share is the first one's.
+pub(crate) fn copy_of(copies: &[Copies], section: usize) -> Option<(&Copies, usize)> {
+    copies.iter().find_map(|c| Some((c, c.sections.iter().position(|s| *s == section)?)))
+}
+
+impl App {
+    /// The versions of render model `mode`'s parts and what draws them.
+    pub(crate) fn model_copies(&self, mode: TagId) -> Result<Vec<Copies>, String> {
+        Ok(copies_of(&tag_api::read_tag(self.shown_tags(), mode)?))
+    }
+
+    /// The Model screen works on `t` this frame; `keys` while the pointer is
+    /// over its picture, when the plain keys are its own.
+    pub(crate) fn shape_in_hand(&mut self, t: MeshTarget, keys: bool) {
+        let s = &mut self.model_view.shaping;
+        (s.on, s.drawn, s.keys) = (Some(t), true, keys);
+    }
+
+    /// The plain keys are the Model screen's.
+    pub(crate) fn shape_has_keys(&self) -> bool {
+        self.model_view.shaping.keys
+    }
+
+    /// The mesh of render model `mode` that edit mode was put on from
+    /// somewhere else, once.
+    pub(crate) fn shape_asked(&mut self, mode: TagId) -> Option<MeshTarget> {
+        self.model_view.shaping.asked.take_if(|t| t.tag == mode)
+    }
+
+    /// Keeps the Model screen with edit mode, before each frame: a mesh it
+    /// did not put there itself brings the model forward on Shape, and edit
+    /// mode ends when the screen no longer shows its mesh. The edits stay.
+    pub(crate) fn sync_shape(&mut self) -> Option<Action> {
+        let active = self.modeling.session.active.filter(|t| t.kind == TargetKind::ModeSection);
+        let s = &mut self.model_view.shaping;
+        if !std::mem::take(&mut s.drawn) {
+            s.keys = false;
+            if let Some(t) = s.on.take()
+                && active == Some(t)
+            {
+                s.seen = None;
+                self.modeling.session.close(t);
+                return None;
+            }
+        }
+        if s.seen == active {
+            return None;
+        }
+        s.seen = active;
+        let t = active.filter(|t| s.on != Some(*t))?;
+        s.asked = Some(t);
+        // The model or the thing that is open already, when it is drawn by
+        // this one.
+        let here = self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag);
+        let tag = here.unwrap_or(t.tag);
+        self.model_view.state_for(tag).shape = true;
+        Some(Action::Navigate(NavAction::Go { tag, path: None, element: None }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry_edit::mesh_edit::fixtures;
+    use serde_json::json;
+
+    fn mode() -> serde_json::Value {
+        let near_and_far = json!({ "name": "base", "lod5_section": 4, "lod4_section": 4, "lod3_section": 2, "lod2_section": 2, "lod1_section": 7, "lod0_section": -1 });
+        let gone = json!({ "name": "", "lod5_section": -1, "lod4_section": -1, "lod3_section": -1, "lod2_section": -1, "lod1_section": -1, "lod0_section": -1 });
+        json!({ "fields": { "regions": [{ "name": "hull", "permutations": [near_and_far, gone] }] } })
+    }
+
+    #[test]
+    fn a_versions_copies_go_from_near_to_far_each_once() {
+        let copies = copies_of(&mode());
+        assert_eq!(copies.len(), 2);
+        assert_eq!((copies[0].part.as_str(), copies[0].version.as_str()), ("hull", "base"));
+        assert_eq!(copies[0].sections, [4, 2, 7]);
+        assert_eq!(copies[1].version, "permutation 1");
+        assert!(copies[1].sections.is_empty(), "it draws nothing");
+        assert_eq!(copy_of(&copies, 2).map(|(c, n)| (c.version.as_str(), n)), Some(("base", 1)));
+        assert_eq!(copy_of(&copies, 3), None);
+    }
+
+    #[test]
+    fn a_far_copy_is_laid_where_the_near_one_is() {
+        let mesh = fixtures::cube(1.0);
+        let edit = laid(4, &mesh);
+        assert_eq!(edit.section, 4);
+        assert_eq!(edit.triangles.len(), 12);
+        assert_eq!(edit.groups.len(), edit.triangles.len());
+        assert!(edit.skins.len() == edit.positions.len() && edit.skins.iter().all(Option::is_some));
+    }
+}

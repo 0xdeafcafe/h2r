@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicU64;
 mod area;
 mod collision;
 mod flocks;
+mod fog;
 mod ground;
 mod level;
 mod multi;
@@ -58,6 +59,10 @@ struct Doc {
     saved: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
+    /// The fog at the last save to a package, as the plants.
+    saved_fog: content::fog_doc::LevelFog,
+    /// The plants the package's document had when the map opened.
+    opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
     world: Vec<Tri>,
@@ -1143,6 +1148,7 @@ impl Session {
             .as_ref()
             .is_some_and(|d| {
                 *d.scenario.plants() != d.saved_plants
+                    || *d.scenario.fog() != d.saved_fog
                     || d.scenario.flocks() != d.saved_flocks
                     || d.scenario.changes() != d.saved
             })
@@ -1163,6 +1169,7 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_plants = doc.scenario.plants().clone();
+            doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
             doc.history.seal();
         }
@@ -1919,14 +1926,15 @@ impl Transform {
 }
 
 /// The object tags a map can show: every palette entry, so a placement
-/// switched to another entry has its model too, and each placement's own
-/// reference.
+/// switched to another entry has its model too, each placement's own
+/// reference, and every creature, which a flock is of and no palette lists.
 pub(crate) fn placed_objects(scenario: &Scenario, markers: &[Marker]) -> Vec<TagId> {
     scenario
         .blocks
         .iter()
         .flat_map(|b| b.palette.iter().map(|r| r.id))
         .chain(markers.iter().filter_map(|m| m.object))
+        .chain(scenario.creature_tags())
         .filter(|id| *id != TagId::NULL)
         .collect()
 }
