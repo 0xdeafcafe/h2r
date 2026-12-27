@@ -41,8 +41,8 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | A row | Picks it, and the top tells of it | Twice, Return or `1` to `5` opens it; Delete takes it off; right click has the rest |
 | New | Starts one | ⌘N opens the whole list |
 | Open | A level (⌘O), anything by name, a package, a file, a device | A file dropped anywhere on the window does what **A file from this computer** does |
-| A card of what can be made | Its page of the guide | Its words have two lines, and the cards take fewer columns before they are cut |
-| Getting started | What is left to do of the four steps | **All of it** opens the guide |
+| A card of what can be made | [Getting started](guide.md#getting-started) with it picked | Its words have two lines, and the cards take fewer columns before they are cut |
+| Getting started | What is left to do of the four steps | **All of it** opens [the guide](guide.md) |
 | Needs you | The button puts it right, or goes to it | A second, quieter answer under it |
 | Running now | Goes to where it runs | The cross stops a level on its way |
 | What's new | **Show me** opens it here, **Read** its page of the guide | The dot goes with a look |

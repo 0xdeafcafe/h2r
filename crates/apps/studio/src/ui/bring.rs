@@ -15,6 +15,7 @@ use super::kit::touch::{end_at, text};
 use crate::app::App;
 use crate::app::patch_store::bring::BringOpen;
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// The dialog's ID; its title says which of the two was asked.
 const DIALOG: &str = "###bring-dialog";
@@ -26,12 +27,12 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     if super::controls::action(ui, "New from this", "bring-copy") {
         open(app, tag, true);
     }
-    ui.set_item_tooltip("Copy this tag to a new path in the write target…");
+    tips::says(ui, "Copy this tag to a new path in the write target…");
     ui.same_line();
     if super::controls::action(ui, "Bring into", "bring-take") {
         open(app, tag, false);
     }
-    ui.set_item_tooltip("Bring this tag into the open scenario from a map that has it…");
+    tips::says(ui, "Bring this tag into the open scenario from a map that has it…");
 }
 
 /// Ask for tag `tag` (`<group>:<path>`): a copy to a new path (`copy`), or

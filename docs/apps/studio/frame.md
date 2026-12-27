@@ -82,7 +82,8 @@ Each kind of item has one place, and none is listed in two (a test in
 | Open | the level picker ([Opening a level](#opening-a-level)) |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
-| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as |
+| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
+| Building, Game audio is off | beside Play: the package on its way in and how long it has taken; and, once a sound was saved from the level, that the game is silent, with **Turn on** |
 | Pause, Stop, Restart | the running game |
 | Rebuild the game | builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands beside it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
 | What waits on you | a restart or a reload that has to be asked for, as buttons with its words |
@@ -117,7 +118,7 @@ toolbar's right names the **working package**, the one every Save goes to
 | Amber | Saves go to Unsorted and it holds changes |
 | The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
 | **All packages...**, **Open Changes** | The [Changes page](design/changes.md) on the working package: every package in the order it loads, what the one shown changes, its history and the levels it reaches |
-| **New package...** | Names a package and makes it the working one |
+| **New package...** | Names a package and makes it the working one, or picks one there is (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
 **Unsorted** is the local package `scratch` (`patch_store::SCRATCH_LABEL`),
@@ -175,7 +176,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, Component kit |
 | Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
-| Help | Keyboard shortcuts |
+| Help | The guide (F1), Keyboard shortcuts |
 
 F10 opens the first menu. With one open, the pointer over another title or
 Left and Right move to that one, and a title's underlined letter picks it.
@@ -235,6 +236,7 @@ package or a file brings it in front of Home.
 | Page | Key | Body it draws |
 |---|---|---|
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
+| Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |

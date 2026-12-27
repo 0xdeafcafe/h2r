@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts};
 use crate::ui::kit::code::{frame, paint};
+use crate::ui::kit::tips;
 
 /// The spike has a separate, disposable model. Only its last confirmed text is
 /// painted here. The native script's file watcher never sees these edits.
@@ -25,7 +26,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
         crate::ui::message::line(ui, "rules-web-error", error, theme::ERROR);
-        if crate::theme::ButtonKind::Ghost.draw(ui, "Retry editor") {
+        if tips::told(ui, crate::theme::ButtonKind::Ghost.draw(ui, "Retry editor"), "Loads the script editor again") {
             view.retry_requested = true;
         }
     }

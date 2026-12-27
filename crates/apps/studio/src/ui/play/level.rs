@@ -13,6 +13,7 @@ use crate::play::recovery::{Phase, Recovery, Step};
 use crate::play::{LinkState, LinkView};
 use crate::theme;
 use crate::ui::controls;
+use crate::ui::kit::tips;
 use crate::viewport::{Gpu, ViewportView};
 
 /// The progress bar's size beside its line.
@@ -37,6 +38,15 @@ impl Way {
             Self::CancelPlay => ("Cancel", "world-play-cancel"),
         }
     }
+
+    /// What the button does, its tooltip.
+    fn does(self) -> &'static str {
+        match self {
+            Self::Recover(offer) => offer.act.does(),
+            Self::OpenGameMap => "Opens the map the game is on, in place of this one",
+            Self::CancelPlay => "Drops the Play that is waiting for the level",
+        }
+    }
 }
 
 /// The line under the renderer's picture.
@@ -57,6 +67,12 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
     let recovery = &app.pairing.recovery;
     let waits = app.pairing.play_due.is_some();
     match recovery {
+        Recovery::Building(b) => (waits || b.asked).then(|| Line {
+            text: format!("Play begins when the game is ready: {}", lower(&b.line())),
+            share: Some(0.0),
+            way: waits.then_some(Way::CancelPlay),
+            ..Line::default()
+        }),
         Recovery::Starting(s) => {
             let cancel = waits.then_some(Way::CancelPlay);
             if !waits && s.reload.is_none() && app.pairing.play_state != crate::play::warm::PlayState::Booting {
@@ -115,6 +131,12 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
 fn share(step: Step) -> f32 {
     let done = Step::ALL.iter().position(|s| *s == step).unwrap_or(0);
     done as f32 / Step::ALL.len() as f32
+}
+
+/// `text` as it goes on in a sentence.
+fn lower(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 fn one_line(text: &str) -> String {
@@ -203,7 +225,7 @@ impl PlayUi {
         let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
         controls::readout(ui, &text, line.warn.then_some(theme::WARN));
         if text != line.text {
-            ui.set_item_tooltip(&line.text);
+            tips::says(ui, &line.text);
         }
         if let Some(share) = line.share {
             ui.same_line();
@@ -219,7 +241,7 @@ impl PlayUi {
                 Way::Recover(offer) => self.recover_off(app, link, offer.act),
                 Way::OpenGameMap | Way::CancelPlay => None,
             };
-            if controls::action_off(ui, label, id, off) {
+            if tips::told(ui, controls::action_off(ui, label, id, off), way.does()) {
                 match way {
                     Way::Recover(offer) => self.recover(app, offer.act),
                     Way::OpenGameMap => self.play.open_game_map(app),
@@ -232,7 +254,7 @@ impl PlayUi {
             if controls::ghost(ui, "Details", "world-game-details") {
                 self.level_details = !self.level_details;
             }
-            ui.set_item_tooltip("Why the game is not there, its log and the other ways on");
+            tips::says(ui, "Why the game is not there, its log and the other ways on");
         }
     }
 }

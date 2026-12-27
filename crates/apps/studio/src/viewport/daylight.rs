@@ -27,6 +27,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
+use crate::ui::kit::tips;
 use super::desk::Desk;
 use super::stage::{Sky, Stage};
 use scenario_edit::geometry::Camera;
@@ -448,7 +449,7 @@ impl Daylight {
         // The menus.
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
-                if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
+                if tips::told(ui, ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build(), format!("{name}: how long a day of the sky takes here")) {
                     said = Some(sky.set_speed(minutes));
                 }
             }
@@ -459,7 +460,7 @@ impl Daylight {
                     said = Some(sky.set_kind(k));
                 }
                 if ui.is_item_hovered() {
-                    ui.set_item_tooltip(k.blurb());
+                    tips::says(ui, k.blurb());
                 }
             }
         }

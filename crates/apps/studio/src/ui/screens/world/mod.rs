@@ -13,7 +13,6 @@ mod blockout;
 mod building;
 #[cfg(feature = "native")]
 mod colours;
-#[cfg(feature = "native")]
 mod creatures;
 pub(super) mod day;
 mod events;
@@ -616,7 +615,14 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let level = cx.app.level;
     let dug = std::mem::take(&mut cx.app.terrain.undrawn);
     let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-    let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), air: cx.app.level_haze(), day };
+    let land = Land {
+        art: cx.app.read_level_art(),
+        lit: cx.app.lit(),
+        dug: &dug,
+        worn: cx.app.pairing.environment.own.dressing(),
+        air: cx.app.level_haze(),
+        day,
+    };
     let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);
     ui.image(drawn.ok_or("The browser would not make its picture")?, room);
     Ok(())

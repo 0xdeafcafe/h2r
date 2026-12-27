@@ -350,7 +350,8 @@ impl Play {
         let session = &app.session;
         let source = session.source()?;
         let stem = source.store_name()?;
-        if !stem.eq_ignore_ascii_case(session.map_name()?)
+        if app.play_with().is_some()
+            || !stem.eq_ignore_ascii_case(session.map_name()?)
             || session.package_dir().is_some()
             || session.scenario()?.changes() != scenario_edit::Changes::default()
             || app.textures.is_unsaved(false)
@@ -365,7 +366,7 @@ impl Play {
         })
     }
 
-    fn needs_rest_copy(&self, app: &App) -> bool {
+    pub(super) fn needs_rest_copy(&self, app: &App) -> bool {
         app.pairing.wants_game(app.session.world_rev())
             && app.pairing.play_state == PlayState::Idle
             && self.child.is_none()
@@ -381,9 +382,10 @@ impl Play {
         // Taken whatever happens: one left behind is dropped, its file
         // with it.
         let early = app.loads.take_play_copy();
-        if !self.needs_rest_copy(app) || self.rest_copy.is_some() {
+        if !self.needs_rest_copy(app) || self.rest_copy.is_some() || self.builds_package() {
             return;
         }
+        app.read_play_package();
         let setup = setup::current(app);
         if setup.sandbox != setup::Sandbox::Native
             || (setup.loadout == Default::default()
@@ -394,6 +396,10 @@ impl Play {
             return;
         }
         app.sync_play_tags();
+        if self.has_built(app) {
+            self.start_prepared(app, Ok(None));
+            return;
+        }
         // The copy the open started, when it is still of this document.
         if let Some(copy) = early.filter(|c| c.matches(app)) {
             self.rest_copy = Some(copy);
@@ -428,10 +434,20 @@ impl Play {
             self.rest_tried = None;
             return;
         }
-        self.start_prepared(app, result.map(Some));
+        let mut ready = match result {
+            Ok(ready) => Some(ready),
+            Err(why) => return self.start_prepared(app, Err(why)),
+        };
+        let waits = Self::chosen_variant(app)
+            .and_then(|variant| self.package_first(app, variant.as_deref(), &mut ready, super::with_package::Then::Rest));
+        match waits {
+            Ok(true) => {}
+            Ok(false) => self.start_prepared(app, Ok(ready)),
+            Err(why) => self.start_prepared(app, Err(why)),
+        }
     }
 
-    fn start_prepared(&mut self, app: &mut App, copy: Result<Option<Ready>, String>) {
+    pub(super) fn start_prepared(&mut self, app: &mut App, copy: Result<Option<Ready>, String>) {
         let opening = self.opening.take();
         let result = copy.and_then(|ready| {
             let variant = Self::chosen_variant(app)?;

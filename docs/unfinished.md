@@ -220,7 +220,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [the clouds' pane](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first | M | browser |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first, and that a package made on the Changes page is there after a reload, with a picture picked on its own page | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
 | [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |

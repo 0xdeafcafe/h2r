@@ -172,6 +172,7 @@ pub mod sky_shelf;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod play_package;
 pub(crate) mod place_piece;
 pub mod pools;
 pub mod place_tools;
@@ -217,6 +218,7 @@ pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
+pub mod dates;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
@@ -260,6 +262,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod working_package;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
@@ -324,6 +327,8 @@ pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
+pub mod guide;
+pub mod practice;
 pub mod bench_share;
 pub mod crumbs;
 pub mod dock;
@@ -795,6 +800,14 @@ pub enum Action {
     /// its level, then its page, with the camera and what was picked as
     /// they were left. `landed` is the second half, once that level is in.
     OpenWork { id: String, landed: bool },
+    /// **Try it** of the guide, by the id of what is made (`app::guide`):
+    /// saves go to Practice from then on (`app::practice`), and the level
+    /// it is tried in opens, then its editor. `landed` as for
+    /// [`Self::OpenWork`].
+    TryIt { id: String, landed: bool },
+    /// Begin the Practice package again, throw it away, or have saves go
+    /// where they went before.
+    Practice(practice::PracticeAct),
     /// **Open as Tag data**: open a tag's tab in the field panel, whatever
     /// editor its group gets (`app::assets`). Open puts it back.
     OpenFields { asset: String, map: Option<String> },
@@ -1048,6 +1061,7 @@ impl Action {
             }
             Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } => dirty_map(),
             Action::OpenWork { id, landed: false } => app.work_opens(id)?.discards(app),
+            Action::TryIt { id, landed: false } => app.try_opens(id)?.discards(app),
             Action::OpenAsset { asset, map: Some(name) } | Action::OpenFields { asset, map: Some(name) }
                 if !asset.starts_with("package:")
                     && (app.loaded.as_deref() != Some(name.as_str())
@@ -1328,6 +1342,9 @@ pub struct App {
     pub(crate) object_clock: object_clock::Clock,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
+    /// What the pictures a page asks for are drawn with, once one was
+    /// (`api::view::with_renderer`).
+    pub(crate) page_gpu: Option<crate::api::PageGpu>,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1550,8 +1567,10 @@ pub struct App {
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
+    /// What Play takes along (`app::play_package`).
+    pub(crate) play_package: play_package::PlayPackage,
     /// `edit_target` as last read, and when (`edit_target.rs`).
-    pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
+    pub(crate) edit_target_seen: working_package::Seen,
 }
 
 impl Default for App {
@@ -1719,6 +1738,7 @@ impl App {
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
             object_pictures: object_picture::Pictures::default(),
+            page_gpu: None,
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             creatures: CreaturesTool::default(),
@@ -1794,6 +1814,7 @@ impl App {
             bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
+            play_package: Default::default(),
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());
@@ -2180,6 +2201,7 @@ impl App {
         let again = match &action {
             Action::OpenAsset { .. } | Action::OpenFields { .. } => Some(action.clone()),
             Action::OpenWork { id, landed: false } => Some(Action::OpenWork { id: id.clone(), landed: true }),
+            Action::TryIt { id, landed: false } => Some(Action::TryIt { id: id.clone(), landed: true }),
             _ => None,
         };
         let started = self.loads.generation();
@@ -2410,6 +2432,12 @@ impl App {
             Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenWork { id, landed } => self.open_work(&id, landed),
+            Action::TryIt { id, landed } => self.try_it(&id, landed),
+            Action::Practice(act) => {
+                if let Err(why) = self.practice_do(act) {
+                    self.error(why);
+                }
+            }
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
             Action::DropFile { file, package } => self.drop_file(file, package),

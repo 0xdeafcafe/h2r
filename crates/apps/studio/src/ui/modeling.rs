@@ -16,6 +16,7 @@ use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 use crate::app::Action;
 use crate::app::modeling::{BrushSettings, ModelAction};
+use crate::ui::kit::tips;
 
 pub(super) mod tools;
 
@@ -50,7 +51,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
     let g = &app.modeling.session;
     if t.kind == TargetKind::ModeSection {
         let on = g.uses_for_lower_lods(t);
-        if controls::switch(ui, "Use for lower LODs", "modeling-lower-lods", on) {
+        if tips::told(ui, controls::switch(ui, "Use for lower LODs", "modeling-lower-lods", on), "Shows this section from further away too, in place of its simpler ones") {
             actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on: !on }));
         }
     }
@@ -63,7 +64,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
         let source = st.collision_source.filter(|s| sources.contains(s));
         ui.text("Render section");
         ui.same_line();
-        if let Some(_combo) = theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0) {
+        if let Some(_combo) = tips::told(ui, theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
                 if crate::ui::controls::option_row(ui, label(candidate), source == Some(candidate)) {
                     st.collision_source = Some(candidate);
@@ -71,7 +72,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
             }
         }
         let off = source.is_none().then_some("Choose the open render section to build the collision from");
-        if controls::action_off(ui, "From render", "collision-from-render", off)
+        if tips::told(ui, controls::action_off(ui, "From render", "collision-from-render", off), "Replaces this collision with one made from the section chosen here")
             && let Some(render) = source
         {
             actions.push(Action::Model(ModelAction::CollisionFromRender {
@@ -213,6 +214,15 @@ pub(crate) fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
     }
 }
 
+/// What each of `Brush::ALL` does to the ground under a stroke.
+const BRUSH_DOES: [&str; 5] = [
+    "Pushes the ground up",
+    "Pushes the ground down",
+    "Evens out bumps, each point moving towards those around it",
+    "Brings the ground to one height",
+    "Cuts a hole through the ground, the size of the brush",
+];
+
 /// The sculpt brush (docs/tools/mesh-edit/modeling.md, "Sculpting"): on,
 /// it turns a left drag in the viewport into a stroke (`viewport::sculpt`).
 /// Its options show only while it is on: the brush as segments, the
@@ -221,20 +231,20 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     theme::section_gap(ui);
     if kind != TargetKind::Cluster {
         let _off = theme::off(ui, Some("Select a structure cluster to sculpt"));
-        controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false);
+        tips::told(ui, controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false), "Turns a left drag in the view into a stroke that shapes the ground");
         drop(_off);
         controls::note(ui, "Select a structure cluster to sculpt in the viewport.", None);
         return;
     }
     controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
-    ui.set_item_tooltip("Drag to sculpt · Undo reverses one stroke");
+    tips::says(ui, "Drag to sculpt · Undo reverses one stroke");
     if !b.on {
         return;
     }
     let names: Vec<String> = Brush::ALL.iter().map(|x| x.name().to_string()).collect();
     let shown: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut at = Brush::ALL.iter().position(|x| *x == b.brush).unwrap_or(0);
-    if theme::segmented(ui, "sculpt-brush", &shown, &mut at) {
+    if theme::segmented(ui, "sculpt-brush", &shown, &BRUSH_DOES, &mut at) {
         b.brush = Brush::ALL[at];
         if b.brush.fractional() {
             b.strength = b.strength.min(1.0);
@@ -242,11 +252,11 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     let width = ui.content_region_avail()[0].min(200.0);
     let bar = ValueBar { label: "Radius", lo: 0.05, hi: 8.0f32.max(b.radius), decimals: 2, unit: "wu" };
-    controls::value_bar(ui, "sculpt-radius", &mut b.radius, width, bar);
+    tips::told(ui, controls::value_bar(ui, "sculpt-radius", &mut b.radius, width, bar), "How far the brush reaches from its centre");
     if b.brush != Brush::Cut {
         let (hi, unit) = if b.brush.fractional() { (1.0, "") } else { (2.0f32.max(b.strength), "wu") };
         let bar = ValueBar { label: "Strength", lo: 0.01, hi, decimals: 2, unit };
-        controls::value_bar(ui, "sculpt-strength", &mut b.strength, width, bar);
+        tips::told(ui, controls::value_bar(ui, "sculpt-strength", &mut b.strength, width, bar), "How far a stroke moves the ground, or the share of the way for Smooth and Flatten");
     }
     let tiles: Vec<controls::Thumb> = Falloff::ALL
         .iter()
@@ -271,11 +281,11 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         if controls::toggle(ui, "To a set height", "sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
-        ui.set_item_tooltip("Off: the stroke's first point sets the height");
+        tips::says(ui, "Off: the stroke's first point sets the height");
         if let Some(h) = &mut b.height {
             let reach = 20.0f32.max(h.abs() * 2.0);
             let bar = ValueBar { label: "Height", lo: -reach, hi: reach, decimals: 2, unit: "wu" };
-            controls::value_bar(ui, "sculpt-height", h, width, bar);
+            tips::told(ui, controls::value_bar(ui, "sculpt-height", h, width, bar), "The height Flatten brings the ground to");
         }
     }
     let mut detail = b.detail.unwrap_or(b.radius / 4.0);
@@ -283,7 +293,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     if controls::value_bar(ui, "sculpt-detail", &mut detail, width, bar) {
         b.detail = Some(detail);
     }
-    ui.set_item_tooltip("The longest edge a stroke leaves");
+    tips::says(ui, "The longest edge a stroke leaves");
 }
 
 #[cfg(test)]

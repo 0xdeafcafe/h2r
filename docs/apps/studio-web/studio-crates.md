@@ -218,7 +218,7 @@ The level is read once the map's tags are open. It opens without its art (`Sessi
 
 What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
-Packages and projects need files that outlive the page. OPFS sync access handles exist only in a worker and Studio runs on the main thread, so the worker owns the `PackFs` and Studio works on a `MemFs` copy of the open package, sent back on Save.
+Packages outlive the page as the rest of `/data` does: the page keeps a copy of each file and hands it back ([web-editor.md](web-editor.md#what-is-kept)).
 
 ## The viewport
 

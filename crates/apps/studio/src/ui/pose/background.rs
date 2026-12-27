@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::app::pose_background::{CHIPS, Kind};
+use crate::ui::kit::tips;
 
 /// The card, first in its pane.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
@@ -25,15 +26,23 @@ pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     }
 }
 
+/// What each of `Kind::ALL` stands the character against.
+const KIND_DOES: [&str; 5] = [
+    "A plain floor that curves up into a wall",
+    "One colour behind the character",
+    "A level's sky, all round the character",
+    "A place in a level, with that level's light",
+    "Nothing behind the character, for a picture to lay over another",
+];
+
 fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
     let mut b = app.pose.background;
     let at = Kind::ALL.iter().position(|k| *k == b.kind).unwrap_or(0);
     let labels: Vec<&str> = Kind::ALL.iter().map(|k| k.label()).collect();
     let width = ui.content_region_avail()[0];
-    if let Some(i) = controls::choice(ui, "Background", &labels, "pose-background-kind", at, width) {
+    if let Some(i) = controls::choice(ui, "Background", &labels, &KIND_DOES, "pose-background-kind", at, width) {
         b.kind = Kind::ALL[i];
     }
-    ui.set_item_tooltip("What the character stands against");
     match b.kind {
         Kind::Studio => {
             let column = controls::field_column(ui, &[("Floor", ""), ("Shadow", ""), ("Backdrop", "")]);
@@ -48,13 +57,13 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 }
                 ui.same_line_with_spacing(0.0, 10.0);
                 controls::toggle(ui, "Show floor", "pose-background-floor-shown", &mut b.sweep.floor_shown);
-                ui.set_item_tooltip("Off, the backdrop's colour alone: no floor and no shadow");
+                tips::says(ui, "Off, the backdrop's colour alone: no floor and no shadow");
             });
             controls::field_row(ui, "Shadow", "", column, |w| {
                 let _off = theme::off_if(ui, no_floor, NO_FLOOR);
                 let bar = ValueBar { label: "Strength", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
                 controls::value_bar(ui, "pose-background-shadow", &mut b.sweep.shadow, w, bar);
-                ui.set_item_tooltip("How dark the shadow under the feet is (0 is none), darkest under each sole");
+                tips::says(ui, "How dark the shadow under the feet is (0 is none), darkest under each sole");
             });
             controls::field_row(ui, "Backdrop", "", column, |_| {
                 controls::swatch(ui, "pose-background-wall", &mut b.sweep.wall, "The backdrop's colour, where the floor curves up behind: click to pick");
@@ -99,7 +108,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 if controls::ghost(ui, "Change\u{2026}", "pose-background-sky-change") {
                     app.pose.skies.open = true;
                 }
-                ui.set_item_tooltip("Pick the map whose sky stands around the character");
+                tips::says(ui, "Pick the map whose sky stands around the character");
             });
             // The turn as drawn: the sky's own best way until one is set.
             let auto = st.game.sky_auto_turn();
@@ -110,10 +119,10 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 if controls::value_bar(ui, "pose-background-sky-turn", &mut turn, (w - reset - 8.0).max(80.0), bar) {
                     b.sky_turn = Some(turn);
                 }
-                ui.set_item_tooltip("Turns the sky about the character, the camera staying where it is");
+                tips::says(ui, "Turns the sky about the character, the camera staying where it is");
                 ui.same_line_with_spacing(0.0, 8.0);
                 let _off = theme::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
-                if controls::ghost(ui, "Auto", "pose-background-sky-turn-auto") {
+                if tips::told(ui, controls::ghost(ui, "Auto", "pose-background-sky-turn-auto"), "Turns the sky back to the way that shows most of it") {
                     b.sky_turn = None;
                 }
             });
@@ -202,7 +211,7 @@ fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_back
         if controls::ghost(ui, "Change\u{2026}", "pose-background-level-change") {
             app.pose.levels.open = true;
         }
-        ui.set_item_tooltip("Pick the map whose level the character stands in");
+        tips::says(ui, "Pick the map whose level the character stands in");
     });
     if let Some(line) = &st.level_line {
         controls::note(ui, line, None);
@@ -257,21 +266,21 @@ fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_back
         if controls::value_bar(ui, "pose-background-level-facing", &mut facing, (w - reset - 8.0).max(80.0), bar) {
             b.level_facing = Some(facing);
         }
-        ui.set_item_tooltip("The way the character faces in the level, the camera turning with it");
+        tips::says(ui, "The way the character faces in the level, the camera turning with it");
         ui.same_line_with_spacing(0.0, 8.0);
         let _off = theme::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
-        if controls::ghost(ui, "Spot's", "pose-background-level-facing-auto") {
+        if tips::told(ui, controls::ghost(ui, "Spot's", "pose-background-level-facing-auto"), "Turns the character back to the way this spot faces") {
             b.level_facing = None;
         }
     });
     controls::field_row(ui, "Light", "", column, |_| {
         controls::toggle(ui, "Lit by the level", "pose-background-level-light", &mut b.level_light);
-        ui.set_item_tooltip("On, the level's light under the spot lights the character; off, the Lighting card's rig");
+        tips::says(ui, "On, the level's light under the spot lights the character; off, the Lighting card's rig");
     });
     controls::field_row(ui, "Save", "", column, |w| {
         let button = 120.0;
         ui.set_next_item_width((w - button - 8.0).max(80.0));
-        ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build();
+        tips::told(ui, ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build(), "Spot name: what this place in the level is called in the list");
         ui.same_line_with_spacing(0.0, 8.0);
         let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
         if controls::ghost(ui, "Save this spot", "pose-background-spot-save") {
@@ -287,6 +296,6 @@ fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_back
                 }
             }
         }
-        ui.set_item_tooltip("Keep this spot and facing for this map (pose-spots.json)");
+        tips::says(ui, "Keep this spot and facing for this map (pose-spots.json)");
     });
 }

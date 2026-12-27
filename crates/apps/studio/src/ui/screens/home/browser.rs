@@ -6,6 +6,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::parts::{self, LEFT, Pen, RIGHT, WIDE};
 use crate::app::App;
+use crate::app::guide::START;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
 use crate::theme;
@@ -25,12 +26,13 @@ use crate::web::start::Ask;
 /// The search over the levels, and the least it is.
 const FIND: [f32; 2] = [180.0, 80.0];
 
-/// The ways to give it a disc: the id, the icon, the words, what it does
+/// The ways to give it a disc or a package: the id, the icon, the words, what it does
 /// and what it asks the page for.
-const WAYS: [(&str, Icon, &str, &str, Ask); 3] = [
+const WAYS: [(&str, Icon, &str, &str, Ask); 4] = [
     ("start-disc", Icon::Disc, "A disc image\u{2026}", "An .iso or .xiso of Halo 2", Ask::Disc),
     ("start-folder", Icon::FolderOpen, "A game folder\u{2026}", "A folder with the game's maps in it", Ask::Folder),
     ("start-files", Icon::Level, "Map files\u{2026}", "One or more .map files, with their shared maps beside them", Ask::Files),
+    ("start-package", Icon::Package, "A package\u{2026}", "A .h2pkg file. What it holds is shown before anything is kept", Ask::Package),
 ];
 
 /// What there is to do here, from the disc to what somebody takes away.
@@ -42,7 +44,7 @@ const STEPS: [(&str, &str); 4] = [
 ];
 
 const FACTS: [&str; 3] =
-    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Sounds, packages and playing the game are in ick for the computer."];
+    ["Your disc stays on this computer. Nothing is uploaded.", "Nothing you change goes into it.", "Your packages stay in this browser. Playing the game, and building a level, are in ick for the computer."];
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Home {
@@ -145,11 +147,26 @@ fn ways(ui: &Ui, app: &mut App) {
         }
     }
     pen.y = list.y + space::WORD;
+    pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
+    let mut list = pen.inside(INSET);
+    list.gap(space::ICON);
+    let tip = Tip::new("Your packages", "What each one changes, and the order they load in");
+    if list.put(ui, |w| Link::new("home-packages", Icon::Package, tip).show(ui, w)) {
+        app.open_tool_page(LinkPage::Packages);
+    }
+    pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));
     let mut list = pen.inside(INSET);
     list.gap(space::ICON);
-    if list.put(ui, |w| Link::new("home-guide", Icon::Help, Tip::new("The guide", "Opens it in another tab")).show(ui, w)) {
-        guide::read(ui, guide::GUIDE);
+    if list.put(ui, |w| {
+        Link::new(
+            "home-guide",
+            Icon::Help,
+            Tip::new("The guide", "The first steps, what can be made, and how each editor works").key(Bound::Shell(Command::Row("guide"))),
+        )
+        .show(ui, w)
+    }) {
+        guide::show(app, START);
     }
     let tip = Tip::new("Every key", "Every key, and where it works").key(Bound::Shell(Command::CheatSheet));
     if list.put(ui, |w| Link::new("start-keys", Icon::Key, tip).show(ui, w)) {
@@ -195,7 +212,7 @@ fn first(ui: &Ui, app: &mut App, pen: &mut Pen) {
     }
     pen.put(ui, |w| start::section_note(ui, "What can be made", "", w));
     if let Some(topic) = parts::topics(ui, pen, |_| None) {
-        guide::read(ui, topic.page);
+        guide::show_topic(app, topic);
     }
 }
 

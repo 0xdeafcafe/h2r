@@ -1,5 +1,7 @@
 //! What can be done to what is picked, and doing it.
 
+use std::path::Path;
+
 use super::moving::Move;
 use super::Changes;
 use crate::app::changes_rows::RowKey;
@@ -98,6 +100,11 @@ pub(super) fn menu(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     ask
 }
 
+pub(super) const EXPORTS: &str = if cfg!(feature = "native") {
+    "Writes it to a .h2pkg file, and shows the file"
+} else {
+    "Gives you the package as a .h2pkg file, unless parts of it are from your disc"
+};
 pub(super) const UNDO: &str = "Undo this change";
 pub(super) const UNDOES: &str = "Puts back what it changed, as a change of its own";
 pub(super) const TAKE_OUT: &str = "Takes it out of the package. History puts it back";
@@ -149,10 +156,7 @@ impl Changes {
             }
             Ask::Switch(id, on) => app.stack_toggle(&id, on).map(|_| ()),
             Ask::Order(id, by) => app.stack_move(&id, by).map(|_| ()),
-            Ask::Export(id) => app.export_h2pkg(&id, None).map(|path| {
-                app.info(format!("Exported {} to {}", app.changes_name(&id), path.display()));
-                cx.actions.push(Action::RevealPath(path.display().to_string()));
-            }),
+            Ask::Export(id) => export(cx, &id),
             Ask::SaveHere(id) if id == crate::app::patch_store::SCRATCH => {
                 crate::app::package_doc::edit_target(&app.data_root(), None, true).map(|_| app.packages_changed()).map_err(|e| e.to_string())
             }
@@ -169,7 +173,7 @@ impl Changes {
                 Ok(())
             }
             Ask::Import => {
-                crate::ui::package_bar::ask_import(app, cx.studio.dialogs);
+                crate::ui::package_dialogs::ask_import(app, cx.studio.dialogs);
                 Ok(())
             }
         };
@@ -177,4 +181,31 @@ impl Changes {
             cx.app.error(why);
         }
     }
+}
+
+/// Show `path` outside Studio.
+#[cfg(feature = "native")]
+pub(super) fn reveal(cx: &mut Cx<'_, '_>, path: &Path) {
+    cx.actions.push(Action::RevealPath(path.display().to_string()));
+}
+
+/// A page has no folders to show.
+#[cfg(not(feature = "native"))]
+pub(super) fn reveal(_cx: &mut Cx<'_, '_>, _path: &Path) {}
+
+/// Write package `id` to its `.h2pkg` file, and show the file.
+#[cfg(feature = "native")]
+fn export(cx: &mut Cx<'_, '_>, id: &str) -> Result<(), String> {
+    let path = cx.app.export_h2pkg(id, None)?;
+    cx.app.info(format!("Exported {} to {}", cx.app.changes_name(id), path.display()));
+    reveal(cx, &path);
+    Ok(())
+}
+
+/// Give the visitor package `id` as its `.h2pkg` file.
+#[cfg(not(feature = "native"))]
+fn export(cx: &mut Cx<'_, '_>, id: &str) -> Result<(), String> {
+    let file = cx.app.download_h2pkg(id)?;
+    cx.app.info(format!("Exported {} as {file}. Your browser downloads it", cx.app.changes_name(id)));
+    Ok(())
 }

@@ -1,7 +1,7 @@
 //! The open map's tags in the browser, under the names the native build's
 //! `App` gives them. One map is open and its edits go into the copy the page
-//! downloads: there is no browsed map, no package and no game, so each of
-//! those answers that there is none.
+//! downloads: there is no browsed map and no game, and a tag's edits go into
+//! no package, so each of those answers that there is none.
 
 use std::sync::Arc;
 
@@ -17,6 +17,7 @@ use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
 use crate::app::tag_shared::SharedAsk;
 use crate::app::edit_lines;
+use crate::app::working_package::Picker;
 use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
@@ -37,10 +38,18 @@ pub struct Edits {
     pub(in crate::app) shared_ask: Option<SharedAsk>,
     /// Why the last edit to a tag was refused.
     pub(in crate::app) refused: Option<(TagId, String)>,
+    /// The package picker, while it is open.
+    pub picker: Option<Picker>,
+}
+
+impl Edits {
+    pub fn open_picker(&mut self) {
+        Picker::open(&mut self.picker);
+    }
 }
 
 /// Said of every value a level could have of its own.
-const NO_PACKAGES: &str = "Not in the browser: a value for one level alone is kept in a package, and the page has none";
+const NO_PACKAGES: &str = "Not in the browser: a value for one level alone is kept in a package, and a tag's edits here go into the copy of the map";
 
 impl App {
     /// Read the tags of `map`, in place of the open one's, which stay when
@@ -53,6 +62,7 @@ impl App {
             self.tags.adopt(read);
         }
         self.map = Some(name.to_owned());
+        self.tags_saved = None;
         Ok(())
     }
 
@@ -62,6 +72,7 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -69,6 +80,7 @@ impl App {
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.building_left();
         self.sync_tags();
@@ -80,6 +92,7 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -87,6 +100,7 @@ impl App {
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.sync_tags();
         self.drop_level();
@@ -107,6 +121,9 @@ impl App {
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();
+        if self.keeps_flocks() {
+            self.info("The flocks are no part of a patched copy: this browser keeps them, in Unsorted");
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 
@@ -114,15 +131,18 @@ impl App {
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
+        self.flocks_let_go();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
+        self.tags_saved = None;
         self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
         self.forget_geometry();
         self.encounters = Default::default();
+        self.forget_creatures();
         self.events = Default::default();
         self.recent.clear();
         self.edits = Edits::default();
@@ -228,17 +248,6 @@ impl App {
         crate::web::files::DATA.into()
     }
 
-    /// The package they are in: `id` when named, else Unsorted.
-    pub fn patch_package(&self, id: Option<&str>) -> String {
-        id.unwrap_or(super::patch_store::SCRATCH).to_owned()
-    }
-
-    pub fn save_package(&self, id: Option<&str>) -> Result<String, String> {
-        let package = self.patch_package(id);
-        super::package_doc::package_dir(&self.data_root(), &package)?;
-        Ok(package)
-    }
-
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
@@ -248,9 +257,6 @@ impl App {
     pub fn level_goes_to_package(&self) -> bool {
         false
     }
-
-    /// Nothing here lists what the packages hold.
-    pub fn packages_changed(&self) {}
 
     /// Takes back the tag steps past `mark` (an undo-length mark), for an
     /// edit that was refused after it changed something.
@@ -273,6 +279,11 @@ impl App {
             return;
         }
         self.pictures.came = Some((name, bytes));
+    }
+
+    /// Whether a picture was picked for `id` that nothing took yet.
+    pub(crate) fn picture_is_here(&self, id: &str) -> bool {
+        self.pictures.asked.as_deref() == Some(id) && self.pictures.came.is_some()
     }
 
     /// The picture that was picked for `id`, once: its file's name and bytes.
@@ -306,17 +317,8 @@ impl App {
         }
     }
 
-    /// The package Save writes to: none.
-    pub fn write_target_name(&self) -> String {
-        "a package".to_owned()
-    }
-
-    pub fn package_name(&self, id: &str) -> String {
-        id.to_owned()
-    }
-
     pub(crate) fn put_refusal(&self, _tag: TagId) -> Option<&'static str> {
-        Some("Not in the browser: the page has no packages. Save the map to keep every change")
+        Some("Not in the browser: a tag's edits go into the copy of the map, not into a package. File > Save patched copy keeps every change")
     }
 
     pub(crate) fn put_in_package(&mut self, _tag: TagId) {}

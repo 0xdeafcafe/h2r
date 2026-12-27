@@ -79,7 +79,7 @@ the window and the API stay one path.
   `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
-  Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
+  Unsaved text is the app's, not the Strings page's (`app/string_drafts.rs`):
   a draft is keyed by map, language, string id and package, and no switch
   of map, language or package drops it. `strings.set {..., stage: true}`
   checks the text and the key as a write does, then only drafts it: nothing
@@ -90,12 +90,12 @@ the window and the API stay one path.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or
   `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
   draft to its own package as `strings.set` would (a text over 255 UTF-16
-  units, which the Text pane drafts as it is typed, fails with the
+  units, which the Strings page drafts as it is typed, fails with the
   `strings.set` reason) and answers
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
-  draft typed in the Text pane is in the same store, so `strings.draft.list`
-  reads it. Quit, Restart and a map change hold for the drafts in Studio's
+  draft typed on the Strings page is in the same store, so `strings.draft.list`
+  reads it. Each call that drafts or discards is one undo step of that page. Quit, Restart and a map change hold for the drafts in Studio's
   one unsaved-edits list ([studio-flow.md](../studio-flow.md), "Unsaved
   edits at every exit"), and an action the API runs is refused over them
   unless it discards.

@@ -125,6 +125,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("brush", _) => icon::BOX,
         ("plan", _) => icon::MAP,
         ("home", _) => icon::FLAG,
+        (crate::app::guide::KIND, _) => icon::INFO,
         ("game", "vr") => icon::GLASSES,
         ("game", "rendering") => icon::GAUGE,
         ("game", "objects") => icon::BOXES,

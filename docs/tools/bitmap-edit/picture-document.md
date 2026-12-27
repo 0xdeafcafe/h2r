@@ -159,6 +159,25 @@ one face.
 Faces hang together where they share an edge on the model and that edge has
 one place on the picture.
 
+## Taking pixels along
+
+`carry::carry` paints what faces showed at their old places at their new
+ones, so a model whose wrap was moved looks as it did. The caller gives each
+triangle its corners before and after (`Moved`), and the other faces that show
+the picture.
+
+| Of the picture | Gets |
+|---|---|
+| where a moved face lies | what it showed, copied after a move by whole pixels, a quarter turn or a mirror, else read between the pixels |
+| up to `room` pixels round it | its nearest pixel |
+| where another face lies, and the pixel beside that | nothing: `Carried::kept` counts those a moved face wanted |
+| the old place | nothing |
+
+`Holds` says what the numbers are. `Bumps` turn with the face. A `Table` is a
+picture of numbers into 256 of them, which takes the nearest that is as clear.
+`Bitmap::repaint` puts the result in as one step, in a layer that can't be
+painted too.
+
 ## Recolouring
 
 `Recolour` changes colours and nothing else. Each colour goes to one other

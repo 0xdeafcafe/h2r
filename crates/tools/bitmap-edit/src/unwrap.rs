@@ -116,6 +116,12 @@ fn key_at(p: [f32; 3]) -> [i64; 3] {
     p.map(|v| (f64::from(v) * f64::from(SAME_AT)).round() as i64)
 }
 
+/// What tells a corner that is at `at` and lies at `uv` from others: corners
+/// closer than can be told apart have one key.
+pub fn corner_key(at: [f32; 3], uv: [f32; 2]) -> ([i64; 3], [i64; 2]) {
+    (key_at(at), key_uv(uv))
+}
+
 fn ordered<K: Ord>(a: K, b: K) -> [K; 2] {
     if a <= b { [a, b] } else { [b, a] }
 }
@@ -305,57 +311,43 @@ impl Unwrap {
     }
 
     fn lines(&self, of: impl Iterator<Item = usize>, lines: Lines, lay: Lay) -> Vec<Line> {
-        struct Seen {
-            line: Line,
-            /// The piece or the face it is a side of, and whether another
-            /// triangle of that has it too.
-            of: (u32, FaceName),
-            within: bool,
-        }
-        let mut seen: HashMap<[[i64; 2]; 2], usize> = HashMap::new();
-        let mut order: Vec<Seen> = Vec::new();
+        // What a side is round: a piece, or a face.
+        let round = |n: usize| match lines {
+            Lines::Faces => (0, Some(self.faces[n].name)),
+            Lines::Pieces => (self.pieces[n], None),
+        };
+        let side = |uv: &[[f32; 2]; 3], k: usize| ordered(key_uv(uv[k]), key_uv(uv[(k + 1) % 3]));
+        let of: Vec<usize> = of.collect();
+        // Two triangles of it have the sides inside it. That goes by where
+        // the corners say they are: on the picture itself, two that meet at
+        // the end of a copy lie at both ends of it.
+        let mut times: HashMap<_, u32> = HashMap::new();
         let mut laid = std::collections::HashSet::new();
-        for n in of {
-            let f = &self.faces[n];
-            let uv = match lay {
-                Lay::OnPicture => moved(f.uv, copy_of(&f.uv)),
-                Lay::AsItIs => f.uv,
-            };
-            // The halves of a mirrored model lie on the same pixels: once
-            // is enough.
+        for &n in &of {
+            let uv = &self.faces[n].uv;
+            // The halves of a mirrored model lie in the same place: once is
+            // enough.
             let mut same = uv.map(key_uv);
             same.sort_unstable();
-            if !laid.insert(same) {
-                continue;
+            if laid.insert((round(n), same)) {
+                (0..3).for_each(|k| *times.entry((round(n), side(uv, k))).or_insert(0) += 1);
             }
+        }
+        let mut drawn = std::collections::HashSet::new();
+        let mut all = Vec::new();
+        for n in of {
+            let uv = self.faces[n].uv;
+            let to = match lay {
+                Lay::OnPicture => moved(uv, copy_of(&uv)),
+                Lay::AsItIs => uv,
+            };
             for k in 0..3 {
-                let line = [uv[k], uv[(k + 1) % 3]];
-                let [a, b] = line.map(key_uv);
-                let by = (self.pieces[n], f.name);
-                match seen.entry(ordered(a, b)) {
-                    std::collections::hash_map::Entry::Occupied(at) => {
-                        let first = &mut order[*at.get()];
-                        first.within |= match lines {
-                            Lines::Faces => first.of.1 == by.1,
-                            Lines::Pieces => first.of.0 == by.0,
-                        };
-                    }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
-                        slot.insert(order.len());
-                        order.push(Seen {
-                            line,
-                            of: by,
-                            within: false,
-                        });
-                    }
+                if times[&(round(n), side(&uv, k))] == 1 && drawn.insert(side(&to, k)) {
+                    all.push([to[k], to[(k + 1) % 3]]);
                 }
             }
         }
-        order
-            .into_iter()
-            .filter(|s| !s.within)
-            .map(|s| s.line)
-            .collect()
+        all
     }
 
     /// How far each triangle of `material` stretches its picture of `size`

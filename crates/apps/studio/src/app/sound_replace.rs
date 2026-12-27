@@ -39,6 +39,7 @@ use sound_edit::{Edit, Permutation, SoundDoc, Wave};
 use super::App;
 use super::audition::wave_of;
 use super::music::write_file;
+use super::package_doc::Moved;
 
 /// What [`App::sound_replace`] wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -251,6 +252,54 @@ impl App {
         Ok(has)
     }
 
+    /// What of `package`'s replacement of sound `id` changes when take
+    /// `permutation` of pitch range `range`, which it added, is taken out:
+    /// its files, and where they are. The takes after it are one less.
+    pub(super) fn sound_take_out(&mut self, id: TagId, range: usize, permutation: usize, package: &str) -> Result<(String, Vec<Moved>), String> {
+        let info = self.sound_info(id).map_err(|e| e.to_string())?;
+        let counts: Vec<usize> = info.ranges.iter().map(Vec::len).collect();
+        if counts.get(range).is_none_or(|n| permutation < *n) {
+            return Err(format!("take {} is one the level's sound has", permutation + 1));
+        }
+        let tag = super::edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
+        let no = || format!("{package} has added no take {} to {tag}", permutation + 1);
+        let patches = self.patches_read(package)?;
+        let first = patches.iter().filter(|p| p.tag == tag).find_map(|p| p.raw.as_ref()?.source.strip_suffix("-0.wav"));
+        let stem = first.ok_or_else(no)?.to_owned();
+        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
+        let mut doc = settings_at(&dir, &stem, &counts).ok_or_else(no)?;
+        // The first of all is the settings' own, and no added one.
+        let at = places(&doc).iter().position(|p| *p == (range, permutation)).and_then(|at| at.checked_sub(1)).ok_or_else(no)?;
+        let mut moves = vec![Moved::out(doc.permutations.remove(at).file)];
+        for ((r, i), take) in places(&doc).into_iter().skip(1).zip(&mut doc.permutations) {
+            if r != range || i < permutation {
+                continue;
+            }
+            let to = take_file(&stem, r, i);
+            let from = std::mem::replace(&mut take.file, to.clone());
+            if from != to {
+                moves.push(Moved { from, to: Some(to), bytes: None });
+            }
+        }
+        doc.check()?;
+        moves.push(Moved::written(::workspace::import::sidecar_path(&format!("{stem}-0.wav")), doc.to_yaml()));
+        Ok((stem, moves))
+    }
+
+    /// Take `permutation` of pitch range `range` of `id` is taken out: those
+    /// after it that were made here are heard as one less.
+    pub(super) fn replaced_out(&mut self, id: TagId, range: usize, permutation: usize) {
+        let (map, id) = self.sound_key(id);
+        let replaced = &mut self.audition.music.replaced;
+        let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (&map, id, range) && k.3 >= permutation).cloned().collect();
+        let after: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
+        for (at, wave) in after {
+            if at > permutation {
+                replaced.insert((map.clone(), id, range, at - 1), wave);
+            }
+        }
+    }
+
     /// [`Self::sound_replace`] with audio that is in no file yet: a mix.
     /// The other takes stay as an earlier replacement in the package left
     /// them, else as the map has them. One past the last of its range is a
@@ -398,6 +447,7 @@ impl App {
         })?;
         // What is given to the sound's own audio is in these files now.
         self.mouths_leave(&pkg, &path)?;
+        self.play_sound_saved(&pkg);
         let key = self.sound_key(id);
         let duration_ms = trimmed.duration_ms();
         self.audition

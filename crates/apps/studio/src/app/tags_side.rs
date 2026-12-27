@@ -293,9 +293,9 @@ fn day_words(now: u64, at: u64, zone_now: i64, zone_at: i64) -> String {
         // The first of January 1970 was a Thursday.
         (_, 2..=6) => WEEK[(then + 4).rem_euclid(7) as usize].to_owned(),
         _ => {
-            let (year, month, date) = super::films::civil(then);
+            let (year, month, date) = super::dates::civil(then);
             let words = format!("{date} {}", MONTHS[month.clamp(1, 12) as usize - 1]);
-            if year == super::films::civil(today).0 { words } else { format!("{words} {year}") }
+            if year == super::dates::civil(today).0 { words } else { format!("{words} {year}") }
         }
     }
 }
@@ -489,8 +489,36 @@ struct Done {
 }
 
 struct Worker {
-    tx: mpsc::Sender<Task>,
+    /// None once it is told to end.
+    tx: Option<mpsc::Sender<Task>>,
     rx: mpsc::Receiver<Done>,
+    generation: Arc<AtomicU64>,
+    /// None when nothing waits for its end.
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Worker {
+    /// What has not started is dropped, and the job in hand is waited for:
+    /// what it draws with goes with Studio.
+    fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.tx = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The maps and the devices the jobs keep on their thread go before the
+/// thread's own store does: a device that is let go of needs that.
+struct Kept;
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        super::pose_thumbs::let_go();
+        super::thing_pictures::let_go();
+        super::store_models::let_go();
+    }
 }
 
 /// The gallery's thumbnails: by tag address while a view holds them, and by
@@ -564,7 +592,7 @@ impl ThumbCache {
         let generation = self.generation.load(Ordering::SeqCst);
         let worker = self.worker.get_or_insert_with(|| spawn(Arc::clone(&self.generation)));
         let task = Task { address: address.to_owned(), generation, dir: self.dir.clone(), job };
-        if worker.tx.send(task).is_ok() {
+        if worker.tx.as_ref().is_some_and(|tx| tx.send(task).is_ok()) {
             self.slots.insert(address.to_owned(), Slot::Pending(generation));
         }
     }
@@ -590,6 +618,14 @@ impl ThumbCache {
         let pic = Arc::new(read_disk(self.dir.as_deref(), key)?);
         self.ready.insert(*key, Arc::clone(&pic));
         Some(pic)
+    }
+
+    /// Lets go of it without waiting for the job in hand, for another that
+    /// takes its place while Studio goes on.
+    pub(crate) fn leave(mut self) {
+        if let Some(worker) = &mut self.worker {
+            worker.thread = None;
+        }
     }
 
     /// A new view (another folder): jobs not yet started are dropped and
@@ -644,7 +680,9 @@ impl ThumbCache {
 fn spawn(generation: Arc<AtomicU64>) -> Worker {
     let (tx, jobs) = mpsc::channel::<Task>();
     let (done, rx) = mpsc::channel::<Done>();
-    let _ = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+    let asked_for = Arc::clone(&generation);
+    let thread = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+        let _kept = Kept;
         while let Ok(task) = jobs.recv() {
             let Task { address, generation: asked, dir, job } = task;
             if generation.load(Ordering::SeqCst) != asked {
@@ -657,7 +695,7 @@ fn spawn(generation: Arc<AtomicU64>) -> Worker {
             }
         }
     });
-    Worker { tx, rx }
+    Worker { tx: Some(tx), rx, generation: asked_for, thread: thread.ok() }
 }
 
 /// Find the tag; use its picture from disk, else draw it and keep it.
@@ -1044,6 +1082,37 @@ mod tests {
         cache.new_view();
         assert!(matches!(cache.get("tag:mode:a"), Thumb::Failed(_)));
         assert!(matches!(cache.get("tag:snd!:s"), Thumb::Ready(_)));
+    }
+
+    /// Studio closed while a picture is drawn: it is drawn to its end, and
+    /// what was still to come is not begun.
+    #[test]
+    fn a_cache_that_goes_waits_for_the_picture_in_hand() {
+        let drawn = Arc::new(AtomicU64::new(0));
+        let mut cache = ThumbCache::default();
+        let (begun, begins) = mpsc::channel();
+        let (go, gate) = mpsc::channel::<()>();
+        let ends = drawn.clone();
+        cache.request("tag:weap:a", Box::new(move || {
+            begun.send(()).unwrap();
+            gate.recv().unwrap();
+            ends.fetch_add(1, Ordering::SeqCst);
+            Err("closed".into())
+        }));
+        cache.request("tag:weap:b", job(ThumbKey { checksum: 1, tag: 2 }, 3, drawn.clone()));
+        begins.recv().unwrap();
+        // The cache goes on a thread of its own: it waits, so the gate is
+        // opened from here once the jobs to come are off.
+        let generation = Arc::clone(&cache.generation);
+        let was = generation.load(Ordering::SeqCst);
+        let gone = std::thread::spawn(move || drop(cache));
+        while generation.load(Ordering::SeqCst) == was {
+            std::thread::yield_now();
+        }
+        assert_eq!(drawn.load(Ordering::SeqCst), 0);
+        go.send(()).unwrap();
+        gone.join().unwrap();
+        assert_eq!(drawn.load(Ordering::SeqCst), 1);
     }
 
     #[test]

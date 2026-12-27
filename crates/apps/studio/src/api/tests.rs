@@ -1351,11 +1351,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
         m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
-        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START
+        | m::MODEL_LOOK_OWN_HEALTH | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_WRAP_SET | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START
         | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             let bytes = match name {
-                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
+                m::MODEL_BUMPS_READ | m::MODEL_BUMPS_MAKE | m::MODEL_WRAP_READ | m::MODEL_WRAP_SET | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_START => super::anim::tests::anim_map_solid(),
                 _ => super::anim::tests::anim_map_with(true, true),
             };
             std::fs::write(&map, bytes).unwrap();
@@ -2697,6 +2697,9 @@ fn every_method_in_methods_has_a_test() {
             // map has no labels placed for the check to pass
             // (app/ground_tests.rs places them).
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
+            // The stickman's mesh has no place on a picture for a corner to
+            // keep (app/model_view/wrap_edit.rs lays one that has).
+            (None, Err(e)) if d.name == m::MODEL_WRAP_SET && e.code == code::REFUSED => {}
             // The fixture is a source map. Only a derived campaign can export ground.
             (None, Err(e)) if d.name == m::NAV_BUILD && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
@@ -2869,6 +2872,9 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
             // Nothing was open here before (`gate1_tests` opens a level again).
             (None, Err(e)) if matches!(d.name, m::GET_STARTED_OPEN | m::GET_STARTED_FORGET) && e.code == code::REFUSED => {}
+            // No disc has the level it is tried in, so there is no Practice
+            // either (`app/practice_tests.rs` makes one).
+            (None, Err(e)) if matches!(d.name, m::GUIDE_TRY | m::GUIDE_PRACTICE) && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).

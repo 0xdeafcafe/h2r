@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
+use crate::ui::kit::tips;
 use controls::drawer::Act;
 use controls::Thumb;
 
@@ -48,7 +49,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
             rig.key.yaw = yaw;
             rig.key.pitch = pitch;
         }
-        ui.set_item_tooltip("Where the key light comes from; the ball's bottom is the camera side (\u{2325}-drag too)");
+        tips::says(ui, "Where the key light comes from; the ball's bottom is the camera side (\u{2325}-drag too)");
     });
     controls::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
     controls::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
@@ -59,7 +60,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
                 l.yaw = yaw;
                 l.pitch = pitch;
             }
-            ui.set_item_tooltip(format!("Where the {id} light comes from"));
+            tips::says(ui, format!("Where the {id} light comes from"));
             if id == "fill" {
                 ui.same_line();
             }
@@ -73,14 +74,14 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
         let room = (w - 2.0 * theme::control_h() - 10.0).max(60.0);
         let bar = ValueBar { label: "Strength", lo: 0.0, hi: AMBIENT_MAX, decimals: 2, unit: "\u{d7}" };
         controls::value_bar(ui, "pose-light-ambient", &mut rig.ambient.strength, room, bar);
-        ui.set_item_tooltip("How strong the light from everywhere is");
+        tips::says(ui, "How strong the light from everywhere is");
     });
     controls::toggle(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
-    ui.set_item_tooltip("On, the lights turn with the camera as it orbits; off, they stay with the stage");
+    tips::says(ui, "On, the lights turn with the camera as it orbits; off, they stay with the stage");
     controls::field_row(ui, "Exposure", "", column, |w| {
         let bar = ValueBar { label: "Stops", lo: EXPOSURE[0], hi: EXPOSURE[1], decimals: 1, unit: " EV" };
         controls::value_bar(ui, "pose-light-exposure", &mut rig.exposure, w, bar);
-        ui.set_item_tooltip("Brighter or darker by stops: every light times 2 to the exposure");
+        tips::says(ui, "Brighter or darker by stops: every light times 2 to the exposure");
     });
     let rig = rig.clamped();
     if rig != app.pose.light.rig {
@@ -96,7 +97,7 @@ fn lamp(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32, w: f32) {
     let room = (w - theme::control_h() - 6.0).max(60.0);
     let bar = ValueBar { label: "Strength", lo: 0.0, hi, decimals: 2, unit: "\u{d7}" };
     controls::value_bar(ui, &format!("pose-light-{id}"), &mut l.strength, room, bar);
-    ui.set_item_tooltip(format!("How strong the {} light is (0 is off)", name.to_lowercase()));
+    tips::says(ui, format!("How strong the {} light is (0 is off)", name.to_lowercase()));
 }
 
 /// The fixed presets as tiles, the saved rigs after them, and the name
@@ -136,10 +137,10 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
 /// whether the light was saved.
 fn save_as(ui: &Ui, app: &mut App, name: &mut String) -> bool {
     ui.set_next_item_width((ui.content_region_avail()[0] - 80.0).max(80.0));
-    ui.input_text("##pose-light-name", name).hint("Name this light").build();
+    tips::told(ui, ui.input_text("##pose-light-name", name).hint("Name this light").build(), "Light name: what this light is called in the list");
     ui.same_line();
     let off = name.trim().is_empty().then_some("Name the light first");
-    if controls::action_off(ui, "Save", "pose-light-save-name", off) {
+    if tips::told(ui, controls::action_off(ui, "Save", "pose-light-save-name", off), "Keeps the light under this name, to use on any character") {
         let r = app.pose_light_save(name).map(|path| format!("Saved the light {} to {}", name.trim(), path.display()));
         let done = r.is_ok();
         app.pose.said = Some(r);

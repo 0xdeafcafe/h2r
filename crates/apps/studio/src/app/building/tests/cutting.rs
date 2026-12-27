@@ -1,7 +1,7 @@
 //! The page's cutting of a style level by level, with invented halls for
 //! what a level gives.
 
-use super::super::cuts::{Cuts, Cutting, News, Wants, goes_on};
+use super::super::cuts::{Cuts, Cutting, News, Wants, goes_on, has_all};
 use super::*;
 
 /// A style of two levels, a hall in each. The second level's material comes
@@ -130,4 +130,56 @@ fn a_building_begun_with_the_first_level_stays_put_in_the_whole_style() {
     assert!((long(&app) - 4.0 * BAY).abs() < 1e-3);
     let after = far(&app);
     assert!((0..3).all(|k| (before[k] - after[k]).abs() < 1e-2), "{before:?} {after:?}");
+}
+
+#[test]
+fn a_saved_building_opens_with_its_own_levels_and_goes_on_in_the_style() {
+    // The third level has the first one's hall too, under another name.
+    let level = |name: &str, halls: &[(&str, usize)]| {
+        let sources = halls.iter().map(|(key, bays)| {
+            let mut source = source(key, hall(*bays));
+            source.recipe.level = name.into();
+            source
+        });
+        let stock = Stock {
+            sources: sources.collect(),
+            materials: vec![Material::new(&format!("{name}_wall"), false)],
+            colours: vec![Some([120, 130, 140])],
+            notes: Vec::new(),
+        };
+        (stock.clone(), stock.to_bytes().unwrap())
+    };
+    let (one, one_bytes) = level("one", &[("hall-1", 3)]);
+    let (two, two_bytes) = level("two", &[("hall-2", 5)]);
+    let (three, three_bytes) = level("three", &[("hall-3", 3), ("hall-4", 7)]);
+    let style = Style::new("trio", "Trio", &["one", "two", "three"], &[]);
+    let mut stock = one;
+    stock.add(two);
+    stock.add(three);
+    let whole = Ready::of(&style, stock);
+    let last = whole.styled.sources.iter().position(|s| s.key == "hall-4").unwrap();
+    let form = whole.styled.form_of(&whole.styled.hold(last, &[]).unwrap(), "trio");
+
+    let mut cuts = Cuts::default();
+    cuts.go_on(&disc(1), &style);
+    assert_eq!(cuts.wants(), cut_of("one"));
+    cuts.put_first(&form);
+    assert_eq!((cuts.wants(), cuts.wants()), (Some(Wants::Stop), cut_of("three")), "its own level is cut first");
+    cuts.cut("three", Ok(&three_bytes));
+    assert_eq!(cuts.wants(), cut_of("one"), "then the others, in their order");
+    let Some(News::Own(own)) = cuts.turn(&|| true) else { panic!("its own level is enough to open it") };
+    assert!(has_all(&own, &form));
+    assert_eq!(own.styled.sources.len(), 1, "it takes from what its file names alone");
+    assert_eq!(own.styled.hold_form(&form).unwrap().mass.skins.len(), hall(7).skins.len());
+
+    cuts.cut("one", Ok(&one_bytes));
+    let Some(News::First(first)) = cuts.turn(&|| true) else { panic!("the first level is in") };
+    assert!(!has_all(&first, &form));
+    assert_eq!(cuts.wants(), cut_of("two"));
+    cuts.cut("two", Ok(&two_bytes));
+    let Some(News::All(all)) = cuts.turn(&|| true) else { panic!("all of it is in") };
+    let keys = |ready: &Ready| ready.styled.sources.iter().map(|s| s.key.clone()).collect::<Vec<_>>();
+    assert_eq!(keys(&all), keys(&whole), "whatever was cut first, the style is the same");
+    assert!(has_all(&all, &form) && !goes_on(&own, &all));
+    assert_eq!(all.styled.hold_form(&form).unwrap().mass, whole.styled.hold_form(&form).unwrap().mass);
 }

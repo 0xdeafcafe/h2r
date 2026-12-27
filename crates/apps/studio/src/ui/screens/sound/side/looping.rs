@@ -201,10 +201,20 @@ impl Side {
         if into.detail.is_some() && cfg!(feature = "native") {
             detail(cx, id, now, &takes, held);
         }
-        if !into.goes_round() && takes.count > 0 && takes.adds {
+        if takes.part {
             let mut hit = false;
-            let does = "The looping sound no longer plays it. The tracks here stay open, and go nowhere";
-            land::acts(ui, |w| hit = Button::new("sound-into-remove", "Take it out", does).width(w).show(ui));
+            let (words, does) = match into {
+                Looping { detail: None, way_out: false, alternate: false, .. } => (
+                    "Take this track out",
+                    "The looping sound no longer plays it, nor its alternate, and the tracks after it move up. The tracks here stay open, and go nowhere",
+                ),
+                Looping { detail: None, way_out: false, .. } => (
+                    "Take the alternate out",
+                    "The looping sound no longer has it, nor the way out of it. The tracks here stay open, and go nowhere",
+                ),
+                _ => ("Take it out", "The looping sound no longer plays it. The tracks here stay open, and go nowhere"),
+            };
+            land::acts(ui, |w| hit = Button::new("sound-into-remove", words, does).width(w).show(ui));
             if hit {
                 cx.actions.push(act(MixAction::LoopOut(id)));
             }

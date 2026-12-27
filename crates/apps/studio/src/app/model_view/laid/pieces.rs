@@ -10,7 +10,7 @@ use bitmap_edit::unwrap::Line;
 use super::Laid;
 
 /// The cells across and down that say how much of a picture is used.
-const CELLS: i64 = 256;
+pub(super) const CELLS: i64 = 256;
 /// Two pieces lie on the same place when this much of each is over the
 /// other.
 const SAME: f32 = 0.6;
@@ -63,6 +63,9 @@ pub struct Survey {
     pub places: usize,
     /// How much of the picture nothing lies on.
     pub free: f32,
+    /// How much of the picture there usually is for a square world unit of
+    /// the model. Nought when no face has a place.
+    pub usual: f32,
     /// Faces stretched far off, and faces with no place on the picture.
     pub far: Vec<u32>,
     pub nowhere: Vec<u32>,
@@ -114,7 +117,7 @@ fn room(uv: &Uv) -> f32 {
     ((uv[1][0] - uv[0][0]) * (uv[2][1] - uv[0][1]) - (uv[1][1] - uv[0][1]) * (uv[2][0] - uv[0][0])).abs() * 0.5
 }
 
-fn room_on_model(at: &[[f32; 3]; 3]) -> f32 {
+pub(super) fn room_on_model(at: &[[f32; 3]; 3]) -> f32 {
     let d = |n: usize| [0, 1, 2].map(|k| at[n][k] - at[0][k]);
     let (a, b) = (d(1), d(2));
     let c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -122,7 +125,7 @@ fn room_on_model(at: &[[f32; 3]; 3]) -> f32 {
 }
 
 /// The cells whose middle `uv` lies over. A picture goes on past its edge.
-fn cells(uv: &Uv, into: &mut HashSet<u32>) {
+pub(super) fn cells(uv: &Uv, into: &mut HashSet<u32>) {
     let p = uv.map(|p| p.map(|v| f64::from(v) * CELLS as f64));
     let span = |i: usize| {
         let (lo, hi) = (p[0][i].min(p[1][i]).min(p[2][i]), p[0][i].max(p[1][i]).max(p[2][i]));
@@ -245,7 +248,8 @@ impl Laid {
         out.places = there.len();
         let used: HashSet<u32> = sums.iter().flat_map(|s| s.cells.iter().copied()).collect();
         out.free = 1.0 - used.len() as f32 / (CELLS * CELLS) as f32;
-        let usual = usual.exp2() as f32;
+        let usual = if looked > 0.0 { usual.exp2() as f32 } else { 0.0 };
+        out.usual = usual;
         out.rows = sums
             .iter()
             .enumerate()

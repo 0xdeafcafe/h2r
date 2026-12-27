@@ -20,6 +20,7 @@ use crate::app::App;
 use crate::app::art_reads::Got;
 use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
 use crate::app::model_view::Orbit;
+use crate::app::object_picture::ObjectPicture;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::Mark;
@@ -28,6 +29,7 @@ use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
+use crate::ui::screens::lit_by::{LIGHT_TOOLS_W, light_tools, run_tool, time_tools, time_tools_w};
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
 
@@ -43,6 +45,8 @@ const APART: f32 = 3.0;
 const MOST: f32 = 2048.0;
 /// How wide the ring of a tool that has no size is, in pixels.
 const DOT: f32 = 6.0;
+/// What the row over it needs beside the time and the light in full.
+const NAME_W: f32 = 180.0;
 const HINT: &str = "Paint on it or on the picture. Drag beside it, or with Space held, to turn it, wheel to go nearer.";
 const PICKS: &str = "Press a face on the picture or on the model to see it on both. Again on the picture goes to the next one there.";
 
@@ -127,6 +131,9 @@ pub(super) struct Wrap {
     /// What a chip has shown while the pointer is on it: the lines round the
     /// pieces its faces are in.
     outlined: Option<Outlined>,
+    /// The thing by the game's renderer, and whether it is what is shown.
+    whole: ObjectPicture,
+    in_game: bool,
 }
 
 /// Whose faces are outlined.
@@ -310,7 +317,7 @@ impl Wrap {
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         let now = known.then(|| cx.app.bitmap_preview_subject(&users));
         let list = if self.plain {
-            head(cx, room[0], now.as_ref(), &users);
+            self.head(cx, room[0], now.as_ref(), &users);
             0.0
         } else {
             self.tools(cx, room[0], sheet);
@@ -325,6 +332,25 @@ impl Wrap {
                 cx.app.bitmap_preview.pick(&tag, to);
             }
         }
+    }
+
+    /// How long what moves by itself on the thing takes to come round.
+    pub(super) fn swing(&self) -> Option<f64> {
+        self.whole.swing().filter(|_| self.in_game)
+    }
+
+    /// The thing as the game draws it, and what is said of it. Nothing until
+    /// it has been read, and for what the game does not draw: a plain shape,
+    /// a surface of the level, a picture no level has.
+    fn as_in_game(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> (Option<TextureId>, String) {
+        self.in_game = false;
+        if cx.gpu.ctx.is_none() {
+            return (None, String::new());
+        }
+        let Ok((stood, shot)) = cx.app.bitmap_in_game(texels(cx.ui, room), None) else { return (None, String::new()) };
+        let picture = self.whole.stands(cx.app, cx.gpu, shot, &stood);
+        self.in_game = picture.is_some();
+        (picture, self.whole.said(self.in_game).unwrap_or_default())
     }
 
     /// The row over it: how the picture lies, and what is picked in sight.
@@ -377,24 +403,31 @@ impl Wrap {
         let ways = self.ways();
         // It is drawn small while it changes, and sharp once it rests.
         let size = if self.doing == Doing::Nothing { texels(ui, room) } else { room.map(|v| (v.round() as u32).clamp(8, 4096)) };
-        let (mut words, mut picture) = (String::new(), None);
         let waits = got.is_none();
+        let (mut picture, mut words) = (None, String::new());
+        if ways.look == Look::Own && !waits {
+            (picture, words) = self.as_in_game(cx, room);
+        } else {
+            self.in_game = false;
+        }
         match got {
             None => {
                 "Finding what wears it\u{2026}".clone_into(&mut words);
                 crate::perf::keep_drawing(KEY);
             }
             Some(got) => {
-                match cx.app.bitmap_preview_as(size, ways.look) {
-                    Ok(shown) => {
-                        picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
-                        words = match shown.notes.first() {
-                            Some(why) => why.clone(),
-                            None if ways.look == Look::Stretch => "Red has wider pixels than usual here, blue has narrower ones".to_owned(),
-                            None => String::new(),
-                        };
+                if picture.is_none() {
+                    match cx.app.bitmap_preview_as(size, ways.look) {
+                        Ok(shown) => {
+                            picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
+                            if let Some(why) = shown.notes.first() {
+                                words.clone_from(why);
+                            } else if ways.look == Look::Stretch {
+                                "Red has wider pixels than usual here, blue has narrower ones".clone_into(&mut words);
+                            }
+                        }
+                        Err(why) => words = why,
                     }
-                    Err(why) => words = why,
                 }
                 match got {
                     Ok(skin) => self.wear(Some(skin)),
@@ -685,25 +718,48 @@ impl Wrap {
     }
 }
 
-/// The row over the thing beside Paint: what it is.
-fn head(cx: &Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
-    let ui = cx.ui;
-    let user = match now {
-        Some(Subject::User(key)) => users.iter().find(|u| u.key() == *key),
-        _ => None,
-    };
-    let words = match (now, user) {
-        (None, _) => "What wears it",
-        (_, Some(user)) if user.surface.is_some() => "The surface wearing it",
-        (_, Some(_)) => "The model wearing it",
-        _ => "Shown on a shape",
-    };
-    bar::pane_tools(ui, width, 0.0, |end| {
-        if end == End::Left {
-            bar::word(ui, words);
-            bar::said(ui, user.map_or("", User::label));
-        }
-    });
+impl Wrap {
+    /// The row over the thing beside Paint: what it is, and with the game's
+    /// picture of it the light it stands in and the clock of what moves on
+    /// it.
+    fn head(&self, cx: &mut Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
+        let ui = cx.ui;
+        let user = match now {
+            Some(Subject::User(key)) => users.iter().find(|u| u.key() == *key),
+            _ => None,
+        };
+        let words = match (now, user) {
+            (None, _) => "What wears it",
+            (_, Some(user)) if user.surface.is_some() => "The surface wearing it",
+            (_, Some(_)) => "The model wearing it",
+            _ => "Shown on a shape",
+        };
+        let swing = self.swing();
+        let whole = time_tools_w(swing) + LIGHT_TOOLS_W;
+        let fits = width >= NAME_W + whole;
+        let right = match (self.in_game, swing) {
+            (false, _) => 0.0,
+            (true, _) if fits => whole,
+            (true, Some(_)) => size::TOOL,
+            (true, None) => 0.0,
+        };
+        bar::pane_tools(ui, width, right, |end| match end {
+            End::Left => {
+                bar::word(ui, words);
+                bar::said(ui, user.map_or("", User::label));
+            }
+            End::Right if !self.in_game => {}
+            End::Right if fits => {
+                time_tools(cx, ["picture-runs", "picture-time"], swing, Bound::Own("Space"));
+                light_tools(cx, ["picture-light", "picture-lit-from"], [Bound::None, Bound::None]);
+            }
+            End::Right => {
+                if swing.is_some() {
+                    run_tool(cx, "picture-runs", Bound::Own("Space"));
+                }
+            }
+        });
+    }
 }
 
 fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {

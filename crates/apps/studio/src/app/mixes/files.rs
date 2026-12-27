@@ -15,7 +15,7 @@ use super::open::stem;
 use super::{Goes, MixAction};
 
 /// What a document's file ends in.
-const MIX: &str = ".mix.yaml";
+pub(super) const MIX: &str = ".mix.yaml";
 
 /// The document saved beside the sound `wav`.
 pub(super) fn mix_beside(wav: &Path) -> PathBuf {

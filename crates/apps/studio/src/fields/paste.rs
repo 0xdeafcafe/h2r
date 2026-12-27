@@ -19,7 +19,8 @@ use crate::app::{Action, TagDoc};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips;
+use tips::Bound;
 
 /// The dialog's state while it is open.
 pub struct Review {
@@ -121,7 +122,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                     ui.table_next_column();
                     ui.text(field_names(&c.from, &c.to));
                     if ui.is_item_hovered() {
-                        ui.set_item_tooltip(format!(
+                        tips::says(ui, format!(
                             "{} to {}",
                             field_clip::display_field(source, &c.from),
                             field_clip::display_field(&destination, &c.to)

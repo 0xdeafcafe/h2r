@@ -248,7 +248,7 @@ Longer or shorter, Backwards and Take out noise go on a clip only.
 | Sound | The game's sound, or looping sound, this is saved over. Dragged from the Library |
 | New sound | The path of one that is not in the level. With no path, Save calls it what its tab is |
 | Pitch range | Of a sound with other takes for other pitches: the takes that are saved over are of this one. Every range keeps the pitches it plays |
-| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. **One more** adds a take. **Open that take** opens its tracks, when it was saved from here |
+| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. **One more** adds a take, which **Take this take out** takes away again ([Taking out](#taking-out)). **Open that take** opens its tracks, when it was saved from here |
 | Kind | What kind of sound it is, its class. The game sets how loud it is, what it turns down and how many play at once by it |
 | Full to | How near it is at its loudest |
 | Gone by | How far away it is silent |
@@ -261,12 +261,30 @@ keeps what the sound has.
 does at that distance. **Hear it in the game** plays it from a point that far
 in front of the player.
 
-The game has a saved sound only in a level its package was built on.
-**Start the level with it** builds the package on the open level and starts
-the game there (`package.play`). **Play** starts the level as it is open,
-without what packages change. A sound that has changed is saved and the level
-started with it again, and the pane says so. The game Studio starts is silent
-until **Game audio** is on in the Game menu.
+The game has a saved sound only in a level its package was built on. A save
+puts its package in front, and **Play** builds that in
+([With the package](../editor-play.md#with-the-package)). **Start the level
+with it** does so for this sound's package, whichever is in front
+(`package.play`). A sound that has changed is saved and played again, and the
+pane says so. The game Studio starts is silent until **Game audio** is on, in
+the Game menu or with **Turn on** beside Play once a sound is saved.
+
+### Taking out
+
+What was added to a sound can be taken out of it, in the package. The tracks
+on the screen stay open and go nowhere, and no undo brings the place back.
+
+| Button | Takes out | Is there for |
+|---|---|---|
+| **Take this take out** | the take, and the same take of a loop's start and end when they have as many (`App::mix_take_out`) | a take past the ones the sound came with. The first of a new sound stays |
+| **Take this track out** | the track with its alternate (`App::mix_loop_out`) | a track the package added, but for the only one |
+| **Take the alternate out** | the alternate with its way out | any alternate |
+| **Take it out** | the way out, or the sound heard now and then | either |
+
+The takes or tracks after it are called one less, in their files, in their
+documents and in the tabs that are open. The document of what was taken out is
+kept beside the others as `out-<its name>.mix.yaml` (`app/mixes/take_out.rs`).
+A sound that a track played stays a sound of the package.
 
 ## Saves
 

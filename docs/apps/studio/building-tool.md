@@ -159,7 +159,8 @@ one at a time in a worker of their own
 | Before the first cut | The pane and the button's tooltip say how many levels are read, that each takes some minutes, that what is cut is built from the visitor's disc, stays in the browser and is never uploaded, and how much is kept where that was measured (`KEPT` in `app/browser/building_work.rs`). The button has the size |
 | While a level is cut | How far it is, with **Stop**. Once the first buildings are made the rest has a line of its own, with **Stop cutting** and **Cut the rest** |
 | The first offers | Are made of the first level that has structures. A card or a building made then goes on in the whole style as it is: later levels only add (`goes_on`). **Make others** uses what is there by then |
-| A building's file | Opens once every level of its style is in, since it may name a structure of any |
+| A building's file | Names its structures and their levels, which are cut before the others (`Cuts::put_first`). It opens on those structures alone (`News::Own`) and can be pulled and changed. Another structure fits it once enough of the style is in: it is then made anew from the style (`building_widen`), with nothing to undo |
+| Which structures a style has | The same whichever level was cut first: the levels are put together in the style's order, since of two structures that are alike the first is kept |
 
 A job is a list of steps (`building::job::Job`), which the page runs for some
 milliseconds a frame between two drawings. An offer tries 480 seeds there, one

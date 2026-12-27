@@ -52,14 +52,18 @@ impl Headless {
     /// A studio of `size` points at `scale` pixels per point. Errors when
     /// the machine has no wgpu adapter.
     pub fn new(size: [f32; 2], scale: f32) -> Result<Self> {
+        // The process's one headless instance, as `view.*`'s renders use
+        // (`api::view::Gpu`): devices of separate instances can compare
+        // equal, and the viewport's per-device caches would mix them.
+        Self::on(gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?, size, scale)
+    }
+
+    /// The same on the device of `gpu`.
+    pub(crate) fn on(gpu: gfx::GfxContext, size: [f32; 2], scale: f32) -> Result<Self> {
         // The tests never find the user's running game (its socket in the
         // agents directory): discovery looks in an empty directory of its own.
         #[cfg(test)]
         crate::play::pair::isolate_discovery();
-        // The process's one headless instance, as `view.*`'s renders use
-        // (`api::view::Gpu`): devices of separate instances can compare
-        // equal, and the viewport's per-device caches would mix them.
-        let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         let census = gpu.watch_resources();
         let gfx = gpu.clone();
         let (device, queue) = (gpu.device, gpu.queue);
@@ -682,6 +686,12 @@ mod tagdata_3;
 
 #[cfg(all(test, unix))]
 mod tagdata_4;
+
+#[cfg(all(test, unix))]
+mod paint_disc;
+
+#[cfg(all(test, unix))]
+mod capture_disc;
 
 #[cfg(all(test, unix))]
 mod wrap_disc;
@@ -3501,7 +3511,7 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for call in ["set_item_tooltip(", "tooltip_text(", "states::tip("] {
+            for call in ["set_item_tooltip(", "tooltip_text(", "tips::says(", "tips::told("] {
                 for (at, _) in source.match_indices(call) {
                     // The call's arguments, to its closing bracket.
                     let rest = &source[at + call.len()..];

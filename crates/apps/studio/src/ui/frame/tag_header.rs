@@ -14,6 +14,7 @@ use crate::app::tag_api;
 use crate::app::tag_doc::Access;
 use crate::theme::icon;
 use crate::ui::console::TagRequest;
+use crate::ui::kit::tips;
 use crate::ui::tags as sheet;
 use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
 use crate::ui::tags::keys;
@@ -382,7 +383,7 @@ impl Chip<'_> {
     /// cut in the middle to fit. Whether it was clicked.
     fn draw(&self, ui: &Ui, id: &str, at: [f32; 2], w: f32) -> bool {
         ui.set_cursor_screen_pos(at);
-        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]);
+        let clicked = ui.invisible_button(id, [w.max(1.0), CHIP_H]); // tip: the caller's
         let hot = ui.is_item_hovered();
         let dl = theme::paint();
         let [x, y] = at;
@@ -560,7 +561,7 @@ impl Studio {
         }
         ui.set_cursor_screen_pos(tile);
         ui.invisible_button("##tag-head-tile", [TILE, TILE]);
-        ui.set_item_tooltip(format!("{kind_word} ({group})"));
+        tips::says(ui, format!("{kind_word} ({group})"));
 
         // The title line: every part on its centre.
         let line_mid = sy + TITLE_TOP + TITLE_H * 0.5;
@@ -571,12 +572,12 @@ impl Studio {
             ui.set_cursor_screen_pos([sx + head.title.x, (line_mid - ui.text_line_height() * 0.5).round()]);
             ui.text_colored(theme::TEXT, &shown);
             if shown != name {
-                ui.set_item_tooltip(&name);
+                tips::says(ui, &name);
             }
         }
         if let Some(k) = head.kind {
             kind_chip.draw(ui, "##tag-head-kind", [sx + k.x, chip_top], k.w);
-            ui.set_item_tooltip(format!("{kind_word} ({group})"));
+            tips::says(ui, format!("{kind_word} ({group})"));
         }
         let scope_at = [sx + head.scope.x, chip_top];
         let shown = match &target {
@@ -587,8 +588,8 @@ impl Studio {
         let scope_clicked = scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w);
         let scope_rect = controls::popup_anchor::last_item_rect(ui);
         match &target {
-            Writes::To(_) => ui.set_item_tooltip(format!("Package: {package} · {reach} · Click to choose another package")),
-            Writes::ReadOnly(why) => ui.set_item_tooltip(why),
+            Writes::To(_) => tips::says(ui, format!("Package: {package} · {reach} · Click to choose another package")),
+            Writes::ReadOnly(why) => tips::says(ui, why),
         }
         self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], shown));
         if scope_clicked && matches!(target, Writes::To(_)) {
@@ -598,7 +599,7 @@ impl Studio {
             if unsaved_chip(head.unsaved_short).draw(ui, "##tag-head-unsaved", [sx + u.x, chip_top], u.w) {
                 select_lens(app, "changes");
             }
-            ui.set_item_tooltip(format!("{} not saved: show them in Changes", frame::plural(unsaved, "change", "changes")));
+            tips::says(ui, format!("{} not saved: show them in Changes", frame::plural(unsaved, "change", "changes")));
         }
 
         // The path line: the crumbs, then Copy.
@@ -623,25 +624,26 @@ impl Studio {
             }
             ui.set_cursor_screen_pos([start, text_y]);
             ui.invisible_button("##tag-head-path", [(x - start).max(1.0), ui.text_line_height()]);
-            ui.set_item_tooltip(&key.path);
+            tips::says(ui, &key.path);
             let copy_at = [(start + (x - start).min(head.path.w) + COPY_GAP).round(), (path_mid - COPY * 0.5).round()];
             if copy_button(ui, "##tag-path-copy", copy_at) {
                 crate::ui::interact::set_system_text(ui, &tag);
             }
-            ui.set_item_tooltip("Copy path");
+            tips::says(ui, "Copy path: puts the tag's name and kind on the clipboard");
         }
 
         // The commands, on the title line's centre (or the second row's).
         let top = sy + head.commands_top;
         for (span, tip, forward, dir) in [
-            (head.back, keys::tip("Back", "back"), false, theme::Chevron::Left),
-            (head.forward, keys::tip("Forward", "forward"), true, theme::Chevron::Right),
+            (head.back, "Back: the tag you were on before this one", false, theme::Chevron::Left),
+            (head.forward, "Forward: the tag you went back from", true, theme::Chevron::Right),
         ] {
             ui.set_cursor_screen_pos([sx + span.x, top]);
             let off = theme::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
-            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, &tip, dir) {
+            if theme::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, "", dir) {
                 step(app, forward);
             }
+            tips::says_key(ui, tip, keys::bound(if forward { "forward" } else { "back" }));
             off.end();
             history_menu(ui, app, here.as_deref(), if forward { "bench-forward" } else { "bench-back" });
         }
@@ -675,9 +677,7 @@ impl Studio {
         // An action of the controls' grammar, at the head's fixed width.
         controls::record(controls::Kind::Action, &save);
         off.end();
-        if !none && ui.is_item_hovered() {
-            ui.tooltip_text(keys::tip(&format!("Save to {package}"), "save"));
-        }
+        tips::says_key(ui, &format!("Save to {package}"), keys::bound("save"));
         if pressed {
             app.dispatch(Action::Save);
         }
@@ -753,7 +753,7 @@ pub(super) fn select_lens(app: &mut App, lens: &str) {
 /// The 18-point ghost Copy button at screen `at`. Whether it was clicked.
 fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
     ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [COPY, COPY]);
+    let clicked = ui.invisible_button(id, [COPY, COPY]); // tip: the caller's
     let hot = ui.is_item_hovered();
     let dl = theme::paint();
     if hot {

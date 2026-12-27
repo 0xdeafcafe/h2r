@@ -46,10 +46,17 @@ pub mod bsp_surgery;
 pub mod bsp_whole;
 pub(crate) mod building;
 pub mod byte_place;
+pub mod changes;
+pub mod changes_disc;
+pub mod changes_history;
+pub mod changes_rows;
+pub mod changes_view;
 #[path = "browser/clouds.rs"]
 pub mod clouds;
 pub use clouds::hands as clouds_hands;
+pub mod creatures;
 pub mod crumbs;
+pub mod dates;
 mod desk;
 mod editing;
 pub(crate) mod edited_map;
@@ -78,6 +85,7 @@ pub mod game_setup {
 }
 pub mod geometry_kind;
 pub mod graph;
+pub mod guide;
 pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
@@ -104,6 +112,11 @@ pub mod lighting;
 pub mod live;
 pub mod log;
 mod map_facts;
+/// A package's own picture.
+pub mod map_cards {
+    mod file_picture;
+    pub use file_picture::package_picture;
+}
 pub mod map_tags;
 mod map_undo;
 pub mod material;
@@ -114,28 +127,48 @@ pub mod model_view;
 pub mod modeling;
 pub mod navigation;
 pub mod new_light;
-/// The packages the World's tools keep their documents in.
+/// The packages in the page's files. What reads every map of the disc, or
+/// the tag store, is h2studio's.
 pub mod package_doc {
+    pub(crate) mod archive;
+    mod document;
     mod files;
-    pub(super) use files::keep_item;
+    mod load_set;
+    mod manifest;
     mod map_patch;
+    pub mod method;
+    mod patches_file;
+    mod read;
+    pub(crate) use document::Document;
+    pub(super) use files::keep_item;
+    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+    pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
+    pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
     pub use map_patch::{kept_map_patch, put_map_patch};
-    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
+    pub use patches_file::{put_patches, read_patches};
+    pub(super) use read::edits_of;
+    pub use read::{check, check_with, list, read, read_with};
 }
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod package_set;
+pub mod package_stack;
 pub mod panes;
 pub mod path_tool;
-pub mod patch_store {
-    mod unsorted;
-    pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
-}
+pub mod patch_store;
 pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod props;
 pub mod rays;
+/// The structures of the level.
+pub mod rendered_bsp {
+    mod list;
+    pub(crate) use list::inside;
+    pub use list::ScenarioBsp;
+}
 pub mod rules_edit;
 pub mod shader;
 pub mod shader_edit;
@@ -178,11 +211,15 @@ pub mod sky_shelf;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
+pub mod working_package;
 pub mod world_tool;
 
-/// Which of the open map's documents an edit is of.
+/// Which of the open map's documents an edit is of, and the package saves go
+/// to.
 pub mod edit_target {
+    pub use super::slug::slug_of;
     pub use super::tag_run::TagsOf;
+    pub use super::working_package::{EditChoice, NewPackage, Picker, new_package};
 }
 
 /// The window's pages, by the native build's names.
@@ -200,18 +237,26 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
+#[path = "browser/flocks.rs"]
+mod flocks;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
+#[path = "browser/level_art.rs"]
+mod level_art;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "browser/packages.rs"]
+pub(crate) mod packages;
 #[path = "browser/sky_parts.rs"]
 mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/pending_edits.rs"]
+pub mod pending_edits;
 #[path = "browser/game_type.rs"]
 mod script_page;
 #[path = "browser/patch_lines.rs"]
@@ -220,6 +265,8 @@ mod patch_lines;
 mod played;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
+#[path = "browser/structures.rs"]
+mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
 
@@ -234,6 +281,7 @@ pub mod map_pack {
     }
 }
 
+pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
@@ -242,6 +290,7 @@ pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
 pub(crate) use navigation::SelectionRevision;
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
+pub use working_package::EditChoice;
 
 /// One command. Each does what the native build's of its name does.
 #[derive(Clone, Debug, PartialEq)]
@@ -302,6 +351,7 @@ pub enum Action {
     Area(bsp_areas::AreaAction),
     LeaveGeometry,
     Encounter(EncounterAction),
+    Creature(CreatureAction),
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
@@ -328,6 +378,14 @@ pub enum Action {
     PinDoc(Doc, bool),
     CloseBatch(Option<Doc>, shell::CloseBatch),
     ReopenClosed,
+    /// Save every open edit.
+    SaveAll,
+    /// The answer to the package picker.
+    ChooseEditTarget(EditChoice),
+    /// Open a tag, a package or an item of one where it is edited, on `map`.
+    OpenAsset { asset: String, map: Option<String> },
+    /// A `package.*` call of the Package page.
+    PackageCommand { method: &'static str, params: serde_json::Value },
     /// A step of one document's own edits.
     UndoDoc(Doc),
     RedoDoc(Doc),
@@ -410,6 +468,12 @@ pub struct App {
     pub env_tab: env_tab::EnvTab,
     /// Squad.
     pub encounters: EncountersTool,
+    /// Creature.
+    pub creatures: CreaturesTool,
+    flocks_kept: flocks::FlocksKept,
+    structures: structures::Structures,
+    /// How far the level's own surfaces are read for its picture.
+    level_art: level_art::LevelArt,
     /// Event.
     pub events: EventsTool,
     /// The game type script, which holds the events.
@@ -472,6 +536,17 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
+    /// The packages of the page's files, read when they change.
+    package_sets: package_set::Cache,
+    /// The package saves go to, as read last.
+    edit_target_seen: working_package::Seen,
+    pub(crate) patch_state: patch_store::PatchState,
+    /// What the Changes page shows and has picked.
+    pub(crate) changes_page: changes_view::ChangesPage,
+    /// The package on the Package page.
+    pub(crate) package_document: package_doc::Document,
+    /// The revision of the tags a copy saved without the level has.
+    pub(crate) tags_saved: Option<u64>,
 }
 
 impl App {
@@ -502,6 +577,10 @@ impl App {
             reads: Default::default(),
             env_tab: Default::default(),
             encounters: Default::default(),
+            creatures: Default::default(),
+            flocks_kept: Default::default(),
+            structures: Default::default(),
+            level_art: Default::default(),
             events: Default::default(),
             rules: Default::default(),
             game_setup: Default::default(),
@@ -524,6 +603,12 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             unkept: None,
+            package_sets: Default::default(),
+            edit_target_seen: Default::default(),
+            patch_state: Default::default(),
+            changes_page: Default::default(),
+            package_document: Default::default(),
+            tags_saved: None,
             mixes: Default::default(),
             audition: Default::default(),
             effect_clip: None,
@@ -677,7 +762,7 @@ impl App {
         }
     }
 
-    /// Whether models and materials are drawn in light. The level always is.
+    /// Whether the level, models and materials are drawn in light.
     pub(crate) fn lit(&self) -> bool {
         !self.unlit
     }
@@ -825,6 +910,7 @@ impl App {
             Action::Area(action) => self.run_area(action),
             Action::LeaveGeometry => self.leave_geometry(),
             Action::Encounter(action) => self.run_encounter(action),
+            Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
@@ -844,6 +930,14 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::SaveAll => self.save_all(),
+            Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
+            Action::OpenAsset { asset, map } => {
+                if let Err(why) = self.open_asset(&asset, map.as_deref()) {
+                    self.error(why);
+                }
+            }
+            Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::UndoDoc(doc) => self.step_doc(doc, true),
             Action::RedoDoc(doc) => self.step_doc(doc, false),
             tab => self.dispatch_tab(tab),
@@ -916,6 +1010,7 @@ impl App {
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
+            creatures: &self.creatures,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -946,6 +1041,7 @@ impl App {
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,
+            creatures: &self.creatures,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),

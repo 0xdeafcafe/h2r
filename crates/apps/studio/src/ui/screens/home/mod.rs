@@ -28,6 +28,11 @@ mod was;
 #[cfg(not(feature = "native"))]
 pub(super) use self::browser::Home;
 #[cfg(feature = "native")]
+pub(super) use self::levels::Levels;
+#[cfg(feature = "native")]
 pub(super) use self::page::Home;
 #[cfg(feature = "native")]
+pub(super) use self::page::every_level;
+#[cfg(feature = "native")]
 pub(in crate::ui) use self::page::has_keys;
+pub(super) use self::parts::Pen;
