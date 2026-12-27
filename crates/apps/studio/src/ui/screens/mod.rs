@@ -2,6 +2,8 @@
 //! new one to [`all`] and take its page out of the old panels.
 
 #[cfg(not(feature = "native"))]
+mod browser_start;
+#[cfg(not(feature = "native"))]
 mod browser_world;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
@@ -13,7 +15,6 @@ mod effect;
 mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
-#[cfg(feature = "native")]
 mod library;
 #[cfg(feature = "native")]
 mod material;
@@ -56,10 +57,15 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     ]
 }
 
-/// The browser's, which has a level screen of its own.
+/// The browser's, which has a level screen and a Home of its own.
 #[cfg(not(feature = "native"))]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
+    vec![
+        Box::new(browser_world::BrowserWorld::default()),
+        Box::new(browser_start::BrowserStart::default()),
+        Box::new(shortcuts::Shortcuts::default()),
+        Box::new(tag::Tag::default()),
+    ]
 }
 
 /// The tools the World's strip has, in its order. `world.tool` offers the
@@ -75,8 +81,8 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
     vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
 }
 
-/// The Library reads files and packages the browser has none of.
+/// The browser's: the Level pane comes with the World screen.
 #[cfg(not(feature = "native"))]
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    Vec::new()
+    vec![Box::new(library::Library::default())]
 }

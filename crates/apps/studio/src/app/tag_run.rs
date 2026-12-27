@@ -42,6 +42,12 @@ impl App {
         if !self.tags.is_open() {
             return;
         }
+        // The browser reads a map's tags before its level, which takes what
+        // was edited of them as it opens.
+        #[cfg(not(feature = "native"))]
+        if !self.session.is_open() {
+            return;
+        }
         let r = self.session.set_tag_patches(self.tags.patches());
         self.ok_or_log(r);
         let r = self.session.set_bsp_patches(self.tags.bsp_patches());

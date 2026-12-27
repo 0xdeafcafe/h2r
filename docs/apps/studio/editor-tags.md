@@ -397,7 +397,7 @@ and a lower-case code for a group with no word ([The tag library sidebar](frame.
 [Tag browser](frame-content.md#tag-browser)).
 
 [`tags.side`](agent-api/agent-api-workspace.md) reads the selection
-(`app/tags_side.rs` `TagsSide::view`) and recent levels.
+(`app/tags_side/folder.rs` `TagsSide::view`) and recent levels.
 Its `view` is `empty`, `folder` or `tag`. A folder selection lasts until
 a tag is picked, the front tag changes or the caller clears the selection.
 The API lists the folder's tags as `gallery` data, with direct children

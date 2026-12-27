@@ -64,6 +64,11 @@ pub mod tag_shared;
 pub mod tag_structure;
 pub mod tag_tree;
 pub mod tag_view;
+/// The folder the Library's tree last picked.
+pub mod tags_side {
+    mod folder;
+    pub use folder::{SideView, TagsSide};
+}
 pub mod world_tool;
 
 /// Which of the open map's documents an edit is of.
@@ -211,6 +216,8 @@ pub struct App {
     map: Option<String>,
     /// The tags opened of late, the latest first.
     recent: Vec<map::TagId>,
+    /// What the page has to open, which Home shows.
+    pub(crate) start: crate::web::start::Start,
 }
 
 impl App {
@@ -238,6 +245,7 @@ impl App {
             tabs: Default::default(),
             map: None,
             recent: Vec::new(),
+            start: Default::default(),
         }
     }
 
@@ -253,6 +261,21 @@ impl App {
     /// What the status bar says of the last command, while it is news.
     pub fn said(&self) -> Option<&str> {
         self.log.status_for(Some(self.log_doc())).map(|s| s.text())
+    }
+
+    /// The newest error nobody has seen, which the status bar keeps.
+    pub fn unseen_error(&self) -> Option<&str> {
+        self.log.unseen_error()
+    }
+
+    /// It was opened in the Log, or put away.
+    pub fn error_seen(&mut self) {
+        self.log.error_seen();
+    }
+
+    /// Whether the map, its level or its tags, can undo and redo.
+    pub(crate) fn can_step(&self) -> (bool, bool) {
+        self.map_can()
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {

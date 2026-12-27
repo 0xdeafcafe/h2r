@@ -184,6 +184,19 @@ impl App {
         }
     }
 
+    /// The level is closed: its tab goes, and the one before it comes to the
+    /// front.
+    pub(super) fn drop_level(&mut self) {
+        self.tabs.open.retain(|t| t.doc != Doc::Map);
+        self.tabs.history.retain(|&d| d != Doc::Map);
+        if self.tabs.front == Some(Doc::Map) {
+            self.tabs.front = None;
+            if let Some(next) = self.tabs.recent() {
+                self.focus_doc(next);
+            }
+        }
+    }
+
     /// No map is open: every tab goes with it.
     pub(super) fn close_tabs(&mut self) {
         self.tabs = Tabs::default();
@@ -518,6 +531,19 @@ impl App {
             self.open_doc(Doc::Tag(id));
         }
         Ok(())
+    }
+
+    /// Bring the page after the one in front of the strip forward, or the
+    /// one before, round its ends.
+    pub(crate) fn step_page(&mut self, forward: bool) {
+        let (pages, front) = (self.strip_pages(), self.front_page());
+        let at = pages.iter().position(|p| *p == front).unwrap_or(0);
+        let by = if forward { 1 } else { pages.len() - 1 };
+        let to = (at + by) % pages.len();
+        let key = self.page_key(pages[to]);
+        if let Err(why) = self.open_page(&key) {
+            self.error(why);
+        }
     }
 
     /// The tabs' own commands.

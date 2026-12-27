@@ -8,6 +8,7 @@ use std::sync::Arc;
 use map::{Map, TagId};
 
 use super::App;
+use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
 use crate::app::level_values::{FieldValues, Reach, Stamp};
 use crate::app::tag_changes::{Record, SaveReceipt, State};
@@ -32,10 +33,15 @@ pub struct Edits {
 const NO_PACKAGES: &str = "Not in the browser: a value for one level alone is kept in a package, and the page has none";
 
 impl App {
-    /// Read the tags of `map`, in place of the open one's.
+    /// Read the tags of `map`, in place of the open one's, which stay when
+    /// these cannot be read.
     pub(crate) fn load_tags<R: std::io::Read + std::io::Seek>(&mut self, name: &str, map: &mut Map<R>) -> Result<(), String> {
+        let mut tags = TagDoc::new(tags::registry::Registry::builtin());
+        tags.load(map).map_err(|e| e.to_string())?;
         self.close_map();
-        self.tags.load(map).map_err(|e| e.to_string())?;
+        if let Some(read) = tags.into_read() {
+            self.tags.adopt(read);
+        }
         self.map = Some(name.to_owned());
         Ok(())
     }
@@ -49,6 +55,22 @@ impl App {
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
+    }
+
+    /// Close the level. The tags stay open, with their edits.
+    pub(crate) fn close_level(&mut self) {
+        self.session = scenario_edit::Session::new();
+        self.level = super::next_level();
+        self.highlighted.clear();
+        self.sync_tags();
+        self.drop_level();
+    }
+
+    /// What a copy of the open level named `name` writes, its tags' edits
+    /// among them (`App::save_as`'s part of it).
+    pub(crate) fn level_copy(&mut self, name: &str) -> Result<scenario_edit::SaveJob, String> {
+        self.push_tag_patches();
+        self.session.file_save(name).map_err(|e| e.to_string())
     }
 
     /// Close the map: its tags, its level and their tabs.
@@ -70,7 +92,8 @@ impl App {
     /// Placements and tags number their steps together (`app::map_undo`).
     /// The tags are read when the map is opened, not here.
     pub fn sync_tags(&mut self) {
-        self.tags.allow_growth = self.session.allow_growth();
+        // What a longer list needs is written with the level.
+        self.tags.allow_growth = self.session.is_open() && self.session.allow_growth();
         self.session.share_steps(self.tags.step_clock());
     }
 
@@ -80,6 +103,18 @@ impl App {
 
     pub fn shown_tags_mut(&mut self) -> &mut TagDoc {
         &mut self.tags
+    }
+
+    /// The Library lists the open map's tags, or those changed.
+    pub fn library_scope(&self) -> LibraryScope {
+        match self.frame.library.scope {
+            LibraryScope::Changed => LibraryScope::Changed,
+            _ => LibraryScope::Scenario,
+        }
+    }
+
+    pub fn set_library_scope(&mut self, scope: LibraryScope) {
+        self.frame.library.scope = scope;
     }
 
     /// No second map is browsed beside the open one.

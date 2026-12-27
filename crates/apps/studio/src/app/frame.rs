@@ -799,7 +799,6 @@ pub struct Frame {
     /// repository**); `ui/workspace.rs` `first_start` takes it once.
     pub home_extract: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
-    #[cfg(feature = "native")]
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
     /// shows, its width), kept by the session (`app::dock`).

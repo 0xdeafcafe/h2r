@@ -9,6 +9,7 @@
 //! is dragged is kept here as a [`Payload`], the same value `drop.check`
 //! takes, so a row checks a drop with `App::drop_check` and the window
 //! and the agent API refuse for the same reason.
+mod clip;
 mod keys;
 
 use std::cell::RefCell;
@@ -23,6 +24,7 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::Context;
 use crate::theme;
 
+pub(crate) use clip::tag_clip;
 pub(crate) use keys::{key_of, pressed};
 
 /// The Dear ImGui payload type of every Studio drag.

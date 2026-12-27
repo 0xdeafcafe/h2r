@@ -6,23 +6,24 @@
 
 use dear_imgui_rs::{PopupQueryFlags, Ui};
 
-use crate::app::shell::Page;
+use crate::app::frame::LibraryScope;
+use crate::app::interact::{ClipAction, PasteTo, Source};
+use crate::app::shell::{CloseBatch, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App};
+use crate::app::{Action, App, NavAction};
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
 pub(crate) mod interact;
-pub(crate) mod library {
-    pub(crate) mod words;
-    pub(crate) use words::*;
-}
+pub mod library;
 pub mod map_list;
 pub(crate) mod screens;
 pub(crate) mod shell;
+mod tag_explorer;
+pub mod tag_tree;
 pub mod tags;
 
 /// What the kit and the viewport use of the native controls.
@@ -40,6 +41,8 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    /// The Library pane's search, its folders and the tag picked.
+    library: library::LibraryUi,
     shell: shell::Shell,
     /// What the shell leaves for its status bar.
     chrome: shell::chrome::Chrome,
@@ -57,6 +60,7 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            library: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             tags: Default::default(),
@@ -83,6 +87,12 @@ impl Studio {
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         self.card.draw(ui, app);
+        shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
+        if let Some(address) = shell::tab_menu::take_reveal() {
+            self.library.select(&address);
+            app.set_library_scope(LibraryScope::Scenario);
+            app.frame.library.focus = true;
+        }
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
@@ -100,7 +110,13 @@ impl Studio {
         self.shell.pick(id);
     }
 
-    /// The level's keys, from the one table (`app::shortcuts`), as the
+    /// Bring the list of what the browser leaves out to the foot of the page.
+    pub(crate) fn show_missing(&mut self, app: &mut App) {
+        self.open_missing(app);
+        self.shell.go_foot();
+    }
+
+    /// The window's keys and the level's, from the one table (`app::shortcuts`), as the
     /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
     /// page's (`web/shell.rs`), which has the tags' too.
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -116,6 +132,12 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let context = match app.front_page() {
+            Page::World => Context::Viewport,
+            Page::Doc(_) => Context::TagData,
+            _ => Context::Global,
+        };
+        interact::set_context(context);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -133,10 +155,41 @@ impl Studio {
             if self.viewport.looking() && shortcuts::flies(chord) {
                 continue;
             }
-            let Some(command) = shortcuts::resolve(Context::Viewport, chord) else { continue };
+            // The Library's search, on a page it stands beside.
+            if (chord.key, chord.cmd, chord.shift, chord.alt) == ("L", true, false, false) {
+                app.frame.library.focus = !matches!(app.front_page(), Page::Link(_));
+                continue;
+            }
+            let Some(command) = shortcuts::resolve(context, chord) else { continue };
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
+                Command::Home => app.open_tool_page(LinkPage::Home),
+                Command::Find => {
+                    let first = if world { interact::Panel::Outliner } else { interact::Panel::TagData };
+                    interact::find(interact::find_target(first));
+                }
+                Command::NextPage => app.step_page(true),
+                Command::PreviousPage => app.step_page(false),
+                Command::ClosePage => match app.front_page() {
+                    Page::Doc(doc) => actions.push(Action::CloseDoc(doc)),
+                    Page::Link(page) => app.close_link_page(page),
+                    _ => app.info("The level stays: File > Close map closes it"),
+                },
+                Command::CloseOthers => actions.push(Action::CloseBatch(None, CloseBatch::Others)),
+                Command::ReopenClosed => actions.push(Action::ReopenClosed),
+                Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
+                Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world => {
+                    actions.extend(interact::tag_clip(ui, app, command));
+                }
                 _ if !world => {}
+                Command::NavBack => actions.push(Action::Navigate(NavAction::Back)),
+                Command::NavForward => actions.push(Action::Navigate(NavAction::Forward)),
+                Command::Copy | Command::Cut if !app.session.selection().is_empty() => {
+                    let what = Source::Selection;
+                    actions.push(Action::Clipboard(if command == Command::Copy { ClipAction::Copy(what) } else { ClipAction::Cut(what) }));
+                }
+                Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
                 Command::Take(tool) => app.press_world_tool(tool, ui.time()),
                 Command::Along(axis) => {
                     let kind = match app.world_tool() {
@@ -171,5 +224,17 @@ impl Studio {
                 _ => {}
             }
         }
+    }
+}
+
+/// Back or forward along the chain: its links, else the tags walked.
+fn step(app: &mut App, forward: bool, actions: &mut Vec<Action>) {
+    let chain = &mut app.frame.chain;
+    let hop = if forward { chain.can_forward() } else { chain.cursor.is_some_and(|c| c > 0) };
+    if hop {
+        // It was asked whether there is a link there.
+        let _ = if forward { chain.forward() } else { chain.back(None) };
+    } else if app.can_navigate(forward) {
+        actions.push(Action::Navigate(if forward { NavAction::Forward } else { NavAction::Back }));
     }
 }
