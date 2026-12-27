@@ -14,7 +14,7 @@ import (
 // helpers. Exclude address groups, whose dependencies can pull in the image.
 func subsetCrate(name string) bool {
 	switch name {
-	case "shared", "math", "readers", "writers", "memory", "records", "related", "linked":
+	case "shared", "readers", "writers", "memory", "records", "related", "linked":
 		return true
 	}
 	return false
@@ -54,7 +54,7 @@ func subsetPackages(export string, index map[string][]string) (map[string]bool, 
 		key := [2]string{parent, row[2]}
 		if err != nil || n < 2 || strconv.Itoa(n) != row[2] || seen[key] || parents[name] != "" ||
 			!cleanName.MatchString(name) || !cleanName.MatchString(parent) || name == "runtime" ||
-			subsetCrate(name) || !indexed[name] || !indexed[parent] {
+			name == "math" || subsetCrate(name) || !indexed[name] || !indexed[parent] {
 			return nil, fmt.Errorf("crate-parts.tsv:%d: invalid or duplicate part", i+2)
 		}
 		parents[name], seen[key] = parent, true

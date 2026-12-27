@@ -16,9 +16,9 @@ func TestExplicitSubsetParts(t *testing.T) {
 	read := func(data string) (map[string]bool, error) {
 		return subsetPackages(discoveryWrite(t, map[string]string{"crate-parts.tsv": data}), index)
 	}
-	for _, rows := range []string{"", "child\tmath\t2\nother\tlinked_layer_3\t2\n"} {
+	for _, rows := range []string{"", "math_part_2\tmath\t2\nchild\tlinked\t2\nother\tlinked_layer_3\t2\n"} {
 		got, err := read(header + rows)
-		if err != nil || !got["math"] || !got["linked"] || got["math_part_2"] || got["child"] != (rows != "") || got["other"] {
+		if err != nil || got["math"] || !got["linked"] || got["math_part_2"] || got["child"] != (rows != "") || got["other"] {
 			t.Fatal(got, err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestExplicitSubsetParts(t *testing.T) {
 }
 
 func TestSubsetPartManifest(t *testing.T) {
-	for _, parent := range []string{"math", "linked"} {
+	for _, parent := range []string{"readers", "linked"} {
 		c := coverageFixture()
 		child := parent + "_part_2"
 		c.replace(t, c.export, "index.tsv", "\tgame\tgame.rs\t1", "\t"+parent+"\tgame.rs\t1")

@@ -419,7 +419,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64 HkClosestPointManifoldHkAgentContactPoint ReplicationEntityManager PlatformSoundMixbins HkTypedBroadPhaseHandlePair SpawnInfluencerProxyCollection SimulationEntityDatabase SimulationEntity TransportAddress PathLink StaticFlags32 XonlineUser WorkingPortalStack D3dvertexattributeformat GameStatborg") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -494,6 +494,12 @@ func TestPointerBindings(t *testing.T) {
 		"TransportAddress\tlength\t18\t2\ti16",
 		"PathLink\tedge_flags\t44\t3\t[u8; 3]",
 		"StaticFlags32\tbits\t0\t4\tu32",
+		"WorkingPortalStack\tportals\t4\t27648\t[WorkingPortal; 256]",
+		"WorkingPortalStack\tpoint_count\t27652\t4\tu32",
+		"D3dvertexattributeformat\tattributes\t0\t256\t[VertexAttributeSlot; 16]",
+		"GameStatborg\tplayers\t4\t448\t[StatborgPlayer; 16]",
+		"GameStatborg\tteams\t452\t144\t[StatborgTeam; 8]",
+		"StatborgTeam\tstats\t0\t18\t[i16; 9]",
 		"CollisionFeatureList\tspheres\t8\t8192\t[CollisionSphere; 256]",
 		"CollisionFeatureList\tcylinders\t8200\t11264\t[CollisionCylinder; 256]",
 		"CollisionFeatureList\tprisms\t19464\t27648\t[CollisionPrism; 256]",

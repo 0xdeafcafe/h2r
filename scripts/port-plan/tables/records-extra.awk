@@ -54,6 +54,8 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    assignLayout("WorkingPortalStack","","native-render","renderer","00172840 traversal, 00172bb0 seed")
+    assignLayout("D3dvertexattributeformat",256,"native-render","renderer","0001c330 clears 64 words and initializes 16 attribute slots, 16 bytes each")
     assignLayout("PathLink",48,"sim-ai","simulation","crates/engine/sim-ai/src/x/path_build.rs:120-133, path/build2.rs:491-494,520-521")
     assignLayout("StaticFlags32",4,"sim-ai","simulation","c_static_flags<32>, 002039d0 word address +4*(bit >> 5) and bit AND 31")
     assignLayout("XonlineUser",112,"sim-net","simulation","0006c170 _XONLINE_USER pointer indexed by controller * 112, final word at +108")
@@ -310,4 +312,38 @@ function moreStepRecords(    t,s){
         field("SimulationEntity","entity_index",0,"u32","",s)
         field("SimulationEntity","entity_type",4,"i16","",s)
     }
+}
+
+# A stride can be smaller than the owning record even if all of the
+# observed indexed accesses happen to fit in the first element.
+function indexedBuffers(    t,s){
+    t="WorkingPortalStack"
+    if(t in known){
+        s="00172840 and 00172876: cap 256 and next count +0x6c04, 00172bb0 first write +4 + 108*i, 00172ee0 reads +4 and +44"
+        owner("WorkingPortal","",108,"native-render","renderer","embedded",s)
+        field(t,"portal_count",0,"u32","",s)
+        elements(t,"portals",4,"WorkingPortal",256,s)
+        field(t,"point_count",27652,"u32","",s)
+    }
+    t="D3dvertexattributeformat"
+    if(t in known){
+        s=layoutSrc[t]
+        owner("VertexAttributeSlot","",16,"native-render","renderer","embedded",s)
+        elements(t,"attributes",0,"VertexAttributeSlot",16,s)
+        field("VertexAttributeSlot","format",8,"u32","",s)
+    }
+    t="GameStatborg"
+    if(t in known){
+        s="001e9e80 swaps 7 words at +4 + 28*player, 001e9f40 clears them, 001e97b0 iterates 16 players before team rows at +0x1c4"
+        owner("StatborgPlayer","",28,"sim-game","simulation","embedded",s)
+        elements(t,"players",4,"StatborgPlayer",16,s)
+        s="001e97b0 eight teams from +0x1c4 stride 18, 001e9df0 signed halfwords at +0x1c4 + 2*(9*team + stat)"
+        owner("StatborgTeam","",18,"sim-game","simulation","embedded",s)
+        elements(t,"teams",452,"StatborgTeam",8,s)
+        elements("StatborgTeam","stats",0,"i16",9,s)
+    }
+    # Two arrays terminated by a zero first word. Their counts vary.
+    t="RockallFrontEndCacheDetails"
+    s="0032a850 ROCKALL_FRONT_END constructor scans CACHE_DETAILS in 16-byte steps and reads four words per entry"
+    if(!(t in known))owner(t,"ROCKALL_FRONT_END::CACHE_DETAILS",16,"xapi","platform","",s)
 }

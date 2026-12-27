@@ -112,7 +112,9 @@ The subset passes `-subset` to the installer. It registers only compatible
 host-free entries from the small packages listed in
 `scripts/port-plan/subset.go`. If the export includes `crate-parts.tsv`,
 each part inherits eligibility from its listed parent. A name suffix
-alone never grants eligibility. A private Cargo package re-exports those
+alone never grants eligibility. The subset excludes the entire `math` family
+because a single function in it can exhaust the runner's memory.
+A private Cargo package re-exports those
 packages and the converter runtime so unrelated large address groups
 stay out of the build. Discovery, fingerprints, graph verification and
 disc suites use the same checks as the full job. The ledger records

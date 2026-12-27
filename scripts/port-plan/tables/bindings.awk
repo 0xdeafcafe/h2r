@@ -188,6 +188,7 @@ END{
     indexedRecords()
     stepRecords()
     moreStepRecords()
+    indexedBuffers()
     platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)

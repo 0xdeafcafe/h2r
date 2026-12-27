@@ -519,6 +519,11 @@ four points and uses a separate temporary for the next candidate. In
 contrast, the sound mixbin record contains eight 8-byte pairs followed by
 its count. The antenna record contains room for 21 vertices including
 the terminal point. These capacities do not determine live counts.
+The portal stack begins with a count, then 256 records of 108 bytes
+before the point count at byte 27652. A vertex declaration holds 16
+attributes of 16 bytes each. The statistics owner has separate arrays
+for 16 player records and eight team records, with strides of 28 and
+18 bytes respectively.
 
 The miniport and device reference the same NV2A register type.
 Only the register block has storage `device`. This marks memory-mapped
