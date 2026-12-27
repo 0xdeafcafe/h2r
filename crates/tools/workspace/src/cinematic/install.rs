@@ -23,12 +23,12 @@ const JMAD: FourCC = FourCC(*b"jmad");
 /// A block or data reference of the scenario: its place in the root, and
 /// how long an element is.
 #[derive(Clone, Copy)]
-struct Place {
+pub(super) struct Place {
     at: u32,
     stride: usize,
 }
 
-const fn place(at: u32, stride: usize) -> Place {
+pub(super) const fn place(at: u32, stride: usize) -> Place {
     Place { at, stride }
 }
 
@@ -46,7 +46,8 @@ const NODES: Place = place(0x238, Node::SIZE);
 /// The scenario's string lists: the words of its titles, and its subtitles
 /// (`0x13c882` and `0x13cb62` read them).
 const TITLE_WORDS: u32 = 0x200;
-const SUBTITLE_WORDS: u32 = 0x358;
+pub(super) const SUBTITLE_WORDS: u32 = 0x358;
+pub(super) const SUBTITLE_LIST: &str = "cinematics\\subtitles";
 
 /// An object palette's element.
 const PALETTE: usize = 0x28;
@@ -64,13 +65,13 @@ const ANIMATES: [u16; 5] = [201, 202, 203, 204, 206];
 
 /// One block of the scenario, taken out to be read and added to.
 #[derive(Clone)]
-struct Table {
+pub(super) struct Table {
     place: Place,
-    rows: Block,
+    pub(super) rows: Block,
 }
 
 impl Table {
-    fn read(root: &Block, place: Place) -> Result<Self, String> {
+    pub(super) fn read(root: &Block, place: Place) -> Result<Self, String> {
         let why = |what: &str| format!("the scenario's block at {:#x} {what}", place.at);
         let Some(fixup) = root.fixups.iter().find(|f| f.offset == place.at) else {
             let at = place.at as usize;
@@ -535,17 +536,17 @@ fn four(kind: &ObjectType) -> [u8; 4] {
 }
 
 /// The scenario's script tables.
-struct Scripts {
+pub(super) struct Scripts {
     nodes: Table,
     strings: Table,
     scripts: Table,
     globals: Table,
     references: Table,
-    all: hs::Scenario,
+    pub(super) all: hs::Scenario,
 }
 
 impl Scripts {
-    fn read(root: &Block) -> Result<Self, String> {
+    pub(super) fn read(root: &Block) -> Result<Self, String> {
         let nodes = Table::read(root, NODES)?;
         let strings = Table::read(root, STRINGS)?;
         let scripts = Table::read(root, SCRIPTS)?;
@@ -596,11 +597,12 @@ impl Scripts {
 
     /// Writes `after`, which grew out of the map's own scripts, over them.
     /// A new literal that names a tag or a string is left for the map's
-    /// writer to fill in, as the old ones are.
-    fn write(
+    /// writer to fill in, as the old ones are; `tag` finds the tag, by the
+    /// literal's type and its path.
+    pub(super) fn write(
         mut self,
         after: &hs::Scenario,
-        names: &Names<'_>,
+        tag: &dyn Fn(u16, &str) -> Option<TagId>,
         root: &mut Block,
     ) -> Result<(), String> {
         let was = |i: usize| self.all.nodes().get(i).is_some_and(|n| n.live());
@@ -621,8 +623,7 @@ impl Scripts {
                 let kind = FixupKind::StringId(token.to_owned());
                 fixups.push(Fixup { offset, kind });
             } else if group_of(n.opcode()).is_some() {
-                let id = names
-                    .tag(n.opcode(), token)
+                let id = tag(n.opcode(), token)
                     .ok_or_else(|| format!("no {} {token:?}", called(n.opcode())))?;
                 tags.insert(id);
                 let kind = FixupKind::TagId(id);
@@ -657,7 +658,7 @@ impl Scripts {
 }
 
 /// The string ID at the start of each row.
-fn string_names(table: &Table) -> Vec<String> {
+pub(super) fn string_names(table: &Table) -> Vec<String> {
     let mut names = vec![String::new(); table.len()];
     for f in &table.rows.fixups {
         if let FixupKind::StringId(name) = &f.kind
@@ -685,7 +686,7 @@ fn has_words(title: &Title) -> bool {
 
 /// Adds `rows` to the string list the scenario names at `at`, or to a new one
 /// at `path`.
-fn words(
+pub(super) fn words(
     cx: &mut Cx<'_>,
     root: &mut Block,
     at: u32,
@@ -934,7 +935,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     let names = level.names(cx.set);
     let mut notes = missing_animations(cx, &after, scripts.all.scripts().len(), &names);
     let mut root = std::mem::replace(&mut level.root, Block::new(Vec::new()));
-    scripts.write(&after, &names, &mut root)?;
+    scripts.write(&after, &|t, path| names.tag(t, path), &mut root)?;
     drop(names);
     for table in [level.objects, level.flags, level.points, level.titles] {
         table.write(&mut root);
@@ -944,7 +945,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
         cx,
         &mut root,
         SUBTITLE_WORDS,
-        "cinematics\\subtitles",
+        SUBTITLE_LIST,
         &subtitles,
     )?;
     cx.touch(id)?;

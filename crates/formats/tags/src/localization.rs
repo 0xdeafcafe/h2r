@@ -251,21 +251,26 @@ impl LocaleTable {
             changed += 1;
         }
         if changed > 0 {
-            self.non_utf8 = self
-                .entries
-                .iter()
-                .filter(|e| {
-                    let start = e.offset as usize;
-                    std::str::from_utf8(&self.blob[start..start + e.length as usize]).is_err()
-                })
-                .count();
+            self.count_non_utf8();
         }
         changed
     }
-    /// Rows for a `unic` that gains `rows`: its own rows of `range` again at
-    /// the table's end, then the new ones, so one range holds them all. The
-    /// rows that were there keep their places, so no other range moves.
-    /// Answers the new range. Nothing changes when it is refused.
+    fn count_non_utf8(&mut self) {
+        self.non_utf8 = self
+            .entries
+            .iter()
+            .filter(|e| {
+                let start = e.offset as usize;
+                std::str::from_utf8(&self.blob[start..start + e.length as usize]).is_err()
+            })
+            .count();
+    }
+    /// Rows for a `unic` that gains `rows`. A string its own `range` has
+    /// already is given the new text where it is. The others follow its own
+    /// rows, which come again at the table's end first unless they end the
+    /// table already, so one range holds them all. The rows that were there
+    /// keep their places, so no other range moves. Answers the new range.
+    /// Nothing changes when it is refused.
     pub fn extend_range(
         &mut self,
         range: LanguageRange,
@@ -273,25 +278,36 @@ impl LocaleTable {
     ) -> Result<LanguageRange> {
         let own = range.checked(self.entries.len())?;
         let long = || Error::Invalid("too many locale rows for a unic range");
-        let start = i16::try_from(self.entries.len()).map_err(|_| long())?;
-        let count = i16::try_from(own.len() + rows.len()).map_err(|_| long())?;
-        let utf8 = |i: &usize| self.bytes(*i).is_some_and(|b| std::str::from_utf8(b).is_ok());
-        let cut = own.clone().filter(|i| !utf8(i)).count();
-        self.non_utf8 += cut;
-        self.entries.extend_from_within(own);
+        let fresh = rows
+            .iter()
+            .filter(|(id, _)| self.find(*id, own.clone()).is_none())
+            .count();
+        let stays = fresh == 0 || own.end == self.entries.len();
+        let first = if stays { own.start } else { self.entries.len() };
+        let after = LanguageRange {
+            start: i16::try_from(first).map_err(|_| long())?,
+            count: i16::try_from(own.len() + fresh).map_err(|_| long())?,
+        };
+        let held = first..first + own.len();
+        if !stays {
+            self.entries.extend_from_within(own);
+        }
         for (id, units) in rows {
             let bytes = engine_bytes(units);
-            let offset = self.blob.len() as u32;
-            self.non_utf8 += usize::from(std::str::from_utf8(&bytes).is_err());
-            self.entries.push(LocaleEntry {
+            let row = LocaleEntry {
                 id: *id,
-                offset,
+                offset: self.blob.len() as u32,
                 length: bytes.len() as u32,
-            });
+            };
+            match self.find(*id, held.clone()) {
+                Some(at) => self.entries[at] = row,
+                None => self.entries.push(row),
+            }
             self.blob.extend(bytes);
             self.blob.push(0);
         }
-        Ok(LanguageRange { start, count })
+        self.count_non_utf8();
+        Ok(after)
     }
     fn find(&self, id: StringId, range: std::ops::Range<usize>) -> Option<usize> {
         self.entries

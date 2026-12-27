@@ -121,13 +121,15 @@ impl Becomes {
     }
 
     /// The settings the kept sound gets beside its WAV, over what it has.
-    /// The edits of the WAV before it are not the new one's.
-    pub(super) fn settings(&self, old: &SoundDoc, replace: bool, mouth: Mouth) -> SoundDoc {
+    /// The edits of the WAV before it are not the new one's, and neither are
+    /// its words: `subtitle` is what the game shows, if anything.
+    pub(super) fn settings(&self, old: &SoundDoc, replace: bool, mouth: Mouth, subtitle: Option<String>) -> SoundDoc {
         SoundDoc {
             class: (!replace).then(|| self.class.clone().unwrap_or_else(|| SPOKEN.to_owned())),
             replace,
             edits: Vec::new(),
             mouth,
+            subtitle,
             ..old.clone()
         }
     }
@@ -583,13 +585,15 @@ mod tests {
     #[test]
     fn a_line_in_place_of_another_keeps_that_ones_class() {
         let becomes = Becomes { class: Some("cinematic_dialog".into()), ..Becomes::default() };
-        let old = SoundDoc { distance: Some([1.0, 9.0]), ..SoundDoc::default() };
-        let new = becomes.settings(&old, false, Mouth::default());
+        let old = SoundDoc { distance: Some([1.0, 9.0]), subtitle: Some("Wait.".into()), ..SoundDoc::default() };
+        let new = becomes.settings(&old, false, Mouth::default(), Some("Hold on.".into()));
         assert_eq!(new.class.as_deref(), Some("cinematic_dialog"));
         assert_eq!(new.distance, Some([1.0, 9.0]), "what else it was set to stays");
-        let instead = becomes.settings(&old, true, Mouth::default());
+        assert_eq!(new.subtitle.as_deref(), Some("Hold on."));
+        let instead = becomes.settings(&old, true, Mouth::default(), None);
         assert!(instead.replace && instead.class.is_none());
-        assert_eq!(Becomes::default().settings(&old, false, Mouth::default()).class.as_deref(), Some(SPOKEN));
+        assert_eq!(instead.subtitle, None, "the words before were the old line's");
+        assert_eq!(Becomes::default().settings(&old, false, Mouth::default(), None).class.as_deref(), Some(SPOKEN));
     }
 
     #[test]

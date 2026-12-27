@@ -16,6 +16,8 @@ use crate::build::Report;
 use crate::tests::{cc, pkg, target};
 use crate::{build, builder, check_package};
 
+mod subtitle;
+
 const HERO: &str = "invented\\hero\\hero";
 const LINE: &str = "invented\\snd\\line";
 const SPARK: &str = "invented\\fx\\spark";

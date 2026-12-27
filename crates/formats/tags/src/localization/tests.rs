@@ -437,6 +437,18 @@ fn a_list_gains_rows_and_no_other_range_moves() {
     let again = LocaleTable::decode(&index, blob).unwrap();
     assert_eq!(again.utf16_at(4), Some(words));
 
+    // It ends the table now, so the next one goes after it, and a string it
+    // has already is given its new words where it is.
+    let another = StringId(0x05000003);
+    let range = l
+        .extend_range(Language::English, range, &[(another, vec![0x62]), (new, vec![0x63])])
+        .unwrap();
+    assert_eq!(range, LanguageRange { start: 3, count: 3 });
+    let table = l.table(Language::English);
+    assert_eq!(table.entries().len(), 6);
+    assert_eq!(table.text_at(4).as_deref(), Some("c"));
+    assert_eq!(table.text_at(5).as_deref(), Some("b"));
+
     // An empty list of an empty language, and a range the table hasn't got.
     let none = LanguageRange { start: -1, count: 0 };
     let range = l
@@ -445,5 +457,5 @@ fn a_list_gains_rows_and_no_other_range_moves() {
     assert_eq!(range, LanguageRange { start: 0, count: 1 });
     let past = LanguageRange { start: 4, count: 9 };
     assert!(l.extend_range(Language::English, past, &[]).is_err());
-    assert_eq!(l.table(Language::English).entries().len(), 5);
+    assert_eq!(l.table(Language::English).entries().len(), 6);
 }

@@ -15,7 +15,8 @@
 //! sidecar's `permutations` the others, each with its gain, skip fraction
 //! and mouth curve; a `raw` patch of a `snd!` lowers to such an item. The
 //! sidecar's `distance` and `pitch_cents` are written into the sound's own
-//! playback row either way ([`Heard`]).
+//! playback row either way ([`Heard`]). Its `subtitle` is shown where the
+//! map's scripts play the sound ([`crate::cinematic::subtitle`]).
 //!
 //! A `data` item is any file, which adds no tag: a feature reads it (the
 //! Pogo's pose set) or another builder reads it beside its source (a
@@ -244,10 +245,15 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 // unless the sidecar names one.
                 let parts = parts_of(job, &doc, clip)?;
                 let class = doc.class.is_some().then_some(class);
-                return crate::import::replace(cx, path, &parts, class, Heard::of(&doc)).map_err(Failure::from);
+                crate::import::replace(cx, path, &parts, class, Heard::of(&doc))?;
+            } else {
+                let mouth = doc.mouth.bytes(ticks(&clip));
+                crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc))?;
             }
-            let mouth = doc.mouth.bytes(ticks(&clip));
-            crate::import::install(cx, path, &clip, class, mouth, Heard::of(&doc)).map_err(Failure::from)
+            if let Some(text) = &doc.subtitle {
+                crate::cinematic::subtitle::show(cx, path, text)?;
+            }
+            Ok(())
         }
     }
 }

@@ -207,8 +207,9 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 }
 
 /// Adds `rows`, each a string's name and its text, to the string list `list`,
-/// or to a new `unic` at `path` when there is none. The text is the same in
-/// every language the map has any text in, and in English. Answers the list.
+/// or to a new `unic` at `path` when there is none. A string the list has
+/// already is given the new text. The text is the same in every language the
+/// map has any text in, and in English. Answers the list.
 pub(crate) fn extend_list(
     cx: &mut Cx<'_>,
     list: Option<TagId>,

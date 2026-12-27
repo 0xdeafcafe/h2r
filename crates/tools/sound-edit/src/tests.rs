@@ -219,6 +219,14 @@ fn a_class_only_sidecar_reads_and_writes_as_before() {
 }
 
 #[test]
+fn a_subtitle_has_words_or_is_left_out() {
+    let doc = SoundDoc::from_yaml("replace: true\nsubtitle: Get down.\n").unwrap();
+    assert_eq!(doc.subtitle.as_deref(), Some("Get down."));
+    assert_eq!(SoundDoc::from_yaml(&doc.to_yaml()).unwrap(), doc);
+    assert!(SoundDoc::from_yaml("subtitle: ' '\n").unwrap_err().contains("subtitle"));
+}
+
+#[test]
 fn a_misspelt_field_or_op_is_refused() {
     assert!(SoundDoc::from_yaml("edit: []\n").is_err());
     assert!(SoundDoc::from_yaml("edits:\n- op: reverb\n").is_err());

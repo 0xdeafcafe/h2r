@@ -169,6 +169,10 @@ pub struct SoundDoc {
     /// The source WAV's mouth, as a permutation's `mouth`.
     #[serde(default, skip_serializing_if = "Mouth::is_none")]
     pub mouth: Mouth,
+    /// The words the game shows while a script of the map plays the sound;
+    /// what it shows already, or nothing, when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
 }
 
 impl SoundDoc {
@@ -190,6 +194,9 @@ impl SoundDoc {
     pub fn check(&self) -> Result<(), String> {
         self.distance.map_or(Ok(()), crate::target::check_distance)?;
         self.pitch_cents.map_or(Ok(()), crate::target::check_pitch)?;
+        if self.subtitle.as_ref().is_some_and(|s| s.trim().is_empty()) {
+            return Err("subtitle: it has no words; leave it out to show none".into());
+        }
         for (i, p) in self.permutations.iter().enumerate() {
             p.check().map_err(|e| format!("permutation {i}: {e}"))?;
             if self.permutations[..i].iter().any(|q| q.file == p.file) {
