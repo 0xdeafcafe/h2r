@@ -188,6 +188,9 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         content_rows::run(app, content_rows::Row::EnginePhysics);
         frames(h, app, 4);
         assert!(app.physics_lab.live());
+        // The rows are as many as the game answers, so its answers would
+        // move what is pressed.
+        app.physics_lab.hold_still();
         let thing = agent_proto::havok::Body { entity: "000000aa".into(), state: "active".into(), object: Some("crate.1".into()), ..Default::default() };
         app.physics_lab.bodies = vec![thing];
         frames(h, app, 2);
@@ -198,13 +201,7 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         assert!(h.scene.find("pane-world-physics>##physics-speed").is_ok());
         app.physics_lab.pick(0);
         frames(h, app, 2);
-        // The list over it is as long as the game answers, so it may move
-        // while it is pressed.
-        for _ in 0..5 {
-            if !app.physics_lab.following() {
-                press(h, app, "pane-world-physics>###physics-latest");
-            }
-        }
+        press(h, app, "pane-world-physics>###physics-latest");
         assert!(app.physics_lab.following());
         press(h, app, "pane-world-physics>###physics-stop");
         assert!(app.physics_lab.subject().is_none());
