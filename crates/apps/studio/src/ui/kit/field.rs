@@ -395,6 +395,15 @@ impl<'a> Combo<'a> {
     /// list opens under the field with a search. `on` past the end is no
     /// choice in effect.
     pub(crate) fn choose(&self, ui: &Ui, options: &[&str], on: usize) -> Option<usize> {
+        self.choose_impl(ui, options, on, None::<fn(f32)>)
+    }
+
+    /// The same choices, with a related control under the list.
+    pub(crate) fn choose_with_footer(&self, ui: &Ui, options: &[&str], on: usize, footer: impl FnOnce(f32)) -> Option<usize> {
+        self.choose_impl(ui, options, on, Some(footer))
+    }
+
+    fn choose_impl(&self, ui: &Ui, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let at = self.face(ui);
         let list = format!("##{}-list", self.id);
         let field = controls::popup_anchor::Rect { min: at.min, max: at.max };
@@ -415,13 +424,24 @@ impl<'a> Combo<'a> {
             picked = picked.or_else(|| super::keys::jump(ui, options.iter().copied(), Some(on)));
         }
         if long {
-            return self.found(ui, &list, options, on).or(picked).filter(|_| self.off.is_none());
+            return self.found(ui, &list, options, on, footer).or(picked).filter(|_| self.off.is_none());
         }
-        if let Some(_list) = menu::popup_over(ui, &list, field, on, options.len()) {
+        let popup = if footer.is_some() {
+            if ui.is_popup_open(&list) {
+                controls::next_popup_size([self.width.max(180.0), 0.0], ui.io().display_size());
+            }
+            menu::popup(ui, &list)
+        } else {
+            menu::popup_over(ui, &list, field, on, options.len())
+        };
+        if let Some(_list) = popup {
             for (n, words) in options.iter().enumerate() {
                 if MenuRow::new(&format!("{}-{n}", self.id), words).radio(n == on).show(ui) {
                     picked = Some(n);
                 }
+            }
+            if let Some(footer) = footer {
+                footer(ui.content_region_avail()[0]);
             }
         }
         picked.filter(|_| self.off.is_none())
@@ -429,7 +449,7 @@ impl<'a> Combo<'a> {
 
     /// The open list of many choices, those with the words typed. Return
     /// picks the first.
-    fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize) -> Option<usize> {
+    fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let _list = menu::popup(ui, list)?;
         let w = self.width.max(200.0);
         let mut typed = TYPED.take().unwrap_or_default();
@@ -438,7 +458,8 @@ impl<'a> Combo<'a> {
             ui.set_keyboard_focus_here();
         }
         search(ui, &format!("{}-find", self.id), Tip::new("Find a choice", "Shows only the choices with these words"), "Find a choice", &mut typed, w);
-        let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        let enter = !opening && (footer.is_none() || ui.is_item_active())
+            && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
         let mut picked = None;
@@ -457,6 +478,9 @@ impl<'a> Combo<'a> {
                 }
             }
         });
+        if let Some(footer) = footer {
+            footer(w);
+        }
         if picked.is_some() {
             ui.close_current_popup();
         }
@@ -704,6 +728,7 @@ pub(crate) struct Number<'a> {
     width: f32,
     speed: f32,
     decimals: usize,
+    usual: Option<f32>,
     unit: &'a str,
     axis: Option<[f32; 4]>,
     ends: Option<[f32; 2]>,
@@ -714,12 +739,18 @@ pub(crate) struct Number<'a> {
 
 impl<'a> Number<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32) -> Self {
-        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", axis: None, ends: None, differs: false, change: Change::None, off: None }
+        Self { id, tip, width, speed: 0.05, decimals: 2, usual: None, unit: "", axis: None, ends: None, differs: false, change: Change::None, off: None }
     }
 
     /// What a point of drag adds, and the places it shows.
     pub(crate) fn step(mut self, speed: f32, decimals: usize) -> Self {
         (self.speed, self.decimals) = (speed, decimals);
+        self
+    }
+
+    /// One click types, a drag scrubs and a double click restores this value.
+    pub(crate) fn usual(mut self, value: f32) -> Self {
+        self.usual = Some(value);
         self
     }
 
@@ -792,7 +823,7 @@ impl<'a> Number<'a> {
             // Only the drawing is clipped. The whole box still scrubs.
             let clip_right = unit_x.filter(|_| !suffix).map_or(max[0], |at| at - space::icon());
             let _clip = dl.clip([x + BORDER, y + 2.0], [(clip_right - BORDER).max(x + BORDER), max[1] - 2.0]);
-            bare(|| theme::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit))
+            bare(|| theme::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit, self.usual.filter(|_| !well.disabled)))
         };
         if moved {
             *value = if let Some([lo, hi]) = self.ends { now.clamp(lo.min(hi), lo.max(hi)) } else { now };

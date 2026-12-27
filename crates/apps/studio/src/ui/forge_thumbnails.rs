@@ -1,4 +1,4 @@
-//! The palette uses the same small offscreen renders as the Studio socket.
+//! Small Forge palette pictures, with object tags in Studio light.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,8 +36,7 @@ fn render_request(row: &Value, map: Option<&str>) -> Option<(&'static str, Value
     let group = tag["group"].as_str()?;
     Some((
         method::MODEL_RENDER,
-        // One a frame, drawn while the palette is scrolled: the quick one.
-        json!({"tag":format!("{group}:{path}"),"map":map?,"size":[64,64],"plain":true}),
+        json!({"tag":format!("{group}:{path}"),"map":map?}),
     ))
 }
 
@@ -69,23 +68,22 @@ impl Thumbnails {
         let key = format!("{PREFIX}{method}{params}");
         if !self.pictures.contains_key(&key) && self.rendered_frame != Some(ui.frame_count()) {
             self.rendered_frame = Some(ui.frame_count());
-            // The decoded pixels live in the cache. Reuse one render target on disk.
-            params["out"] = json!(
-                studio_proto::output_dir()
-                    .join("forge-palette")
-                    .join(format!("preview-{}.png", std::process::id()))
-            );
-            let provider: &mut dyn Provider = if method == method::BLOCKOUT_RENDER {
-                &mut self.blockout
+            let picture = if method == method::MODEL_RENDER {
+                self.models.thumbnail(app, &params, [64, 64]).ok().map(Arc::new)
             } else {
-                &mut self.models
+                // The decoded pixels live in the cache. Reuse the blockout target.
+                params["out"] = json!(
+                    studio_proto::output_dir()
+                        .join("forge-palette")
+                        .join(format!("preview-{}.png", std::process::id()))
+                );
+                self.blockout
+                    .call(app, method, &params)
+                    .and_then(Result::ok)
+                    .and_then(|r| std::fs::read(r["path"].as_str()?).ok())
+                    .and_then(|png| bitmap_edit::decode_png(&png).ok())
+                    .and_then(|(w, h, rgba)| map_cards::picture(w, h, rgba))
             };
-            let picture = provider
-                .call(app, method, &params)
-                .and_then(Result::ok)
-                .and_then(|r| std::fs::read(r["path"].as_str()?).ok())
-                .and_then(|png| bitmap_edit::decode_png(&png).ok())
-                .and_then(|(w, h, rgba)| map_cards::picture(w, h, rgba));
             self.pictures.insert(key.clone(), picture);
         }
         pictures.picture(gpu, &key, self.pictures.get(&key)?.as_ref()?)

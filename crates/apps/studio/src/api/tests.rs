@@ -3675,8 +3675,7 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     );
 }
 
-/// The pictures of an object are in a light by its name, and in the level's
-/// own with none.
+/// The pictures share a named light and a brightness, each with a default.
 #[test]
 fn view_object_light_lists_the_lights_and_picks_one() {
     let t = Temp::new("view-object-light");
@@ -3684,17 +3683,28 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, Value::Null);
     let first = &read["lights"][0];
-    assert_eq!((&first["name"], &first["kind"]), (&json!("Daylight"), &json!("daylight")));
-    assert_eq!(first["way"].as_array().map(Vec::len), Some(3));
-    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight"}));
+    assert_eq!((&first["name"], &first["kind"]), (&json!("Studio"), &json!("studio")));
+    assert!(first["way"].is_null());
+    assert_eq!(read["lights"][1]["way"].as_array().map(Vec::len), Some(3));
+    assert_eq!(read["brightness"], 100.0);
+    let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight", "brightness": 175}));
     assert_eq!(set["light"], "Daylight");
-    for invalid in [json!({"name": "The moon"}), json!({"name": 3})] {
+    assert_eq!(set["brightness"], 175.0);
+    for invalid in [
+        json!({"name": "The moon", "brightness": 150}),
+        json!({"name": 3}),
+        json!({"name": "Studio", "brightness": 24}),
+        json!({"brightness": 401}),
+        json!({"brightness": "200"}),
+    ] {
         let reply = api.call(&mut app, m::VIEW_OBJECT_LIGHT, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.object_light().name, "Daylight");
-    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
+    assert_eq!(app.preview_light.brightness, 175.0);
+    let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null, "brightness": null}));
     assert_eq!(back["light"], read["light"]);
+    assert_eq!(back["brightness"], 100.0);
 }
 
 #[test]

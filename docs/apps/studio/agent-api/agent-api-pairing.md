@@ -963,16 +963,17 @@ One game session per Studio instance, launched or connected locally or through a
   `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
-- **An object's light.** `view.object_light {}` returns `{light, lights,
-  waiting}`: the light the Model, Material, Clip and Preview panes and the card
-  over a tag draw an object in, and every one they can: Daylight, the level's
-  starts, camera points and saved spots, each with its floor's `page`, `base`
-  and `way`, and how `bright` an object is there (null for Daylight and the
-  World view's). `{"name": "Start 2"}` picks one for all of them, `{"name":
-  null}` goes back to the level's own: its first start, or its best-lit spot
-  when that start is in the shade. The first ask reads the level on a
-  worker: ask again while `waiting` is a reason
-  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
+- **An object's light.** `view.object_light {}` returns `{light, brightness,
+  lights, waiting}` for Model, Material, Clip and the tag Preview pane.
+  Studio comes first, then Daylight and the level's spots. A floor gives
+  `page`, `base`, `way` and its measured `bright` where available. Studio's
+  floor fields are null. `{"name": "Studio", "brightness": 125}` sets the
+  shared choice and percentage. A null name restores the backdrop's default,
+  and a null brightness restores 100%. Brightness accepts 25 through 400.
+  Both settings persist. The level is read on a worker, with the reason in
+  `waiting` until its spots are available. Hover cards and thumbnails
+  always use Studio at 100%.
+  [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 - **What moves in an object's picture.** `view.object_time {}` returns
   `{seconds, running}`: the one clock of the glows and sliding textures in those
   same panes. `{"seconds": 2}` stands it there, `{"running": true}` runs it on

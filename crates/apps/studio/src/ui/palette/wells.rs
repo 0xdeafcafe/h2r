@@ -215,7 +215,7 @@ impl Wells {
         if self.visual.is_cold(app, &picture) && cold(&mut self.loading) {
             Visual::loading(ui, h);
         } else {
-            self.visual.draw_in_well(ui, app, &picture, gpu, pictures, "command-pane", h);
+            self.visual.draw_in_well(ui, app, &picture, gpu, pictures, "command-pane", h, true);
         }
         true
     }

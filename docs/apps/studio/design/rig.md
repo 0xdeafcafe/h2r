@@ -8,7 +8,7 @@ Tests: `ui::screens::rig`, `app::rig::bones`, `app::rig::matching`, `api::tests:
 Switch: none.
 
 ```text
- [Pose|Bones|Match] | Turn about [The bone] snap mirror hold | Look [default_nrl]   Show | light [Retail]
+ [Pose|Bones|Match] | snap mirror hold                       Show | Preview settings | light
 +--+------------------------------------------------+  +--------------+
 |to|                                                |  | l_upperarm   |
 |ol|   the character, his bones over him,           |  |  place, hold |
@@ -53,7 +53,8 @@ he looks, for characters whose skeleton has a face.
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
 The bones, the views and the way to the **Light and background** pane are in
-**Show**. How a pose is kept, mirrored, lit and drawn is in
+**Show**. **Preview settings** holds **Backdrop**, **Lit by** and **Turn about**.
+How a pose is kept, mirrored, lit and drawn is in
 [pose-studio.md](../pose-studio.md).
 
 ### Not in Pose yet
@@ -98,7 +99,7 @@ drawn with the old one.
 
 ## Match
 
-For a clip made on another skeleton. **From** opens a `.glb` or a `.gltf` and
+For a clip made on another skeleton. In **Preview settings**, **From** opens a `.glb` or a `.gltf` and
 has the last eight opened, **Clip** picks one of the file's, and the player
 plays it on him. Only the bones the clip moves are listed.
 

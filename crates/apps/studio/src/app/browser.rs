@@ -835,6 +835,7 @@ pub struct App {
     pub(crate) art_reads: art_reads::ArtReads,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -993,6 +994,7 @@ impl App {
             new_asset: Default::default(),
             art_reads: Default::default(),
             object_clock: Default::default(),
+            preview_light: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
             preview_level: Default::default(),

@@ -9,7 +9,7 @@ Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tes
 Switch: none.
 
 ```text
- pick move turn size | [From the level|From outside] | Standing at [the middle v] | > Run the day       [Build]
+ pick move turn size | Preview settings | > Run the day                   Show | Light | [Build]
 +------------------+-------------------------------------------+-------------------+
 | In this sky  + v |                                           | [Picked] [Sky]    |
 | [search        ] |                                           |  picture    [swap]|
@@ -216,7 +216,8 @@ A drag is one step of Undo (`App::sky_hold`, `sky_pull`, `sky_let_go`): each
 move works out the whole sky it wants from the one there was when it began and
 sends what differs.
 
-**From the level** is the picture the World has, drawn by the game's own
+**View** and **Standing at** are in **Preview settings**. **From the level**
+is the picture the World has, drawn by the game's own
 renderer with nothing of the World's tools over it (`Viewport::bare`), from the
 place **Standing at** names: the middle, or one of the level's starts. The
 World has its own view back when another page is in front. Where there is no

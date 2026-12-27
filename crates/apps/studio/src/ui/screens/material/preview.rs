@@ -26,11 +26,12 @@ use crate::app::art_reads::{Got, MapKey};
 use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shape, Shown, Target};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::{Stage, StageHit};
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::screens::lit_by;
 use crate::ui::screens::parts::{objects, texels};
 use crate::ui::shell::Cx;
 use crate::ui::tags::restart::OrbitRecord;
@@ -440,93 +441,87 @@ impl Preview {
     /// picture; the room left for that, the cursor at its corner. `swing` is
     /// how long what moves in a material of the disc takes to come round.
     fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, hurts: bool, swing: Option<f64>) -> [f32; 2] {
-        const LIGHT_W: f32 = 76.0;
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let top = ui.cursor_screen_pos()[1];
         let [w, h] = cx.room;
         if ours && self.playing {
             self.seconds += ui.io().delta_time();
         }
-        let gap = space::ICON;
-        // The page has no renderer to light a material of the disc with.
-        let light = if ours || cfg!(feature = "native") { LIGHT_W + gap } else { 0.0 };
-        let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
-        ui.set_cursor_screen_pos([x + gap, y + gap]);
+        let parts = if ours { self.materials() } else { Vec::new() };
+        let mut labels = vec!["Shown on", "Backdrop"];
+        labels.extend(if ours { &["Light"][..] } else { &["Lit from", "Brightness"][..] });
+        labels.extend((parts.len() > 1).then_some("Goes on"));
+        labels.extend(swing.map(|_| "Time"));
+        if hurts {
+            labels.extend(["Health", "Shield"]);
+        }
+        let rows = Settings::new(ui, &labels).with_tools();
         let shown = if ours || self.chosen { on_words(cx.app, self.on) } else { "Finding what has it\u{2026}".to_owned() };
-        let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
         let mut to = None;
-        Combo::new("material-on", tip, &shown, on_w).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
+        let mut toggled = false;
+        let playing = if ours { self.playing } else { swing.is_some() && cx.app.object_clock.runs() };
+        let play = if playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
+        let still = (!ours && swing.is_none()).then_some("Nothing in it moves by itself");
+        rows.show_with(ui, "Shown on", |width| {
+            let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
+            Combo::new("material-on", tip, &shown, width).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
+        }, || {
+            toggled = Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(playing).off(still).show(ui);
+        });
         if let Some(to) = to {
             self.stand_on(to);
             (self.chosen, self.by_itself) = (true, false);
         }
-        ui.set_cursor_screen_pos([x + gap + on_w + gap, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-        let playing = if ours { self.playing } else { swing.is_some() && cx.app.object_clock.runs() };
-        let play = if playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
-        let still = (!ours && swing.is_none()).then_some("Nothing in it moves by itself");
-        if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(playing).off(still).show(ui) {
+        if toggled {
             if ours {
                 self.playing = !playing;
             } else {
                 cx.app.object_clock.run(!playing);
             }
         }
-        ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
-        #[cfg(feature = "native")]
-        if !ours {
-            super::super::lit_by::lit_from(cx, "material-lit-from", LIGHT_W, crate::ui::kit::tips::Bound::None, false);
-        }
+        rows.show(ui, "Backdrop", |width| lit_by::backdrop(cx, "material-backdrop", width));
         if ours {
             let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
             let tip = Tip::new("Light", "What lights the preview. A level has its own");
-            if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], LIGHT_W).icon(Icon::Light).choose(ui, &Light::WORDS, on) {
+            if let Some(n) = rows.show(ui, "Light", |width| {
+                Combo::new("material-light", tip, Light::WORDS[on], width).icon(Icon::Light).choose(ui, &Light::WORDS, on)
+            }) {
                 self.light = Light::ALL[n];
             }
+        } else {
+            rows.show(ui, "Lit from", |width| lit_by::lit_from(cx, "material-lit-from", width, Bound::None, false));
+            rows.show(ui, "Brightness", |width| lit_by::brightness(cx, "material-brightness", width));
         }
-        let mut top = y + size::PANE_TOOLS;
-        ui.set_cursor_screen_pos([x + gap, top]);
-        crate::ui::kit::bar::word(ui, "Backdrop");
-        let _ = super::super::lit_by::backdrop(cx, "material-backdrop", super::super::lit_by::BACKDROP_W.min((w - 84.0).max(size::TOOL)));
-        top += size::PANE_TOOLS;
-        if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
-            top += size::PROPERTY;
+        if parts.len() > 1 {
+            let names: Vec<_> = std::iter::once("Every part").chain(parts.iter().map(|(_, words)| words.as_str())).collect();
+            let on = self.part.and_then(|m| parts.iter().position(|(id, _)| *id == m)).map_or(0, |n| n + 1);
+            let tip = Tip::new("Goes on", "Which parts wear this material");
+            if let Some(n) = rows.show(ui, "Goes on", |width| {
+                Combo::new("material-part", tip, names[on], width).choose(ui, &names, on)
+            }) {
+                self.part = n.checked_sub(1).map(|p| parts[p].0);
+            }
         }
         if let Some(swing) = swing {
-            ui.set_cursor_screen_pos([x + gap, top]);
-            super::super::lit_by::time_field(cx, "material-time", w - 2.0 * gap, swing);
-            top += size::PROPERTY;
+            rows.show(ui, "Time", |width| lit_by::time_field(cx, "material-time", width, swing));
         }
         if hurts {
-            let each = ((w - 3.0 * gap) * 0.5).max(1.0);
             for (n, (id, name, does)) in [("material-health", "Health", "How whole the object is, 1 to 0"), ("material-shield", "Shield", "How full its shield is, 1 to 0")].into_iter().enumerate() {
-                ui.set_cursor_screen_pos([x + gap + n as f32 * (each + gap), top]);
-                Number::new(id, Tip::new(name, does), each).unit(name).ends([0.0, 1.0]).step(0.01, 2).show(ui, &mut self.hurt[n]);
+                rows.show(ui, name, |width| {
+                    Number::new(id, Tip::new(name, does), width).ends([0.0, 1.0]).step(0.01, 2).show(ui, &mut self.hurt[n])
+                });
             }
-            top += size::PROPERTY;
         }
-        ui.set_cursor_screen_pos([x, top]);
-        [w.max(1.0), (h - (top - y)).max(LEAST)]
+        [w.max(1.0), (h - (ui.cursor_screen_pos()[1] - top)).max(LEAST)]
     }
 
-    /// Which of the object's materials a graph goes on. Whether there is a
-    /// choice.
-    fn parts(&mut self, ui: &Ui, at: [f32; 2], w: f32) -> bool {
-        let Some((_, Ok((_, mesh)))) = &self.stand else { return false };
+    /// The object's parts a graph can go on, by material.
+    fn materials(&self) -> Vec<(u16, String)> {
+        let Some((_, Ok((_, mesh)))) = &self.stand else { return Vec::new() };
         let mut materials: Vec<u16> = mesh.parts.iter().map(|p| p.material).collect();
         materials.sort_unstable();
         materials.dedup();
-        if materials.len() < 2 {
-            return false;
-        }
-        let names: Vec<String> = std::iter::once("Every part".to_owned()).chain(materials.iter().map(|m| part_words(mesh, *m))).collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let on = self.part.and_then(|p| materials.iter().position(|m| *m == p)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos(at);
-        let tip = Tip::new("Goes on", "Which of the object's parts have the material. The rest keep their own");
-        if let Some(n) = Combo::new("material-part", tip, names[on], w).choose(ui, &names, on) {
-            self.part = n.checked_sub(1).and_then(|n| materials.get(n)).copied();
-        }
-        true
+        materials.into_iter().map(|m| (m, part_words(mesh, m))).collect()
     }
 
     /// The list of what there is to show it on. The one picked.

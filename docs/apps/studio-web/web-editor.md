@@ -512,6 +512,11 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 Undo is Ctrl or Cmd Z, redo Shift+Z or Y, except while a text field has focus. They step the map's one timeline, its placements and its tags together, as in `h2studio`; the ground has its own while Ground or Paint is in hand, water has its own while Water is, the sky and the time of day have theirs while Sky is, and a material of your own, the script or a sound in front has one too. The panes start in the same places every visit.
 
+Object previews share **Backdrop**, **Lit from** and **Brightness**.
+Grid and Plain default to Studio. Level defaults to the level's sun and sky.
+The browser remembers all three settings.
+[Preview lighting](../studio/level-lights.md#the-light-of-an-objects-picture)
+
 ## One command set
 
 | Method | Params | Answers |

@@ -42,9 +42,10 @@ use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Tool, check};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::{keys, run, tabs};
@@ -63,10 +64,7 @@ const OFFERED_SMALL: &str = "The pieces don't fit at their size. The pane has wh
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
 const ONE_POINT: &str = "One point has no size. Pick two or more to turn or size them";
-const MATERIAL_W: f32 = 150.0;
-const PICTURE_W: f32 = 120.0;
 /// More pictures than this are a list, not a switch.
-const SWITCHED: usize = 4;
 /// How far from the ends of the room the line between two pictures stays.
 const LINE_ENDS: [f32; 2] = [0.04, 0.9];
 /// How wide the slider for a brighter picture is.
@@ -1190,58 +1188,58 @@ impl Lay {
         cx.studio.map_list.picture(cx.gpu, "model-under", &solid)
     }
 
-    /// The bar's own: which picture, and what the model wears.
+    /// What a press picks in the Wrap view.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
-        let made = &read.made;
-        let Some(now) = settled(self.material, made) else { return bar::word(ui, "Nothing it shows has a material") };
-        let sheets = &made[now].sheets;
+        if settled(self.material, &read.made).is_none() {
+            return bar::word(ui, "Nothing it shows has a material");
+        }
         let on = MODES.iter().position(|m| m.2 == self.mode).unwrap_or(0);
-        let to = tabs::switch(ui, "model-lay-mode", &MODES.map(|(word, does, ..)| (word, does)), on).map(|n| MODES[n].2);
-        bar::gap(ui);
+        if let Some(n) = tabs::switch(ui, "model-lay-mode", &MODES.map(|(word, does, ..)| (word, does)), on) {
+            self.go_to(MODES[n].2);
+        }
+    }
+
+    /// The texture and how to see it, with the other preview settings.
+    pub(super) fn settings(&mut self, cx: &mut Cx<'_, '_>, rows: &Settings) {
+        let ui = cx.ui;
+        let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
+        let made = &read.made;
+        let Some(now) = settled(self.material, made) else { return };
+        let sheets = &made[now].sheets;
         if made.len() > 1 {
             let names: Vec<&str> = made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
-            let tip = Tip::new("Material", "Which of its materials this is about. Picking a part or a face brings its own");
-            if let Some(n) = Combo::new("model-lay-material", tip, names[now], MATERIAL_W).bar().icon(Icon::Material).choose(ui, &names, now) {
+            let tip = Tip::new("Material", "The material whose texture is shown");
+            if let Some(n) = rows.show(ui, "Material", |width| {
+                Combo::new("model-lay-material", tip, names[now], width).icon(Icon::Material).choose(ui, &names, now)
+            }) {
                 (self.material, self.picked) = (Some(made[n].material), None);
             }
-            bar::gap(ui);
         }
-        let mut sheet = None;
-        let mut wears = None;
-        bar::word(ui, "Wearing");
         let on = WEARING.iter().position(|w| w.2 == self.ways.look).unwrap_or(0);
-        if let Some(n) = tabs::switch(ui, "model-lay-wearing", &WEARING.map(|(word, does, _)| (word, does)), on) {
-            wears = Some(WEARING[n].2);
-        }
+        let tip = Tip::new("Wearing", "How the texture is shown on the model");
+        let names = WEARING.map(|(word, _, _)| word);
+        let wears = rows.show(ui, "Wearing", |width| Combo::new("model-lay-wearing", tip, names[on], width).choose(ui, &names, on));
         if sheets.len() > 1 {
-            bar::gap(ui);
-            bar::word(ui, "Sheet");
             let on = place_of(sheets, self.sheet.as_deref());
-            let does = "Which of the material's pictures is flat at the right. One wrap serves all of them. V goes to the next";
-            let words: Vec<(&str, &str)> = sheets.iter().map(|s| (sheet_word(&s.name), does)).collect();
-            let to = if words.len() <= SWITCHED {
-                tabs::switch(ui, "model-lay-sheet", &words, on)
-            } else {
-                let names: Vec<&str> = words.iter().map(|w| w.0).collect();
-                Combo::new("model-lay-picture", Tip::new("Sheet", does), names[on], PICTURE_W).bar().choose(ui, &names, on)
-            };
-            sheet = to.map(|n| sheets[n].name.clone());
-            ui.same_line_with_spacing(0.0, space::WORD);
+            let tip = Tip::new("Sheet", "Which of the material's pictures is flat at the right").key(Bound::Own("V"));
+            let names: Vec<&str> = sheets.iter().map(|s| sheet_word(&s.name)).collect();
+            if let Some(n) = rows.show(ui, "Sheet", |width| Combo::new("model-lay-picture", tip, names[on], width).choose(ui, &names, on)) {
+                self.sheet = Some(sheets[n].name.clone());
+            }
             let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
             let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
-            let mut both = self.compares && none.is_none();
-            if bar::centred(ui, size::CHECK, || check(ui, "model-lay-compare", &tip, &mut both, false, none)) {
-                self.compares = both;
+            let names = ["Off", "On"];
+            let on = usize::from(self.compares && none.is_none());
+            if let Some(n) = rows.show(ui, "Compare", |width| {
+                Combo::new("model-lay-compare", tip, names[on], width).off(none).choose(ui, &names, on)
+            }) {
+                self.compares = n == 1;
             }
         }
-        self.sheet = sheet.or(self.sheet.take());
-        if let Some(mode) = to {
-            self.go_to(mode);
-        }
-        if let Some(look) = wears {
-            self.wear(cx, look);
+        if let Some(n) = wears {
+            self.wear(cx, WEARING[n].2);
         }
     }
 

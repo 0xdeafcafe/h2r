@@ -53,7 +53,11 @@ pub(super) fn panes(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             ("Tabs.", "Panes that share the place. They drag out."),
         ],
     );
-    tooltips(ui, [prose_x + prose_width + GAP, at[1]]);
+    let examples_x = prose_x + prose_width + GAP;
+    tooltips(ui, [examples_x, at[1]]);
+    ui.set_cursor_screen_pos([examples_x, at[1] + 240.0]);
+    ui.text("Preview settings");
+    super::preview_settings(ui, &mut 0, &mut 100.0);
     end_at(ui, [at[0], at[1] + frame_height]);
 }
 

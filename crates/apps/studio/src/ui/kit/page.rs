@@ -131,6 +131,8 @@ struct Sample {
     search: String,
     number: f32,
     angle: f32,
+    preview_light: usize,
+    brightness: f32,
     vector: [f32; 3],
     colour: [f32; 3],
     colours: colours::Colours,
@@ -174,6 +176,8 @@ impl Default for Sample {
             search: String::new(),
             number: 2.4,
             angle: 90.0,
+            preview_light: 0,
+            brightness: 100.0,
             vector: [0.0, -1.8, 0.9],
             colour: [0.0, 0.48, 0.8],
             colours: colours::Colours::default(),
@@ -912,6 +916,8 @@ fn panes(ui: &Ui, s: &mut Sample) {
     ui.set_cursor_screen_pos([px + s.split, py]);
     Splitter { id: "kit-splitter", upright: true, length: 100.0 + size::PANE_TITLE, after: false, usual: &[200.0, 260.0], ends: [120.0, 400.0] }.show(ui, &mut s.split);
     end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::edge()]);
+    heading(ui, "Preview settings");
+    preview_settings(ui, &mut s.preview_light, &mut s.brightness);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
     theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
@@ -958,6 +964,28 @@ fn panes(ui: &Ui, s: &mut Sample) {
         for (n, (icon, name)) in [(Icon::Select, "Select"), (Icon::Move, "Move"), (Icon::Rotate, "Rotate"), (Icon::Scale, "Scale"), (Icon::Add, "Add"), (Icon::Path, "Path"), (Icon::Ground, "Ground")].into_iter().enumerate() {
             Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").on(n == 1).more().show(ui);
         }
+    });
+}
+
+/// One narrow preview pane's settings, also shown on the component sheet.
+fn preview_settings(ui: &Ui, light: &mut usize, brightness: &mut f32) {
+    let names = ["Lit from", "Brightness"];
+    let size = [240.0, form::Settings::height(names.len())];
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+    pane::ground(ui, size, false);
+    super::touch::still(ui, "kit-preview-settings", size, || {
+        let rows = form::Settings::new(ui, &names);
+        rows.show(ui, "Lit from", |width| {
+            let lights = ["Studio", "Daylight"];
+            let tip = Tip::new("Lit from", "Chooses the light for the picture");
+            if let Some(n) = Combo::new("kit-preview-light", tip, lights[*light], width).choose(ui, &lights, *light) {
+                *light = n;
+            }
+        });
+        rows.show(ui, "Brightness", |width| {
+            let tip = Tip::new("Brightness", "Sets how much light reaches the object");
+            Number::new("kit-preview-brightness", tip, width).step(1.0, 0).unit("%").ends([25.0, 400.0]).show(ui, brightness);
+        });
     });
 }
 

@@ -54,6 +54,7 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
 | Property pane | label 100, value to the edge, 8 for its mark |
+| Preview settings | 26 high, label measured across the group, field to the shared right edge |
 | Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
 | Gap between panes | 4 |
 | Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
@@ -224,6 +225,11 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.sr` `.sr.fo` | Search | 24, full width, 8 left, 4 right and gap, line, dim, link edge and text on focus | 24 with 9 and 5 including border. 14 magnifier changes to clear. Count and clear reserve their width | `field.rs:581`, `bar.rs:255` |
 
 ### Forms, rows and tables
+
+Preview settings use `form::Settings`. The group measures its longest
+name and sets the same field edges for every row. It follows the pane's
+inset, and a group with tools keeps a slot beside the fields. A preview
+bar can open the same rows from its **Preview settings** button.
 
 | Component | Property | Drawing | Real | File and line |
 |---|---|---|---|---|

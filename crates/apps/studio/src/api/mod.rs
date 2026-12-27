@@ -1455,10 +1455,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_OBJECT_LIGHT,
-        "What the pictures of an object are lit by (the Model, Material, Clip and Preview panes, and the card over a tag): the floor of a spot on the open level, by the map's own light rules, or Daylight. With no name it reads; a name of lights picks one, null goes back to the level's first start (Daylight with no level). The level is read on the first ask: waiting says so, and lights has Daylight alone until it is in. page, base and way are the lightmap and base map of the floor and where its light is from",
-        r#"{"name?":"string (of lights, any case)|null"}"#,
-        r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
-        r#"{"name":"Daylight"}"#,
+        "Read or set the light and brightness shared by Studio object previews. A name from lights picks one, null restores the backdrop default: Studio on Grid or Plain and a level spot on Level. Brightness is 25 to 400 percent, with 100 as the default. Both settings are saved. Small pictures use Studio at 100 percent",
+        r#"{"name?":"string (of lights, any case)|null","brightness?":"number (25 to 400 percent)|null (100 percent)"}"#,
+        r#"{"light":"string","brightness":"number (percent)","lights":"[{name, kind: studio|daylight|start|camera|world|saved, page, base, way, bright}]","waiting":"string|null (why the level gives none)"}"#,
+        r#"{"name":"Studio","brightness":125}"#,
     ),
     def(
         m::VIEW_OBJECT_TIME,

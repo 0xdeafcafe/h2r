@@ -59,6 +59,10 @@ impl Editor {
         self.app.model_view.backdrop
     }
 
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        &mut self.app.preview_light
+    }
+
     pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
         self.app.model_view.backdrop = backdrop;
         self.app.pose.background = backdrop.background();
