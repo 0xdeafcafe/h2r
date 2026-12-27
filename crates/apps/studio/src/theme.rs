@@ -2004,7 +2004,7 @@ pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
 /// the popup since its contents are already in this window's draw list.
 /// The falloff samples a 12 point CSS blur (sigma 6) at one point steps.
 fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
-    for step in 0..18 {
+    for step in -4..18 {
         let d = step as f32;
         // The shifted rectangle may start inside the window at the top.
         let top = y + 4.0 - d;
@@ -2019,7 +2019,7 @@ fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
         slab(x - d, top, x, bottom);
         slab(r, top, r + d, bottom);
         slab(x, top, r, y);
-        slab(x, b, r, bottom);
+        slab(x.max(x - d), b, r.min(r + d), bottom);
     }
 }
 
@@ -2171,6 +2171,16 @@ impl PaintCircle<'_> {
 }
 
 impl Paint {
+    /// Paint an atlas cell on this list, even when opening a combo has
+    /// already made the popup the current window.
+    pub(crate) fn image(&self, id: dear_imgui_rs::TextureId, a: [f32; 2], b: [f32; 2], from: [f32; 2], to: [f32; 2], tint: [f32; 4]) {
+        use dear_imgui_rs::sys;
+        let texture = sys::ImTextureRef { _TexData: std::ptr::null_mut(), _TexID: id.into() };
+        // SAFETY: the application-owned atlas and the draw list both
+        // live through rendering this frame.
+        unsafe { sys::ImDrawList_AddImage(self.0, texture, v2(a), v2(b), v2(from), v2(to), u32_colour(tint)) };
+    }
+
     /// A one point square rule, wholly inside the box. Four filled strips
     /// avoid the half-point inset and AA fringe of ImDrawList::AddRect.
     pub(crate) fn outline(&self, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
@@ -2567,7 +2577,17 @@ fn paint_face_at_radius(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Pre
     let (h, p) = motion::item_states(s.hovered, s.held);
     let (fill, border) = eased_face(face, s.selected, h, p);
     if let Some(fill) = fill {
-        dl.add_rect(a, b, ink(fill)).rounding(radius).filled(true).build();
+        let ramp = match face {
+            Face::Raised => Some(crate::ui::kit::tokens::BUTTON_GRADIENT),
+            Face::Primary => Some(crate::ui::kit::tokens::PRIMARY_GRADIENT),
+            _ => None,
+        };
+        if let Some([top, foot]) = ramp {
+            let at = |colour| ink(motion::blend(colour, fill, h.max(p)));
+            dl.add_rect_down(a, b, at(top), at(foot));
+        } else {
+            dl.add_rect(a, b, ink(fill)).rounding(radius).filled(true).build();
+        }
     }
     if let Some(border) = border {
         dl.outline(a, b, ink(border));
@@ -3000,23 +3020,15 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], does: &[&str], on: &mut usiz
     if items.len() < 2 {
         return false;
     }
-    let mut changed = false;
-    ui.group(|| {
-        for (i, text) in items.iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, SEGMENT_GAP);
-            }
-            let clicked = nav_tab(ui, &format!("{text}###{id}-{i}"), i == *on);
-            if let Some(does) = does.get(i) {
-                tips::says(ui, does);
-            }
-            if clicked && i != *on {
-                *on = i;
-                changed = true;
-            }
-        }
-    });
-    changed
+    let choices: Vec<_> = items.iter().enumerate().map(|(i, &word)| (word, does.get(i).copied().unwrap_or(""))).collect();
+    let mut selected = None;
+    ui.group(|| selected = crate::ui::kit::tabs::switch(ui, id, &choices, *on));
+    if let Some(next) = selected.filter(|i| *i != *on) {
+        *on = next;
+        true
+    } else {
+        false
+    }
 }
 
 /// A text button with no fill at rest (a named tool): the hover fill,
@@ -3412,15 +3424,8 @@ pub(crate) fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     paint().outline(ui.item_rect_min(), ui.item_rect_max(), ink(colour));
 }
 
-fn focus_ring_at_radius(ui: &Ui, colour: [f32; 4], radius: f32) {
-    let [x0, y0] = ui.item_rect_min();
-    let [x1, y1] = ui.item_rect_max();
-    let inset = FOCUS_RING_W * 0.5;
-    paint()
-        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(radius)
-        .thickness(FOCUS_RING_W)
-        .build();
+fn focus_ring_at_radius(ui: &Ui, colour: [f32; 4], _radius: f32) {
+    focus_ring_ink(ui, colour);
 }
 
 /// A primary button needs the same contrast for page keys and native navigation.
@@ -5236,9 +5241,8 @@ pub fn active_field_ring() {
         }
         let layer = g.NavLayer.clamp(0, 1) as usize;
         let (r, off) = ((*w).NavRectRel[layer], (*w).DC.CursorStartPos);
-        let inset = 0.0;
-        let a = [r.Min.x + off.x + inset, r.Min.y + off.y + inset];
-        let b = [r.Max.x + off.x - inset, r.Max.y + off.y - inset];
+        let a = [r.Min.x + off.x, r.Min.y + off.y];
+        let b = [r.Max.x + off.x, r.Max.y + off.y];
         if b[0] <= a[0] || b[1] <= a[1] {
             return;
         }
