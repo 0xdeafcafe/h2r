@@ -796,6 +796,9 @@ impl UiScreens {
             && let Some(text) = self.edit.ours.changed_file(screen)
         {
             files.push((format!("{screen}.yaml"), text.into_bytes()));
+            // It does not read without the parts it has.
+            let parts = self.edit.ours.changed_parts();
+            files.extend(parts.map(|text| ("parts.yaml".to_owned(), text.into_bytes())));
         }
         Ok(files)
     }

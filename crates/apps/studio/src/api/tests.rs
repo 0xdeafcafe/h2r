@@ -1285,6 +1285,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MENUS_TYPE
         | m::MENUS_MEND
         | m::MENUS_USE
+        | m::MENUS_PART
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);

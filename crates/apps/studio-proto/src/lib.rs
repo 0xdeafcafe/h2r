@@ -1644,6 +1644,8 @@ pub mod method {
     pub const MENUS_VIEWS: &str = "menus.views";
     pub const MENUS_ICONS: &str = "menus.icons";
     pub const MENUS_USE: &str = "menus.use";
+    pub const MENUS_PARTS: &str = "menus.parts";
+    pub const MENUS_PART: &str = "menus.part";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";

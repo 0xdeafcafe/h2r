@@ -176,6 +176,7 @@ mod tests {
             anchor: hud_edit::shapes::Anchor::Centre,
             text: Some("108".into()),
             notes: Vec::new(),
+            part: None,
         }
     }
 

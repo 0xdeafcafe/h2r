@@ -1,6 +1,6 @@
 # Kit parts: a few pieces drawn together, by name
 
-Status: Built. Studio's Kit tab: design.
+Status: Built. Studio puts them on a screen and makes new ones ([Menus and HUD](../../apps/studio/design/hud-ui.md#parts)).
 Code: `content/ui/parts.yaml`, `crates/extensions/game-core/src/ui_kit/parts.rs`. Tests: `ui_kit::parts::tests`, `an_icon_on_a_page_has_a_block_of_the_games`.
 
 A [view](ui-views.md) places a whole screen. A part is smaller: a label and

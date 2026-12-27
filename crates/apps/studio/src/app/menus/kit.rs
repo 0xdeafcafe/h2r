@@ -4,7 +4,7 @@
 //! and on a HUD it takes the place of the picture of the piece picked, as one
 //! undo step.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,9 +12,11 @@ use serde_json::json;
 
 use super::Front;
 use crate::app::map_pack::Picture;
+use crate::app::menus::parts::corner;
 use crate::app::pieces::{Sort, key_of};
 use crate::app::screen_kit::ui_kit::dialog;
 use crate::app::screen_kit::ui_kit::icons::{self, Art, Icon};
+use crate::app::screen_kit::ui_kit::parts;
 use crate::app::screen_kit::ui_kit::preview::retail_block;
 use crate::app::tag_doc::ManyWrites;
 use crate::app::ui_screens::edit::EditAction;
@@ -34,6 +36,8 @@ pub enum IconTo {
     Piece(String),
     /// The end of the words of this piece.
     Text(String),
+    /// The page itself, its top left corner here, from the middle.
+    Page([i16; 2]),
 }
 
 impl IconTo {
@@ -43,6 +47,7 @@ impl IconTo {
             Self::Header => "Puts it in the dialog's header",
             Self::Piece(_) => "The piece draws it in place of its picture",
             Self::Text(_) => "Puts it at the end of the text",
+            Self::Page(_) => "Puts it on the page, to move and copy as a piece",
         }
     }
 }
@@ -52,38 +57,88 @@ pub fn in_header(icon: &Icon) -> bool {
     dialog::icon::check(&icon.name).is_ok()
 }
 
-fn on_ours(app: &mut App, screen: &str, icon: &Icon, piece: Option<&str>) -> Result<IconTo, String> {
-    let doc = app.ui_screens.edit.ours.doc(screen)?;
-    if matches!(icon.art, Art::Glyph(_)) {
-        let id = piece.ok_or("Pick a text first. This is a character of the game's font, and goes into words")?;
-        let words = doc.widget(id).and_then(|w| w.text.as_deref());
-        return words.map(|_| IconTo::Text(id.to_owned())).ok_or_else(|| "The piece picked has no words in its file to put it in. Pick a text".to_owned());
+/// Whether the game can draw `icon` on a page: one of its menus has the
+/// picture, or its font the character.
+fn on_page(icon: &Icon) -> bool {
+    match &icon.art {
+        Art::Glyph(_) => true,
+        Art::Picture { tag, .. } => parts::BLOCKS.iter().any(|b| b.tag.eq_ignore_ascii_case(tag)),
     }
-    if doc.settings.is_none() {
-        return Err("On a screen of ours a picture goes in the header of a settings dialog, which this is not".to_owned());
-    }
-    if !in_header(icon) {
-        return Err("A dialog's header shows the pictures of game types and settings. Turn on Fits the header to see them".to_owned());
-    }
-    Ok(IconTo::Header)
 }
 
-/// What the Kit pane is asked to show: its icons or its views, and which.
+/// Where in the words of piece `id` the kit puts a character.
+fn in_words(id: &str) -> parts::IconTo {
+    let row = id.strip_suffix(".label").filter(|row| row.starts_with("row."));
+    match row {
+        Some(row) => parts::IconTo::Row { id: row.to_owned(), end: true },
+        None => parts::IconTo::Widget { id: id.to_owned(), end: true },
+    }
+}
+
+/// `at` is where the pointer is, in pixels of the picture.
+fn on_ours(app: &mut App, front: &Front, screen: &str, icon: &Icon, piece: Option<&str>, at: Option<[f32; 2]>) -> Result<IconTo, String> {
+    let text = piece.and_then(|id| app.pieces(front)?.iter().find(|p| p.id == id && p.text.is_some()).cloned());
+    let doc = app.ui_screens.edit.ours.doc(screen)?;
+    if let (Art::Glyph(_), Some(text)) = (&icon.art, text) {
+        // The words of a part are changed as words are.
+        if text.part.is_none() {
+            doc.with_icon(&icon.name, &in_words(&text.id))?;
+        }
+        return Ok(IconTo::Text(text.id));
+    }
+    if doc.settings.is_some() {
+        if !in_header(icon) {
+            return Err("A dialog's header shows the pictures of game types and settings. Turn on Fits the header to see them".to_owned());
+        }
+        return Ok(IconTo::Header);
+    }
+    if !on_page(icon) {
+        return Err("No menu of the game has this picture, so the game can't draw it on a page".to_owned());
+    }
+    let to = at.map_or_else(|| app.menus_room(front, icon.size), |at| corner(icon.size, at));
+    app.ui_screens.edit.ours.doc(screen)?.with_icon(&icon.name, &parts::IconTo::Page(to))?;
+    Ok(IconTo::Page(to))
+}
+
+/// What the Kit pane has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Views,
+    Parts,
+    Icons,
+}
+
+impl Tab {
+    pub const ALL: [Self; 3] = [Self::Views, Self::Parts, Self::Icons];
+
+    /// The word the calls use.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Views => "views",
+            Self::Parts => "parts",
+            Self::Icons => "icons",
+        }
+    }
+}
+
+/// What the Kit pane is asked to show, and which of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
-    pub icons: bool,
+    pub tab: Tab,
     pub name: Option<String>,
 }
 
 impl App {
-    /// Where `icon` goes on `front`, `piece` the one picked on it.
-    pub fn menus_icon_to(&mut self, front: Option<&Front>, piece: Option<&str>, icon: &Icon) -> Result<IconTo, String> {
+    /// Where `icon` goes on `front`, `piece` the one picked on it and `at`
+    /// where on the picture it is dropped.
+    pub fn menus_icon_to(&mut self, front: Option<&Front>, piece: Option<&str>, at: Option<[f32; 2]>, icon: &Icon) -> Result<IconTo, String> {
         let front = front.ok_or("Pick a screen or a HUD first")?;
         if let Some(why) = self.flat_refusal(front) {
             return Err(why);
         }
         match front {
-            Front::Ours(screen) => return on_ours(self, screen, icon, piece),
+            Front::Ours(screen) => return on_ours(self, front, screen, icon, piece, at),
             Front::Package(_) => return Err("A HUD of a package draws the pictures its file has. Properties lists them".to_owned()),
             Front::Parts => return Err("This has no pieces to put it on".to_owned()),
             Front::Menu(_) | Front::Hud(_) => {}
@@ -111,25 +166,41 @@ impl App {
     pub fn menus_icons_for(&mut self, front: Option<&Front>, piece: Option<&str>) -> HashSet<&'static str> {
         let of_map = matches!(front, Some(Front::Menu(_) | Front::Hud(_)));
         let there: HashSet<String> = if of_map { self.shown_tags().tags().iter().filter(|t| &t.group.0 == b"bitm").map(|t| t.name.clone()).collect() } else { HashSet::new() };
-        // Of a map, what goes for one picture it has goes for all of them.
-        let mut goes = None;
-        let mut fits = |icon: &'static Icon| match &icon.art {
-            Art::Picture { tag, .. } if of_map => there.contains(tag) && *goes.get_or_insert_with(|| self.menus_icon_to(front, piece, icon).is_ok()),
-            _ => self.menus_icon_to(front, piece, icon).is_ok(),
+        let settings = self.menus_settings(front);
+        // What goes for one picture, or one character, goes for all of them.
+        let mut goes: HashMap<bool, bool> = HashMap::new();
+        let mut fits = |icon: &'static Icon| {
+            let glyph = matches!(icon.art, Art::Glyph(_));
+            let has = match &icon.art {
+                Art::Picture { tag, .. } if of_map => there.contains(tag),
+                Art::Picture { .. } if settings => in_header(icon),
+                _ => on_page(icon),
+            };
+            has && *goes.entry(glyph).or_insert_with(|| self.menus_icon_to(front, piece, None, icon).is_ok())
         };
         icons::all().iter().filter(|icon| fits(*icon)).map(|icon| icon.name.as_str()).collect()
     }
 
-    /// Puts icon `name` on `front`, on `piece` where it goes on one. What was
-    /// done with it.
-    pub(crate) fn menus_use_icon(&mut self, front: &Front, piece: Option<&str>, name: &str) -> Result<(), String> {
+    /// `front` is a settings dialog of ours, whose header has a picture.
+    pub fn menus_settings(&mut self, front: Option<&Front>) -> bool {
+        let Some(Front::Ours(screen)) = front else { return false };
+        self.ui_screens.edit.ours.doc(screen).is_ok_and(|doc| doc.settings.is_some())
+    }
+
+    /// Puts icon `name` on `front`: on `piece` where it goes on one, or on
+    /// the page at `at`.
+    pub(crate) fn menus_use_icon(&mut self, front: &Front, piece: Option<&str>, at: Option<[f32; 2]>, name: &str) -> Result<(), String> {
         let icon = icons::named(name).ok_or_else(|| format!("there is no icon {name:?}"))?;
-        match self.menus_icon_to(Some(front), piece, icon)? {
+        match self.menus_icon_to(Some(front), piece, at, icon)? {
             IconTo::Header => self.dispatch(Action::UiEdit(EditAction::SetHeader { icon: icon.name.clone() })),
+            IconTo::Page(at) => self.dispatch(Action::UiEdit(EditAction::AddIcon { icon: icon.name.clone(), to: parts::IconTo::Page(at) })),
+            IconTo::Text(id) if !self.pieces(front).is_some_and(|all| all.iter().any(|p| p.id == id && p.part.is_some())) => {
+                self.dispatch(Action::UiEdit(EditAction::AddIcon { icon: icon.name.clone(), to: in_words(&id) }));
+            }
             IconTo::Text(id) => {
                 let Art::Glyph(c) = icon.art else { return Err("it is no character".to_owned()) };
                 let widget = self.ui_screens.edit_widget(&id)?;
-                let text = format!("{}{c}", widget.text().unwrap_or_default());
+                let text = format!("{} {c}", widget.text().unwrap_or_default());
                 self.dispatch(Action::UiEdit(EditAction::SetText { id, text }));
             }
             IconTo::Piece(id) => {
@@ -219,6 +290,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::Pick;
+    use crate::app::pieces::SIZE;
     use crate::app::screen_kit::ui_kit::data;
     use crate::app::screen_kit::ui_kit::views::{self, Options};
     use crate::app::ui_screens::UiScreens;
@@ -243,28 +315,39 @@ mod tests {
         let (mut app, front) = on(&name);
         let was = app.ui_screens.edit.ours.doc(&name).unwrap().settings.clone().unwrap().icon;
         let icon = icons::all().iter().find(|i| in_header(i) && Some(&i.name) != was.as_ref()).unwrap();
-        assert_eq!(app.menus_icon_to(Some(&front), None, icon), Ok(IconTo::Header));
-        app.menus_use_icon(&front, None, &icon.name).unwrap();
+        assert_eq!(app.menus_icon_to(Some(&front), None, None, icon), Ok(IconTo::Header));
+        app.menus_use_icon(&front, None, None, &icon.name).unwrap();
         let now = |app: &mut App| app.ui_screens.edit.ours.doc(&name).unwrap().settings.clone().unwrap().icon;
         assert_eq!(now(&mut app).as_ref(), Some(&icon.name));
         app.ui_screens.edit.ours.undo().unwrap();
         assert_eq!(now(&mut app), was);
         let other = icons::all().iter().find(|i| matches!(i.art, Art::Picture { .. }) && !in_header(i)).unwrap();
-        assert!(app.menus_icon_to(Some(&front), None, other).unwrap_err().contains("header"));
+        assert!(app.menus_icon_to(Some(&front), None, None, other).unwrap_err().contains("header"));
     }
 
     #[test]
     fn an_icon_that_goes_nowhere_says_why() {
         let (mut app, front) = on("kit.example");
         let picture = icons::all().iter().find(|i| matches!(i.art, Art::Picture { .. })).unwrap();
+        let on_a_page = icons::all().iter().find(|i| matches!(i.art, Art::Picture { .. }) && on_page(i)).unwrap();
         let glyph = icons::all().iter().find(|i| matches!(i.art, Art::Glyph(_))).unwrap();
-        assert!(app.menus_icon_to(None, None, picture).unwrap_err().contains("Pick"));
-        assert!(app.menus_icon_to(Some(&front), None, picture).unwrap_err().contains("settings dialog"));
-        assert!(app.menus_icon_to(Some(&front), None, glyph).unwrap_err().contains("Pick a text"));
-        assert_eq!(app.menus_icon_to(Some(&front), Some("title"), glyph), Ok(IconTo::Text("title".to_owned())));
+        assert!(app.menus_icon_to(None, None, None, picture).unwrap_err().contains("Pick"));
+        let no_menu = icons::all().iter().find(|i| !on_page(i)).unwrap();
+        assert!(app.menus_icon_to(Some(&front), None, None, no_menu).unwrap_err().contains("can't draw it"));
+        assert!(app.menus_icon_to(Some(&front), None, None, glyph).unwrap_err().contains("view"), "it is on none, which has the room");
+        assert_eq!(app.menus_icon_to(Some(&front), Some("title"), None, glyph), Ok(IconTo::Text("title".to_owned())));
         let Art::Glyph(c) = glyph.art else { unreachable!() };
-        app.menus_use_icon(&front, Some("title"), &glyph.name).unwrap();
+        app.menus_use_icon(&front, Some("title"), None, &glyph.name).unwrap();
         assert!(app.ui_screens.edit_widget("title").unwrap().text().unwrap().ends_with(c));
+        // On a view it goes on the page, round the pointer.
+        let (mut app, front) = on("layout.list");
+        let middle = SIZE.map(|v| v * 0.5);
+        let to = corner(on_a_page.size, middle);
+        assert_eq!(app.menus_icon_to(Some(&front), None, Some(middle), on_a_page), Ok(IconTo::Page(to)));
+        app.menus_use_icon(&front, None, Some(middle), &on_a_page.name).unwrap();
+        let doc = app.ui_screens.edit.ours.doc("layout.list").unwrap();
+        assert_eq!(doc.parts.values().map(|u| (u.icon.clone(), u.at)).collect::<Vec<_>>(), [(Some(on_a_page.name.clone()), to)]);
+        assert!(app.menus_icons_for(Some(&front), None).contains(on_a_page.name.as_str()));
     }
 
     #[test]

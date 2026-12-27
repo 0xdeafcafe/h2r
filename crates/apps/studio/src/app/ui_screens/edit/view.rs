@@ -1,10 +1,13 @@
 //! The view of the kit one of our screens is on (`ui_kit::views`), the
-//! options it has there and the picture in its header, as edits of its file.
-//! The kit's own rules say what a screen may be: what they refuse is not
-//! done.
+//! options it has there, the picture in its header and the parts and icons
+//! put on it (`ui_kit::parts`), as edits of its file. The kit's own rules say
+//! what a screen may be: what they refuse is not done.
 
 use crate::App;
 use crate::app::Pick;
+use super::ours::parts::copied;
+use crate::app::screen_kit::ui_kit::data::ScreenDoc;
+use crate::app::screen_kit::ui_kit::parts::{self, IconTo};
 use crate::app::screen_kit::ui_kit::views::{self, OptionValue, Options, Values, ViewDef};
 
 /// `words` as a value of option `name` of `view`, which has to take it.
@@ -27,7 +30,7 @@ pub fn value_of(view: &ViewDef, name: &str, words: &str) -> Result<OptionValue, 
 fn ours(pick: &Pick) -> Result<&str, String> {
     match pick {
         Pick::Native { screen, .. } => Ok(screen),
-        Pick::Retail { .. } => Err("refused: the game's own screens are on no view of the kit".to_owned()),
+        Pick::Retail { .. } => Err("refused: the game's own screens are not made of the kit".to_owned()),
     }
 }
 
@@ -65,6 +68,69 @@ impl App {
             *doc = doc.with_option(name, value)?;
             Ok(())
         })?;
+        self.ui_screens.redraw();
+        Ok(line)
+    }
+
+    /// Changes the screen shown by `edit`, which gives the id of the part or
+    /// the icon to pick, if there is one.
+    fn ui_edit_parts(&mut self, pick: &Pick, what: &str, edit: impl FnOnce(&ScreenDoc) -> Result<(ScreenDoc, Option<String>), String>) -> Result<String, String> {
+        let screen = ours(pick)?;
+        self.ui_screens.rest_for_edit();
+        let mut on = None;
+        let line = self.ui_screens.edit.ours.edit_doc(screen, what, |doc| {
+            (*doc, on) = edit(doc)?;
+            Ok(())
+        })?;
+        self.ui_screens.redraw();
+        self.ui_screens.edit.selected = on.and_then(|id| self.ui_drawn_piece(screen, &id));
+        Ok(line)
+    }
+
+    /// The first widget drawn of the part or the icon `id` of `screen`.
+    fn ui_drawn_piece(&mut self, screen: &str, id: &str) -> Option<String> {
+        let doc = self.ui_screens.edit.ours.doc(screen).ok()?.clone();
+        let view = self.ui_screens.edit_view()?;
+        view.widgets.iter().find(|w| doc.part_of(&w.id) == Some(id)).map(|w| w.id.clone())
+    }
+
+    /// The part or the icon widget `id` of the screen shown is of.
+    fn ui_part_of(&mut self, pick: &Pick, id: &str) -> Option<String> {
+        self.ui_screens.edit.ours.doc(ours(pick).ok()?).ok()?.part_of(id).map(str::to_owned)
+    }
+
+    pub(super) fn ui_add_part(&mut self, pick: &Pick, part: &str, at: [i16; 2]) -> Result<String, String> {
+        let words = parts::named(part).map_or_else(|| part.to_owned(), |p| p.words.clone());
+        self.ui_edit_parts(pick, &format!("{words} put on it"), |doc| doc.with_part(part, at).map(|(doc, id)| (doc, Some(id))))
+    }
+
+    pub(super) fn ui_add_icon(&mut self, pick: &Pick, icon: &str, to: &IconTo) -> Result<String, String> {
+        self.ui_edit_parts(pick, &format!("the icon {icon} put on it"), |doc| {
+            let (doc, id) = doc.with_icon(icon, to)?;
+            // In a text the text stays the one picked.
+            let on = match to {
+                IconTo::Page(_) => Some(id),
+                _ => None,
+            };
+            Ok((doc, on))
+        })
+    }
+
+    /// Takes off the part or the icon widget `id` is of. `None`: it is of
+    /// none.
+    pub(super) fn ui_take_part(&mut self, pick: &Pick, id: &str) -> Result<Option<String>, String> {
+        let Some(part) = self.ui_part_of(pick, id) else { return Ok(None) };
+        self.ui_edit_parts(pick, &format!("{part} taken off"), |doc| Ok((doc.without_part(&part)?, None))).map(Some)
+    }
+
+    /// Puts another of the part or the icon widget `id` is of beside it.
+    pub(super) fn ui_copy_part(&mut self, pick: &Pick, id: &str) -> Result<Option<String>, String> {
+        let Some(part) = self.ui_part_of(pick, id) else { return Ok(None) };
+        self.ui_edit_parts(pick, &format!("another {part}"), |doc| copied(doc, &part).map(|(doc, id)| (doc, Some(id)))).map(Some)
+    }
+
+    pub(super) fn ui_make_part(&mut self, pick: &Pick, ids: &[String], name: &str, words: &str) -> Result<String, String> {
+        let line = self.ui_screens.edit.ours.make_part(ours(pick)?, ids, name, words)?;
         self.ui_screens.redraw();
         Ok(line)
     }

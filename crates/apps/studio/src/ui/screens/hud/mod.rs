@@ -110,7 +110,8 @@ impl Facts {
         match &self.front {
             _ if self.off.is_some() => self.off(),
             _ if self.own => Some(KEEPS),
-            Front::Ours(_) => Some("Its code makes the pieces of a screen of ours"),
+            Front::Ours(_) if piece.part.is_some() => None,
+            Front::Ours(_) => Some("Only a part or an icon of the kit is added or taken off. The screen's code makes the rest"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
