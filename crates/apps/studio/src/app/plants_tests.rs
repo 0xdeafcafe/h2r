@@ -1,7 +1,8 @@
 use scenario_edit::fixture;
 
 use super::super::Action;
-use super::super::interact::asset_tag;
+use super::super::interact::asset_    let id = format!("tag:{REEDS}");
+    assert!(app.palettes.shelf().recent.contains(&id), "it is one of the last things laid: {:?}", app.palettes.shelf().recent);;
 use super::super::level_file::tests::{Temp, said};
 use super::*;
 use crate::app::terrain::coat::usual_room;
@@ -49,7 +50,8 @@ fn plants_are_laid_and_taken_off_as_undo_steps() {
     assert_eq!((laid.0.len(), laid.0[0].set.as_str(), laid.count()), (1, REEDS, 3));
     assert!(laid.0[0].plants.iter().all(|p| p.up == [0.0, 0.0, 1.0] && p.turn == 1.0));
     assert!(said(&app).contains("scattered 3 plants"), "{}", said(&app));
-    assert!(app.place_tools.laid.iter().any(|tag| tag == REEDS), "it is one of the last things laid");
+    let recent = &app.palettes.shelf().recent;
+    assert!(recent.contains(&format!("tag:{REEDS}")), "it is one of the last things laid: {recent:?}");
 
     assert_eq!(app.plants_take(&around(0.0, 2.0), Some("DECR:other")), Ok(0));
     assert_eq!(app.plants_take(&around(0.0, 2.0), Some(REEDS)), Ok(2));
