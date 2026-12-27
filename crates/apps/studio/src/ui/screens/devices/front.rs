@@ -93,11 +93,11 @@ impl Devices {
             at += size::ROW;
         }
         end_at(ui, [x, at.max(y + PAD + side) + PAD]);
-        self.button(cx, device, width);
+        self.play_button(cx, device, width);
     }
 
     /// The one button, and what it would play.
-    fn button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, width: f32) {
+    fn play_button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, width: f32) {
         let ui = cx.ui;
         let x = ui.cursor_screen_pos()[0];
         let room = width - 2.0 * PAD;
