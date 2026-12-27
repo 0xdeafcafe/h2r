@@ -190,6 +190,26 @@ fn put(app: &mut App, waters: Option<Waters>) {
     own.water_moved();
 }
 
+/// Does all of `ops` or none, and answers the water before: the caller has
+/// it in a step of its own. `None` when nothing changed.
+pub(in crate::app) fn unlisted(app: &mut App, ops: &[Op]) -> Result<Option<Before>, String> {
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    level_docs::follow(app)?;
+    let was = app.pairing.environment.own.water.open()?.cloned().unwrap_or_default();
+    let mut next = was.clone();
+    for op in ops {
+        next.apply(op).map_err(|e| e.to_string())?;
+    }
+    if next == was {
+        return Ok(None);
+    }
+    let before = Before::now(app, None);
+    put(app, Some(next));
+    Ok(Some(before))
+}
+
 /// The control an op is of. An op that adds or takes away is a step of its
 /// own.
 fn control(waters: &Waters, op: &Op) -> Option<String> {

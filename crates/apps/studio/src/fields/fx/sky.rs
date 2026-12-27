@@ -8,12 +8,12 @@ use map::TagId;
 use scenario_edit::native_view::preview::{self as model, Matrix};
 use serde_json::json;
 
-use super::{Canvas, Dome, FxUi, Key, THUMB, number_row, swatch, tag_row, thumb, write};
+use super::{Canvas, Dome, FxUi, Key, THUMB, colour_row, number_row, tag_row, thumb, write};
 use crate::App;
 use crate::app::fx::{self, Read, preview};
 use crate::app::{Action, TagDoc};
 use crate::fields::rich::ViewCx;
-use crate::fields::{PanelState, colour, curve};
+use crate::fields::{PanelState, curve};
 use crate::theme::{self, icon};
 use crate::ui::controls;
 
@@ -87,15 +87,15 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     dome(ui, app, tag, &s, cx);
     sun_chart(ui, &s);
     ui.text("Colours");
-    swatch(ui, doc, tag, &[], 0xa0, "Clear", s.clear, cx.panel);
-    swatch(ui, doc, tag, &[], 0x34, "Fallback (objects)", s.fallback, cx.panel);
-    swatch(ui, doc, tag, &[], 0x24, "Indoor ambient", s.indoor_ambient, cx.panel);
+    colour_row(ui, doc, tag, &[], 0xa0, "Clear", actions);
+    colour_row(ui, doc, tag, &[], 0x34, "Fallback (objects)", actions);
+    colour_row(ui, doc, tag, &[], 0x24, "Indoor ambient", actions);
     let _off = theme::off_if(ui, locked, "Read only: see the note above");
     for f in &s.fogs {
         let name = if f.field == 0x48 { "Fog" } else { "Second fog" };
         let element = [(f.field, 0)];
         ui.separator();
-        swatch(ui, doc, tag, &element, 0, name, f.colour, cx.panel);
+        colour_row(ui, doc, tag, &element, 0, name, actions);
         fog_strip(ui, s.clear, f);
         number_row(ui, doc, tag, &fx::path(&element, 0xc), "Max density", f.max_density, cx.panel, actions);
         number_row(ui, doc, tag, &fx::path(&element, 0x10), "Start (wu)", f.start, cx.panel, actions);
@@ -108,9 +108,9 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
         ui.text(format!("Light {}", l.index));
         angle_row(ui, doc, tag, &fx::path(&element, 0xc), "Yaw", l.yaw, cx.panel, actions);
         angle_row(ui, doc, tag, &fx::path(&element, 0x10), "Pitch", l.pitch, cx.panel, actions);
-        if let (Some(c), Some(power)) = (l.colour, l.power) {
+        if let (Some(_), Some(power)) = (l.colour, l.power) {
             let params = [(0x78, l.index), (0x2c, 0)];
-            swatch(ui, doc, tag, &params, 0x8, "Colour", c, cx.panel);
+            colour_row(ui, doc, tag, &params, 0x8, "Colour", actions);
             number_row(ui, doc, tag, &fx::path(&params, 0x14), "Power", power, cx.panel, actions);
         }
         tag_row(ui, doc, "Lens flare", l.lens_flare, actions);
@@ -125,7 +125,6 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
         }
         tag_row(ui, doc, "Layer bitmap", *b, actions);
     }
-    colour::draw(ui, doc, cx.panel, actions);
     curve::draw(ui, doc, cx.panel, actions);
 }
 

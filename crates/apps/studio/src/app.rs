@@ -170,6 +170,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub(crate) mod colours;
 pub mod encounters;
 pub mod events;
 pub mod game_setup;
@@ -1353,6 +1354,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// The sets of colours, and many colours changed together
+    /// (`app::colours`).
+    pub(crate) colours: colours::Colours,
     /// Each tag tab's view: the one in front and the parked ones
     /// (`app::tag_view`).
     pub tag_views: tag_view::TagViews,
@@ -1607,6 +1611,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            colours: Default::default(),
             tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,

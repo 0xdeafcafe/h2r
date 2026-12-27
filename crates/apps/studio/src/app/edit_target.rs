@@ -247,6 +247,7 @@ pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
 pub(super) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
     match action {
         TagAction::Write(w) => doc.write(w),
+        TagAction::WriteMany(many) => doc.write_many(many),
         TagAction::Block { tag, pair, layout, op } => doc.block_op(tag, pair, &layout, &op),
         TagAction::SetString { tag, address, text, label } => doc.set_string(tag, address, &text, &label),
         TagAction::ResizeData { tag, element, layout, field, bytes, label } => {

@@ -206,6 +206,15 @@ impl Sky {
         }
     }
 
+    /// The colour a dial holds, with all its keys. `None` for a number and
+    /// for a name the sky does not have.
+    pub fn colour(&self, name: &str) -> Option<crate::Colour> {
+        match find(&mut self.clone(), name).ok()? {
+            Slot::Colour(value) => Some(value.clone()),
+            Slot::Number { .. } => None,
+        }
+    }
+
     /// Every number and colour as it is at an hour.
     pub fn dials(&self, hour: f32) -> Vec<Dial> {
         fn keys<V: key_curves::Value>(value: &Keyed<V>) -> Vec<f32> {
