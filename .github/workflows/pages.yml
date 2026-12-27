@@ -47,6 +47,8 @@ jobs:
       - uses: ./.github/actions/web-tools
         continue-on-error: true
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
       # One app for the Live app and the page (web/, docs/apps/h2-web/web-play.md),
       # one tsconfig. The Live app's own failures (a few tests, a few type
       # errors) are not this check's: it runs the page's suite, fails on a
