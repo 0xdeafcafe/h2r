@@ -263,9 +263,22 @@ fn set(app: &mut App, p: &P) -> Reply {
         if p.bool("own_sun")? {
             sent = env::reset_sun(app).map_err(refused)?.or(sent);
         }
-        // The rest of the call is the draft's, with the sky's clock in it.
+        // The rest of the call is the draft's. All the sky decides is in it
+        // as the sky has it by now: the clock that was set moved the light.
         let now = &app.pairing.environment.draft;
-        doc = env::EnvDoc { kind: now.kind, hour: now.hour, start_hour: now.start_hour, period_minutes: now.period_minutes, sun: now.sun, ..doc };
+        if p.0.get("night").is_none() {
+            doc.night = now.night.clone();
+        }
+        doc = env::EnvDoc {
+            kind: now.kind,
+            hour: now.hour,
+            start_hour: now.start_hour,
+            period_minutes: now.period_minutes,
+            sun: now.sun,
+            strength: now.strength,
+            own_light: now.own_light,
+            ..doc
+        };
     }
     if !own_sky || doc != app.pairing.environment.draft {
         crate::app::environment_undo::note_draft(app);
