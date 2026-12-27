@@ -174,6 +174,10 @@ impl App {
         if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
             self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
         }
+        if let Some(package) = level_docs::kept_in(self) {
+            let home = self.package_name(package);
+            self.info(format!("The level's own sky, water and fog are no part of a patched copy: this browser keeps them, in {home}"));
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 
