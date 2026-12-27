@@ -313,6 +313,11 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | `app/past/commits.rs` | The commits |
 | `app/past/alone.rs` | The browser, where nothing waits and there is no Git |
 
+A value reads as its form writes it (`app/field_says.rs`), with no map open:
+an angle in degrees, a number with its unit, and a choice, a switch or a tag
+by the name its picker lists. A package keeps an angle in radians, a change
+set in degrees. A field that no definition has is shown as it stands.
+
 What a file was like before and after is in its package's journal
 ([`journal.blobs/`](../../../tools/workspace/package-journal.md)). One file is
 read a frame: the one in front first, then those of the first 12 cards. What
@@ -332,7 +337,7 @@ are made again when one of those changes. Only the rows in sight are drawn.
   and after. Its values show.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
-- A value is in the file's own unit, not yet the form's.
+
 - An import makes no save point of its own.
 - A package cannot be put in a repository from its Properties. The Git page
   does that.
