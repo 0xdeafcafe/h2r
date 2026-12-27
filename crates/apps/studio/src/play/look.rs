@@ -1,6 +1,6 @@
-//! The Environment tool's dials (docs/apps/studio/light-lens.md; benches.md, G5): the
-//! paired game's `render.param` parameters grouped as the lens draws them,
-//! each with its control and range, and **Save to map**, which writes the
+//! The Sky and the Light tool's dials (docs/apps/studio/light-lens.md;
+//! benches.md, G5): the paired game's `render.param` parameters grouped as the
+//! tools draw them, each with its control and range, and the save, which writes the
 //! tuned sky light and atmosphere into the map's `sky-light` item of
 //! `content/sky`. The cloud layer is the map's `clds` tag
 //! (docs/engine/native-render/post/clouds.md, "The cloud tag"), edited and
@@ -25,7 +25,7 @@ use content::package::MANIFEST_FILE;
 
 use super::engine::{CLOUDS_PREFIX, Engine, cloud_field};
 
-/// A group of the lens, in the order drawn.
+/// A group of the dials: a band of the Sky or the Light tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     /// `sun.*`, drawn as the Sun strip (`world.sun`), not as dials.
@@ -643,7 +643,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
                     None => ("the layer in force".to_owned(), state["yaml"].as_str().unwrap_or_default().to_owned()),
                 },
             };
-            let header = format!("# {map}'s own {}, saved from ick's Environment tool over {from}.\n", spec.noun);
+            let header = format!("# {map}'s own {}, saved from ick's Sky tool over {from}.\n", spec.noun);
             (dir.join(free_name(&dir, &map, spec.suffix)), None, header + &text, true)
         }
     };
@@ -667,7 +667,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
             text.push('\n');
         }
         text.push_str(&format!(
-            "\n# {map}: its own {}, tuned in ick (Environment tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
+            "\n# {map}: its own {}, tuned in ick (Sky tool, Save to scenario).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
             spec.noun, spec.word
         ));
         Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;

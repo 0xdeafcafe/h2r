@@ -1,14 +1,14 @@
-//! The Environment tool's per-light inspector (docs/apps/studio/light-lens.md,
+//! The per-light inspector of `light.inspect` (docs/apps/studio/light-lens.md,
 //! "Per-light inspector"): the game's live lights (`sim.lights`, its
 //! `lights` and its `glow` rows) as one list, a light chosen from it or
-//! picked in the view (`render.pick {lights: true}`), and what the lens
-//! shows of it: colour, radius, cone, source, and a sphere to frame.
+//! picked in the view (`render.pick {lights: true}`), and what is
+//! known of it: colour, radius, cone, source, and a sphere to frame.
 //!
 //! The calls go out once a frame (`Play::light_tools_pump`); this holds what
 //! they asked and what the game answered.
 use serde_json::{Value, json};
 
-/// A call the lens or `light.inspect` leaves for the game.
+/// A call `light.inspect` leaves for the game.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     /// `sim.lights`.

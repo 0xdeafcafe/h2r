@@ -43,7 +43,7 @@ impl super::Studio {
     /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let _compact = theme::density(ui, theme::Density::Compact);
-        let selected = super::inspector::has_scene_pick(app);
+        let selected = app.halo1_view().is_some() && app.session.selected().is_some();
         let mut folded = false;
         if app.halo1_view().is_none() {
             if let Some(c) = app.compare() {
@@ -80,8 +80,6 @@ impl super::Studio {
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
                 self.level_details_fold(ui, app, gpu, folded);
             }
-            // The World's pick and what is under it (`ui/world_pick.rs`).
-            super::world_pick::outliner_rows(ui, app);
             self.placement_picker(ui, app, actions, true);
         });
         if !selected {
@@ -96,8 +94,6 @@ impl super::Studio {
             drawer::head(ui, "Properties", None).end();
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
-            } else {
-                super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
             }
         });
     }

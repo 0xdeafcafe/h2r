@@ -6,7 +6,7 @@ use scenario_edit::BlockKind;
 
 use super::hand::Hand;
 use super::lay::{self, Lay};
-use super::parts;
+use super::{parts, path};
 use crate::app::App;
 use crate::app::piece_models::{HELD, Model};
 use crate::app::shortcuts::Command;
@@ -287,7 +287,10 @@ impl Place {
 }
 
 /// Path: things laid out along a line drawn on the ground.
-pub(super) struct Path;
+#[derive(Default)]
+pub(super) struct Path {
+    pane: path::Pane,
+}
 
 impl Hand for Path {
     fn tool(&self) -> WorldTool {
@@ -334,12 +337,11 @@ impl Hand for Path {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("path", "Path", Icon::Path, Side::Right).size(size::RIGHT.0)]
+        vec![Pane::new(path::ID, "Path", Icon::Path, Side::Right).size(size::RIGHT.0)]
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
-        parts::old(ui, "##old-path", room, || crate::ui::path_tool::body(ui, cx.app));
+        self.pane.draw(cx);
     }
 
     fn status(&self, app: &App) -> Status {

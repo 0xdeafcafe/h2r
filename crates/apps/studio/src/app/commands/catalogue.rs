@@ -453,7 +453,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
     def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
-    def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
+    def("light-lens", M::View, "Show", i::SPARKLES, "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
     def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),

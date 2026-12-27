@@ -107,7 +107,7 @@ mod tests {
     }
 
     /// The switch each tool's own buttons set (its menu row, the
-    /// inspector's History, the Environment tool's Clouds, the image
+    /// inspector's History, the Sky tool's Clouds, the image
     /// editor's Make) opens its tab; closing the tab from the strip turns
     /// the switch off, `shell.open` turns it on, and `shell.dialog` closes
     /// both.

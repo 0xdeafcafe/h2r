@@ -15,9 +15,9 @@ type Failed = agent_proto::RpcError;
 
 const TOOL: MethodDef = def(
     m::PATH_TOOL,
-    "Hold the Path tool, pick a path or change the one in hand. `on` takes the tool or puts it away. `select` picks a placed path by id; \"\" picks none, a new path. `point` picks a control point. `picker` opens or closes the piece picker. `through`, `recipe` and `pieces` (as path.add takes them) change the path in hand: a new one waits for path.add or the panel's Place, a picked one is written at once as one undo step. Answers the tool's state; `off` says why the path in hand cannot be placed. NO_DOCUMENT with no open level, INVALID_PARAMS for an unknown path, point or field, REFUSED in Forge mode or when a write is",
-    r#"{"on?":"boolean","select?":"string (a path's id; \"\" picks none)","point?":"integer","picker?":"boolean","through?":"[[x,y,z]]","smooth?":"boolean (default true)","recipe?":"object","pieces?":"[{block,palette?,length?}|{tag,block?,length?}]"}"#,
-    r#"{"on":"boolean","selected":"string|null","point":"integer|null","picker":"boolean","recipe":"object","pieces":"[{block,palette,tag,length}]","count":"integer|null","length":"number|null","off":"string|null","paths":"[{id,recipe,pieces,placed,missing}]"}"#,
+    "Hold the Path tool, pick a path or change the one in hand. `on` takes the tool or puts it away. `select` picks a placed path by id; \"\" picks none, a new path. `point` picks a control point. `through`, `recipe` and `pieces` (as path.add takes them) change the path in hand: a new one waits for path.add or the panel's Place, a picked one is written at once as one undo step. Answers the tool's state; `off` says why the path in hand cannot be placed. NO_DOCUMENT with no open level, INVALID_PARAMS for an unknown path, point or field, REFUSED in Forge mode or when a write is",
+    r#"{"on?":"boolean","select?":"string (a path's id; \"\" picks none)","point?":"integer","through?":"[[x,y,z]]","smooth?":"boolean (default true)","recipe?":"object","pieces?":"[{block,palette?,length?}|{tag,block?,length?}]"}"#,
+    r#"{"on":"boolean","selected":"string|null","point":"integer|null","recipe":"object","pieces":"[{block,palette,tag,length}]","count":"integer|null","length":"number|null","off":"string|null","paths":"[{id,recipe,pieces,placed,missing}]"}"#,
     r#"{"on":true}"#,
 );
 
@@ -244,7 +244,6 @@ fn state(app: &mut App) -> Value {
         "on": t.on,
         "selected": t.id,
         "point": t.point,
-        "picker": t.picker.is_some(),
         "recipe": recipe_json(&t.doc.recipe),
         "pieces": pieces_json(app, &t.doc),
         "count": count,
@@ -286,9 +285,6 @@ fn tool(app: &mut App, p: &P) -> Reply {
             return Err(invalid(format!("point {i}: the path in hand has {n}")));
         }
         app.path_tool.point = Some(i);
-    }
-    if p.has("picker") {
-        app.path_tool.picker = p.bool("picker")?.then_some(app.path_tool.doc.pieces.len());
     }
     Ok(state(app))
 }

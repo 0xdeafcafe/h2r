@@ -6,6 +6,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::layers::LayerId;
 
 use super::*;
+use crate::app::environment::SkyPick;
 use crate::app::game_setup::MapMode;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -406,6 +407,64 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
     });
 }
 
+const SKY: &str = "pane-world-sky";
+
+#[test]
+fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
+    world_of([1440.0, 2600.0], "world-sky-made-with", |h, app| {
+        press(h, app, "strip-world>##sky");
+        let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
+        for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
+            assert!(there(h, part), "{part}");
+        }
+        assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
+        press(h, app, "pane-world-sky>###sky-start-clear-day");
+        assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
+        assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");
+    });
+}
+
+#[test]
+fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
+    world_of([1440.0, 2600.0], "world-sky-night", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-night");
+        let night = |app: &App| app.pairing.environment.draft.night.clone();
+        press(h, app, "pane-world-sky>##sky-moon.on");
+        assert_eq!(night(app).get("moon.on"), Some(&0.0));
+        assert!(h.scene.find("pane-world-sky>###sky-save").is_ok(), "it is not saved");
+        press(h, app, "pane-world-sky>###sky-night-back");
+        assert!(night(app).is_empty());
+        press(h, app, "pane-world-sky>##sky-moon.on");
+        press(h, app, "pane-world-sky>###sky-revert");
+        assert!(night(app).is_empty() && !app.pairing.environment.any_unsaved());
+        assert!(h.scene.find("pane-world-sky>###sky-save").is_err());
+    });
+}
+
+#[test]
+fn a_part_that_is_asked_for_opens_in_the_tool_that_has_it() {
+    world_of([1440.0, 2600.0], "world-part-asked", |h, app| {
+        app.env_tab_show("world").unwrap();
+        frames(h, app, 4);
+        assert_eq!(app.world_tool(), WorldTool::Sky);
+        assert!(h.scene.find("pane-world-sky>###sky-world-add").is_ok(), "its band is open");
+        assert_eq!(app.env_tab.want, None, "it is asked for once");
+        app.env_tab_show("more").unwrap();
+        frames(h, app, 4);
+        assert_eq!(app.world_tool(), WorldTool::Light);
+        assert!(h.scene.find("pane-world-light>###light-rest").is_ok());
+        assert_eq!(app.env_tab.want, None);
+        press(h, app, "pane-world-light>###light-compare");
+        assert!(h.scene.find("pane-world-light>###light-bake-several").is_ok(), "more levels than one are baked from any");
+        assert!(h.scene.find("pane-world-light>###light-keep").is_ok(), "a band opens with a press");
+        h.step(app, &Step::Key(Key::Backslash, 1)).unwrap();
+        assert!(app.pairing.light_tools.on_b, "the key goes to the other look");
+        h.step(app, &Step::Key(Key::Backslash, 1)).unwrap();
+        assert!(!app.pairing.light_tools.on_b);
+    });
+}
+
 const PROPERTIES: &str = "pane-world-properties";
 
 /// A map that New map made is open, with a tower in it.
@@ -481,12 +540,46 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
         for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("win:##world-properties").is_err(), "the old inspector is not for a placement");
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
         press(h, app, &format!("{PROPERTIES}>##placed-position-mark"));
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), was);
+    });
+}
+
+#[test]
+fn a_value_the_game_changed_is_taken_or_sent_again() {
+    world("world-placed-conflict", |h, app| {
+        app.pairing.pending.push(serde_json::json!({
+            "target": {"block": "netgame_flags", "index": 0},
+            "field": "position", "at": 0x7b, "conflict": true, "why": "the game changed the field"
+        }));
+        app.pairing.link = Some(crate::play::Play::new().link_view(app).into());
+        for (kind, marked) in [(BlockKind::NetgameFlags, true), (BlockKind::StartingLocations, false)] {
+            app.dispatch(Action::Select(Some((kind, 0))));
+            frames(h, app, 3);
+            for part in ["###take-7b", "###overwrite-7b"] {
+                assert_eq!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), marked, "{kind:?} {part}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_sky_and_the_levels_shape_name_the_tool_that_has_them() {
+    world("world-seen", |h, app| {
+        app.pairing.environment.picked = Some(SkyPick::Sun);
+        frames(h, app, 3);
+        press(h, app, &format!("{PROPERTIES}>###sky-take"));
+        assert_eq!(app.world_tool(), WorldTool::Sky);
+        // A placement picked after it is what Properties is about.
+        app.pairing.environment.picked = None;
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        app.take_world_tool(WorldTool::Select).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>###sky-take")).is_err());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###placed")).is_ok());
     });
 }
 
@@ -595,6 +688,36 @@ fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
         press(h, app, "tools-world>##place-one");
         assert_eq!(app.world_tool(), WorldTool::Place);
         assert!(h.studio.viewport.tool_armed());
+    });
+}
+
+#[test]
+fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
+    const PATH: &str = "pane-world-path";
+    world("world-path-pane", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-along");
+        let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+        let before = weapons(app);
+        assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_err(), "no point is picked");
+        press(h, app, &format!("{PATH}>###path-place"));
+        assert!(app.path_tool.placed().is_empty(), "there is nothing to place yet");
+        app.path_tool.push_point([0.0, 0.0, 0.0]);
+        app.path_tool.push_point([6.0, 0.0, 0.0]);
+        app.path_tool.point = Some(0);
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_ok());
+        press(h, app, &format!("{PATH}>###path-place"));
+        assert_eq!(app.path_tool.placed().len(), 1);
+        let placed = weapons(app);
+        assert!(placed > before);
+        // Upright is one step of Undo, and is written at once.
+        press(h, app, &format!("{PATH}>###path-align"));
+        press(h, app, "###path-align-1");
+        assert_eq!(app.path_tool.doc.recipe.align, path_array::Align::Upright);
+        assert!(!app.path_tool.dirty, "it is written");
+        press(h, app, &format!("{PATH}>###path-remove"));
+        assert_eq!((app.path_tool.placed().len(), weapons(app)), (0, before));
     });
 }
 

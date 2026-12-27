@@ -185,6 +185,21 @@ to = "h1-objects"
 until = "content-kit reaches h1-objects through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
+from = "skybox"
+to = "h1-assets"
+until = "skybox reaches h1-assets (the model and bitmap writers) through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "skybox"
+to = "h1-convert"
+until = "skybox reaches h1-convert (a shader on a template of the game's) through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "skybox"
+to = "h1-map"
+until = "skybox reaches h1-map (the ids h1-assets' model takes) through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
 from = "firefight-kit"
 to = "h1-campaign"
 until = "firefight-kit reaches h1-campaign through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"

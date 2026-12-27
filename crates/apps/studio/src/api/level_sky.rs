@@ -60,7 +60,7 @@ const PICTURE: MethodDef = def(
 
 const UNDO: MethodDef = def(
     m::LEVEL_SKY_UNDO,
-    "Undo the last change of the level's sky, water or light, or with `redo` do it again. They are one list of steps, the Environment tool's. REFUSED with nothing to undo",
+    "Undo the last change of the level's sky, water or light, or with `redo` do it again. They are one list of steps, the Sky tool's. REFUSED with nothing to undo",
     r#"{"redo?":"boolean"}"#,
     STATE_RESULT,
     r#"{}"#,

@@ -1,7 +1,8 @@
 //! The lightmaps' preview in the World (docs/apps/studio/light-lens.md,
-//! "Lightmaps"): the Environment tool's Bake section shows each BSP's atlas
+//! "Lightmaps"): the Light tool shows each BSP's atlas
 //! thumbnail, read from its bundle on a thread of its own (a bundle is
-//! large, and the tool must not wait for it). `ui::light_bake` draws it;
+//! large, and the tool must not wait for it). `ui::screens::world::light`
+//! draws it;
 //! Level > Lightmaps and `lighting.view {open}` bring it forward
 //! ([`App::show_lightmaps`]).
 use std::collections::HashMap;
@@ -48,24 +49,19 @@ impl LightmapsView {
         slot.lock().ok().and_then(|held| held.clone().flatten())
     }
 
-    /// Whether `bundle`'s read has ended (with a picture or without).
-    pub fn thumb_done(&self, bundle: &Path) -> bool {
-        self.thumbs.get(bundle).is_some_and(|s| s.lock().is_ok_and(|h| h.is_some()))
-    }
 }
 
 impl App {
-    /// Level > Lightmaps and `lighting.view {open}`: the World's
-    /// Environment tool on its lightmaps' section ([`Self::lightmaps_section`]),
-    /// with the side panel shown even when the session kept it hidden. A
-    /// map that is not custom keeps the lighting it shipped with: the tool
-    /// shows its Lightmaps section and the status line says why there is
-    /// nothing to bake.
+    /// Level > Lightmaps and `lighting.view {open}`: the World's Light tool
+    /// on its lightmaps' section ([`Self::lightmaps_section`]), with the side
+    /// panel shown even when the session kept it hidden. A map that is not
+    /// custom keeps the lighting it shipped with: the tool shows how its baked
+    /// light is drawn and the status line says why there is nothing to bake.
     pub fn show_lightmaps(&mut self) -> Result<(), String> {
-        if !self.choose_level_tab(LevelTab::Environment) {
+        if self.level_tab().is_none() {
             return Err("Open a level first: its lightmaps belong to it".to_owned());
         }
-        let _ = self.env_tab_show(self.lightmaps_section());
+        self.env_tab_show(self.lightmaps_section())?;
         self.frame.dock.side_hidden = false;
         if let Some(map) = self.light_bake_map(None)
             && let Err(why) = self.light_bake_verdict(&map)
@@ -75,16 +71,16 @@ impl App {
         Ok(())
     }
 
-    /// The section that holds the open map's lightmaps: Bake for a custom
-    /// map, the only kind with that section (`ui::light::Tab::shown`), else
-    /// Lightmaps (`bounce`), the shipped lightmaps' brightness and set.
+    /// The section that holds the open map's lightmaps: Baked light (`bake`)
+    /// for a custom map, the only kind that is baked here, else how the
+    /// shipped lightmaps are drawn (`bounce`).
     pub fn lightmaps_section(&self) -> &'static str {
         if self.light_bake_custom_map().is_some() { "bake" } else { "bounce" }
     }
 
     /// The lightmaps' section is what the World's side panel shows.
     pub fn lightmaps_shown(&self) -> bool {
-        self.level_tab() == Some(LevelTab::Environment)
+        self.level_tab() == Some(LevelTab::Lighting)
             && self.env_tab.now == self.lightmaps_section()
             && self.frame.dock.side_open()
     }
@@ -120,12 +116,6 @@ pub fn thumbnail(ambient: &[u32], w: usize, h: usize) -> Picture {
         }
     }
     Picture { width: ow as u32, height: oh as u32, rgba }
-}
-
-/// `2026-12-11 14:03` in the machine's time zone.
-pub fn local_stamp(ms: u64) -> String {
-    let (y, mo, d, h, mi) = super::films::local_time(ms);
-    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
 }
 
 /// How long ago `then_ms` was: `just now`, `5 min ago`, `3 h ago`, `2 days ago`.

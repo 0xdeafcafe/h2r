@@ -934,7 +934,7 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 
 | Method | Does |
 |---|---|
-| `path.tool {on?, select?, point?, picker?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point, `picker` opens or closes the piece picker. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
+| `path.tool {on?, select?, point?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
 | `path.list {}` | `paths`: each path's `id`, `recipe`, `pieces`, `placed` (`{block, index}`, in order along the curve) and `missing` (pieces deleted by hand) |
 | `path.preview {id?, through?, smooth?, recipe?, pieces?}` | fits a path and writes nothing: `count`, `length`, `placements`, `budget` a block and `off` |
 | `path.add {id?, through?, smooth?, recipe?, pieces}` | places the pieces along the curve, one undo step |

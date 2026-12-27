@@ -44,45 +44,11 @@ pub struct ModelingPanel {
     targets: Option<(u64, Vec<TargetInfo>)>,
     picked: usize,
     model: Option<map::TagId>,
-    physics: physics::Panel,
     uv: super::uv::Panel,
     collision_source: Option<Target>,
     /// The model editor window (`ui::model_edit`), open while a model
     /// section is in edit mode.
     pub(super) model_edit: super::model_edit::ModelEditor,
-}
-
-/// The section, under the inspector's fields.
-pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        return;
-    }
-    if !theme::fold(ui, "Modeling##modeling", false) {
-        return;
-    }
-    super::areas::picker(ui, app, "inspector", actions);
-    let rev = app.session.world_rev();
-    if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
-        st.targets = None;
-        st.model = None;
-    }
-    let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
-    ui.text("Geometry source");
-    ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##geometry-source", label, 160.0) {
-        if crate::ui::controls::option_row(ui, "Level geometry", st.model.is_none()) {
-            st.model = None;
-            st.targets = None;
-        }
-        for tag in app.tags.tags().iter().filter(|tag| tag.group.0 == *b"mode") {
-            if crate::ui::controls::option_row(ui, &tag.name, st.model == Some(tag.id)) {
-                st.model = Some(tag.id);
-                st.targets = None;
-            }
-        }
-    }
-    target_picker(ui, app, st, gpu, pictures, actions);
-    st.physics.draw(ui, app, actions);
 }
 
 /// Render-model sections drawn beneath a model in the level dock.

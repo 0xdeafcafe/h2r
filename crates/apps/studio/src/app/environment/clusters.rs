@@ -6,7 +6,7 @@
 //!
 //! Nothing here talks to the game. `play::light_tools` asks [`Clusters::next`]
 //! once a frame for at most one call and hands its answer to
-//! [`Clusters::answer`]; the section (`ui::light_env::clusters`) and
+//! [`Clusters::answer`]; the Light tool (`ui::screens::world::light::room`) and
 //! `env.get` / `env.set {clusters}` (`api::environment::clusters`) read and
 //! edit the state. Reads run only while the section is drawn or an `env.get`
 //! asked ([`Clusters::observe`]), at most once every [`EVERY`]; writes go out
@@ -603,11 +603,6 @@ impl Clusters {
             })
             .collect();
         let pending: Vec<Value> = self.pending.iter().map(|(i, e)| json!([i, e])).collect();
-        let saved_differs = match (&self.saved, self.effective()) {
-            (Some(s), Some(e)) => Some(s.clusters != e.clusters),
-            (None, Some(e)) => Some(!e.clusters.is_empty()),
-            _ => None,
-        };
         json!({
             "map": self.map(),
             "revision": self.revision,
@@ -618,12 +613,49 @@ impl Clusters {
             "live": self.live.as_ref().map(|f| &f.clusters),
             "pending": pending,
             "saved": self.saved.as_ref().map(|f| &f.clusters),
-            "saved_differs": saved_differs,
+            "saved_differs": self.differs(),
             "busy": self.flight.is_some() || self.replacing(),
             "read_only": self.read_only,
             "note": self.note,
             "said": self.said,
         })
+    }
+}
+
+/// Where a part of a cluster's override stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    /// As built: no override of it anywhere.
+    Built,
+    /// In the game and the same in the saved file.
+    Saved,
+    /// In the game, not as saved.
+    Live,
+    /// Sent or about to be: not in the game yet.
+    Pending,
+}
+
+impl Clusters {
+    /// Where the part `part` of `index`'s override stands.
+    pub fn stands<T: PartialEq>(&self, index: u32, part: impl Fn(&RenderClusterOverride) -> Option<T>) -> Stands {
+        let live = self.live_of(index).and_then(&part);
+        if self.pending.get(&index).is_some_and(|p| p.as_ref().and_then(&part) != live) {
+            return Stands::Pending;
+        }
+        match (live, self.source_of(index).and_then(&part)) {
+            (None, None) => Stands::Built,
+            (l, s) if l == s => Stands::Saved,
+            _ => Stands::Live,
+        }
+    }
+
+    /// Whether what the game holds, with what is on its way to it, is not
+    /// what is saved; `None` until it is read.
+    pub fn differs(&self) -> Option<bool> {
+        match (&self.saved, self.effective()?) {
+            (Some(saved), now) => Some(saved.clusters != now.clusters),
+            (None, now) => Some(!now.clusters.is_empty()),
+        }
     }
 }
 
@@ -814,6 +846,27 @@ mod tests {
         assert!(gate(&Game { loading: true, ..game(true) }).is_err());
         assert!(gate(&Game { dynamic: false, ..game(true) }).unwrap_err().contains("Evolve"));
         assert!(gate(&Game { offered: false, ..game(true) }).is_err());
+    }
+
+    #[test]
+    fn each_part_says_whether_it_is_built_saved_live_or_pending() {
+        let with = |live: Option<f32>, pending: Option<Option<f32>>, saved: Option<f32>| {
+            let of = |b: Option<f32>| b.map(|b| RenderClusterOverride { bounce: Some(b), ..Default::default() });
+            let file = |b: Option<f32>| RenderClusterOverrideFile { map: "m".into(), clusters: of(b).map(|e| (1, e)).into_iter().collect() };
+            let mut c = Clusters { live: Some(file(live)), saved: Some(file(saved)), ..Clusters::default() };
+            if let Some(p) = pending {
+                c.pending.insert(1, of(p));
+            }
+            (c.stands(1, |e| e.bounce.map(f32::to_bits)), c.differs())
+        };
+        assert_eq!(with(None, None, None), (Stands::Built, Some(false)));
+        assert_eq!(with(Some(2.0), None, Some(2.0)), (Stands::Saved, Some(false)));
+        assert_eq!(with(Some(2.0), None, None), (Stands::Live, Some(true)));
+        assert_eq!(with(None, None, Some(2.0)), (Stands::Live, Some(true)), "saved, cleared in the game");
+        assert_eq!(with(Some(2.0), Some(Some(3.0)), Some(2.0)), (Stands::Pending, Some(true)));
+        assert_eq!(with(Some(2.0), Some(None), Some(2.0)), (Stands::Pending, Some(true)), "a clear on its way");
+        assert_eq!(with(Some(2.0), Some(Some(2.0)), Some(2.0)), (Stands::Saved, Some(false)), "pending the same as live");
+        assert_eq!(Clusters::default().differs(), None, "nothing is read yet");
     }
 
     #[test]

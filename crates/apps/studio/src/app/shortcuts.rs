@@ -299,7 +299,7 @@ pub enum Command {
     CloseOthers,
     ReopenClosed,
     PreviewInGame,
-    /// The open level's Environment tool (View > Environment).
+    /// The World's Sky tool (View > Sky and air).
     LightLens,
     /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
@@ -462,7 +462,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
     shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
-    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Environment tool"),
+    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
     panel(key("Left"), X::Viewport, "Nudge left"),

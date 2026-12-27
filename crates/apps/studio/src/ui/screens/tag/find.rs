@@ -27,7 +27,7 @@ use crate::fields::find::{self, Schema, ValueWalk};
 use crate::fields::{Link, Settings, row as field_row};
 use crate::play::issues::IssueIndex;
 use crate::theme;
-use crate::ui::inspector;
+use crate::ui::issue_marks;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -230,7 +230,7 @@ fn read(app: &mut App, st: &mut TagsUi, id: TagId) {
     let mut walk = kept.map_or_else(|| ValueWalk::new(app.shown_tags(), id, steps, &query, refs, unnamed), |(_, walk)| walk);
     let allow = app.tag_views.live.find.allow;
     {
-        let issues = if app.browsing().is_some() { IssueIndex::empty() } else { inspector::issues(app) };
+        let issues = if app.browsing().is_some() { IssueIndex::empty() } else { issue_marks::issues(app) };
         let start = Instant::now();
         while !walk.done && allow.is_none_or(|a| walk.searched < a) && start.elapsed() < FRAME_BUDGET {
             let room = allow.map_or(STEP, |a| (a - walk.searched).min(STEP));

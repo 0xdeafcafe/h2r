@@ -2536,7 +2536,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Environment tool dial, and a save reads the game's layer.
+                        // So does a Sky tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         // The invented map has no clds tag (env_tests.rs gives it one).
@@ -5126,7 +5126,7 @@ fn placement_chain_uses_the_current_tag_document_and_stops_at_cycles() {
 }
 
 #[test]
-fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
+fn a_field_and_tag_set_make_identical_documents_and_saves() {
     let window = Temp::new("inspector-tag");
     let socket = Temp::new("inspector-api");
     let mut ui = crate::app::tag_tests::placement_app(&window.0);
@@ -5139,8 +5139,8 @@ fn placement_inspector_and_tag_set_make_identical_documents_and_saves() {
     let t = ui.tags.tag(root).unwrap();
     let f = &ui.tags.layout(root).unwrap().fields[0];
     let action = crate::fields::write_action(root, t.address + f.offset, 4.25f32.to_le_bytes().to_vec(), &f.name);
-    ui.dispatch(crate::ui::inspector::tag_action(action));
-    ui.dispatch(crate::ui::inspector::tag_action(Action::Tag(crate::app::TagAction::Seal)));
+    ui.dispatch(action);
+    ui.dispatch(Action::Tag(crate::app::TagAction::Seal));
     call(&mut api, &mut agent, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.25}));
 
     assert_eq!(ui.tags.patches(), agent.tags.patches());
@@ -5187,7 +5187,7 @@ fn reference_jump_and_history_restore_the_tag_and_field() {
     assert_eq!(before["selected"], pick);
 
     let jump = crate::fields::reference_action(Some(&[weapon]), "", "model", model);
-    app.perform(crate::ui::inspector::tag_action(jump), false).unwrap();
+    app.perform(jump, false).unwrap();
     let arrived = call(&mut api, &mut app, m::NAV_STATUS, json!({}));
     assert_eq!(arrived["selected"], pick);
     assert_eq!(arrived["tag"], scenario::tag_id(model));

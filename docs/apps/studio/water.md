@@ -21,7 +21,7 @@ flowchart LR
 
 | Gesture | Result |
 |---|---|
-| **Water** in the strip, or Environment > World > **Place water** | the tool is in hand, its options are in the bar over the picture and the **Water** pane is in front at the right |
+| **Water** in the strip, or Level > **Water** | the tool is in hand, its options are in the bar over the picture and the **Water** pane is in front at the right |
 | `water.tool {on: true}` | the tool is in hand (the World is not moved; `shell.panel {id: "viewport"}` does that) |
 | `water.add` | places a surface and picks it |
 | a row of **In this level** in the pane, `water.tool {select}` | picks that surface |

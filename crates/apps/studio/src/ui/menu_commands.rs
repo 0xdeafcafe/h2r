@@ -113,7 +113,7 @@ impl Studio {
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
             LightLens => {
-                app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+                app.dispatch(Action::OpenSky);
             }
             CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,

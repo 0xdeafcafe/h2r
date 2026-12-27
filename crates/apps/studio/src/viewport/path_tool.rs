@@ -3,7 +3,7 @@
 //! (Shift: its height), Delete takes the picked point out and Enter places
 //! the path. A click on a placed path's curve picks it; each gesture on a
 //! picked path is written when it ends. The state and the writes are
-//! `app::path_tool`, the panel is `ui::path_tool`.
+//! `app::path_tool`, the pane is `ui::screens::world::path`.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use path_array::{ControlPoint, PathRecipe};
