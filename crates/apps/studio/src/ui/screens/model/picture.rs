@@ -38,6 +38,7 @@ use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::end_at;
 use crate::ui::map_list::MapListUi;
+use crate::ui::screens::parts::left_out;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
 
@@ -314,7 +315,7 @@ impl View {
             _ => None,
         };
         let orbit = &mut cx.app.model_view.state.orbit;
-        (orbit.on, orbit.zoom) = (on, 1.0);
+        orbit.go_to(on);
     }
 
     /// With `waits` what is drawn stays: it is about to change again.
@@ -362,6 +363,7 @@ impl View {
         self.redraw(cx, f, size, shaping && shape.holds(), lay);
         // The Wrap bench says what is picked at the top.
         let facts = !faces && (self.over.is_some() || desk.part.is_some() || desk.point.is_some());
+        let mut lacks = Vec::new();
         let Some(drawn) = &mut self.drawn else { return };
         let (picture, why) = match drawn {
             Ok(d) => {
@@ -374,8 +376,11 @@ impl View {
                     self.whole.model(cx.app, cx.gpu, (f.setup.target.drawn(), f.setup.picks()), &d.posed, d.camera, size)
                 };
                 self.lit = whole.is_some();
-                // The words of a part take the place of what the picture lacks,
-                // and an edit of the shape is plain until it is read.
+                if d.lies.is_none() && !(shaping && shape.holds()) {
+                    lacks = self.whole.left_out(self.lit).to_vec();
+                }
+                // The words of a part take the place of why it is plain, and an
+                // edit of the shape is plain until it is read.
                 let said = self.whole.said(self.lit).filter(|_| d.lies.is_none() && !facts && (!shaping || self.lit || self.whole.is_refused()));
                 // While its shape is changed that goes without saying.
                 let notes = d.posed.notes.iter().filter(|n| !shaping || *n != model_view::UNSAVED);
@@ -406,7 +411,7 @@ impl View {
             let turns = if shaping { shape.turns() } else { !bumps.holds() };
             let turn = if turns { hit.turn } else { hit.flown };
             let orbit = &mut cx.app.model_view.state.orbit;
-            orbit.slide(drawn.posed.bounds, room, hit.slid);
+            orbit.slide(&drawn.camera, room, hit.slid);
             orbit.turn(turn, hit.nearer);
         }
         self.dropped(cx, f, desk, corner);
@@ -421,6 +426,7 @@ impl View {
         let looks = hit.touch.hovered && !hit.touch.held;
         self.over = (looks && !faces).then(|| drawn.at(cx, f.tag, uv)).flatten();
         let over = Over::new(corner, room);
+        left_out(cx, "model-left-out", corner, room, &lacks);
         if faces {
             if looks {
                 lay.over(drawn.face_at(uv));
@@ -433,8 +439,7 @@ impl View {
             if lay.near
                 && let Some(near) = lay.looks_at(drawn.faces())
             {
-                let orbit = &mut cx.app.model_view.state.orbit;
-                (orbit.on, orbit.zoom) = (Some(near), 1.0);
+                cx.app.model_view.state.orbit.go_to(Some(near));
             }
             let (camera, aspect) = (drawn.camera, drawn.aspect);
             lay.on_model(&over, drawn.faces(), &camera, aspect);
@@ -571,7 +576,7 @@ impl View {
             self.split.at = over.along(mouse).clamp(LINE_ENDS[0], LINE_ENDS[1]);
         } else if hit.moved() && !was_held {
             let orbit = &mut cx.app.model_view.state.orbit;
-            orbit.slide(drawn.posed.bounds, room, hit.slid);
+            orbit.slide(&beneath.camera, room, hit.slid);
             orbit.turn(hit.turn, hit.nearer);
         }
         let (camera, aspect) = (beneath.camera, beneath.aspect);

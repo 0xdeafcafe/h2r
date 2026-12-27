@@ -495,6 +495,12 @@ drafts/<map>.yaml   the labels on it         what packages have for it alone
 <data>/studio/replaced-maps/<map>/<number>/   the last three of a name
 ```
 
+A mesh that takes the place of a map's structure (`structure.import {map}`)
+leaves the level the same one. It is copied there first
+(`replaced::keep_copy`), and its labels and what packages have for it stay
+where they are. The last three copies are kept beside the last three maps.
+Both kinds are entries in [History](design/history.md#maps).
+
 | What | How | Code |
 |---|---|---|
 | The map's package: the level, what is placed in it, scripts, structures and buildings, ground, sky, water, mist, plan, picture | Moved with its folder | `starter_map::replaced` |
@@ -504,7 +510,8 @@ drafts/<map>.yaml   the labels on it         what packages have for it alone
 | Its undo steps, plan drafts, the building in hand's place in it | Dropped | `App::forget_map` |
 | A light bake of it that runs | Stopped | `App::clear_name` |
 
-Undo is no way back here: its steps are the open level's, and go with it.
+Undo in the level is no way back here: its steps are the open level's, and go
+with it. **Undo it** on the entry in History is.
 What a package has for every map, and the map variants saved from this one,
 stay as they are. When a level of the open source has the same name, the
 packages' items are that level's and stay.

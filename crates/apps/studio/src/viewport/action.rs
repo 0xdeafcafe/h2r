@@ -11,7 +11,6 @@ use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
 use crate::app::{Action, App, CinematicAction, CreatureAction, EncounterAction, EventAction, Refused};
 use crate::app::{bsp_areas::AreaAction, bsp_edit::BspAction, modeling::ModelAction};
-#[cfg(feature = "native")]
 use crate::app::interact::{Payload, Target};
 
 /// One command the viewport makes. Each does what the [`Action`] of its
@@ -46,7 +45,6 @@ pub enum StageAction {
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     #[cfg(feature = "native")]
     PlaceMapTextAt([f32; 3]),
-    #[cfg(feature = "native")]
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
@@ -88,7 +86,6 @@ impl From<StageAction> for Action {
             S::PlaceLabelAt { kind, at, facing, team, phase } => Self::PlaceLabelAt { kind, at, facing, team, phase },
             #[cfg(feature = "native")]
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
-            #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
             S::Model(action) => Self::Model(action),
             S::Bsp(action) => Self::Bsp(action),

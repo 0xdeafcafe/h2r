@@ -68,8 +68,11 @@ pub(super) fn default_gauges(app: &App) -> Result<Gauges, String> {
     let starter = starter_map::Template::builtin().map_err(|e| e.to_string())?;
     let read = Gauges::read_by(
         &mut |key: &TagKey| {
-            let tag = tag_api::find_key(&app.tags, key).and_then(|id| app.tags.tag(id));
-            Ok(tag.and_then(|t| app.tags.read_source(t.address, t.size)))
+            let bytes = tag_api::find_key(&app.tags, key).and_then(|id| {
+                let tag = app.tags.tag(id)?;
+                app.tags.read_source(id, tag.address, tag.size)
+            });
+            Ok(bytes.map(<[u8]>::to_vec))
         },
         &starter.multiplayer.biped,
         &gauges::VEHICLES,

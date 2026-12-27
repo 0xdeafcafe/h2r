@@ -52,13 +52,7 @@ impl Provider for Import {
 }
 
 fn bitmap(app: &mut App, p: &P) -> Reply {
-    crate::app::bitmap_import::import_bitmap(
-        &app.data_root(),
-        std::path::Path::new(p.str("file")?),
-        p.str("package")?,
-        p.str("tag")?,
-    )
-    .map_err(copy_error)
+    app.bring_bitmap(std::path::Path::new(p.str("file")?), p.str("package")?, p.str("tag")?).map_err(copy_error)
 }
 
 fn sound(app: &mut App, p: &P) -> Reply {

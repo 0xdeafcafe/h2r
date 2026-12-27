@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: paint, decals, Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: paint, the marks of the shown decal (`viewport/decals.rs`), Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), fog and mist (`viewport/fog_tool.rs`, `mist_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), the cinematics (`viewport/cinematics.rs`, `ghost.rs`), the block-out without its plan (`viewport/blockout.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), fog and mist (`viewport/fog_tool.rs`, `mist_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), the cinematics (`viewport/cinematics.rs`, `ghost.rs`), a camera track (`viewport/camera_track.rs`), the block-out without its plan (`viewport/blockout.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -281,8 +281,8 @@ Free functions that take the whole `App` change their parameter the same way:
 | `sync_map_text`, `clouds::sync`, `frame.picture_aspect` | `ViewportView::draw` | `Stage::begin_world`, the first call of a frame | nothing |
 | `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | the same, of the level and its tags |
 | `ui::forge_palette::{armed, armed_block, place_at_hit}`, `forge_variants.armed` | `viewport.rs`, `tools` | `Stage::{forge_armed, forge_block, forge_place, forge_disarm}` | nothing armed |
-| `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `api::camera_track::scrub_at` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | no track is open |
-| `ui::camera_track::point_menu`, `ui::screens::cinematic::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | nothing |
+| `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `assets::camera_track::look` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | the same, into the page's packages |
+| `ui::camera_track::point_menu`, `ui::screens::cinematic::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | the same |
 | `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::browsing`, `Desk::location`, `Desk::level_tab` | the tag form's open tag |
 | `shown_map_name`, `open_shown_map`, `shown_raw_files` | `placements` (the hill's look) | `MapFiles` | the files the worker sent |
 | `source` | `blockout_textured` (the starter's texture maps) | `MapFiles` | none: the block-out draws plain |
@@ -433,7 +433,7 @@ The page draws placed objects by the layer the renderer's process draws them by:
 
 - **What does not load** is a line in the log and one of the picture's gaps, with its reason. A read of more than the page keeps of the disc is one: the decals and the plants read every structure.
 - **Decals are laid on the level's collision**, which is walked. `DiscBytes::lacks` stops a run that would walk zeroes.
-- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. The sets of `level.plants` are not drawn: their tool is native.
+- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. A decal put down with World's Decal tool has its mark, and is drawn once the level is saved and opened again. The sets of `level.plants` are not drawn: their tool is native.
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 

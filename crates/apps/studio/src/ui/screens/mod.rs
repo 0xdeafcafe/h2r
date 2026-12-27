@@ -8,8 +8,6 @@ pub(in crate::ui) mod changes;
 /// The browser build starts no program that could answer.
 #[cfg(feature = "native")]
 mod assistant;
-/// The browser build has no camera tracks of a package.
-#[cfg(feature = "native")]
 pub(crate) mod camera_track;
 pub(in crate::ui) mod cinematic;
 pub(in crate::ui) mod clip;
@@ -20,13 +18,10 @@ mod effect;
 /// The browser build writes no files of a map's tags.
 #[cfg(feature = "native")]
 mod extract;
-/// The browser build has no files of fonts.
-#[cfg(feature = "native")]
 pub(in crate::ui) mod fonts;
 /// What it draws is drawn by the game's own code, as the menus are.
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod hud;
-#[cfg(feature = "native")]
 mod game_content;
 pub(in crate::ui) mod game_type;
 #[cfg(feature = "native")]
@@ -36,7 +31,6 @@ pub(in crate::ui) mod games;
 #[path = "games/browser.rs"]
 mod games;
 /// Words with the game's own button pictures.
-#[cfg(any(feature = "native", feature = "web-screens"))]
 mod glyphs;
 mod guide;
 pub(in crate::ui) mod history;
@@ -61,7 +55,6 @@ mod pick;
 pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
-#[cfg(feature = "native")]
 mod rig;
 /// The browser build has no game of its own to look into.
 #[cfg(feature = "native")]
@@ -72,8 +65,6 @@ pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
-/// The browser build has no packages to write a string to.
-#[cfg(feature = "native")]
 mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
@@ -151,6 +142,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
@@ -158,12 +150,16 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
         Box::new(cinematic::Cinematic::default()),
+        Box::new(camera_track::CameraTrack::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         Box::new(history::History::default()),
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),
+        Box::new(fonts::Fonts::default()),
+        Box::new(strings::Strings::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
@@ -184,6 +180,7 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
     vec![
         Box::new(world::Level::default()),
         Box::new(library::Library::default()),
+        Box::new(package::Beside::default()),
         Box::new(colour::Colour),
         #[cfg(feature = "native")]
         Box::new(assistant::Assistant::default()),

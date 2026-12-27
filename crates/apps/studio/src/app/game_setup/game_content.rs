@@ -7,6 +7,9 @@
 //! one of its presets, and offers Open (the game type page), Playtest,
 //! Map setup (Firefight and Siege) and Reveal file.
 //!
+//! In the browser nothing plays a script and no folder shows its file: those
+//! two are h2studio's.
+//!
 //! Films and clips live in Captures and map variants in Forge: they are no
 //! rows here.
 //!
@@ -336,7 +339,7 @@ impl App {
                 }
                 let path = Some(dir.join(source));
                 let file = source.rsplit('/').next().unwrap_or(source);
-                let text = path.as_deref().and_then(|p| std::fs::read_to_string(p).ok());
+                let text = path.as_deref().and_then(|p| hostfs::read_to_string(p).ok());
                 // The name the file declares, else its file's.
                 let title = text.as_deref().and_then(crate::app::rules_edit::declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
                 let (presets, about, kind, handlers, ok, checks) = match &text {
@@ -358,7 +361,10 @@ impl App {
                     checks,
                     game_type: asset,
                     map_mode: None,
+                    #[cfg(feature = "native")]
                     actions: vec![RowAction::Open, RowAction::Playtest, RowAction::Reveal],
+                    #[cfg(not(feature = "native"))]
+                    actions: vec![RowAction::Open, RowAction::Playtest],
                     plays: path.as_ref().map(|p| p.display().to_string()),
                     path,
                 });
@@ -372,6 +378,14 @@ impl App {
     /// The rows the page draws: [`Self::game_content_rows`] kept between
     /// frames, read again after a save or a refresh.
     pub fn game_content_cached(&mut self) -> &[Row] {
+        // The page's own files changed.
+        #[cfg(not(feature = "native"))]
+        {
+            let at = self.package_sets.rev();
+            if std::mem::replace(&mut self.game_setup.rows_rev, at) != at {
+                self.game_setup.rows = None;
+            }
+        }
         if self.game_setup.rows.is_none() {
             self.game_setup.rows = Some(self.game_content_rows());
         }
@@ -395,7 +409,12 @@ impl App {
         }
         match act {
             RowAction::Playtest => match row.map_mode {
+                #[cfg(not(feature = "native"))]
+                Some(MapMode::Firefight) => Some(crate::app::script_page::NO_GAME.to_owned()),
                 Some(mode) => self.map_mode_blocker().map(|why| format!("{}: {why}", mode.label())),
+                #[cfg(not(feature = "native"))]
+                None => Some(crate::app::script_page::NO_GAME.to_owned()),
+                #[cfg(feature = "native")]
                 None => (!self.session.is_open()).then(|| "Open a level first: the game plays it there".to_owned()),
             },
             RowAction::Reveal => row.path.as_ref().is_none_or(|p| !p.exists()).then(|| "The file is not on disk".to_owned()),
@@ -433,12 +452,18 @@ impl App {
             }
             RowAction::Playtest => match row.map_mode {
                 Some(mode) => self.playtest_map_mode(mode),
+                #[cfg(not(feature = "native"))]
+                None => Err(crate::app::script_page::NO_GAME.to_owned()),
+                #[cfg(feature = "native")]
                 None => {
                     let plays = row.plays.as_deref().ok_or_else(|| format!("{} cannot be played", row.title))?;
                     crate::api::game_link::launch_variant(self, Some(plays)).map_err(|e| e.message)?;
                     Ok(format!("started {}", row.title))
                 }
             },
+            #[cfg(not(feature = "native"))]
+            RowAction::Reveal => Err("A page has no folder to show it in".to_owned()),
+            #[cfg(feature = "native")]
             RowAction::Reveal => {
                 let path = row.path.clone().expect("refused above without a file");
                 self.reveal_path(&path.display().to_string());
@@ -459,6 +484,7 @@ impl App {
 
     /// The page as `game_content.list` states it: the rows that match
     /// `query` and `origin`, and the map mode it was opened for.
+    #[cfg(feature = "native")]
     pub fn game_content_json(&mut self, query: &str, origin: Option<Origin>) -> Value {
         let rows: Vec<Value> = self
             .game_content_rows()
@@ -474,7 +500,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

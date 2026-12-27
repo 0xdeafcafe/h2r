@@ -471,7 +471,7 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
         }
         ui.same_line_with_spacing(0.0, space::WORD);
         let does = "Takes them out of the level. Adding clouds brings the same ones back";
-        if Button::new("clouds-remove", "Remove", does).tone(Tone::Danger).width(w).show(ui) {
+        if Button::new("clouds-remove", "Remove", does).width(w).show(ui) {
             what = Some(Do::Remove);
         }
     });
@@ -505,7 +505,7 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
         }
         ui.same_line_with_spacing(0.0, space::ICON);
         let does = "Takes them out of the level. Adding clouds brings the same ones back";
-        if Button::new("clouds-remove", "Remove", does).tone(Tone::Danger).width(w).off(plan.as_deref()).show(ui) {
+        if Button::new("clouds-remove", "Remove", does).width(w).off(plan.as_deref()).show(ui) {
             what = Some(Do::Remove);
         }
     });

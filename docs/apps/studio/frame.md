@@ -36,7 +36,7 @@ The words, one each across the window and the guide:
  | Level Lib  +-------------------------------------------------+ Prop. More |  panes' tabs
  +------------+-------------------------------------------------+------------+
  | Problems 3   Output   Changes   Review   Console                          |  put away
- | Ready                         Bake lightmaps 42%   2 errors   No live view|  status
+ | Ready                       Bake lightmaps 42%  2 errors   No game running|  status
  +---------------------------------------------------------------------------+
 ```
 

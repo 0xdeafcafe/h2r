@@ -1,5 +1,6 @@
 //! What the page calls to build a map of the visitor's own
-//! ([`crate::made_maps`]), and a package on a level ([`crate::package_build`]).
+//! ([`crate::made_maps`]), a package on a level ([`crate::package_build`]), and
+//! a level for the original Xbox ([`crate::xbox`]).
 
 use std::io;
 use std::path::Path;
@@ -13,6 +14,7 @@ use super::buildings::{Blocks, MAPS, says};
 use super::editor::{LevelFile, page_region, path_arg, save};
 use super::made_maps::{self, Ask, Made};
 use super::package_build::{self, Part as Run};
+use super::xbox;
 
 /// Studio's files, by the same path as in Studio.
 const DATA: &str = "/data";
@@ -40,6 +42,14 @@ struct Answer {
 struct BuiltLevel {
     row: workspace::one_level::LevelRow,
     parts: Vec<Run>,
+}
+
+#[derive(Serialize)]
+struct ForXbox {
+    check: workspace::xbox::Check,
+    /// Whether the file is in the binary result.
+    file: bool,
+    of_disc: bool,
 }
 
 fn whole(file: &impl ReadOnly) -> io::Result<Vec<u8>> {
@@ -148,5 +158,26 @@ pub unsafe extern "C" fn h2w_package_level(files_ptr: *const u8, files_len: u32,
             save(own);
             BuiltLevel { row, parts }
         }))
+    }))
+}
+
+/// Makes the level of `ask` (JSON, [`xbox::Ask`]) for the original Xbox, over
+/// `files` as [`h2w_map_build`] takes them, into the binary result. Answers
+/// `{check, file, of_disc}`; `file` is false when something stops it.
+/// `h2w.heard` hears how far it is.
+///
+/// # Safety
+/// Each pointer and length is from `h2w_alloc`, or the length is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2w_xbox_make(files_ptr: *const u8, files_len: u32, ask_ptr: *const u8, ask_len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let (files, ask) = unsafe { (path_arg(files_ptr, files_len), path_arg(ask_ptr, ask_len)) };
+    let _ = super::registry();
+    answer(over(&files, || {
+        let ask: xbox::Ask = serde_json::from_str(&ask).map_err(|e| e.to_string())?;
+        let xbox::Made { check, bytes, of_disc } = xbox::make(&ask, Path::new(DATA), Path::new(MAPS), says)?;
+        let file = bytes.is_some();
+        save(bytes.unwrap_or_default());
+        Ok(ForXbox { check, file, of_disc })
     }))
 }

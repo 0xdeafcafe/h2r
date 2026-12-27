@@ -48,13 +48,17 @@ decline = ["native", "dep:term-core", "dep:term-keys"]
 # UI Screens and the HUDs in the browser build, which the game's own code draws
 # (src/app/browser/screen_kit.rs). A feature of its own, so the page builds
 # without them when that code does not build for it.
-web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-edit", "dep:hud-kit", "dep:font"]
+web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-edit", "dep:hud-kit"]
 # The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
 # provider module; the font atlas feature lets the theme load its fonts
 # there. Enabling these on a native target changes nothing.
 web = [
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
+    # The game's fonts, and the characters made for one.
+    "dep:font",
+    # Which sequence of a bitmap a HUD draws.
+    "dep:hud-edit",
     # The game types of what is placed.
     "dep:forge-doc",
     # The picture of a material of our own, and what a map's reader takes.

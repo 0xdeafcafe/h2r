@@ -24,8 +24,10 @@ use crate::{Error, Result};
 
 pub mod audit;
 mod fields;
+mod halves;
 pub use audit::{Finding, Severity, audit};
 pub use fields::{Field, Index, Ty, Val, fields};
+pub use halves::SquadsOver;
 
 /// `(offset in its parent, element size)` of each block.
 pub mod layout {

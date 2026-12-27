@@ -1,9 +1,10 @@
 //! The app on a device, and the game's agent API in it, over the pairing.
 
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use agent_proto::picture::{self, OpenParams, StreamFrame, Transport};
 use agent_proto::{Request, ServerLine};
 use device_link::client::{Client, NoLink};
 use device_link::pairing::Kept as Pairing;
@@ -35,6 +36,11 @@ impl Way {
     }
 }
 
+/// A picture that waits looks this often whether anyone still does.
+const LOOKS: Duration = Duration::from_millis(250);
+/// How long a picture that began to come may take.
+const COMES: Duration = Duration::from_secs(20);
+
 /// The agent API of the game on a device.
 pub struct Game {
     reads: std::io::BufReader<device_link::client::Reads>,
@@ -52,6 +58,23 @@ impl Game {
             reads,
             writes,
             next: 0,
+        })
+    }
+
+    /// This connection as pictures of the game, each asked for: small ones,
+    /// at most `per_s` a second.
+    pub fn pictures(mut self, per_s: u32) -> Result<Pictures, String> {
+        let how = OpenParams {
+            fps: Some(per_s),
+            transport: Some(Transport::Stream),
+            asked: Some(true),
+            ..OpenParams::default()
+        };
+        let how = serde_json::to_value(how).map_err(|e| e.to_string())?;
+        self.call(picture::OPEN, how)?;
+        Ok(Pictures {
+            reads: self.reads,
+            writes: self.writes,
         })
     }
 
@@ -88,5 +111,41 @@ impl Game {
                 None => Ok(answer.result.unwrap_or(Value::Null)),
             };
         }
+    }
+}
+
+/// The pictures of a game, one at a time. Dropping it ends them there.
+pub struct Pictures {
+    reads: io::BufReader<device_link::client::Reads>,
+    writes: device_link::client::Writes,
+}
+
+impl Pictures {
+    /// The next one, or nothing once `looks` says that nobody waits for it.
+    /// A game that stands still sends none until it draws again.
+    pub fn next(&mut self, looks: impl Fn() -> bool) -> io::Result<Option<StreamFrame>> {
+        picture::ask_stream_frame(&mut self.writes)?;
+        self.reads.get_ref().set_timeout(Some(LOOKS))?;
+        loop {
+            match self.reads.fill_buf() {
+                Ok([]) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(_) => break,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    if !looks() {
+                        return Ok(None);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        self.reads.get_ref().set_timeout(Some(COMES))?;
+        picture::read_stream_frame(&mut self.reads).map(Some)
     }
 }

@@ -210,6 +210,8 @@ jobs:
           cache-targets: false
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         if: matrix.module == 'h2-web'
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
       # wasm-bindgen-cli and the Emscripten SDK, for game-web.sh and
       # studio-web.sh.
       - uses: ./.github/actions/web-tools
@@ -277,6 +279,8 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
       - uses: ./.github/actions/lfs # web/public/art
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        with:
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .worker-home

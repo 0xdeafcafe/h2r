@@ -16,6 +16,11 @@ const SIDE: u32 = 192;
 /// The most that are held: older ones are made again when they are in sight.
 const MOST: usize = 600;
 
+/// `art` as the list has it.
+pub(super) fn small(art: &Art) -> Art {
+    if art.width.max(art.height) > SIDE { Arc::new(shrink(art, SIDE)) } else { art.clone() }
+}
+
 impl App {
     /// Makes the small picture of the first of `keys` that was not tried
     /// yet.
@@ -30,16 +35,34 @@ impl App {
             self.past.reading.tried.clear();
         }
         self.past.reading.tried.insert(key.clone());
-        let Some(source) = self.past.reading.sources.get(&key).cloned() else { return };
+        let Some(source) = self.past.reading.source(&key) else { return };
         let art = match source {
-            Source::Changes { package, ids } => self.past_kept_picture(&package, &ids),
+            Source::Changes { package, ids } => match self.past_kept_picture(&package, &ids) {
+                Some(art) => Some(art),
+                None => {
+                    self.past_small_drawn(&key, &package, &ids);
+                    None
+                }
+            },
             Source::Review(id) => self.past_review_picture(id),
-            Source::Unsaved(_) | Source::Point(_) | Source::Commit { .. } => None,
+            Source::Unsaved(_) | Source::Point(_) | Source::Commit { .. } | Source::Map(_) => None,
         };
         if let Some(art) = art {
-            let small = if art.width.max(art.height) > SIDE { Arc::new(shrink(&art, SIDE)) } else { art };
-            self.past.small.insert(key, small);
+            self.past.small.insert(key, small(&art));
         }
+    }
+
+    /// Has one drawn of the first thing that changes `ids` did something to
+    /// and that can be seen. It comes when it is done.
+    fn past_small_drawn(&mut self, key: &str, package: &str, ids: &[String]) {
+        let changes = self.past_picked(package, ids);
+        let mut things = detail::things(package, &changes, None, &|_| None);
+        if let Some(dir) = dir_of(&self.data_root(), package).ok().flatten() {
+            for thing in &mut things {
+                detail::read_level(&dir, thing);
+            }
+        }
+        self.past_ask_small(key, &things);
     }
 
     /// The last picture file that changes `ids` wrote, or took out.

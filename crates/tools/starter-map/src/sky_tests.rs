@@ -3,6 +3,7 @@
 use content_kit::stage::Player;
 
 use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, kept, lamp, load, picture_file, read, read_worn, shown};
+use crate::disc::{Opened, Whole};
 use crate::template::{Kind, Template};
 use sky_edit::{Backdrop, Clock, Cut, GameCut, Kind as Layer, Orb, Path, Picture, Piece, Place, Sky, presets};
 
@@ -144,8 +145,8 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     std::fs::write(at.join(FILE), serde_json::to_vec(&sky).expect("JSON")).expect("written");
     let mut worn = from_package(at, EYE).expect("read").expect("a sky");
     assert!(worn.parts.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
-    let none = |name: &str| Err(format!("{name} is not on the disc"));
-    worn.cut(r"maps\new\sky\own", &none).expect("cut");
+    let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
+    worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("cut");
     assert!(worn.notes.iter().any(|n| n.contains("far-moon") && n.contains("not on the disc")), "{:?}", worn.notes);
     // What is painted still goes in.
     let own = worn.dome.sky.as_ref().expect("the painted sky");
@@ -167,11 +168,11 @@ fn clouded(cover: f32) -> Sky {
 fn a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones() {
     let dir = tempfile::tempdir().expect("a folder");
     let at = dir.path();
-    let none = |name: &str| Err(format!("{name} is not on the disc"));
+    let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
     let built = |sky: &Sky| {
         std::fs::write(at.join(FILE), serde_json::to_vec(sky).expect("JSON")).expect("written");
         let mut worn = from_package(at, EYE).expect("read").expect("a sky");
-        worn.cut(r"maps\new\sky\own", &none).expect("made");
+        worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("made");
         worn
     };
     let worn = built(&clouded(0.5));

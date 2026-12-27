@@ -1,7 +1,7 @@
 # History
 
 Status: Partly built. The page reads what was really done, and goes back.
-Levels, models, menus and skies have no picture yet ([Not built](#not-built)).
+What is not built yet is [listed](#not-built).
 Code: `crates/apps/studio/src/ui/screens/history/` (`History`), `crates/apps/studio/src/app/past.rs` (`Past`, `Book`, `Entry`, `Detail`, `Ask`) and the files under `app/past/`, `crates/tools/workspace/src/journal/back.rs` (`State`, `unwind`), and the kit's `moment.rs`, `compare.rs`, `compare/`, `delta.rs`, `either.rs`, `when.rs` in `crates/apps/studio/src/ui/kit/`.
 Tests: `crates/apps/studio/src/headless/past_shots.rs` (a picture of every state), and in the files above.
 Switch: none.
@@ -238,25 +238,63 @@ status line says so, and what it was over is in the list. **Bring this back**
 does the same with everything. Undo of a whole entry asks first
 ([A clash](#a-clash)).
 
-What waits is kept or discarded. Discarded, it stays in its day. What is not
-saved goes back by Undo, so Redo has it again. Where an editor has its own
-Undo, the page brings that editor to the front.
+What waits is kept or discarded. Discarded, it stays in its day, and **Put it
+back** has it wait again. What is not saved goes back by Undo, so Redo has it
+again. Where an editor has its own Undo, the page brings that editor to the
+front.
 
 **Open it** brings what the entry changed to the front, where it is edited.
 
 A save point is a moment with a name, such as "Before the new base". `S`
 saves everything and makes one. It holds the last change every package had, so
 going back to it is exact. **Forget it** takes it off the list and changes
-nothing else.
+nothing else. Until ick closes it stands in its day as undone, and **Put it
+back** puts it back. The one that something is tried from can't be forgotten.
 
 ick makes one by itself before a package is built for every level, before a
-map takes another's place, before an assistant's work is kept, and before
-going back. It makes none where nothing changed since the last one. It keeps
-the newest 100 of its own, and every one that a person made or renamed.
+map takes another's place or gets a new structure, before a file or a package
+is brought in, before an assistant's work is kept, and before going back. Files that are brought in
+one after the other have one. It makes none where nothing changed since the
+last one. It keeps the newest 100 of its own, and every one that a person made
+or renamed.
+
+A file that is brought in is an entry of its package, and **Undo it** takes
+the file out again. A package from a file that takes the place of one with the
+same id is one entry too, so the old one comes back whole. A package that was
+not here before starts with no history: it is off until it is turned on.
+
+A sound or music that is replaced again keeps the file it had, so **Undo it**
+has that one back. The same holds for a mix, a mouth, and the words of a line.
+The game plays it once its map is loaded again.
 
 **Try something** saves everything and marks the moment. Then a person works
 and plays as always. The page says since when, with **Keep it** and **Drop
-it**. Drop it, and everything goes back to that moment as a new entry.
+it**. Drop it, and everything goes back to that moment as a new entry, so what
+was tried can be brought back too. What was not saved in the level goes back
+by Undo, and Redo has it.
+
+### Maps
+
+A map made here is no package with a journal: its level is a folder. When
+another map takes its place, or a mesh takes the place of its structure, the
+level as it was is kept whole
+([In place of another map](../editor-scenario.md#in-place-of-another-map)),
+and that is an entry.
+
+| What was done | Reads as | **Undo it** |
+|---|---|---|
+| A new map got its name | "Yard was replaced by another map" | Puts the earlier map back, with its labels and what packages had for it alone |
+| A mesh took the place of its structure | "Yard has a new structure" | Puts the level back as it was. Its labels, and what packages have for it, stay |
+| One of them was undone | "Undid: Yard has a new structure" | Does it again |
+
+- The whole level goes back, with what was edited in it since. How it was
+  until then is kept too, so **Do it again** has it.
+- The last three of each kind are kept for a map. An entry whose level is gone
+  says so when it is undone.
+- A save point knows which level each map had. **Bring this back** puts those
+  back first, then the packages.
+- A map that is open with unsaved edits stays as it is, and so does everything
+  else. Save them or let them go first.
 
 ## Commits
 
@@ -305,35 +343,104 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | File | Does |
 |---|---|
 | `app/past/read.rs` | Reads the book when something in it changed, a journal only when that journal did. Changes of one save, within 3 seconds, are one entry |
+| `app/past/kept.rs` | A journal as it was read last: its changes, the entries they are, and what the file was known by |
+| `app/past/pages.rs` | Reads long journals on a thread, from the newest change back |
 | `app/past/says.rs` | Writes the sentence from the rows |
 | `app/past/detail.rs` | Makes the things and their values from the rows. A field changed twice is one value, from the first to the last |
+| `app/past/level.rs` | Reads what stands in a level and changed, from the two states of its document |
+| `app/past/shots.rs` | Says which pictures are drawn of an entry, in what order, and puts them on the page and in the list |
+| `app/past/shoot.rs` | Draws them and keeps them on disk |
 | `app/past/act.rs` | Does what a press asks for |
 | `app/past/points.rs` | The save points, in `<data>/studio/history/points.json`. They are of this machine |
+| `app/past/maps.rs` | The maps that were replaced and came back, in `<data>/studio/history/maps.json` |
 | `app/past/waits.rs` | What waits for a verdict |
 | `app/past/commits.rs` | The commits |
-| `app/past/alone.rs` | The browser, where nothing waits and there is no Git |
+| `app/past/alone.rs` | The browser, where nothing waits, no map takes another's place and there is no Git |
+
+A value reads as its form writes it (`app/field_says.rs`), with no map open:
+an angle in degrees, a number with its unit, and a choice, a switch or a tag
+by the name its picker lists. A package keeps an angle in radians, a change
+set in degrees. A field that no definition has is shown as it stands.
 
 What a file was like before and after is in its package's journal
 ([`journal.blobs/`](../../../tools/workspace/package-journal.md)). One file is
 read a frame: the one in front first, then those of the first 12 cards. What
 the last 24 entries changed is held, and 600 small pictures.
 
+### Pictures that are drawn
+
+A texture is its own picture. A level, an object, a model, a sky, a menu and
+a HUD are drawn, before and after, when they are first in sight:
+
+```text
+ an entry in sight --> its package as it was, twice   (journal::back)
+                            |
+                            v
+        a Studio with no window opens the level with it (studio_proto::own)
+                            |
+                            v
+        two pictures, from one camera --> kept on disk --> the page, the list
+```
+
+| What changed | What is drawn |
+|---|---|
+| Things in a level | The level, from where they can be seen. What moved is marked where it stood and where it stands |
+| A level's sky, water or fog | The level, from where it opens |
+| A model or an object | The model, in the open level's light |
+| A weapon, equipment or a projectile | Once, as it is: its numbers do not show |
+| A menu or a HUD | It, on the open level or the main menu |
+
+- The package is drawn alone, on the player's own disc. What other packages
+  do to the level is not in the picture.
+- Both pictures have one camera. A thing that went out of its sight has both
+  drawn again from farther away.
+- The entry that is looked at goes first, then the list, the newest asked for
+  first. The other Studio starts with the first picture and ends when none
+  was wanted for 45 seconds.
+- Pictures are kept in `studio/history/` of the cache directory by the hash
+  of all they were drawn from, up to 512 MB. The ones not seen for longest go
+  first. Deleting the folder loses nothing: they are drawn again.
+- A tag that names no level is drawn in the open one. With none open the page
+  says so.
+- The browser draws none. It has no second Studio.
+
 A step back reads the package as a `State` (its patches and its manifest),
 puts rows back in it, and writes what is different as one change. The files
 and the manifest are written together or not at all. No change is ever taken
 out of a journal.
 
-`rows::of` makes the list's rows from the book, the filter and the hour. They
-are made again when one of those changes. Only the rows in sight are drawn.
+### Thousands of entries
+
+| | |
+|---|---|
+| Journals of 128 KB or less together | read as the page asks for them |
+| Longer ones | read on a thread, 200 changes of each package first, then twice as many each time. The list shows what there is, and the status says "so far" until all of it is |
+| A journal that got longer | only the new changes are read from their text. The others are known by the mark of theirs |
+| A save | puts its change after the others. It reads none of them |
+| The rows | `rows::of` makes them from the book, the filter and the hour, again when one of those changes. Only those in sight are drawn |
+| The strip of time | draws no more entries than it has points across, and always the first of a day and the save points |
+
+The browser has no other thread and reads a journal whole. Two tests hold
+this with 20,000 entries: one counts the changes that are read
+(`app/past/pages.rs`), one the entries that are on the page
+(`headless/past_shots.rs`).
 
 ## Not built
 
-- A level, an object, a sky, a model, a menu or a HUD has no picture before
-  and after. Its values show.
+- What is not saved, or waits for a verdict, has no picture of the level or
+  the model before and after. Its values show.
+- A menu or a HUD that a package brings as files of its own has no picture.
+- A thing of a level's document can't be put back alone. The whole edit of
+  the level can.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
-- A value is in the file's own unit, not yet the form's.
-- An import makes no save point of its own.
+- A map that was replaced has no picture before and after. What it holds is
+  said in words.
+
+- A game that is converted is no entry. Converting it again makes the same
+  levels again, and the Games page has a deleted one back
+  ([games.md](games.md)). It could be one by a log beside `maps.json`, with
+  **Undo it** and **Do it again** as the Games page's own delete and put back.
 - A package cannot be put in a repository from its Properties. The Git page
   does that.
 

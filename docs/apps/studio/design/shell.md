@@ -105,6 +105,20 @@ wrong with the value under the pointer. The right has facts, each a click:
 | Game running | Its log, its restart, and where it runs |
 | 2 jobs | Opens Output |
 
+The game's cell says how it is in a few words (`play/in_short.rs`), and its
+tooltip says why:
+
+| It says | When |
+|---|---|
+| No game running | There is none, and none is on its way |
+| Starting the game, Connecting to the game | Until it takes edits. What the link still asks it is no news |
+| Loading the level | It loads |
+| Game running, Game paused | All is well |
+| The game is busy, Looking for the game | It has not answered for a while |
+| The game takes no edits | It will not, until something changes. The tooltip says what |
+| A game is running Coagulation, The game is on Coagulation | One that is not joined, or is on another level |
+| The game did not start, The game stopped answering | It failed |
+
 ## Keyboard
 
 | Key | Does |

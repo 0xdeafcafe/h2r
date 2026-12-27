@@ -47,7 +47,7 @@ impl Groups {
         }
     }
 
-    fn keep(&mut self, group: Group) {
+    pub(super) fn keep(&mut self, group: Group) {
         if self.0.len() == KEPT {
             self.0.remove(0);
         }

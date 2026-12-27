@@ -46,6 +46,54 @@ fn a_change_has_its_values_its_levels_and_who_else_sets_it() {
 }
 
 #[test]
+fn a_thing_is_picked_with_all_of_its_changes() {
+    let mut page = ChangesPage::default();
+    page.pick_set(&[key("p-0001"), key("p-0002")]);
+    assert_eq!((page.picked().len(), page.lead()), (2, Some(&key("p-0001"))));
+    page.pick_set_also(&[key("p-0002"), key("p-0003")]);
+    assert_eq!(page.picked().len(), 3, "one of them was not picked yet");
+    page.pick_set_also(&[key("p-0002"), key("p-0003")]);
+    assert_eq!(page.picked().iter().cloned().collect::<Vec<_>>(), [key("p-0001")]);
+    page.pick_set(&[key("p-0004")]);
+    assert_eq!(page.picked().len(), 1);
+    page.pick_set(&[]);
+    assert!(page.picked().is_empty() && page.lead().is_none());
+}
+
+/// What History draws of a package is what the package holds: a value taken
+/// out leaves the others, and is an entry of its own.
+#[test]
+fn a_value_of_a_thing_goes_alone_and_can_come_back() {
+    let t = Temp::new("changes-things");
+    let mut app = app(&t);
+    app.changes_show(SCRATCH).unwrap();
+    app.holds_follow();
+    assert_eq!(app.past.holds.things().len(), 1);
+    let rev = app.past.holds.rev();
+    app.holds_follow();
+    assert_eq!(app.past.holds.rev(), rev, "nothing changed");
+    app.changes_page.pick(Some(key("p-0002")));
+    assert_eq!(app.changes_front(), Some(0));
+    let id = app.past.holds.things()[0].thing.values[1].id.clone();
+    assert_eq!(id, "p-0002/0");
+    app.holds_undo(&id).unwrap();
+    app.holds_follow();
+    assert_eq!(app.past.holds.things()[0].thing.values.len(), 1);
+    let last = app.change_list(SCRATCH).unwrap().last().unwrap().id.clone();
+    app.change_revert(SCRATCH, &last).unwrap();
+    app.holds_follow();
+    assert_eq!(app.past.holds.things()[0].thing.values.len(), 2);
+}
+
+#[test]
+fn a_package_shows_what_was_done_to_it_in_history() {
+    let t = Temp::new("changes-past");
+    let mut app = app(&t);
+    app.changes_past("br");
+    assert_eq!(app.past.page.filter.package.as_deref(), Some("Reach BR"));
+}
+
+#[test]
 fn the_search_keeps_a_whole_tag_by_its_name_and_a_change_by_its_level() {
     let t = Temp::new("changes-found");
     let mut app = app(&t);

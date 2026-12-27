@@ -41,6 +41,7 @@ use crate::patches::{self, Patch};
 
 pub mod back;
 mod manifest;
+pub mod pages;
 pub use manifest::{HeaderRow, ItemRow, diff_manifest, undo_manifest};
 
 /// The journal's file in a package folder.
@@ -524,7 +525,10 @@ pub fn parse(text: &str) -> Result<Journal, String> {
 
 /// Write `j` as package folder `dir`'s journal.
 pub fn write(dir: &Path, j: &Journal) -> Result<(), String> {
-    let text = serde_yaml_ng::to_string(j).map_err(|e| e.to_string())?;
+    write_text(dir, &serde_yaml_ng::to_string(j).map_err(|e| e.to_string())?)
+}
+
+fn write_text(dir: &Path, text: &str) -> Result<(), String> {
     let file = path(dir);
     content::store::write_atomic(&file, text.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -597,9 +601,11 @@ pub fn record(dir: &Path, by: &str, at: &str, note: Note, rows: Vec<Row>) -> Res
     if rows.is_empty() {
         return Ok(None);
     }
-    let mut j = read(dir)?;
+    // The others are not read to put one after them, however many there are.
+    let pages = pages::Pages::open(dir);
+    let mut j = if pages.is_ok() { Journal::default() } else { read(dir)? };
     let change = Change {
-        id: next_id(&j),
+        id: pages.as_ref().map_or_else(|_| next_id(&j), pages::Pages::next_id),
         name: note.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| name_of(&rows)),
         at: at.to_owned(),
         by: by.to_owned(),
@@ -608,9 +614,14 @@ pub fn record(dir: &Path, by: &str, at: &str, note: Note, rows: Vec<Row>) -> Res
         moved_to: note.moved_to,
         rows,
     };
-    j.format = FORMAT;
-    j.changes.push(change.clone());
-    write(dir, &j)?;
+    match pages {
+        Ok(pages) => write_text(dir, &pages.with(&change)?)?,
+        Err(_) => {
+            j.format = FORMAT;
+            j.changes.push(change.clone());
+            write(dir, &j)?;
+        }
+    }
     Ok(Some(change))
 }
 
@@ -622,6 +633,11 @@ pub fn rename(dir: &Path, id: &str, name: &str) -> Result<Change, String> {
     }
     if name.chars().count() > 200 || name.contains('\n') {
         return Err("a change's name is one line of at most 200 characters".into());
+    }
+    if let Ok(pages) = pages::Pages::open(dir) {
+        let (text, change) = pages.edited(id, |c| c.name = name.to_owned())?.ok_or_else(|| format!("no change {id:?}"))?;
+        write_text(dir, &text)?;
+        return Ok(change);
     }
     let mut j = read(dir)?;
     let c = j

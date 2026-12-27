@@ -337,3 +337,36 @@ fn a_drop_refuses_a_file_that_is_no_source_and_a_second_copy() {
     assert!(api.call(&mut app, m::ASSET_DROP, json!({"file": pic, "package": "mine"})).is_err());
     assert_eq!(manifest(&t).items.len(), 1);
 }
+
+#[test]
+fn files_that_are_brought_in_have_one_save_point_and_go_back_from_the_history() {
+    use crate::app::past::{Ask, Stands};
+    let (t, mut app, mut api) = setup("import-point");
+    let mut bring = |app: &mut App, name: &str| {
+        std::fs::write(t.path(name), png(3, 2)).unwrap();
+        call(&mut api, app, m::ASSET_DROP, json!({"file": t.path(name).display().to_string(), "package": "mine"}));
+    };
+    let points = |app: &mut App| -> Vec<(String, String)> {
+        app.past_follow();
+        let book = app.past.book.clone().unwrap();
+        book.entries().iter().filter(|e| matches!(e.stands, Stands::Point { .. })).map(|e| (e.words.clone(), e.key.clone())).collect()
+    };
+    bring(&mut app, "one.png");
+    assert_eq!(app.change_list("mine").unwrap().len(), 1, "it is a change of the package");
+    assert_eq!(points(&mut app)[0].0, "Before one.png was brought in");
+    bring(&mut app, "two.png");
+    bring(&mut app, "three.png");
+    let all = points(&mut app);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].0, "Before one.png and 2 more were brought in");
+
+    // A drop that is refused leaves none.
+    let bad = t.path("bad.png");
+    std::fs::write(&bad, "no picture").unwrap();
+    assert!(api.call(&mut app, m::ASSET_DROP, json!({"file": bad.display().to_string(), "package": "mine"})).is_err());
+    assert_eq!(points(&mut app), all);
+
+    app.run_past(Ask::BringBack { key: all[0].1.clone(), thing: None });
+    assert!(manifest(&t).items.is_empty());
+    assert!(!t.path("data/packages/mine/bitmaps/one.png").exists());
+}

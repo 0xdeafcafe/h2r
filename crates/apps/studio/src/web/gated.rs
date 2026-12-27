@@ -69,14 +69,49 @@ pub const GATED: &[Gated] = &[
         instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
     },
     Gated {
+        name: "A Forge map made or changed",
+        why: "Forge is not made for the page yet",
+        instead: "Playlists plays the Forge maps of your packages",
+    },
+    Gated {
+        name: "Levels and things of Halo and Halo 3",
+        why: "h2studio makes them over from your discs of those games, and keeps them on the computer",
+        instead: "what the levels of your Halo 2 disc have, and Bring in a model takes one from a file",
+    },
+    Gated {
+        name: "A level made from a mesh, and a level's walls written out as one",
+        why: "neither is made for the page yet",
+        instead: "New scenario builds a level from its own ground, and Geometry changes the walls of one",
+    },
+    Gated {
+        name: "Many colours of a level changed together",
+        why: "their sheet is not made for the page yet",
+        instead: "each is changed in its own place: in Sky, in Light and in its tag",
+    },
+    Gated {
+        name: "The picture the game lists a level by",
+        why: "the frame it is taken in is not made for the page yet",
+        instead: "none",
+    },
+    Gated {
+        name: "A camera, a marker or a bone put in its place over the model",
+        why: "Steer in 3D is not made for the page yet",
+        instead: "the tag's own fields take the numbers, and Pose a character moves a character's bones",
+    },
+    Gated {
+        name: "Whether a level is ready to play, and where its bots can walk",
+        why: "both come from the bots' own code, which is not in the page",
+        instead: "none",
+    },
+    Gated {
+        name: "What agents leave for you to review, and looks made from a concept",
+        why: "they are the work of programs on the computer, which a page cannot start",
+        instead: "none",
+    },
+    Gated {
         name: "The scene behind a menu, and the sheet of every screen",
         why: "the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up",
         instead: "Menus and HUD shows each screen as it moves, and Export downloads the one that is picked",
-    },
-    Gated {
-        name: "Words typed over a menu or a HUD of the game",
-        why: "a string is written to a package on the computer",
-        instead: "Menus and HUD shows each text's words in every language, and where else it is drawn",
     },
     Gated {
         name: "A HUD beside the game's own picture of it",
@@ -114,9 +149,9 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
-        name: "A level for the original Xbox, and its check in Problems",
-        why: "h2studio lays the whole level out again to make it, and the page holds only what it shows of a level",
-        instead: "File > Save patched copy downloads the level, which h2studio opens and exports",
+        name: "The check for the original Xbox as you change a level",
+        why: "it lays the whole level out again each time, which takes some four times the level's size in memory",
+        instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
     },
     Gated {
         name: "Play and pair",
@@ -135,7 +170,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The game on a phone, a television, a headset or an Xbox",
-        why: "a page cannot build a program, install one or find the devices near you",
+        why: "a page cannot build and sign a program, install one or find the devices near you",
         instead: "h2studio has it under Tools > Devices",
     },
     Gated {
@@ -159,9 +194,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
-        name: "Fonts, a character's bones, a camera's track and the list of every game type",
-        why: "their editors are not made for the page yet",
-        instead: "h2studio has them, and Tools > Game type script opens one game type at a time",
+        name: "A character of another level posed, and a sky or a level behind him",
+        why: "the page holds the open level alone, and those are read from the rest of the disc",
+        instead: "the characters of the open level, before a studio's wall, a colour or nothing",
     },
     Gated {
         name: "Word of a job that ends while the tab is hidden",
@@ -177,16 +212,6 @@ pub const GATED: &[Gated] = &[
         name: "Console",
         why: "a page cannot start a shell",
         instead: "the Log pane shows what was said and done",
-    },
-    Gated {
-        name: "A sound put into the game",
-        why: "a package's build does that, and it reads the whole disc",
-        instead: "File > Save the sound downloads the finished WAV",
-    },
-    Gated {
-        name: "Playing on a phone, an Apple TV, a Quest or an Xbox",
-        why: "a page can't reach your devices, nor build and sign the game for one",
-        instead: "ick on a computer has a Devices page that does it",
     },
     Gated {
         name: "Recording a sound",
@@ -232,15 +257,13 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
         LinkPage::Vr => "VR",
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
-        LinkPage::Pose | LinkPage::Fonts => "Fonts, a character's bones, a camera's track and the list of every game type",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Strings => "Words typed over a menu or a HUD of the game",
         LinkPage::Make => "A picture or a sound made by a script",
         LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

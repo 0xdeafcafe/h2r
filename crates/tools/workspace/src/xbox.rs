@@ -10,7 +10,9 @@
 //!
 //! [`make`] is the one way through: the check while a map is made and the
 //! export give the same rows, since they are the same work. It has no file,
-//! thread or native library.
+//! thread or native library, so a page runs it too
+//! (`crates/apps/h2-web/src/xbox.rs`), and hands on the [`Check`] as JSON.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -19,6 +21,7 @@ use map::build::TagSet;
 use map::limits::OBJECT_TYPE_NAMES;
 use map::target::is_retail_group;
 use map::{CacheTarget, FourCC, Map};
+use serde::{Deserialize, Serialize};
 use tags::cache_export;
 use tags::sound::{Compression, read_header};
 
@@ -31,7 +34,7 @@ pub use pictures::{Large, MOST as LARGEST_PICTURE, Smaller};
 const TARGET: CacheTarget = CacheTarget::Xbox;
 
 /// What the original Xbox gets of a thing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Fate {
     /// No file is written until it is changed.
     Stops,
@@ -66,7 +69,7 @@ impl Fate {
 }
 
 /// Where in the project a thing is.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Place {
     /// The map as a whole.
     Map,
@@ -82,7 +85,7 @@ pub enum Place {
 }
 
 /// What becomes of one thing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     pub fate: Fate,
     /// The thing, as a person names it.
@@ -93,16 +96,16 @@ pub struct Row {
 }
 
 /// How a gauge is told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unit {
     Bytes,
     Count,
 }
 
 /// What the map takes of something the original has only so much of.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gauge {
-    pub what: &'static str,
+    pub what: Cow<'static, str>,
     pub used: u64,
     pub most: u64,
     pub unit: Unit,
@@ -131,7 +134,7 @@ fn megabytes(bytes: u64) -> String {
 }
 
 /// What the original Xbox gets of a project.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     /// What stops the export first, then what is left out, then the rest.
     pub rows: Vec<Row>,
@@ -197,9 +200,30 @@ pub struct Made {
     pub check: Check,
 }
 
+/// How much memory a level of `level` bytes takes to make: itself, what it is
+/// taken apart into and the new file, with something over for what is between.
+pub fn memory(level: u64) -> u64 {
+    level.saturating_mul(4).saturating_add(64 << 20)
+}
+
+/// What [`make_step`] says it is at, in order.
+pub const STEPS: [&str; 4] = [
+    "Looking at the pictures, the sounds and the scripts",
+    "Taking the level apart",
+    "Laying the file out",
+    "Reading the file back",
+];
+
 /// `source`, a map file with nothing after its end, for the original Xbox.
 /// An error is a map that does not read.
 pub fn make(source: &[u8], project: &Project<'_>) -> Result<Made, String> {
+    make_step(source, project, &mut |_| {})
+}
+
+/// [`make`], which tells `at` each of [`STEPS`] as it begins, by its number.
+/// What it holds meanwhile is within [`memory`].
+pub fn make_step(source: &[u8], project: &Project<'_>, at: &mut dyn FnMut(usize)) -> Result<Made, String> {
+    at(0);
     let mut check = Check::default();
     of_items(project, &mut check);
     for why in project.lacks {
@@ -211,8 +235,11 @@ pub fn make(source: &[u8], project: &Project<'_>) -> Result<Made, String> {
     }
     let edited = edited(source, project, &mut check)?;
     let mut map = Map::from_reader(Cursor::new(&edited[..])).map_err(text)?;
+    at(1);
     let mut set = TagSet::from_map(&mut map).map_err(text)?;
     drop(map);
+    // The set has bytes of its own.
+    drop(edited);
     let (file_limit, memory_limit) =
         (TARGET.file_size_limit(set.cache_type).map_err(text)?, TARGET.metadata_limit(set.cache_type).map_err(text)?);
     let report = cache_export::export(&mut set, TARGET).map_err(text)?;
@@ -223,16 +250,18 @@ pub fn make(source: &[u8], project: &Project<'_>) -> Result<Made, String> {
     // told in numbers.
     set.file_size_limit = Some(CacheTarget::Port.file_size_limit(set.cache_type).map_err(text)?);
     set.metadata_limit = Some(CacheTarget::Port.metadata_limit(set.cache_type).map_err(text)?);
+    at(2);
     let (bytes, layout) = set.build().map_err(text)?;
+    drop(set);
     check.gauges.push(Gauge {
-        what: "File",
+        what: "File".into(),
         used: layout.file_size.into(),
         most: file_limit,
         unit: Unit::Bytes,
         place: Place::Map,
     });
     check.gauges.push(Gauge {
-        what: "Tag memory",
+        what: "Tag memory".into(),
         used: layout.memory_size.into(),
         most: memory_limit.into(),
         unit: Unit::Bytes,
@@ -240,7 +269,7 @@ pub fn make(source: &[u8], project: &Project<'_>) -> Result<Made, String> {
     });
     for c in counts.iter().filter(|c| c.count > 0 || c.most > 0) {
         check.gauges.push(Gauge {
-            what: placed(c.object_type),
+            what: placed(c.object_type).into(),
             used: c.count as u64,
             most: c.most as u64,
             unit: Unit::Count,
@@ -253,6 +282,7 @@ pub fn make(source: &[u8], project: &Project<'_>) -> Result<Made, String> {
     check.rows.sort_by(|a, b| a.fate.cmp(&b.fate));
     let bytes = check.fits().then_some(bytes);
     if let Some(bytes) = &bytes {
+        at(3);
         verified(bytes)?;
     }
     Ok(Made { bytes, check })
@@ -264,7 +294,7 @@ fn text(e: impl std::fmt::Display) -> String {
 
 /// What to do about a gauge that is over.
 fn change(g: &Gauge) -> &'static str {
-    match (g.unit, g.what) {
+    match (g.unit, &*g.what) {
         (Unit::Count, _) => {
             "take some of them out: the original keeps no state for more, and writes over what is beside it"
         }
@@ -309,7 +339,7 @@ fn of_items(project: &Project<'_>, check: &mut Check) {
 }
 
 /// `source` with what the original can do in the place of what it can't.
-fn edited(source: &[u8], project: &Project<'_>, check: &mut Check) -> Result<Vec<u8>, String> {
+fn edited<'a>(source: &'a [u8], project: &Project<'_>, check: &mut Check) -> Result<Cow<'a, [u8]>, String> {
     let mut map = Map::from_reader(Cursor::new(source)).map_err(text)?;
     map.validate_checksum().map_err(text)?;
     let mut fields = scripts(&mut map, check)?;
@@ -337,7 +367,7 @@ fn edited(source: &[u8], project: &Project<'_>, check: &mut Check) -> Result<Vec
     }
     sounds_and_shaders(&mut map, check)?;
     if fields.is_empty() && pictures.raw.is_empty() {
-        return Ok(source.to_vec());
+        return Ok(Cow::Borrowed(source));
     }
     let mut editor = map.edit();
     for (at, bytes) in &fields {
@@ -348,7 +378,7 @@ fn edited(source: &[u8], project: &Project<'_>, check: &mut Check) -> Result<Vec
     }
     let mut out = Cursor::new(Vec::with_capacity(source.len()));
     editor.write_to(&mut out).map_err(text)?;
-    Ok(out.into_inner())
+    Ok(Cow::Owned(out.into_inner()))
 }
 
 fn by_tag<'a, T>(all: &'a [T], tag: impl Fn(&'a T) -> &'a String) -> BTreeMap<&'a str, Vec<&'a T>> {

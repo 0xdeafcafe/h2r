@@ -22,6 +22,8 @@ use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
 use starter_map::Kind;
 use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
 
+mod over;
+
 use super::shell::Page;
 use super::{App, ToolKind};
 use crate::play::warm::PlayState;

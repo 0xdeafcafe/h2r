@@ -508,6 +508,7 @@ mod tests {
             width: Some(64),
             fps: None,
             transport: Some(Transport::Ring),
+            asked: None,
         }
     }
 

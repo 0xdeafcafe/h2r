@@ -142,7 +142,7 @@ impl Stage for App {
     }
 
     fn camera_track_scrub(&mut self, pitch: f32) {
-        crate::api::camera_track::scrub_at(pitch);
+        super::assets::camera_track::look(pitch);
     }
 
     fn camera_track_menu(&mut self, ui: &Ui, asset: &str, id: &str) {

@@ -740,7 +740,7 @@ fn follow_ground(app: &mut App) {
     }
     let own = &mut app.pairing.environment.own;
     let sheet = app.terrain.sheet();
-    let lay = sheet.map(|s| (s.rev(), s.recipe().at, s.recipe().z.to_bits(), s.ground().blocks()));
+    let lay = sheet.map(|s| (s.rev(), s.ground().at(), s.recipe().z.to_bits(), s.ground().blocks()));
     if lay == own.ground.as_ref().map(|(lay, _)| *lay) {
         return;
     }

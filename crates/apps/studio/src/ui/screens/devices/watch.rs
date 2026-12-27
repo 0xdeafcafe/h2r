@@ -4,13 +4,14 @@
 //! last game there ended.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 
 use super::{Devices, copied, said};
 use crate::app::device_hub::told;
 use crate::app::map_pack::Picture;
-use crate::devices::{Ask, Device, Level, Live, View};
+use crate::devices::{Ask, Board, Device, Level, Live, View};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
@@ -86,10 +87,9 @@ impl Devices {
             feedback::empty(cx.ui, "device-watch-none", Icon::Play, "No device yet", "The game on it shows here: picture, log and times", None, cx.room);
             return;
         };
-        match cx.app.devices.board.live(&device.id).cloned() {
-            Some(live) => self.live(cx, &device, &live),
-            None => self.quiet(cx, &device),
-        }
+        let Some(live) = held(&mut cx.app.devices.board, &device.id) else { return self.quiet(cx, &device) };
+        self.live(cx, &device, &live);
+        give_back(&mut cx.app.devices.board, live);
     }
 
     /// Nothing runs there: what will be here, and how the last game ended.
@@ -188,6 +188,7 @@ impl Devices {
     /// The game's picture, or why there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>, live: &Live, room: [f32; 2]) {
         let ui = cx.ui;
+        cx.app.devices.looked = Some((live.device.clone(), Instant::now()));
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = live.shot.size;
         let whole = w > 0 && h > 0 && live.shot.rgba.len() == (w as usize * h as usize * 4);
@@ -205,10 +206,7 @@ impl Devices {
             }
             (Some(picture), _) => {
                 icon::fitted(ui, picture, [w as f32, h as f32], room);
-                let words = match &live.view {
-                    View::Stills { age_s } => format!("A still, {} s old. A live picture does not come from this device", age_s.round() as u32),
-                    _ => String::new(),
-                };
+                let words = told::view(&live.view);
                 end_at(ui, [x, y + room[1]]);
                 if !words.is_empty() {
                     text(ui, &crate::theme::paint(), x + space::EDGE, y + room[1], size::ROW, room[0] - 2.0 * space::EDGE, t::DIM, &words);
@@ -268,6 +266,23 @@ impl Devices {
     }
 }
 
+/// The game on `id` to draw from, while the app can still be asked for
+/// things. Its log is thousands of lines, so it is moved out of the board
+/// and not copied; [`give_back`] ends that in the same frame.
+fn held(board: &mut Board, id: &str) -> Option<Live> {
+    let live = board.live.iter_mut().find(|l| l.device == id)?;
+    let log = std::mem::take(&mut live.log);
+    Some(Live { log, ..live.clone() })
+}
+
+fn give_back(board: &mut Board, mut drawn: Live) {
+    // One that was stopped meanwhile takes its log with it.
+    if let Some(live) = board.live.iter_mut().find(|l| l.device == drawn.device) {
+        drawn.log.append(&mut live.log);
+        live.log = drawn.log;
+    }
+}
+
 /// The frame times and the memory of the last two minutes.
 fn times(ui: &Ui, live: &Live, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
@@ -308,8 +323,25 @@ mod tests {
     use crate::app::device_hub::stand_in;
 
     #[test]
+    fn the_log_is_lent_to_the_page_and_whole_again_after() {
+        let mut board = Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..Board::default() };
+        let before = board.clone();
+        let drawn = held(&mut board, "tv").unwrap();
+        assert_eq!(drawn, before.live[0]);
+        assert!(board.live[0].log.is_empty(), "moved, not copied");
+        give_back(&mut board, drawn);
+        assert_eq!(board, before);
+
+        let drawn = held(&mut board, "tv").unwrap();
+        board.live.clear();
+        give_back(&mut board, drawn);
+        assert!(board.live.is_empty(), "a game that was stopped stays gone");
+        assert!(held(&mut board, "tv").is_none());
+    }
+
+    #[test]
     fn frames_are_said_in_both_ways() {
-        let mut live = stand_in::live("tv", View::Live);
+        let mut live = stand_in::live("tv", stand_in::LIVE);
         live.frame_ms = vec![20.0; 12];
         assert_eq!(frames_words(&live), "20.0 ms a frame, 50 a second");
         assert_eq!(memory_words(&Live { memory_mb: vec![1200.0], ..Live::default() }), "1200 MB of memory");

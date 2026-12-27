@@ -2,31 +2,25 @@
 //! it, the things it changed, the one shown before and after, that one's
 //! values, and the strip of time along the foot.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
+use super::seen::{Names, PICTURE, Seen, has_picture};
 use super::{History, KEEP_KEY, LOOK_KEY, OPEN_KEY, POINT_KEY, RENAME_KEY, UNDO_KEY, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::{date_line, day_heading};
-use crate::app::frame::plural;
-use crate::app::past::{Art, Ask, Detail, Entry, Kind, Sides, Stands, Thing, Wave, Way, Who};
+use crate::app::past::{Ask, Detail, Entry, Kind, Sides, Stands, Thing, Who};
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card::Shot;
-use crate::ui::kit::compare::text::{Pair, lines};
-use crate::ui::kit::compare::waves::{Lane, WaveHit, waves};
-use crate::ui::kit::compare::{self, Compare, Ghost, Sight};
-use crate::ui::kit::delta::{DELTA, Delta};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::{self as icons, Icon};
-use crate::ui::kit::tabs;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, end_at, mid, scroll, text};
+use crate::ui::kit::touch::{across, end_at, mid, text};
 use crate::ui::kit::when::{Tick, WHEN, When};
 use crate::ui::shell::Cx;
 
@@ -36,39 +30,23 @@ const TITLE: f32 = 24.0;
 const UNDER: f32 = 18.0;
 /// A card of the things changed.
 const CARD: f32 = 128.0;
-/// The least the picture is given, and the most its values are.
-const PICTURE: f32 = 180.0;
-const VALUES: usize = 4;
-/// From this width on values stand in two columns.
-const TWO: f32 = 860.0;
-/// How far a key moves the line, as a share of the picture.
-const NUDGE: f32 = 0.02;
 /// The room at the left of the strip of time, for what names a moment.
 const MOMENTS: f32 = 132.0;
 /// The most edits a mark of the strip grows with.
 const MOST: f32 = 12.0;
 
-const WAYS: [(&str, &str); 3] = [
-    ("Line", "One over the other, with a line to drag"),
-    ("Side by side", "Both at once"),
-    ("Blink", "One after the other, so that what moved stands out"),
-];
 /// What stands in the place of a side that is not there.
 const MISSING: [&str; 2] = ["It was not there", "It is gone"];
-const COLUMNS: [(&str, &str); 2] = [("Side by side", "Both at once"), ("In one", "What went over what came")];
 
 /// What the document keeps between frames.
 #[derive(Default)]
 pub(super) struct Front {
     /// The entry and the thing the rest is of.
     of: Option<(String, usize)>,
-    sight: Sight,
-    /// The folds of a text that were opened.
-    open: BTreeSet<usize>,
+    /// How that is looked at.
+    seen: Seen,
     /// The words being typed for the entry, and whether to take the keyboard.
     renaming: Option<(String, bool)>,
-    /// Every value is listed.
-    all: bool,
     /// What an assistant is told to change.
     say: String,
 }
@@ -76,7 +54,7 @@ pub(super) struct Front {
 impl Front {
     /// The line between before and after, moved by a key.
     pub(super) fn nudge(&mut self, by: f32) {
-        self.sight.line = (self.sight.line + by * NUDGE).clamp(0.0, 1.0);
+        self.seen.nudge(by);
     }
 
     pub(super) fn rename(&mut self, entry: &Entry) {
@@ -93,9 +71,7 @@ impl Front {
             self.say.clear();
         }
         self.of = Some((key.to_owned(), thing));
-        self.sight = Sight::default();
-        self.open.clear();
-        self.all = false;
+        self.seen = Seen::default();
     }
 }
 
@@ -119,9 +95,21 @@ impl Verb {
 /// What [`undo`] is called for an entry, and what it does.
 pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
     match entry.stands {
-        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of the day", Icon::Close),
-        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes", Icon::Close),
+        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of its day, to put back", Icon::Close),
+        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes, and it can be put back until ick closes", Icon::Close),
+        _ if entry.key.starts_with("map:") => ("Undo it", "Puts the whole level back as it was before this. How it is now is kept, and can come back", Icon::Undo),
         _ => ("Undo it", "Takes this back and keeps what came after it", Icon::Undo),
+    }
+}
+
+/// What [`keep`] is called for an entry, and what it does.
+pub(super) fn taken_in(entry: &Entry) -> (&'static str, &'static str, Icon) {
+    match entry.stands {
+        Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done),
+        Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save),
+        _ if entry.key.starts_with("review:") => ("Put it back", "It waits for you again, as it was", Icon::Undo),
+        _ if entry.key.starts_with("point:") => ("Put it back", "Puts this save point back on the list", Icon::Undo),
+        _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo),
     }
 }
 
@@ -129,11 +117,8 @@ pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
 fn verbs(entry: &Entry) -> Vec<Verb> {
     let mut out = Vec::new();
     if let Some(ask) = keep(entry) {
-        let (words, does, icon, tone) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done, Tone::Primary),
-            Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save, Tone::Primary),
-            _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo, Tone::Plain),
-        };
+        let (words, does, icon) = taken_in(entry);
+        let tone = if entry.stands == Stands::Undone { Tone::Plain } else { Tone::Primary };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
     if let Some(ask) = undo(entry) {
@@ -306,9 +291,9 @@ impl History {
             let words = format!("You are trying something, since {}", date_line(at));
             let acts = [
                 Button::new("history-tried-keep", "Keep it", "Leaves everything as it is by now").tone(Tone::Primary),
-                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry"),
+                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry. What is not saved goes back by Undo, and Redo has it"),
             ];
-            let about = "Save and play as always. Drop it, and everything goes back at once.";
+            let about = "Save and play as always. Drop it, and everything goes back at once. The list keeps what you tried.";
             let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
             self.asks.extend(banner.show(ui, wide).map(|n| Ask::Tried { keep: n == 0 }));
         } else if entry.stands == Stands::Waiting {
@@ -356,22 +341,32 @@ impl History {
             y += self.things(cx, entry, detail, on, room[0]) + space::EDGE;
         }
         let Some(thing) = detail.things.get(on) else { return };
-        let values = self.values_height(thing, room[0], foot - y);
+        let values = self.front.seen.values_height(thing, room[0], foot - y);
         ui.set_cursor_screen_pos([x, y]);
         self.ways(cx, entry, thing, on, room[0]);
         y += size::TOOLBAR;
         ui.set_cursor_screen_pos([x, y]);
         let picture = [room[0], (foot - y - values).max(60.0)];
-        if matches!(thing.sides, Sides::None) {
+        if !has_picture(thing) {
             // Its values are all there is to see.
-            self.values(cx, entry, thing, on, [room[0], foot - y]);
+            self.values(ui, entry, thing, on, [room[0], foot - y]);
             return;
         }
-        self.compare(cx, thing, on, picture);
+        if thing.sides == Sides::None {
+            feedback::empty(ui, "history-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
+        } else {
+            self.compare(cx, thing, on, picture);
+        }
         if values > 0.0 {
             ui.set_cursor_screen_pos([x, y + picture[1]]);
-            self.values(cx, entry, thing, on, [room[0], values]);
+            self.values(ui, entry, thing, on, [room[0], values]);
         }
+    }
+
+    /// The values of the thing shown. One that is pressed goes back.
+    fn values(&mut self, ui: &Ui, entry: &Entry, thing: &Thing, on: usize, room: [f32; 2]) {
+        let back = self.front.seen.values(ui, thing, room, None);
+        self.asks.extend(back.map(|value| Ask::UndoValue { key: entry.key.clone(), thing: on, value }));
     }
 
     /// A card for each thing it changed. How tall they are.
@@ -387,7 +382,7 @@ impl History {
                 let id = format!("history-thing-{n}");
                 let art = match &thing.sides {
                     Sides::Pictures { before, after, .. } => after.as_ref().or(before.as_ref()),
-                    _ => None,
+                    _ => thing.face.as_ref(),
                 };
                 let picture = art.and_then(|art| upload(&mut self.pictures, cx.gpu, &format!("{}/{n}/card", entry.key), art));
                 let tip = Tip::new(&thing.name, "Shows it before and after");
@@ -413,44 +408,7 @@ impl History {
         let asks = &mut self.asks;
         let front = &mut self.front;
         bar::tools(ui, "history-ways", wide, right, |end, _| match end {
-            bar::End::Left => match &thing.sides {
-                Sides::Pictures { moved, .. } => {
-                    let way = Way::ALL.iter().position(|w| *w == page.way).unwrap_or(0);
-                    if let Some(n) = tabs::switch(ui, "history-way", &WAYS, way) {
-                        page.way = Way::ALL[n];
-                    }
-                    bar::gap(ui);
-                    let near = front.sight.is_near();
-                    if Tool::new("history-nearer", Icon::Add, "Nearer", "Shows less of it, larger").key(Bound::Focused("+")).show(ui) {
-                        front.sight.step(true);
-                    }
-                    bar::next(ui);
-                    let far = (!near).then_some("All of it is in sight");
-                    if Tool::new("history-farther", Icon::Remove, "Farther", "Shows more of it, smaller").key(Bound::Focused("-")).off(far).show(ui) {
-                        front.sight.step(false);
-                    }
-                    bar::next(ui);
-                    if Tool::new("history-fit", Icon::Fit, "All of it", "Fits it into its room").key(Bound::Focused("0")).off(far).show(ui) {
-                        front.sight.fit();
-                    }
-                    if !moved.is_empty() {
-                        bar::gap(ui);
-                        let shown = !page.no_ghosts;
-                        if Tool::new("history-ghosts", Icon::Move, "What moved", "Shows where moved things stood and stand").switch(shown).show(ui) {
-                            page.no_ghosts = shown;
-                        }
-                        bar::next(ui);
-                        bar::said(ui, &format!("{} moved", plural(moved.len(), "thing", "things")));
-                    }
-                }
-                Sides::Text(_) => {
-                    let way = usize::from(page.way != Way::Beside && page.way != Way::Line);
-                    if let Some(n) = tabs::switch(ui, "history-columns", &COLUMNS, way) {
-                        page.way = [Way::Beside, Way::Blink][n];
-                    }
-                }
-                Sides::Waves { .. } | Sides::None => bar::said(ui, &thing.name),
-            },
+            bar::End::Left => front.seen.ways(ui, page, thing),
             bar::End::Right => {
                 let Some(words) = one else { return };
                 if then {
@@ -470,105 +428,12 @@ impl History {
     }
 
     fn compare(&mut self, cx: &mut Cx<'_, '_>, thing: &Thing, on: usize, room: [f32; 2]) {
-        let ui = cx.ui;
         let page = &cx.app.past.page;
-        let names = if page.then.is_some() { ["Then", "Now"] } else { ["Before", "After"] };
-        let key = page.picked.clone().unwrap_or_default();
-        match &thing.sides {
-            Sides::Pictures { before, after, pixels, moved } => {
-                let way = match page.way {
-                    Way::Line => compare::Way::Line,
-                    Way::Beside => compare::Way::Beside,
-                    Way::Blink => compare::Way::Blink,
-                };
-                let ghosts: Vec<Ghost<'_>> =
-                    if page.no_ghosts { Vec::new() } else { moved.iter().map(|m| Ghost { name: &m.name, was: m.was, is: m.is }).collect() };
-                let mut up = |side: &str, art: &Option<Art>| art.as_ref().and_then(|art| upload(&mut self.pictures, cx.gpu, &format!("{key}/{on}/{side}"), art));
-                let pictures = [up("before", before), up("after", after)];
-                Compare {
-                    id: "history-compare",
-                    tip: Tip::new(&thing.name, "Drag to see more of one. The wheel goes nearer"),
-                    names,
-                    pictures,
-                    missing: MISSING,
-                    pixels: *pixels,
-                    ghosts: &ghosts,
-                    way,
-                }
-                .show(ui, room, &mut self.front.sight);
-            }
-            Sides::Waves { before, after } => {
-                let lanes = [lane(before.as_ref(), names[0], MISSING[0]), lane(after.as_ref(), names[1], MISSING[1])];
-                let hit = waves(ui, "history-waves", &lanes, cx.app.past.playing, room);
-                self.asks.extend(hit.map(|hit| match hit {
-                    WaveHit::Play(n, along) => Ask::Play(Some((n, along))),
-                    WaveHit::Stop => Ask::Play(None),
-                }));
-            }
-            Sides::Text(rows) => {
-                let pairs: Vec<Pair<'_>> = rows.iter().map(|r| Pair { was: side(&r.was), is: side(&r.is) }).collect();
-                lines(ui, "history-text", names, &pairs, page.way != Way::Blink, &mut self.front.open, room);
-            }
-            Sides::None => {}
-        }
-    }
-
-    /// The room the values under the picture take.
-    fn values_height(&self, thing: &Thing, wide: f32, room: f32) -> f32 {
-        if thing.values.is_empty() || matches!(thing.sides, Sides::None) {
-            return 0.0;
-        }
-        let rows = thing.values.len().div_ceil(if wide >= TWO { 2 } else { 1 });
-        let rows = if self.front.all { rows } else { rows.min(VALUES) };
-        let want = space::EDGE + size::TOOLBAR + rows as f32 * DELTA;
-        want.min((room - size::TOOLBAR - PICTURE).max(0.0))
-    }
-
-    /// What changed of the thing shown, each value with its own way back.
-    fn values(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, thing: &Thing, on: usize, room: [f32; 2]) {
-        let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let top = y + space::EDGE;
-        let columns = if room[0] >= TWO { 2 } else { 1 };
-        let shown = if self.front.all { thing.values.len() } else { thing.values.len().min(VALUES * columns) };
-        let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
-        let used = {
-            let _bold = theme::push_bold(ui);
-            text(ui, &theme::paint(), x, top, size::TOOLBAR, room[0], t::TEXT, &head)
-        };
-        if shown < thing.values.len() || self.front.all {
-            let words = if self.front.all { "Show fewer" } else { "Show all" };
-            ui.set_cursor_screen_pos([x + used + space::EDGE, mid(top, size::TOOLBAR, size::BUTTON)]);
-            if Button::new("history-values-all", words, "Lists every value, or the first few").tone(Tone::Link).show(ui) {
-                self.front.all ^= true;
-            }
-        }
-        let from = top + size::TOOLBAR;
-        ui.set_cursor_screen_pos([x, from]);
-        scroll(ui, "history-values", [room[0], (y + room[1] - from).max(1.0)], || {
-            let [x, y] = ui.cursor_screen_pos();
-            let gap = 2.0 * PAD;
-            let each = ((ui.content_region_avail()[0] - gap * (columns - 1) as f32) / columns as f32).floor();
-            let down = shown.div_ceil(columns);
-            for (n, value) in thing.values.iter().take(shown).enumerate() {
-                // Down the first column, then the next.
-                let (column, row) = (n / down.max(1), n % down.max(1));
-                ui.set_cursor_screen_pos([x + column as f32 * (each + gap), y + row as f32 * DELTA]);
-                let delta = Delta {
-                    id: &format!("history-value-{n}"),
-                    name: &value.name,
-                    was: &value.was,
-                    is: &value.is,
-                    share: value.share,
-                    undone: value.undone,
-                    off: value.off.as_deref(),
-                };
-                if delta.show(ui, each) {
-                    self.asks.push(Ask::UndoValue { key: entry.key.clone(), thing: on, value: n });
-                }
-            }
-            end_at(ui, [x, y + down as f32 * DELTA]);
-        });
+        let sides = if page.then.is_some() { ["Then", "Now"] } else { ["Before", "After"] };
+        let key = format!("{}/{on}", page.picked.as_deref().unwrap_or_default());
+        let names = Names { sides, missing: MISSING };
+        let play = self.front.seen.compare(cx, &mut self.pictures, &key, thing, names, room);
+        self.asks.extend(play.map(Ask::Play));
     }
 
     /// The strip of time, and what names a moment on it.
@@ -588,33 +453,30 @@ impl History {
         }
 
         let page = &cx.app.past.page;
-        let entries = &self.book.entries;
-        let place = |key: &Option<String>| key.as_ref().and_then(|key| self.line.iter().position(|n| entries[*n].key == *key));
-        let ticks: Vec<Tick<'_>> = self
-            .line
-            .iter()
-            .zip(&self.days)
-            .map(|(n, day)| Tick { much: (entries[*n].edits as f32).min(MOST) / MOST, day, point: entries[*n].is_point() })
-            .collect();
+        let entries = self.book.entries();
+        // The line has the book's places from the last to the first.
+        let place = |key: &Option<String>| {
+            let place = self.book.place(key.as_deref()?)?;
+            self.line.binary_search_by(|n| place.cmp(n)).ok()
+        };
+        let tick = |n: usize| {
+            let entry = &entries[self.line[n]];
+            let day = self.days.binary_search_by_key(&n, |(at, _)| *at).map_or("", |at| self.days[at].1.as_str());
+            Tick { much: (entry.edits as f32).min(MOST) / MOST, day, point: entry.is_point() }
+        };
         let said = |n: usize| {
             let entry = &entries[self.line[n]];
             [entry.words.clone(), format!("{}, {}", entry.who_words(), date_line(entry.at))]
         };
-        let strip = When { id: "history-when", ticks: &ticks, at: place(&page.then).unwrap_or(ticks.len()), picked: place(&page.picked), said: &said };
+        let count = self.line.len();
+        let at = place(&page.then).unwrap_or(count);
+        let strip = When { id: "history-when", count, tick: &tick, always: &self.always, at, picked: place(&page.picked), said: &said };
         ui.set_cursor_screen_pos([x + MOMENTS + PAD, y]);
         if let Some(to) = strip.show(ui, (wide - MOMENTS - PAD).max(1.0)) {
             self.asks.push(Ask::Look(self.line.get(to).map(|n| entries[*n].key.clone())));
         }
         end_at(ui, [x, y + WHEN]);
     }
-}
-
-fn lane<'a>(wave: Option<&'a Wave>, name: &'a str, missing: &'a str) -> Lane<'a> {
-    Lane { name, peaks: wave.map_or(&[][..], |w| &w.peaks[..]), seconds: wave.map_or(0.0, |w| w.seconds), missing }
-}
-
-fn side(line: &Option<(usize, String)>) -> Option<(usize, &str)> {
-    line.as_ref().map(|(n, words)| (*n, words.as_str()))
 }
 
 /// What a kind is called alone, for the head of a clash.

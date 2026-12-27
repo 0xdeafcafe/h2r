@@ -7,7 +7,7 @@ pub(super) mod facts;
 use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};
 
-use crate::app::{Action, App, tag_api};
+use crate::app::{Action, App, picture_lacks, tag_api};
 use crate::fields::picker;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -19,7 +19,8 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, still, text, touch};
+use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
+use crate::ui::shell::Cx;
 use crate::ui::tags::go_to_tag;
 
 /// Objects, and the collections that stand for their first.
@@ -100,6 +101,33 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
             x += text(ui, &dl, x, y, size::TOOL, wide, *ink, words).ceil() + 2.0 * space::WORD;
         }
     });
+}
+
+/// How many things a picture leaves out, on glass at its top right. Its
+/// tooltip names them, and a press lists them in Problems.
+pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f32; 2], lacks: &[String]) {
+    let Some(words) = picture_lacks::counted(lacks) else { return };
+    let ui = cx.ui;
+    let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
+    let note = lacks.join(". ");
+    let mut pressed = false;
+    ui.set_cursor_screen_pos([corner[0] + room[0] - wide - space::WORD, corner[1] + space::WORD]);
+    still(ui, &format!("##{id}-glass"), [wide, size::TOOL], || {
+        bar::glass(ui, [wide, size::TOOL]);
+        let on = touch(ui, &label(&words, id), [wide, size::TOOL], &Tip::new(&words, "Lists them in Problems").note(&note));
+        let dl = theme::paint();
+        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::TOOL, wide, on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
+        on.ring(ui, &dl, false);
+        pressed = on.clicked;
+    });
+    // A page has no Problems, and nothing of its pictures is said to lack.
+    #[cfg(not(feature = "native"))]
+    let _ = (cx, pressed);
+    #[cfg(feature = "native")]
+    if pressed {
+        cx.studio.problems.only(crate::app::problems::source_of("pictures"), "In the picture of");
+        cx.app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+    }
 }
 
 /// The level's objects under a search, in a list that is open: the one

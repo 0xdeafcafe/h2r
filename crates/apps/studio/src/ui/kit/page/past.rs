@@ -133,11 +133,17 @@ pub(super) fn draw(ui: &Ui, p: &mut Past) {
     ui.dummy([1.0, space::EDGE]);
 
     ui.text_colored(t::LABEL, "The strip of time: drag it, or Left and Right");
-    let ticks: Vec<Tick<'_>> = (0..TICKS)
-        .map(|n| Tick { much: (n * 7 % 10) as f32 / 10.0, day: ["Yesterday", "Today"][usize::from(n >= 9)].get(..if n == 0 || n == 9 { 99 } else { 0 }).unwrap_or(""), point: n == 14 })
-        .collect();
+    let tick = |n: usize| {
+        let day = match n {
+            0 => "Yesterday",
+            9 => "Today",
+            _ => "",
+        };
+        Tick { much: (n * 7 % 10) as f32 / 10.0, day, point: n == 14 }
+    };
     let said = |n: usize| [format!("Edit {}", n + 1), "You, 14:32".to_owned()];
-    if let Some(at) = (When { id: "kit-when", ticks: &ticks, at: p.at, picked: Some(17), said: &said }).show(ui, 888.0) {
+    let strip = When { id: "kit-when", count: TICKS, tick: &tick, always: &[0, 9, 14], at: p.at, picked: Some(17), said: &said };
+    if let Some(at) = strip.show(ui, 888.0) {
         p.at = at;
     }
 }

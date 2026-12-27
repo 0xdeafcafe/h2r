@@ -182,10 +182,11 @@ impl Machine {
         self.following(device).ok()?.socket()
     }
 
-    /// Pictures come only while somebody looks at them.
-    pub fn pictures(&self, on: bool) {
+    /// Somebody looks at the game on `of`, and at no other: pictures come
+    /// only then.
+    pub fn pictures(&self, of: Option<&str>) {
         for (following, _) in &self.live {
-            following.pictures(on);
+            following.pictures(of == Some(following.device.as_str()));
         }
     }
 
@@ -236,6 +237,7 @@ impl Machine {
             Ask::Pause { device } => self.following(device).map(Following::pause),
             Ask::Resume { device } => self.following(device).map(Following::resume),
             Ask::Step { device } => self.following(device).map(Following::step),
+            Ask::Picture { device } => self.following(device).map(Following::still),
             Ask::Debugger { device } => {
                 let of = self.device(device)?;
                 if let Some(why) = debugger::off(of.kind) {
@@ -620,7 +622,8 @@ impl Machine {
                         relay::Relay::open_in(&self.inner.config.agents, &id, reached.way.clone())
                             .inspect_err(|e| eprintln!("devices: no socket here for the game: {e}"))
                             .ok();
-                    let following = Following::with(&id, plays, &reached, relay);
+                    let wake = Arc::clone(&self.inner.config.wake);
+                    let following = Following::with(&id, plays, &reached, relay, wake);
                     self.live.push((following, pid));
                 }
                 Ok(Outcome::Sent) => {

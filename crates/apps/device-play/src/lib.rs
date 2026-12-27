@@ -32,6 +32,8 @@ pub mod live;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod machine;
 #[cfg(not(target_arch = "wasm32"))]
+mod pace;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod quest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod relay;

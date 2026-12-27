@@ -311,10 +311,7 @@ impl Shape {
             orbit.pitch = (orbit.pitch + dy * TURN).clamp(-1.5, 1.5);
             return;
         }
-        let (lo, hi) = orbit.on.unwrap_or(eye.bounds);
-        let view = eye.view(math::scale(math::add(lo, hi), 0.5));
-        let by = math::add(math::scale(view.right, -dx * view.units_per_px), math::scale(view.up, dy * view.units_per_px));
-        orbit.on = Some((math::add(lo, by), math::add(hi, by)));
+        orbit.slide(&eye.camera, eye.room, [dx, dy]);
     }
 
     /// The left button goes down: what it began.

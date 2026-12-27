@@ -13,6 +13,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
@@ -185,6 +186,23 @@ impl Editor {
         });
     }
 
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        Some("Open a level first")
+    }
+
+    pub fn export_xbox(&mut self) {}
+
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.said.push(match got {
+            Ok((check, of_disc)) => (Tone::Info, format!("{} rows, of the disc: {of_disc}", check.rows.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
     pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {
         self.said.push((Tone::Info, format!("{file}: {done} of {of}")));
     }
@@ -280,6 +298,8 @@ impl Editor {
 
     pub fn show_campaigns(&mut self) {}
 
+    pub fn show_game_types(&mut self) {}
+
     pub fn show_playlists(&mut self) {}
 
     pub fn playlists_in_front(&self) -> bool {
@@ -295,6 +315,54 @@ impl Editor {
     }
 
     pub fn playlists_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn new_camera_track(&mut self) {}
+
+    pub fn show_pose(&mut self) {}
+
+    pub fn pose_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_pose(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_match(&self, _name: &str) -> bool {
+        false
+    }
+
+    pub fn match_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn show_strings(&mut self) {}
+
+    pub fn strings_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        false
+    }
+
+    pub fn save_strings(&mut self) -> bool {
+        false
+    }
+
+    pub fn show_fonts(&mut self) {}
+
+    pub fn font_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_font(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_font(_name: &str, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    pub fn font_came(&mut self, _name: &str, _bytes: Vec<u8>) {}
 
     pub fn setup_in_front(&self) -> Option<&'static str> {
         None

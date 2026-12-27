@@ -6,7 +6,7 @@ use level_packs::water_authored::Placed;
 use super::{look_words, told};
 use crate::app::shortcuts::Command;
 use crate::app::water::{self as state, BuiltIn, STYLES};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, Vector};
 use crate::ui::kit::icon::Icon;
@@ -113,7 +113,7 @@ impl Sheet {
                 parts::go_to(cx.app, s.centre(), (x1 - x0).max(y1 - y0));
             }
             ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
+            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete));
             if remove.width(half).show(ui) {
                 cx.app.desk_mut().water_remove_selected();
             }

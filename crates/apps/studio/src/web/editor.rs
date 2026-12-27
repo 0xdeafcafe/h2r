@@ -12,6 +12,7 @@ use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::files::Files;
 use super::made::Built;
@@ -270,6 +271,26 @@ impl Editor {
         self.app.package_built(got);
     }
 
+    /// Why the open level can't go to the original Xbox, if it can't.
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        self.app.xbox_export_off()
+    }
+
+    /// The window of the export for the original Xbox.
+    pub fn export_xbox(&mut self) {
+        self.app.ask_xbox_export();
+    }
+
+    /// The step the file for the original Xbox is at.
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.app.xbox_making(doing, done, of);
+    }
+
+    /// What came of that file, or why there is none.
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.app.xbox_made(got);
+    }
+
     /// Whether a save may write a level's geometry.
     pub fn unverified_geometry(&self) -> bool {
         self.app.modeling.allow_unverified
@@ -421,6 +442,11 @@ impl Editor {
         self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
     }
 
+    /// Every game type there is, in front.
+    pub fn show_game_types(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::GameContent));
+    }
+
     /// The playlists, in front.
     pub fn show_playlists(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Playlists));
@@ -448,6 +474,92 @@ impl Editor {
     /// Such a file was picked or dropped.
     pub fn playlists_came(&mut self, name: &str, bytes: &[u8]) {
         self.app.playlists_came(name, bytes);
+    }
+
+    /// Asks where a new camera track goes, which its page then opens.
+    pub fn new_camera_track(&mut self) {
+        crate::ui::bring::camera_track(&mut self.app);
+    }
+
+    /// A character's bones, in front.
+    pub fn show_pose(&mut self) {
+        self.app.open_tool_page(LinkPage::Pose);
+    }
+
+    /// Whether a character is posed in front.
+    pub fn pose_in_front(&self) -> bool {
+        self.app.pose_in_front()
+    }
+
+    /// Keep his pose, which asks for its name. Whether there is one.
+    pub fn save_pose(&mut self) -> bool {
+        self.app.save_pose()
+    }
+
+    /// Whether the file `name` holds clips to match to the character in
+    /// front.
+    pub fn takes_match(&self, name: &str) -> bool {
+        self.app.takes_match(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn match_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.match_came(name, bytes);
+    }
+
+    /// The Strings page, in front.
+    pub fn show_strings(&mut self) {
+        self.app.open_tool_page(LinkPage::Strings);
+    }
+
+    pub fn strings_in_front(&self) -> bool {
+        self.app.strings_in_front()
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        self.app.strings_save_filter().is_some()
+    }
+
+    /// Spend the shortcut on the visible Strings page, as on the desktop.
+    pub fn save_strings(&mut self) -> bool {
+        if !self.strings_in_front() {
+            return false;
+        }
+        if let Some(filter) = self.app.strings_save_filter() {
+            for why in self.app.save_string_drafts(&filter) {
+                self.app.error(why);
+            }
+        }
+        true
+    }
+
+    /// The Fonts page, in front.
+    pub fn show_fonts(&mut self) {
+        self.app.open_tool_page(LinkPage::Fonts);
+    }
+
+    /// Whether a font is open and in front.
+    pub fn font_in_front(&self) -> bool {
+        self.app.fonts_in_front() && self.app.font_edit.open.is_some()
+    }
+
+    /// Download the font in front. Whether there is one.
+    pub fn save_font(&mut self) -> bool {
+        let front = self.font_in_front();
+        if front {
+            self.app.dispatch(Action::SaveFont);
+        }
+        front
+    }
+
+    /// Whether the file `name` that holds `bytes` is a font.
+    pub fn takes_font(name: &str, bytes: &[u8]) -> bool {
+        App::takes_font(name, bytes)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn font_came(&mut self, name: &str, bytes: Vec<u8>) {
+        self.app.font_came(name, bytes);
     }
 
     /// What saving the skull set or the campaign in front is called, while
@@ -646,6 +758,7 @@ impl Editor {
         self.app.poll_new_map();
         self.app.poll_blockout();
         self.app.poll_package_build();
+        self.app.poll_xbox();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.

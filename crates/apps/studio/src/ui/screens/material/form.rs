@@ -536,7 +536,7 @@ impl Form {
         let tip = Tip::new(name, "How its value goes from start to end. Press to draw it");
         let mut pressed = false;
         row(ui, of.wide, &Property { id: &at, tip, value: &shown, ..Property::default() }, |w| {
-            pressed = Shown::new(&format!("{at}-curve"), tip, &shown, w).show(ui).clicked;
+            pressed = Shown::opens(&format!("{at}-curve"), tip, &shown, w).show(ui).clicked;
         });
         if pressed {
             match cx.studio.tags.panel.open_curve(cx.app.shown_tags(), of.tag, &at, name) {
@@ -677,7 +677,7 @@ fn users(cx: &mut Cx<'_, '_>, shader: &ShaderTag, owners: &[(TagId, String, bool
     let tip = Tip::new("Made from", "The template that says how its parts are drawn");
     Property { id: "material-template", tip, change: Change::None, ..Property::default() }.form(ui, |w, _| match shader.template_path() {
         Some(path) => {
-            if Shown::new("material-template-open", tip, &path, w).show(ui).clicked {
+            if Shown::opens("material-template-open", tip, &path, w).show(ui).clicked {
                 super::open_tag(cx.app, shader_edit::instance::STEM, &path, cx.actions);
             }
         }

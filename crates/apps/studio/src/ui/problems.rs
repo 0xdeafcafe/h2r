@@ -66,6 +66,15 @@ impl Default for ProblemsUi {
     }
 }
 
+impl ProblemsUi {
+    /// Lists what `source` found with `words` in it, notes too.
+    pub(crate) fn only(&mut self, source: &'static str, words: &str) {
+        (self.source, self.levels) = (Some(source), [true; 3]);
+        words.clone_into(&mut self.find);
+        self.selected = None;
+    }
+}
+
 fn level(s: Severity) -> Level {
     match s {
         Severity::Error => Level::Error,

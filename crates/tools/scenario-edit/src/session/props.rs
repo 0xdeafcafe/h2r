@@ -21,6 +21,10 @@ pub const CARRIED: &str = "stand on the ground";
 /// The height of some ground at a place; `None` where there is none.
 pub type Heights<'a> = dyn Fn([f32; 2]) -> Option<f32> + 'a;
 
+/// A placement by its block, its index and the field of its place, where it
+/// is, and the height of the ground it stands on.
+type Standing = (BlockKind, usize, &'static str, Vec3, f32);
+
 impl Session {
     /// Put every netgame flag the game leaves out in play
     /// ([`Scenario::left_out_flags`](crate::Scenario::left_out_flags)), as
@@ -115,30 +119,44 @@ impl Session {
     /// Steps with one `merge` key ([`Self::new_key`]) in a row are one.
     /// Returns how many moved.
     pub fn carry(&mut self, was: &Heights, now: &Heights, merge: Option<u64>) -> Result<usize> {
-        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
-        let mut ops = Vec::new();
-        for def in crate::layout::BLOCKS {
-            let Some(f) = def.role(Role::Position) else { continue };
-            for index in 0..s.block(def.kind).len() {
-                let Some(at) = s.get(def.kind, index, f.name).ok().and_then(Value::as_vec3) else { continue };
-                let place = [at[0], at[1]];
-                let (Some(old), Some(new)) = (was(place), now(place)) else { continue };
-                let over = at[2] - old;
-                if (new - old).abs() < 1e-4 || !STANDS.contains(&over) {
-                    continue;
-                }
-                let between = |z: f32| z > old + 0.1 && z <= at[2] + 0.02;
-                if self.ground_below(at).is_some_and(|hit| between(hit[2])) {
-                    continue;
-                }
-                ops.push(set_op(def.kind, index, f.name, Value::Vec3([at[0], at[1], new + over])));
-            }
-        }
+        self.scenario().ok_or(Error::Save("no map is open"))?;
+        // How far the ground goes there, where it goes at all.
+        let by = |place: [f32; 2], old: f32| now(place).map(|new| new - old).filter(|by| by.abs() >= 1e-4);
+        let op = |(kind, index, field, at, old): Standing| {
+            let by = by([at[0], at[1]], old).unwrap_or(0.0);
+            set_op(kind, index, field, Value::Vec3([at[0], at[1], at[2] + by]))
+        };
+        let ops: Vec<Op> = self.stands_on(was, &|place, old| by(place, old).is_some()).into_iter().map(op).collect();
         let moved = ops.len();
         if moved > 0 {
             self.apply(Command { label: CARRIED.into(), ops, merge })?;
         }
         Ok(moved)
+    }
+
+    /// How many placements stand on ground of these heights.
+    pub fn standing(&self, ground: &Heights) -> usize {
+        self.stands_on(ground, &|_, _| true).len()
+    }
+
+    /// The placements that stand on `ground` where `asked` says so of a place
+    /// and the height there. One on a floor over the ground is on the floor.
+    fn stands_on(&self, ground: &Heights, asked: &dyn Fn([f32; 2], f32) -> bool) -> Vec<Standing> {
+        let Some(s) = self.scenario() else { return Vec::new() };
+        let mut out = Vec::new();
+        for def in crate::layout::BLOCKS {
+            let Some(f) = def.role(Role::Position) else { continue };
+            for index in 0..s.block(def.kind).len() {
+                let Some(at) = s.get(def.kind, index, f.name).ok().and_then(Value::as_vec3) else { continue };
+                let place = [at[0], at[1]];
+                let Some(z) = ground(place).filter(|z| STANDS.contains(&(at[2] - z)) && asked(place, *z)) else { continue };
+                let between = |over: f32| over > z + 0.1 && over <= at[2] + 0.02;
+                if !self.ground_below(at).is_some_and(|hit| between(hit[2])) {
+                    out.push((def.kind, index, f.name, at, z));
+                }
+            }
+        }
+        out
     }
 
     /// Turn every selected placement to face `point` on the level's plane

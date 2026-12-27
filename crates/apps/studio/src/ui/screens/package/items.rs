@@ -35,7 +35,7 @@ fn stem(path: &str) -> &str {
 }
 
 /// What an item is called: its tag's last part, else its file's.
-fn name(item: &Value) -> String {
+pub(super) fn name(item: &Value) -> String {
     let words = |k: &str| item[k].as_str().filter(|s| !s.is_empty());
     words("tag").or_else(|| words("source")).or_else(|| item["inputs"][0].as_str()).map_or_else(
         || is(item["kind"].as_str().unwrap_or_default()).words.to_owned(),
@@ -44,7 +44,7 @@ fn name(item: &Value) -> String {
 }
 
 /// The levels an item is for, in words.
-fn levels(maps: &Value) -> String {
+pub(super) fn levels(maps: &Value) -> String {
     match (maps.as_str(), maps.as_array()) {
         (Some("all") | None, None) => "every level".to_owned(),
         (Some(class), _) => format!("{} levels", class.replace('-', " ")),
@@ -56,7 +56,7 @@ fn levels(maps: &Value) -> String {
 }
 
 /// The items `find` leaves, by group in the page's order.
-fn grouped<'a>(items: &'a [Value], find: &str) -> Vec<(&'static str, Vec<(usize, &'a Value)>)> {
+pub(super) fn grouped<'a>(items: &'a [Value], find: &str) -> Vec<(&'static str, Vec<(usize, &'a Value)>)> {
     let find = find.trim().to_lowercase();
     let mut out: BTreeMap<usize, Vec<(usize, &Value)>> = BTreeMap::new();
     for (n, item) in items.iter().enumerate() {
@@ -256,7 +256,7 @@ impl Cards {
 }
 
 /// The first few values an `edits` item changes.
-fn changed(item: &Value) -> Option<String> {
+pub(super) fn changed(item: &Value) -> Option<String> {
     const MOST: usize = 5;
     let mut lines = Vec::new();
     for edit in item["edits"].as_array()? {
@@ -275,7 +275,7 @@ fn changed(item: &Value) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-fn open(cx: &mut Cx<'_, '_>, item: &Value) {
+pub(super) fn open(cx: &mut Cx<'_, '_>, item: &Value) {
     if let Some(asset) = item["asset"].as_str() {
         cx.actions.push(Action::OpenAsset { asset: asset.to_owned(), map: opens_in(cx.app, item) });
     }

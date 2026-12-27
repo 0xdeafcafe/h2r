@@ -423,6 +423,7 @@ impl App {
         self.ensure_anim(id)?;
         let sample = self.anim_doc(doc)?.sample(0.0);
         let summary = self.anim_doc_info(doc)?.clone();
+        self.clips_here(self.face_clips(None, true))?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;

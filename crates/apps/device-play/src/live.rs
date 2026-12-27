@@ -1,8 +1,10 @@
 //! A game that runs on a device, followed: its log as it is written, its
-//! picture and numbers now and then, and pause, step and the end of it.
+//! picture while somebody looks, its numbers each second, and pause, step
+//! and the end of it.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +13,8 @@ use anyhow::Context;
 use device_link::wire::Set;
 use serde_json::{Value, json};
 
-use crate::board::{Level, Line, Live, Shot, View};
+use crate::board::{Level, Line, Live, Shot, Still, View};
+use crate::pace::Pace;
 use crate::relay::Relay;
 use crate::run::Reached;
 use crate::talk::{Game, Way};
@@ -21,8 +24,12 @@ const KEPT: usize = 20_000;
 /// Samples it keeps: ten minutes.
 const SAMPLES: usize = 600;
 const EVERY: Duration = Duration::from_secs(1);
-/// A picture is read back from the device's graphics, so not each second.
-const PICTURE: Duration = Duration::from_secs(2);
+/// The most pictures a second.
+const PICTURES: u32 = 15;
+/// Their rate is that of the last few seconds, and a picture that is older
+/// than [`STANDS`] is a still.
+const COUNTED: Duration = Duration::from_secs(3);
+const STANDS: Duration = Duration::from_millis(2500);
 /// How long a device may be silent. A television that sleeps a moment and a
 /// network that changes come back within it.
 const SILENT: Duration = Duration::from_secs(20);
@@ -36,6 +43,9 @@ struct News {
     samples: Vec<(Option<f32>, Option<f32>)>,
     most: Option<f32>,
     shot: Option<Shot>,
+    /// When each picture came.
+    came: Vec<Instant>,
+    still: Option<Still>,
     /// No picture comes, with why.
     blind: Option<String>,
     paused: Option<bool>,
@@ -55,7 +65,12 @@ struct Shared {
     asked: AtomicBool,
     /// Holds the game's control while it is paused from here.
     control: Mutex<Option<Game>>,
+    /// Somebody looks at it.
     pictures: AtomicBool,
+    pace: Mutex<Pace>,
+    /// Whole pictures asked for so far: each has a name of its own.
+    stills: AtomicU32,
+    wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Shared {
@@ -66,6 +81,14 @@ impl Shared {
     fn ended(&self) -> bool {
         self.ends.load(Ordering::Relaxed)
     }
+
+    fn pace(&self) -> MutexGuard<'_, Pace> {
+        self.pace.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn looks(&self) -> bool {
+        self.pictures.load(Ordering::Relaxed) && !self.ended() && !self.news().gone
+    }
 }
 
 /// One followed game. Dropping it leaves the game as it is.
@@ -74,18 +97,27 @@ pub struct Following {
     plays: String,
     relay: Option<Relay>,
     shared: Arc<Shared>,
-    first_shot: Option<Instant>,
+    came: VecDeque<Instant>,
 }
 
 impl Following {
-    pub fn with(device: &str, plays: &str, reached: &Reached, relay: Option<Relay>) -> Self {
+    pub fn with(
+        device: &str,
+        plays: &str,
+        reached: &Reached,
+        relay: Option<Relay>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             way: reached.way.clone(),
             news: Mutex::default(),
             ends: AtomicBool::new(false),
             asked: AtomicBool::new(false),
             control: Mutex::new(None),
-            pictures: AtomicBool::new(true),
+            pictures: AtomicBool::new(false),
+            pace: Mutex::default(),
+            stills: AtomicU32::new(0),
+            wake,
         });
         for (name, does) in [
             ("device-log", log as fn(&Shared)),
@@ -105,7 +137,7 @@ impl Following {
             plays: plays.to_owned(),
             relay,
             shared,
-            first_shot: None,
+            came: VecDeque::new(),
         }
     }
 
@@ -188,15 +220,38 @@ impl Following {
         if let Some(mut shot) = news.shot.take() {
             shot.serial = live.shot.serial + 1;
             live.shot = shot;
-            self.first_shot = Some(Instant::now());
         }
-        live.view = match (&self.first_shot, &news.blind) {
+        if let Some(still) = news.still.take() {
+            live.still = still;
+        }
+        self.came.extend(news.came.drain(..));
+        while self.came.len() > 1 && self.came[0].elapsed() > COUNTED {
+            self.came.pop_front();
+        }
+        live.view = match (self.came.back(), &news.blind) {
             (_, Some(why)) => View::None(why.clone()),
+            (Some(at), None) if at.elapsed() < STANDS => View::Live {
+                per_s: rate(&self.came),
+                held: self.shared.pace().holds(),
+            },
             (Some(at), None) => View::Stills {
                 age_s: at.elapsed().as_secs_f32(),
             },
             (None, None) => View::Waits,
         };
+    }
+
+    /// Has the game take one picture as large as it draws.
+    pub fn still(&self) {
+        let of = Arc::clone(&self.shared);
+        thread::spawn(move || {
+            let still = match picture(&of.way, of.stills.fetch_add(1, Ordering::Relaxed)) {
+                Ok(shot) => Still::Here(shot),
+                Err(e) => Still::Not(format!("The game sent no picture: {e:#}")),
+            };
+            of.news().still = Some(still);
+            (of.wake)();
+        });
     }
 
     /// Does `does` on a thread of its own and says what went wrong.
@@ -354,6 +409,9 @@ fn numbers(of: &Shared) {
         };
         let memory = on.call("host.memory", json!({})).unwrap_or(Value::Null);
         let (sample, most) = sample(&status, &memory);
+        if let Some(ms) = sample.0 {
+            of.pace().heard(ms);
+        }
         let mut news = of.news();
         news.samples.push(sample);
         news.most = most;
@@ -376,34 +434,75 @@ fn sample(status: &Value, memory: &Value) -> ((Option<f32>, Option<f32>), Option
     )
 }
 
+/// Pictures a second, by when they came.
+fn rate(came: &VecDeque<Instant>) -> f32 {
+    let (Some(first), Some(last)) = (came.front(), came.back()) else {
+        return 0.0;
+    };
+    let over = last.duration_since(*first).as_secs_f32();
+    if over > 0.0 {
+        (came.len() - 1) as f32 / over
+    } else {
+        1.0
+    }
+}
+
 fn pictures(of: &Shared) {
-    let mut serial = 0u32;
     let mut missed = 0;
     while !of.ended() && !of.news().gone {
-        thread::sleep(PICTURE);
-        if !of.pictures.load(Ordering::Relaxed) {
+        if !of.looks() {
+            thread::sleep(Duration::from_millis(100));
             continue;
         }
-        serial += 1;
-        match picture(&of.way, serial) {
-            Ok(shot) => {
-                missed = 0;
-                let mut news = of.news();
-                news.shot = Some(shot);
-                news.blind = None;
-            }
+        if let Err(e) = seen(of, &mut missed) {
             // A game that loads has none for a while.
-            Err(e) => {
-                missed += 1;
-                if missed == 5 {
-                    of.news().blind = Some(format!("No picture comes from it: {e:#}"));
-                }
+            missed += 1;
+            if missed == 5 {
+                of.news().blind = Some(format!("No picture comes from it: {e:#}"));
             }
+            thread::sleep(EVERY);
         }
     }
 }
 
-/// One picture: the game writes it there, and it is copied and removed.
+/// The game's pictures, one after the other for as long as somebody looks:
+/// the next one is asked for once the last one is here, and no sooner than
+/// the game's own speed allows ([`Pace`]).
+fn seen(of: &Shared, missed: &mut u32) -> anyhow::Result<()> {
+    let game = of.way.game(Duration::from_secs(20));
+    let mut feed = game
+        .and_then(|game| game.pictures(PICTURES))
+        .map_err(anyhow::Error::msg)?;
+    while of.looks() {
+        let began = Instant::now();
+        let Some(frame) = feed.next(|| of.looks())? else {
+            return Ok(());
+        };
+        let shot = small(&frame.jpeg)?;
+        *missed = 0;
+        {
+            let mut news = of.news();
+            news.shot = Some(shot);
+            news.came.push(Instant::now());
+            news.blind = None;
+        }
+        (of.wake)();
+        let rest = of.pace().rest();
+        thread::sleep(rest.saturating_sub(began.elapsed()));
+    }
+    Ok(())
+}
+
+fn small(jpeg: &[u8]) -> anyhow::Result<Shot> {
+    let rgba = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)?.into_rgba8();
+    Ok(Shot {
+        size: [rgba.width(), rgba.height()],
+        rgba: Arc::new(rgba.into_raw()),
+        serial: 0,
+    })
+}
+
+/// One whole picture: the game writes it there, and it is copied and removed.
 fn picture(way: &Way, serial: u32) -> anyhow::Result<Shot> {
     let connect = || way.connect().map_err(|e| anyhow::anyhow!(e.1));
     let mut client = connect()?;

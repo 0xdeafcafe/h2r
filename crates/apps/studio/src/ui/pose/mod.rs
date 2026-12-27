@@ -25,18 +25,29 @@ use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
 mod background;
+#[cfg(feature = "native")]
+mod game;
+/// The picture of him in a page.
+#[cfg(not(feature = "native"))]
+#[path = "../browser/pose_picture.rs"]
+mod game;
 mod lighting;
 mod picker;
+#[cfg(feature = "native")]
+mod places;
 mod stage;
 
 use background::*;
+use game::game_picture;
 use lighting::*;
 use picker::*;
 pub(super) use stage::Shot;
 
 const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
+#[cfg(feature = "native")]
 const SKIES: &str = "Skies###pose-skies";
+#[cfg(feature = "native")]
 const LEVELS: &str = "Levels###pose-levels";
 
 /// The stage's renderer: the native preview's resident portrait (no mesh
@@ -97,23 +108,32 @@ pub struct PoseUi {
     row_pictures: RowPictures,
     /// The game's renderer for the stage (`app::pose_stage`) and the
     /// texture of its own the frame is copied into.
+    #[cfg(feature = "native")]
     game: crate::app::pose_stage::GameStage,
+    #[cfg(feature = "native")]
     game_target: Option<GameTarget>,
+    /// The game's renderer for him, in a page.
+    #[cfg(not(feature = "native"))]
+    whole: crate::app::object_picture::ObjectPicture,
     /// Which renderer drew the picture and what of it is not as in the
     /// game: the renderer's chip.
     notice: Notice,
     /// The finished frames drawn in a row for the picture shown
     /// (`stage::SETTLE`): it is kept once there are enough.
+    #[cfg(feature = "native")]
     settled: u8,
     /// The Sky background's line on its card: its sky loading, or why it
     /// did not load.
+    #[cfg(feature = "native")]
     sky_line: Option<String>,
     /// The Level card's line: the level loading, or why it did not load.
+    #[cfg(feature = "native")]
     level_line: Option<String>,
 }
 
 /// The stage's own texture the backdrop pass draws the game's frame into
 /// (`app::pose_backdrop_gpu`), opaque, registered with the UI renderer.
+#[cfg(feature = "native")]
 struct GameTarget {
     /// Read back by the tests (`PoseUi::game_picture`).
     #[cfg_attr(not(test), allow(dead_code))]
@@ -132,6 +152,8 @@ pub(super) enum Who {
     NoSource,
     /// Nobody was picked yet.
     Nobody,
+    /// The disc is read for him.
+    Coming,
     /// He is on another map than the one shown, or cannot be read: why.
     Away(pose::Character, String),
     Here(pose::Character),
@@ -142,9 +164,12 @@ impl PoseUi {
         if let Some(stage) = self.stage.take() {
             let _ = gpu.renderer.unregister_external_texture(stage.id);
         }
+        #[cfg(feature = "native")]
         if let Some(target) = self.game_target.take() {
             let _ = gpu.renderer.unregister_external_texture(target.id);
         }
+        #[cfg(not(feature = "native"))]
+        std::mem::take(&mut self.whole).free(gpu);
         drop_spheres(gpu, &mut self.light_tiles);
         self.drawn = None;
         self.picture = None;
@@ -153,12 +178,19 @@ impl PoseUi {
     /// Who is in front this frame: the first time, one is picked.
     pub(super) fn who(&mut self, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Who {
         self.row_pictures.trim(gpu, pictures);
+        app.pose_goes_on();
         if app.pose.character.is_none() && !self.chose {
             self.chose = first_pick(app);
         }
         let Some(c) = app.pose.character.clone() else {
             self.clear(gpu);
-            return if app.source().is_none() { Who::NoSource } else { Who::Nobody };
+            return if !app.pose_has_game() {
+                Who::NoSource
+            } else if app.pose_comes() {
+                Who::Coming
+            } else {
+                Who::Nobody
+            };
         };
         self.chose = true;
         let moved = match (&c.map, app.shown_map_name()) {
@@ -178,31 +210,41 @@ impl PoseUi {
 
     /// Asks the game's renderer for him again.
     pub(super) fn retry(&mut self) {
+        #[cfg(feature = "native")]
         self.game.retry();
+        #[cfg(not(feature = "native"))]
+        self.whole.retry();
         self.notice = Notice::None;
         self.drawn = None;
     }
 
     /// The level that is on its way in behind him.
+    #[cfg(feature = "native")]
     pub(super) fn waits(&self) -> Option<&str> {
         self.level_line.as_deref().filter(|l| l.starts_with("Loading"))
     }
 
+    /// He stands in no level in a page.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn waits(&self) -> Option<&str> {
+        None
+    }
+
     /// The Sky line on the Background card, if any.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native"))]
     pub(crate) fn sky_line(&self) -> Option<&str> {
         self.sky_line.as_deref()
     }
 
     /// The Level card's line, when there is one.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native"))]
     pub(crate) fn level_line(&self) -> Option<&str> {
         self.level_line.as_deref()
     }
 
     /// The stage's own copy of the game's picture, what the page shows,
     /// read back as RGBA (its alpha as the page draws it), and its size.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native"))]
     pub(crate) fn game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
         let target = self.game_target.as_ref().ok_or("the page has no game picture")?;
         let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &target.texture).map_err(|e| format!("{e:#}"))?;
@@ -210,16 +252,13 @@ impl PoseUi {
     }
 }
 
-fn said(app: &mut App, r: Result<String, String>) {
-    app.pose.said = Some(r);
-}
-
 /// The dialogs that are open: the characters, the sounds, the skies and
 /// the levels.
 pub(super) fn dialogs(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut PoseUi) {
     characters_dialog(ui, app, gpu, pictures, &mut st.row_pictures);
     sounds_dialog(ui, app);
-    skies_dialog(ui, app);
+    #[cfg(feature = "native")]
+    places::skies_dialog(ui, app);
 }
 
 /// The cards of the light and of what he stands against, in a pane.
@@ -235,7 +274,7 @@ pub(super) fn choose(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut M
     let mut picked = None;
     controls::card_filling(ui, "##pose-choose-card", controls::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-body-search", "Search every map's characters", &mut query, width);
+        theme::search(ui, "pose-body-search", FIND, &mut query, width);
         picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, &mut st.row_pictures);
     });
     app.pose.characters.query = query;
@@ -254,7 +293,7 @@ pub(crate) fn short_name(path: &str) -> &str {
 /// of Master Chief, an Elite and the shown map's first biped, once the
 /// shown map's characters are read. Whether one was opened.
 fn first_pick(app: &mut App) -> bool {
-    if app.source().is_none() {
+    if !app.pose_has_game() {
         return false;
     }
     let first = app.shown_map_name().map(str::to_owned);

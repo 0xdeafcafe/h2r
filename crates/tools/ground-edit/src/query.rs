@@ -30,6 +30,8 @@ pub struct Climber {
     pub name: String,
     /// World units across: how much room it needs.
     pub width: f32,
+    /// How high it is, in world units: whether it goes in a cave.
+    pub tall: Option<f32>,
     /// The steepest slope it climbs, in degrees.
     pub slope: Option<f32>,
     /// The highest step it climbs, in world units.

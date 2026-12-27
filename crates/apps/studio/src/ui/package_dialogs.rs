@@ -94,7 +94,7 @@ pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
         warn(&format!("It needs {}, which you do not have.", open.requires_missing.join(", ")));
     }
     if a.exists {
-        warn(&format!("You have {} already. Importing replaces all of it.", a.name));
+        warn(&format!("You have {} already. This one takes its place. History can bring yours back.", a.name));
     }
     gap(ui);
     match menu::dialog_foot(ui, "import", if a.exists { "Replace" } else { "Import" }, a.exists, None) {

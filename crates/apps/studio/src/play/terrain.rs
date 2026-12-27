@@ -127,6 +127,7 @@ impl Play {
     /// when that runs this level.
     pub(super) fn send_terrain(&mut self, app: &mut App, now: Instant) {
         app.desk_mut().terrain_tick();
+        app.terrain_along();
         if app.world_tool() == WorldTool::Paint && app.paints_things() {
             app.paint_pieces();
         }
@@ -190,8 +191,11 @@ impl Play {
         if blocks.is_empty() {
             return;
         }
+        // At another size the blocks have other numbers, and all are to go.
+        self.terrain.first.retain(|block| app.terrain.outbox.contains(block));
         let Some(sheet) = app.terrain.sheet() else { return };
-        let patches: Vec<Value> = blocks.iter().filter_map(|b| sheet.ground().patch(*b)).map(|p| entry(&p)).collect();
+        let there = app.terrain.built_caves();
+        let patches: Vec<Value> = sheet.ground().patches_with(blocks.iter().copied(), &there).iter().map(entry).collect();
         for block in &blocks {
             app.terrain.outbox.remove(block);
             if self.terrain.first.remove(block) && self.terrain.first.is_empty() {

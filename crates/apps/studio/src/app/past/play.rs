@@ -23,6 +23,11 @@ impl App {
         let file = thing.file.as_ref().ok_or_else(gone)?;
         let dir = dir_of(&self.data_root(), &thing.package)?.ok_or_else(gone)?;
         let wave = detail::sound(&dir, file, side).ok_or_else(gone)?;
+        self.past_play_wave(&wave, side, along)
+    }
+
+    /// Plays `wave`, which is side `side` of what is shown.
+    pub(super) fn past_play_wave(&mut self, wave: &sound_edit::Wave, side: usize, along: f32) -> Result<(), String> {
         let channels = usize::from(wave.channels.max(1));
         let start = (along.clamp(0.0, 1.0) * wave.frames() as f32) as usize;
         let seconds = wave.duration_ms() as f32 / 1000.0;

@@ -460,7 +460,7 @@ fn played(cx: &mut Cx<'_, '_>, d: Option<&Draft>) {
         any = true;
         let tip = Tip::new("Event", "Goes to the event that plays it, in the level");
         property(ui, &format!("voice-event-{i}-row"), tip, "", None, |w| {
-            if Shown::new(&format!("voice-event-{i}"), tip, &e.name, w).show(ui).clicked {
+            if Shown::opens(&format!("voice-event-{i}"), tip, &e.name, w).show(ui).clicked {
                 cx.actions.push(Action::Event(EventAction::Select(Some(i))));
                 cx.actions.push(Action::FocusDoc(Doc::Map));
             }

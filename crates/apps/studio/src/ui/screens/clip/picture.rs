@@ -28,6 +28,7 @@ use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::touch::end_at;
+use crate::ui::screens::parts;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
 
@@ -320,6 +321,7 @@ impl View {
         self.whole.follow(cx.app, &[c.object], cx.gpu.ctx);
         let whole = self.whole.draw(cx.app, cx.gpu, shot, &[stood]);
         let said = self.whole.said(whole.is_some());
+        let lacks = self.whole.left_out(whole.is_some()).to_vec();
         let plain = || cx.studio.pose.plain(cx.app, cx.gpu, &c, model, count, view, texels);
         let texture = match whole.map_or_else(plain, Ok) {
             Ok(texture) => texture,
@@ -420,6 +422,7 @@ impl View {
         }
         over.facts(ui, &format!("frame {frame}"), &facts);
         over.count(ui, &super::clips::whose(&s.summary));
+        parts::left_out(cx, "clip-left-out", corner, room, &lacks);
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 

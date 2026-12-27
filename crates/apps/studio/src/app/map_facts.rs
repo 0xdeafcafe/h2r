@@ -11,15 +11,22 @@ use super::App;
 use super::map_cards::Card;
 
 /// The game types a level's markers make playable, in the order a
-/// multiplayer menu lists them, each with the marker kind that gives it.
-const GAME_TYPES: [(&str, &str); 6] = [
-    ("Slayer", "spawn"),
-    ("Capture the Flag", "flag_stand"),
-    ("Assault", "bomb_spawn"),
-    ("Oddball", "ball_spawn"),
-    ("King of the Hill", "hill"),
-    ("Territories", "territory"),
+/// multiplayer menu lists them, each with the marker kind that gives it and
+/// that kind in words. Juggernaut needs no more than Slayer does.
+const GAME_TYPES: [(&str, &str, &str); 7] = [
+    ("Slayer", "spawn", "player starts"),
+    ("Capture the Flag", "flag_stand", "flag stands"),
+    ("Assault", "bomb_spawn", "places a bomb starts"),
+    ("Oddball", "ball_spawn", "places the ball starts"),
+    ("King of the Hill", "hill", "hills"),
+    ("Juggernaut", "spawn", "player starts"),
+    ("Territories", "territory", "territories"),
 ];
+
+/// The most rooms one part of a level can have
+/// (`scene_extract::visibility::graph::MAX_CLUSTERS`).
+#[cfg(feature = "native")]
+const ROOMS: usize = 512;
 
 /// The header of a map file, and the game types of its edited scenario.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,7 +38,25 @@ pub struct MapFacts {
     pub size: u32,
     /// The checksum its header records.
     pub checksum: u32,
+    pub kind: map::CacheType,
     pub game_types: Vec<&'static str>,
+    /// The solid faces of the BSP that has the most of its own. The pieces
+    /// built into it hold theirs apart.
+    pub solid: usize,
+}
+
+/// How near the open level is to what a game holds: each count and its most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LevelLimits {
+    /// The BSPs the level is cut into. The faces and the rooms are those of
+    /// the one that has the most.
+    pub parts: usize,
+    pub faces: [usize; 2],
+    /// `None` where the rooms are not read.
+    pub rooms: Option<[usize; 2]>,
+    /// The weapons and vehicles that come back: how many, the most here and
+    /// the most on an Xbox.
+    pub items: [usize; 3],
 }
 
 /// Every marker of the open map as the viewport draws it: the document's
@@ -82,16 +107,59 @@ impl App {
             placed_now(&self.session, scenario).iter().map(|p| p.marker.kind.name()).collect();
         let game_types = GAME_TYPES
             .iter()
-            .filter(|(_, kind)| kinds.contains(kind))
-            .map(|(name, _)| *name)
+            .filter(|(_, kind, _)| kinds.contains(kind))
+            .map(|(name, _, _)| *name)
             .collect();
+        let mut solid = std::collections::HashMap::<usize, usize>::new();
+        for s in self.session.collision().iter().flat_map(|c| &c.surfaces).filter(|s| s.instance.is_none()) {
+            *solid.entry(s.bsp).or_default() += 1;
+        }
         Some(MapFacts {
             name: header.name.clone(),
             scenario_path: header.scenario_path.clone(),
             size: header.file_size,
             checksum: header.checksum,
+            kind: header.cache_type,
             game_types,
+            solid: solid.into_values().max().unwrap_or(0),
         })
+    }
+
+    /// What the open level is and where it is kept: `Multiplayer level, on
+    /// the disc`.
+    pub(crate) fn level_kind(&self, facts: Option<&MapFacts>) -> String {
+        let what = match facts.map(|f| f.kind) {
+            Some(map::CacheType::Campaign) => "Campaign level",
+            Some(map::CacheType::Multiplayer) => "Multiplayer level",
+            _ => "Level",
+        };
+        if let Some(dir) = self.session.package_dir() {
+            return format!("{what}, in {}", self.package_name(dir));
+        }
+        #[cfg(feature = "native")]
+        if self.loaded_map().is_some() && self.picture_off().is_some() {
+            return format!("{what}, converted and not saved yet");
+        }
+        format!("{what}, on the disc")
+    }
+
+    /// How near the open level is to its limits, from the `facts` held of it.
+    pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
+        use map::limits::Limits;
+        #[cfg(feature = "native")]
+        let (parts, rooms) = {
+            let groups = self.bsp_groups();
+            (groups.len(), groups.iter().map(|g| g.clusters.len()).max().map(|n| [n, ROOMS]))
+        };
+        #[cfg(not(feature = "native"))]
+        let (parts, rooms) = (self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len()), None);
+        let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
+        LevelLimits {
+            parts,
+            faces: [facts.solid, geometry_edit::collision_build::Limits::STRUCTURE.surfaces],
+            rooms,
+            items: [items, Limits::ENGINE.netgame_equipment, Limits::RETAIL.netgame_equipment],
+        }
     }
 }
 
@@ -197,6 +265,16 @@ impl LevelCounts {
 }
 
 impl MapFacts {
+    pub(crate) fn multiplayer(&self) -> bool {
+        self.kind == map::CacheType::Multiplayer
+    }
+
+    /// Every game type: its name, whether the level plays it, and what it
+    /// needs of a level.
+    pub(crate) fn plays(&self) -> impl Iterator<Item = (&'static str, bool, &'static str)> {
+        GAME_TYPES.iter().map(|(name, _, needs)| (*name, self.game_types.contains(name), *needs))
+    }
+
     /// The map file's size in megabytes, to one place.
     pub fn megabytes(&self) -> String {
         format!("{:.1}", f64::from(self.size) / (1024.0 * 1024.0))
@@ -255,8 +333,12 @@ mod tests {
             scenario_path: "s".into(),
             size: 3 * 1024 * 1024 + 104_858,
             checksum: 0xbeef,
-            game_types: Vec::new(),
+            kind: map::CacheType::Multiplayer,
+            game_types: vec!["Slayer", "Juggernaut"],
+            solid: 0,
         };
+        let plays: Vec<&str> = facts.plays().filter(|p| p.1).map(|p| p.0).collect();
+        assert_eq!((facts.plays().count(), plays), (GAME_TYPES.len(), vec!["Slayer", "Juggernaut"]));
         assert_eq!((facts.megabytes().as_str(), facts.checksum_hex().as_str()), ("3.1", "0000BEEF"));
     }
 }

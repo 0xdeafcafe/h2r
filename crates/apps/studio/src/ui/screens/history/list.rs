@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::shown::taken_back;
+use super::shown::{taken_back, taken_in};
 use super::{FIND_KEY, History, hour, icon, keep, opens, undo, upload};
 use crate::app::dates::date_line;
 use crate::app::past::rows::Row;
@@ -26,6 +26,30 @@ pub(super) struct List {
     pub(super) find: bool,
     /// The last ask to bring what is picked in sight that was answered.
     sought: u64,
+    /// Where each row begins, from the first, and where the last ends.
+    tops: Vec<f32>,
+}
+
+impl List {
+    /// The rows are others by now: finds where each stands.
+    pub(super) fn stand(&mut self, rows: &[Row]) {
+        self.tops.clear();
+        self.tops.push(0.0);
+        let mut at = 0.0;
+        self.tops.extend(rows.iter().map(|row| {
+            at += height(row);
+            at
+        }));
+    }
+
+    /// The rows that are in sight from `first` to `last`, measured from the
+    /// first row's top, and one more at each end.
+    fn sight(&self, [first, last]: [f32; 2]) -> std::ops::Range<usize> {
+        let rows = self.tops.len().saturating_sub(1);
+        let from = self.tops.partition_point(|top| *top <= first).saturating_sub(2);
+        let to = self.tops.partition_point(|top| *top < last) + 1;
+        from.min(rows)..to.min(rows)
+    }
 }
 
 fn height(row: &Row) -> f32 {
@@ -95,7 +119,7 @@ impl History {
         if let Some(n) = Combo::new("history-who", Tip::new("Who", "Lists only what one of them did"), who[on], each).choose(ui, &who, on) {
             filter.who = n.checked_sub(1).map(|n| Who::ALL[n]);
         }
-        let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages()).collect();
+        let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages().iter().map(String::as_str)).collect();
         let on = filter.package.as_ref().and_then(|p| packages.iter().position(|o| o == p)).unwrap_or(0);
         ui.set_cursor_screen_pos([x + space::EDGE + 2.0 * (each + space::ICON), y]);
         let tip = Tip::new("Package", "Lists only what went into one package");
@@ -110,33 +134,28 @@ impl History {
         let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
         let sight = [ui.window_pos()[1], ui.window_pos()[1] + ui.window_size()[1]];
-        let picked = cx.app.past.page.picked.clone();
+        let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
         let sought = cx.app.past.page.sought;
         let to_show = std::mem::replace(&mut self.list.sought, sought) != sought;
         // Entries later than what is looked at stand faint.
         let then = cx.app.past.page.then.as_ref().and_then(|key| self.book.entry(key)).map(|e| e.at);
         let book = self.book.clone();
-        let mut at = y;
+        if to_show && let Some(n) = self.rows.iter().position(|row| picked.is_some() && row.entry() == picked) {
+            bring(ui, y + self.list.tops[n], height(&self.rows[n]), sight);
+        }
         let mut wants = Vec::new();
-        for (n, row) in self.rows.iter().enumerate() {
-            let (tall, place) = (height(row), at);
-            at += tall;
-            let on = row.entry().is_some_and(|n| picked.as_ref() == Some(&book.entries[n].key));
-            if on && to_show {
-                bring(ui, place, tall, sight);
-            }
-            if place + tall < sight[0] - MOMENT || place > sight[1] + MOMENT {
-                continue;
-            }
-            ui.set_cursor_screen_pos([x, place]);
+        for n in self.list.sight(sight.map(|at| at - y)) {
+            let row = &self.rows[n];
+            let on = picked.is_some() && row.entry() == picked;
+            ui.set_cursor_screen_pos([x, y + self.list.tops[n]]);
             match row {
                 Row::Head { words, count } => {
-                    let asks = matches!(self.rows.get(n + 1), Some(Row::Entry(e)) if book.entries[*e].stands == Stands::Waiting);
+                    let asks = matches!(self.rows.get(n + 1), Some(Row::Entry(e)) if book.entries()[*e].stands == Stands::Waiting);
                     head(ui, words, *count, asks.then_some(t::LINK), width);
                 }
                 Row::Sitting(words) => sitting(ui, words, width),
                 Row::Entry(e) => {
-                    let entry = &book.entries[*e];
+                    let entry = &book.entries()[*e];
                     let small = cx.app.past.small.get(&entry.key).cloned();
                     if small.is_none() {
                         wants.push(entry.key.clone());
@@ -163,7 +182,7 @@ impl History {
                     answers(ui, entry, &hit, &mut self.asks);
                 }
                 Row::Point(e) => {
-                    let entry = &book.entries[*e];
+                    let entry = &book.entries()[*e];
                     let by_itself = matches!(entry.stands, Stands::Point { by_itself: true });
                     let made = if by_itself { "Made by itself, before something big" } else { "A save point" };
                     let tip = Tip::new(&entry.words, "Shows what came after it").note(made);
@@ -173,7 +192,7 @@ impl History {
             }
         }
         cx.app.past_small(&wants);
-        end_at(ui, [x, at + space::EDGE]);
+        end_at(ui, [x, y + self.list.tops.last().copied().unwrap_or(0.0) + space::EDGE]);
     }
 }
 
@@ -195,12 +214,8 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
     }
     let Some(_menu) = menu::context(ui, &format!("history-menu-{}", entry.key), on) else { return };
     if let Some(ask) = keep(entry) {
-        let (words, does) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it in beside your own work"),
-            Stands::Unsaved => ("Save", "Saves it to its package"),
-            _ => ("Do it again", "Puts back what was undone, as a new entry"),
-        };
-        if MenuRow::new("history-row-keep", words).does(does).icon(Icon::Done).show(ui) {
+        let (words, does, icon) = taken_in(entry);
+        if MenuRow::new("history-row-keep", words).does(does).icon(icon).show(ui) {
             asks.push(ask);
         }
     }
@@ -220,5 +235,27 @@ fn answers(ui: &Ui, entry: &Entry, on: &Touch, asks: &mut Vec<Ask>) {
         if MenuRow::new("history-row-back", "Go back to here").does("Makes everything as it was then, as a new entry").icon(Icon::Back).show(ui) {
             asks.push(Ask::BringBack { key: entry.key.clone(), thing: None });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn of_twenty_thousand_rows_only_those_in_sight_are_drawn() {
+        let mut rows: Vec<Row> = (0..20_000).map(Row::Entry).collect();
+        rows.insert(0, Row::Head { words: "Today".into(), count: 20_000 });
+        let mut list = List::default();
+        list.stand(&rows);
+        let room = 10.0 * MOMENT;
+        for scrolled in [0.0, 3.0 * MOMENT, 9_000.0 * MOMENT, 19_990.0 * MOMENT] {
+            let shown = list.sight([scrolled, scrolled + room]);
+            assert!(shown.len() <= 14, "{} rows at {scrolled}", shown.len());
+            assert!(list.tops[shown.start] <= scrolled && list.tops[shown.end] >= (scrolled + room).min(list.tops[rows.len()]), "{shown:?} at {scrolled}");
+        }
+        assert_eq!(list.sight([0.0, room]).start, 0);
+        list.stand(&[]);
+        assert!(list.sight([0.0, room]).is_empty());
     }
 }

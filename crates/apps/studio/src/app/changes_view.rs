@@ -1,7 +1,8 @@
-//! What the Changes page shows and has picked
-//! (docs/apps/studio/design/changes.md), which `change.page` reads and sets
-//! too: the package, which of its three views, what it is narrowed to, the
-//! changes picked and the entry of the history that is open.
+//! What a package's page and the Changes page show and have picked
+//! (docs/apps/studio/design/package.md, docs/apps/studio/design/changes.md),
+//! which `change.page` reads and sets too: the package, which of its views,
+//! what it is narrowed to, the changes picked and the entry of the history
+//! that is open.
 //!
 //! The changes are read from the package's files once, and again when a
 //! package, the tag tree or the open level changes.
@@ -19,8 +20,10 @@ use super::changes_rows::{ItemRow, RowKey};
 use super::field_addr::FieldPath;
 use super::graph::Address;
 use super::navigation::NavAction;
+use super::past::Filter;
 use super::patch_store::{PatchRow, SCRATCH, SCRATCH_LABEL, block_words, value_words, what_words};
 use super::Action;
+use super::shell::LinkPage;
 use crate::App;
 
 /// The page's lens on one entry of the history.
@@ -30,18 +33,22 @@ const LENS: &str = "change/";
 pub enum View {
     #[default]
     Changes,
+    /// Of the Changes page alone.
     History,
     Levels,
+    /// What the package is made of. Of its own page alone.
+    Files,
 }
 
 impl View {
-    pub const ALL: [View; 3] = [View::Changes, View::History, View::Levels];
+    pub const ALL: [View; 4] = [View::Changes, View::History, View::Levels, View::Files];
 
     pub fn word(self) -> &'static str {
         match self {
             View::Changes => "changes",
             View::History => "history",
             View::Levels => "levels",
+            View::Files => "files",
         }
     }
 
@@ -206,6 +213,10 @@ pub struct ChangesPage {
     /// The package shown; the one saves go to when none was picked.
     shown: Option<String>,
     pub view: View,
+    /// The changes are rows of a table, and not cards.
+    pub list: bool,
+    /// The thing whose card was pressed last (`Holds::front`).
+    pub thing: Option<String>,
     pub find: String,
     pub by: By,
     picked: BTreeSet<RowKey>,
@@ -248,6 +259,20 @@ impl ChangesPage {
         self.picked = key.iter().cloned().collect();
         self.lead = key;
         self.reached = None;
+    }
+
+    /// Pick all of `keys` and no other: the changes of one thing.
+    pub fn pick_set(&mut self, keys: &[RowKey]) {
+        self.pick(keys.first().cloned());
+        self.picked.extend(keys.iter().cloned());
+    }
+
+    /// Pick all of `keys` as well, or no longer where they all are.
+    pub fn pick_set_also(&mut self, keys: &[RowKey]) {
+        let all = keys.iter().all(|k| self.picked.contains(k));
+        for key in keys.iter().filter(|k| all == self.picked.contains(*k)).cloned().collect::<Vec<_>>() {
+            self.pick_also(key);
+        }
     }
 
     /// Pick `key` as well, or no longer.
@@ -297,6 +322,7 @@ impl ChangesPage {
             self.shown = Some(id.to_owned());
             self.pick(None);
             self.entry = None;
+            self.thing = None;
         }
     }
 }
@@ -383,6 +409,27 @@ impl App {
             self.changes_page.at = Some((rest.clone(), link.lens.clone()));
         }
         Ok(())
+    }
+
+    /// Show package `id`, whose own page is in front. The Changes page has
+    /// the package of its address again when it is gone back to.
+    pub fn changes_host(&mut self, id: &str) {
+        if self.changes_page.shown.as_deref() != Some(id) {
+            self.changes_page.show(id);
+            self.changes_page.at = None;
+        }
+    }
+
+    /// The thing of the shown package that is looked at, by its place among
+    /// them.
+    pub fn changes_front(&self) -> Option<usize> {
+        self.past.holds.front(self.changes_page.lead(), self.changes_page.thing.as_deref())
+    }
+
+    /// Show what was done to package `id` in History.
+    pub fn changes_past(&mut self, id: &str) {
+        self.open_tool_page(LinkPage::History);
+        self.past.page.filter = Filter { package: Some(self.changes_name(id)), ..Filter::default() };
     }
 
     /// Open entry `id` of the shown package's history.

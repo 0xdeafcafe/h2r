@@ -12,7 +12,6 @@
 //! The check and the export are the same work, so they say the same. With
 //! the World's switch on the original Xbox ([`PlayAs`]), Play plays that file
 //! too (`play::as_xbox`).
-use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -21,7 +20,7 @@ use std::time::{Duration, Instant};
 use ::content::disc_mark::{self, Way};
 use ::content::package::Item;
 use ::content::store::write_atomic;
-use ::workspace::xbox::{self, Check, Fate, Place, Project, Unit};
+use ::workspace::xbox::{self, Fate, Place, Project, Unit};
 use scenario_edit::marker_view::game_markers::record::tail_len;
 use scenario_edit::save::PreviewSnapshot;
 use serde_json::json;
@@ -37,6 +36,10 @@ use crate::play::launch::PackageMap;
 use crate::play::pair::Request;
 use crate::play::with_package::Of;
 use crate::play::{launch, look};
+
+mod made;
+use made::record;
+pub(crate) use made::{Made, State};
 
 /// The source and the area of the check's rows in Problems.
 pub const AREA: &str = "xbox";
@@ -102,15 +105,6 @@ struct Preview {
     runs: Option<Of>,
 }
 
-/// A level made for the original Xbox.
-pub(crate) struct Made {
-    pub check: Check,
-    /// The file, kept for the export; none when something stops it.
-    pub bytes: Option<Vec<u8>>,
-    /// It holds something built from the player's own disc.
-    pub of_disc: bool,
-}
-
 #[derive(Default)]
 pub(crate) struct Xbox {
     watch: bool,
@@ -154,13 +148,6 @@ enum Stage {
 struct Last {
     of: Of,
     made: Result<Made, String>,
-}
-
-/// How far the export is.
-pub(crate) enum State<'a> {
-    Working,
-    Failed(&'a str),
-    Done(&'a Made),
 }
 
 /// An export that was written.
@@ -571,7 +558,7 @@ impl App {
 
     /// A map file's name for the export, beside one for this game.
     pub(crate) fn xbox_save_name(&self) -> String {
-        format!("{}_xbox.map", self.session.map_name().map_or("level".into(), look::bare))
+        made::save_name(&self.session.map_name().map_or("level".into(), look::bare))
     }
 
     /// Writes the file that was made to `path`, and beside it what it is.
@@ -605,30 +592,6 @@ impl App {
         }
         Ok(written)
     }
-}
-
-/// The words beside an exported file: what it is of, what is not in it, and
-/// that it stays with its maker when it has the disc in it.
-fn record(map: &str, made: &Made) -> String {
-    let mut out = format!("{map}, for Halo 2 on the original Xbox. Made with {}.\n\nRoom\n", crate::product!());
-    for g in &made.check.gauges {
-        let _ = writeln!(out, "  {}: {}", g.what, g.told());
-    }
-    out.push_str("\nWhat is not in it as it is in the project\n");
-    if made.check.rows.is_empty() {
-        out.push_str("  Nothing: all of it is there.\n");
-    }
-    for line in made.check.lines() {
-        let _ = writeln!(out, "  {line}");
-    }
-    if made.of_disc {
-        let _ = write!(
-            out,
-            "\n{}\nThe map holds geometry of its maker's own disc. It goes to their own Xbox and to nobody else: File > Share map makes what others build from their own disc.\n",
-            disc_mark::WORDS
-        );
-    }
-    out
 }
 
 /// The place of a row that is no asset, in its problem's `field`.

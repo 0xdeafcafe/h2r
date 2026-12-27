@@ -986,7 +986,9 @@ its edits across the four stacks that hold them.
 **Undo** and **Redo** in the Edit menu (Cmd-Z, Shift-Cmd-Z, `doc.undo`)
 while the Cinematic screen is in front run one
 call, `App::cinematic_history_step`: the newest edit, from whichever
-stack holds it. The Edit menu names the step, "Undo Move a camera point"
+stack holds it. The World's [Camera tool](design/world.md#camera) runs it too
+while the next step is a camera point's (`App::cameras_take_undo`).
+The Edit menu names the step, "Undo Move a camera point"
 (`Kind::does`; `EditOwner::Cinematic`, [studio-flow.md](studio-flow.md)). With no step
 left, Undo falls to the stacks the map's unsaved mark counts, and brings
 that editor forward and names it, as on any page. `shell.tabs` gives the

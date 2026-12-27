@@ -176,6 +176,19 @@ fn a_bone_picked_in_the_tree_is_picked_everywhere() {
     });
 }
 
+/// How a clip plays and how it moves him are words: they have no mark to put
+/// back, as what can be changed has.
+#[test]
+fn what_nothing_changes_in_a_clip_has_no_mark() {
+    page("clip-plain", |h, _app| {
+        let has = |h: &Headless, part: &str| h.scene.find(&format!("pane-clip-properties>##{part}")).is_ok();
+        for part in ["clip-plays", "clip-moves"] {
+            assert!(has(h, &format!("{part}-field")) && !has(h, &format!("{part}-mark")), "{part}");
+        }
+        assert!(has(h, "clip-length-mark"));
+    });
+}
+
 #[test]
 fn the_part_that_repeats_goes_round_to_its_own_start() {
     let mut app = App::new();

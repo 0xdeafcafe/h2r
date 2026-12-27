@@ -473,3 +473,39 @@ fn another_map_of_the_name_has_none_of_the_structures() {
     assert!(app.session.stood().is_empty());
     assert_eq!(app.stage(), Stage::Built, "nothing waits to be built");
 }
+
+#[test]
+fn a_mirror_of_the_ground_stands_the_tower_on_the_other_half_and_leaves_its_things_to_it() {
+    use crate::app::terrain::{Along, Count};
+    let (_t, mut app) = yard("standing-mirror");
+    let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
+    app.desk_mut().terrain_lay(ground).unwrap();
+    while app.terrain.opening().is_some() {
+        app.desk_mut().terrain_tick();
+    }
+    // The weapon at 10 is one the tower brought.
+    let at = [10.0, 5.0, 0.05];
+    app.session.apply(Command::set(BlockKind::Weapons, 1, "position", Value::Vec3(at))).unwrap();
+    let brought = structure_pack::placed::Brought { kind: structure_pack::ThingKind::Crate, index: 0, at };
+    app.standing.built.placed[0].things.push(brought);
+    app.terrain_along();
+
+    let line = ground_edit::Mirror { line: [[0.0, 20.0], [0.0, -20.0]], symmetry: ground_edit::Symmetry::Mirror, seam: 0.0 };
+    let along = Along { swap: true, volumes: false, squads: false };
+    app.desk_mut().terrain_do_halves("Mirror", vec![ground_edit::Op::Mirror(line)], along).unwrap();
+    let went = app.terrain_along();
+    assert_eq!((went.buildings, went.stays), (Count { copied: 1, taken: 0 }, Vec::<String>::new()));
+    let two = app.session.stood().iter().map(|s| (s.position, s.yaw.to_degrees().round())).collect::<Vec<_>>();
+    assert_eq!(two, [([10.0, 2.0, 0.5], 90.0), ([-10.0, 2.0, 0.5], 90.0)]);
+    let scenario = app.session.scenario().unwrap();
+    let weapons = scenario.block(BlockKind::Weapons);
+    let there = (0..weapons.len()).filter(|i| scenario.get(BlockKind::Weapons, *i, "position").unwrap().as_vec3().unwrap()[0] < -5.0);
+    assert_eq!(there.count(), 0, "the other tower brings its own");
+
+    app.desk_mut().terrain_undo_redo(true);
+    app.terrain_along();
+    assert_eq!(app.session.stood().len(), 1);
+    app.desk_mut().terrain_undo_redo(false);
+    app.terrain_along();
+    assert_eq!(app.session.stood().len(), 2);
+}

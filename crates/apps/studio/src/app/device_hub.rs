@@ -5,7 +5,9 @@
 //! others can.
 
 use std::collections::BTreeMap;
+use std::time::Instant;
 
+use content::campaign_list::LevelInfo;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -50,11 +52,17 @@ pub struct Hub {
     pub(crate) picked: Option<String>,
     /// The page is asked to show what can be added.
     pub(crate) adds: bool,
+    /// The device whose game the page last drew a picture of, and when.
+    pub(crate) looked: Option<(String, Instant)>,
+    /// The device a mission was started on, and the mission. It is played
+    /// again with each new start there, until its game has ended or that
+    /// device was sent something else.
+    pub(crate) mission: Option<(String, Box<LevelInfo>)>,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false }
+        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, looked: None, mission: None }
     }
 }
 
@@ -175,7 +183,19 @@ impl App {
         let Some(mut machine) = self.devices.machine.take() else { return Err(NOBODY.to_owned()) };
         let done = machine.ask(self, ask);
         self.devices.machine.get_or_insert(machine);
+        if let (Ok(()), Ask::Play { device, play }) = (&done, ask)
+            && (*play == Play::Game || *play == Play::Front && self.mission_on(device).is_none())
+        {
+            self.devices.mission.take_if(|(on, _)| on == device);
+        }
         done
+    }
+
+    /// The mission the open level is played as on `device`.
+    pub(crate) fn mission_on(&self, device: &str) -> Option<&LevelInfo> {
+        let (on, mission) = self.devices.mission.as_ref()?;
+        let open = self.session.map_name()?;
+        (on == device && mission.map.eq_ignore_ascii_case(open)).then_some(mission.as_ref())
     }
 
     /// Once a frame, with the other jobs.
@@ -183,6 +203,8 @@ impl App {
         let Some(mut machine) = self.devices.machine.take() else { return };
         let mut board = std::mem::take(&mut self.devices.board);
         machine.poll(self, &mut board);
+        // A run that failed may be tried again.
+        self.devices.mission.take_if(|(on, _)| board.run(on).is_none() && board.live(on).is_none());
         self.devices.board = board;
         self.devices.machine.get_or_insert(machine);
     }

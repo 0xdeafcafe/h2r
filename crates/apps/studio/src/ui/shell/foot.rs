@@ -133,13 +133,18 @@ impl Studio {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
         }
         let view = self.play.play.displayed_link(app);
+        let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
+        if let Some(more) = view.issue_summary() {
+            state = format!("{state}, {more}");
+        }
+        let does = "The running game: pause it, step it, follow its aim, send it your edits";
         cells.push(Cell {
             icon: match view.tone {
                 LinkTone::Warn => Some(Icon::Warning),
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&plain::shown(&view.text)), WORDS_MAX), view.why.as_deref().map(|why| plain::shown(why).into_owned()).unwrap_or_else(|| "The running game: pause it, step it, follow its aim, send it your edits".to_owned()))
+            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&state), WORDS_MAX), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
         let info = match app.status_bar() {
             Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(&plain::said(words))),

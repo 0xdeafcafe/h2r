@@ -6,7 +6,7 @@
 
 use crate::field::{NONE, nearest};
 use crate::rules::{Stale, four, wet};
-use crate::sheet::{BlockId, Ground, MAX_HEIGHT, Z_UNITS};
+use crate::sheet::{BlockId, CELLS, Ground, MAX_HEIGHT, Z_UNITS};
 use crate::{Result, bad};
 
 /// Cells under water of one height: the first of them, counted row by row
@@ -62,6 +62,27 @@ impl Ground {
         }
         let [bw, bh] = self.blocks();
         Ok(self.repaint(stale, vec![false; bw * bh]).0)
+    }
+
+    /// Where the level's pools are, as [`Self::set_pools`] takes them.
+    pub fn stands(&self) -> Vec<Stretch> {
+        stretches(self.pools.iter().map(|z| Some(*z).filter(|z| *z != DRY)))
+    }
+
+    /// The pools over the cells of `other`, a sheet of another size.
+    pub(crate) fn pools_on(&self, other: &Ground) -> Vec<i32> {
+        if self.pools.is_empty() {
+            return Vec::new();
+        }
+        let ([w, h], [wide, high]) = (self.cells(), other.cells());
+        let by = [0, 1].map(|a| (i64::from(other.at()[a]) - i64::from(self.at()[a])) * CELLS as i64);
+        let at = |c: usize, r: usize| {
+            let (c, r) = (c as i64 + by[0], r as i64 + by[1]);
+            let on = c >= 0 && r >= 0 && c < w as i64 && r < h as i64;
+            if on { self.pools[self.cell_index(c as usize, r as usize)] } else { DRY }
+        };
+        let out: Vec<i32> = (0..high).flat_map(|r| (0..wide).map(move |c| (c, r))).map(|(c, r)| at(c, r)).collect();
+        if out.iter().all(|z| *z == DRY) { Vec::new() } else { out }
     }
 
     /// The height of the water over cell `(c, r)`, in height units, whether

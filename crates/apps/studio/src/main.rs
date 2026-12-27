@@ -639,7 +639,7 @@ fn run() -> Result<()> {
     app.start_workspace();
     // The person's devices are reached from here on, and not by a render or
     // a check that ends above.
-    studio::app::device_machine::begin(&mut app, !args.serve);
+    studio::app::device_machine::begin(&mut app);
     if args.serve {
         return serve(app, &socket);
     }

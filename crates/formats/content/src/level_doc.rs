@@ -524,6 +524,16 @@ pub struct BlockDoc {
     pub changed: Vec<RowDoc>,
 }
 
+impl BlockDoc {
+    /// Every row the level has, by id, in their order.
+    pub fn ids(&self) -> Result<Vec<RowId>, String> {
+        match &self.order {
+            Some(order) => order_ids(order, self.rows),
+            None => Ok((0..self.rows).map(RowId::Source).collect()),
+        }
+    }
+}
+
 /// One row that changed or is new.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

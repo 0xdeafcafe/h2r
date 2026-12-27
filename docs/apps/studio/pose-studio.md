@@ -12,7 +12,8 @@ Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/screens/rig/` (`Rig`, the screen), `crates/apps/studio/src/ui/pose/mod.rs` (the picture, the dialogs and the cards it draws), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
-`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/app/pose_stage.rs` and `crates/apps/studio/src/ui/pose/game.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/ui/pose/places.rs` (the Sky and Level rows),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
 `crates/apps/studio/src/app/pose_background.rs` and `crates/apps/studio/src/app/pose_backdrop_gpu.rs` (the background and its pass).
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/pose_hand_tests.rs`, `ui::screens::rig`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
@@ -21,7 +22,8 @@ Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/p
 `crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
-The Pose page is the [Rig](design/rig.md) screen. It puts one character on a stage: pick a biped, vehicle or any
+The Pose page is the [Rig](design/rig.md) screen, which the browser's Studio
+has [with less behind him](design/rig.md#in-the-browser). It puts one character on a stage: pick a biped, vehicle or any
 object whose model names an animation graph, turn its bones, open its mouth
 by hand or by a sound's lip-sync curve, and see it drawn. **Animate > Pose**
 opens it as a document (`page:pose`). The pose is a
@@ -243,7 +245,7 @@ The chip at the picture's top left says what drew it, and
 | Chip | When | `pose.render` |
 |---|---|---|
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
-| **Not as in the game**, and what is missing in words ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
+| **2 things not drawn** at its top right, which lists them in Problems ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
 | **Shown plainly while the game's picture is made** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown plainly**, and why; **Shown plainly** in the status bar asks for it again | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 

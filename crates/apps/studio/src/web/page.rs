@@ -190,6 +190,11 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
             None => Err(string(e, "why")),
         }),
+        "makingXbox" => Incoming::MakingXbox { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "madeXbox" => Incoming::MadeXbox(match field(e, "check").as_string() {
+            Some(check) => serde_json::from_str(&check).map(|check| (check, field(e, "ofDisc").is_truthy())).map_err(|e| e.to_string()),
+            None => Err(string(e, "why")),
+        }),
         kind @ ("file" | "dropped") => {
             let name = string(e, "name");
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -245,6 +250,15 @@ pub fn ask(request: Request) -> Option<Incoming> {
         }
         Request::StopPack => host_request("stopPack", "", None),
         Request::PackedLevel(map) => host_request("packedLevel", &map, None),
+        Request::Xbox { ask, own, files } => {
+            let mut bytes = Vec::new();
+            let own = own.map(|own| package(&own, &mut bytes));
+            let files = named(&files, &mut bytes);
+            let text = format!(r#"{{"ask":{ask},"own":{},"files":{}}}"#, serde_json::json!(own), serde_json::json!(files));
+            host_request("xbox", &text, Some(Uint8Array::from(&bytes[..])))
+        }
+        Request::StopXbox => host_request("stopXbox", "", None),
+        Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name) => host_request("forgetMade", &name, None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),

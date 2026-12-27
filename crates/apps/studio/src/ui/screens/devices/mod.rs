@@ -240,9 +240,9 @@ impl Devices {
             return;
         }
         let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
-        if let Some(n) = PICKS.iter().position(|(key, _)| pressed(*key))
-            && let Some(id) = list::ordered(&cx.app.devices.board).nth(n).map(|d| d.id.clone())
-        {
+        let nth = PICKS.iter().position(|(key, _)| pressed(*key));
+        let picked = nth.and_then(|n| list::ordered(&cx.app.devices.board).nth(n).map(|d| d.id.clone()));
+        if let Some(id) = picked {
             self.pick(cx.app, &id);
         }
         if pressed(Key::A) {

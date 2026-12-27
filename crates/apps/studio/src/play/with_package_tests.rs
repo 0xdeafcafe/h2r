@@ -11,13 +11,17 @@ use crate::play::tests::move_flag;
 /// disc, with the package `mine`, which saves go to and which adds a tag of
 /// `source`. The scratch directory has the same map as `example.map`.
 fn on_disc(tag: &str, source: &str) -> (Temp, App, Play) {
+    on_disc_of(tag, source, &scenario_edit::fixture::fixture_retail())
+}
+
+fn on_disc_of(tag: &str, source: &str, bytes: &[u8]) -> (Temp, App, Play) {
     let t = Temp::new(tag);
     let disc = t.0.join("disc");
     std::fs::create_dir_all(disc.join("maps")).unwrap();
     std::fs::write(disc.join("default.xbe"), b"invented").unwrap();
     let map = disc.join("maps/example.map");
     for at in [&map, &t.0.join("example.map")] {
-        std::fs::write(at, scenario_edit::fixture::fixture_retail()).unwrap();
+        std::fs::write(at, bytes).unwrap();
     }
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
@@ -119,9 +123,9 @@ fn a_device_gets_the_level_with_its_edits_and_the_package() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("before.map"), b"the level before it").unwrap();
     move_flag(&mut app, [5.0, 6.0, 7.0]);
-    let front = Play::front_for(&mut app, &dir).unwrap();
+    let front = Play::front_for(&mut app, &dir, None).unwrap();
     assert_eq!((front.words.as_str(), front.level.as_str()), ("example", "example"));
-    assert_eq!(front.variant, None);
+    assert_eq!((front.variant, front.bots, front.mission), (None, None, None));
     let copy = front.copy.unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "example", "played as it was written");
     assert!(!dir.join("before.map").exists());
@@ -137,5 +141,44 @@ fn a_device_gets_the_level_with_its_edits_and_the_package() {
     assert!(std::fs::read(started(&mut play, &mut app)).unwrap() == std::fs::read(&copy).unwrap());
 
     app.set_play_with(false).unwrap();
-    assert_eq!(Play::front_for(&mut app, &dir).unwrap().left, None);
+    assert_eq!(Play::front_for(&mut app, &dir, None).unwrap().left, None);
+}
+
+fn mission() -> content::campaign_list::LevelInfo {
+    content::campaign_list::LevelInfo::parse("map = \"example\"\nname = \"The Way In\"\ndifficulty = \"legendary\"\nskulls = [\"iron\"]\n").unwrap()
+}
+
+#[test]
+fn a_device_gets_the_bots_of_the_play_menu() {
+    use boot::editor_bots::{Difficulty, Request as Bots};
+    let (t, mut app, mut play) = on_disc("with-package-device-bots", STORM);
+    let dir = t.0.join("device");
+    std::fs::create_dir_all(&dir).unwrap();
+    play.bots = Some(Bots { count: 5, difficulty: Difficulty::Heroic });
+    play.update(&mut app);
+    let front = Play::front_for(&mut app, &dir, None).unwrap();
+    assert_eq!(front.words, "example, 5 bots");
+    let bots = front.bots.unwrap();
+    assert_eq!((bots.count, bots.difficulty.as_str()), (5, "heroic"));
+    let why = Play::front_for(&mut app, &dir, Some(&mission())).unwrap_err();
+    assert!(why.contains("needs a campaign level"), "{why}");
+}
+
+#[test]
+fn a_device_gets_a_campaign_level_as_its_mission_and_no_bots() {
+    use boot::editor_bots::{Difficulty, Request as Bots};
+    let mut bytes = scenario_edit::fixture::fixture_retail();
+    bytes[0x140..0x144].fill(0);
+    let (t, mut app, mut play) = on_disc_of("with-package-device-mission", STORM, &bytes);
+    let dir = t.0.join("device");
+    std::fs::create_dir_all(&dir).unwrap();
+    play.bots = Some(Bots { count: 5, difficulty: Difficulty::Heroic });
+    play.update(&mut app);
+    let front = Play::front_for(&mut app, &dir, Some(&mission())).unwrap();
+    assert_eq!(front.words, "The Way In, as a mission");
+    assert_eq!((front.variant, front.bots), (None, None));
+    let sent = content::campaign_list::LevelInfo::parse(&front.mission.unwrap()).unwrap();
+    assert_eq!(sent, mission());
+    let alone = Play::front_for(&mut app, &dir, None).unwrap();
+    assert_eq!((alone.words.as_str(), alone.bots, alone.mission), ("example", None, None));
 }

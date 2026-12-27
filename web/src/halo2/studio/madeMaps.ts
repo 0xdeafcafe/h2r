@@ -65,10 +65,11 @@ export function joined(files: readonly Named[]): { named: OwnFile[]; bytes: Uint
 const built = new Map<string, Blob>();
 let running: SideWorker | null = null;
 
-const asFile = (path: string, part: BlobPart): DiscFile => ({ name: path, file: new File([part], path) });
+/** One of Studio's files as a worker takes it. */
+export const asFile = (path: string, part: BlobPart): DiscFile => ({ name: path, file: new File([part], path) });
 
 /** The package's files for a worker, its map among them. */
-async function filesOf(p: Package): Promise<DiscFile[]> {
+export async function filesOf(p: Package): Promise<DiscFile[]> {
   const id = idOf(p.name, p.layer);
   const map = built.get(id) ?? (await kept("maps", id, p.layer));
   if (!map) throw new Error(`This browser does not have the map ${p.name} any more: it was built from your disc and is kept nowhere else.`);

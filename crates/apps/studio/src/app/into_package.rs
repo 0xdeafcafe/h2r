@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ::workspace::importer::{self, Importer, Options};
+use ::workspace::journal::{self, Note, Row};
 use ::workspace::{Loaded, added_tag};
 use content::package::{Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, Maps};
 use hostfs::PathExt;
@@ -15,6 +16,8 @@ use tags::defs::fourcc_text;
 use tags::repo::TagKey;
 
 use super::App;
+use super::package_doc::add_items;
+use super::package_journal::{Added, record};
 use super::package_set::read_set;
 use super::source_asset::tag_id;
 
@@ -75,7 +78,9 @@ pub(crate) fn import_bytes(
 ) -> Result<Value, CopyRefusal> {
     let dir = package_dir(data_root, package)?;
     let imported = importer.import(file, bytes, options).map_err(refusal)?;
+    let added = Added::before(&dir).map_err(CopyRefusal::Failed)?;
     let item = importer::into_package(&dir, package, &imported).map_err(refusal)?;
+    added.record(package, &dir).map_err(CopyRefusal::Failed)?;
     let mut out = imported.summary;
     if let Value::Object(map) = &mut out {
         map.insert("package".into(), json!(package));
@@ -137,6 +142,7 @@ pub(super) fn write_tag_item(
         like: None,
         preset: None,
     };
+    let added = Added::before(dir).map_err(Failed)?;
     if check_source {
         let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
         (builder.check)(&::workspace::Job {
@@ -175,6 +181,7 @@ pub(super) fn write_tag_item(
         let _ = hostfs::remove_file(&file);
         return Err(Failed(format!("writing {} to {package}: {e}", tag_id(key))));
     }
+    added.record(package, dir).map_err(Failed)?;
     Ok(json!({
         "package": package,
         "tag": tag_id(key),
@@ -193,8 +200,56 @@ pub(super) fn package_dir_in(data: &Path, pkg: &str) -> Result<PathBuf, String> 
     package_dir(data, pkg).map_err(words)
 }
 
+/// Files written into a package one by one, and what they took the place of:
+/// together one change of its journal, which can be taken back.
+pub(super) struct Puts {
+    dir: PathBuf,
+    rows: Vec<Row>,
+}
+
+impl Puts {
+    pub fn new(dir: &Path) -> Self {
+        Self { dir: dir.to_owned(), rows: Vec::new() }
+    }
+
+    /// Writes `bytes` at `rel`. What was there is kept.
+    pub fn file(&mut self, rel: &str, bytes: &[u8]) -> Result<(), String> {
+        let had = hostfs::read(self.dir.join(rel)).ok();
+        let row = journal::file_row(&self.dir, rel, None, had.as_deref(), Some(bytes))?;
+        write_file(&self.dir, rel, bytes)?;
+        self.rows.extend(row);
+        Ok(())
+    }
+
+    /// Has each of `items` an item of package `pkg`, as
+    /// [`super::package_doc::ensure_items`] does.
+    pub fn items(&mut self, data: &Path, pkg: &str, items: &[(ItemKind, String, Option<String>)]) -> Result<(), String> {
+        self.rows.extend(add_items(data, pkg, items).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+
+    /// The rows so far.
+    pub fn rows(&self) -> Vec<Row> {
+        self.rows.clone()
+    }
+
+    /// The files that are others by now.
+    pub fn files(&self) -> Vec<String> {
+        let file = |row: &Row| match row {
+            Row::File(f) => Some(f.file.clone()),
+            _ => None,
+        };
+        self.rows.iter().filter_map(file).collect()
+    }
+
+    /// Records them as one change of package `pkg`.
+    pub fn record(self, pkg: &str) -> Result<(), String> {
+        record(pkg, &self.dir, Note::default(), self.rows).map(drop)
+    }
+}
+
 /// Write `bytes` at `rel` inside the package `dir`, making its folder.
-pub(super) fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+fn write_file(dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     let path = dir.join(rel);
     if let Some(parent) = path.parent() {
         hostfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;

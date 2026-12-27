@@ -1,6 +1,6 @@
 # A package's journal: its history of changes
 
-Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
+Status: built. A Save, an item save, a manifest edit, a map ground, a geometry save, a map fork, a scenery batch, a file that is brought in, a sound, music, mix or mouth that is saved, a package that an archive replaces, a move and a revert are each a change; "Rules and limits" lists the writes that are not.
 Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/tools/workspace/src/journal/manifest.rs` (`diff_manifest`, `undo_manifest`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc/files.rs` (`journal_file`, `Wrote`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`restore`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
 Switch: none.
 
@@ -54,6 +54,20 @@ change, or by one row of it. `journal::back` does that without the files:
 | `unwind(journal, state, which)` | The state with the changes `which` picks taken back, the newest first, and what could not go |
 | `wrote_since(journal, change, row)` | The last change that wrote the same place later |
 | `State::files_to_write` | The files that are different from the folder's, each with its `file` row |
+
+A long journal is read from its end. `journal::pages` cuts the text into its
+changes at the lines that begin one, and reads only those that are asked
+for:
+
+| Part | Does |
+|---|---|
+| `Pages::open(dir)` | Finds where each change begins, and reads none |
+| `Pages::older(most, known)` | The next `most` changes back. One whose text `known` has is not read again |
+| `last_id(dir)` | The id of the newest change |
+
+`record` puts its change after the text of the others, and `rename` writes
+one change's text again. A journal that somebody laid out in another way is
+read and written whole.
 
 ## The format
 
@@ -123,9 +137,9 @@ the machine that made it.
 | `change.list {package?, by?, tag?}` | the changes newest first, without rows |
 | `change.read {id, package?}` | one change with its rows |
 | `change.rename {id, name, package?}` | a new name |
-| `change.revert {id, package?}` | the revert, answered as the new change |
+| `change.revert {id, package?}` | the revert, answered as the new change. With `value` in place of `id`, one value of a patch is the game's own again |
 | `change.rows`, `change.move` | a package's rows, and moving some to another package |
-| `change.page` | the Changes page: its history (`entries`) and the save that is open (`entry`) |
+| `change.page` | what a package's page and the Changes page show: what it changes (`things`), its history (`entries`) and the save that is open (`entry`) |
 | `tag.save` | gains `change: {package, id, name}` |
 
 `package` defaults to the package new changes join (the edit target, else
@@ -150,11 +164,22 @@ recorded.
   larger id, where it applied before.
 - An item row is the manifest's entry alone. Taking an item out leaves its
   file in the folder, and reverting that puts the entry back.
-- A new package and an imported one start with no history. `asset.create`
-  (`app/assets/creation.rs`), and the files a sound or music replacement
-  (`app/sound_replace.rs`, `app/music.rs`) or a move copies in, record no
-  row. A revert over a place such a write changed is refused as a write
-  outside the journal.
+- A new package and an imported one start with no history. An archive that
+  takes the place of a package is one change of that package's journal: its
+  files, its patches and its manifest
+  (`app/package_doc/archive.rs`, `replace_with`). What a package may not hold,
+  such as a bake, is not in it and stays.
+- A file that is brought in and a new tag are written by
+  `app/into_package.rs`, `app/assets/creation.rs` and `api/slot_art.rs`, and
+  recorded by `package_journal::Added`.
+- A sound or music that is replaced, a mix, a mouth and the words of a line
+  are written by `into_package::Puts`, which keeps what each file took the
+  place of. Its files, its items and the patches that play them are one
+  change (`App::patches_edit_with`). Replaced again, the patch stays the same
+  one, and the change is of its files. The settings of a package's own sound
+  are recorded by `app/sound_edit.rs`.
+- The files a move copies in record no row. A revert over a place such a
+  write changed is refused as a write outside the journal.
 - `journal.blobs/` is never pruned.
 - A journal that does not read or write fails the write's answer (`<pkg> was written, but its journal was not: …`) after the package was written.
 

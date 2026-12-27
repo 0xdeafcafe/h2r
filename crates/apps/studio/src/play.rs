@@ -89,6 +89,7 @@ pub mod local;
 pub mod look;
 pub mod sun;
 pub mod inspect;
+mod in_short;
 mod menu_open;
 pub mod light_tools;
 mod world_pick;
@@ -795,7 +796,7 @@ impl Play {
                     n.short,
                     Some(n.text),
                 ),
-                None => (State::NoGame, Tone::Idle, "No live view".into(), None),
+                None => (State::NoGame, Tone::Idle, in_short::NO_GAME.into(), None),
             },
             Conn::Connecting => (
                 State::Connecting,
@@ -850,6 +851,13 @@ impl Play {
                         Tone::View,
                         format!("Viewing {shown_map} · {activity}"),
                         None,
+                    )
+                } else if let Some(why) = self.edit_refusal(app).filter(|why| in_short::passes(why)) {
+                    (
+                        State::Blocked { why: why.clone() },
+                        Tone::Idle,
+                        in_short::STARTING.into(),
+                        Some(why),
                     )
                 } else if let Some(why) = self.edit_refusal(app) {
                     let kind = self
@@ -2236,6 +2244,7 @@ impl Play {
     /// to send.
     pub fn update(&mut self, app: &mut App) {
         self.update_at(app, Instant::now());
+        app.pairing.bots = self.bots;
     }
 
     fn update_at(&mut self, app: &mut App, now: Instant) {

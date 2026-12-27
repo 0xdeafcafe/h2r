@@ -523,7 +523,11 @@ fn hold(app: &mut App, p: &P) -> Reply {
     }
     if let Some(to) = copy {
         let desk = &mut app.vr_desk;
-        to.map_or_else(|| desk.copy_to_alike(), |names| desk.copy_hold(&names)).map_err(refused)?;
+        match to {
+            Some(names) => desk.copy_hold(&names),
+            None => desk.copy_to_alike(),
+        }
+        .map_err(refused)?;
     }
     if let Some(on) = headset.filter(|on| *on != app.vr_desk.fitting.on) {
         app.vr_desk.fitting = Fitting { on, ..Fitting::default() };

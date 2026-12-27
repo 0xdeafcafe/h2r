@@ -28,7 +28,7 @@ mod areas {
 }
 pub mod kit;
 /// New from this.
-mod bring;
+pub(crate) mod bring;
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
@@ -42,7 +42,6 @@ mod new_map_dialog;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
-#[path = "browser/pose.rs"]
 mod pose;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
@@ -67,6 +66,7 @@ pub mod tags;
 pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
+mod xbox_dialog;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -140,6 +140,7 @@ impl Studio {
         app.sync_chain();
         let shaped = app.sync_shape();
         app.desk_mut().terrain_tick();
+        app.terrain_along();
         app.water_keep_up();
         let now = timeline::host_clock::Instant::now();
         level_docs::tick(app, now);
@@ -169,6 +170,7 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
         new_map_dialog::modal(ui, app, &mut actions);
+        xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);
@@ -214,7 +216,7 @@ impl Studio {
     /// page's (`web/shell.rs`), which has the tags' too.
     fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         // A tool's key held for long only lent the tool.
-        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::chord).and_then(|c| interact::key_of(c.key))
             && !ui.is_key_down(key)
         {
             app.release_world_tool(ui.time());
@@ -243,6 +245,7 @@ impl Studio {
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
+            _ if screens::fonts::has_keys(app) => Context::Fonts,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -294,6 +297,7 @@ impl Studio {
                         Page::World => interact::Panel::Outliner,
                         Page::Scripts => interact::Panel::Scripts,
                         Page::Sky | Page::Cinematics => interact::Panel::Page,
+                        _ if app.strings_in_front() => interact::Panel::Page,
                         _ => interact::Panel::TagData,
                     };
                     interact::find(interact::find_target(first));
@@ -311,7 +315,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
@@ -352,8 +356,12 @@ impl Studio {
                     }
                 }
                 Command::StepOut => {
-                    // The picture puts back what is being dragged.
-                    if self.viewport.tools.under_way() {
+                    // The picture puts back what is being dragged, or clears
+                    // what is measured.
+                    if self.viewport.tools.takes_escape() {
+                        continue;
+                    }
+                    if app.camera_step_out() {
                         continue;
                     }
                     if app.path_tool.on {

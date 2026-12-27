@@ -6,15 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::PI;
 
 use game_markers::{Area, Shape};
+use scenario_core::halves::{HalfPlane, Side};
 
 use super::props::Heights;
 use super::*;
 use crate::edit::Op;
 use crate::layout::{BlockDef, FieldDef};
 
-/// What is this near its own copy, in world units, stands on the line and is
-/// in both halves.
-const SAME: f32 = 0.5;
+mod areas;
+
 /// The types of netgame flag that are numbered another way than by their
 /// identifier: a hill by its type, a checkpoint by its team.
 const HILLS: std::ops::RangeInclusive<i64> = 11..=18;
@@ -30,6 +30,11 @@ pub struct HalfCopy {
     pub turned: bool,
     /// What is red's on the one half is blue's on the other.
     pub swap_teams: bool,
+    /// Trigger volumes go too, and kill volumes with them. The area of a flock
+    /// goes with the flock either way.
+    pub volumes: bool,
+    /// So do squads, with their starting locations and firing positions.
+    pub squads: bool,
 }
 
 /// What [`Session::copy_half`] did.
@@ -41,65 +46,43 @@ pub struct Halved {
     pub copied: usize,
     /// The flags of hills past the eighth, which no game type counts.
     pub left_out: usize,
+    /// Flocks past the most the game runs in one structure.
+    pub flocks_out: usize,
+    /// Trigger volumes and squads of the half that is made anew that the map's
+    /// scripts may name by their place, so they are still there.
+    pub kept: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
-    Copied,
-    /// On the line.
-    Stays,
-    Gone,
+/// The two halves of a level on its ground: past the ground's end there is no
+/// other half, so what would come from there, or go there, stays.
+pub struct Across<'a> {
+    pub plane: HalfPlane,
+    pub ground: &'a Heights<'a>,
 }
 
-struct Plane {
-    from: [f32; 2],
-    along: [f32; 2],
-    middle: [f32; 2],
-    turned: bool,
-}
-
-impl Plane {
-    fn of(half: &HalfCopy) -> Result<Self> {
-        let [from, to] = half.line;
-        let d = [to[0] - from[0], to[1] - from[1]];
-        let long = d[0].hypot(d[1]);
-        if !(long.is_finite() && long > 1e-3) {
-            return Err(Error::Declined("the line needs two places apart from each other".into()));
-        }
-        let middle = [0, 1].map(|a| (from[a] + to[a]) / 2.0);
-        Ok(Self { from, along: d.map(|v| v / long), middle, turned: half.turned })
+impl Across<'_> {
+    /// Where what stands at `at` is on the other half, as far over the ground
+    /// as it is here.
+    pub fn over(&self, at: Vec3) -> Vec3 {
+        let [x, y] = self.plane.partner([at[0], at[1]]);
+        let lift = (self.ground)([at[0], at[1]]).zip((self.ground)([x, y])).map_or(0.0, |(here, there)| there - here);
+        [x, y, at[2] + lift]
     }
 
-    /// `way` across the level, on the other half.
-    fn way(&self, way: [f32; 2]) -> [f32; 2] {
-        if self.turned {
-            return way.map(|v| -v);
-        }
-        let [x, y] = self.along;
-        let left = way[1] * x - way[0] * y;
-        [way[0] + 2.0 * left * y, way[1] - 2.0 * left * x]
+    /// Whether there is ground at `at` and where that is on the other half, or
+    /// at neither.
+    pub fn on_both(&self, at: [f32; 2]) -> bool {
+        (self.ground)(at).is_some() == (self.ground)(self.plane.partner(at)).is_some()
     }
 
-    fn partner(&self, at: [f32; 2]) -> [f32; 2] {
-        let [x, y] = self.way([0, 1].map(|a| at[a] - self.middle[a]));
-        [self.middle[0] + x, self.middle[1] + y]
+    /// Which half what stands at `at` is on.
+    pub fn side(&self, at: [f32; 2]) -> Side {
+        if self.on_both(at) { self.plane.side(at) } else { Side::Stays }
     }
 
-    fn side(&self, at: [f32; 2]) -> Side {
-        let q = self.partner(at);
-        if (q[0] - at[0]).hypot(q[1] - at[1]) < SAME {
-            return Side::Stays;
-        }
-        let [x, y] = self.along;
-        let left = (at[1] - self.from[1]) * x - (at[0] - self.from[0]) * y;
-        let ahead = (at[0] - self.middle[0]) * x + (at[1] - self.middle[1]) * y;
-        // Turned round, one end of the line itself is the other's copy.
-        if left > 1e-3 || (left > -1e-3 && ahead > 0.0) { Side::Copied } else { Side::Gone }
-    }
-
-    fn yaw(&self, yaw: f32) -> f32 {
-        let next = if self.turned { yaw + PI } else { 2.0 * self.along[1].atan2(self.along[0]) - yaw };
-        next.sin().atan2(next.cos())
+    /// Which half what covers the ground inside `corners` is on.
+    pub fn covers(&self, corners: &[[f32; 2]]) -> Side {
+        if corners.iter().all(|p| self.on_both(*p)) { self.plane.covers(corners) } else { Side::Stays }
     }
 }
 
@@ -115,10 +98,10 @@ fn put(entry: &mut [u8], f: &FieldDef, values: &[f32]) {
 }
 
 /// Turns a copied row the way its place was turned.
-fn turn(def: &BlockDef, plane: &Plane, over: &dyn Fn(Vec3) -> Vec3, entry: &mut [u8]) {
+fn turn(def: &BlockDef, plane: &HalfPlane, over: &dyn Fn(Vec3) -> Vec3, entry: &mut [u8]) {
     if let Some(f) = def.role(Role::Rotation) {
         let [yaw, pitch, roll] = floats(entry, f);
-        put(entry, f, &[plane.yaw(yaw), pitch, if plane.turned { roll } else { -roll }]);
+        put(entry, f, &[plane.yaw(yaw), pitch, if plane.turned() { roll } else { -roll }]);
     }
     if let Some(f) = def.role(Role::Facing) {
         let [yaw] = floats(entry, f);
@@ -140,11 +123,11 @@ fn turn(def: &BlockDef, plane: &Plane, over: &dyn Fn(Vec3) -> Vec3, entry: &mut 
 }
 
 /// An area's own outline, turned as its flag was.
-fn turned_area(plane: &Plane, area: &Area) -> Area {
+fn turned_area(plane: &HalfPlane, area: &Area) -> Area {
     let shape = match &area.shape {
         Shape::Path(points) => {
             let mut points: Vec<_> = points.iter().map(|p| plane.way(*p)).collect();
-            if !plane.turned {
+            if !plane.turned() {
                 points.reverse();
             }
             Shape::Path(points)
@@ -211,23 +194,17 @@ impl Session {
     /// what is on the right of the line goes, and what is on its left is there
     /// as well, facing the way it then does and as far over `ground` as it is
     /// here. What stands on the line stays, and so does what has no `ground`
-    /// where it would be on the other half. Placements, spawns, goals and
-    /// their areas, lights, decals and plants go; trigger volumes, squads and
-    /// flocks stay, for scripts and one another name them by number.
-    pub fn copy_half(&mut self, half: &HalfCopy, ground: &Heights) -> Result<Halved> {
-        let plane = Plane::of(half)?;
+    /// where it would be on the other half. A row at one of `own` is not the
+    /// level's to copy or take, but of a building that brings it: it stays.
+    /// Placements, spawns, goals and their areas, lights, decals, plants and
+    /// flocks go; trigger volumes and squads when `half` says so, for scripts
+    /// name those by number.
+    pub fn copy_half(&mut self, half: &HalfCopy, own: &[Vec3], ground: &Heights) -> Result<Halved> {
+        let across = Across { plane: HalfPlane::new(half.line, half.turned)?, ground };
+        let plane = across.plane;
         let s = self.scenario_or_closed()?;
-        let over = |at: Vec3| -> Vec3 {
-            let [x, y] = plane.partner([at[0], at[1]]);
-            let lift = ground([at[0], at[1]]).zip(ground([x, y])).map_or(0.0, |(here, there)| there - here);
-            [x, y, at[2] + lift]
-        };
-        // Past the end of the ground there is no other half: what would come
-        // from there, or go there, stays.
-        let side = |at: Vec3| {
-            let here = [at[0], at[1]];
-            if ground(here).is_some() == ground(plane.partner(here)).is_some() { plane.side(here) } else { Side::Stays }
-        };
+        let over = |at: Vec3| across.over(at);
+        let side = |at: Vec3| across.side([at[0], at[1]]);
         let mut done = Halved::default();
         let mut ops = Vec::new();
         let mut ids = s.object_ids();
@@ -238,13 +215,14 @@ impl Session {
                 continue;
             }
             let place = |i: usize| s.get(kind, i, at.name).ok().and_then(Value::as_vec3);
-            let sides: Vec<Side> = (0..s.block(kind).len()).map(|i| place(i).map_or(Side::Stays, side)).collect();
+            let owned = |at: &Vec3| own.iter().any(|p| (0..3).all(|k| (p[k] - at[k]).abs() < 1e-3));
+            let sides: Vec<Side> = (0..s.block(kind).len()).map(|i| place(i).filter(|at| !owned(at)).map_or(Side::Stays, side)).collect();
             let goes = (0..sides.len()).rev().filter(|&i| sides[i] == Side::Gone);
             // The highest first, so that no row is moved before it goes.
             let before = ops.len();
             ops.extend(goes.map(|index| Op::Remove { block: kind, index }));
             let gone = ops.len() - before;
-            let numbers = if kind == BlockKind::NetgameFlags { numbers(s, &sides, plane.turned) } else { BTreeMap::new() };
+            let numbers = if kind == BlockKind::NetgameFlags { numbers(s, &sides, plane.turned()) } else { BTreeMap::new() };
             let first = sides.len() - gone;
             let mut index = first;
             for i in (0..sides.len()).filter(|&i| sides[i] == Side::Copied) {
@@ -299,7 +277,7 @@ impl Session {
         for stand in &was.0 {
             let rows: Vec<_> = stand.plants.iter().filter(|p| side(p.at) == Side::Copied).map(|p| {
                 let [i, j] = plane.way([p.up[0], p.up[1]]);
-                let turn = if plane.turned { p.turn } else { -p.turn };
+                let turn = if plane.turned() { p.turn } else { -p.turn };
                 content::plants_doc::PlantRow { at: over(p.at), up: [i, j, p.up[2]], turn, ..*p }
             }).collect();
             if !rows.is_empty() {
@@ -310,6 +288,10 @@ impl Session {
         done.copied += plants.count() - kept;
         if plants != *was {
             ops.push(Op::Plants(plants));
+        }
+        ops.extend(self.areas_over(half, &across, &mut done)?);
+        if half.squads {
+            ops.extend(self.squads_over(&across, &mut done)?);
         }
         if !ops.is_empty() {
             self.apply(Command { label: "copy half the level".into(), ops, merge: None })?;
@@ -356,19 +338,7 @@ mod tests {
 
     /// The line up x = `x`; what is east of it is kept.
     fn east_of(x: f32, turned: bool) -> HalfCopy {
-        HalfCopy { line: [[x, 20.0], [x, -20.0]], turned, swap_teams: true }
-    }
-
-    #[test]
-    fn a_mirror_and_a_half_turn_take_places_and_ways_along() {
-        let mirror = Plane::of(&HalfCopy { line: [[0.0, 0.0], [4.0, 4.0]], turned: false, swap_teams: false }).unwrap();
-        assert!(near(&mirror.partner([0.0, 3.0]), &[3.0, 0.0]));
-        assert!((mirror.yaw(0.0) - PI / 2.0).abs() < 1e-5);
-        assert_eq!((mirror.side([0.0, 3.0]), mirror.side([3.0, 0.0]), mirror.side([1.0, 1.2])), (Side::Copied, Side::Gone, Side::Stays));
-        let half = Plane::of(&HalfCopy { line: [[0.0, 0.0], [4.0, 0.0]], turned: true, swap_teams: false }).unwrap();
-        assert!(near(&half.partner([1.0, 3.0]), &[3.0, -3.0]));
-        assert_eq!((half.side([4.0, 0.0]), half.side([0.0, 0.0]), half.side([2.1, 0.0])), (Side::Copied, Side::Gone, Side::Stays));
-        assert!(Plane::of(&HalfCopy { line: [[1.0; 2]; 2], turned: true, swap_teams: false }).is_err());
+        HalfCopy { line: [[x, 20.0], [x, -20.0]], turned, swap_teams: true, volumes: false, squads: false }
     }
 
     #[test]
@@ -382,7 +352,7 @@ mod tests {
         ed.apply(Command { label: "Plants".into(), ops: vec![Op::Plants(plants)], merge: None }).unwrap();
         let step = ed.step_serial();
         // West of the line the ground is one lower.
-        let done = ed.copy_half(&east_of(2.0, false), &|[x, _]| Some(if x < 2.0 { -1.0 } else { 0.0 })).unwrap();
+        let done = ed.copy_half(&east_of(2.0, false), &[], &|[x, _]| Some(if x < 2.0 { -1.0 } else { 0.0 })).unwrap();
         assert_eq!(done.left_out, 0);
 
         assert_eq!(ed.scenario().unwrap().block(BlockKind::Weapons).len(), 2);
@@ -414,8 +384,17 @@ mod tests {
         // The ground ends at x = -5: the weapon at 10 has none to go to, and
         // the one at 0 is on the half that goes, with ground on both.
         let ground = |[x, _]: [f32; 2]| (x > -5.0).then_some(0.0);
-        ed.copy_half(&east_of(1.0, false), &ground).unwrap();
+        ed.copy_half(&east_of(1.0, false), &[], &ground).unwrap();
         assert_eq!(ed.scenario().unwrap().block(BlockKind::Weapons).len(), 1);
+        assert_eq!(place(&ed, BlockKind::Weapons, 0), [10.0, 11.0, 12.0]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_a_building_brings_is_its_own() {
+        let (dir, mut ed) = open("own");
+        let done = ed.copy_half(&east_of(2.0, false), &[[10.0, 11.0, 12.0]], &|_| Some(0.0)).unwrap();
+        assert_eq!(ed.scenario().unwrap().block(BlockKind::Weapons).len(), 1, "the one at 0 went: {done:?}");
         assert_eq!(place(&ed, BlockKind::Weapons, 0), [10.0, 11.0, 12.0]);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -434,7 +413,7 @@ mod tests {
         for (x, ty, identifier) in [(4.0, 7, 0), (6.0, 8, 0), (8.0, 11, 0), (-8.0, 12, 0), (5.0, 10, 0), (-5.0, 10, 0)] {
             add(x, ty, identifier);
         }
-        ed.copy_half(&east_of(0.0, true), &|_| None).unwrap();
+        ed.copy_half(&east_of(0.0, true), &[], &|_| None).unwrap();
         let s = ed.scenario().unwrap();
         let mut west: Vec<(i64, i64)> = (0..s.block(FLAGS).len())
             .filter(|&i| place(&ed, FLAGS, i)[0] < 0.0)
@@ -455,10 +434,10 @@ mod tests {
         ed.apply(Command::add(FLAGS, entry)).unwrap();
         ed.apply(Command::set(FLAGS, 1, "team", Value::Int(1))).unwrap();
         let laps = |ed: &Session| (0..4).map(|i| int(ed, FLAGS, i, "team")).collect::<Vec<_>>();
-        ed.copy_half(&east_of(0.0, true), &|_| None).unwrap();
+        ed.copy_half(&east_of(0.0, true), &[], &|_| None).unwrap();
         assert_eq!(laps(&ed), [0, 1, 2, 3]);
         assert!(ed.undo());
-        ed.copy_half(&east_of(0.0, false), &|_| None).unwrap();
+        ed.copy_half(&east_of(0.0, false), &[], &|_| None).unwrap();
         assert_eq!(laps(&ed), [0, 1, 3, 2]);
         let _ = std::fs::remove_dir_all(dir);
     }

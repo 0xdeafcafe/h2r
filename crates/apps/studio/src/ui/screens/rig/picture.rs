@@ -16,6 +16,7 @@ use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
+use crate::app::art_reads::is_reading;
 use crate::app::picture_lacks;
 use crate::app::pose::{Character, Pin, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
@@ -32,6 +33,7 @@ use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::touch::{Touch, end_at};
 use crate::ui::pose::short_name;
+use crate::ui::screens::parts;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
 
@@ -238,7 +240,8 @@ impl View {
             Ok(shot) => shot,
             Err([what, why]) => {
                 self.face = None;
-                feedback::empty(ui, "rig-undrawn", Icon::Warning, &what, &why, None, room);
+                let icon = if is_reading(&why) { Icon::Players } else { Icon::Warning };
+                feedback::empty(ui, "rig-undrawn", icon, &what, &why, None, room);
                 return;
             }
         };
@@ -361,6 +364,8 @@ impl View {
                 over.count(ui, &format!("Held by the {what}: {} follows", app.pose_bone_name(l.lower)));
             }
         }
+        let lacks = if matches!(app.pose.shown, Shown::Game(_)) { app.pose.lacks.clone() } else { Vec::new() };
+        parts::left_out(cx, "rig-left-out", corner, room, &lacks);
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
@@ -650,7 +655,7 @@ pub(in crate::ui::screens) fn said_of(app: &App) -> Option<String> {
         Shown::None => None,
         Shown::Loading => Some("Shown plainly while the game's picture is made".to_owned()),
         Shown::Preview(why) => Some(picture_lacks::plainly(why)),
-        Shown::Game(_) => picture_lacks::said(&app.pose.lacks),
+        Shown::Game(_) => None,
     }
 }
 
@@ -686,9 +691,9 @@ mod tests {
         let gaps = vec![pass(HEADLIGHTS, 108, 0)];
         app.pose.lacks = app.tell_lacks(map::TagId(1), &gaps);
         app.pose.shown = Shown::Game(gaps);
-        let lacks = said_of(&app).unwrap();
+        assert_eq!(said_of(&app), None, "the count has a place of its own");
         app.pose.shown = Shown::Preview("model 0xe75c05e7 section 108: ObjectAnimation { property: 0 }".to_owned());
-        for line in [lacks, said_of(&app).unwrap()] {
+        for line in [picture_lacks::counted(&app.pose.lacks).unwrap(), said_of(&app).unwrap()] {
             assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
         }
     }

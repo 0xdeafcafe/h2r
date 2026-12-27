@@ -3,12 +3,14 @@
 //! is once one was dragged. A handle changes the step it is on, so however
 //! often one is dragged Undo takes it all back at once.
 
+use std::borrow::Cow;
+
 use ground_edit::brush::{MAX_BY, MAX_LEAN};
-use ground_edit::{Area, Brush, Ground, Op, Stroke};
+use ground_edit::{Area, Brush, Edit, Ground, Op, Stroke};
 use scenario_edit::geometry::Vec3;
 
 use super::stand::Stood;
-use super::{Gesture, Holding, ShapeTool, TerrainTool};
+use super::{Gesture, Holding, ShapeTool, TerrainTool, caves};
 use crate::viewport::desk::DeskMut;
 
 /// Shift turns by this much at a time, in degrees.
@@ -29,15 +31,34 @@ pub enum Which {
     Place,
     /// Which way it is turned.
     Turn,
-    /// How far up or down it goes.
+    /// How far up or down it goes, or how high a cave is.
     Up,
+    /// How wide a cave is, and how far under the ground.
+    Wide,
+    Deep,
+    /// The size of its chamber.
+    Room,
+    /// A point of its path between its ends, counted from its opening.
+    Point(u8),
 }
 
 impl Which {
-    pub const ALL: [Which; 7] = [Which::Start, Which::End, Which::StartUp, Which::EndUp, Which::Place, Which::Turn, Which::Up];
+    /// All but the points, which there may be any number of.
+    pub const ALL: [Which; 10] = [
+        Which::Start,
+        Which::End,
+        Which::StartUp,
+        Which::EndUp,
+        Which::Place,
+        Which::Turn,
+        Which::Up,
+        Which::Wide,
+        Which::Deep,
+        Which::Room,
+    ];
 
-    pub const fn id(self) -> &'static str {
-        match self {
+    pub fn id(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Which::Start => "start",
             Which::End => "end",
             Which::StartUp => "start_height",
@@ -45,17 +66,22 @@ impl Which {
             Which::Place => "place",
             Which::Turn => "turn",
             Which::Up => "height",
-        }
+            Which::Wide => "width",
+            Which::Deep => "depth",
+            Which::Room => "room",
+            Which::Point(n) => return Cow::Owned(format!("point_{n}")),
+        })
     }
 
     pub fn from_id(id: &str) -> Option<Which> {
-        Self::ALL.into_iter().find(|w| w.id() == id)
+        let point = || id.strip_prefix("point_")?.parse().ok().map(Which::Point);
+        Self::ALL.into_iter().find(|w| w.id() == id).or_else(point)
     }
 
     /// Whether it goes straight up and down: an arrow. The others go over the
     /// level.
     pub const fn upright(self) -> bool {
-        matches!(self, Which::StartUp | Which::EndUp | Which::Up)
+        matches!(self, Which::StartUp | Which::EndUp | Which::Up | Which::Deep)
     }
 }
 
@@ -131,7 +157,7 @@ pub(super) fn of(op: &Op, ground: &Ground) -> Vec<Grip> {
     out.into_iter().flatten().collect()
 }
 
-fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(super) fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -286,6 +312,9 @@ impl TerrainTool {
     /// The handles there are now.
     pub fn grips(&self) -> Vec<Grip> {
         let held = matches!(&self.gesture, None | Some(Gesture::Trial { grip: Some(_), .. }));
+        if let (Some(cave), Some(sheet), true) = (self.cave(), &self.sheet, held) {
+            return caves::grips(cave, sheet.ground());
+        }
         let (Some(op), Some(sheet)) = (self.marked().filter(|_| held), &self.sheet) else { return Vec::new() };
         // Water is everywhere: its arrow is where it was pressed.
         if let (Op::Water { level: Some(z) }, Some(([x, y], _))) = (op, self.pressed) {
@@ -297,16 +326,25 @@ impl TerrainTool {
     /// The handle being dragged, and what the step comes to.
     pub fn gripped(&self) -> Option<(Grip, String)> {
         let Some(Gesture::Trial { grip: Some((which, _)), ops, .. }) = &self.gesture else { return None };
-        let words = words(ops.first()?, *which)?;
+        let words = match self.cave_says() {
+            Some((words, _)) => words,
+            None => words(ops.first()?, *which)?,
+        };
         Some((self.grips().into_iter().find(|g| g.which == *which)?, words))
     }
 }
 
 impl DeskMut<'_> {
     /// The handle `which` of the last step was taken at `from`: the step is
-    /// done again as it is dragged.
+    /// done again as it is dragged. One of a cave dug before that is a step
+    /// of its own.
     pub(crate) fn terrain_grip(&mut self, which: Which, from: Vec3) {
-        let Some(op) = self.terrain.last_op().cloned() else { return };
+        let cave = self.terrain.cave().map(|c| (Op::Cave(c.clone()), self.terrain.dug_last(c)));
+        let Some((op, again)) = cave.or_else(|| self.terrain.last_op().map(|op| (op.clone(), true))) else { return };
+        if !again {
+            self.terrain.gesture = Some(Gesture::Trial { from, grip: Some((which, op)), again, ops: Vec::new(), edit: Edit::default() });
+            return;
+        }
         let clock = self.session.step_clock();
         let ops = self.terrain.on_both(vec![op.clone()]);
         let Some(sheet) = self.terrain.sheet.as_mut() else { return };
@@ -320,7 +358,7 @@ impl DeskMut<'_> {
         };
         match sheet.attempt(&ops) {
             Ok((edit, blocks)) => {
-                self.terrain.gesture = Some(Gesture::Trial { from, grip: Some((which, op)), ops, edit });
+                self.terrain.gesture = Some(Gesture::Trial { from, grip: Some((which, op)), again, ops, edit });
                 self.terrain.stood = Some(was);
                 self.terrain.changed(&[undone, blocks].concat());
                 self.terrain.copies.held = self.terrain_uncopy(half);
@@ -336,10 +374,10 @@ impl DeskMut<'_> {
     pub(crate) fn terrain_adjust(&mut self, which: Which, to: Vec3) -> Result<(), String> {
         self.terrain_ready()?;
         let Some(grip) = self.terrain.grips().into_iter().find(|g| g.which == which) else {
-            let have: Vec<&str> = self.terrain.grips().iter().map(|g| g.which.id()).collect();
+            let have: Vec<Cow<'_, str>> = self.terrain.grips().iter().map(|g| g.which.id()).collect();
             return Err(match &have[..] {
-                [] => "the last step has no handles: it takes one of flatten, ramp, slice, mirror, pull_up, copy or water, with that tool in hand".to_owned(),
-                _ => format!("the last step has no {} handle: it has {}", which.id(), have.join(", ")),
+                [] => "the last step has no handles: it takes one of flatten, ramp, slice, mirror, pull_up, copy, cave or water, with that tool in hand".to_owned(),
+                _ => format!("there is no {} handle: there are {}", which.id(), have.join(", ")),
             });
         };
         self.terrain_grip(which, grip.at);

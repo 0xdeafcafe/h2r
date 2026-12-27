@@ -389,16 +389,30 @@ pub fn run_json(of: &Run) -> Value {
     })
 }
 
+/// How the game's picture comes, for the line under it.
+pub fn view(of: &View) -> String {
+    match of {
+        View::None(_) | View::Waits => String::new(),
+        View::Stills { age_s } if *age_s < 60.0 => format!("A picture from {} s ago", age_s.round() as u32),
+        View::Stills { age_s } => format!("A picture from {} min ago", (age_s / 60.0) as u32),
+        View::Live { per_s, held } => {
+            let n = per_s.round().max(1.0) as u32;
+            let rate = format!("{n} picture{} a second", if n == 1 { "" } else { "s" });
+            if *held { format!("{rate}, fewer so that the game keeps its speed") } else { rate }
+        }
+    }
+}
+
 pub fn live_json(of: &Live) -> Value {
-    let (view, why) = match &of.view {
-        View::None(why) => ("none", Some(why.clone())),
-        View::Waits => ("waits", None),
-        View::Stills { .. } => ("stills", None),
-        View::Live => ("live", None),
+    let (view, why, per_s) = match &of.view {
+        View::None(why) => ("none", Some(why.clone()), None),
+        View::Waits => ("waits", None, None),
+        View::Stills { .. } => ("stills", None, None),
+        View::Live { per_s, .. } => ("live", None, Some(*per_s)),
     };
     json!({
         "plays": of.plays, "seconds": of.for_s, "paused": of.paused, "edits": of.edits,
-        "picture": view, "picture_off": why, "size": of.shot.size,
+        "picture": view, "picture_off": why, "pictures_a_second": per_s, "size": of.shot.size,
         "frame_ms": of.frame_ms, "memory_mb": of.memory_mb, "memory_most_mb": of.memory_most,
         "steps_off": of.steps_off, "debugger_off": of.debugger_off,
         "log": { "first": of.first, "count": of.log.len() },
@@ -488,13 +502,23 @@ mod tests {
 
     #[test]
     fn the_log_is_searched_by_words_and_by_how_serious_a_line_is() {
-        let live = stand_in::live("tv", View::Live);
+        let live = stand_in::live("tv", stand_in::LIVE);
         assert_eq!(found(&live.log, Level::Debug, "").len(), live.log.len());
         let bad = found(&live.log, Level::Warning, "");
         assert!(!bad.is_empty() && bad.iter().all(|n| live.log[*n].level >= Level::Warning));
         let render = found(&live.log, Level::Debug, "RENDER draws");
         assert!(!render.is_empty() && render.iter().all(|n| live.log[*n].from == "render"), "any case, every word, and the part it is from");
         assert!(found(&live.log, Level::Debug, "no such words").is_empty());
+    }
+
+    #[test]
+    fn a_picture_says_how_often_it_comes_or_how_old_it_is() {
+        assert_eq!(view(&stand_in::LIVE), "15 pictures a second");
+        assert_eq!(view(&View::Live { per_s: 0.9, held: false }), "1 picture a second");
+        assert_eq!(view(&View::Live { per_s: 4.2, held: true }), "4 pictures a second, fewer so that the game keeps its speed");
+        assert_eq!(view(&View::Stills { age_s: 4.2 }), "A picture from 4 s ago");
+        assert_eq!(view(&View::Stills { age_s: 130.0 }), "A picture from 2 min ago");
+        assert_eq!(view(&View::Waits), "");
     }
 
     #[test]

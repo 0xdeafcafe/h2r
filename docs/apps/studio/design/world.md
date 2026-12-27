@@ -1,8 +1,9 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light and Geometry are in. [What each tool adds](../screens.md#the-worlds-tools)
-is where the next one goes.
+Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
+Squad, Event, Creature, Sound, Decal, Camera and Measure are in.
+[What each tool adds](../screens.md#the-worlds-tools) is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
 
@@ -41,7 +42,10 @@ click does. Everything else stays put. The frame round it is
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
-| U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
+| U | Sound | Sounds | Puts one, once it is picked at the right | |
+| D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
+| C | Camera | Cameras | Picks a camera of the level's | On an arrow or a ring, moves or turns it |
+| ⇧R | Measure | Properties | Sets where to measure from, then where to | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
   over the picture and no button held. X, Y or Z keeps it to a line and a
@@ -150,8 +154,79 @@ worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
 the level's own water is picked at any time. So is a
 [ready-made structure](../structure-pack.md#moved-by-hand): where it stands, its
-turn, and whether the map is built with it yet. With nothing selected the pane is
-about the level.
+turn, and whether the map is built with it yet.
+
+With nothing selected the pane is about the level
+(`ui/screens/world/properties/level.rs`):
+
+| Band | What is there |
+|---|---|
+| At the top | Its name, to type, and what kind of level it is |
+| Shown to players | What the game's lists say of it, to type, and its picture. A press on the picture [frames another](level-picture.md) |
+| Plays as | The game types, a tick on each that what is placed makes playable. The tooltip says what the others need |
+| Limits | Faces, rooms, and the weapons and vehicles that come back, each a bar up to [the most there can be](#limits) |
+| Parts | Of a level of several: which one the running game draws |
+| What is in it, File | How far it reaches, what is counted in it, its map file. Closed at first |
+
+### Sound and Decal
+
+The pane lists the level's own with a search, then those of other levels. One
+is taken in hand by a press, and each press in the picture puts one down until
+Escape. **Rest on the ground** and the snap are in the options bar.
+
+In the browser the pane has the level's own, with no pictures, and says that
+those of other levels come in with a package. A decal put down there is a mark
+in the picture until the level is
+[saved and opened again](../../studio-web/viewport-desk.md#the-levels-sky-decals-and-plants).
+
+### Camera
+
+The pane lists the cameras the level has of its own: its
+[camera points](../cinematics.md#camera-points) that no script of its cinematics goes
+to. Those of its cinematics are a count, and a press on it opens Cinematics.
+
+| To | Do |
+|---|---|
+| Pick one | A press on its row, or on it in the picture |
+| Move it in 3D | Its arrows, or its ring with **Turn** in the options bar |
+| Fly it | **Look through it**, or a double click on its row. The view is the camera then: what moves the one moves the other |
+| Place it | **Put it where I look from**, or its numbers in the pane |
+| Take the level's picture from it | **Take the level's picture** looks through it with [the frame](level-picture.md) up |
+
+A drag, a flight or a number is one step of Undo, in the cinematics' history
+([cinematics.md](../cinematics.md#undo)). Escape stops looking through it and
+gives back the view there was, then lets go of it, then puts the tool away.
+
+What the map holds of a camera is a name, a place and a turn. None is marked as
+the one for the intro or the picture, and there is no lens. ick opens a
+multiplayer level on the first (in the browser it frames the whole level), so
+that one says **Opens here**. Whether the game shows a level's intro from it is
+**Unverified**.
+
+The document moves cameras and adds none: a level without any says so. While
+the scripts are not read, the pane says that a cinematic's may be among them.
+Code: `crates/apps/studio/src/app/world_cameras.rs`, `crates/apps/studio/src/viewport/camera_tool.rs`.
+
+### Measure
+
+Two presses are a line. It stays on the picture, with two plates beside it:
+
+| Plate | Is |
+|---|---|
+| `5.04 units, 0.62 up` | Its length in world units, and how much higher the second place is than the first |
+| `a jump reaches it, 0.6 of a doorway high` | The height beside a player's jump and a doorway. Over a jump it says how many: `3.2 jumps`. A level line is so many doorways wide |
+
+The facts line has the same of the newest one in full, with metres. A jump is
+the player's own from the disc (`Gauges::jump_velocity`) under the game's
+gravity; when it can't be read the status bar says so and the plate leaves it
+out. A doorway is 1 unit wide and high, as the
+[smallest in the game's levels](../../studio-director/notes/2026-12-20-retail-interiors.md)
+are. The places are where the surface is, off the grid.
+
+Lines stay with any other tool in hand, until **Clear** in the options bar,
+until Escape with Measure in hand, or until another level opens. Escape drops
+one that is half done first. They are not saved.
+Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 
@@ -305,8 +380,9 @@ Each tool's parts and presses: [squads](../encounters.md#the-tool),
 | Scenery | 32,767; 2,000 on an Xbox | the same |
 | Crates | 8,192; 1,024 on an Xbox | the same |
 
-The pane shows ours. The Xbox's shows under it when the package is for an
-Xbox, or the level is over it.
+Properties shows ours with nothing selected, and under it as many weapons and
+vehicles as an Xbox holds. Faces are the solid ones, of the part of the level
+that has the most.
 
 ## States
 
@@ -324,7 +400,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.adjust`, `terrain.again`, `terrain.stop`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
+| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.cave`, `terrain.resize`, `terrain.adjust`, `terrain.again`, `terrain.stop`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |

@@ -25,7 +25,7 @@ Switch: none.
 | [Changes](changes.md) | What each package changes, its history and the levels it reaches |
 | [Profiler](profiler.md), [VR](vr.md) | How long the running game's frames take, and what a headset gets of them |
 | [Running game](running-game.md) | What is alive in the running game, its passes, its session and its memory |
-| [Package](package.md) | What is in a package, its words, and sharing it |
+| [Package](package.md) | What a package changes in the game, before and after, the levels it reaches, what it is made of, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 

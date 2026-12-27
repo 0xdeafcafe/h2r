@@ -31,19 +31,25 @@ pub use anim_edit::mirror::{mirror_values, opposite, opposite_name, whole_pairs}
 pub(super) use anim_edit::turn::{IDENTITY, conj, rotate, unit};
 use anim_edit::{Gesture, Node};
 use map::TagId;
-use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview;
 use serde::{Deserialize, Serialize};
 use tags::anim_keys::Kind;
 use tags::anim_sample::hamilton;
 use tags::object::Context;
 
+#[cfg(feature = "native")]
+mod places;
+#[cfg(feature = "native")]
+mod plain;
 mod seen;
-pub use seen::{Angle, Character, FILL, View};
+#[cfg(feature = "native")]
+pub use plain::draw;
+#[cfg(feature = "native")]
+pub use seen::FILL;
+pub use seen::{Angle, Character, View};
 
 use super::App;
 use super::anim::{
-    AnimError, FacePose, FaceWeight, PoseModel, RangeEdit, channel_value, edit_range, key_values, node_label,
+    AnimError, FacePose, FaceWeight, RangeEdit, channel_value, edit_range, key_values, node_label,
     parent_of, tracks,
 };
 
@@ -165,31 +171,41 @@ pub struct PoseStudio {
     pub background: super::pose_background::Background,
     /// The map whose sky the Sky background draws; `None` the character's
     /// own map ([`App::pose_sky_map`]).
+    #[cfg(feature = "native")]
     pub sky: Option<String>,
     /// The Sky background's map picker (its rows unused: the source's maps).
+    #[cfg(feature = "native")]
     pub skies: Picker<String>,
     /// The map whose level the Level background draws; `None` the
     /// character's own map ([`App::pose_level_map`]).
+    #[cfg(feature = "native")]
     pub level: Option<String>,
     /// The Level background's map picker (the skies' dialog, for a level).
+    #[cfg(feature = "native")]
     pub levels: Picker<String>,
     /// Where the Level background stands the character; `None` the
     /// level's first spot (`app::pose_spots`).
+    #[cfg(feature = "native")]
     pub spot: Option<super::pose_spots::Spot>,
     /// The Level card's name for the spot it saves.
+    #[cfg(feature = "native")]
     pub spot_name: String,
     /// The stage's light: its rig and the preset or saved rig it came
     /// from (`app::stage_light`).
     pub light: super::stage_light::StageLight,
     pub characters: Picker<CharacterRow>,
     /// Every map's characters, for the picker with no map open
-    /// (`app::pose_catalog`).
+    /// (`app::pose_catalog`). A page lists the open map's.
     pub catalog: super::pose_catalog::Catalog,
     /// The picker's pictures (`app::pose_thumbs`).
+    #[cfg(feature = "native")]
     pub thumbs: super::pose_thumbs::Thumbs,
     pub sounds: Picker<(TagId, String)>,
     /// The last command's outcome, or why it was refused.
     pub said: Option<Result<String, String>>,
+    /// What is asked for again until the disc has given what it reads
+    /// (`app::pose_ask`).
+    pub(super) asks: Option<super::pose_ask::Ask>,
     /// Each character's pose document, by map and object.
     docs: HashMap<(Option<String>, TagId), u64>,
     /// The drafts Save as animation made (`app::pose_clip`).
@@ -227,7 +243,50 @@ pub struct PoseStudio {
     /// What the game's renderer answers the character's emblem names with
     /// (`HostObjects::set_emblem`): the executable's, read with its tables
     /// (`App::install_retail_tables`).
+    #[cfg(feature = "native")]
     pub host_emblem: Option<game_render::native_objects_glue::host::HostEmblem>,
+}
+
+impl PoseStudio {
+    /// Whether a sky or a level was picked to stand him in.
+    #[cfg(feature = "native")]
+    pub(crate) fn placed(&self) -> bool {
+        self.sky.is_some() || self.level.is_some() || self.spot.is_some()
+    }
+
+    /// He stands in the sky and the level of his own map again.
+    #[cfg(feature = "native")]
+    pub(crate) fn unplace(&mut self) {
+        (self.sky, self.level, self.spot) = (None, None, None);
+    }
+
+    /// A page has none.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn placed(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn unplace(&mut self) {}
+
+    /// Another map is open: nobody of the last one is in front. How he was
+    /// looked at, lit and worked on stays, and so do the poses kept.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn close_map(&mut self) {
+        let last = std::mem::take(self);
+        *self = Self {
+            view: View { bounds: None, pan: [0.0; 3], zoom: 1.0, ..last.view },
+            background: last.background,
+            light: last.light,
+            presets: last.presets,
+            tool: last.tool,
+            space: last.space,
+            bones_hidden: last.bones_hidden,
+            bench: last.bench,
+            matching: last.matching.another_map(),
+            ..Self::default()
+        };
+    }
 }
 
 /// What a drag on the selected bone's handle does (docs/apps/studio/
@@ -398,81 +457,6 @@ impl App {
         }
         self.pose.characters.open = false;
         Ok(self.pose.character.as_ref().expect("just set"))
-    }
-
-    /// The map whose sky the Sky background draws: the one picked
-    /// (`PoseStudio::sky`), else the character's own, else the shown map.
-    pub fn pose_sky_map(&self) -> Option<String> {
-        self.pose
-            .sky
-            .clone()
-            .or_else(|| self.pose.character.as_ref().and_then(|c| c.map.clone()))
-            .or_else(|| self.shown_map_name().map(str::to_owned))
-    }
-
-    /// The source's maps the Sky background offers, each with its title:
-    /// the name the level lists give it (the map's card, as the Open level
-    /// picker shows it), else a menu or shared map's own
-    /// (`map_cards::shared_map_name`), else its file name.
-    pub fn pose_sky_maps(&self) -> Vec<(String, String)> {
-        self.halo2_map_entries()
-            .into_iter()
-            .map(|e| {
-                let title = match super::map_cards::shared_map_name(e.stem) {
-                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own.to_owned(),
-                    _ => e.label.into_owned(),
-                };
-                (e.stem.to_owned(), title)
-            })
-            .collect()
-    }
-
-    /// The title of map `stem` as [`Self::pose_sky_maps`] gives it.
-    pub fn pose_sky_title(&self, stem: &str) -> String {
-        self.pose_sky_maps().into_iter().find(|(s, _)| s.eq_ignore_ascii_case(stem)).map_or_else(|| stem.to_owned(), |(_, t)| t)
-    }
-
-    /// Picks `map`'s sky for the Sky background (`None`: the character's
-    /// own map's). A map the source has not is refused.
-    pub fn pose_sky_pick(&mut self, map: Option<&str>) -> Result<(), String> {
-        let Some(map) = map else {
-            self.pose.sky = None;
-            return Ok(());
-        };
-        let found = self.maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
-        let found = found.ok_or_else(|| {
-            let maps = self.pose_sky_maps();
-            let groups = super::pose_background::sky_groups(&maps, "");
-            let names: Vec<&str> = groups.iter().flat_map(|g| g.1.iter().map(|(stem, _)| *stem)).collect();
-            format!("{map:?} is no map of the source (one of {})", names.join(", "))
-        })?;
-        self.pose.sky = Some(found);
-        Ok(())
-    }
-
-    /// The map whose level the Level background draws: the one picked
-    /// (`PoseStudio::level`), else the character's own, else the shown map.
-    pub fn pose_level_map(&self) -> Option<String> {
-        self.pose
-            .level
-            .clone()
-            .or_else(|| self.pose.character.as_ref().and_then(|c| c.map.clone()))
-            .or_else(|| self.shown_map_name().map(str::to_owned))
-    }
-
-    /// Picks `map`'s level for the Level background (`None`: the
-    /// character's own map's), refused as [`Self::pose_sky_pick`] refuses.
-    /// Another map forgets the spot.
-    pub fn pose_level_pick(&mut self, map: Option<&str>) -> Result<(), String> {
-        let sky = self.pose.sky.clone();
-        self.pose_sky_pick(map)?;
-        let picked = std::mem::replace(&mut self.pose.sky, sky);
-        let before = self.pose_level_map().map(|m| m.to_lowercase());
-        self.pose.level = picked;
-        if self.pose_level_map().map(|m| m.to_lowercase()) != before {
-            self.pose.spot = None;
-        }
-        Ok(())
     }
 
     /// The character on the page, or why there is none.
@@ -729,7 +713,7 @@ impl App {
     pub fn pose_presets(&mut self) -> Result<&[Preset], String> {
         if self.pose.presets.is_none() {
             let path = self.presets_path();
-            let read = match std::fs::read(&path) {
+            let read = match hostfs::read(&path) {
                 Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
                 Err(e) => Err(format!("{}: {e}", path.display())),
@@ -778,10 +762,10 @@ impl App {
     pub(super) fn pose_presets_write(&mut self, presets: Vec<Preset>) -> Result<(), String> {
         let path = self.presets_path();
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let text = serde_json::to_vec_pretty(&presets).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        hostfs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.pose.presets = Some(Ok(presets));
         Ok(())
     }
@@ -818,40 +802,6 @@ impl App {
         let bones = self.pose_replace(&values, format!("Apply pose \"{}\"", preset.name))?;
         Ok((bones, missing))
     }
-}
-
-/// `model` drawn by the stage's renderer (the native preview's resident
-/// portrait, `preview::Portrait`) at `camera` over `background`'s clear
-/// (no sweep and no shadow: the preview has no backdrop pass), lit by
-/// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes when
-/// the game's renderer cannot draw. Transparent is drawn over black and
-/// over white, the difference its alpha (`pose_background::matte`). Not
-/// `lit`, base colours alone (`App::lit`).
-pub fn draw(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    model: &PoseModel,
-    camera: &Camera,
-    background: &super::pose_background::Background,
-    light: super::stage_light::Rig,
-    lit: bool,
-    size: [u32; 2],
-) -> Result<(Vec<u8>, u32, u32), String> {
-    let mut stage = preview::Portrait::new(device, queue, &model.piece, size);
-    stage.set_lit(lit);
-    let key = light.main_toward(camera);
-    let mut over = |clear: [f64; 3]| {
-        stage.render(device, queue, &model.nodes, model.sphere, camera, key, clear);
-        let texture = stage.texture();
-        let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
-        Ok::<_, String>((rgba, texture.width(), texture.height()))
-    };
-    if background.kind == super::pose_background::Kind::Transparent {
-        let (black, w, h) = over([0.0; 3])?;
-        let (white, ..) = over([1.0; 3])?;
-        return Ok((super::pose_background::matte(&black, &white), w, h));
-    }
-    over(background.clear_f64())
 }
 
 // ---------------------------------------------------------------------
@@ -1064,7 +1014,7 @@ impl App {
 
 /// How far in front of the face the Look point starts, model units.
 const LOOK_AHEAD: f32 = 0.4;
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "pose_tests.rs"]
 mod tests;
 

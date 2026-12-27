@@ -609,6 +609,17 @@ pub(in crate::app) fn tag_sources(data: &Path, id: &str, kind: Kind) -> Res<(Pat
 /// the sound editor's extra permutations (docs/apps/studio/rich-editors.md,
 /// "Replace a permutation"). Whether the manifest changed.
 pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String>)]) -> Res<bool> {
+    let rows = add_items(data, id, items)?;
+    let added = !rows.is_empty();
+    if added {
+        package_journal::record(id, &local_dir(data, id)?, Note::default(), rows).map_err(Failed)?;
+    }
+    Ok(added)
+}
+
+/// [`ensure_items`] as a part of a larger change: the rows it is in the
+/// package's journal, which the caller records.
+pub(in crate::app) fn add_items(data: &Path, id: &str, items: &[(Kind, String, Option<String>)]) -> Res<Vec<Row>> {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let mut manifest = loaded.package.manifest.clone();
@@ -630,9 +641,9 @@ pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String
         });
         added = true;
     }
-    if added {
-        commit(data, &dir, &manifest)?;
-        Wrote::manifest(&loaded.package.manifest, &manifest).record(id, &dir, Vec::new())?;
+    if !added {
+        return Ok(Vec::new());
     }
-    Ok(added)
+    commit(data, &dir, &manifest)?;
+    journal::diff_manifest(&loaded.package.manifest, &manifest).map_err(Failed)
 }

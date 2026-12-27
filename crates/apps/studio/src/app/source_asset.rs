@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ::workspace::{Loaded, added_tag};
 use content::package::Kind as ItemKind;
-use tags::defs::fourcc_text;
+use tags::defs::{fourcc_text, parse_fourcc};
 use tags::repo::TagKey;
 
 #[cfg(feature = "native")]
@@ -16,6 +16,12 @@ use super::{App, Doc};
 /// The id of a tag.
 pub fn tag_id(key: &TagKey) -> String {
     format!("tag:{}:{}", fourcc_text(key.group), key.path)
+}
+
+/// The tag `<group>:<path>` names.
+pub(crate) fn group_ref(text: &str) -> Option<TagKey> {
+    let (g, path) = text.split_once(':')?;
+    Some(TagKey::new(parse_fourcc(g)?, path.replace('/', "\\")))
 }
 
 /// What an item of a package is shown as.

@@ -1,12 +1,15 @@
-//! A package (docs/apps/studio/design/package.md): what is in it as
-//! pictures by kind ([`items`]), and at the right its words and marks
-//! ([`about`]) and what sharing it takes ([`share`]). Its changes have a
-//! page of their own, which the About pane opens.
+//! A package (docs/apps/studio/design/package.md): what it changes in the
+//! game, thing by thing, with before and after under it and the levels it
+//! reaches (`super::changes`), and what it is made of as pictures by kind
+//! ([`items`]). At the left are the other packages, and at the right its
+//! words and marks ([`about`]), which are those of what is picked while
+//! something is, and what sharing it takes ([`share`]).
 //!
 //! Everything it does to the package is a `package.*` call, as the agent
 //! API's are.
 
 mod about;
+mod beside;
 #[cfg(not(feature = "native"))]
 mod browser;
 mod items;
@@ -18,9 +21,12 @@ mod send;
 #[cfg(feature = "native")]
 mod share;
 
+pub(in crate::ui::screens) use beside::Beside;
 use dear_imgui_rs::{FocusedFlags, Key};
 use serde_json::{Value, json};
 
+use super::changes::Changes;
+use crate::app::changes_view::View;
 use crate::app::package_doc::method as m;
 use crate::app::patch_store::{SCRATCH, UNSORTED_OFF};
 use crate::app::shell::{Doc, Page};
@@ -65,6 +71,7 @@ fn read(app: &App) -> Option<Value> {
 
 #[derive(Default)]
 pub(in crate::ui) struct Package {
+    changes: Changes,
     cards: items::Cards,
     about: about::About,
     #[cfg(feature = "native")]
@@ -175,6 +182,14 @@ impl Package {
     }
 }
 
+/// What is wrong with it in a line, over what it changes. Its items have all
+/// of it over them.
+fn wrong(read: &Value) -> Option<String> {
+    let all = read["problems"].as_array()?;
+    let first = all.first()?["message"].as_str()?;
+    Some(if all.len() == 1 { first.to_owned() } else { format!("{first}, and {} more over what it is made of", all.len() - 1) })
+}
+
 /// What is wrong with it, over its cards.
 fn problems(cx: &Cx<'_, '_>, read: &Value) {
     let ui = cx.ui;
@@ -205,10 +220,11 @@ impl Screen for Package {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        crate::ui::interact::panel(cx.ui, crate::ui::interact::Panel::Page);
         let ui = cx.ui;
         let Some(read) = read(cx.app) else {
             self.check = None;
-            feedback::empty(ui, "package-closed", Icon::Package, "No package is open", "Changes lists every package you have", None, cx.room);
+            feedback::empty(ui, "package-closed", Icon::Package, "No package is open", "Home and the Library have every package you have", None, cx.room);
             return;
         };
         let id = read["id"].as_str().unwrap_or_default();
@@ -216,10 +232,22 @@ impl Screen for Package {
         let last = self.check.take();
         self.check = (read["editable"] == true).then(|| share::shown(cx.app, id, last));
         self.cards.pictures.turn(cx, id);
-        let room = cx.room;
+        let mut room = cx.room;
+        if read["editable"] == true {
+            // An item that is asked for is among what it is made of.
+            if cx.app.package_document.reveal_item {
+                cx.app.changes_page.view = View::Files;
+                cx.app.changes_page.find.clear();
+            }
+            let Some(left) = self.changes.own(cx, room, wrong(&read)) else { return };
+            room = left;
+        }
+        self.cards.find.clone_from(&cx.app.changes_page.find);
         scroll(ui, "##package-items", room, || {
             problems(cx, &read);
             self.cards.draw(cx, &read);
+            // One in a folded group, or gone by now, holds the view no longer.
+            cx.app.package_document.reveal_item = false;
         });
     }
 
@@ -227,7 +255,8 @@ impl Screen for Package {
         if app.package_document.read.is_none() {
             return Vec::new();
         }
-        let mut panes = vec![Pane::new("about", "About", Icon::Info, Place::Right)];
+        let mut panes = self.changes.own_panes(app);
+        panes.push(Pane::new("about", "About", Icon::Info, Place::Right));
         if app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true) {
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
             #[cfg(feature = "native")]
@@ -237,7 +266,7 @@ impl Screen for Package {
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
-        (place == Place::Right).then_some("about")
+        self.changes.starts_on(place).filter(|_| place != Place::Right).or((place == Place::Right).then_some("about"))
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
@@ -255,6 +284,9 @@ impl Screen for Package {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let Some(read) = read(cx.app) else { return };
         self.keys(cx, &read);
+        if self.changes.own_pane(id, cx) {
+            return;
+        }
         match id {
             "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
             #[cfg(feature = "native")]
@@ -280,7 +312,8 @@ impl Screen for Package {
             bar::End::Right => {
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
-                    search(ui, "package-find", tip, "Find in the package", &mut self.cards.find, FIND_W);
+                    // One search for its changes, its levels and its items.
+                    search(ui, "package-find", tip, "Find in the package", &mut cx.app.changes_page.find, FIND_W);
                 });
             }
         });
@@ -296,14 +329,20 @@ impl Screen for Package {
         }
         // What the last thing done here did, or why it was refused.
         let refused = app.package_document.result.as_ref().and_then(|(_, r)| r.as_ref().err());
-        let hint = refused.or(app.package_document.receipt.as_ref());
-        Status { hint: hint.cloned().unwrap_or_default(), cells }
+        let mut hint = refused.or(app.package_document.receipt.as_ref()).cloned();
+        if read["editable"] == true {
+            let changes = self.changes.status(app);
+            cells.splice(0..0, changes.cells);
+            hint = hint.or(Some(changes.hint));
+        }
+        Status { hint: hint.unwrap_or_default(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "size" {
             cx.show_pane("sharing");
         }
+        self.changes.pressed(id, cx);
     }
 }
 

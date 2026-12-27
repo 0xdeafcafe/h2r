@@ -137,6 +137,8 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
+            // What a package changes is on its own page.
+            Context::Package => Some(Context::Changes),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -146,7 +148,6 @@ impl Context {
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
-            | Context::Package
             | Context::Changes
             | Context::Versions
             | Context::History
@@ -574,6 +575,10 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
     shell(key("E"), X::Scene, C::Take(T::Creature), "Creature: flocks and herds, and how they go about"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
+    shell(key("U"), X::Scene, C::Take(T::Sound), "Sound: one with a place of its own"),
+    shell(key("D"), X::Scene, C::Take(T::Decal), "Decal: a mark on a wall or the ground"),
+    shell(key("C"), X::Scene, C::Take(T::Camera), "Camera: the cameras the level has of its own"),
+    shell(shift("R"), X::Scene, C::Take(T::Measure), "Measure: a ruler between two places"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
     shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),
@@ -835,10 +840,13 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    panel(key("Delete"), X::Package, "Take the item out"),
+    over(panel(key("Delete"), X::Package, "Take the item out")),
+    panel(key("4"), X::Package, "What the package is made of"),
     // The Changes screen (`ui::screens::changes`).
     panel(key("Up"), X::Changes, "The change above"),
     panel(key("Down"), X::Changes, "The change below"),
+    panel(key("Left"), X::Changes, "The card before, or the line between before and after"),
+    panel(key("Right"), X::Changes, "The card after, or the line between before and after"),
     panel(shift("Up"), X::Changes, "Pick up to the change above"),
     panel(shift("Down"), X::Changes, "Pick down to the change below"),
     panel(cmd("A"), X::Changes, "Pick every change shown"),
@@ -1606,9 +1614,9 @@ mod tests {
             assert_eq!(text(command), want, "{command:?}");
         }
         for tool in WorldTool::ALL {
-            let Some(k) = tool.key() else { continue };
-            assert_eq!(resolve(X::Viewport, key(k)), Some(C::Take(tool)), "{tool:?}");
-            assert_eq!(resolve(X::Outliner, key(k)), Some(C::Take(tool)), "{tool:?}");
+            let Some(keys) = tool.chord() else { continue };
+            assert_eq!(resolve(X::Viewport, keys), Some(C::Take(tool)), "{tool:?}");
+            assert_eq!(resolve(X::Outliner, keys), Some(C::Take(tool)), "{tool:?}");
         }
         assert_eq!(resolve(X::Viewport, key("X")), Some(C::Along(0)));
         assert_eq!(resolve(X::MeshEdit, key("X")), None);

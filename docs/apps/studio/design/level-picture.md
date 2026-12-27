@@ -26,7 +26,7 @@ Switch: none.
 ## The way in
 
 **Level picture** (⌥⌘I) in the Level menu and the command pane, **Use it as the
-level's picture** in the World's View menu, **Set its picture** in Properties
+level's picture** in the World's View menu, a press on the picture in Properties
 with nothing selected, and **The open level's picture** in the menu of a
 package's picture. Each brings the World in front with the frame up and the
 Picture pane beside it.

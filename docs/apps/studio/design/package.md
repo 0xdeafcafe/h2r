@@ -1,35 +1,119 @@
 # Package
 
-Status: Built. What is in a package as pictures, its words, and the way it
-gets to a game, to a file and to Xbox Live.
-Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
-Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
+Status: Built. What a package changes in the game, before and after, what it
+is made of, its words, and the way it gets to a game, to a file and to Xbox
+Live. The pictures before and after have been drawn on invented ones only.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `beside.rs`, the pane beside a document; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/ui/screens/changes/` (`Changes`; `cards.rs`, `compare.rs`, `rows.rs`, `levels.rs`), `crates/apps/studio/src/app/past/holds.rs` (`Holds`, `App::value_out`), `crates/apps/studio/src/app/changes_view.rs` (`ChangesPage`), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/headless/package_page_shots.rs` (a picture of every state), `crates/apps/studio/src/app/past/holds.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 
 ```text
  [Save] [Work on it] [On] | [Send to a game v] [Share] [Export v] | [More v]            [Find in the package]
-+--------------------------------------------------------------------+  +-About--Sharing: 1 to put right-+
-| v Levels                                                         2 |  | +-----------------------------+ |
-| +----------+ +----------+                                          |  | |      (its picture)          | |
-| | (picture)| | (picture)|                                          |  | +-----------------------------+ |
-| | Castle   | | Ivory    |                                          |  | i Built from your disc. It      |
-| | Forge map| | Baked li.|                                          |  |   stays on this Mac             |
-| +----------+ +----------+                                          |  | v Words                         |
-| v Sounds                                                         1 |  |   Name         Harbour          |
-| +----------+                                                       |  |   Description  ...              |
-| |  (icon)  |                                                       |  | v Who made it                   |
-| | Door open|                                                       |  | v Changes                    14 |
-| +----------+                                                       |  |   14 changes, all saved         |
-+--------------------------------------------------------------------+  |   [Show them]                   |
- Renamed Mine to Harbour. Package ID stays mine.                         +-- 9 files, 3.3 MB --- ~/.../mine
++-Packages-----+-------------------------------------------------------+-About--Sharing: 1 to put right-+
+| Yours, in    | [What it changes|Levels|What it is made of] | [As a   | +-----------------------------+ |
+| order      3 |  list] | [Move to][Turn off][Take out]  [Its history] | |      (its picture)          | |
+|  Reach BR 14 | v Levels                                            1 | +-----------------------------+ |
+|  Unsorted  5 | +----------+                                          | v Words                         |
+|  Night   off | | (picture)|                                          |   Name         Reach BR         |
+| With the     | | Coast    |                                          |   Description  ...              |
+| game       2 | | 4 values |                                          | v Who made it                   |
+|  ...         | +----------+                                          | v Changes                    14 |
+|              | v Models                                            2 |   14 changes, all saved         |
+|              | +----------+ +----------+                             |   [Its history]                 |
+|              | | (picture)| | (picture)|                             |                                 |
+|              | | Rifle    | | Crate Off|                             |  while a card is picked, this   |
+|              | +----------+ +----------+                             |  pane is of what is picked      |
+|              +-Before and after--------------------------------------+                                 |
+|              | [Line|Side by side|Blink] | + - [ ]                   |                                 |
+|              | +---------------------------+ 3 values changed        |                                 |
+|              | | Halo 2     |  The package | Barrel 0.42 > 0.68 Undo |                                 |
+|              | |        <   |   >          | Scope  Short > Long Undo|                                 |
+|              | +---------------------------+ ...                     |                                 |
++--------------+-------------------------------------------------------+---------------------------------+
+ Return opens it where it is edited. Shift and Command pick more                 9 things | 3.3 MB
 ```
 
-## What is in it
+## What it changes
+
+What is different from Halo 2 with the package on. A card for each thing, with
+its picture as the package makes it, under the sort of thing it is: levels,
+skies, objects, models, textures, menus and HUD, sounds, scripts, words,
+values, other files. Two changes of one tag are one card. The corner of a card
+says how its changes stand when the game doesn't get them all.
+
+Pick a card and **Before and after** has it large, as Halo 2 has it and as the
+package makes it: a line to drag across, side by side, or blink. A sound is two
+waves to play. A script is its lines. It is the same picture that
+[History](history.md) shows of an entry. Its values stand beside it, each with
+**Undo it**, which makes that one value the game's own again. That is a new
+entry of History, so it can be undone too. A value whose change also adds or
+takes away an element of a list goes only with its whole change, and says so.
+
+Before is the game with nothing of this package, whatever was saved on the way.
+A file the package brings, such as a script, has no before.
+
+| Gesture, key | Does |
+|---|---|
+| Click, the arrows | Shows it before and after. **About** is of what is picked |
+| Shift, Command and click | Picks up to it; picks it as well |
+| Double-click, Return | Opens it where it is edited: the tag on that field, on a level that has it, or the item's own page |
+| M, **Move to** | Puts what is picked in another package, or in a new one, as a save would (`App::move_rows`). What can't move stays, and the Log says why |
+| O, **Turn off** | The package keeps it and the game does without. A file has no switch of its own: the package's is its switch |
+| Delete, **Take out** | Out of the package. Its files stay, and History puts it back |
+| Command+A, Escape | Every one shown; none |
+| Left, Right in Before and after | Moves the line |
+| 1, 2, 3, 4 | What it changes, its history, Levels, What it is made of |
+
+**As a list** has a row for each value in place of the cards: the game's, the
+package's, the levels it is for and how it stands. A press on a column's head
+sorts by it: down, up, then by tag again.
+
+| A change is | When |
+|---|---|
+| On | The game gets it |
+| Off | The package keeps it and the game does without |
+| Overridden | A package that loads later sets the same field |
+| Waiting for a reload | The game that runs gets it when its level is loaded again |
+| Skipped on 1 level | A level holds another value than the change was made for, or lacks the tag |
+
+On the package that gets the saves, what is edited and not saved stands first
+(`App::unsaved_rows`): a press goes to it, and the mark at its end saves it.
+
+A picture is drawn once its card is in sight, one at a time, by a Studio with
+no window, and kept on disk ([history.md](history.md)). It needs the player's
+own disc, and a model needs an open level that has it. Until then a card has
+the icon of its sort, and **Before and after** says what is missing. A weapon
+has a picture on its card and none before and after: its values show nothing
+that can be seen.
+
+## Levels
+
+What each level gets: a band per level, the one that is open unfolded. Its
+fields that end up other than the disc's, the other changes that reach it, and
+the changes it skips with why. Changes resolve as the build resolves them
+(`workspace::patches::resolve`), so what is skipped here is skipped in the
+build. Until the game's tags are read, only the open level and those a change
+names are listed, and the page says so. It is one package alone.
+`package.diff` answers for the whole load order.
+
+## The other packages
+
+At the left, yours in the order they load, then those that come with the game.
+A press opens another one's page. Where two set the same field, the one that
+loads last has the last word: **Load it earlier** and **Load it later** change
+that (Option+Up, Option+Down). Each row has a switch, and saves go to the one
+marked **Saves go here**. **New** makes a package. **Import** reads a `.h2pkg`
+and says what it would do before anything is written.
+
+Unsorted holds what was saved with no package chosen. It can't be exported or
+released: its changes are moved into a package first.
+
+## What it is made of
 
 A card an item, by what it is: levels, models and animation, pictures and
 materials, sounds, tags, menus and HUD, game types, other. The picture is the
 item's own file, or the level it is for. Everything else has the icon of its
-kind.
+kind. A package that comes with the game shows this alone.
 
 | Gesture | Does |
 |---|---|
@@ -38,7 +122,15 @@ kind.
 | Right click | Open, Take out |
 | Delete | Takes it out. Its file stays in the folder |
 
-What stops it from building stands above the cards, each with its reason.
+What stops it from building stands above the cards, each with its reason. The
+other views say the first of them in a line.
+
+## Beside a document
+
+**Package** is the third tab at the left, after Level and Library: what is in
+the package saves go to, as a tree, in the groups of **What it is made of**. A
+press on an item opens it where it is edited, and one on the package opens its
+page. **Its history** goes to [History](history.md) with this package alone.
 
 ## The tools
 
@@ -60,7 +152,11 @@ What stops it from building stands above the cards, each with its reason.
 | Marks | Built from your disc, comes with the game, what you save goes in it, off and why |
 | Words | Name, description, and the ID that never changes |
 | Who made it | Makers, release, day, page, notes |
-| Changes | How many, how many are not saved, and the way to its [Changes page](changes.md) |
+| Changes | How many, how many are not saved, and the way to its [history](history.md) |
+
+While something it changes is picked, the pane is of that: what it sets, its
+levels, the levels that skip it, the packages that set the same field, and what
+can be done with it. Escape has the package again.
 
 A field is written when it is left or on Return. Escape leaves it as it was.
 
@@ -122,12 +218,15 @@ open while it is not.
 | Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |
+| What it changes | The cards, the list, the values and a script's lines. Nothing is drawn before and after |
 
 ## States
 
 | State | The page |
 |---|---|
 | Nothing in it | Says that what is saved while working on it goes here |
+| Nothing is picked | **Before and after** says to pick a card |
+| It is off | Says so over the cards: the game has none of this |
 | It comes with the game | Every field and every change is off, and says why |
 | A search with no match | Says so |
 | Sharing | A bar of the files Live has, in the pane |
@@ -147,3 +246,19 @@ open while it is not.
 `package.*` do all of this ([the calls](../agent-api/agent-api-workspace.md#packages)).
 `package.share.check` answers what the Sharing pane shows. `package.share` and
 `package.share.words` (**Update on Live**) are the owner's alone.
+
+## For an agent
+
+`change.page` reads what the page shows and sets it. `things` are the cards,
+each with the changes that make it, its values beside the game's and how its
+picture stands. `change.revert` with a `value` is **Undo it**. `change.disc`
+answers Levels, and `change.move` moves
+([agent-api-workspace.md](../agent-api/agent-api-workspace.md#changes)).
+
+## Limits
+
+- The Changes page and a package's own page have one state: which package,
+  view and changes are picked. Side by side in two halves they show the same.
+- A change that sets values of several things is one change: picking a card
+  picks all of it.
+- A sound that is given by its settings (`.sound.yaml`) shows them as lines.

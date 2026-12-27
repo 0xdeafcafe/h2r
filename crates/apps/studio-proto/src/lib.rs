@@ -13,6 +13,7 @@ pub mod cli;
 pub mod extract;
 pub mod library;
 pub mod mcp;
+pub mod own;
 mod short;
 pub mod tasks;
 pub mod tools;
@@ -270,7 +271,8 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // What a package changes (docs/apps/studio/design/package.md,
+    // docs/apps/studio/design/changes.md; api/change_rows.rs,
     // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
@@ -1174,6 +1176,8 @@ pub mod method {
     pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
     pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_CAVE: &str = "terrain.cave";
+    pub const TERRAIN_RESIZE: &str = "terrain.resize";
     pub const TERRAIN_ADJUST: &str = "terrain.adjust";
     pub const TERRAIN_AGAIN: &str = "terrain.again";
     pub const TERRAIN_LOOK: &str = "terrain.look";

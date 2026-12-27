@@ -9,6 +9,7 @@ use serde_yaml_ng::Value;
 
 use super::Kind;
 use crate::app::field_addr::FieldPath;
+use crate::app::field_says::{self, Angles};
 use crate::app::patch_store::{block_words, tag_words, value_words};
 
 /// What a row is of: a tag, one placement of a level, or a file.
@@ -35,8 +36,15 @@ pub(super) fn kind_of_group(group: &str) -> Kind {
     }
 }
 
+/// The ends of the files that say how a sound is played: its takes, its
+/// mouths, its loop and its mix.
+const SOUND_SETTINGS: [&str; 4] = [".sound.yaml", ".mouth.yaml", ".lsnd.yaml", ".mix.yaml"];
+
 /// The sort of thing a file is, by its name.
 pub(super) fn kind_of_file(file: &str) -> Kind {
+    if SOUND_SETTINGS.iter().any(|end| file.ends_with(end)) {
+        return Kind::Sound;
+    }
     match extension(file).as_str() {
         "png" | "jpg" | "jpeg" | "tga" | "dds" => Kind::Texture,
         "wav" | "flac" | "ogg" | "opus" | "mp3" => Kind::Sound,
@@ -44,6 +52,11 @@ pub(super) fn kind_of_file(file: &str) -> Kind {
         "obj" | "glb" | "gltf" => Kind::Model,
         "strings" | "txt" => Kind::Words,
         _ if file.starts_with("ground") || file.starts_with("levels") || file.starts_with("maps") => Kind::Level,
+        // A level's own sky, water and lighting: `sources/<map>/sky.json`.
+        _ if file.starts_with("sources/") => match file.rsplit('/').next() {
+            Some(name) if name.starts_with("sky") => Kind::Sky,
+            _ => Kind::Level,
+        },
         _ if file.starts_with("sky") => Kind::Sky,
         _ if file.starts_with("ui") || file.starts_with("hud") => Kind::Menu,
         _ => Kind::Package,
@@ -61,8 +74,15 @@ fn name_words(name: &str) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
+/// The name of tag `key` (`bloc:objects\big_crate`): "Big crate".
+pub(super) fn name_of_tag(key: &str) -> String {
+    name_words(&tag_words(key).1)
+}
+
+/// `lockout.level.toml` is "Lockout".
 fn file_name(file: &str) -> String {
-    name_words(Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or(file))
+    let name = Path::new(file).file_name().and_then(|s| s.to_str()).unwrap_or(file);
+    name_words(name.split('.').next().filter(|s| !s.is_empty()).unwrap_or(name))
 }
 
 /// A tag, or the one placement of the level that `path` is in.
@@ -77,7 +97,7 @@ pub(super) fn of_tag(key: &str, path: &str) -> Of {
         let kind = if placed(list) { Kind::Object } else { Kind::Level };
         return Of { id: format!("{key}#{list}[{index}]"), name: format!("{one} {index}"), kind };
     }
-    Of { id: key.to_owned(), name: name_words(&tag_words(key).1), kind }
+    Of { id: key.to_owned(), name: name_of_tag(key), kind }
 }
 
 /// The lists of a level whose elements stand in it.
@@ -88,7 +108,7 @@ fn placed(list: &str) -> bool {
 }
 
 /// One of a list by its name: "Crate" of `crates`.
-fn one_of(list: &str) -> String {
+pub(super) fn one_of(list: &str) -> String {
     let list = list.rsplit('.').next().unwrap_or(list);
     let one = match list {
         "scenery" | "equipment" | "sound_scenery" => list.to_owned(),
@@ -196,7 +216,8 @@ fn row_did(row: &Row) -> String {
                 || {
                     let field = FieldPath::new(f.field.as_str());
                     let words = FieldPath::new(field.last()).words().to_lowercase();
-                    match f.after.as_ref().map(value_words) {
+                    let said = |v| serde_json::to_value(v).map_or_else(|_| value_words(v), |json| field_says::value(&f.key, &f.field, &json, Angles::Stored));
+                    match f.after.as_ref().map(said) {
                         Some(is) if is.chars().count() <= 24 => format!("has {words} {is}"),
                         _ => format!("has another {words}"),
                     }
@@ -245,10 +266,30 @@ fn many(kind: Kind) -> &'static str {
     }
 }
 
+/// Whether `row` is said with another of `rows`: the settings of a sound
+/// that is there itself, and the files a sound of the game was replaced with.
+fn is_part(row: &Row, rows: &[&Row]) -> bool {
+    let file = match row {
+        Row::File(f) => f.file.as_str(),
+        Row::Item(i) => i.label(),
+        _ => return false,
+    };
+    if kind_of_file(file) != Kind::Sound {
+        return false;
+    }
+    let replaced = |r: &&Row| matches!(r, Row::Patch(p) if kind_of_group(p.key.split(':').next().unwrap_or("")) == Kind::Sound);
+    if file.starts_with("sources/") && rows.iter().any(replaced) {
+        return true;
+    }
+    let wav = SOUND_SETTINGS.iter().find_map(|end| file.strip_suffix(end)).map(|stem| format!("{stem}.wav"));
+    wav.is_some_and(|wav| rows.iter().any(|r| matches!(r, Row::File(f) if f.file == wav)))
+}
+
 /// `rows` in a sentence, and the sort of thing most of them are of.
 pub(super) fn of<'a>(rows: impl IntoIterator<Item = &'a Row>) -> (String, Kind) {
     let mut things: Vec<(Of, Vec<String>)> = Vec::new();
-    for row in rows {
+    let rows: Vec<&Row> = rows.into_iter().collect();
+    for row in rows.iter().copied().filter(|row| !is_part(row, &rows)) {
         let (of, did) = (of_row(row), row_did(row));
         match things.iter_mut().find(|(o, _)| o.id == of.id) {
             Some((_, all)) if all.contains(&did) => {}
@@ -311,7 +352,7 @@ mod tests {
         assert_eq!(of(&[field(RIFLE, "barrels[0].rounds_per_second.upper", 5.0, 3.0)]).0, "Battle rifle fires slower");
         let both = [field(RIFLE, "barrels[0].damage", 5.0, 9.0), field(RIFLE, "magazines[0].rounds_loaded_maximum", 36.0, 60.0)];
         assert_eq!(of(&both), ("Battle rifle hits harder and holds more rounds".into(), Kind::Values));
-        assert_eq!(of(&[field(RIFLE, "zoom_levels", 2.0, 3.0)]).0, "Battle rifle has zoom levels 3.0");
+        assert_eq!(of(&[field(RIFLE, "zoom_levels", 2.0, 3.0)]).0, "Battle rifle has zoom levels 3");
     }
 
     #[test]
@@ -320,6 +361,16 @@ mod tests {
         assert_eq!(of(&[moved(3), field(LEVEL, "crates[3].position.y", 1.0, 4.0)]), ("Crate 3 moved".into(), Kind::Object));
         assert_eq!(of(&[moved(3), moved(4)]).0, "Crate 3 and Crate 4 moved");
         assert_eq!(of(&[moved(3), moved(4), moved(5)]).0, "3 objects moved");
+    }
+
+    #[test]
+    fn a_sound_and_what_says_how_it_plays_are_one() {
+        let wav = |op| file("sources/sounds/boing/boing.wav", op);
+        let settings = file("sources/sounds/boing/boing.sound.yaml", Op::Replace);
+        assert_eq!(of(&[wav(Op::Replace), settings.clone()]), ("Boing changed".into(), Kind::Sound));
+        assert_eq!(of(std::slice::from_ref(&settings)).0, "Boing changed", "its settings alone");
+        let patch = PatchRow { patch: "p-0001".into(), key: "snd!:sound\\pogo".into(), op: Op::Add, before: None, after: None };
+        assert_eq!(of(&[Row::Patch(patch), wav(Op::Add), settings]), ("Pogo changed".into(), Kind::Sound));
     }
 
     #[test]

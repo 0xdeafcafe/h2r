@@ -16,7 +16,7 @@ use crate::ui::kit::touch::{Touch, aside, fill, label, line, text, touch};
 const APART: f32 = 48.0;
 const STEPS: [f32; 9] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0];
 /// How tall a distance's plate is, and the room at its sides.
-const PLATE: f32 = 16.0;
+pub(in crate::ui::kit) const PLATE: f32 = 16.0;
 const PLATE_PAD: f32 = 4.0;
 /// The bar across each end of a distance, to each side.
 const END: f32 = 3.0;
@@ -77,8 +77,15 @@ fn steps(zoom: f32) -> [f32; 2] {
     [named, mark.unwrap_or(named)]
 }
 
-fn plate_width(ui: &Ui, words: &str) -> f32 {
+pub(in crate::ui::kit) fn plate_width(ui: &Ui, words: &str) -> f32 {
     (ui.calc_text_size(words)[0] + 2.0 * PLATE_PAD).ceil()
+}
+
+/// The plate a distance's `words` stand on, `wide` across from `at`. Over a
+/// flat picture and over a level it is the same.
+pub(in crate::ui::kit) fn distance_plate(ui: &Ui, dl: &Paint, at: [f32; 2], wide: f32, words: &str) {
+    fill(dl, at, [at[0] + wide, at[1] + PLATE], t::KEYFRAME);
+    text(ui, dl, at[0] + PLATE_PAD, at[1], PLATE, wide, t::ON_LIGHT, words);
 }
 
 impl Flat<'_> {
@@ -172,8 +179,7 @@ impl Flat<'_> {
                 false => [mid[0] + END + 2.0, mid[1] - PLATE * 0.5],
             };
             let at = at.map(f32::round);
-            fill(dl, at, [at[0] + wide, at[1] + PLATE], t::KEYFRAME);
-            text(ui, dl, at[0] + PLATE_PAD, at[1], PLATE, wide, t::ON_LIGHT, d.words);
+            distance_plate(ui, dl, at, wide, d.words);
         }
     }
 

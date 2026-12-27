@@ -39,7 +39,7 @@ impl Works {
     fn entry(&mut self, is: impl Fn(&Entry) -> bool) -> Entry {
         self.app.past_follow();
         let book = self.app.past.book.clone().unwrap();
-        book.entries.iter().find(|e| is(e)).cloned().unwrap_or_else(|| panic!("not in {:?}", book.entries))
+        book.entries().iter().find(|e| is(e)).map(|e| Entry::clone(e)).unwrap_or_else(|| panic!("not in {:?}", book.entries()))
     }
 }
 
@@ -101,4 +101,22 @@ fn what_was_tried_is_dropped_at_once() {
     w.save_speed(6.0);
     w.app.run_past(Ask::Tried { keep: false });
     assert_eq!((w.speed(), w.app.past.trying().is_none()), (Some(4.0), true));
+}
+
+#[test]
+fn a_save_point_that_was_forgotten_is_put_back_and_one_in_use_stays() {
+    let t = Temp::new("past-forget");
+    let mut w = Works::new(&t);
+    w.save_speed(4.0);
+    w.app.run_past(Ask::Point("Four".into()));
+    let key = w.entry(|e| e.words == "Four").key;
+    w.app.run_past(Ask::Discard(key.clone()));
+    assert_eq!(w.entry(|e| e.key == key).stands, Stands::Undone);
+    w.app.run_past(Ask::Again(key.clone()));
+    assert_eq!(w.entry(|e| e.key == key).stands, Stands::Point { by_itself: false });
+
+    w.app.run_past(Ask::Try);
+    let from = w.entry(|e| e.is_point() && e.key != key).key;
+    w.app.run_past(Ask::Discard(from.clone()));
+    assert!(w.app.past.trying().is_some() && w.entry(|e| e.key == from).is_point());
 }

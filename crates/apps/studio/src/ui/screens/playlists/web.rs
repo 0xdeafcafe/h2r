@@ -31,7 +31,7 @@ pub(super) fn read(app: &mut App) {
     app.read_match_levels();
 }
 
-pub(super) fn differ(_app: &App) -> Option<usize> {
+pub(super) fn differ(_app: &mut App) -> Option<usize> {
     None
 }
 

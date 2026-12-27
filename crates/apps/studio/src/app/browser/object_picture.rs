@@ -255,11 +255,37 @@ pub(crate) struct ObjectPicture {
     target: Option<Target>,
     id: Option<ExternalTextureId>,
     /// What the picture shows; none before the object's first.
-    shows: Option<(u64, Shot, Option<Vec<Matrix>>)>,
+    shows: Option<Shows>,
     /// How long what moves in it takes to come round, in seconds.
     swing: Option<f64>,
-    /// What it lacks, in words.
+    /// What it lacks, in words, and as its renderer tells it.
     lacks: Vec<String>,
+    left_out: Vec<Lack>,
+    /// What a character on the Rig screen stands in; none in the light of
+    /// the level.
+    set: Option<Set>,
+}
+
+type SetKey = ([[f32; 3]; 5], Background);
+/// The read it is of, how it was taken, the pose and what it stands in.
+type Shows = (u64, Shot, Option<Vec<Matrix>>, Option<SetKey>);
+
+/// The lamps the character on the Rig screen stands in, and what is behind
+/// him.
+#[derive(Clone, Copy)]
+pub(crate) struct Set {
+    pub light: ObjectLight,
+    pub background: Background,
+    pub scene: Scene,
+}
+
+impl Set {
+    /// What a picture shows of it. The rest follows from the camera and the
+    /// pose.
+    fn key(&self) -> SetKey {
+        let l = &self.light;
+        ([l.ambient, l.primary, l.primary_direction, l.secondary, l.secondary_direction], self.background)
+    }
 }
 
 impl ObjectPicture {
@@ -279,6 +305,7 @@ impl ObjectPicture {
             self.of = Some(of);
             (self.whole, self.refused, self.shows) = (back, None, None);
             self.lacks.clear();
+            self.left_out.clear();
             self.swing = None;
             self.load = Again::default();
         }
@@ -334,6 +361,23 @@ impl ObjectPicture {
         &self.lacks
     }
 
+    /// The same, as its renderer tells it.
+    pub(crate) fn lacked(&self) -> &[Lack] {
+        &self.left_out
+    }
+
+    /// An object that was refused is read again.
+    pub(crate) fn retry(&mut self) {
+        self.refused = None;
+    }
+
+    /// The picture of a character on the Rig screen, in the lamps and before
+    /// the background of `set`.
+    pub(crate) fn draw_in(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood], set: Set) -> Option<TextureId> {
+        self.set = Some(set);
+        self.draw(app, gpu, shot, stood)
+    }
+
     /// How long what moves by itself in it takes to come round, the slowest
     /// of it, in seconds; none when nothing does, or it is not drawn yet.
     pub(crate) fn swing(&self) -> Option<f64> {
@@ -367,11 +411,17 @@ impl ObjectPicture {
         let seconds = self.swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));
         let shot = Shot { seconds: Some(seconds), ..shot };
         let nodes = stood.first().and_then(|one| one.nodes.as_ref());
-        if !self.shows.as_ref().is_some_and(|(of, taken, posed)| (*of, *taken) == (rev, shot) && posed.as_ref() == nodes) {
+        let set = self.set;
+        let stands = set.as_ref().map(Set::key);
+        if !self.shows.as_ref().is_some_and(|(of, taken, posed, was)| (*of, *taken) == (rev, shot) && posed.as_ref() == nodes && *was == stands) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
             {
                 let mut whole = lock(whole);
-                whole.light = if shot.flat { by_its_colours() } else { level_light(app) };
+                whole.light = match set {
+                    Some(set) => set.light,
+                    None if shot.flat => by_its_colours(),
+                    None => level_light(app),
+                };
                 whole.seconds = seconds;
                 whole.nodes = nodes.cloned();
             }
@@ -410,14 +460,17 @@ impl ObjectPicture {
                 // Half an object is no picture of it: the last one stays.
                 crate::perf::keep_drawing("object pipelines");
             } else {
-                self.keep(gpu, view, &Background::colour(clear), [w, h]);
-                self.shows = Some((rev, shot, nodes.cloned()));
+                let plain = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: None };
+                let (background, scene) = set.map_or_else(|| (Background::colour(clear), plain), |set| (set.background, set.scene));
+                self.keep(gpu, &scene, &background, [w, h]);
+                self.shows = Some((rev, shot, nodes.cloned(), stands));
                 let words = app.lack_words(&lacks);
                 if self.lacks != words {
                     self.lacks = words;
                     for lack in &lacks {
                         app.log_mut().log_debug(format!("object picture: {}", lack.text));
                     }
+                    self.left_out = lacks;
                 }
             }
         }
@@ -462,6 +515,11 @@ impl ObjectPicture {
         None
     }
 
+    /// The page has no list of what is wrong to go to.
+    pub(crate) fn left_out(&self, _: bool) -> &[String] {
+        &[]
+    }
+
     /// Lets go of the picture's texture.
     pub(crate) fn free(self, gpu: &mut Gpu<'_>) {
         if let Some(id) = self.id {
@@ -474,7 +532,7 @@ impl ObjectPicture {
     fn keep(
         &mut self,
         gpu: &mut Gpu<'_>,
-        view: frame_types::RenderCamera,
+        scene: &Scene,
         background: &Background,
         size: [u32; 2],
     ) {
@@ -503,13 +561,6 @@ impl ObjectPicture {
             self.target = Some(Target { view, size });
         }
         let Some(target) = &self.target else { return };
-        let scene = Scene {
-            view,
-            bounds: None,
-            key: [0.0, 0.0, 1.0],
-            soles: [None, None],
-            floor: None,
-        };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         backdrop::encode(
             gpu.device,
@@ -521,7 +572,7 @@ impl ObjectPicture {
             COLOUR_FORMAT,
             size,
             background,
-            &scene,
+            scene,
         );
         gpu.queue.submit([encoder.finish()]);
     }
@@ -535,6 +586,15 @@ pub(crate) struct Light {
 /// The page reads no floor of the level, so the sun and the sky are the one
 /// light there is ([`super::object_light`]).
 impl App {
+    /// What a picture lacks, in words. The log has it in full
+    /// ([`ObjectPicture::draw`]).
+    pub(crate) fn tell_lacks(&mut self, _: TagId, lacks: &[Lack]) -> Vec<String> {
+        self.lack_words(lacks)
+    }
+
+    /// And why an object is refused ([`ObjectPicture::follow`]).
+    pub(crate) fn log_refused(&mut self, _: &str) {}
+
     pub(crate) fn follow_object_lights(&mut self) {}
 
     pub(crate) fn object_light(&self) -> Light {

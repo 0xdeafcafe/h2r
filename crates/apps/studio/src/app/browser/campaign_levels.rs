@@ -193,6 +193,6 @@ impl App {
         let found = self.campaign_maps().find(|m| game == HALO2 && stem(m).eq_ignore_ascii_case(&mission.map)).map(|m| m.path.clone());
         let path = found.ok_or_else(|| format!("{} is not on the disc that is open", mission.map))?;
         self.start.ask(Ask::Map(path));
-        Ok(Played { mission, started: false })
+        Ok(Played { mission, started: false, on: None })
     }
 }

@@ -13,7 +13,7 @@ use crate::app::shortcuts::Command;
 use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
 use crate::app::clouds;
 use crate::app::{App, pools};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
@@ -363,7 +363,7 @@ pub(in crate::ui::screens) fn order(cx: &mut Cx<'_, '_>, sky: &Sky, picked: &Pic
         }
         ui.same_line_with_spacing(0.0, space::ICON);
         let off = volume.then_some(sky_list::VOLUME_ALONE);
-        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").tone(Tone::Danger).width(w).off(off).show(ui) {
+        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").width(w).off(off).show(ui) {
             what = Some(Arrange::Remove);
         }
     });

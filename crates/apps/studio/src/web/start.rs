@@ -80,6 +80,14 @@ pub enum Ask {
     StopPack,
     /// Give the visitor this level as that build made it.
     PackedLevel(String),
+    /// Make the open level for the original Xbox (`h2_web::xbox::Ask`, as
+    /// JSON) out of the package `own` when it was made here, with the `files`
+    /// of what else goes in.
+    Xbox { ask: String, own: Option<Own>, files: Vec<(String, Vec<u8>)> },
+    /// End that, and let go of the file that was made.
+    StopXbox,
+    /// Give the visitor the file that was made, under this name.
+    SaveXbox(String),
     /// Let go of the map the browser keeps for the package of this name,
     /// which is gone.
     ForgetMade(String),

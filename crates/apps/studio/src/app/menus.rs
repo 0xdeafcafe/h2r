@@ -22,7 +22,9 @@ use super::graph::Address;
 use super::map_pack::Picture;
 use super::pieces::{Fix, Front, Show};
 use super::screen_kit::ui_kit::input::Input;
-use super::shell::{Doc, LinkPage, Page};
+use super::shell::{Doc, Page};
+#[cfg(feature = "native")]
+use super::shell::LinkPage;
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
 
@@ -354,6 +356,7 @@ impl App {
     pub fn of_menus(&self, page: Page) -> bool {
         match page {
             Page::Doc(Doc::Ui | Doc::Hud) => true,
+            #[cfg(feature = "native")]
             Page::Link(LinkPage::Strings) => !self.menus_labels(),
             Page::Doc(Doc::Tag(id)) => self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"nhdt" | b"wgit")),
             _ => false,
@@ -364,11 +367,6 @@ impl App {
     #[cfg(feature = "native")]
     fn menus_labels(&self) -> bool {
         self.map_text.front
-    }
-
-    #[cfg(not(feature = "native"))]
-    fn menus_labels(&self) -> bool {
-        false
     }
 
     /// `pages` with one tab for all of the workspace's: that of the one in

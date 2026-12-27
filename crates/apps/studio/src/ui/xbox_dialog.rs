@@ -1,18 +1,28 @@
 //! File > Export > Original Xbox (docs/apps/studio/xbox-export.md): what the
 //! file will have of the level and what it will not, a line for each, before
 //! a person says where it goes. What stops it names what to change
-//! (`app::xbox`).
+//! (`app::xbox`). In the browser it says first what the work takes, and
+//! begins when it is told to (`app/browser/xbox.rs`).
 use dear_imgui_rs::{ChildFlags, Key, Ui, WindowFlags};
 
+#[cfg(feature = "native")]
 use super::kit::button::Button;
 use super::kit::feedback::{self, Level};
-use super::kit::menu::{self, Foot};
+use super::kit::menu;
+#[cfg(feature = "native")]
+use super::kit::menu::Foot;
 use super::kit::words;
+#[cfg(feature = "native")]
+use super::file_dialog;
+#[cfg(feature = "native")]
 use super::problems::ProblemsUi;
-use super::{controls, file_dialog, states};
+use super::{controls, states};
 use crate::app::App;
+#[cfg(feature = "native")]
 use crate::app::frame::Drawer;
-use crate::app::xbox::{AREA, State};
+#[cfg(feature = "native")]
+use crate::app::xbox::AREA;
+use crate::app::xbox::{Made, State};
 use crate::theme;
 use crate::ui::kit::tokens as t;
 use ::workspace::xbox::{Check, Fate};
@@ -36,6 +46,34 @@ fn stopped(check: &Check) -> Option<&'static str> {
 }
 
 /// Draws the window while `app.xbox.asks`.
+#[cfg(not(feature = "native"))]
+pub(super) fn modal(ui: &Ui, app: &mut App) {
+    if !app.xbox.asks {
+        return;
+    }
+    if !ui.is_popup_open(POPUP) {
+        ui.open_popup(POPUP);
+    }
+    // A press beside it ends no work: only Cancel and Escape do.
+    let Some(_modal) = controls::auto_dialog(ui, POPUP, None) else { return };
+    let width = controls::dialog_width(ui, WIDTH);
+    let offered = matches!(app.xbox_state(), State::Offered(_));
+    let off = body(ui, app, width);
+    ui.spacing();
+    let does = if offered { "Make the file" } else { "Save to downloads" };
+    match menu::dialog_foot(ui, "xbox-export", does, false, off) {
+        Some(true) if offered => return app.begin_xbox(),
+        Some(true) => app.save_xbox(),
+        Some(false) => {}
+        None if ui.is_key_pressed(Key::Escape) => {}
+        None => return,
+    }
+    app.leave_xbox_export();
+    ui.close_current_popup();
+}
+
+/// Draws the window while `app.xbox.asks`.
+#[cfg(feature = "native")]
 pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
     if !app.xbox.asks {
         return;
@@ -79,6 +117,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
 }
 
 /// Asks where the file goes and writes it. Whether it was written.
+#[cfg(feature = "native")]
 fn save(app: &mut App) -> bool {
     let dialog = file_dialog::FileDialog::new().set_title("Export for the original Xbox").add_filter("Map", &["map"]);
     let Some(path) = dialog.set_file_name(app.xbox_save_name()).save_file() else { return false };
@@ -93,20 +132,41 @@ fn save(app: &mut App) -> bool {
 
 /// What the file is. Why it can't be written yet, if it can't.
 fn body(ui: &Ui, app: &App, width: f32) -> Option<&'static str> {
-    let made = match app.xbox_state() {
+    match app.xbox_state() {
+        #[cfg(not(feature = "native"))]
+        State::Offered(says) => {
+            words::paragraph(ui, &says, t::LABEL, width);
+            let waits = app.xbox_waits();
+            if let Some(why) = waits {
+                feedback::explain(ui, Level::Warning, why, width);
+            }
+            waits
+        }
+        #[cfg(not(feature = "native"))]
+        State::Step(doing, share) => {
+            states::loading_step(ui, doing);
+            feedback::progress(ui, width, Some(share));
+            Some("The level is being made")
+        }
+        #[cfg(feature = "native")]
         State::Working => {
             states::loading_step(ui, "Making the level for the original Xbox");
             // Its width as it will be, so the window does not jump.
             ui.dummy([width, 0.0]);
-            return Some("The level is being made");
+            Some("The level is being made")
         }
         State::Failed(why) => {
             states::failed(ui, "The level was not made", why);
             ui.dummy([width, 0.0]);
-            return Some("The level was not made");
+            Some("The level was not made")
         }
-        State::Done(made) => made,
-    };
+        State::Done(made) => told(ui, made, width),
+    }
+}
+
+/// What came of it: the room it takes, and a line for each thing that is not
+/// there as it is here. Why no file is written of it, if none is.
+fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
     let room: Vec<String> = made.check.gauges.iter().take(2).map(|g| format!("{}: {}", g.what, g.told())).collect();
     words::paragraph(ui, &room.join("     "), t::LABEL, width);
     if made.check.rows.is_empty() {

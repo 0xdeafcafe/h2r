@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 use super::Machine;
 use crate::app::App;
 use crate::devices::{
-    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Shot, Sort, Stage, Stands, Step, Store, Trouble, View,
+    Ask, Beside, Board, Crash, Device, Frame, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Shot, Sort, Stage, Stands, Step, Still, Store, Trouble, View,
 };
 
 fn ago(s: u64) -> Option<SystemTime> {
@@ -86,6 +86,9 @@ fn shot() -> Shot {
     Shot { size: [w, h], rgba: Arc::new(rgba.collect()), serial: 1 }
 }
 
+/// Small pictures as the game draws them.
+pub(crate) const LIVE: View = View::Live { per_s: 14.6, held: false };
+
 /// The game that runs, for four minutes.
 pub(crate) fn live(device: &str, view: View) -> Live {
     let says = [
@@ -106,8 +109,9 @@ pub(crate) fn live(device: &str, view: View) -> Live {
         device: device.into(),
         plays: "Coagulation, Slayer".into(),
         for_s: 246.0,
-        shot: if matches!(view, View::Stills { .. } | View::Live) { shot() } else { Shot::default() },
+        shot: if matches!(view, View::Stills { .. } | View::Live { .. }) { shot() } else { Shot::default() },
         view,
+        still: Still::Unasked,
         paused: false,
         edits: true,
         log: log.collect(),
@@ -232,6 +236,11 @@ impl Machine for Pretend {
                 Ask::Pause { device } | Ask::Resume { device } => {
                     for live in board.live.iter_mut().filter(|l| l.device == device) {
                         live.paused = !live.paused;
+                    }
+                }
+                Ask::Picture { device } => {
+                    for live in board.live.iter_mut().filter(|l| l.device == device) {
+                        live.still = Still::Here(shot());
                     }
                 }
                 Ask::Remove { device, items } => {

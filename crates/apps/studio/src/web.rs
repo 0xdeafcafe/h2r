@@ -407,10 +407,14 @@ mod tests {
 
     #[test]
     fn a_page_the_browser_has_not_got_has_a_row() {
-        use crate::app::shell::LinkPage::*;
-        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Pose, Extract, Films, Strings, Fonts, Make, Git, GenerateLightmaps, Training] {
+        use crate::app::shell::LinkPage::{self, *};
+        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Extract, Films, Make, Git, GenerateLightmaps, Training] {
             assert!(of_page(page).is_some(), "{page:?} says nothing of why it is not there");
         }
-        assert_eq!(of_page(Settings), None);
+        for page in [Settings, Strings] {
+            assert_eq!(of_page(page), None);
+        }
+        assert_eq!(LinkPage::from_key(Strings.key()), Some(Strings));
+        assert!(find("Words typed over a menu or a HUD of the game").is_none());
     }
 }

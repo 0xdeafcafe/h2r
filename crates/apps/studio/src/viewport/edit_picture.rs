@@ -126,6 +126,8 @@ struct Open {
     laid: bool,
     /// How many cells a square of the ground is across, once it is uploaded.
     ground: Option<usize>,
+    /// The sheet's count of its changes when its caves were uploaded.
+    rock: Option<u64>,
     /// The level's own sky and water.
     own: DressStage,
     /// Its own air, over all of it.
@@ -235,6 +237,7 @@ impl Open {
             edited: EditedSurface::default(),
             laid: false,
             ground: None,
+            rock: None,
             own: DressStage::default(),
             air: AirLayer::default(),
             clouds: CloudLayer::default(),
@@ -327,10 +330,16 @@ impl Open {
         let Some(sheet) = sheet else {
             if self.ground.take().is_some() {
                 self.vp.keep_ground(&BTreeSet::new());
+                self.rock = None;
             }
             return;
         };
         let ground = sheet.ground();
+        // The strips at the mouths move with the ground round them.
+        if self.rock != Some(sheet.rev()) && (self.rock.is_some() || !ground.caves().is_empty()) {
+            self.vp.set_ground(gpu.device, ground_picture::ROCK, &ground_picture::rock(ground));
+            self.rock = (!ground.caves().is_empty()).then(|| sheet.rev());
+        }
         let step = if ground.block_ids().count() <= ground_picture::FINE { 1 } else { 2 };
         let whole = self.ground.replace(step) != Some(step);
         if !whole && dug.is_empty() {
@@ -342,7 +351,8 @@ impl Open {
             }
         }
         let at = ground.at();
-        self.vp.keep_ground(&ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect());
+        let cells = ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]);
+        self.vp.keep_ground(&cells.chain([ground_picture::ROCK]).collect());
     }
 
     /// Whether the target was made again, so its texture is another.

@@ -107,7 +107,7 @@ fn acts(cx: &mut Cx<'_, '_>) {
         }
         ui.same_line_with_spacing(0.0, space::WORD);
         let delete = Button::new("structure-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-        if delete.tone(Tone::Danger).width(each).show(ui) {
+        if delete.width(each).show(ui) {
             cx.actions.push(Action::Delete);
         }
     });

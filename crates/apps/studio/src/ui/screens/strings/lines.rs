@@ -4,19 +4,24 @@
 
 use std::cmp::Ordering;
 
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(any(test, feature = "native"))]
+use serde_json::json;
+#[cfg(feature = "native")]
 use studio_proto::method;
 use tags::localization::Language;
 
+#[cfg(feature = "native")]
 use crate::api::Api;
 use crate::app::App;
 use crate::app::string_drafts::{DraftGroup, DraftKey};
 
 /// The most `strings.list` gives at once.
+#[cfg(feature = "native")]
 const CHUNK: usize = 5000;
 /// The most UTF-16 units a string holds: the game's own buffer, which a
 /// save is held to (docs/formats/tags/localization.md).
-pub(super) const MOST: usize = 255;
+pub(super) use crate::app::localized_strings::MAX_TEXT as MOST;
 
 /// One string of a table.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,16 +75,18 @@ pub(super) struct Of {
     pub language: String,
     /// The string writes there have been ([`crate::app::string_drafts`]).
     pub revision: u64,
+    pub source: (u64, u64),
 }
 
 impl Of {
     /// What is open now, in `language`.
     pub(super) fn now(app: &App, language: Language) -> Self {
         Self {
-            map: app.loaded_map().or_else(|| app.session.map_name()).map(str::to_owned),
+            map: map_name(app).map(str::to_owned),
             package: app.patch_package(None),
             language: language.code().to_owned(),
             revision: app.string_drafts.revision(),
+            source: app.strings_source_revision(),
         }
     }
 
@@ -94,12 +101,23 @@ impl Of {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "native")]
+fn map_name(app: &App) -> Option<&str> {
+    app.loaded_map().or_else(|| app.session.map_name())
+}
+
+#[cfg(not(feature = "native"))]
+fn map_name(app: &App) -> Option<&str> {
+    app.loaded_map()
+}
+
+#[cfg(all(test, feature = "native"))]
 thread_local! {
     /// The rows a test gives in the place of a level's.
     pub(super) static GIVEN: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(feature = "native")]
 fn call(app: &mut App, params: Value) -> Result<Value, String> {
     #[cfg(test)]
     if let Some(given) = GIVEN.with_borrow(Clone::clone) {
@@ -109,6 +127,7 @@ fn call(app: &mut App, params: Value) -> Result<Value, String> {
 }
 
 /// Every string of the open level in `of`'s language.
+#[cfg(feature = "native")]
 pub(super) fn read(app: &mut App, of: &Of) -> Result<Vec<Line>, String> {
     let mut lines = Vec::new();
     loop {
@@ -122,6 +141,16 @@ pub(super) fn read(app: &mut App, of: &Of) -> Result<Vec<Line>, String> {
             return Ok(lines);
         }
     }
+}
+
+#[cfg(not(feature = "native"))]
+pub(super) fn read(app: &mut App, of: &Of) -> Result<Vec<Line>, String> {
+    let language = of.language.parse::<Language>().map_err(|why| why.to_string())?;
+    let result = app.strings_list(language)?;
+    if let Some(why) = result["unavailable"].as_str() {
+        return Err(why.to_owned());
+    }
+    Ok(result["strings"].as_array().into_iter().flatten().map(|row| Line::read(row, &of.language)).collect())
 }
 
 /// The lines, by where they are, that hold `find`, of the table at `path`
@@ -213,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_draft_is_of_the_map_the_package_and_the_language_that_are_listed() {
-        let of = Of { map: Some("lockout".into()), package: "mine".into(), language: "de".into(), revision: 3 };
+        let of = Of { map: Some("lockout".into()), package: "mine".into(), language: "de".into(), revision: 3, source: (0, 0) };
         let key = of.key("0x01");
         assert_eq!((key.map.as_str(), key.package.as_str(), key.language.as_str(), key.id.as_str()), ("lockout", "mine", "de", "0x01"));
         assert!(of.group().filter().matches(&key));

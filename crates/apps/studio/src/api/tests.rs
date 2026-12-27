@@ -366,6 +366,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // Devices that are nobody's, one of them with a paused game.
         n if n.starts_with("device.") && !matches!(n, m::DEVICE_BUILD | m::DEVICE_SIGNING) => {
             devices_tests::setup(app);
+            if n == m::DEVICE_PICTURE {
+                app.ask_device(&crate::devices::Ask::Picture { device: "tv".into() }).unwrap();
+                app.poll_devices();
+            }
         }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
@@ -418,7 +422,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
-        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
+        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_CAVE | m::TERRAIN_RESIZE | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         m::TERRAIN_ADJUST => terrain_tests::ramped(api, app),
         m::TERRAIN_AGAIN => terrain_tests::bumpy(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).

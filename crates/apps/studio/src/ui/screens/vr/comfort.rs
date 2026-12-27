@@ -12,7 +12,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens as t;
 use crate::ui::kit::{live, touch};
 use crate::ui::shell::Cx;
 
@@ -139,7 +138,7 @@ fn setting(ui: &Ui, row: &Row, held: &mut Option<(String, f32)>) -> Option<Value
             }
         }
         RowKind::Resolution => {
-            Shown { ink: t::DIM, ..Shown::new(&id, tip, &row.shown(), w) }.show(ui);
+            Shown::new(&id, tip, &row.shown(), w).show(ui);
         }
     });
     to

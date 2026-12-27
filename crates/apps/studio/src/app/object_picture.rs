@@ -312,18 +312,24 @@ impl ObjectPicture {
         picture.filter(|_| self.now)
     }
 
-    /// What a screen says under its picture: why it shows a plainer one in
-    /// place of this, which [`Self::draw`] has not `drawn`, or what the
-    /// picture leaves out.
+    /// What a screen says of its picture: why it shows a plainer one in place
+    /// of this, which [`Self::draw`] has not `drawn`.
     pub(crate) fn said(&self, drawn: bool) -> Option<String> {
         if !self.asked {
             return None;
         }
         match (self.unshown.as_ref().or(self.refused.as_ref().map(|(_, why)| why)), drawn) {
             (Some(why), _) => Some(picture_lacks::plainly(why)),
-            (None, true) => picture_lacks::said(&self.lacks),
+            (None, true) => None,
             (None, false) => Some("Shown plainly while the game's picture is made".to_owned()),
         }
+    }
+
+    /// What the picture that is `drawn` leaves out, each in words. A plainer
+    /// one in its place leaves out nothing of this.
+    pub(crate) fn left_out(&self, drawn: bool) -> &[String] {
+        let own = drawn && self.asked && self.unshown.is_none() && self.refused.is_none();
+        if own { &self.lacks } else { &[] }
     }
 
     /// The size of the picture as it is.
@@ -547,9 +553,9 @@ mod tests {
         let lacks = app.tell_lacks(TagId(0xe000_0001), &lacks);
         let drawn = ObjectPicture { asked: true, lacks, ..ObjectPicture::default() };
         let unshown = ObjectPicture { asked: true, unshown: Some(raw.to_owned()), ..ObjectPicture::default() };
-        let said = [drawn.said(true), drawn.said(false), unshown.said(false)].map(Option::unwrap);
-        assert_eq!(said[0], "Not as in the game: 2 moving layers of a material are not drawn");
-        for line in said {
+        assert_eq!(drawn.left_out(true), ["2 moving layers of a material are not drawn"]);
+        assert!(drawn.said(true).is_none() && drawn.left_out(false).is_empty() && unshown.left_out(true).is_empty());
+        for line in [drawn.said(false), unshown.said(false)].map(Option::unwrap) {
             assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
         }
     }

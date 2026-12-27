@@ -29,7 +29,8 @@ fn patch(id: &str) -> RowKey {
 }
 
 /// `test` on Unsorted, which holds two changes of a tag and a script. Saves
-/// go to `br`, which loads beside it.
+/// go to `br`, which loads beside it. Its changes are a list here: the cards
+/// are tested on a package's own page.
 fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
@@ -37,6 +38,7 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let mut app = changes_app(&t);
     app.open_page("packages").unwrap();
     app.changes_show(SCRATCH).unwrap();
+    app.changes_page.list = true;
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app);
 }
@@ -66,6 +68,9 @@ fn the_page_has_its_packages_its_changes_and_its_tools() {
         assert_eq!(context(app), Some(Context::Changes));
         assert!(app.changes_page.picked().is_empty());
         there(h, &["pane-changes-properties>##changes-pack-band"]);
+        press(h, app, "tools-changes>##changes-list");
+        there(h, &["win:changes-cards", "win:pane-changes-compare"]);
+        assert!(h.scene.find("tools-changes>##changes-view-3").is_err(), "what it is made of is on its own page");
     });
 }
 

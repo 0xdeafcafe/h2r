@@ -8,7 +8,7 @@ use ::workspace::journal::back::{Holds, State, unwind, wrote_since};
 use ::workspace::journal::{self, Change, Journal, Note, Row};
 use hostfs as fs;
 
-use super::read::{Source, key, of_the_level};
+use super::read::{MAP, Source, key, of_the_level};
 use super::{Ask, Choice, Clash, Thing, detail, says};
 use crate::App;
 use crate::app::changes_history::{author, ms_of};
@@ -21,6 +21,21 @@ use crate::app::package_journal::{dir_of, record};
 const POINT: &str = "Save point";
 /// What the point is called that trying something goes back to.
 const TRYING: &str = "Before trying something";
+
+/// The last change of each package that has one.
+pub(super) type Marks = BTreeMap<String, String>;
+
+/// Files that were brought in one after the other.
+#[derive(Clone, Debug)]
+#[cfg_attr(not(feature = "native"), expect(dead_code, reason = "a page brings in no file by its path"))]
+pub(super) struct Batch {
+    /// The save point before the first.
+    point: u64,
+    first: String,
+    more: usize,
+    /// How things stood after the last.
+    marks: Marks,
+}
 
 /// What is said of what waits.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,12 +121,21 @@ impl App {
             },
             Ask::Keep(key) => self.past_verdict(&key, Verdict::Keep),
             Ask::Discard(key) => match self.past_source(&key)? {
-                Source::Point(id) => self.past_points(|points| points.remove(id)),
+                // It is what dropping goes back to.
+                Source::Point(id) if self.past.reading.points.trying().is_some_and(|p| p.id == id) => {
+                    Err("You are trying something from this save point. Keep it or drop it first".into())
+                }
+                Source::Point(id) => self.past_forget(id, true),
                 _ => self.past_verdict(&key, Verdict::Discard),
             },
             Ask::Say { key, words } => self.past_verdict(&key, Verdict::Change(words)),
             Ask::LeaveOut { key, thing, out } => self.past_leave_out(&key, thing, out),
-            Ask::Undo { key, thing: None } | Ask::Again(key) | Ask::Settle(key) => self.past_undo(&key),
+            Ask::Again(key) => match self.past_source(&key)? {
+                Source::Point(id) => self.past_forget(id, false),
+                Source::Review(id) => self.past_review_again(id),
+                _ => self.past_undo(&key),
+            },
+            Ask::Undo { key, thing: None } | Ask::Settle(key) => self.past_undo(&key),
             Ask::Undo { key, thing: Some(thing) } => self.past_undo_part(&key, thing, None),
             Ask::UndoValue { key, thing, value } => self.past_undo_part(&key, thing, Some(value)),
             Ask::BringBack { key, thing } => self.past_bring_back(&key, thing),
@@ -126,7 +150,7 @@ impl App {
     }
 
     pub(super) fn past_source(&self, key: &str) -> Result<Source, String> {
-        self.past.reading.sources.get(key).cloned().ok_or_else(|| "That is not in the history by now".to_owned())
+        self.past.reading.source(key).ok_or_else(|| "That is not in the history by now".to_owned())
     }
 
     /// Package `package`'s folder, which has a journal.
@@ -150,21 +174,23 @@ impl App {
             Source::Unsaved(_) => Err("Save it first: the name goes with what is saved".into()),
             Source::Review(_) => Err("Keep it first: the name goes with what is saved".into()),
             Source::Commit { .. } => Err("A commit keeps the words it was made with".into()),
+            Source::Map(n) => self.past_map_rename(n, words),
         }
     }
 
     /// The changes of `package` that are taken back to undo the entry of
     /// `ids`, or, where it is undone, to do it again: those that undid it.
     pub(super) fn past_going(&mut self, package: &str, ids: &[String]) -> Vec<Change> {
-        let all = self.past_changes(package);
-        let gone = super::read::undone(&all);
-        let by = |id: &String| all.iter().rev().find(|c| c.reverts.as_ref() == Some(id) && !gone.contains(&c.id.as_str()));
-        let mut going: Vec<Change> = if ids.iter().all(|id| gone.contains(&id.as_str())) {
+        // What took them back came after them.
+        let all = self.past_back_to(package, ids.first());
+        let gone = super::read::undone(all.changes());
+        let by = |id: &String| all.changes().rev().find(|c| c.reverts.as_ref() == Some(id) && !gone.contains(c.id.as_str()));
+        let mut going: Vec<Change> = if ids.iter().all(|id| gone.contains(id.as_str())) {
             ids.iter().filter_map(by).cloned().collect()
         } else {
-            all.iter().filter(|c| ids.contains(&c.id)).cloned().collect()
+            all.changes().filter(|c| ids.contains(&c.id)).cloned().collect()
         };
-        going.sort_by_key(|c| all.iter().position(|a| a.id == c.id));
+        going.sort_by_key(|c| all.changes().position(|a| a.id == c.id));
         going
     }
 
@@ -177,6 +203,7 @@ impl App {
             // What an assistant made clashes with the owner's own.
             Source::Review(_) => return self.past_verdict(key, Verdict::Keep),
             Source::Point(_) | Source::Commit { .. } => return Err("There is nothing of it to undo".into()),
+            Source::Map(n) => return self.past_map_undo(n),
         };
         let chosen: BTreeMap<String, bool> = match self.past.details.get(key) {
             Some(detail) => detail.clashes.iter().map(|c| (c.id.clone(), c.takes_back.unwrap_or(false))).collect(),
@@ -196,7 +223,7 @@ impl App {
             self.past_take_back(&package, &going, &|_, _| true, &mut |id, _| chosen.get(id).copied().unwrap_or(false), note)?;
         }
         // Nothing was written where it was all back already.
-        if self.past_changes(&package).last().is_some_and(|c| c.id == last) {
+        if self.past_changes(&package).changes().next_back().is_some_and(|c| c.id == last) {
             self.info("It is as it was already");
         }
         Ok(())
@@ -221,6 +248,13 @@ impl App {
         }
         let source = self.past_source(key)?;
         let since = self.past.shown_key(key) != key;
+        if part.id.starts_with(MAP) {
+            // A map goes back whole.
+            return match source {
+                Source::Map(n) if !since => self.past_map_undo(n),
+                _ => self.past_map_back(&source, key, &part),
+            };
+        }
         let changes = match &source {
             _ if since => Some((part.package.clone(), self.past_later(&source, key, &part.package))),
             Source::Changes { package, ids } => Some((package.clone(), ids.clone())),
@@ -291,6 +325,9 @@ impl App {
         let words = self.past_words(key);
         if let Some(thing) = thing {
             let part = self.past_part(key, thing)?;
+            if part.id.starts_with(MAP) {
+                return self.past_map_back(&source, key, &part);
+            }
             if part.package.is_empty() {
                 return Err("There is nothing of it to bring back".into());
             }
@@ -302,16 +339,16 @@ impl App {
             return self.past_take_back(&part.package, &changes, &only, &mut |_, _| true, note);
         }
         self.past_own_point(&format!("Before going back to: {words}"))?;
-        let mut went = Vec::new();
+        // What packages have for a map goes with it, so the maps are first.
+        let mut went = self.past_maps_go(&source, key, None)?;
         for (package, _) in self.past_packages() {
             let later = self.past_later(&source, key, &package);
             if later.is_empty() {
                 continue;
             }
-            let all = self.past_changes(&package);
-            let dir = self.past_dir(&package)?;
+            let all = self.past_back_to(&package, later.first());
             let before = self.past_state(&package)?;
-            let journal = Journal { changes: all.to_vec(), ..journal::read(&dir)? };
+            let journal = Journal { format: journal::FORMAT, changes: all.changes().cloned().collect() };
             let (after, left) = unwind(&journal, before.clone(), |c| later.contains(&c.id));
             if let Some(why) = left.first() {
                 self.error(format!("Not all of {} went back: {why}", self.package_name(&package)));
@@ -322,6 +359,7 @@ impl App {
             }
         }
         self.past.page.then = None;
+        self.past.reading.forget();
         if went.is_empty() {
             self.info("Everything is already as it was then");
         } else {
@@ -330,22 +368,38 @@ impl App {
         Ok(())
     }
 
+    /// Makes the map `part` is as it was after entry `key`.
+    fn past_map_back(&mut self, source: &Source, key: &str, part: &Thing) -> Result<(), String> {
+        let went = self.past_maps_go(source, key, Some(part))?;
+        self.past.page.then = None;
+        self.past_follow();
+        match went.first() {
+            Some(title) => self.info(format!("{title} is as it was then. That is a new entry, so it can be undone")),
+            None => self.info("It is as it was already"),
+        }
+        Ok(())
+    }
+
     /// The changes of `package` that came after entry `key`.
     pub(super) fn past_later(&mut self, source: &Source, key: &str, package: &str) -> Vec<String> {
-        let all = self.past_changes(package);
-        let after = |id: &String| all.iter().position(|c| c.id == *id).map_or(0, |at| at + 1);
-        let from = match source {
-            Source::Changes { package: of, ids } if of == package => ids.last().map_or(0, after),
-            Source::Point(id) => match self.past.reading.points.get(*id).and_then(|p| p.marks.get(package)) {
-                Some(mark) => after(mark),
-                None => 0,
-            },
-            _ => {
-                let at = self.past.book.as_ref().and_then(|b| b.entry(key)).map_or(0, |e| e.at);
-                all.iter().position(|c| ms_of(&c.at).unwrap_or(0) > at).unwrap_or(all.len())
-            }
+        // The change it came right after, where that is known by its id.
+        let mark = match source {
+            Source::Changes { package: of, ids } if of == package => Some(ids.last().cloned()),
+            Source::Point(id) => Some(self.past.reading.points.get(*id).and_then(|p| p.marks.get(package)).cloned()),
+            _ => None,
         };
-        all[from.min(all.len())..].iter().map(|c| c.id.clone()).collect()
+        let ids = |changes: &mut dyn Iterator<Item = &Change>| changes.map(|c| c.id.clone()).collect::<Vec<String>>();
+        if let Some(mark) = mark {
+            let all = self.past_back_to(package, mark.as_ref());
+            let from = mark.and_then(|id| all.changes().position(|c| c.id == id)).map_or(0, |at| at + 1);
+            return ids(&mut all.changes().skip(from));
+        }
+        let at = self.past.book.as_ref().and_then(|b| b.entry(key)).map_or(0, |e| e.at);
+        let later = |c: &&Change| ms_of(&c.at).unwrap_or(0) > at;
+        // One that is not later has to be there to know that all are.
+        let known = self.past.reading.journals.get(package).and_then(|k| k.changes().next().filter(|c| !later(c)).map(|c| c.id.clone()));
+        let all = self.past_back_to(package, known.as_ref());
+        ids(&mut all.changes().skip_while(|c| !later(c)))
     }
 
     /// [`take_back`] of `changes` of `package`, written as one change.
@@ -395,7 +449,7 @@ impl App {
             }
             were.push((file, held));
         }
-        let had = self.past_changes(package).len();
+        let had = self.past_changes(package).changes().len();
         if !rows.is_empty() {
             package_doc::restore(&data, package, &puts, Some(&after.manifest)).map_err(|e| e.to_string())?;
         }
@@ -410,7 +464,9 @@ impl App {
             record(package, &dir, note, rows)?;
             self.packages_changed();
         }
-        if let Some(made) = self.past_changes(package).get(had).map(|c| c.id.clone()) {
+        let names: Vec<String> = files.iter().map(|f| f.file.clone()).collect();
+        self.sound_files_back(package, &names)?;
+        if let Some(made) = self.past_changes(package).changes().nth(had).map(|c| c.id.clone()) {
             self.past_made(package, &made);
         }
         Ok(true)
@@ -422,8 +478,7 @@ impl App {
         self.past.page.then = None;
         self.past.reading.forget();
         self.past_follow();
-        let of = |source: &Source| matches!(source, Source::Changes { package: of, ids } if of == package && ids.iter().any(|i| i == id));
-        let found = self.past.reading.sources.iter().find(|(_, source)| of(source)).map(|(key, _)| key.clone());
+        let found = self.past.reading.journals.get(package).and_then(|k| k.holding(id)).map(|(entry, _)| entry.key.clone());
         self.past.pick(Some(found.unwrap_or_else(|| key(package, id))));
     }
 
@@ -462,6 +517,13 @@ impl App {
         Ok(())
     }
 
+    /// Takes save point `id` off the list, or puts it back. It stays picked.
+    fn past_forget(&mut self, id: u64, off: bool) -> Result<(), String> {
+        self.past_points(|points| points.forget(id, off))?;
+        self.past_follow();
+        Ok(())
+    }
+
     /// Saves everything and names this moment; `trying` where it is one that
     /// something is tried from.
     fn past_point(&mut self, words: &str, trying: bool) -> Result<(), String> {
@@ -492,17 +554,77 @@ impl App {
     /// A point ick makes by itself before something big, where anything
     /// changed since the last one.
     pub fn past_own_point(&mut self, words: &str) -> Result<(), String> {
+        match self.past_moment() {
+            Some((at, marks)) if !marks.is_empty() => self.past_point_of(words, at, marks).map(drop),
+            _ => Ok(()),
+        }
+    }
+
+    /// This moment, for a point of it: when it is, and the last change of
+    /// each package.
+    fn past_moment(&mut self) -> Option<(u64, Marks)> {
         if self.past.fixed {
-            return Ok(());
+            return None;
         }
-        self.past_follow();
-        let marks = self.past_marks();
-        if marks.is_empty() || self.past.reading.points.all.last().is_some_and(|p| p.marks == marks) {
-            return Ok(());
+        self.past_points_read();
+        Some((crate::app::dates::now_ms(), self.past_marks()))
+    }
+
+    /// The point of ick's own for a moment. `None` where the last one is of
+    /// the same.
+    fn past_point_of(&mut self, words: &str, at: u64, marks: Marks) -> Result<Option<u64>, String> {
+        if self.past.reading.points.last().is_some_and(|p| p.marks == marks) {
+            return Ok(None);
         }
-        self.past_points(|points| {
-            points.add(words, crate::app::dates::now_ms(), true, marks);
-        })
+        let mut id = 0;
+        self.past_points(|points| id = points.add(words, at, true, marks))?;
+        Ok(Some(id))
+    }
+
+    /// Does `work`, and where that went well leaves a save point of the
+    /// moment before it. One that cannot be written is said, and undoes
+    /// nothing.
+    pub(crate) fn past_around<T, E>(&mut self, words: &str, work: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let before = self.past_moment();
+        let done = work(self)?;
+        if let Some((at, marks)) = before
+            && let Err(why) = self.past_point_of(words, at, marks)
+        {
+            self.error(format!("No save point was made: {why}"));
+        }
+        self.past.reading.forget();
+        Ok(done)
+    }
+
+    /// [`Self::past_around`] for `work` that brings `file` into a package.
+    /// Files that come one after the other, with nothing else changed between
+    /// them, have the point of the first.
+    #[cfg(feature = "native")]
+    pub(crate) fn past_brings<T, E>(&mut self, file: &Path, work: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let before = self.past_moment();
+        let done = work(self)?;
+        let Some((at, marks)) = before else { return Ok(done) };
+        let after = self.past_marks();
+        let batch = self.past.reading.batch.take();
+        let same = |b: &Batch| b.marks == marks && self.past.reading.points.get(b.point).is_some_and(|p| p.by_itself && !p.forgotten);
+        let made = match batch.filter(same) {
+            Some(b) => {
+                let more = b.more + 1;
+                let words = format!("Before {} and {more} more were brought in", b.first);
+                self.past_points(|points| points.says(b.point, &words)).map(|()| Some(Batch { more, marks: after, ..b }))
+            }
+            None => {
+                let first = file.file_name().map_or_else(|| "a file".to_owned(), |n| n.to_string_lossy().into_owned());
+                let point = self.past_point_of(&format!("Before {first} was brought in"), at, marks);
+                point.map(|point| point.map(|point| Batch { point, first, more: 0, marks: after }))
+            }
+        };
+        match made {
+            Ok(batch) => self.past.reading.batch = batch,
+            Err(why) => self.error(format!("No save point was made: {why}")),
+        }
+        self.past.reading.forget();
+        Ok(done)
     }
 
     /// [`Self::past_own_point`] for what goes on without one: a point that
@@ -523,6 +645,7 @@ impl App {
             Source::Review(id) => return self.past_open_review(id),
             Source::Changes { package, .. } | Source::Commit { package, .. } => package,
             Source::Point(_) => return Err("A save point is of everything".into()),
+            Source::Map(n) => return self.past_map_open(n),
         };
         let at = self.past.page.thing;
         let id = self.past_part(key, at).or_else(|_| self.past_part(key, 0)).ok().map(|t| t.id);
@@ -534,7 +657,7 @@ impl App {
     }
 
     /// What clashes with taking `changes` of `package` back.
-    pub(super) fn past_clashes(&self, package: &str, changes: &[Change], state: &State) -> Vec<Clash> {
+    pub(super) fn past_clashes(&mut self, package: &str, changes: &[Change], state: &State) -> Vec<Clash> {
         let Ok(dir) = self.past_dir(package) else { return Vec::new() };
         let mut found: Vec<(String, Row)> = Vec::new();
         let mut trial = state.clone();
@@ -547,7 +670,9 @@ impl App {
         if found.is_empty() {
             return Vec::new();
         }
-        let journal = journal::read(&dir).unwrap_or_default();
+        // Those after it are all that is looked through.
+        let all = self.past_back_to(package, changes.first().map(|c| &c.id));
+        let journal = Journal { format: journal::FORMAT, changes: all.changes().cloned().collect() };
         let clash = |(id, row): (String, Row)| {
             let of = says::of_row(&row);
             let since = id.split_once('/').and_then(|(change, _)| wrote_since(&journal, change, &row));
