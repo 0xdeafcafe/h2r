@@ -1982,7 +1982,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:screen_progress", 25, 5285),
         ("host:saved_game_screens", 37, 2685),
         ("host:screen_widgets", 32, 3368),
-        ("host:simulation_boundary", 158, 11633),
+        ("host:simulation_boundary", 160, 12359),
         ("host:havok_convex_shape", 28, 3861),
         ("host:havok_simulation_island", 20, 3385),
         ("host:havok_world_listeners", 12, 1397),
@@ -2437,6 +2437,16 @@ fn only_the_table_callbacks_leave_the_shared_image() {
                 assert!(graph.functions[caller].targets.contains(&callee));
             }
             assert!(expected.insert(callee));
+        }
+        // The payload functions take zlib and its two allocator callbacks along.
+        if feature == "host:simulation_boundary" {
+            let (start, end) = emit::pruned::ZLIB;
+            let zlib: Vec<u32> = graph.functions.range(start..end).map(|(&entry, _)| entry).collect();
+            assert_eq!(zlib.len(), 51);
+            for entry in zlib.into_iter().chain([0x24f850, 0x24f880]) {
+                assert!(expected.insert(entry));
+                expected_bytes += graph.functions[&entry].bytes;
+            }
         }
         // A callback can lose its last incoming edge when its Rust caller
         // becomes native. Pin these absent bodies and the exact secondary

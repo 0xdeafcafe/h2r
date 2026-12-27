@@ -38,7 +38,9 @@ workspace_library(
     package = "sim-net",
     tree = ":lib-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:flate2",
+    ],
 )
 
 workspace_test(
@@ -51,5 +53,27 @@ workspace_test(
     package = "sim-net",
     tree = ":test-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:flate2",
+        "//crates/recompiler/ir:ir",
+        "//crates/runtime/lifted:lifted",
+    ],
+)
+
+workspace_test(
+    name = "payload",
+    crate = "payload",
+    crate_root = "crates/engine/sim-net/tests/payload.rs",
+    description = "Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements",
+    features = [],
+    manifest = "crates/engine/sim-net",
+    package = "sim-net",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:flate2",
+        "//crates/recompiler/ir:ir",
+        "//crates/runtime/lifted:lifted",
+        ":sim-net",
+    ],
 )

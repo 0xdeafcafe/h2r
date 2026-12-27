@@ -253,8 +253,7 @@ Same envelope as the MOTD, validated by the download-complete callback
 - `u32` BE at offset 0x10 = inflated size, must equal exactly
   **`0x162cc0`** (1,457,344) (`cmp`/`jne` at `0x001942cf`) - the only content
   validation on the downloaded bytes.
-- zlib stream from offset 0x14 (inflate wrapper `0x00199740` → `0x002cb5b0`,
-  zalloc `0x0024f850` / zfree `0x0024f880`, "zlib pool" string `0x004544f0`),
+- zlib stream from offset 0x14 (`0x00199740`, Rust: `crates/engine/sim-net/src/payload.rs`),
   inflated into a pooled buffer, then saved to the local cache by
   `0x00193ff0`.
 

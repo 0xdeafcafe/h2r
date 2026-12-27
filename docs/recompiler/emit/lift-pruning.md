@@ -259,9 +259,9 @@ writes the plan's replaced list in the form `--replaced` reads.
 
 ### Cold ranges
 
-`prune::keep_cold` ignores stored pointers and discovery roots inside cold ranges. Kept edges still reach in. The
-default `emit::pruned::COLD` is empty because the CRT initialiser table alone reaches D3D's `0x3f76e0` from
-`0x2d1d0b`. Dropped code without an owning point has root 0 in the pruned table.
+`prune::keep_cold` ignores stored pointers and discovery roots inside cold ranges. Kept edges still reach in.
+`emit::pruned::COLD` holds zlib, whose table of compression routines (`0x44f970`) only zlib reads. D3D is not in it,
+because the CRT initialiser table alone reaches D3D's `0x3f76e0` from `0x2d1d0b`. Dropped code without an owning point has root 0 in the pruned table.
 
 Boot's `RETAIL_GAPS` covers
 [voice transforms and audio kernels](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)

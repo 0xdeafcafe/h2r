@@ -72,9 +72,11 @@ loop: `0x12d0cf` (`0x12d0a0`), `0x12e0d6` (`0x12e0c0`) and `0x12e15b`
 in the cache allocator's blocking retry (`0x12d400`, and its inlined copies
 in the callers listed above): try `0x12d2f0`, pump the cache with
 `0x12c600` up to a count, then until a timeout `KickOff`, the peek and
-`SwitchToThread` (`0x2d2084`) between tries. All 14 of those waits
-(`0x12d4e3`, `0x6a927`, `0x80ebf`, `0x124292`, `0x19963b`, `0x1997c7`,
-`0x86381`, `0x8643d`, `0x8c887`, `0x146f0e`, `0x18f30f`, `0x1941e7`,
+`SwitchToThread` (`0x2d2084`) between tries. The payload packer and
+unpacker (`0x1995a0`, `0x199740`) are Rust and allocate nothing from the
+cache (`crates/engine/sim-net/src/payload.rs`). The other 12 waits
+(`0x12d4e3`, `0x6a927`, `0x80ebf`, `0x124292`, `0x86381`, `0x8643d`,
+`0x8c887`, `0x146f0e`, `0x18f30f`, `0x1941e7`,
 `0x194357`, `0x1561eb`) are `before` hooks that yield the thread and resume
 at the `jmp` after the yield's call, so the kick and the peek never run
 (`crates/hooking/guest-layout/src/points/cache_wait.rs`, installed by

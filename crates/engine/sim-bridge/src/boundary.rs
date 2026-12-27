@@ -46,11 +46,14 @@ mod mixed12;
 mod mixed21;
 mod mixed28;
 mod movement;
+mod payloads;
 mod rules;
 mod sessions;
 mod simulation;
 
 pub static SITES: &[Site] = &[
+    site(0x001995a0, 407, 0x47db1cf70aef3331, payloads::pack, &[]),
+    site(0x00199740, 319, 0x9d962b92ed1d4a9b, payloads::unpack, &[]),
     site(0x00214ed0, 60, 0x525ca14d5e103f30, port24::cache_file_get_maximum_size, &[]),
     site(0x002ddcc0, 6, 0x2c69e90c0e4b72b5, port24::get_collision_spheres, &[]),
     site(0x00320c24, 34, 0x4b23975ac6aa35ef, port24::unwind_handler, &[]),

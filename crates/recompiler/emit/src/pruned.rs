@@ -106,10 +106,14 @@ impl GapAudit {
 
 /// Code the image holds that nothing live runs, `[start, end)`
 /// (docs/recompiler/emit/lift-pruning.md, "Cold ranges"). Only a call from kept code
-/// keeps a function in one. Empty: the guest D3D library is reached through
-/// stored pointers at start-up (the CRT's initialiser table calls
+/// keeps a function in one. The guest D3D library is not here: it is reached
+/// through stored pointers at start-up (the CRT's initialiser table calls
 /// `0x3f76e0` from `0x2d1d0b`), which a cold range does not count.
-pub const COLD: &[(u32, u32)] = &[];
+pub const COLD: &[(u32, u32)] = &[ZLIB];
+
+/// zlib. Its table of compression routines at `0x44f970` stores pointers into
+/// it, and only zlib reads that table.
+pub const ZLIB: (u32, u32) = (0x002c_b510, 0x002d_07f2);
 
 impl Replaced {
     /// The keep set ([`analyze::prune::keep_libraries`]): the replaced

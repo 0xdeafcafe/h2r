@@ -10287,6 +10287,11 @@ dependencies = [
 [[package]]
 name = "sim-net"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ir",
+ "lifted",
+]
 
 [[package]]
 name = "sim-objects"

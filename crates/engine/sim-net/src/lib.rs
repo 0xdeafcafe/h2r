@@ -22,6 +22,7 @@ pub mod online_error_conditions;
 pub mod online_messages;
 pub mod online_tasks;
 pub mod replication_packet_budget;
+pub mod payload;
 pub mod socket_options;
 pub mod time_synchronize_message;
 pub mod transport_address;

@@ -286,8 +286,8 @@ It never shipped in a mode anyone used, like the rest of section 1.3.
   attempt count at view `+0x90`, allocates a `0x80000` byte and a
   `0x40000` byte buffer (`0x0012d2f0`, retrying up to 30 times), then
   `0x00086800` passes the game-state block (`*0x004e6080`) and the
-  `0x40000` buffer to `0x001995a0` (which allocates a `0x4B000` work
-  area; [guess] a compressor, level 9) and queues the result in pieces of
+  `0x40000` buffer to `0x001995a0` (zlib at level 9, Rust:
+  `crates/engine/sim-net/src/payload.rs`) and queues the result in pieces of
   at most `0x400` bytes as type 1 records. It then calls the game-state
   table entry at `0x0046e330` with 0, the same table the update's
   `+0x403C` flag calls (1.3).

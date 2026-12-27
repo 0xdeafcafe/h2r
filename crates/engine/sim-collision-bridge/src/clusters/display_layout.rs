@@ -51,7 +51,7 @@ const UI_LANGUAGE: u32 = 0x0011_cae0;
 const SIZE_LOOKUP: u32 = 0x0021_350e;
 const SURFACE_RELEASE: u32 = 0x0021_357d;
 const SURFACE_ALLOC: u32 = 0x0012_d400;
-const SURFACE_FIT: u32 = 0x0019_9740;
+const SURFACE_UNPACK: u32 = 0x0019_9740;
 const NOTICE_SHOW: u32 = 0x0022_38f4;
 
 /// `test r8, r8`: SF, ZF and PF of the byte, CF and OF clear.
@@ -129,7 +129,7 @@ pub mod refresh {
                 push(c, g, v)?;
                 let v = g.u32(rel(c.ebp, 0x0c))?;
                 push(c, g, v)?;
-                call(c, g, SURFACE_FIT, AFTER_FIT)
+                call(c, g, SURFACE_UNPACK, AFTER_FIT)
             }
             AFTER_FIT => {
                 test8_flags(c, c.eax);
@@ -404,6 +404,6 @@ pub const CALLEES: &[(u32, &str)] = &[
     (SIZE_LOOKUP, "display-size-lookup"),
     (SURFACE_RELEASE, "display-surface-release"),
     (SURFACE_ALLOC, "display-surface-alloc"),
-    (SURFACE_FIT, "display-surface-fit"),
+    (SURFACE_UNPACK, "display-surface-unpack"),
     (NOTICE_SHOW, "display-notice-show"),
 ];

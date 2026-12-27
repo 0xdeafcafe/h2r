@@ -10,6 +10,12 @@ status = "in progress"
 doc = ["live/netcode-options.md"]
 
 [dependencies]
+flate2 = "1"
+
+[dev-dependencies]
+# tests/payload.rs: the original the payloads are compared with.
+lifted = { path = "../../runtime/lifted" }
+ir.workspace = true
 
 [lints]
 workspace = true
