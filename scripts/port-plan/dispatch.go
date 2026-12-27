@@ -9,16 +9,35 @@ import (
 	"strings"
 )
 
-// The pinned converter is approved for seven result words only. The public
-// signature alone cannot establish that every host call in the body fits.
-// Only accept the emitter's known spelling, including on lines with two calls.
-func supportedDispatch(line string) bool {
+// Match the exact inline frames accepted by Bridge::dispatch_frame. Width
+// alone cannot distinguish a tail transfer or live x87 inputs.
+func supportedDispatch(line string, wide bool) bool {
 	for {
 		_, rest, found := strings.Cut(line, "dispatch_words")
 		if !found {
 			return true
 		}
-		if !strings.HasPrefix(rest, "::<7>(") {
+		width, call, ok := strings.Cut(rest, ">(")
+		if !ok || (width != "::<7" && !(wide && width == "::<39")) {
+			return false
+		}
+		params, _, ok := abiFields("(" + call)
+		if !ok || len(params) != 2 || !strings.HasPrefix(params[1], "&[") {
+			return false
+		}
+		words, suffix, ok := abiFields(params[1][1:])
+		if !ok || suffix != "" || len(words) < 10 {
+			return false
+		}
+		if len(words) > 10 && words[10] != "0u32" && words[10] != "32u32" {
+			return false
+		}
+		if width == "::<7" {
+			if len(words) > 12 {
+				return false
+			}
+		} else if len(words) != 47 || words[12] != "0x10000_u32" ||
+			words[13] != words[4] || words[14] != "u32::MAX" {
 			return false
 		}
 		line = rest
@@ -27,7 +46,7 @@ func supportedDispatch(line string) bool {
 
 // A file can contain many entries. Bound each scan by the next indexed
 // declaration and read each file once, including callees outside discovery.
-func screenDispatch(root *os.Root, index, entries map[string][]string) (map[string]string, map[string]bool, error) {
+func screenDispatch(root *os.Root, index, entries map[string][]string, wide bool) (map[string]string, map[string]bool, error) {
 	type start struct {
 		va   string
 		line int
@@ -64,7 +83,7 @@ func screenDispatch(root *os.Root, index, entries map[string][]string) (map[stri
 			body := lines[item.line:end]
 			declarations[item.va] = strings.Join(body[:min(len(body), 32)], " ")
 			for _, line := range body {
-				if !supportedDispatch(line) {
+				if !supportedDispatch(line, wide) {
 					unsupported[item.va] = true
 					queue = append(queue, item.va)
 					break

@@ -6,16 +6,38 @@ import (
 	"testing"
 )
 
+const plainCall = "host.dispatch_words::<7>(target, &[a,b,c,d,stack,bp,si,di,ret,pop])?;"
+
 func TestDispatchWidths(t *testing.T) {
-	const call = "host.dispatch_words::<7>(target, args)?;"
+	const call = plainCall
 	for _, line := range []string{"", call, call + call} {
-		if !supportedDispatch(line) {
+		if !supportedDispatch(line, false) {
 			t.Errorf("refused %q", line)
 		}
 	}
 	for _, width := range []string{"0", "6", "10", "13", "39", "42", "70", "N"} {
-		if supportedDispatch(call + "host.dispatch_words::<" + width + ">(target, args)?;") {
+		if supportedDispatch(call+"host.dispatch_words::<"+width+">(target, args)?;", true) {
 			t.Errorf("accepted width %s", width)
+		}
+	}
+}
+
+func TestCompleteXMMFrame(t *testing.T) {
+	wide := "host.dispatch_words::<39>(target, &[a,b,c,d,stack,bp,si,di,ret,pop,0u32,0u32,0x10000_u32,stack,u32::MAX" + strings.Repeat(",lane", 32) + "])?;"
+	if !supportedDispatch(plainCall+wide, true) || supportedDispatch(wide, false) {
+		t.Fatal("only allow complete frames with both result ledgers")
+	}
+	for _, invalid := range []string{
+		strings.Replace(wide, "u32::MAX", "0xffff_u32", 1),
+		strings.Replace(wide, "0x10000", "0x30000", 1),
+		strings.Replace(wide, "0x10000", "0x10001", 1),
+		strings.Replace(wide, "stack", "other", 1),
+		strings.Replace(wide, ",lane", "", 1),
+		strings.Replace(wide, "0u32,", "1u32,", 1),
+		strings.Replace(plainCall, "pop]", "pop,0u32,0u32,0x20000_u32,stack]", 1),
+	} {
+		if supportedDispatch(wide+invalid, true) {
+			t.Errorf("accepted %s", invalid)
 		}
 	}
 }
@@ -46,7 +68,7 @@ func TestInstallDispatchWidth(t *testing.T) {
 	})
 	t.Run("seven words", func(t *testing.T) {
 		c := coverageFixture()
-		c.replace(t, c.export, "game.rs", "\npub fn plain", " host.dispatch_words::<7>(target, args)?; }\npub fn plain")
+		c.replace(t, c.export, "game.rs", "\npub fn plain", " "+plainCall+" }\npub fn plain")
 		discovery, export, tree, out := c.write(t)
 		if err := generate(discovery, export, tree, out); err != nil {
 			t.Fatal(err)

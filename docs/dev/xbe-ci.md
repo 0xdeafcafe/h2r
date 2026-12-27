@@ -117,14 +117,15 @@ even a direct entry lifted. When an export includes both
 `results-xmm.tsv` and `lane-access.tsv`, installation fails if the
 original instructions can write a lane reported as unchanged.
 An absent access row grants no permission to omit inputs.
-The installer allows only seven result words per host call. It checks the
-entire generated body of each entry and its linked Rust callees, including
-those outside the discovery graph. Any other dispatch width leaves the
-caller lifted and counts as `unsupported_host_dispatch_width`.
-The bridge also tests a complete 32-lane XMM frame. It loads and returns raw
-words in register order and rejects missing lanes, tail transfers and live x87
-values. Wide calls remain disabled in the installer until the converter and
-the callee read sets are verified.
+The installer checks each generated body and its linked Rust callees, including
+those outside the discovery graph. It accepts plain seven-word host results
+and, with both result ledgers, a 39-word result for a complete XMM frame.
+The wide frame must carry all 32 input lanes, name the supplied stack pointer
+as its return slot and have no x87 values or tail transfer. The bridge
+returns the raw lanes in register order. Partial masks, extended seven-word
+frames and unsupported shapes keep the caller lifted and count as
+`unsupported_host_dispatch_width`. Entry signatures and host targets
+still need separate approval.
 
 The dispatch input `job` defaults to `all`. Both export modes skip the
 separate unmodified boot job when selected individually. Each checks

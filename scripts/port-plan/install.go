@@ -88,7 +88,7 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	var arms, sites, ledger bytes.Buffer
 	installed := map[string]bool{}
 	fmt.Fprintln(&ledger, "entry\tstatus\tsymbol\treason")
-	declarations, unsupported, err := screenDispatch(root, index, entries)
+	declarations, unsupported, err := screenDispatch(root, index, entries, proofs != nil && lanes != nil)
 	if err != nil {
 		return err
 	}
