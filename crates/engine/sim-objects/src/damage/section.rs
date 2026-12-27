@@ -497,6 +497,9 @@ pub async fn state<H: Callout + Send>(
         or_u32(h, InstanceFrame::FLAGS.at(frame), FRAME_BLOCK);
     }
     let flags = h.read_u32(flags_at);
+    // da374 loads the table before either barrel call. The detonation
+    // below sees that same pointer even if a call changed the global.
+    let objects = h.read_u32(super::owner_chain::global::OBJECTS);
     if flags & flag::BARREL_MARK != 0 {
         let pass = u32::from(flags & flag::BARREL_MARK_OFF == 0);
         barrel(h, object, pass, BARREL_MARK, "damage state barrel mark 100390").await;
@@ -511,7 +514,12 @@ pub async fn state<H: Callout + Send>(
         if t & 0x1c != 0 {
             h.call("damage state detached 10d4e0", GuestCall::new(DETACHED).edx(object)).await;
         } else if t & 0x20 != 0 {
-            h.call("damage state detonate fc330", GuestCall::new(DETONATE).args([object, 0, 0])).await;
+            let c = GuestCall::new(DETONATE)
+                .ebx(entry)
+                .esi((object & 0xffff).wrapping_mul(Header::SIZE))
+                .edi(objects)
+                .args([object, 0, 0]);
+            h.call("damage state detonate fc330", c).await;
         }
     }
     let header = h.header(o);
@@ -548,7 +556,7 @@ pub async fn state<H: Callout + Send>(
             let b = h.body(o);
             if h.field(b, ObjectCore::BODY_FLAGS) & KILLED == 0 {
                 if h.call("damage state root flag b9d20", GuestCall::new(ROOT_FLAG).eax(object)).await.eax & 0xff != 0 {
-                    h.call("damage state wake bef30", GuestCall::new(WAKE).args([object, 1, 0, 0, 0])).await;
+                    h.call("damage state wake bef30", GuestCall::new(WAKE).ebx(entry).args([object, 1, 0, 0, 0])).await;
                 }
                 or_u32(h, ObjectCore::BODY_FLAGS.at(b), KILLED);
                 h.call("damage state announce b8b70", GuestCall::new(ANNOUNCE).esi(object)).await;

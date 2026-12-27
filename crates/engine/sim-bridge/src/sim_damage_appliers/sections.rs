@@ -18,10 +18,10 @@
 //! | `d9d60` state effect | `eax` the flags `>> 20` (`al` bit 0), `ecx`, `edx` object; stack: effect, owner | none |
 //! | `100390`, `1003e0` barrel | `eax` weapon, `ecx` flag | none |
 //! | `10d4e0` detached | `edx` object | none |
-//! | `fc330` detonate | stack: object, 0, 0 | none |
+//! | `fc330` detonate | `ebx` state entry, `esi` header offset, `edi` objects table, stack: object, 0, 0 | none |
 //! | `db110` object test | stack: object, 0 or 1, 0 | `al` |
 //! | `d6800` depletion | stack: object, owner, 1, 0 | none |
-//! | `b9d20` root flag, `b8b70` announce, `bef30` wake | `eax` / `esi` object; stack: object, 1, 0, 0, 0 | `al` |
+//! | `b9d20` root flag, `b8b70` announce, `bef30` wake | `eax` / `esi` object, wake takes `ebx` state entry and stack: object, 1, 0, 0, 0 | `al` |
 //! | `b7360`, the seat callback `[[0x467840]]`, `1e6980` request | `eax` child; stack: child, block; `eax` request, stack: two words | `al` |
 //! | `baff0` nearest | `eax` object, `ebx`, `edi` two vectors, `esi` point; stack: point | the vectors |
 //! | `30bf0`, `322bd8`, `badc0` | `eax` vector / `st0` / `eax` object; stack: 3 | `xmm0` / `st0` / `eax` |
