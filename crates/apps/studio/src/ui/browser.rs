@@ -28,7 +28,7 @@ mod areas {
 }
 pub mod kit;
 /// New from this.
-mod bring;
+pub(crate) mod bring;
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
@@ -42,7 +42,6 @@ mod new_map_dialog;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
-#[path = "browser/pose.rs"]
 mod pose;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
@@ -67,6 +66,7 @@ pub mod tags;
 pub mod toast;
 /// Where the faces picked take their part of the picture from.
 pub(crate) mod uv;
+mod xbox_dialog;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -169,6 +169,7 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
         new_map_dialog::modal(ui, app, &mut actions);
+        xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);
@@ -243,6 +244,7 @@ impl Studio {
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
+            _ if screens::fonts::has_keys(app) => Context::Fonts,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -311,7 +313,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

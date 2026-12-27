@@ -25,7 +25,7 @@ use tags::anim_keys::Kind;
 use super::model::free;
 use crate::app::pose::{Angle, Character, RigBench, RigPane, Space, Step, Tool as Does};
 use crate::app::pose_stage::Quality;
-use crate::app::shell::{LinkPage, Page};
+use crate::app::shell::{Dest, LinkPage, Page};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, frame, pose_ik, stage_light};
 use crate::theme;
@@ -595,8 +595,11 @@ impl Screen for Rig {
             Who::NoSource => {
                 let act = Some(("Open Home", "Goes to where a game or a level is opened", Bound::Shell(Command::Home)));
                 if feedback::empty_keyed(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
-                    cx.actions.push(Action::ShowHome);
+                    cx.actions.push(Action::Go(Dest::Key("home".into())));
                 }
+            }
+            Who::Coming => {
+                feedback::empty(ui, "rig-comes", Icon::Players, "He is on his way", "He is read from the disc", None, room);
             }
             Who::Nobody => theme::inset_pane(ui, "##rig-choose", room, || pose::choose(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose)),
             Who::Away(c, why) => {

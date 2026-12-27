@@ -8,7 +8,8 @@
 //! Every edit is a new copy of the file's bytes ([`font::patch::apply`],
 //! [`font::edit`]) and one undo step; nothing is written until Save, which
 //! writes the edited file where it is asked to (never over a disc image,
-//! never inside a Git checkout).
+//! never inside a Git checkout). The browser build reads the open disc's a
+//! font at a time and saves one as a download (`app/browser/fonts.rs`).
 //!
 //! - Pixels: a glyph is edited on an [`EditBox`] (the line's height, the
 //!   pen's width) as RGBA, painted with `bitmap_edit`'s brush, then trimmed
@@ -74,6 +75,7 @@ impl Origin {
 
     /// A path as an origin: a directory is a folder, a file that parses as
     /// a font is one font, anything else a disc image.
+    #[cfg(feature = "native")]
     pub fn of(path: &Path) -> Origin {
         if path.is_dir() {
             return Origin::Folder(path.to_path_buf());
@@ -94,7 +96,7 @@ pub struct Listed {
     pub slots: Vec<usize>,
 }
 
-fn table_lines(b: &[u8]) -> Vec<String> {
+pub(super) fn table_lines(b: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(b)
         .split(['\r', '\n'])
         .map(str::trim)
@@ -103,7 +105,7 @@ fn table_lines(b: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn with_slots(table: &[String], files: Vec<(String, u64)>) -> Vec<Listed> {
+pub(super) fn with_slots(table: &[String], files: Vec<(String, u64)>) -> Vec<Listed> {
     let mut out: Vec<Listed> = files
         .into_iter()
         .map(|(name, bytes)| Listed {
@@ -121,15 +123,24 @@ fn with_slots(table: &[String], files: Vec<(String, u64)>) -> Vec<Listed> {
     out
 }
 
+/// The font the game calls first, else the first there is.
+pub fn front(list: &[Listed]) -> Option<&str> {
+    let named = list.iter().filter_map(|f| f.slots.first().map(|slot| (slot, f))).min_by_key(|(slot, _)| **slot);
+    named.map(|(_, f)| f).or(list.first()).map(|f| f.name.as_str())
+}
+
+#[cfg(feature = "native")]
 fn open_disc(path: &Path) -> Result<xiso::Xiso<std::io::BufReader<std::fs::File>>, String> {
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     xiso::Xiso::open(std::io::BufReader::new(f)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+#[cfg(feature = "native")]
 const DISC_FONTS: &str = "/maps/fonts/";
 
 /// The fonts `origin` holds: every file but the `.txt` tables, with the
 /// `font_table.txt` lines that name each.
+#[cfg(feature = "native")]
 pub fn list(origin: &Origin) -> Result<Vec<Listed>, String> {
     match origin {
         Origin::File(p) => {
@@ -173,6 +184,7 @@ pub fn list(origin: &Origin) -> Result<Vec<Listed>, String> {
 }
 
 /// The bytes of font `name` of `origin`.
+#[cfg(feature = "native")]
 pub fn read(origin: &Origin, name: &str) -> Result<Vec<u8>, String> {
     let bytes = match origin {
         Origin::File(p) => std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?,
@@ -825,8 +837,16 @@ impl OpenFont {
         Picture { width: w, height: h, rgba }
     }
 
+    /// The font as it is was written to `out`.
+    pub(super) fn wrote(&mut self, out: &Path) {
+        self.saved = Some(out.to_path_buf());
+        self.saved_bytes = Some(self.bytes.clone());
+        self.changes = 0;
+    }
+
     /// Write the edited font to `out`. Refused over a disc image, inside a
     /// Git checkout, and at a path that is a folder.
+    #[cfg(feature = "native")]
     pub fn save(&mut self, out: &Path) -> Result<(), String> {
         if let Origin::Disc(disc) = &self.origin
             && same_file(disc, out)
@@ -842,13 +862,12 @@ impl OpenFont {
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::write(out, &self.bytes).map_err(|e| format!("{}: {e}", out.display()))?;
-        self.saved = Some(out.to_path_buf());
-        self.saved_bytes = Some(self.bytes.clone());
-        self.changes = 0;
+        self.wrote(out);
         Ok(())
     }
 }
 
+#[cfg(feature = "native")]
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
@@ -889,34 +908,58 @@ pub struct FontEdit {
     pub save_path: String,
     /// What the last command did, or why it did not.
     pub status: Option<Result<String, String>>,
+    /// What is read of them, which on a computer is read as it is asked for.
+    #[cfg(not(feature = "native"))]
+    pub(super) here: super::fonts::Here,
 }
+
+/// What the list says with no source.
+pub(super) const NO_SOURCE: &str = "open a disc image, a maps folder or a font file";
 
 impl Default for FontEdit {
     fn default() -> Self {
         FontEdit {
             origin: None,
             pinned: false,
-            list: Err("open a disc image, a maps folder or a font file".into()),
+            list: Err(NO_SOURCE.into()),
             open: None,
             unit: None,
             brush: Brush { size: 1.0, hardness: 1.0, ..Brush::default() },
             painting: None,
             save_path: String::new(),
             status: None,
+            #[cfg(not(feature = "native"))]
+            here: Default::default(),
         }
     }
 }
 
+#[cfg(feature = "native")]
 impl FontEdit {
     /// Read the fonts of `origin` (none: no list).
     pub fn set_origin(&mut self, origin: Option<Origin>) {
         self.list = match &origin {
             Some(o) => list(o),
-            None => Err("open a disc image, a maps folder or a font file".into()),
+            None => Err(NO_SOURCE.into()),
         };
         self.origin = origin;
     }
 
+    /// The bytes of font `name` of the origin.
+    pub fn bytes(&self, name: &str) -> Result<Vec<u8>, String> {
+        read(self.origin.as_ref().ok_or("no fonts are open")?, name)
+    }
+
+    /// Whether [`Self::bytes`] has them, which it always does here.
+    pub fn has(&self, _name: &str) -> bool {
+        true
+    }
+
+    /// Font `name` is the next to be read, where that takes a while.
+    pub fn want(&mut self, _name: &str) {}
+}
+
+impl FontEdit {
     /// Open font `name` of the origin, unless it is the one open. Edits of
     /// another open font are dropped only with `discard`.
     pub fn open_font(&mut self, name: &str, discard: bool) -> Result<(), String> {
@@ -933,7 +976,7 @@ impl FontEdit {
             Err(e) => return Err(e.clone()),
         };
         let name = listed.ok_or_else(|| format!("no font {name:?} here (font.list names them)"))?;
-        let bytes = read(&origin, &name)?;
+        let bytes = self.bytes(&name)?;
         self.open = Some(OpenFont::new(name, origin, bytes)?);
         self.save_path.clear();
         self.unit = None;
@@ -966,6 +1009,7 @@ impl FontEdit {
     }
 }
 
+#[cfg(feature = "native")]
 impl crate::App {
     /// The fonts folder of the open source: a disc image's, a maps
     /// folder's `fonts`, a loose map's neighbouring `fonts`.
@@ -989,21 +1033,6 @@ impl crate::App {
         if want != self.font_edit.origin {
             self.font_edit.set_origin(want);
         }
-    }
-
-    /// The open font's row in the one unsaved-edits list (`Font · name`),
-    /// while its bytes differ from its last save (or its source).
-    pub fn font_draft(&self) -> Option<String> {
-        self.font_edit.open.as_ref().filter(|f| f.unsaved()).map(|f| format!("Font · {}", f.name))
-    }
-
-    /// Whether opening font `name` would drop the open font's unsaved
-    /// edits: [`crate::app::Action::OpenFont`] then waits on the list.
-    pub fn font_switch_drops(&self, name: &str) -> bool {
-        let fe = &self.font_edit;
-        fe.open.as_ref().is_some_and(|o| {
-            o.unsaved() && (!o.name.eq_ignore_ascii_case(name) || fe.origin.as_ref() != Some(&o.origin))
-        })
     }
 
     /// Save the open font to its output file: the editor's output field,
@@ -1030,6 +1059,34 @@ impl crate::App {
         (fe.save_path.trim().is_empty() && open.saved.is_none()).then_some(NO_OUTPUT_HERE)
     }
 
+    /// The Font editor's **Save font as…**: `out` becomes the output file and
+    /// the open font is written there, as [`Self::save_font_draft`] writes
+    /// it. A refused save leaves the output field as it was.
+    pub fn save_font_draft_as(&mut self, out: &Path) -> Result<(), String> {
+        let fe = &mut self.font_edit;
+        let font = fe.open.as_mut().ok_or("no font is open")?;
+        font.save(out)?;
+        fe.save_path = out.display().to_string();
+        Ok(())
+    }
+}
+
+impl crate::App {
+    /// The open font's row in the one unsaved-edits list (`Font · name`),
+    /// while its bytes differ from its last save (or its source).
+    pub fn font_draft(&self) -> Option<String> {
+        self.font_edit.open.as_ref().filter(|f| f.unsaved()).map(|f| format!("Font · {}", f.name))
+    }
+
+    /// Whether opening font `name` would drop the open font's unsaved
+    /// edits: [`crate::app::Action::OpenFont`] then waits on the list.
+    pub fn font_switch_drops(&self, name: &str) -> bool {
+        let fe = &self.font_edit;
+        fe.open.as_ref().is_some_and(|o| {
+            o.unsaved() && (!o.name.eq_ignore_ascii_case(name) || fe.origin.as_ref() != Some(&o.origin))
+        })
+    }
+
     /// [`crate::app::Action::SaveFont`]: the toolbar's Save, File > Save and
     /// Cmd+S on the Fonts page. A failure shows over the page.
     pub(super) fn font_save(&mut self) {
@@ -1046,19 +1103,9 @@ impl crate::App {
         self.font_edit.status = Some(r);
     }
 
-    /// The Font editor's **Save font as…**: `out` becomes the output file and
-    /// the open font is written there, as [`Self::save_font_draft`] writes
-    /// it. A refused save leaves the output field as it was.
-    pub fn save_font_draft_as(&mut self, out: &Path) -> Result<(), String> {
-        let fe = &mut self.font_edit;
-        let font = fe.open.as_mut().ok_or("no font is open")?;
-        font.save(out)?;
-        fe.save_path = out.display().to_string();
-        Ok(())
-    }
-
     /// [`crate::app::Action::OpenFont`], run once the list is answered (or
     /// nothing was unsaved): the open font's edits go with it.
+    #[cfg(feature = "native")]
     pub(super) fn font_open(&mut self, name: &str) {
         let r = self.font_edit.open_font(name, true).map(|()| format!("{name} open"));
         if let Err(e) = &r {
@@ -1068,6 +1115,6 @@ impl crate::App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "font_edit_tests.rs"]
 pub(crate) mod tests;

@@ -43,7 +43,7 @@
 3 ui/play/toasts.rs
 1 ui/play_setup.rs
 1 ui/playlist_table.rs
-1 ui/pose/background.rs
+1 ui/pose/places.rs
 3 ui/pose/lighting.rs
 3 ui/pose/picker.rs
 4 ui/rebuild.rs

@@ -21,7 +21,8 @@ import { keep, kept as keptFiles } from "./kept";
 import { build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk } from "./model";
+import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -61,6 +62,7 @@ async function openFiles(files: File[], name: string) {
   stopLists();
   stopBuild();
   forgetLevels();
+  stopXbox();
   opened = await open(files, (p) => {
     if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
   });
@@ -234,6 +236,20 @@ async function pack({ ask: what, files }: PackAsk, bytes = new Uint8Array()) {
   }
 }
 
+/** Make a level of the open disc for the original Xbox, and hand Studio what
+ * came of it. The file stays here. What stops the job asks for nothing more. */
+async function xbox({ ask: what, own, files }: XboxAsk, bytes = new Uint8Array()) {
+  try {
+    if (!opened) throw new Error("open your Halo 2 disc first");
+    const before = own ? own.files.reduce((n, f) => n + f.len, 0) : 0;
+    const got = await makeXbox(what, everyMap(opened), own ? packageOf(own, bytes) : null, parted(files, bytes.subarray(before)), (at) => push({ kind: "makingXbox", ...at }));
+    push({ kind: "madeXbox", check: JSON.stringify(got.check), ofDisc: got.of_disc });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "madeXbox", why: xboxWhy(e) });
+  }
+}
+
 /** Build a map of the visitor's own out of the open disc, and hand Studio what
  * changed of its files. What stops the build asks for nothing more. */
 async function buildMap({ ask: what, own }: BuildAsk, bytes = new Uint8Array()) {
@@ -367,6 +383,15 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "packedLevel":
       download(builtLevel(text), `${text}.map`);
+      break;
+    case "xbox":
+      await xbox(JSON.parse(text) as XboxAsk, bytes);
+      break;
+    case "stopXbox":
+      stopXbox();
+      break;
+    case "saveXbox":
+      download(xboxFile(), text);
       break;
     case "forgetMade":
       await forget(text);

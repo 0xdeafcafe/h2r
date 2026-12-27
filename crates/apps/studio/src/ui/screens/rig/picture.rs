@@ -16,6 +16,7 @@ use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
+use crate::app::art_reads::is_reading;
 use crate::app::picture_lacks;
 use crate::app::pose::{Character, Pin, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
@@ -239,7 +240,8 @@ impl View {
             Ok(shot) => shot,
             Err([what, why]) => {
                 self.face = None;
-                feedback::empty(ui, "rig-undrawn", Icon::Warning, &what, &why, None, room);
+                let icon = if is_reading(&why) { Icon::Players } else { Icon::Warning };
+                feedback::empty(ui, "rig-undrawn", icon, &what, &why, None, room);
                 return;
             }
         };

@@ -59,7 +59,6 @@ pub(crate) mod bsp_whole;
 pub(crate) mod building_tool;
 pub(crate) mod camera_keys;
 pub(crate) mod camera_tool;
-#[cfg(feature = "native")]
 pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod creatures;

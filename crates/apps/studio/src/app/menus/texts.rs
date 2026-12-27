@@ -198,7 +198,7 @@ impl App {
     }
 }
 
-/// The browser has no package to write a string to (`web/gated.rs`).
+/// The browser has no Strings screen, which writes them (`web/gated.rs`).
 #[cfg(not(feature = "native"))]
 impl App {
     fn menus_read_words(&mut self) {}

@@ -1,6 +1,6 @@
 # Rig
 
-Status: Partly built, in the desktop window. A character's bones: posing them,
+Status: Partly built. A character's bones: posing them,
 changing them and matching another skeleton to them. Drawn with a marine. Bones
 and Match are built, and Pose but for what [its list](#not-in-pose-yet) names.
 Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`; `bench.rs` for Bones, `matching.rs` for Match), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/rig/bones.rs`, `crates/apps/studio/src/app/rig/matching.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
@@ -135,10 +135,26 @@ How the bones are found and the clip is carried across is in
 [animation-documents.md](../../../tools/anim-edit/animation-documents.md#a-clip-from-another-skeleton).
 A file dropped on the window starts a new level from it: **From** is the way in.
 
+## In the browser
+
+**Tools > Pose a character** opens the same screen
+(`crates/apps/studio/src/app/browser/pose_page.rs`).
+
+| Part | In a page |
+|---|---|
+| Who | The open level's characters, each by its kind's glyph (`crates/apps/studio/src/app/browser/pose_catalog.rs`). The page holds the tags of one level |
+| Reading | He, a clip and a sound come from the disc a frame or two after they are asked for, and are asked for again until they are in (`crates/apps/studio/src/app/pose_ask.rs`) |
+| His picture | The game's renderer, as in every picture of an object there, in the lamps picked (`crates/apps/studio/src/ui/browser/pose_picture.rs`). He is drawn plainly until it has him |
+| Behind him | The studio, a colour or nothing. A sky and a level are read from the rest of the disc |
+| Match | **Open a file** asks the browser for a `.glb` or a `.gltf`, and one dropped on the page with **Match** in front is opened too. The files are let go of when the page closes |
+| Kept between visits | Poses, lights and the bones matched by hand |
+| Ctrl+S | Asks what to call the pose |
+
 ## States
 
 | State | Shows |
 |---|---|
+| On his way | "He is read from the disc", in a page |
 | No bones | "This model has no bones" with **Take them from another** and **Add one** |
 | Loading | The bones first, then the body |
 | No face | The Face section says the skeleton has none |

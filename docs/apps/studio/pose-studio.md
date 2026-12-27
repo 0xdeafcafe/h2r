@@ -12,7 +12,8 @@ Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/screens/rig/` (`Rig`, the screen), `crates/apps/studio/src/ui/pose/mod.rs` (the picture, the dialogs and the cards it draws), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
-`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/app/pose_stage.rs` and `crates/apps/studio/src/ui/pose/game.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/ui/pose/places.rs` (the Sky and Level rows),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
 `crates/apps/studio/src/app/pose_background.rs` and `crates/apps/studio/src/app/pose_backdrop_gpu.rs` (the background and its pass).
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/pose_hand_tests.rs`, `ui::screens::rig`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
@@ -21,7 +22,8 @@ Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/app/p
 `crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
-The Pose page is the [Rig](design/rig.md) screen. It puts one character on a stage: pick a biped, vehicle or any
+The Pose page is the [Rig](design/rig.md) screen, which the browser's Studio
+has [with less behind him](design/rig.md#in-the-browser). It puts one character on a stage: pick a biped, vehicle or any
 object whose model names an animation graph, turn its bones, open its mouth
 by hand or by a sound's lip-sync curve, and see it drawn. **Animate > Pose**
 opens it as a document (`page:pose`). The pose is a

@@ -115,10 +115,22 @@ fn a_map_with_nothing_of_ours_is_written_as_it_is() {
     let made = make(&source, &Project { map: "tiny", ..Project::default() }).unwrap();
     assert!(made.check.rows.is_empty(), "{:?}", made.check.rows);
     assert_eq!(made.bytes.unwrap(), exported(&source));
-    let gauge = |what| made.check.gauges.iter().find(|g| g.what == what).unwrap();
+    let gauge = |what: &str| made.check.gauges.iter().find(|g| g.what == what).unwrap();
     assert_eq!(gauge("Crates placed").told(), "12 of 1024");
     assert_eq!(gauge("Tag memory").most, 0x6f_d000);
     assert!(gauge("File").used > 0 && !gauge("File").over());
+}
+
+#[test]
+fn a_page_hears_each_step_and_has_the_check_as_text() {
+    let source = built(&plain());
+    let project = Project { map: "tiny", ..Project::default() };
+    let mut heard = Vec::new();
+    let made = make_step(&source, &project, &mut |step| heard.push(STEPS[step])).unwrap();
+    assert_eq!(heard, STEPS);
+    let text = serde_json::to_string(&made.check).unwrap();
+    assert_eq!(serde_json::from_str::<Check>(&text).unwrap(), made.check);
+    assert_eq!(memory(250 << 20) >> 20, 1064);
 }
 
 #[test]

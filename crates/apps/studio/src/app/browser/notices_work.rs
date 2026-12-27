@@ -14,6 +14,7 @@ const MAPS: &str = "maps";
 const BUILDING: &str = "building";
 const MADE: &str = "made-map";
 const PACKAGE: &str = "package";
+const XBOX: &str = "xbox";
 
 fn share(done: usize, of: usize) -> Option<f32> {
     (of > 0).then(|| done as f32 / of as f32)
@@ -38,6 +39,9 @@ impl App {
         if let Some(r) = &self.package_levels.running {
             out.push(Runs { key: PACKAGE.into(), kind: Kind::Build, share: r.part() });
         }
+        if let Some(share) = self.xbox.share() {
+            out.push(Runs { key: XBOX.into(), kind: Kind::Build, share: Some(share) });
+        }
         out
     }
 
@@ -50,6 +54,7 @@ impl App {
             (BUILDING, _) => Some(End::Done),
             (MADE, _) => self.made_maps.went().map(ended),
             (PACKAGE, _) => self.package_levels.went.map(ended),
+            (XBOX, _) => self.xbox.went().map(ended),
             _ => None,
         }
     }

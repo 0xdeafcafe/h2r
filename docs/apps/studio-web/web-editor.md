@@ -266,6 +266,18 @@ A HUD of another map is shown once that map is the open one. The page has no map
 | A mission of Halo or Halo 3, in a campaign made elsewhere | stays in it, and says that `h2studio` converts its level |
 | **Open its level** | opens it on the page. **Start the mission** is off, with why |
 
+## Fonts
+
+**Tools > Fonts** is the native page ([fonts.md](../studio/fonts.md#in-the-browser)): the open disc's fonts, or one from a file. Save downloads the edited font.
+
+## Camera tracks
+
+**Tools > New camera track** makes one in the package saves go to, and opens the native page ([camera-tracks.md](../studio/camera-tracks.md#in-the-browser)). It draws in the World round a unit that is picked, and follows no game.
+
+## Bones
+
+**Tools > Pose a character** is the native screen ([rig.md](../studio/design/rig.md#in-the-browser)): a character of the open level posed, his bones changed, and a clip of another skeleton matched to him. A pose is kept in the page's files, and a clip made of it goes into the package saves go to.
+
 ## Playlists
 
 **Tools > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it: nothing here reaches Live. The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
@@ -323,7 +335,7 @@ Save patched copy sends the changes to the disc worker, which has the map's byte
 
 A material of the visitor's own is a file, not a part of the map. File > New material and Open material (`.h2shader`) put one in a tab, Ctrl or Cmd S with it in front downloads it under its own name (`App::save_material` in `crates/apps/studio/src/app/browser/materials.rs`), and it stays open while maps come and go. Closing one with unsaved changes warns; closing it again drops them.
 
-The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
+**Tools > Game types** lists every game type: the game's own, the examples and those of the packages the page keeps ([game-setup.md](../studio/game-setup.md#in-a-browser)). The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
 
 What Firefight or Siege has on a map is a map variant, which names its map by the SHA-256 of the whole file. The page holds a part of the map, so the first Save on a map asks the worker for the sum (`doc.sum`, `scenario-core`'s `carry::sum`), which reads the map through once, and the save goes on when it is here (`crates/apps/studio/src/app/browser/map_setup.rs`). With a worker module the browser kept from an older visit the save says to reload the page (`TWO_VERSIONS` in `web/src/halo2/protocol.ts`). The page keeps the sum while that map is open.
 
@@ -401,6 +413,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 - The build streams: the level stays on the disc and only what changes of it is held. An item that cannot be built so has the level read whole into the worker's memory, as in `h2studio`.
 - **Stop** ends it, and the levels before it go with it.
+- A level for the original Xbox is made in a worker too, out of what is saved of it, and refused in words by a browser that gives no memory for it ([xbox-export.md](../studio/xbox-export.md#in-the-browser)).
 - Built levels are not stored. They go with the tab, with another disc and with the next build, and are made of the visitor's own game, so nothing sends them anywhere.
 - A level's file lacks what the game reads out of the package itself (`workspace::changes_map`): geometry, water and light. Its row names them.
 - A build has what is saved. The pane says so when edits are not saved, and when the package has changed since.
@@ -409,7 +422,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign or Save the playlists while they are in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Playlists, Skybox, Changes, Scripts, Cinematics, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set, Save the campaign, Save the playlists, Download the font or Keep the pose while they are in front, Save into the package, Save patched copy, Export map for the original Xbox, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game types, Game type script, Skulls, Campaigns, Playlists, Fonts, Skybox, Changes, Scripts, Cinematics, New camera track, Pose a character, UI Screens, each gated tool with why, and Settings), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, Settings, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -459,8 +472,16 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Other clouds for a level the game gives some | a level has one set of clouds, and those are in the game's own package | the clouds are shown. Any other level takes clouds of its own, and the Skybox [builds it](#a-package-built) with them |
 | Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
+| A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
+| Levels and things of Halo and Halo 3 | `h2studio` converts them from the owner's discs of those games and keeps them on the computer | what the levels of the Halo 2 disc have, and a model brought in from a file |
+| A level made from a mesh, and a level's walls written out as one | the dialog and the export (`ui/mesh_ask.rs`, `app/structure.rs`) are native only | [New scenario](#a-map-made-here), and Geometry for the walls |
+| Many colours of a level changed together | the sheet (`app/colours/`) is native only | each is changed in its own place: in Sky, in Light and in its tag |
+| The picture the game lists a level by | its frame (`ui/screens/world/level_picture.rs`) is native only | none |
+| A camera, a marker or a bone put in its place over the model | Steer in 3D (`ui/screens/tag/steer.rs`) is native only | the tag's fields, and [Bones](#bones) for a character's |
+| Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | none |
+| What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
-| Words typed over a menu or a HUD of the game | a string is written to a package on the computer | Menus and HUD shows each text's words in every language, and where else it is drawn |
+| Words typed over a menu or a HUD of the game | the Strings screen (`ui/screens/strings/`) is native only | Menus and HUD shows each text's words in every language, and where else it is drawn |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New scenario** takes another name, or the name of one that was deleted on Home |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
@@ -468,7 +489,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
-| A level for the original Xbox, and its check in Problems | `workspace::xbox::make` lays the whole level out again, and the page holds only what it shows of a level | **Save patched copy**, which `h2studio` opens and exports ([xbox-export.md](../studio/xbox-export.md)) |
+| The check for the original Xbox as a level changes | `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | File > **Export map for the original Xbox (2004)...** makes the file and lists the same rows when it is asked to ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | What a running game is doing (Session, Rendering, Objects, Physics, Profiler) | it comes from a game that `h2studio` started | none |
 | Matches and missions run with no picture, and bots that are trained | each is a process of its own | none |
@@ -477,7 +498,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Films and pictures of a game | a game on the computer takes them, and keeps them in a folder | none |
 | Tags written out as files | Extract fills a folder with files | a picture, a sound and a screen are downloaded from their own pages |
 | A picture or a sound made by a script | a script runs as a process of its own | the Picture and the Sound pages take a file |
-| Fonts, a character's bones, a camera's track and the list of every game type | their editors are native only (`ui/screens/mod.rs`) | `h2studio`, and **Tools > Game type script** for one game type at a time |
+| A character of another level posed, and a sky or a level behind him | the page holds the open level alone, and those are read from the rest of the disc | [the characters of the open level](#bones), before a studio's wall, a colour or nothing |
 | Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |

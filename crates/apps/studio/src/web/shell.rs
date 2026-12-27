@@ -15,6 +15,7 @@ use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
 use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
 
 use super::editor::{Editor, Gpu};
 use super::files::Files;
@@ -155,6 +156,12 @@ pub enum Incoming {
     /// What a [`Request::Pack`] made of each level the package changes, or why
     /// it made none. A build that was stopped sends nothing.
     Packed(Result<Vec<LevelRow>, String>),
+    /// The step a [`Request::Xbox`] is at: `done` of `of` are behind it.
+    MakingXbox { doing: String, done: usize, of: usize },
+    /// What came of it: what the original Xbox gets of the level, and whether
+    /// something of the disc is in the file, or why there is none. One that
+    /// was stopped sends nothing.
+    MadeXbox(Result<(Check, bool), String>),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -240,6 +247,14 @@ pub enum Request {
     StopPack,
     /// Download this level as that build made it.
     PackedLevel(String),
+    /// Make a level of the open disc for the original Xbox
+    /// (docs/apps/studio/xbox-export.md, "In the browser"), with the `files`
+    /// of what goes in and the package `own` of one that was made here.
+    Xbox { ask: String, own: Option<Own>, files: Vec<(String, Vec<u8>)> },
+    /// End that, which then sends nothing, and let go of the file it made.
+    StopXbox,
+    /// Download that file under this name.
+    SaveXbox(String),
     /// Let go of the maps built for the package of this name.
     ForgetMade(String),
     /// Download `bytes` as the file `name`.
@@ -410,13 +425,17 @@ impl WebStudio {
             Incoming::Built(got) => self.editor.map_built(got),
             Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
             Incoming::Packed(got) => self.editor.package_built(got),
+            Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
+            Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_match(&name) => self.editor.match_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_playlists(&name) => self.editor.playlists_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_font(&name, &bytes) => self.editor.font_came(&name, bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
             Incoming::File { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, true),
             Incoming::Dropped { name, bytes } if is_mesh(&name) => self.editor.mesh_came(&name, &bytes, false),
@@ -775,6 +794,9 @@ impl WebStudio {
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
                 Ask::StopPack => self.requests.push(Request::StopPack),
                 Ask::PackedLevel(map) => self.requests.push(Request::PackedLevel(map)),
+                Ask::Xbox { ask, own, files } => self.requests.push(Request::Xbox { ask, own, files }),
+                Ask::StopXbox => self.requests.push(Request::StopXbox),
+                Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
                 Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
@@ -800,7 +822,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -903,13 +925,24 @@ impl WebStudio {
             if playlists && theme::menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
                 self.editor.save_playlists();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && setup.is_none()).then_some("Ctrl+S");
+            let font = self.editor.font_in_front();
+            if font && theme::menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
+                self.editor.save_font();
+            }
+            let pose = self.editor.pose_in_front();
+            if pose && theme::menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
+                self.editor.save_pose();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
             }
             if theme::menu_item(ui, "Save patched copy", None, false, no_map) {
                 self.save();
+            }
+            if theme::menu_item(ui, "Export map for the original Xbox (2004)...", None, false, self.editor.xbox_off()) {
+                self.editor.export_xbox();
             }
             if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
@@ -944,6 +977,9 @@ impl WebStudio {
             if theme::menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_hud();
             }
+            if theme::MenuEntry::new("Game types").show(ui) {
+                self.editor.show_game_types();
+            }
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
             }
@@ -955,6 +991,9 @@ impl WebStudio {
             }
             if theme::MenuEntry::new("Playlists").show(ui) {
                 self.editor.show_playlists();
+            }
+            if theme::MenuEntry::new("Fonts").show(ui) {
+                self.editor.show_fonts();
             }
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();
@@ -971,6 +1010,12 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "Cinematics", None, false, no_level) {
                 self.editor.show_cinematics();
+            }
+            if theme::menu_item(ui, "New camera track...", None, false, no_level) {
+                self.editor.new_camera_track();
+            }
+            if theme::menu_item(ui, "Pose a character", None, false, no_level) {
+                self.editor.show_pose();
             }
             if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();

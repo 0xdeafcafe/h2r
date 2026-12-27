@@ -600,12 +600,10 @@ impl App {
         if loaded.portrait.is_none() {
             self.anim.graph_rests.insert(place.clone(), GraphRest::of(loaded));
         }
-        #[cfg(feature = "native")]
         self.pose_follow(&place);
     }
 
     /// The character on the Rig screen has the bones of the model just read.
-    #[cfg(feature = "native")]
     fn pose_follow(&mut self, place: &GraphKey) {
         let Some(loaded) = self.anim.loaded.as_ref() else { return };
         let Some(c) = self.pose.character.as_mut().filter(|c| c.graph == place.tag && c.map == place.map) else {

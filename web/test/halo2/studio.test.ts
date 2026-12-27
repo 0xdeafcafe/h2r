@@ -3,6 +3,7 @@ import { Batch } from "../../src/halo2/studio/kept";
 import { pieces } from "../../src/halo2/pieces";
 import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
 import { builtLevel } from "../../src/halo2/studio/packageLevels";
+import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
@@ -65,6 +66,20 @@ describe("a package built", () => {
   });
 });
 
+describe("a level for the original Xbox", () => {
+  test("a browser that gives no more memory is said in words, whatever it calls it", () => {
+    for (const said of ["unreachable", "Unreachable code should not be executed (evaluating 'job')", "Out of memory", "the job ended early"]) {
+      expect(why(new Error(said))).toBe(NO_ROOM);
+    }
+    expect(why(new RangeError("Array buffer allocation failed"))).toBe(NO_ROOM);
+    expect(why(new Error("lockout: not a map"))).toBe("lockout: not a map");
+  });
+
+  test("a file that is not made is not handed out", () => {
+    expect(() => xboxFile()).toThrow("export the level again");
+  });
+});
+
 describe("levelFiles", () => {
   test("the level first, then the disc's shared caches by the names the document looks for", () => {
     const maps = [map("/maps/Shared.map"), map("/maps/lockout.map"), map("/maps/zanzibar.map"), map("/maps/mainmenu.map")];
@@ -119,7 +134,7 @@ describe("askedFiles", () => {
 
 describe("droppedOwn", () => {
   test("sounds, clips, models and packages are handed to Studio when nothing else was dropped", () => {
-    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "wave.glb" }, { name: "crate.obj" }, { name: "mine.h2pkg" }, { name: "waves.h2variant" }];
+    const own = [{ name: "a.wav" }, { name: "B.FLAC" }, { name: "wave.glb" }, { name: "crate.obj" }, { name: "mine.h2pkg" }, { name: "waves.h2variant" }, { name: "Mine.TTF" }];
     expect(droppedOwn(own)).toEqual(own);
     expect(droppedOwn([...own, { name: "a.map" }])).toEqual([]);
     expect(droppedOwn([])).toEqual([]);

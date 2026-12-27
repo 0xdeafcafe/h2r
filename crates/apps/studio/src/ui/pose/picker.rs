@@ -3,8 +3,18 @@
 //! search, a pick.
 
 use super::*;
+use crate::app::pose_ask::Ask;
 use crate::app::pose_catalog::Catalog;
+#[cfg(feature = "native")]
 use crate::app::tags_side::Thumb;
+
+/// Where the characters come from. A page has the open level's.
+pub(super) const FIND: &str = if cfg!(feature = "native") { "Search every map's characters" } else { "Search this level's characters" };
+const NONE: &str = if cfg!(feature = "native") {
+    "No map of the source has an object whose model has a skeleton and an animation graph"
+} else {
+    "Nothing in this level has a skeleton and animations"
+};
 
 /// A row's height and its picture's side.
 const ROW_H: f32 = 52.0;
@@ -46,6 +56,7 @@ pub(super) fn catalog_list(
     // Out of the app while the rows ask it for their pictures.
     app.pose_catalog();
     let cat = std::mem::take(&mut app.pose.catalog);
+    #[cfg(feature = "native")]
     let picture = |app: &mut App, map: &str, object: TagId| {
         let Thumb::Ready(pic) = app.pose_thumb(map, object) else { return None };
         let pic = Arc::clone(pic);
@@ -53,6 +64,13 @@ pub(super) fn catalog_list(
         let texture = pictures.picture(gpu, &key, &pic)?;
         shown.0.insert(key);
         Some(texture)
+    };
+    // A page shows the kind of each in its place: a picture is a model read
+    // of the disc.
+    #[cfg(not(feature = "native"))]
+    let picture = {
+        let _ = (gpu, pictures, shown);
+        |_: &mut App, _: &str, _: TagId| None
     };
     let picked = catalog_rows(ui, app, &cat, query, height, id, picture);
     app.pose.catalog = cat;
@@ -79,7 +97,7 @@ fn catalog_rows(
         crate::ui::states::empty(
             ui,
             if query.trim().is_empty() {
-                "No map of the source has an object whose model has a skeleton and an animation graph"
+                NONE
             } else {
                 "No character matches"
             },
@@ -244,11 +262,7 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
     picker.rows = rows;
     if let Some(sound) = picked {
         app.pose.sounds.open = false;
-        let r = app.pose_lipsync(sound, 0).map(|w| match w {
-            Some(_) => "The mouth follows the sound's lip-sync curve".to_owned(),
-            None => "The sound has no lip-sync curve: the mouth stays closed".to_owned(),
-        });
-        said(app, r);
+        app.pose_ask(Ask::Say(sound));
     }
 }
 

@@ -45,6 +45,13 @@ pub(super) fn open(app: &mut App, tag: &str, copy: bool) {
     WANT.with(|o| o.set(true));
 }
 
+/// Ask where a new camera track goes ([`App::ask_camera_track`]).
+#[cfg(not(feature = "native"))]
+pub(crate) fn camera_track(app: &mut App) {
+    app.ask_camera_track();
+    WANT.with(|o| o.set(true));
+}
+
 thread_local! {
     /// The dialog is up (`controls::dialog`'s `want`).
     static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -59,6 +66,8 @@ pub(super) fn dialog(ui: &Ui, app: &mut App) {
     let ask = app.patch_state.bring.clone();
     let mut want = ask.is_some();
     let title = match &ask {
+        #[cfg(not(feature = "native"))]
+        Some(b) if b.track => format!("New camera track{DIALOG}"),
         Some(b) if !b.copy => format!("Bring into {}{DIALOG}", app.loaded_map().unwrap_or("the open level")),
         _ => format!("New from this{DIALOG}"),
     };
@@ -118,7 +127,7 @@ fn body(ui: &Ui, app: &mut App, mut b: BringOpen) -> bool {
         }
         Some(true) if ready => match app.bring_finish() {
             Ok(()) => {
-                app.info(format!("Wrote {tag} to {}", app.patch_package(None)));
+                app.info(wrote(app, &tag));
                 true
             }
             Err(why) => {
@@ -132,6 +141,19 @@ fn body(ui: &Ui, app: &mut App, mut b: BringOpen) -> bool {
         }
         None => false,
     }
+}
+
+/// What is said of `tag` once it is written.
+#[cfg(feature = "native")]
+fn wrote(app: &App, tag: &str) -> String {
+    format!("Wrote {tag} to {}", app.patch_package(None))
+}
+
+/// The tag asked about is the one it starts from, so the page names the
+/// package alone.
+#[cfg(not(feature = "native"))]
+fn wrote(app: &App, _tag: &str) -> String {
+    format!("Wrote it to {}", app.package_name(&app.patch_package(None)))
 }
 
 /// A dim line of its own.

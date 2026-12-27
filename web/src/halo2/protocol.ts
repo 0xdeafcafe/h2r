@@ -66,6 +66,12 @@ export type Request = Base &
      * (crates/apps/h2-web/src/package_build.rs, `Ask`). For a worker of its own
      * (side.ts). */
     | { op: "package.level"; files: DiscFile[]; ask: string }
+    /** Make a level for Halo 2 on the original Xbox (`XboxMade`). `files` are
+     * as `map.build` takes them; `ask` is what to make
+     * (crates/apps/h2-web/src/xbox.rs, `Ask`). It says how far it is (`Heard`)
+     * and takes some four times the level in memory, so it has a worker of its
+     * own (side.ts). */
+    | { op: "xbox.make"; files: DiscFile[]; ask: string }
     /** What the list of a map's tags is kept under, a string (crates/apps/h2-web/src/tag_lists.rs, `key`). */
     | { op: "tags.key"; handle: number; inside?: string }
     /** The tags of a map and which of them each names (`TagsListed`), for a
@@ -137,6 +143,12 @@ export interface LevelRow { map: string; touched: boolean; problems: string[]; t
  * whose bytes are mostly the disc's file's own. A level that does not build has
  * no file. */
 export interface LevelBuilt { row: LevelRow; file: Blob | null }
+
+/** What `xbox.make` answers: what the original has of the level
+ * (crates/tools/workspace/src/xbox.rs, `Check`, which Studio reads), the file,
+ * none when something stops it, and whether something built from the visitor's
+ * own disc is in it. */
+export interface XboxMade { check: unknown; file: Blob | null; of_disc: boolean }
 
 /** What `tags.list` answers: how many tags there are, and the list
  * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */

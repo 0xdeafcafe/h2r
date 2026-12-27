@@ -14,7 +14,7 @@ use super::every_map::held_by;
 use super::{Action, App};
 use crate::app::frame::{self, Link, Scope, TabOpen};
 use crate::app::graph::Address;
-use crate::app::game_setup::{MapMode, Saved};
+use crate::app::game_setup::{MapMode, Saved, game_content};
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
@@ -83,7 +83,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Settings | LinkPage::Packages | LinkPage::History | LinkPage::NewPicture => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Settings | LinkPage::Packages | LinkPage::History | LinkPage::NewPicture | LinkPage::Fonts | LinkPage::Pose => None,
         other => Some(match gated::of_page(other) {
             Some(row) => format!("{} is not in the browser: {}", other.title(), row.why),
             None => format!("{} is not in the browser: open it in h2studio", other.title()),
@@ -233,6 +233,7 @@ impl App {
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
             Doc::Playlists => "Playlists".to_owned(),
+            Doc::GameContent => "Game content".to_owned(),
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
             _ => String::new(),
@@ -269,6 +270,7 @@ impl App {
             Page::Doc(Doc::Skulls) => "skulls".to_owned(),
             Page::Doc(Doc::Campaigns) => "campaigns".to_owned(),
             Page::Doc(Doc::Playlists) => "playlists".to_owned(),
+            Page::Doc(Doc::GameContent) => game_content::KIND.to_owned(),
             Page::Doc(doc @ (Doc::Ui | Doc::Hud)) => match self.own_link(doc) {
                 Some(link) => link.address.to_string(),
                 None => if doc == Doc::Ui { "ui" } else { "hud" }.to_owned(),
@@ -344,7 +346,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -382,13 +384,13 @@ impl App {
                 self.rules.opened = true;
                 self.add_tag(doc, false);
             }
-            Doc::Skulls | Doc::Campaigns | Doc::Playlists => self.add_tag(doc, false),
+            Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent => self.add_tag(doc, false),
             Doc::Ui | Doc::Hud => match self.screens_off() {
                 None => self.add_tag(doc, false),
                 Some(why) => return self.error(why),
             },
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
-            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() || self.camera_track_tab(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
             Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
@@ -746,6 +748,7 @@ impl App {
             "skulls" => Some(Doc::Skulls),
             "campaigns" => Some(Doc::Campaigns),
             "playlists" => Some(Doc::Playlists),
+            game_content::KIND => Some(Doc::GameContent),
             _ => None,
         };
         if let Some(doc) = own {
@@ -763,7 +766,7 @@ impl App {
             return Ok(());
         }
         if key.starts_with("item:") {
-            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture of a package here")) };
+            return if self.open_source_asset(key, true) { Ok(()) } else { Err(format!("{key} is no picture and no camera track of a package here")) };
         }
         if let Some(id) = key.strip_prefix("package:") {
             self.open_package_document(id);
