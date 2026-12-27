@@ -209,6 +209,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | The form | `tag.form`, `tag.data`, `tag.elements`, `tag.set`, `tag.reset`, `tag.choices` |
 | Lists | `tag.block.add`, `tag.block.insert`, `tag.block.duplicate`, `tag.block.move`, `tag.block.remove`, `tag.take` |
 | One level | `tag.level.choose`, `tag.level.list`, `tag.level.move`, `tag.level.clear` |
+| Only here | `tag.own.read`, `tag.own.list`, `tag.own.make`, `tag.own.share` |
 | Search | `tag.find`, `tag.search`, `library.list` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
 | The package | `tag.save`, `patches.picker`, `patches.rescope` |

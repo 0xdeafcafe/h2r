@@ -48,6 +48,7 @@ mod plan;
 mod concepts;
 mod look;
 mod level_values;
+mod own_tags;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;

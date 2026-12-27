@@ -434,6 +434,7 @@ pub struct Plan {
 /// What [`App::share_again`] does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Back {
+    /// The copy to give back.
     pub tag: TagId,
     /// The shared tag its uses get.
     pub to: TagId,
@@ -444,6 +445,13 @@ pub struct Back {
     pub stays: Vec<TagId>,
     pub points: Vec<Point>,
     rows: Vec<Row>,
+}
+
+impl Back {
+    /// The placements that get the shared tag.
+    pub fn placed(&self) -> BTreeSet<(BlockKind, usize)> {
+        self.rows.iter().map(|r| (r.block, r.index)).collect()
+    }
 }
 
 /// The tag memory the copies are for.
@@ -492,6 +500,18 @@ pub struct Made {
     pub tag: TagId,
     /// The copies made.
     pub copies: Vec<TagId>,
+}
+
+/// A tag the open map has for itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnTag {
+    pub tag: TagId,
+    /// The shared one it is a copy of.
+    pub shared: TagId,
+    /// What has it.
+    pub says: Vec<String>,
+    /// A build put it in the map's file: only its name says what it is.
+    pub built: bool,
 }
 
 /// What [`Look`] was last read for, and the use picked in its list.
@@ -669,6 +689,28 @@ impl App {
         Ok(made)
     }
 
+    /// Every tag the open map has for itself, by path.
+    pub fn own_tags(&mut self) -> Result<Vec<OwnTag>, String> {
+        if let Some(why) = self.own_refusal() {
+            return Err(why);
+        }
+        self.sync_tags();
+        let level = self.session.scenario().ok_or("no level is open")?;
+        let read = Reader::new(&self.tags, level);
+        let mut own: Vec<(&str, OwnTag)> = self
+            .tags
+            .tags()
+            .iter()
+            .filter_map(|t| {
+                let shared = shared_of(&self.tags, t.id)?;
+                let says = read.uses(t.id).iter().map(|u| read.says(u)).collect();
+                Some((t.name.as_str(), OwnTag { tag: t.id, shared, says, built: self.tags.copied(t.id).is_none() }))
+            })
+            .collect();
+        own.sort_by(|a, b| a.0.cmp(b.0));
+        Ok(own.into_iter().map(|(_, own)| own).collect())
+    }
+
     /// What [`Self::share_again`] would do.
     pub fn back_look(&mut self, tag: TagId) -> Result<Back, String> {
         if let Some(why) = self.own_refusal() {
@@ -797,4 +839,4 @@ impl App {
 
 #[cfg(test)]
 #[path = "own_tags_tests.rs"]
-mod tests;
+pub(crate) mod tests;

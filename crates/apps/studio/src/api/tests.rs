@@ -68,6 +68,7 @@ mod tag_range_tests;
 mod string_id_tests;
 mod tag_units_tests;
 mod level_values_tests;
+mod own_tags_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -695,6 +696,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     m::TAG_BLOCK_REMOVE,
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
+            }
+        }
+        // An invented level with two rifles of one tag.
+        m::TAG_OWN_READ | m::TAG_OWN_LIST | m::TAG_OWN_MAKE | m::TAG_OWN_SHARE => {
+            let map = t.path("example.map");
+            std::fs::write(&map, crate::app::own_tags::tests::level()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name == m::TAG_OWN_SHARE {
+                let rifle = r"weap:objects\test\rifle";
+                call(api, app, m::TAG_OWN_MAKE, json!({"tag": rifle, "here": [{"block": "weapons", "index": 0}]}));
             }
         }
         m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {

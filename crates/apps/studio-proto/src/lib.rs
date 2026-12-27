@@ -499,6 +499,13 @@ pub mod method {
     pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
     pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
     pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
+    // A tag of its own for one use on the open level, and back to the shared
+    // one (api/own_tags.rs; docs/apps/studio/click-to-edit.md, "Only here,
+    // everywhere on this map, in every map").
+    pub const TAG_OWN_READ: &str = "tag.own.read";
+    pub const TAG_OWN_LIST: &str = "tag.own.list";
+    pub const TAG_OWN_MAKE: &str = "tag.own.make";
+    pub const TAG_OWN_SHARE: &str = "tag.own.share";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
