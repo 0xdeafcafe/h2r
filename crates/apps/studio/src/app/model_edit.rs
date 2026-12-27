@@ -139,6 +139,9 @@ impl App {
         self.sync_modeling();
         let source = self.session.source().cloned().ok_or_else(|| NoDocument("no scenario is open".into()))?;
         let map = self.session.map_name().ok_or_else(|| NoDocument("no scenario is open".into()))?.to_owned();
+        if !self.modeling.session.has_changes() && self.own_shapes_unsaved() {
+            return Err(Refused("what is changed is the shape of a model made of a file, which is no patch of the map: Save puts it in that file".into()));
+        }
         if !self.modeling.session.has_changes() {
             return Err(NoDocument("no geometry is edited: there is nothing to save".into()));
         }

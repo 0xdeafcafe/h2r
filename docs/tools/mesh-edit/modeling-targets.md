@@ -274,6 +274,10 @@ only (above). Rewriting bucket streams is deferred.
   ([the rig](../anim-edit/animation-documents.md#weights)). Markers (the
   groups at `+0x58`) are points with a rotation in their node's space,
   edited through the tag (`rig.markers`).
+- **Kept apart.** A model a package makes of a mesh file opens and is edited
+  as any other, and no write is of it (`GeometrySession::set_apart`): its
+  shape is saved in the file
+  ([structure-import.md](../../apps/studio/structure-import.md#in-studio)).
 - **Write, in place.** Requantised positions and coordinates, and weights
   whose bones the section's node map and row type hold. A vertex
   outside the compression box grows the box (`ModeCompression`, patched)

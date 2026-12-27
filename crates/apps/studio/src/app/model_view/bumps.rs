@@ -477,10 +477,11 @@ impl App {
         if let Some(why) = self.model_locked() {
             return Err(why);
         }
+        if targets.iter().any(|t| self.tags.brought_as(t.tag).is_some()) {
+            return Err("What shots hit is made from the shape of this model each time it is saved. Change it on Shape".into());
+        }
         self.sync_modeling();
-        let source = self.session.source().cloned().ok_or("no level is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = scenario_edit::geometry::RawFiles::open(&source).map_err(|e| e.to_string())?;
+        let (mut map, mut raw) = self.level_meshes()?.open()?;
         let active = self.modeling.session.active;
         let mut opened = Vec::new();
         let mut done = Ok(());

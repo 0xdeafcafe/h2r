@@ -3,11 +3,14 @@
 //! map's pistol (`content_kit::fixture`, no game data).
 use std::path::{Path, PathBuf};
 
+use geometry_edit::Target;
+use geometry_edit::mesh_edit::MeshOp;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use crate::App;
 use crate::api::Api;
+use crate::app::modeling::ModelAction;
 use crate::app::{Action, ToolKind, package_doc, tag_api};
 
 const PISTOL: &str = r"weap:mine\pistol";
@@ -165,6 +168,84 @@ fn a_model_brought_in_is_saved_with_its_file_and_opens_again() {
     assert!(!blank(&mut api, &mut app));
     let model = tag_api::lookup(&app.tags, &json!(MODEL)).unwrap();
     assert!(app.tags.brought_as(model).is_some(), "it is the file's again");
+}
+
+/// The one part of the pistol's model, opened on Shape, and how tall it is.
+fn part(app: &mut App) -> (Target, f32) {
+    let mode = tag_api::lookup(&app.tags, &json!(r"mode:mine\pistol")).unwrap();
+    let parts = app.modeling_targets(Some(mode)).unwrap();
+    assert!(parts.len() == 1 && parts[0].local, "it is read from the map with the model in it");
+    let part = parts[0].target;
+    app.dispatch(Action::Model(ModelAction::Open(part)));
+    (part, tall(app, part))
+}
+
+fn tall(app: &App, part: Target) -> f32 {
+    let mesh = app.modeling.session.mesh(part).expect("the part is open").export();
+    mesh.positions.iter().fold(0.0, |a, p| a.max(p[2]))
+}
+
+/// Pulls all of `part` to twice as tall.
+fn stretch(app: &mut App, part: Target) {
+    let matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0]];
+    let ops = vec![MeshOp::SelectAll, MeshOp::Transform { matrix, pivot: Some([0.0; 3]) }];
+    app.dispatch(Action::Model(ModelAction::Apply { target: part, ops, merge: None }));
+}
+
+#[test]
+fn a_shape_changed_since_is_saved_in_the_models_file() {
+    let t = Temp::new("shape");
+    let (mut app, mut api) = open(&t);
+    take(&mut api, &mut app, &t);
+    let kept = app.data_root().join("packages/mine/models/pistol.glb");
+    app.dispatch(Action::Save);
+    let first = std::fs::read(&kept).unwrap();
+    assert!(!app.own_shapes_unsaved());
+
+    let (on, was) = part(&mut app);
+    stretch(&mut app, on);
+    let now = tall(&app, on);
+    assert!((now - was * 2.0).abs() < 1e-3, "{was} to {now}");
+    assert!(app.is_dirty() && app.own_shapes_unsaved());
+    assert_eq!(app.geometry_save_refusal(), None, "none of it is the map's");
+    assert!(app.geometry_changes().patches.is_empty() && app.geometry_changes().raw_patches.is_empty());
+    app.dispatch(Action::Save);
+    assert!(!app.own_shapes_unsaved(), "it is saved");
+    let second = std::fs::read(&kept).unwrap();
+    assert!(first != second);
+    app.dispatch(Action::Save);
+    assert_eq!(std::fs::read(&kept).unwrap(), second, "a second save has nothing to add");
+
+    // Taken back, it is unsaved again, and saved it is the first file.
+    app.dispatch(Action::Model(ModelAction::Undo));
+    assert!(app.own_shapes_unsaved());
+    app.dispatch(Action::Save);
+    assert_eq!(std::fs::read(&kept).unwrap(), first);
+
+    app.dispatch(Action::Model(ModelAction::Redo));
+    app.dispatch(Action::Save);
+    app.modeling.session.clear();
+    app.tags.for_rev = None;
+    app.sync_tags();
+    let (_, again) = part(&mut app);
+    assert!((again - now).abs() < 1e-3, "opened again it is {again}, and was {now}");
+}
+
+#[test]
+fn a_shape_changed_before_the_first_save_goes_with_the_model() {
+    let t = Temp::new("shape-first");
+    let (mut app, mut api) = open(&t);
+    take(&mut api, &mut app, &t);
+    let (on, _) = part(&mut app);
+    stretch(&mut app, on);
+    let now = tall(&app, on);
+    app.dispatch(Action::Save);
+    assert!(!app.own_shapes_unsaved());
+    app.modeling.session.clear();
+    app.tags.for_rev = None;
+    app.sync_tags();
+    let (_, again) = part(&mut app);
+    assert!((again - now).abs() < 1e-3, "opened again it is {again}, and was {now}");
 }
 
 #[test]

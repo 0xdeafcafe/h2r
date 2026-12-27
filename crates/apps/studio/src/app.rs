@@ -1928,7 +1928,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2319,7 +2319,7 @@ impl App {
                         true
                     }
                 };
-                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() || self.own_shapes_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.

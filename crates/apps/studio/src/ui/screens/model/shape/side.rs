@@ -372,7 +372,8 @@ impl Shape {
         let local = self.is_local(cx.app, now.target);
         let said = self.check(cx.app, now.target).cloned();
         let edited = said.as_ref().is_some_and(|c| c.class != WriteClass::Unchanged);
-        let refused = said.as_ref().and_then(|c| c.refused.clone());
+        let own = self.own(cx.app, now.target).cloned();
+        let refused = said.as_ref().and_then(|c| c.refused.clone()).or_else(|| own.as_ref()?.as_ref().err().cloned());
         let wrong = !local || refused.is_some();
         let note = if wrong { "can't be saved" } else if edited { "changed" } else { "nothing wrong" };
         if !self.side.band(ui, "shape-check", "Check", note, wrong) {
@@ -387,7 +388,9 @@ impl Shape {
         if let Some(c) = &said {
             words_in(ui, &format!("{} points, {} faces, {} points moved.", thousands(c.verts), thousands(c.faces), thousands(c.moved)));
         }
-        if edited && let Some(why) = cx.app.geometry_save_refusal() {
+        if own.as_ref().is_some_and(Result::is_ok) {
+            words_in(ui, "A save puts its shape in the model's file. What shots hit and what it bumps by are made from it again when the level is next opened or played.");
+        } else if edited && let Some(why) = cx.app.geometry_save_refusal() {
             words_in(ui, &why);
         }
         if let Some(game) = cx.app.modeling_in_game(now.target) {
