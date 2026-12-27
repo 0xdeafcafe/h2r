@@ -14,7 +14,7 @@ cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <di
 cargo run --release -p studio -- --disc <iso> --pick <map> [--select <block>:<index>] --screenshot out.png
 cargo run --release -p studio -- --disc <iso> --tool variants --variant 3 --screenshot out.png
 cargo run --release -p studio -- --disc <iso> --hopper default --playlist 2 --screenshot out.png
-scripts/editor-screenshots.sh     # the user guide's screenshots, from your disc
+scripts/editor-screenshots.sh     # the pictures of Studio in the docs, from your disc
 ```
 
 `--screenshot` also takes scripted input (`--do`), crops and callouts; see

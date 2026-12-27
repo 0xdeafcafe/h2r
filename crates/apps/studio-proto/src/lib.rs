@@ -1465,8 +1465,7 @@ pub mod method {
     pub const SCRIPT_UNDO: &str = "script.undo";
     pub const SCRIPT_EVAL: &str = "script.eval";
 
-    // The game type script editor (docs/apps/studio/guide/editor-guide.md, "Game
-    // type scripts").
+    // The game type script editor (docs/apps/studio/design/game-types.md).
     pub const RULES_OPEN: &str = "rules.open";
     pub const RULES_GET: &str = "rules.get";
     pub const RULES_VIEW: &str = "rules.view";

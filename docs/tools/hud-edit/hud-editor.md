@@ -13,7 +13,7 @@ partly covers other art, art off the screen, and text that spills out of
 the art it sits on, which is how the layout bugs of converted Halo 1 HUDs
 show (a shield bar over the health bar, a grenade count outside its box).
 
-To use it, read the guide: [editor-guide.md](../../apps/studio/guide/editor-guide.md#8-hud).
+To use it, read the guide's page: [HUD and menus](../../../crates/apps/studio/assets/guide/hud.md).
 This page is the developer's view: where the logic lives, what each
 placement rule rests on, and what is not modelled.
 

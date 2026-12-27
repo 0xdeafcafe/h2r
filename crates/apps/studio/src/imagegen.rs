@@ -1,7 +1,7 @@
 //! Image generation: a picture made from a prompt and reference pictures,
 //! fitted to a bitmap slot and written through the Textures tool's edit
 //! path (docs/apps/studio/agent-api/agent-api.md, "Generating images";
-//! docs/apps/studio/guide/editor-guide.md, "Generating an image").
+//! docs/apps/studio/design/picture.md).
 //!
 //! - [`ImageSource`]: what makes the picture. [`codex::CodexCli`] drives
 //!   the Codex CLI on the user's ChatGPT sign-in; [`fake::FakeSource`]

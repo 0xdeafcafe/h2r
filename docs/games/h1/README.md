@@ -83,7 +83,7 @@ reader.
 Dated evidence is in [notes/](notes/). The Halo 2 formats these convert into
 are in [../../formats/](../../formats/), starting with
 [map-format.md](../../formats/map/map-format.md). The editor opens and
-converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide.md)).
+converts Halo 1 maps too ([games.md](../../apps/studio/design/games.md)).
 
 ## What's left
 

@@ -184,7 +184,7 @@ preview is a query and not a guess.
 | Screens (`wgit`, `wgtz`, our YAML) | the UI Screens tool | its preview and sheets | the levels' screens and dialogs | ui-in-maps |
 | Scripts (in `scnr`) | Scripts, read | none | the compiler and the write | rich-editors H2 to H4 |
 | Strings (`unic`), fonts | none | none | the viewer, then the writer | rich-editors N1 |
-| Game types, playlists | the Variants, Playlists and Rules tools | the check reports | nothing here | editor-guide |
+| Game types, playlists | the Variants, Playlists and Rules tools | the check reports | nothing here | [game-types.md](design/game-types.md) |
 
 ## Interfaces
 

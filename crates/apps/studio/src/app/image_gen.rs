@@ -1,5 +1,5 @@
-//! Image generation on the app (docs/apps/studio/guide/editor-guide.md, "Generating
-//! an image"): the slot and the references read from the open map, a job
+//! Image generation on the app (docs/apps/studio/agent-api/agent-api-media.md,
+//! "Generating images"): the slot and the references read from the open map, a job
 //! started on [`crate::imagegen::ImageGen`], and the picture applied,
 //! accepted or discarded through the bitmap's own edits, so the page,
 //! `image.*` and `bitmap.*` make the same undo steps and saves.

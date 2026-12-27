@@ -1486,7 +1486,7 @@ labels take ("Forge labels").
 ### Security and usability: Studio tooling
 
 - **Studio**: the Game type script window
-  ([editor-guide.md](../../apps/studio/guide/editor-guide.md#game-type-scripts);
+  ([game-types.md](../../apps/studio/design/game-types.md);
   `crates/apps/studio/src/app/rules_edit.rs`) colours the text by
   `rules::ide`'s semantic tokens, underlines and lists its diagnostics
   as you type, and offers completion as you type (ranked by

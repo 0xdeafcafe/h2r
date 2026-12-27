@@ -1,7 +1,7 @@
 # Game types
 Write the rules of a way to play, such as how points are won, then try it and play it. A game type is one file of your own, so the ones that came with the game stay as they are.
 
-opens: *New > Game type*; *Game > Rules script*; *Game > Game types*
+opens: *New > Game type*; *Game > Game types > Rules script*; *Game > Game types > Game types*
 keys: script
 next: playing = play a round; level = give a map flags and hills; packages = share it
 
@@ -20,9 +20,18 @@ next: playing = play a round; level = give a map flags and hills; packages = sha
 3. *Get help typing*: `Ctrl+Space` lists what can go here. `Alt+Shift+F` tidies the text.
 4. *Test it*: Press `F9` to run the scenarios.
 5. *Play it*: Press `Cmd+Enter` to send it into the game.
+6. *Write it elsewhere*: *Open in* gives it to VS Code, Zed or your own editor. Each save there comes back here.
+
+## More ways to play
+They are all in *Game > Game types*.
+
+- *Skulls*: Which skulls are on, and what each does
+- *Campaigns*: Missions of all three games, in an order of yours
+- *Firefight*: Waves, drops and crates on a multiplayer map
+- *Siege*: Phases, sites and gates on a multiplayer map
 
 ## What Cmd+S keeps
-The `.rules` file, in your package. If another program changed the file, ick asks whose version to keep.
+The `.rules` file, in your package. If another program changed the file, ick asks whose version to keep. *Export* makes a file of it, or a game variant.
 
 ## What the game can't do
 - Time of day settings are seen only in a match with *Evolve* lighting.

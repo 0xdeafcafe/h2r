@@ -513,7 +513,7 @@ impl Studio {
             Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
             Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
-            // Each of the others has a screen.
+            // Every other page is a screen (`ui::screens`), drawn before this.
             Body::Page(_) => {}
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");

@@ -1322,30 +1322,11 @@ impl PlayUi {
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());
-        let p = &self.play;
-        if !p.is_paired() {
-            return;
-        }
-        let at_rest = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        if inside
-            && ui.is_window_hovered()
-            && !ui.io().want_text_input()
-            && !at_rest
-            && !ui.io().key_ctrl()
-            && !ui.io().key_super()
-            && ui.io().key_shift()
-            && ui.is_key_pressed_with_repeat(Key::T, false)
-        {
-            match Play::cursor_destination(app) {
-                Some(q) => self.play.player_here(app, q, false),
-                None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
-            }
-        }
     }
 
     /// Shift+T over the World: **Walk here** at the point under the cursor (else
     /// the camera's spot), while the level's game is at rest or on its way
-    /// there. In a running one the key moves the player (`Self::overlay`).
+    /// there. In a running one the key moves the player to that point.
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
         let editing_mesh = app.modeling.session.active.is_some();
@@ -1357,10 +1338,16 @@ impl PlayUi {
             && !ui.io().key_super()
             && ui.io().key_shift()
             && ui.is_key_pressed_with_repeat(Key::T, false)
-            && (held || self.play.displayed_link(app).play_waits)
         {
             let at = Play::cursor_destination(app);
-            self.walk_here(app, at);
+            if held || self.play.displayed_link(app).play_waits {
+                self.walk_here(app, at);
+            } else if self.play.is_paired() {
+                match at {
+                    Some(at) => self.play.player_here(app, at, false),
+                    None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
+                }
+            }
         }
     }
 }

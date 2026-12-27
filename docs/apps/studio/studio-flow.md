@@ -500,9 +500,8 @@ selected local package. A tag header supplies its tag path to the form.
 
 ### The three journeys in this model
 
-**Design.** These journeys include the FL10 and FL11 controls. For
-the paths available in Studio, follow the walkthroughs in the
-[editor guide](guide/editor-guide.md#document-header-and-links).
+**Design.** These journeys include the FL10 and FL11 controls. How to
+use what Studio has is in its [guide](guide/editor-guide.md).
 
 **A new weapon.** Browser > Objects > a weapon > **New from this...**
 makes the copy in the edit target (`asset.copy`), or in Unsorted

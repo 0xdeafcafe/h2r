@@ -191,7 +191,6 @@ impl Resting {
         swap(&mut of.restore, &mut st.restore);
         swap(&mut of.changes, &mut st.changes);
         swap(&mut of.found, &mut st.found);
-        #[cfg(feature = "native")]
         swap(&mut of.bands, &mut st.bands);
         swap(&mut self.live, &mut app.tag_views.live);
         let mine = app.tag_fields.take_view();
