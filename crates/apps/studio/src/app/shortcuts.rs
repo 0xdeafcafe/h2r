@@ -1094,11 +1094,12 @@ pub fn all() -> Vec<Row> {
 /// The first chord bound to a shell command, as the menus and tooltips
 /// write it; empty for a command with no key.
 pub fn text(command: Command) -> String {
-    TABLE
-        .iter()
-        .find(|s| s.run == Run::Shell(command))
-        .map(|s| s.chord.label())
-        .unwrap_or_default()
+    shell_row(command).map(|s| s.chord.label()).unwrap_or_default()
+}
+
+/// The row [`text`] writes the chord of.
+pub fn shell_row(command: Command) -> Option<&'static Shortcut> {
+    TABLE.iter().find(|s| s.run == Run::Shell(command))
 }
 
 /// The chord of the row a panel runs itself, found by its label (`Play`,
@@ -1106,11 +1107,12 @@ pub fn text(command: Command) -> String {
 /// label. The command catalogue names such a row this way
 /// (`app::commands::catalogue::Bind::Panel`).
 pub fn panel_text(label: &str) -> String {
-    TABLE
-        .iter()
-        .find(|s| s.run == Run::Panel && s.label == label)
-        .map(|s| s.chord.label())
-        .unwrap_or_default()
+    panel_row(label).map(|s| s.chord.label()).unwrap_or_default()
+}
+
+/// The row [`panel_text`] writes the chord of.
+pub fn panel_row(label: &str) -> Option<&'static Shortcut> {
+    TABLE.iter().find(|s| s.run == Run::Panel && s.label == label)
 }
 
 /// What `command` does with `leaf` focused, as the nearest row that runs
@@ -1145,20 +1147,40 @@ pub fn flies(chord: Chord) -> bool {
 /// the nearest context's row wins. `None` when no row has the chord, or
 /// the nearest one is a panel's own.
 pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
-    for context in leaf.chain() {
-        if context == Context::MeshEdit
-            && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord)
-        {
-            return None;
-        }
-        if let Some(row) = TABLE.iter().find(|s| s.context == context && s.chord == chord) {
-            return match row.run {
-                Run::Shell(command) => Some(command),
-                Run::Panel => None,
-            };
-        }
+    match nearest(leaf, chord)? {
+        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(*command),
+        Nearest::Row(_) | Nearest::Mesh => None,
     }
-    None
+}
+
+/// What answers a chord.
+enum Nearest {
+    Row(&'static Shortcut),
+    /// Edit mode's keymap.
+    Mesh,
+}
+
+fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
+    leaf.chain().into_iter().find_map(|context| {
+        if context == Context::MeshEdit && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord) {
+            return Some(Nearest::Mesh);
+        }
+        TABLE.iter().find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
+    })
+}
+
+/// Whether the page in front, with `leaf` as the focused context, has a row
+/// of its own for the chord of `item`, the row a menu item writes its key
+/// from: another command, or the page's own. A row everywhere is no page's.
+pub fn claims(leaf: Context, item: &Shortcut) -> bool {
+    match nearest(leaf, item.chord) {
+        Some(Nearest::Row(row)) => {
+            let same = row.run == item.run && (row.run != Run::Panel || row.label == item.label);
+            row.context != Context::Global && !same
+        }
+        Some(Nearest::Mesh) => true,
+        None => false,
+    }
 }
 
 /// Why the table is not sound, one line per fault: a chord bound twice in
@@ -1380,6 +1402,21 @@ mod tests {
         // What edit mode does not bind still reaches the level and the shell.
         assert_eq!(resolve(X::MeshEdit, cmd("Z")), Some(C::Undo));
         assert_eq!(resolve(X::MeshEdit, key("Home")), Some(C::FrameAll));
+    }
+
+    #[test]
+    fn a_page_claims_the_menu_keys_it_has_its_own_rows_for() {
+        let new = shell_row(C::Row("new-map")).unwrap();
+        let open = shell_row(C::OpenSource).unwrap();
+        assert!(claims(X::Home, new) && claims(X::Home, open));
+        assert!(claims(X::Games, open) && !claims(X::Games, new));
+        assert!(claims(X::Script, shell_row(C::Save).unwrap()));
+        for leaf in [X::Global, X::Viewport, X::Browser, X::Guide] {
+            assert!(!claims(leaf, new) && !claims(leaf, open), "{}", leaf.id());
+        }
+        // The page's row is the item's own: the menu does the same thing.
+        assert!(!claims(X::Viewport, shell_row(C::LightLens).unwrap()));
+        assert!(!claims(X::Global, panel_row("Stop the game").unwrap()));
     }
 
     #[test]

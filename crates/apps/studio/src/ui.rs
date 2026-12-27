@@ -189,6 +189,8 @@ pub struct Studio {
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
     native_entries: Vec<native_menu::Entry>,
+    /// The system menu's picks for the frame under way.
+    native_picks: Vec<native_menu::Pick>,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -397,6 +399,7 @@ impl Studio {
             pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
+            native_picks: Vec::new(),
             fonts,
             viewport: ViewportView::new(),
             over_level: false,

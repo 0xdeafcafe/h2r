@@ -25,6 +25,8 @@ use crate::app::shortcuts::Context;
 use crate::theme;
 
 pub(crate) use clip::tag_clip;
+#[cfg(feature = "native")]
+pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
 
 /// The Dear ImGui payload type of every Studio drag.
