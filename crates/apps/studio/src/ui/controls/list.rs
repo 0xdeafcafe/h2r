@@ -3,7 +3,9 @@
 use dear_imgui_rs::{StyleColor, StyleVar, Ui};
 
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{cut_to, end_at, fill, label, line, mid, text, tight, touch};
 
 /// A full-width, single-line choice. Keeps the last item available for
 /// hover, context menus, scrolling and drag sources.
@@ -12,10 +14,12 @@ pub fn list_row(ui: &Ui, label: &str, selected: bool) -> bool {
 }
 
 /// A menu or combo sizes itself from the full option text. Keep its
-/// natural width while using the same pitch and alignment as a list.
+/// natural width and use the kit's menu pitch.
 /// Unlike truncated label text, the submitted ID never depends on width.
 pub fn option_row(ui: &Ui, label: impl AsRef<str>, selected: bool) -> bool {
-    ListRow::new(label.as_ref(), selected).draw_with_width(ui, 0.0)
+    ListRow::new(label.as_ref(), selected)
+        .height(size::MENU_ROW)
+        .draw_with_width(ui, 0.0)
 }
 
 pub struct ListRow<'a> {
@@ -66,7 +70,25 @@ impl<'a> ListRow<'a> {
         // and the label painted [`row_inset`] in, on the row's centre line.
         // The label, its ID and what the probe reads stay the selectable's.
         let shown = super::visible(self.label);
-        let inset = row_inset();
+        let left = if width > 0.0 {
+            row_inset()
+        } else {
+            space::WORD
+        };
+        let right = space::WORD;
+        let focused = ui.is_window_focused();
+        let [rest, hover, pressed] = row_colours(self.selected, focused);
+        let _rest = ui.push_style_color(StyleColor::Header, rest);
+        let _hover = ui.push_style_color(StyleColor::HeaderHovered, hover);
+        let _pressed = ui.push_style_color(StyleColor::HeaderActive, pressed);
+        let _ring = ui.push_style_color(
+            StyleColor::NavCursor,
+            if self.selected && focused {
+                t::ON_SELECTED
+            } else {
+                t::LINK
+            },
+        );
         let ink = ui.style_color(StyleColor::Text);
         let clicked = {
             let _hide = ui.push_style_color(StyleColor::Text, [0.0; 4]);
@@ -81,18 +103,28 @@ impl<'a> ListRow<'a> {
         if width <= 0.0 {
             // A natural-width option fills its menu (width 0) and gives the
             // menu its text's width plus the inset on both sides.
-            natural_room(x + ui.calc_text_size(shown)[0] + 2.0 * inset);
+            natural_room(x + ui.calc_text_size(shown)[0] + left + right);
         }
-        if !shown.is_empty() && ui.is_item_visible() {
+        if !shown.is_empty() && ink[3] > 0.0 && ui.is_item_visible() {
             let room = ui.item_rect_size()[0];
-            let text = theme::fit_key(ui, shown, (room - 2.0 * inset).max(0.0));
-            let top = y + ((self.height - ui.text_line_height()) * 0.5).round();
-            ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &*text);
+            let text = theme::fit_key(ui, shown, (room - left - right).max(0.0));
+            let selected = self.selected && focused || ui.is_item_active();
+            let ink = theme::on_select(selected, ink);
+            let top = theme::text_top(ui, y, self.height);
+            theme::paint().add_text([x + left, top], theme::ink(ink), &text);
+            cut_to(shown, &text);
         }
         // Its whole name, which the row may have cut. A caller that has
         // more to say of it says it after.
         tips::drawn(self.label);
-        tips::says(ui, if self.selected { "It is picked" } else { "Picks it" });
+        tips::says(
+            ui,
+            if self.selected {
+                "It is picked"
+            } else {
+                "Picks it"
+            },
+        );
         clicked
     }
 }
@@ -111,10 +143,19 @@ fn natural_room(right: f32) {
     }
 }
 
-/// How far a list row's label sits in from its fill's left edge: the
-/// density's control inset, as a field's or a button's text.
+/// A list or tree row's left inset; it leaves a word's inset at its right.
 pub fn row_inset() -> f32 {
-    theme::space().frame_padding[0]
+    space::ICON
+}
+
+/// The rest, hover and pressed fills of an Ick list row.
+pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
+    const HOVER: [f32; 4] = [47.0 / 255.0, 47.0 / 255.0, 51.0 / 255.0, 1.0];
+    match (selected, focused) {
+        (true, true) => [t::SELECTED; 3],
+        (true, false) => [t::SELECTED_IDLE, t::SELECTED_IDLE, t::SELECTED],
+        (false, _) => [theme::FLAT_BUTTON, HOVER, t::SELECTED],
+    }
 }
 
 /// Reserve a non-interactive row for a section label in a clipped list.
@@ -140,7 +181,7 @@ pub enum RowThumb<'a> {
     Glyph(&'a str, [f32; 4]),
 }
 
-/// A two-line row: an optional 36 pt picture at the left, the title and a
+/// A two-line row: an optional 32 pt picture at the left, the title and a
 /// dim meta line under it, chips after the meta, and an optional trailing
 /// ghost icon (its glyph and tooltip).
 #[derive(Clone, Copy, Debug)]
@@ -162,63 +203,127 @@ pub struct ThumbHit {
 
 /// A thumb row's height.
 pub const THUMB_ROW_H: f32 = 44.0;
-const THUMB: f32 = 36.0;
+const THUMB: f32 = 32.0;
+const TITLE_LINE: f32 = 16.0;
+const CAPTION_LINE: f32 = 14.0;
 
-/// A [`ThumbRow`] across the width left at the cursor.
+/// Ick's thumbnail edge. A selected tile gains one extra point outside it.
+pub(super) fn thumbnail_frame(dl: &theme::Paint, a: [f32; 2], b: [f32; 2], selected: bool, hovered: bool) {
+    line(dl, a, b, if selected { t::LINK } else if hovered { t::BUTTON_LINE } else { t::LINE });
+    if selected {
+        line(dl, a.map(|p| p - 1.0), b.map(|p| p + 1.0), t::LINK);
+    }
+}
+
+/// A picture row across the width left at the cursor. The trailing tool
+/// has its own pointer and keyboard target.
 pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
-    let width = ui.content_region_avail()[0].max(1.0);
     let [x, y] = ui.cursor_screen_pos();
-    let inset = row_inset();
-    let trail = theme::control_h();
-    let mut hit = ThumbHit::default();
-    hit.row = ListRow::new(&format!("###{id}"), r.selected).height(THUMB_ROW_H).draw_with_width(ui, width);
-    let after = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0].max(1.0);
+    let b = [x + width, y + THUMB_ROW_H];
+    let trailing = r
+        .trailing
+        .filter(|_| width > size::TOOL + 2.0 * space::EDGE);
+    let trail_x = b[0] - space::EDGE - size::TOOL;
+    let hit_w = trailing.map_or(width, |_| trail_x - x);
+    let tip = Tip::new(
+        r.title,
+        if r.selected {
+            "It is picked"
+        } else {
+            "Picks it"
+        },
+    )
+    .note(r.meta)
+    .key(Bound::Focused("Return"));
+    let on = tight(ui, || {
+        touch(ui, &label(r.title, id), [hit_w, THUMB_ROW_H], &tip)
+    });
     let dl = theme::paint();
-    let mut left = x + inset;
-    if let Some(t) = r.thumb {
-        let top = y + ((THUMB_ROW_H - THUMB) * 0.5).round();
-        let (a, b) = ([left, top], [left + THUMB, top + THUMB]);
-        match t {
-            RowThumb::Image(tex) => ui.get_window_draw_list().add_image_rounded(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL),
+    let [rest, hover, pressed] = row_colours(false, false);
+    let face = if r.selected {
+        t::SELECTED_CARD
+    } else {
+        on.ease(rest, hover, pressed)
+    };
+    fill(&dl, on.min, b, face);
+    fill(&dl, [x, b[1] - 1.0], b, t::ROW_LINE);
+
+    let right = trailing.map_or(b[0], |_| trail_x) - space::EDGE;
+    let mut left = x + space::EDGE;
+    if let Some(thumb) = r.thumb.filter(|_| left + THUMB <= right) {
+        let top = mid(y, THUMB_ROW_H, THUMB);
+        let (a, end) = ([left, top], [left + THUMB, top + THUMB]);
+        fill(&dl, a, end, t::WELL);
+        match thumb {
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(
+                tex,
+                a,
+                end,
+                [0.0; 2],
+                [1.0; 2],
+                theme::ink(theme::IMAGE),
+            ),
             RowThumb::Glyph(glyph, colour) => {
-                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTAINER_R).build();
-                let _icon = theme::icon_size(ui, theme::ICON_BUTTON_SIZE);
-                let [gw, gh] = ui.calc_text_size(glyph);
-                dl.add_text([(left + (THUMB - gw) * 0.5).round(), (top + (THUMB - gh) * 0.5).round()], colour, glyph);
+                let _icon = theme::icon_size(ui, size::ICON);
+                let centre = mid(left, THUMB, ui.calc_text_size(glyph)[0]);
+                dl.add_text(
+                    [centre, theme::text_top(ui, top, THUMB)],
+                    theme::ink(colour),
+                    glyph,
+                );
             }
         }
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTAINER_R).build();
-        left += THUMB + theme::GAP;
+        thumbnail_frame(&dl, a, end, false, false);
+        left += THUMB + space::EDGE;
     }
-    let right = x + width - inset - if r.trailing.is_some() { trail + theme::GAP } else { 0.0 };
-    let room = (right - left).max(1.0);
-    let line = ui.text_line_height();
-    let top = y + ((THUMB_ROW_H - 2.0 * line - theme::TIGHT) * 0.5).round();
-    dl.add_text([left, top], theme::TEXT, &theme::fit_key(ui, r.title, room));
-    let meta = theme::fit(ui, r.meta, room);
-    dl.add_text([left, top + line + theme::TIGHT], theme::DIM, &meta);
-    let mut cx = left + ui.calc_text_size(&meta)[0] + 8.0;
-    for chip in r.chips {
-        let cw = theme::caption_width(ui, chip) + 2.0 * theme::BADGE_PAD;
-        if cx + cw > right {
-            break;
+
+    let room = (right - left).max(0.0);
+    let top = mid(y, THUMB_ROW_H, TITLE_LINE + CAPTION_LINE);
+    let title = theme::fit_key(ui, r.title, room);
+    dl.add_text(
+        [left, theme::text_top(ui, top, TITLE_LINE)],
+        theme::ink(t::TEXT),
+        &title,
+    );
+    cut_to(r.title, &title);
+    {
+        let _caption = theme::push_caption(ui);
+        let cy = top + TITLE_LINE;
+        let meta_w = text(ui, &dl, left, cy, CAPTION_LINE, room, t::DIM, r.meta);
+        let mut cx = left + meta_w + space::EDGE;
+        for chip in r.chips {
+            let cw = ui.calc_text_size(chip)[0] + 2.0 * space::ICON;
+            if cx + cw > right {
+                break;
+            }
+            fill(&dl, [cx, cy], [cx + cw, cy + CAPTION_LINE], t::WELL);
+            text(
+                ui,
+                &dl,
+                cx + space::ICON,
+                cy,
+                CAPTION_LINE,
+                cw,
+                t::LABEL,
+                chip,
+            );
+            cx += cw + space::ICON;
         }
-        let cy = top + line + theme::TIGHT;
-        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(line)).build();
-        theme::caption_text(ui, &dl, [cx + theme::BADGE_PAD, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
-        cx += cw + 4.0;
     }
-    drop(dl);
-    if let Some((glyph, tip)) = r.trailing {
-        ui.set_cursor_screen_pos([x + width - inset - trail, y + ((THUMB_ROW_H - trail) * 0.5).round()]);
-        hit.trailing = theme::icon_button(ui, glyph, &format!("{id}-trailing"), tip, false);
-        if hit.trailing {
-            hit.row = false;
-        }
-        let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        ui.set_cursor_screen_pos(after);
-        ui.dummy([0.0, 0.0]);
+
+    on.ring(ui, &dl, false);
+    let mut hit = ThumbHit {
+        row: on.clicked,
+        trailing: false,
+    };
+    if let Some((glyph, tip)) = trailing {
+        ui.set_cursor_screen_pos([trail_x, mid(y, THUMB_ROW_H, size::TOOL)]);
+        hit.trailing =
+            theme::icon_button_sized(ui, glyph, &format!("{id}-trailing"), tip, false, size::TOOL);
+        end_at(ui, [x, b[1]]);
     }
+    hit.row &= !hit.trailing;
     hit
 }
 
