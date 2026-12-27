@@ -101,6 +101,14 @@ impl Editor {
 
     pub fn files_came_back(&mut self) {}
 
+    pub fn geometry_patched(&mut self, _file: &str, _got: Result<(String, Vec<u8>), String>) {}
+
+    pub fn unverified_geometry(&self) -> bool {
+        false
+    }
+
+    pub fn allow_unverified_geometry(&mut self, _allow: bool) {}
+
     pub fn material_in_front(&self) -> bool {
         false
     }

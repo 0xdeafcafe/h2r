@@ -10,13 +10,11 @@ use scenario_edit::session::{SlideOffsets, SlideOpts};
 use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
 use crate::app::{Action, App, EncounterAction, EventAction, Refused};
+use crate::app::{bsp_areas::AreaAction, bsp_edit::BspAction, modeling::ModelAction};
 #[cfg(feature = "native")]
 use crate::app::{
     CinematicAction, CreatureAction,
-    bsp_areas::AreaAction,
-    bsp_edit::BspAction,
     interact::{Payload, Target},
-    modeling::ModelAction,
 };
 
 /// One command the viewport makes. Each does what the [`Action`] of its
@@ -55,13 +53,9 @@ pub enum StageAction {
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
-    #[cfg(feature = "native")]
     Model(ModelAction),
-    #[cfg(feature = "native")]
     Bsp(BspAction),
-    #[cfg(feature = "native")]
     Area(AreaAction),
-    #[cfg(feature = "native")]
     LeaveGeometry,
 
     // The tools with documents of their own.
@@ -101,13 +95,9 @@ impl From<StageAction> for Action {
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
             #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
-            #[cfg(feature = "native")]
             S::Model(action) => Self::Model(action),
-            #[cfg(feature = "native")]
             S::Bsp(action) => Self::Bsp(action),
-            #[cfg(feature = "native")]
             S::Area(action) => Self::Area(action),
-            #[cfg(feature = "native")]
             S::LeaveGeometry => Self::LeaveGeometry,
             S::Encounter(action) => Self::Encounter(action),
             #[cfg(feature = "native")]

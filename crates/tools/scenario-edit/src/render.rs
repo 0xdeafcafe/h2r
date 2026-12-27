@@ -917,6 +917,9 @@ pub struct Viewport {
     uniforms: wgpu::Buffer,
     bind: wgpu::BindGroup,
     world: Option<(wgpu::Buffer, u32)>,
+    /// What stands in place of the parts of the world that are edited
+    /// ([`Self::set_edited`]).
+    edited: Option<(wgpu::Buffer, u32)>,
     /// The blocks of a ground sheet, each by its cell ([`Self::set_ground`]).
     ground: BTreeMap<[i32; 2], (wgpu::Buffer, u32)>,
     markers: Option<(wgpu::Buffer, u32)>,
@@ -1295,6 +1298,7 @@ impl Viewport {
             uniforms,
             bind,
             world: None,
+            edited: None,
             ground: BTreeMap::new(),
             markers: None,
             construction_grid: None,
@@ -1501,6 +1505,11 @@ impl Viewport {
         self.world = Self::upload(device, vertices);
         self.scene = None;
         self.atmosphere = AtmosphereUniforms::NONE;
+    }
+    /// The parts of the level that are edited, as they are, beside a world
+    /// that has not got them. An empty list takes them away.
+    pub fn set_edited(&mut self, device: &wgpu::Device, tris: &[Tri]) {
+        self.edited = Self::upload(device, &world_vertices(tris));
     }
     /// One block of the ground sheet that lies over the level, in vertices
     /// that carry their own colour, in place of the one that was at `at`. An
@@ -1930,7 +1939,7 @@ impl Viewport {
             return;
         }
         pass.set_pipeline(&self.level_pipeline);
-        for (buffer, count) in self.world.iter().chain(self.ground.values()) {
+        for (buffer, count) in self.world.iter().chain(&self.edited).chain(self.ground.values()) {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }

@@ -9,7 +9,8 @@
 //! ```
 //!
 //! A session that builds no scenes has no native worlds, and the level is
-//! its grey triangles, in the light of the time of day. The ground's sheet
+//! its grey triangles, in the light of the time of day, with the areas that
+//! have edits as they are ([`super::edited_surface`]). The ground's sheet
 //! lies over either ([`super::ground_picture`]), then the sky, the fog and the
 //! water the level has of its own and the water placed on it
 //! ([`super::water_picture`]), then every mark.
@@ -29,6 +30,7 @@ use scenario_edit::native_view::render_camera;
 use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
 
 use super::desk::Desk;
+use super::edited_surface::EditedSurface;
 use super::worn::Worn;
 use super::{Gpu, ground_picture, nav, upload_collision, upload_overlays, water_picture};
 
@@ -58,6 +60,8 @@ struct Open {
     vp: Viewport,
     picture: LevelPicture,
     shown: Option<Shown>,
+    /// The areas of the level that have edits.
+    edited: EditedSurface,
     /// How many cells a square of the ground is across, once it is uploaded.
     ground: Option<usize>,
     /// The level's own sky, fog and water.
@@ -97,6 +101,7 @@ impl EditPicture {
         }
         let open = self.open.as_mut()?;
         open.follow(gpu, desk);
+        open.follow_edits(gpu, desk);
         open.follow_ground(gpu, desk, land.dug);
         open.vp.set_day(land.day);
         let resized = open.draw(gpu, desk, &land.worn, camera, size, &mut self.gaps);
@@ -148,6 +153,7 @@ impl Open {
             vp,
             picture: LevelPicture::default(),
             shown: None,
+            edited: EditedSurface::default(),
             ground: None,
             own: DressStage::default(),
             placed: Default::default(),
@@ -171,6 +177,21 @@ impl Open {
             self.vp.set_linked_models(gpu.device, scene, &shown, &session.selection(), &Default::default());
         }
         self.shown = Some(now);
+    }
+
+    /// Uploads the level's own surface as it is edited. The native art has a
+    /// scene of its own, which this does not change.
+    fn follow_edits(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>) {
+        if desk.session.scene().is_some() {
+            return;
+        }
+        let new = self.edited.follow(&desk.modeling.session, desk.session.world().0);
+        if let Some(level) = new.level {
+            self.vp.set_world(gpu.device, &level);
+        }
+        if let Some(edited) = new.edited {
+            self.vp.set_edited(gpu.device, &edited);
+        }
     }
 
     /// Uploads the blocks of the ground's sheet that changed, and all of it

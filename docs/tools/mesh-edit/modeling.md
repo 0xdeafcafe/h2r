@@ -742,7 +742,7 @@ evict, so the level rebuilds for a moment before the section shows.
 
 The Modeling panel, under each open target's check line, and the whole
 BSP's strip say how far the edit has got (`App::modeling_in_game`,
-`App::geometry_in_game`, `app::modeling::in_game`). The state comes from
+`App::geometry_in_game`, `app/modeling/in_game.rs`). The state comes from
 what Play published (`edits_blocked`) and Pending's rows: the row whose
 path is the target's id, a cluster's `structure_collision` row, and for
 a cluster or instanced geometry the structure's `grown:<block>:<pair>`

@@ -5,18 +5,25 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use dear_imguizmo::{GizmoUi, Mode};
 use scenario_edit::{BlockKind, geometry};
 
 use super::desk::Desk;
+use super::geometry_tool::{editing_mesh, objects};
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, event_tool, light_tool, path_tool, picture_marks, pool_tool, terrain_tool, water_tool};
+use super::{
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, daylight, encounters, event_tool, light_tool, mesh_tool, path_tool,
+    picture_marks, pool_tool, terrain_tool, water_tool,
+};
 
 /// What the tools keep between frames.
 #[derive(Default)]
 pub(crate) struct ToolView {
+    /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
+    pub(crate) whole: bsp_whole::WholeInput,
+    /// Edit mode's pointer, hover and gizmo drag.
+    pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,
@@ -26,16 +33,16 @@ pub(crate) struct ToolView {
 
 impl ToolView {
     pub(super) fn ate_right(&self) -> bool {
-        false
+        self.whole.ate_right()
     }
 
     pub(super) fn ate_wheel(&self) -> bool {
-        false
+        self.whole.ate_wheel()
     }
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.squad.dragging()
+        self.event.drawing() || self.squad.dragging() || self.whole.under_way()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -44,25 +51,19 @@ impl ToolView {
     }
 
     /// Every tool's marks in world space.
-    pub(super) fn world(&self, desk: &Desk<'_>, _frame: usize, marks: &mut Marks) {
+    pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         path_tool::world(desk, marks);
+        bsp_area::world(desk, frame, marks);
+        mesh_tool::world(desk, &self.mesh, marks);
         encounters::world(desk, marks);
         self.event.world(desk, marks);
     }
 }
 
-pub(super) fn objects(_desk: &Desk<'_>) -> bool {
-    true
-}
-
-pub(super) fn editing_mesh(_desk: &Desk<'_>) -> bool {
-    false
-}
-
-pub(super) fn selection_free(_desk: &Desk<'_>) -> bool {
-    true
+pub(super) fn selection_free(desk: &Desk<'_>) -> bool {
+    objects(desk) && !editing_mesh(desk)
 }
 
 pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
@@ -77,10 +78,6 @@ pub(super) fn setup_pick(_ui: &Ui, _desk: &Desk<'_>, _over: &Over<'_>, _live: bo
     false
 }
 
-pub(super) fn area_at(_stage: &mut dyn Stage, _ray: &geometry::Ray) -> Option<StageAction> {
-    None
-}
-
 pub(super) fn focus_sky(_stage: &mut dyn Stage, _ray: &geometry::Ray) {}
 
 pub(super) fn after_pick(_stage: &mut dyn Stage, _pointer: &Pointer, _skip: usize, _actions: &mut Vec<StageAction>, _before: usize) {}
@@ -92,19 +89,28 @@ impl ViewportView {
         stage: &mut dyn Stage,
         _gpu: &mut Gpu<'_>,
         over: &Over<'_>,
-        _free: bool,
+        free: bool,
     ) -> (bool, bool) {
+        let Over { camera, origin, size, by_game } = *over;
+        // The whole BSP: its selection gestures, drags and paint
+        // (viewport/bsp_whole.rs).
+        let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
+        // Edit mode's wire, selection and normals over the level.
+        self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, camera, origin, size, by_game);
+        // The hovered and the selected BSP area, in the geometry mode.
+        self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Water tool's outlines and handles.
-        water_tool::overlay(ui, &mut stage.desk_mut(), over.camera, over.origin, over.size, over.by_game);
-        pool_tool::overlay(ui, stage, over.camera, over.origin, over.size);
+        water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
+        pool_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
-        light_tool::overlay(ui, &*stage, over.camera, over.origin, over.size);
+        light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
-        terrain_tool::overlay(ui, &stage.desk(), over.camera, over.origin, over.size, over.by_game);
+        terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points.
-        path_tool::overlay(ui, &mut stage.desk_mut(), over.camera, over.origin, over.size, over.by_game);
+        path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        self.tools.daylight.run(ui, stage, over.origin, over.size, over.camera)
+        let (over_day, using_day) = self.tools.daylight.run(ui, stage, origin, size, camera);
+        (over_whole || over_day, using_whole || using_day)
     }
 
     pub(super) fn hover_rest(
@@ -156,17 +162,6 @@ impl ViewportView {
         encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size)
     }
 
-    pub(super) fn geometry_takes(
-        &mut self,
-        _stage: &mut dyn Stage,
-        _surface: GizmoSurface,
-        _pointer: &Pointer,
-        _press: Press,
-        _actions: &mut Vec<StageAction>,
-    ) -> bool {
-        false
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tool_gizmo(
         &mut self,
@@ -183,20 +178,5 @@ impl ViewportView {
             return Some(used);
         }
         self.encounter_gizmo(ui, stage, origin, size, view, proj)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn geometry_gizmo(
-        &mut self,
-        _ui: &Ui,
-        _stage: &mut dyn Stage,
-        _gizmo: &GizmoUi<'_>,
-        _at: &GizmoAt,
-        _view: &[f32; 16],
-        _proj: &[f32; 16],
-        _mode: Mode,
-        _snap: &Snap,
-    ) -> Option<(bool, bool)> {
-        None
     }
 }

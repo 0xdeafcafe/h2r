@@ -5,9 +5,7 @@
 //! page has not got yet (`h2_web::on_demand`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use geometry_edit::mesh_edit::Mesh;
 use h2_web::scenario::maps_path;
 use map::{Map, MapReader, NativeMap, ResourceFile, TagId};
 use scenario_edit::geometry::SHARED_CACHES;
@@ -114,11 +112,6 @@ impl App {
 
     pub fn wear_own_health(&mut self, _: &Setup, _: usize) -> Result<usize, String> {
         Err(NO_OWN_HEALTH.to_owned())
-    }
-
-    /// The meshes of the model's open sections: a page opens none.
-    pub(crate) fn model_section_meshes(&self, _: TagId, _: usize) -> Vec<(usize, Arc<Mesh>)> {
-        Vec::new()
     }
 
     /// The map the art screens read from. A page's sessions each count from

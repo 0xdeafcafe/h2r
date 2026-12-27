@@ -159,6 +159,23 @@ pub fn save_carried<R: io::Read + io::Seek>(map: &mut map::Map<R>, changes: &[u8
     carry::is_carried(changes).then(|| carry::write_carried(map, changes, out).map_err(|e| e.to_string()))
 }
 
+/// A patch that [`patch`] made.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Patched {
+    /// The SHA-256 of the map it is for, in hexadecimal.
+    pub sha256: String,
+    /// The patch's size.
+    pub bytes: usize,
+}
+
+/// The patch from the map `base` to itself with a level's `changes` in it,
+/// which a package keeps (`save::carry::patch_carried`). `what` is its
+/// description.
+pub fn patch(base: &[u8], changes: &[u8], what: &str) -> Result<(Patched, Vec<u8>), String> {
+    let (sum, patch) = scenario_edit::save::carry::patch_carried(base, changes, what).map_err(|e| e.to_string())?;
+    Ok((Patched { sha256: sum.to_string(), bytes: patch.len() }, patch))
+}
+
 /// One buffer: `"H2RS"`, the version, the file count, then each file's
 /// name and ranges ([`Ranges::encode`]), each after its length.
 /// Little-endian.

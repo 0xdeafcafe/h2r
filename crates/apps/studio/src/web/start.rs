@@ -35,6 +35,9 @@ pub enum Ask {
     Script,
     /// The picker for a WAV or a FLAC.
     Sound,
+    /// The patch from the open map to itself with a level's geometry
+    /// `changes` in it. `text` is its description.
+    Patch { text: String, changes: Vec<u8> },
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }

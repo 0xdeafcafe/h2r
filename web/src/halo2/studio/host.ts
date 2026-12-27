@@ -13,7 +13,7 @@
 // and comes out as a download.
 
 import { ask, open, type Opened } from "../disc";
-import type { DocOpened, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
+import type { DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { keep, kept as keptFiles } from "./kept";
@@ -93,6 +93,20 @@ async function save(name: string, patches: Uint8Array) {
   const r = await ask<DocSaved>({ op: "doc.save", ...opened.where(current), patches: patches.slice().buffer });
   download(r.blob, name);
   push({ kind: "saved", name, bytes: r.bytes });
+}
+
+/** Make the patch that a package keeps of the open map's geometry. The
+ * answer names the map, so Studio knows whose it is. */
+async function patch(text: string, changes: Uint8Array) {
+  const m = current;
+  if (!opened || !m) throw new Error("No map is open.");
+  const file = fileName(m.path);
+  try {
+    const r = await ask<DocPatched>({ op: "doc.patch", ...opened.where(m), text, changes: changes.slice().buffer });
+    push({ kind: "patched", file, sha256: r.sha256, patch: new Uint8Array(r.patch) });
+  } catch (e) {
+    push({ kind: "patched", file, why: (e as Error).message ?? String(e) });
+  }
 }
 
 function download(blob: Blob, name: string) {
@@ -176,6 +190,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
+      break;
+    case "patch":
+      await patch(text, bytes ?? new Uint8Array());
       break;
     default:
       throw new Error(`Studio asked for ${kind}, which this page does not do.`);

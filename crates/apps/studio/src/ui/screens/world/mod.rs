@@ -17,7 +17,6 @@ mod creatures;
 mod events;
 #[cfg(feature = "native")]
 mod gauges;
-#[cfg(feature = "native")]
 mod geometry;
 mod ground;
 mod hand;
@@ -165,13 +164,7 @@ fn playing(_app: &App) -> Option<&'static str> {
 
 /// Whether the whole level is open in the Geometry tool.
 fn whole(app: &App) -> bool {
-    #[cfg(feature = "native")]
-    return app.bsp.whole.is_some();
-    #[cfg(not(feature = "native"))]
-    {
-        let _ = app;
-        false
-    }
+    app.bsp.whole.is_some()
 }
 
 /// What a thing carried over the picture is, for `App::drop_check`: a tag
@@ -402,7 +395,6 @@ impl Screen for World {
         }
         self.settle(cx);
         // Tab takes the Geometry tool here, and puts it away.
-        #[cfg(feature = "native")]
         if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }

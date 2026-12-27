@@ -722,10 +722,11 @@ impl GeometrySession {
     ) -> Result<Vec<TargetRead>, Error> {
         let session = Self::default();
         let mut shared = None;
-        Self::structure_targets(map, tag, instances)?
-            .into_iter()
-            .map(|t| session.read_in(map, raw, t, &mut shared).map(TargetRead))
-            .collect()
+        // Every target is tried, whatever one says: Studio in the browser
+        // finds by one run which bytes of the disc all of them need.
+        let wanted = Self::structure_targets(map, tag, instances)?;
+        let reads: Vec<_> = wanted.into_iter().map(|t| session.read_in(map, raw, t, &mut shared).map(TargetRead)).collect();
+        reads.into_iter().collect()
     }
 
     /// [`Self::open_structure`] from a read made before.

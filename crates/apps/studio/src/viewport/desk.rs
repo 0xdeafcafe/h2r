@@ -8,7 +8,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use scenario_edit::{BlockKind, Session};
-#[cfg(feature = "native")]
 use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
@@ -19,11 +18,15 @@ use crate::app::log::Log;
 use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
-    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
+    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
     building::BuildingTool, cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
-    map_text::MapText, modeling::Modeling, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
+use crate::app::bsp_areas::BspAreas;
+use crate::app::bsp_edit::BspEdit;
+use crate::app::bsp_surgery::Surgery;
+use crate::app::modeling::Modeling;
 use crate::app::terrain::TerrainTool;
 use crate::app::water::Water;
 use scenario_edit::marker_view::game_markers::Palette;
@@ -79,15 +82,11 @@ pub(crate) struct Desk<'a> {
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
     pub(crate) plan: &'a Plans,
-    #[cfg(feature = "native")]
     pub(crate) areas: &'a BspAreas,
-    #[cfg(feature = "native")]
     pub(crate) bsp: &'a BspEdit,
     /// The geometry session.
-    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
-    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
@@ -240,15 +239,11 @@ pub(crate) struct DeskMut<'a> {
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
     pub(crate) plan: &'a mut Plans,
-    #[cfg(feature = "native")]
     pub(crate) areas: &'a mut BspAreas,
-    #[cfg(feature = "native")]
     pub(crate) bsp: &'a mut BspEdit,
     /// The geometry session.
-    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
-    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
@@ -307,13 +302,9 @@ impl DeskMut<'_> {
             blockout: self.blockout,
             #[cfg(feature = "native")]
             plan: self.plan,
-            #[cfg(feature = "native")]
             areas: self.areas,
-            #[cfg(feature = "native")]
             bsp: self.bsp,
-            #[cfg(feature = "native")]
             modeling: self.modeling,
-            #[cfg(feature = "native")]
             surgery: self.surgery,
             encounters: self.encounters,
             #[cfg(feature = "native")]
@@ -333,7 +324,6 @@ impl DeskMut<'_> {
     }
 
     /// The BSP area the ray meets first.
-    #[cfg(feature = "native")]
     pub(crate) fn area_at(&mut self, ray: &Ray) -> Option<geometry_edit::Target> {
         self.areas.hover_at(self.session, ray.origin, ray.dir).map(|(target, _)| target)
     }

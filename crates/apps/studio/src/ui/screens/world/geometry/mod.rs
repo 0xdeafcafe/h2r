@@ -314,6 +314,7 @@ impl Hand for Geometry {
         }
         facts.push(collision(s.collision).to_owned());
         // A disc map keeps the light it shipped with.
+        #[cfg(feature = "native")]
         if s.lightmap_stale > 0 && app.light_bake_custom_map().is_some() {
             facts.push(format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
         }

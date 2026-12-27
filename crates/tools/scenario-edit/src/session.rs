@@ -1347,6 +1347,14 @@ impl Session {
         Ok(())
     }
 
+    /// `changes` and none of the scenario's other edits, for a writer that
+    /// has the map's bytes and makes a patch of them
+    /// (`save::carry::patch_carried`).
+    pub fn carry_geometry(&self, changes: crate::GeometryChanges) -> Result<Vec<u8>> {
+        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
+        crate::save::carry::carry_geometry(&doc.scenario, changes)
+    }
+
     /// Replace the Modeling tool's writes (see
     /// [`Scenario::set_geometry_changes`]), which save with the map and
     /// count toward [`Self::is_dirty`].

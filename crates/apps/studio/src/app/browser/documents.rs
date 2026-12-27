@@ -63,6 +63,7 @@ impl App {
         self.highlighted.clear();
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
+        self.forget_geometry();
         self.encounters = Default::default();
         self.events = Default::default();
         self.sync_tags();
@@ -78,6 +79,7 @@ impl App {
         self.highlighted.clear();
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
+        self.forget_geometry();
         self.encounters = Default::default();
         self.events = Default::default();
         self.sync_tags();
@@ -96,6 +98,8 @@ impl App {
     /// What a copy of the open level named `name` writes, its tags' edits
     /// among them (`App::save_as`'s part of it).
     pub(crate) fn level_copy(&mut self, name: &str) -> Result<scenario_edit::SaveJob, String> {
+        // The patched copy holds the placed pieces as part of the level.
+        self.settle_pieces()?;
         self.push_tag_patches();
         self.session.file_save(name).map_err(|e| e.to_string())
     }
@@ -110,6 +114,7 @@ impl App {
         self.highlighted.clear();
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
+        self.forget_geometry();
         self.encounters = Default::default();
         self.events = Default::default();
         self.recent.clear();
