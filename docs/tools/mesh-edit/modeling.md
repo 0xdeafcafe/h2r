@@ -740,7 +740,7 @@ written and recomputed, the limits and the risks. In short:
 
 | Target | Opens as | Simplest write | Hard part |
 |---|---|---|---|
-| Structure cluster, instanced geometry definition | triangle mesh, parts as face groups | moved vertices and bounds, in place | a changed vertex count needs a new raw block, a new visibility MOPP and table; bucket-lit sections keep their vertex order |
+| Structure cluster, instanced geometry definition | triangle mesh, parts as face groups | moved vertices and bounds, in place | a changed vertex count needs a new raw block, a new visibility MOPP and table; a definition lit from a lightmap bucket keeps its vertex order |
 | Instanced geometry placement, `mode` marker | an object with a transform | a fixed patch | none |
 | Structure collision | polygon mesh | none: it is rebuilt | a BSP compiler, and every table that indexes surfaces, leaves and planes |
 | Portals, clusters, visibility | overlay, read-only | not written | a face is culled with its section's cluster, so checks report faces outside it |
@@ -817,7 +817,7 @@ so the line says "Sent", not "shown".
 | No game | Play has not paired | amber; Play the map, and Play sends the edit |
 | View mode | paired, edits off | amber; turn on Send edits to game |
 | Not sent | another reason Play sends nothing (another map, a refused game) | amber, with the reason |
-| After reload | a `reload` row: a bucket-lit section or a sky grown, a tag the game has not loaded, a grown section a Play copy holds, a refusal | amber, with the row's reason; Reload map in Play's Pending list, or undo. Until then the World shows what the game last took |
+| After reload | a `reload` row: a bucket-lit definition or a sky grown, a tag the game has not loaded, a grown section a Play copy holds, a refusal | amber, with the row's reason; Reload map in Play's Pending list, or undo. Until then the World shows what the game last took |
 | Conflict | a row marked `conflict` | amber; Send in Pending tries again, Reload map starts from the file |
 
 ## Texture editing (`bitmap-edit`)
@@ -1224,7 +1224,7 @@ Each added box and each clear is one geometry undo step. Undo the last
 addition to remove just that box. Clear removes all boxes in the structure.
 
 With **Allow unverified geometry writes** off, or
-an edit the format cannot hold (a bucket-lit structure section or a sky
+an edit the format cannot hold (a bucket-lit instanced definition or a sky
 model's strips grown, a part or material the section does not have, a map
 whose metadata does not end the file), the save is refused with the reason
 (`geometry.check`'s `save_refusal`) and writes nothing.
@@ -1375,7 +1375,7 @@ more. Every acceptance test is on invented data; a disc test is
 | 4 | **Loop tools**: `SelectLoop`, `SelectRing`, `LoopCut`, `TrisToQuads`, `Dissolve`; then `Bevel` and `Inset` | M | 1 | built in `crates/tools/mesh-edit` with synthetic fixtures: counts on a quad cylinder and open strip; loops stop at poles and three-face edges; cut attributes interpolate, including weights normalised to 255; joining and triangulating restores an untouched pair |
 | 5 | **Textures, paint and export**: `bitmap-edit` canvas, tools, PNG in and out, the Textures tool, live preview, `bitmap.*` without write | M | nothing | built in `crates/tools/bitmap-edit` and Studio on invented bitmaps: stamp, line, clone, fill, channel copy and turn pixel tests (`tests/stamp_fill.rs`); an undo snapshot shares untouched tiles and an edit that changed nothing is no step (`tests/history.rs`); import resample (`tests/import.rs`); `bitmap.pixels` after `bitmap.paint` with a line and a clone stroke, and the window's own line and clone drag (`api/tests/bitmaps_tests.rs`); export refused in a Git checkout |
 | 6 | **Textures, write**: `assets::encode` (linear, swizzled, DXT1/3/5, mips, cube faces), same-size in place; then new size or format and shared-cache copies through `MapEditor::append_raw` | M | 5; 3 for `patch_raw` | built in `assets::{encode, write}` and Studio (`encode_tests.rs`, `api/tests/bitmaps_tests.rs`): the encode tests above, every colour format reshaped and read back at every level, the last mip the picture's mean, sizes a format refuses named, a cube reshaped, `suggest_format`; a painted corner changes only its blocks and their mips in the saved map; a resized image reads back through `assets::bitmap::decode_image` with every level |
-| 7 | **Write, grown raw**: `MapEditor::append_raw`; topology changes for clusters and `mode` sections; section counts, visibility MOPP and table, frames; LOD repointing; behind Allow unverified geometry writes | L | 3 | the saved map validates and reads back to the exported mesh; `check_visibility` passes on every written cluster; the old block is unreferenced; a bucket-lit section and a sky strip are refused; the metadata still ends the file and a scenario block can still grow; package round trip (BPS) with a changed geometry hash |
+| 7 | **Write, grown raw**: `MapEditor::append_raw`; topology changes for clusters and `mode` sections; section counts, visibility MOPP and table, frames; LOD repointing; behind Allow unverified geometry writes | L | 3 | the saved map validates and reads back to the exported mesh; `check_visibility` passes on every written cluster; the old block is unreferenced; a bucket-lit definition and a sky strip are refused; the metadata still ends the file and a scenario block can still grow; package round trip (BPS) with a changed geometry hash |
 | 8 | **Collision compiler and `coll`**: `collision-build`; `coll` BSPs as meshes; BSP physics slots; **From render** | L | 1 | `Bsp::validate`; centroid and reference-side walks; random segments against brute force on a box, a concave room, a ramp and a two-sided sheet; limits refused; a saved `coll` reads back and its slot code emits each surface once; From render joins a synthetic floor into one quad, refuses an invalid material without editing, and survives undo, redo, op replay and save |
 | 9 | **`phmo` primitives** in place | S | 2 | Modeling’s **Physics shapes** and `model.physics.*` edit fixed-size fields through the tag document. Synthetic sphere, pill and box edits check the changed words. Hull edits refit the affected planes and bounds in inline and external storage. The editor refuses a vertex move that breaks convexity and a shape edit under a MOPP. |
 | 10 | **Converted maps**: the overlay, its application in `h1-convert` and `h1-assets`, the editor's save through conversion | M | 2, 8 | an overlay with a stale hash is an error; a converted fixture with an extrude overlay has the extruded faces in its cluster and passes the converter's own checks (`check_visibility`, portal and cluster tests) |

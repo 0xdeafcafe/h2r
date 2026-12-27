@@ -17,8 +17,8 @@
 //!   again (parts as lists with one subpart each, a structure section's
 //!   visibility code and table rebuilt), appended to the map as a
 //!   [`RawAppend`] with the owner's block info, resource entries, counts
-//!   and bounds pointed at it. A bucket-lit structure section and a sky
-//!   model's strips are refused and named.
+//!   and bounds pointed at it. An instanced definition that a lightmap
+//!   bucket lights and a sky model's strips are refused and named.
 //! - **Use for lower LODs** points a model permutation's lower levels of
 //!   detail at an edited section; with `auto` it fills the sections the
 //!   lower levels name with the section simplified to a ratio each.

@@ -500,7 +500,9 @@ pub struct LightmapGroup {
     pub instance_render_info: Vec<LightmapRenderInfo>,
     /// Block at +0x50, one per BSP instance.
     pub instance_bucket_refs: Vec<BucketReference>,
-    /// Block at +0x60.
+    /// Block at +0x60: one per lit object, by the identifiers at +0x58.
+    /// Despite the name, the engine takes none for a cluster
+    /// (docs/engine/native-render/world/native-world.md).
     pub cluster_bucket_refs: Vec<BucketReference>,
     /// Counts of the blocks at +0x10, +0x38 and +0x58 (not followed here;
     /// +0x38 and +0x58 are nonempty in some disc maps). `lighting` decodes

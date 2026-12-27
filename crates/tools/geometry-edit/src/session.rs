@@ -573,21 +573,18 @@ fn record_at<R: Read + Seek>(
     })
 }
 
-/// Why a lightmap bucket reaches structure target `t`, if one does: a
-/// bucket-lit section keeps its vertex count and order
-/// (docs/tools/mesh-edit/modeling-targets.md, "Structure BSP render geometry"). A
-/// definition is reached through its placements' instance references; a
-/// cluster's reference is chosen by a render-key field this reader does
-/// not map, so any cluster reference with an offset reaches every cluster
-/// (**Design**).
-/// Which sections of one structure a patched lightmap bucket reaches
-/// (read once, for every cluster a whole BSP opens).
+/// Which sections of one structure a patched lightmap bucket lights, by
+/// the order of their vertices: those keep their vertex count and order
+/// (docs/tools/mesh-edit/modeling-targets.md, "Structure BSP render
+/// geometry"). A definition is lit through its placements' references. A
+/// cluster never is: its section has its own lightmap coordinates, and the
+/// engine takes `cluster_bucket_refs` for object records alone
+/// (docs/engine/native-render/world/native-world.md, "Where `v5` and `v6`
+/// come from"). Read once, for every section a whole BSP opens.
 #[derive(Clone, Debug, Default)]
 struct LitSets {
     /// The lightmap does not read: nothing is known.
     unreadable: bool,
-    /// A bucket reaches the clusters.
-    clusters: bool,
     /// The definitions a bucket reaches through their placements.
     definitions: Vec<u32>,
 }
@@ -632,18 +629,18 @@ fn lit_sets<R: Read + Seek>(map: &mut Map<R>, tag: TagId, render: &StructureRend
         .collect();
     definitions.sort_unstable();
     definitions.dedup();
-    LitSets { unreadable: false, clusters: group.cluster_bucket_refs.iter().any(reached), definitions }
+    LitSets { unreadable: false, definitions }
 }
 
+/// Why `t` keeps its vertex count and order, when it does.
 fn lit_of(l: &LitSets, t: Target) -> Option<String> {
+    if t.kind != TargetKind::InstanceDef {
+        return None;
+    }
     if l.unreadable {
         return Some("its lightmap does not read, so its bucket lighting is unknown".into());
     }
-    let lit = match t.kind {
-        TargetKind::Cluster => l.clusters,
-        _ => l.definitions.contains(&t.index),
-    };
-    lit.then(|| {
+    l.definitions.contains(&t.index).then(|| {
         "a lightmap bucket lights its vertices by their order, so its vertex count and order stay".into()
     })
 }

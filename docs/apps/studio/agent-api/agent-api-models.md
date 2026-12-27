@@ -542,7 +542,7 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
-| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, paint?, room?}` | `{faces, said}` |
+| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?, shows?}` | `{tag, bench, benches, wrap, brighter, shows}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
@@ -579,16 +579,20 @@ Code: `api/anim/player.rs`.
   that have them stretch after them. `op` is `move`, `turn`, `size`, `mirror`,
   `straighten`, `flat`, `own`, `pack`, `even`, `cut`, `join`, `pin`, `ahead`,
   `sides` or `round`, and `by` is
-  in pixels, degrees or times. `even` takes the pieces `faces` are of, or all
+  in pixels, degrees or times. `pack` keeps the pieces at the size they are.
+  With no room for that it is refused, and says how wide each would be, there
+  and on a picture of the material's own: `picture` and then `pack` is what
+  keeps them sharp, and `smaller: true` packs them where they are. `even` takes the pieces `faces` are of, or all
   of them with none. `cut` and `join` take the sides from each of
   `corners` to the next corner of its face. `pin` keeps `corners` where they
   are, or frees them when all are pinned; no other `op` moves one that is, and
   those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
   out as they are seen: as one, each from the side it looks to, or as a label
   goes round a tin. `picture` takes only `material`: it gives the material a
-  copy of each picture that lies on it once and that others wear, as it is
-  painted, and is refused while the material is on another model or on the
-  level. `match` takes only `tag`: the other of a weapon's two models is laid
+  copy of each picture that lies on it once and that another material shows, on
+  this model or elsewhere, as it is painted. It is refused while the material
+  is on another model or on the level. The other of a weapon's two models is
+  no such model: it shows the copy too. `match` takes only `tag`: the other of a weapon's two models is laid
   as the one that shows is, where that was moved since the level was opened,
   and the pictures stay.
   Every picture of the material lies the same way. `paint` (default

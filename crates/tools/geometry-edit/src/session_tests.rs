@@ -320,9 +320,9 @@ fn an_unedited_grown_target_writes_nothing_and_undo_drops_the_append() {
 }
 
 #[test]
-fn a_bucket_lit_cluster_keeps_its_counts() {
+fn a_bucket_that_lights_scenery_leaves_the_clusters_free_to_grow() {
     let mut source = fixture::fixture_with_textured_bsp_last();
-    // A flagged bucket and one cluster reference with an offset, in the
+    // A flagged bucket and one reference of an object with an offset, in the
     // lightmap's spare room (its palette's tail), in the moved metadata.
     let meta = source.len() - 0x2000;
     let file = |at: usize| meta + at;
@@ -350,14 +350,29 @@ fn a_bucket_lit_cluster_keeps_its_counts() {
     let check = &s.check(None)[0];
     assert_eq!((check.class, check.refused.clone()), (WriteClass::Unchanged, None));
     assert_eq!(s.changes().unwrap(), Patches::default());
-    // A count change is refused when it is made, and leaves nothing behind.
-    let e = s.apply(cluster(), &extrude(), None).unwrap_err().to_string();
-    assert!(e.contains("lightmap bucket"), "{e}");
-    assert!(s.check(None)[0].refused.is_none());
+    // The cluster has its own coordinates on the lightmap, so its counts can
+    // change.
+    s.apply(cluster(), &extrude(), None).unwrap();
+    let check = &s.check(None)[0];
+    assert_eq!((check.class, check.refused.clone()), (WriteClass::Grown, None));
+    assert_eq!(s.changes().unwrap().appended.len(), 1);
     // A moved vertex is still in place.
     assert!(s.undo());
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);
     assert!(s.changes().unwrap().appended.is_empty());
+}
+
+#[test]
+fn a_definition_that_a_bucket_lights_keeps_its_counts() {
+    let of = |kind, index| Target::new(kind, fixture::id(4), index);
+    let lit = LitSets { unreadable: false, definitions: vec![2] };
+    let why = lit_of(&lit, of(TargetKind::InstanceDef, 2)).unwrap();
+    assert!(why.contains("lightmap bucket"), "{why}");
+    assert!(lit_of(&lit, of(TargetKind::InstanceDef, 1)).is_none());
+    assert!(lit_of(&lit, of(TargetKind::Cluster, 2)).is_none(), "a cluster's number is not a definition's");
+    let unknown = LitSets { unreadable: true, ..LitSets::default() };
+    assert!(lit_of(&unknown, of(TargetKind::InstanceDef, 0)).is_some());
+    assert!(lit_of(&unknown, cluster()).is_none());
 }
 
 #[test]
