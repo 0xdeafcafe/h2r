@@ -406,20 +406,21 @@ mod tests {
                     }
                 }
             };
-            let _window = ui.window("##bar-parts").begin();
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let top = ui.cursor_screen_pos()[1];
-            let end = top + 2.0 * size::TOOL;
-            let mut drawn = Vec::new();
-            let first = parts(ui, 1, Room::To(end), || tools(&mut drawn));
-            assert_eq!(drawn, [true, true, false, false]);
-            assert_eq!(first.ends.last(), Some(&(top + 4.0 * size::TOOL)), "one left out keeps its place");
-            assert!(first.lit && !first.hit);
-            let mut rest = Vec::new();
-            let out = first.ends.iter().map(|at| *at > end + 0.5).collect();
-            parts(ui, 1, Room::Rest(out), || tools(&mut rest));
-            assert_eq!(rest, [false, false, true, true]);
-            seen = Some(());
+            ui.window("##bar-parts").build(|| {
+                let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+                let top = ui.cursor_screen_pos()[1];
+                let end = top + 2.0 * size::TOOL;
+                let mut drawn = Vec::new();
+                let first = parts(ui, 1, Room::To(end), || tools(&mut drawn));
+                assert_eq!(drawn, [true, true, false, false]);
+                assert_eq!(first.ends.last(), Some(&(top + 4.0 * size::TOOL)), "one left out keeps its place");
+                assert!(first.lit && !first.hit);
+                let mut rest = Vec::new();
+                let out = first.ends.iter().map(|at| *at > end + 0.5).collect();
+                parts(ui, 1, Room::Rest(out), || tools(&mut rest));
+                assert_eq!(rest, [false, false, true, true]);
+                seen = Some(());
+            });
         })
         .unwrap();
         assert!(seen.is_some());
