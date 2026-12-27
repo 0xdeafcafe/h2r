@@ -174,7 +174,11 @@ impl Wrap {
         let ui = cx.ui;
         let off = self.skin.is_none().then_some("Nothing is laid out yet");
         bar::pane_tools(ui, width, size::TOOL, |end| match end {
-            End::Left => unwrap::tools(ui, &mut self.ways, off),
+            End::Left => {
+                unwrap::tools(ui, &mut self.ways, off);
+                bar::gap(ui);
+                unwrap::pick_tools(ui, &mut self.ways, off);
+            }
             End::Right => {
                 let on = cx.app.bitmap_preview.orbit.on.is_some();
                 let none = (self.picked.is_none() && !on).then_some("Pick a face first");

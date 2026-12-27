@@ -332,11 +332,13 @@ with `bitmap_edit::unwrap::Unwrap`
 ([picture-document.md](../../tools/bitmap-edit/picture-document.md#how-it-lies-on-a-model)),
 gives the lines in the picture's pixels, and puts `marks` on its easel.
 
-| In `Ways`, kept by the page | Its switch in `tools` |
+| In `Ways`, kept by the page | Its switch, in `tools` and `pick_tools` |
 |---|---|
 | `lines`, `every` | The outline, round each piece or round every face |
 | `look` | The picture, squares in its place, or each face coloured by its stretch |
 | `picks`, `whole` | A press picks a face, or the whole piece it is in |
+
+A page where a press picks a face anyway leaves `pick_tools` out.
 
 What is picked is drawn in the accent, what the pointer is on here or on the
 model in white. The page draws the same lines on its model

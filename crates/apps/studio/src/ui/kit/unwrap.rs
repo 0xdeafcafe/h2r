@@ -75,9 +75,14 @@ impl<'a> Unwrapped<'a> {
     }
 }
 
-/// The switches of `ways`, on a bar. What comes next goes beside them.
+fn tool(ui: &Ui, id: &str, icon: Icon, name: &str, does: &str, on: bool, off: Option<&str>) -> bool {
+    Tool::new(id, icon, name, does).key(Bound::None).switch(on).off(off).show(ui)
+}
+
+/// The switches of what is seen of it, on a bar. What comes next goes after
+/// a gap.
 pub(crate) fn tools(ui: &Ui, ways: &mut Ways, off: Option<&str>) {
-    let tool = |id, icon, name, does, on| Tool::new(id, icon, name, does).key(Bound::None).switch(on).off(off).show(ui);
+    let tool = |id, icon, name, does, on| tool(ui, id, icon, name, does, on, off);
     if tool("lies-lines", Icon::Mesh, "Outline", "The lines of its faces, over the picture", ways.lines) {
         ways.lines ^= true;
     }
@@ -94,9 +99,16 @@ pub(crate) fn tools(ui: &Ui, ways: &mut Ways, off: Option<&str>) {
         if tool(id, icon, name, does, ways.look == look) {
             ways.look = if ways.look == look { Look::Own } else { look };
         }
-        bar::next(ui);
+        if look == Look::Checker {
+            bar::next(ui);
+        }
     }
-    bar::gap(ui);
+}
+
+/// The switches of what a press does, beside [`tools`]. Not for a page where
+/// a press picks a face anyway.
+pub(crate) fn pick_tools(ui: &Ui, ways: &mut Ways, off: Option<&str>) {
+    let tool = |id, icon, name, does, on| tool(ui, id, icon, name, does, on, off);
     if tool("lies-pick", Icon::Select, "Pick faces", "A press on the picture or on the model picks the face there, and shows it on both. Again goes to the next one there", ways.picks) {
         ways.picks ^= true;
     }
