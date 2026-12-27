@@ -631,6 +631,9 @@ pub(crate) static ONE_CONTEXT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod gate;
 
+#[cfg(test)]
+mod system_sheet;
+
 #[cfg(all(test, unix))]
 mod frame_shots;
 

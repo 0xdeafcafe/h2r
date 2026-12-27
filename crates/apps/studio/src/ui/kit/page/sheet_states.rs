@@ -20,12 +20,8 @@ const WIDTH: f32 = 1360.0;
 const NAME_WIDTH: f32 = 120.0;
 const SAMPLE: f32 = 176.0;
 const HEADER: f32 = 20.0;
-const LINE: [f32; 4] = rgba(0x2a2a2d);
+const LINE: [f32; 4] = theme::illustration_ink(0x2a2a2d);
 pub(super) const HEIGHT: f32 = 773.0;
-
-const fn rgba(rgb: u32) -> [f32; 4] {
-    [(rgb >> 16) as f32 / 255.0, ((rgb >> 8) & 255) as f32 / 255.0, (rgb & 255) as f32 / 255.0, 1.0]
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -115,18 +111,13 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             Button::new("bake", "Bake this area", "Bakes the lights in the picked area").off(state.off("Pick a light first.")).show(ui);
         }
     });
-    table.row("Main button", 24.0, |state, [x, y]| {
+    table.row("Main button", 24.0, |state, _| {
         let (word, does, tone) = match state {
             Wrong => ("Delete", "Deletes the picked thing", Tone::Danger),
             Off => ("Place", "Places the picked thing here", Tone::Plain),
             _ => ("Place", "Places the picked thing here", Tone::Primary),
         };
-        // The sheet's dialog-size samples keep the regular 12 point label.
-        Button::new(word, "", does).tone(tone).dialog(ui).off(state.off("Pick a thing to place.")).show(ui);
-        let width = size::DIALOG_BUTTON[0];
-        let w = ui.calc_text_size(word)[0];
-        let ink = if state == Off { t::DISABLED } else { t::ON_SELECTED };
-        text(ui, &theme::paint(), x + ((width - w) * 0.5).round(), y, 24.0, w + 1.0, ink, word);
+        Button::new(word, word, does).tone(tone).dialog(ui).off(state.off("Pick a thing to place.")).show(ui);
     });
     table.row("Tool", 24.0, |state, _| {
         if state != Wrong {
@@ -217,9 +208,9 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             well(ui, state, Boxed { tip, ..Boxed::default() }, "colour", "", false, |[x, y]| {
                 let dl = theme::paint();
                 let (a, b) = ([x + 5.0, y + 4.0], [x + 33.0, y + 16.0]);
-                fill(&dl, a, b, theme::faded(rgba(0xffd9a0), if state == Off { 0.4 } else { 1.0 }));
+                fill(&dl, a, b, theme::faded(theme::illustration_ink(0xffd9a0), if state == Off { 0.4 } else { 1.0 }));
                 if state == Rest {
-                    line(&dl, a, b, [0.0, 0.0, 0.0, 0.4]);
+                    line(&dl, a, b, theme::black(0.4));
                 }
                 let ink = if state == Off { t::DISABLED } else { t::TEXT };
                 text(ui, &dl, x + 37.0, y, size::FIELD, SAMPLE - 41.0, ink, words);
@@ -258,7 +249,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             line(&theme::paint(), [x - 3.0, y - 1.0], [x + w + 3.0, y + 17.0], t::LINK);
         }
     });
-    table.row("Scroll bar", 48.0, |state, at| scrollbar(state, at));
+    table.row("Scroll bar", 48.0, |state, at| scrollbar(ui, state, at));
 
     debug_assert_eq!(table.y, HEIGHT);
     // Register the full table as content even when its last cells are empty.
@@ -268,43 +259,11 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
 }
 
 fn segments(ui: &Ui, [x, y]: [f32; 2], state: State) {
-    let dl = theme::paint();
-    let mut left = x + 1.0;
-    let selected = usize::from(state == Edit);
     let _alpha = ui.push_style_var(StyleVar::DisabledAlpha(0.45));
     let _off = theme::off(ui, state.off("Pick a ground tool first."));
-    for (n, name) in ["Sheet", "Fill", "Stream"].into_iter().enumerate() {
-        let w = ui.calc_text_size(name)[0] + 17.0;
-        let at = [left, y + 1.0];
-        let far = [left + w, y + size::FIELD - 1.0];
-        ui.set_cursor_screen_pos(at);
-        let tip = Tip::new(name, "Takes this water shape");
-        let _pose = theme::pose(Some(if state == Hover && n == 1 { Pose::Hovered } else { Pose::Rest }));
-        let part = touch(ui, name, [w, size::FIELD - 2.0], &tip);
-        fill(
-            &dl,
-            at,
-            far,
-            if n == selected {
-                t::PANE
-            } else if part.hovered {
-                t::FIELD_HOVER
-            } else {
-                t::FIELD
-            },
-        );
-        text(ui, &dl, left + 8.0, y, size::FIELD, w - 8.0, if n == selected || part.hovered { t::ON_SELECTED } else { t::LABEL }, name);
-        if n == selected {
-            line(&dl, at, far, t::LINK);
-        } else if n < 2 {
-            fill(&dl, [far[0] - 1.0, at[1]], far, t::FIELD_LINE);
-        }
-        left = far[0];
-    }
-    line(&dl, [x, y], [left + 1.0, y + size::FIELD], t::FIELD_LINE);
-    if state == Focus {
-        line(&dl, [x - 1.0, y - 1.0], [left + 2.0, y + size::FIELD + 1.0], t::LINK);
-    }
+    ui.set_cursor_screen_pos([x, y - 2.0]);
+    let options = [("Sheet", "Make a sheet"), ("Fill", "Fill the area"), ("Stream", "Lay a stream")];
+    super::super::tabs::switch(ui, "water", &options, usize::from(state == Edit));
 }
 
 /// A kit field with the literal contents of a posed specimen.
@@ -324,7 +283,7 @@ fn well<'a>(ui: &Ui, state: State, mut face: Boxed<'a>, id: &str, words: &'a str
         let label_x = left + 5.0;
         if selected {
             let span = ui.calc_text_size(words)[0];
-            fill(&dl, [label_x, top + 2.0], [label_x + span, top + h - 2.0], rgba(0x264f78));
+            fill(&dl, [label_x, top + 2.0], [label_x + span, top + h - 2.0], theme::illustration_ink(0x264f78));
         }
         let ink = if state == Off { t::DISABLED } else { t::TEXT };
         text(ui, &dl, label_x, top, h, w - 6.0, ink, words);
@@ -456,11 +415,11 @@ fn menu_item(ui: &Ui, [x, y]: [f32; 2], state: State) {
     });
 }
 
-fn scrollbar(state: State, [x, y]: [f32; 2]) {
+fn scrollbar(ui: &Ui, state: State, [x, y]: [f32; 2]) {
     let (offset, ink) = match state {
-        Rest => (4.0, rgba(0x686868)),
-        Hover => (4.0, rgba(0x9e9e9e)),
-        Edit => (14.0, rgba(0xefebef)),
+        Rest => (4.0, ui.style_color(dear_imgui_rs::StyleColor::ScrollbarGrab)),
+        Hover => (4.0, ui.style_color(dear_imgui_rs::StyleColor::ScrollbarGrabHovered)),
+        Edit => (14.0, ui.style_color(dear_imgui_rs::StyleColor::ScrollbarGrabActive)),
         _ => return,
     };
     let dl = theme::paint();
