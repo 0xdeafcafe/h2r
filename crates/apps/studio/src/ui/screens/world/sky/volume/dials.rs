@@ -26,6 +26,8 @@ pub(super) enum When {
     Own,
     /// While it does.
     Painted,
+    /// While the painted clouds are kept.
+    Kept,
 }
 
 #[derive(Debug, PartialEq)]
@@ -51,9 +53,19 @@ pub(super) struct Tint {
     pub light: bool,
 }
 
+/// A yes or no.
+pub(super) struct Tick {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub words: &'static str,
+    pub does: &'static str,
+    pub field: &'static str,
+}
+
 pub(super) enum Line {
     Dial(Dial),
     Tint(Tint),
+    Tick(Tick),
 }
 
 pub(super) struct Band {
@@ -85,6 +97,11 @@ const fn percent(id: &'static str, field: &'static str, name: &'static str, does
 
 const fn painted(id: &'static str, field: &'static str, name: &'static str, does: &'static str, ends: [f32; 2], unit: &'static str, times: f32) -> Line {
     Line::Dial(Dial { when: When::Painted, ..dial(id, field, name, does, ends, unit, times) })
+}
+
+/// A number of the painted clouds that are kept.
+const fn kept(id: &'static str, field: &'static str, name: &'static str, does: &'static str) -> Line {
+    Line::Dial(Dial { when: When::Kept, ..dial(id, field, name, does, [0.0, 90.0], DEGREES, 1.0) })
 }
 
 const fn tint(id: &'static str, name: &'static str, does: &'static str, fields: [&'static str; 3], light: bool) -> Line {
@@ -167,6 +184,15 @@ pub(super) static BANDS: [Band; 7] = [
         id: "clouds-painted",
         name: "The painted sky",
         lines: &[
+            Line::Tick(Tick {
+                id: "clouds-paint-keep",
+                name: "Painted clouds",
+                words: "Keep them too",
+                does: "They stay low in the sky, under these. Off, only these are in the sky while the game draws them",
+                field: "keep_painted",
+            }),
+            kept("clouds-paint-low", "blend_low_deg", "All paint under", "Lower than this the painted clouds are seen and not these"),
+            kept("clouds-paint-high", "blend_high_deg", "None over", "Higher than this these are seen and not the painted ones"),
             painted("clouds-paint-cover", "paint_mean", "Cover", "How full a painted cloud is", [2.0, 95.0], PERCENT, 100.0),
             painted("clouds-paint-spread", "paint_spread", "Unlike", "How much fuller the brightest are than the faintest", [0.0, 100.0], PERCENT, 100.0),
             painted("clouds-paint-gain", "paint_gain", "Read as", "How bright the painting is taken to be", [10.0, 400.0], PERCENT, 100.0),
@@ -176,8 +202,6 @@ pub(super) static BANDS: [Band; 7] = [
             painted("clouds-paint-even", "paint_slant", "Even all over", "0 is thicker towards the horizon, and 100 is the same everywhere", [0.0, 100.0], PERCENT, 100.0),
             painted("clouds-paint-gaps", "paint_clear_share", "Left clear", "How much of the painted cloud is gaps", [0.0, 30.0], PERCENT, 100.0),
             painted("clouds-paint-full", "paint_opaque_share", "Left full", "How much of it is as full as can be", [0.0, 30.0], PERCENT, 100.0),
-            number("clouds-paint-low", "blend_low_deg", "All paint under", "Lower than this the painted clouds are seen and not these", [0.0, 90.0], DEGREES),
-            number("clouds-paint-high", "blend_high_deg", "None over", "Higher than this these are seen and not the painted ones", [0.0, 90.0], DEGREES),
             share("clouds-paint-tones", "paint", "Painted colours", "How far their light goes to the three colours under this"),
             share("clouds-paint-side", "side", "Warm to the sun", "How much warmer those colours are on the sun's side"),
             tint("clouds-tone-lit", "Lit", "The painted colour of the brightest parts", ["lit_tone.r", "lit_tone.g", "lit_tone.b"], false),
@@ -278,7 +302,7 @@ mod tests {
     fn dials() -> impl Iterator<Item = &'static Dial> {
         BANDS.iter().flat_map(|band| band.lines).filter_map(|line| match line {
             Line::Dial(dial) => Some(dial),
-            Line::Tint(_) => None,
+            Line::Tint(_) | Line::Tick(_) => None,
         })
     }
 
@@ -320,6 +344,10 @@ mod tests {
                 Line::Tint(tint) => {
                     assert!(tint.fields.iter().all(|f| layer.field(f).is_some()), "{}", tint.id);
                     ids.push(tint.id);
+                }
+                Line::Tick(tick) => {
+                    assert!(sky_clouds::tag::FLAG_NAMES.contains(&tick.field), "{}", tick.id);
+                    ids.push(tick.id);
                 }
             }
         }

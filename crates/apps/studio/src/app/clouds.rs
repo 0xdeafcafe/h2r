@@ -23,7 +23,7 @@ use std::time::Duration;
 use map::TagId;
 use serde_json::{Value, json};
 use sky_clouds::SkyClouds;
-use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
+use sky_clouds::tag::{FLAG_NAMES, FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
 use timeline::host_clock::Instant;
 
 use crate::app::App;
@@ -195,7 +195,7 @@ pub fn layer_of(root: &[u8]) -> SkyClouds {
             c.set_field(name, f32::from_bits(bits));
         }
     }
-    c.full_res = word(FLAGS).is_some_and(|f| f & 1 != 0);
+    sky_clouds::tag::set_flags(&mut c, word(FLAGS).unwrap_or(0));
     c
 }
 
@@ -519,16 +519,17 @@ pub fn has_layer(app: &mut App) -> bool {
 }
 
 /// The source's key of a field: a vector's (`wind` for `wind.x`), `flags`
-/// for `full_res`.
+/// for a flag.
 fn yaml_key(field: &str) -> &str {
-    if field == "full_res" { "flags" } else { field.split('.').next().unwrap_or(field) }
+    if FLAG_NAMES.contains(&field) { "flags" } else { field.split('.').next().unwrap_or(field) }
 }
 
 /// The source's value of `key` in `layer`: a number, a vector, or `flags`
-/// as `[full_res]` (`None`: the line goes, the flag clear).
+/// as `[full_res]` (`None`: the line goes, every flag clear).
 fn yaml_value(layer: &SkyClouds, key: &str) -> Option<String> {
     if key == "flags" {
-        return layer.full_res.then(|| "[full_res]".to_owned());
+        let on: Vec<&str> = FLAG_NAMES.into_iter().filter(|name| layer.field(name) == Some(1.0)).collect();
+        return (!on.is_empty()).then(|| format!("[{}]", on.join(", ")));
     }
     let parts: Vec<String> = LAYOUT
         .iter()
