@@ -230,6 +230,11 @@ pub(crate) mod size {
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
     pub(crate) const WAVE_TRACK: f32 = 40.0;
+
+    #[inline(always)]
+    pub(crate) fn button() -> f32 {
+        crate::theme::look_number("size.BUTTON", BUTTON)
+    }
 }
 
 /// The space between things, in points.
@@ -243,4 +248,28 @@ pub(crate) mod space {
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
+
+    #[inline(always)]
+    pub(crate) fn word() -> f32 {
+        crate::theme::look_number("space.WORD", WORD)
+    }
+}
+
+#[cfg(all(test, not(all(feature = "native", debug_assertions))))]
+mod built_tests {
+    use super::{size, space};
+
+    // These are usable in const expressions in builds without live values.
+    const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
+    const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
+    const ACCENT: [f32; 4] = super::ACCENT;
+    const DENSITY: crate::theme::Space = crate::theme::Density::Comfortable.space();
+
+    #[test]
+    fn draw_values_match_the_compiled_tokens() {
+        assert_eq!(size::button() + space::word(), BUTTON_AND_INSET);
+        assert_eq!(ROWS.len(), size::ROW as usize);
+        assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
+        assert_eq!(crate::theme::space(), DENSITY);
+    }
 }

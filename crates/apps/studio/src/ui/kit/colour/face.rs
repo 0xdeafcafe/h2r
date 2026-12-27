@@ -26,7 +26,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::switch;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, finish, line, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, finish, line, text, tight, touch};
 
 /// The room the parts have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -530,7 +530,7 @@ fn sides(ui: &Ui, o: &mut Open, wide: f32) {
         if c.alpha < 1.0 {
             squares(&dl, at.min, at.max);
         }
-        fill(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], c.alpha]);
+        fill_value(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], c.alpha]);
         text(ui, &dl, at.min[0] + space::WORD, at.min[1], SIDES, half - space::WORD, ink_over(c), name);
         at.ring(ui, &dl, false);
     }

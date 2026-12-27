@@ -722,6 +722,15 @@ fn run() -> Result<()> {
     Studio::name_process();
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
+    #[cfg(debug_assertions)]
+    {
+        let proxy = event_loop.create_proxy();
+        if let Err(why) = studio::theme::start_live_look(&data_root, move || {
+            let _ = proxy.send_event(());
+        }) {
+            eprintln!("h2studio: live values worker: {why}");
+        }
+    }
     // An agent request wakes an idle window (studio::perf::Redraw).
     let proxy = event_loop.create_proxy();
     studio::api::server::set_waker(move || {
@@ -1199,6 +1208,8 @@ impl Win {
             .map_err(imgui_err)?;
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         studio::ui::rules_slot::begin();
+        #[cfg(debug_assertions)]
+        studio::theme::apply_live_look(main_ctx(&mut self.ctx)?.style_mut());
         let ui = main_ctx(&mut self.ctx)?.frame();
         let mut gpu = Gpu {
             device: &self.device,
@@ -1968,6 +1979,10 @@ impl ApplicationHandler for Runner {
             }
         };
         let now = std::time::Instant::now();
+        #[cfg(debug_assertions)]
+        if studio::theme::poll_live_look() {
+            self.redraw.wake(now, "live look");
+        }
         if served > 0 {
             self.redraw.wake(now, "agent");
         }

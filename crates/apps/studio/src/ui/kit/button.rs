@@ -100,7 +100,7 @@ impl<'a> Button<'a> {
         match self.tone {
             Tone::Link => 0.0,
             _ if self.big => BORDER + LARGE_PAD,
-            _ => BORDER + space::WORD,
+            _ => BORDER + space::word(),
         }
     }
 
@@ -122,7 +122,7 @@ impl<'a> Button<'a> {
         let words = ui.calc_text_size(self.words)[0];
         let content = self.content(words);
         let w = self.width.unwrap_or_else(|| self.width_for(content));
-        let h = self.height.unwrap_or(size::BUTTON);
+        let h = self.height.unwrap_or_else(size::button);
         let on = {
             let _off = theme::off(ui, self.off);
             touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key))
@@ -479,11 +479,12 @@ fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<
     let box_w = if mark == Mark::Switch { 2.0 * size::CHECK } else { size::CHECK };
     let w = (box_w + space::TAB + ui.calc_text_size(tip.name)[0]).ceil();
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [w, size::BUTTON], tip);
+    let height = size::button();
+    let at = touch(ui, &label(tip.name, id), [w, height], tip);
     let dl = theme::paint();
-    let a = [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)];
+    let a = [at.min[0], mid(at.min[1], height, size::CHECK)];
     box_face(&dl, a, mark, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, t::TEXT, tip.name);
+    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], height, f32::MAX, t::TEXT, tip.name);
     at.ring(ui, &dl, false);
     at.clicked
 }
@@ -499,9 +500,10 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 /// Whether it was flipped.
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let height = size::button();
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, height], tip);
     let dl = theme::paint();
-    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    box_face(&dl, [at.min[0], mid(at.min[1], height, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
     at.ring(ui, &dl, false);
     *on ^= at.clicked;
     at.clicked

@@ -18,7 +18,7 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, touch};
+use crate::ui::kit::touch::{fill_value, line, touch};
 
 /// The swatch, and the numbers after the hex.
 const SWATCH: f32 = 32.0;
@@ -111,11 +111,11 @@ impl<'a> ColourField<'a> {
         let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::FIELD], &tip);
         let dl = theme::paint();
         let middle = (on.min[0] + on.max[0]) * 0.5;
-        fill(&dl, on.min, on.max, c.ink());
+        fill_value(&dl, on.min, on.max, c.ink());
         if sheer && c.alpha < 1.0 {
             let [r, g, b, _] = c.ink();
             squares(&dl, [middle, on.min[1]], on.max);
-            fill(&dl, [middle, on.min[1]], on.max, [r, g, b, c.alpha]);
+            fill_value(&dl, [middle, on.min[1]], on.max, [r, g, b, c.alpha]);
         }
         let edge = if picker::is_on(on.id) { t::ACCENT_HOVER } else { self.change.colour().unwrap_or(on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT)) };
         line(&dl, on.min, on.max, edge);

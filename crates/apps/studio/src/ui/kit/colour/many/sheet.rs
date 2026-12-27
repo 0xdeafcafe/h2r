@@ -21,7 +21,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, line, mid, over, scroll, text, tight, touch};
 
 /// A colour's cell: across at the least, and tall.
 const COLOUR: [f32; 2] = [196.0, 24.0];
@@ -290,7 +290,7 @@ fn said(ui: &Ui, words: &str) {
 /// A colour in its half of the pair.
 fn chip(ui: &Ui, on: &Touch, c: Colour) {
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, c.ink());
+    fill_value(&dl, on.min, on.max, c.ink());
     if over(ui, on.min, on.max) {
         line(&dl, on.min, on.max, t::TEXT);
     }

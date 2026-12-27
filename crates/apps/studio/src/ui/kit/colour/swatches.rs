@@ -23,7 +23,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill_value, line, mid, over, scroll, text, tight, touch};
 
 /// A swatch, the gap between two, a set's row and the names before them.
 const CHIP: f32 = 20.0;
@@ -423,7 +423,7 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch, now: Colour) -> bool {
     let tip = Tip::new(&name, &does).beside();
     let on = tight(ui, || touch(ui, &format!("##colour-chip-{}-{n}", set.key), [CHIP; 2], &tip));
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, s.colour.ink());
+    fill_value(&dl, on.min, on.max, s.colour.ink());
     if s.colour.strength > 1.0 {
         // A light over white has a white corner.
         dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink([1.0; 4]));

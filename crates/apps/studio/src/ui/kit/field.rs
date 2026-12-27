@@ -243,8 +243,8 @@ impl Boxed<'_> {
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
     let disabled = theme::off_now().is_some();
-    let _text = ui.push_style_color(StyleColor::Text, if disabled { t::DISABLED } else { t::TEXT });
-    let _hint = ui.push_style_color(StyleColor::TextDisabled, if disabled { t::DISABLED } else { t::DIM });
+    let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
+    let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
     let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::FIELD)]));
     ui.set_next_item_width(width);
     ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true)
@@ -500,8 +500,8 @@ impl<'a> TextField<'a> {
         let dl = theme::paint();
         let well = Well::at(ui, a, b);
         fill(&dl, a, b, well.face());
-        let _words = ui.push_style_color(StyleColor::Text, well.input_ink());
-        let _hint = ui.push_style_color(StyleColor::TextDisabled, if well.disabled { t::DISABLED } else { t::DIM });
+        let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
         let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::FIELD)]));
         ui.set_next_item_width(self.width.max(1.0));
         let changed = bare(|| ui.input_text(format!("##{}", self.id), value).hint(self.hint).password(self.secret)
@@ -532,7 +532,7 @@ pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size:
     let dl = theme::paint();
     let well = Well::at(ui, [x, y], max);
     fill(&dl, [x, y], max, well.face());
-    let _words = ui.push_style_color(StyleColor::Text, well.input_ink());
+    let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [VALUE_PAD, VALUE_PAD]);
     let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
     theme::pop_vars(1);
@@ -639,8 +639,8 @@ impl Search<'_> {
         let typing = requested || theme::editing_input(ui, &id) || theme::posed() == Some(Pose::Focused);
         let ink = if well.disabled { t::DISABLED } else if typing { t::TEXT } else { t::DIM };
         let mut changed = {
-            let _text = ui.push_style_color(StyleColor::Text, ink);
-            let _hint = ui.push_style_color(StyleColor::TextDisabled, if well.disabled { t::DISABLED } else { t::DIM });
+            let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
+            let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
             let _pad = ui.push_style_var(StyleVar::FramePadding([SEARCH_PAD, frame_pad(ui, size::SEARCH)]));
             ui.set_next_item_width(input_w.max(1.0));
             bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
@@ -779,7 +779,7 @@ impl<'a> Number<'a> {
             let inner = theme::control_h();
             ui.set_cursor_screen_pos([x, mid(y, size::FIELD, inner)]);
             let _padding = ui.push_style_var(StyleVar::FramePadding([pad, frame_pad(ui, inner)]));
-            let _words = ui.push_style_color(StyleColor::Text, well.input_ink());
+            let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
             // Only the drawing is clipped. The whole box still scrubs.
             let clip_right = unit_x.filter(|_| !suffix).map_or(max[0], |at| at - space::ICON);
             let _clip = dl.clip([x + BORDER, y + 2.0], [(clip_right - BORDER).max(x + BORDER), max[1] - 2.0]);

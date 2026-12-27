@@ -13,7 +13,7 @@ use crate::ui::kit::colour::swatches;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, mid, text, tight, touch};
+use crate::ui::kit::touch::{end_at, fill, fill_value, line, mid, text, tight, touch};
 
 /// A card is this wide at the least, and its picture this many times as wide
 /// as it is tall.
@@ -110,7 +110,7 @@ impl Open {
                 let [left, top, right, bottom] = shown(item.size);
                 icon::part(ui, card, [x, y], end, [left, top], [right, bottom]);
             }
-            None => fill(&dl, [x, y], end, now.ink()),
+            None => fill_value(&dl, [x, y], end, now.ink()),
         }
         if self.moves(n, &self.last.0) {
             dl.add_line([x + w * CORNER[0], y], [x, y + h * CORNER[1]], theme::ink(t::MARK)).build();
