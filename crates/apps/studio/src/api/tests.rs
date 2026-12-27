@@ -1250,6 +1250,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_LOOK
         | m::POSE_BROW
         | m::POSE_ANIMATION_SAVE
+        | m::POSE_MATCH
         | m::POSE_SELECT
         | m::POSE_CAMERA
         | m::POSE_PANEL
@@ -1262,6 +1263,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             }
             if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+            }
+            if name == m::POSE_MATCH {
+                let out = t.path("out");
+                std::fs::create_dir_all(&out).unwrap();
+                super::anim::transfer_tests::gltf(&out, ["body", "arm"], 1);
             }
             if matches!(name, m::POSE_PRESET_APPLY | m::POSE_PRESET_DELETE) {
                 call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));

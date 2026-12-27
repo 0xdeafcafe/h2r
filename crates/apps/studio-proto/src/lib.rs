@@ -1376,6 +1376,7 @@ pub mod method {
     pub const POSE_SELECT: &str = "pose.select";
     pub const POSE_CAMERA: &str = "pose.camera";
     pub const POSE_PANEL: &str = "pose.panel";
+    pub const POSE_MATCH: &str = "pose.match";
     pub const POSE_LIGHTS: &str = "pose.lights";
     pub const POSE_LIGHT: &str = "pose.light";
     pub const POSE_BACKGROUND: &str = "pose.background";

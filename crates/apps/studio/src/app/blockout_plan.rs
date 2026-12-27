@@ -133,7 +133,7 @@ impl Plans {
 
 /// The candidate's build, as `blockout.mode`'s `preview` answers it.
 fn check_of(doc: &Document) -> Value {
-    match Starter::builtin().and_then(|s| blockout_build::build(doc, &s)) {
+    match Starter::builtin().map_err(blockout_build::Error::from).and_then(|s| blockout_build::build(doc, &s)) {
         Ok(b) => json!({
             "ok": b.report.problems.is_empty(),
             "faces": b.brushed.mesh.faces.len(),

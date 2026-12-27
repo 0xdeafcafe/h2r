@@ -65,11 +65,13 @@ fn row_of(rows: &[PickerRow], maps: &Maps) -> Option<String> {
 
 /// The levels of `every` that have the tag, by name.
 fn levels(every: &Resolution, name: impl Fn(&str) -> String) -> Vec<Level> {
-    let level = |(map, outcome): (&String, &Outcome)| match outcome {
-        Outcome::Applies => Some((map, None)),
-        Outcome::Skipped(why) => Some((map, Some(why.clone()))),
-        Outcome::Lacks => None,
-    };
+    fn level<'a>((map, outcome): (&'a String, &'a Outcome)) -> Option<(&'a String, Option<String>)> {
+        match outcome {
+            Outcome::Applies => Some((map, None)),
+            Outcome::Skipped(why) => Some((map, Some(why.clone()))),
+            Outcome::Lacks => None,
+        }
+    }
     let mut out: Vec<Level> = every.maps.iter().filter_map(level).map(|(map, why)| Level { map: map.clone(), name: name(map), why }).collect();
     out.sort_by(|a, b| (a.name.to_lowercase(), &a.map).cmp(&(b.name.to_lowercase(), &b.map)));
     out
