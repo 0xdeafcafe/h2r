@@ -21,4 +21,4 @@ bodies:
 atmosphere:
   eye: ground
   albedo: 0.8
-world: alpha
+world: delta

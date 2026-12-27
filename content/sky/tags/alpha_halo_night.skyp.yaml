@@ -22,4 +22,4 @@ bodies:
 atmosphere:
   eye: ground
   mie: 1.3
-world: alpha
+world: delta
