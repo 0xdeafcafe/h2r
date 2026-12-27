@@ -7,9 +7,11 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
 use super::field::{self, Change};
 use super::icon::{self, Icon};
+use super::menu;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
 use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, row_drawn, row_light, tight, touch};
@@ -238,6 +240,78 @@ fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
     let label = (size::FORM_LABEL_W - depth as f32 * RAIL).max(LEAD + space::ICON);
     let value = (avail - label).clamp(1.0, size::FORM_W);
     (label, value)
+}
+
+/// A pane's settings, in one name column and one field column.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Settings {
+    left: f32,
+    right: f32,
+    name_width: f32,
+    tools: bool,
+}
+
+impl Settings {
+    /// Measure the names shown together at the pane's content edge.
+    pub(crate) fn new(ui: &Ui, names: &[&str]) -> Self {
+        let x = ui.cursor_screen_pos()[0];
+        let width = ui.content_region_avail()[0];
+        let inset = space::ICON.min(width * 0.25);
+        let name_width = names.iter().map(|name| ui.calc_text_size(name)[0]).fold(0.0, f32::max).ceil();
+        Self { left: (x + inset).ceil(), right: (x + width - inset).floor(), name_width, tools: false }
+    }
+
+    /// Keep a tool's place beside each field, so the fields still line up.
+    pub(crate) fn with_tools(mut self) -> Self {
+        self.tools = true;
+        self
+    }
+
+    pub(crate) fn height(rows: usize) -> f32 {
+        rows as f32 * size::FORM_ROW
+    }
+
+    /// A name and a field. Give the field the whole width it receives.
+    pub(crate) fn show<T>(&self, ui: &Ui, name: &str, field: impl FnOnce(f32) -> T) -> T {
+        self.show_with(ui, name, field, || {})
+    }
+
+    /// The same row with a kit tool beside the field. Reserve its room with
+    /// [`Self::with_tools`] for the whole group.
+    pub(crate) fn show_with<T>(&self, ui: &Ui, name: &str, field: impl FnOnce(f32) -> T, tool: impl FnOnce()) -> T {
+        let [x, y] = ui.cursor_screen_pos();
+        let tool_width = if self.tools { space::FIELD + size::TOOL } else { 0.0 };
+        let field_right = self.right - tool_width;
+        let name_width = self.name_width.min((field_right - self.left - space::TAB - size::TOOL).max(0.0));
+        let field_left = self.left + name_width + space::TAB;
+        let field_width = (field_right - field_left).max(1.0);
+        let shown = theme::fit(ui, name, name_width);
+        ui.set_cursor_screen_pos([self.left, mid(y, size::FORM_ROW, ui.text_line_height())]);
+        ui.text_colored(t::LABEL, shown);
+        ui.set_cursor_screen_pos([field_left, y + size::FORM_FIELD]);
+        let out = field(field_width);
+        if self.tools {
+            ui.set_cursor_screen_pos([self.right - size::TOOL, mid(y, size::FORM_ROW, size::TOOL)]);
+            tool();
+        }
+        end_at(ui, [x, y + size::FORM_ROW]);
+        out
+    }
+
+    /// A bar tool that opens a pane of settings below it.
+    pub(crate) fn popup(ui: &Ui, id: &str, draw: impl FnOnce()) {
+        let popup = format!("##{id}-settings");
+        if Tool::new(id, Icon::Settings, "Preview settings", "Changes how the preview is shown").more().answer(ui).is_some() {
+            menu::open_below(ui, &popup, false);
+        }
+        if ui.is_popup_open(&popup) {
+            let width = 260.0_f32.min((ui.io().display_size()[0] - 2.0 * space::EDGE).max(size::TOOL));
+            crate::ui::controls::next_popup_size([width, 0.0], [width, f32::MAX]);
+        }
+        if let Some(_popup) = menu::popup(ui, &popup) {
+            draw();
+        }
+    }
 }
 
 const SECTION_HOVER: [f32; 4] = [71.0 / 255.0, 71.0 / 255.0, 77.0 / 255.0, 1.0];
