@@ -30,6 +30,7 @@ BEGIN {
     ai("Track","TrackingDatum","track",292,100)
     bind("Player_records","PlayerDatum","records",540,16,"sim-players","crates/engine/sim-players/src/lib.rs:44-45")
     bind("Effect","EffectDatum","table",400,256,"sim-effects","crates/hooking/guest-layout/src/points.rs:1328")
+    bind("LightRecord","LightDatum","lights",272,350,"sim-objects","crates/engine/sim-objects/src/lights.rs:38-44,89-107")
     width["u8"]=width["i8"]=1; width["u16"]=width["i16"]=2
     width["u32"]=width["i32"]=width["f32"]=4
 }

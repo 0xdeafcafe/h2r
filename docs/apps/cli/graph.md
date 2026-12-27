@@ -452,6 +452,10 @@ preserves the pool salt at offset zero and records the retail capacity.
 An array without a symbol uses its array type as the lookup key. Only
 inferred view fields yield to overlapping declared fields. Conflicting
 declared fields stop generation.
+`tables/bindings.awk` reads global pointer slots from Rust declarations,
+links fields to their pointee records, and represents arrays of pointers
+with a separate slot type. Overlapping globals, conflicting field widths
+and missing target records stop generation before publication.
 The D3D namespace is excluded from object types.
 
 The `storage` and `capacity` columns describe existing storage. Unknown

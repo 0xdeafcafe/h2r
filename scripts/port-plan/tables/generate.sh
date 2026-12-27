@@ -58,6 +58,9 @@ bash "$dir/widen.sh" "$stage"
 bash "$dir/records.sh" "$stage" "$signatures"
 if awk -F '\t' '$1=="00041040" && $2=="render_submit" {found=1} END{exit !found}' "$signatures"; then
     bash "$dir/render.sh" "$stage"
+    if [[ -s $stage/knowledge.tsv ]]; then
+        bash "$dir/bindings.sh" "$stage"
+    fi
 else
     printf "address\tbytes\towner\tfield\tkind\tstride\tcount\trust_type\tsource\n" > "$stage/globals.tsv"
 fi

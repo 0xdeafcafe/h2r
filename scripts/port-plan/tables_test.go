@@ -374,3 +374,46 @@ func TestEmbeddedFieldsAndArrayEvidence(t *testing.T) {
 		t.Fatal("stride conflict did not fail atomically")
 	}
 }
+
+func TestPointerBindings(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name+".tsv"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name+".tsv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr") {
+		owners += name + "\t" + name + "\t\tsim-core\tshared\tfixture\t\t\n"
+	}
+	write("owners", owners)
+	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
+	write("fields", fields)
+	write("knowledge", "structs\t0\tAiGlobals\t884\tcrates/engine/sim-ai/src/records/ai_globals.rs:3\t\t\t\t\t\t\n"+
+		"structs\t1\tTagIndex\t28\tcrates/hooking/guest-layout/src/tag.rs:6\t\t\t\t\t\t\n"+
+		"tags\t2\ttag_matg\t772\tdefs\t\t\t\t\t\t\n"+
+		"tags\t3\ttag_hudg\t1160\tdefs\t\t\t\t\t\t\n")
+	header := "address\tbytes\towner\tfield\tkind\tstride\tcount\trust_type\tsource\n"
+	run := func() ([]byte, error) { return exec.Command("bash", "tables/bindings.sh", dir).CombinedOutput() }
+	write("globals", header+"004d87f9\t1\tFixture\tbyte\tscalar\t\t\tu8\tfixture\n")
+	if output, err := run(); err == nil || !strings.Contains(string(output), "overlapping global") || read("owners") != owners || read("fields") != fields {
+		t.Fatalf("overlap was not rejected cleanly: %s", output)
+	}
+	write("globals", header)
+	if output, err := run(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	if !strings.Contains(read("globals"), "004d87f8\t4\tReplicationAllocatorHolderRoot\tvalue\tpointer\t\t\tReplicationAllocatorHolder\t") ||
+		!strings.Contains(read("fields"), "Kpcr\tprcb\t32\t4\tu32\tProcessorControlBlock\t") {
+		t.Fatal("missing pointer binding")
+	}
+}
