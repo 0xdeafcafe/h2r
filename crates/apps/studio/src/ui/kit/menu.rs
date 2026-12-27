@@ -308,8 +308,10 @@ impl<'a> MenuRow<'a> {
         let dl = theme::paint();
         let lit = !disabled && ((on.held && (over || on.focused)) || (drag_over && ui.is_mouse_down(MouseButton::Left)) || self.picked);
         let hover = !disabled && (over || self.lit || on.focused);
-        if hover || lit {
-            fill(&dl, on.min, on.max, if lit { t::ACCENT } else { t::POPUP_HOVER });
+        let mut face = t::POPUP_HOVER;
+        face[3] = theme::motion::hover_key(ui, on.id, hover || lit);
+        if !disabled {
+            fill(&dl, on.min, on.max, if lit { t::ACCENT } else { face });
         }
         let y = on.min[1];
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
