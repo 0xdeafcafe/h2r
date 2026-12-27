@@ -65,7 +65,7 @@ impl DocTab<'_> {
     }
 
     fn name_at(&self) -> f32 {
-        space::TAB + if self.icon.is_some() { CHROME_ICON + TAB_GAP } else { 0.0 }
+        space::tab() + if self.icon.is_some() { CHROME_ICON + TAB_GAP } else { 0.0 }
     }
 
     fn after_name(&self, tools: f32) -> f32 {
@@ -76,7 +76,7 @@ impl DocTab<'_> {
         } else if tools > 0.0 {
             TAB_ACTIVE_RIGHT + tools
         } else {
-            space::TAB
+            space::tab()
         }
     }
 
@@ -117,8 +117,8 @@ impl DocTab<'_> {
             fill(&dl, a, b, t::ACCENT_HOVER);
         }
         let lit = accent || (hot && !self.on);
-        if let Some(icon) = self.icon.filter(|_| width >= space::TAB + CHROME_ICON) {
-            icon::draw_at(ui, icon, [x + space::TAB, mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
+        if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
+            icon::draw_at(ui, icon, [x + space::tab(), mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
         }
         if room > 0.0 {
             let _clip = dl.clip([at, y], [at + room, b[1]]);
@@ -209,9 +209,9 @@ pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Op
         tab_focus(ui, id, n);
         let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, size::TOOL], &Tip::new(word, tip));
         let dl = theme::paint();
-        let top = mid(at.min[1], size::TOOL, size::FIELD);
+        let top = mid(at.min[1], size::TOOL, size::field());
         let a = [at.min[0], top];
-        let b = [at.max[0], top + size::FIELD];
+        let b = [at.max[0], top + size::field()];
         let selected = n == on;
         let face = if selected { t::PANE } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
         fill(&dl, a, b, face);
@@ -228,7 +228,7 @@ pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Op
             }
         }
         let ink = if selected { t::ON_SELECTED } else { t::LABEL };
-        text(ui, &dl, a[0] + space::WORD, top, size::FIELD, w - 2.0 * space::WORD, ink, word);
+        text(ui, &dl, a[0] + space::WORD, top, size::field(), w - 2.0 * space::WORD, ink, word);
         finish(ui, &dl, a, b, at.focused, false);
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
     }
@@ -253,7 +253,7 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
     for (n, word) in words.iter().enumerate() {
         let room = (x + width - left).max(0.0);
         let shown = n == on;
-        let inset = space::TAB + if shown { 1.0 } else { 0.0 };
+        let inset = space::tab() + if shown { 1.0 } else { 0.0 };
         let w = (ui.calc_text_size(word)[0] + 2.0 * inset).ceil().min(room);
         if w < 2.0 * inset {
             break;

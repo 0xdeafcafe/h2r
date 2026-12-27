@@ -28,7 +28,7 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
     fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::LINE);
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, height, size::TOOL)]);
+    ui.set_cursor_screen_pos([x + space::icon(), mid(y, height, size::TOOL)]);
 }
 
 /// A row of the window's top.
@@ -46,10 +46,10 @@ pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
     let (n, height, part) = match row {
         Top::Title => (0, size::TITLE, size::SEARCH),
         Top::Menu => (1, size::MENU_BAR, size::MENU_BAR),
-        Top::Tools => (2, size::TOOLBAR, size::TOOL),
+        Top::Tools => (2, size::toolbar(), size::TOOL),
     };
     theme::paint().add_rect_down([x, y], [x + width, y + height], theme::ink(t::TOP[n]), theme::ink(t::TOP[n + 1]));
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, height, part)]);
+    ui.set_cursor_screen_pos([x + space::icon(), mid(y, height, part)]);
 }
 
 /// A part `height` tall in the middle of a bar's tools, which stand taller.
@@ -73,8 +73,8 @@ pub(crate) fn strip(ui: &Ui, height: f32, mut tools: impl FnMut()) {
     fill(&dl, [x, y], [x + w, y + height], t::WINDOW);
     fill(&dl, [x + w - 1.0, y], [x + w, y + height], t::LINE);
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-    let (left, top) = (mid(x, w, size::TOOL), y + space::ICON);
-    let room = (height - 2.0 * space::ICON).max(0.0);
+    let (left, top) = (mid(x, w, size::TOOL), y + space::icon());
+    let room = (height - 2.0 * space::icon()).max(0.0);
     let id = "strip-more";
     let key = ui.get_id(id).raw();
     let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, size::TOOL)));
@@ -205,8 +205,8 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
     let mut end = x + width;
     let mut hit = None;
     for (n, part) in right.iter().enumerate().rev() {
-        let after = if n + 1 == right.len() { space::EDGE } else { CELL };
-        let icon_w = if part.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
+        let after = if n + 1 == right.len() { space::edge() } else { CELL };
+        let icon_w = if part.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
         let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
         let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + CELL + after).ceil();
         if end - w < x + 120.0 {
@@ -244,7 +244,7 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
         }
         text(ui, &dl, at, y, size::STATUS, w, t::ON_SELECTED, part.words);
     }
-    text(ui, &dl, x + space::EDGE, y, size::STATUS, end - x - space::EDGE, t::ON_SELECTED, hint);
+    text(ui, &dl, x + space::edge(), y, size::STATUS, end - x - space::edge(), t::ON_SELECTED, hint);
     end_at(ui, [x, y + size::STATUS]);
     hit
 }
@@ -263,13 +263,13 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
     let focused = open || on.focused;
     fill(&dl, on.min, on.max, if on.hovered || on.held { t::FIELD_HOVER } else { t::FIELD });
     line(&dl, on.min, on.max, if focused { t::LINK } else { t::LINE });
-    let glass = on.max[0] - 1.0 - space::ICON - GLASS;
+    let glass = on.max[0] - 1.0 - space::icon() - GLASS;
     icon::draw_on(ui, &dl, Icon::Search, [glass, mid(on.min[1], HEIGHT, GLASS)], GLASS, 1.0);
     let chord = tip.key.chord();
-    let mut end = glass - space::ICON;
+    let mut end = glass - space::icon();
     if !chord.is_empty() && width > 140.0 {
         let _small = theme::push_caption(ui);
-        let inset = 1.0 + space::ICON;
+        let inset = 1.0 + space::icon();
         let w = (ui.calc_text_size(&chord)[0] + 2.0 * inset).ceil();
         let top = mid(on.min[1], HEIGHT, CAP_H);
         let a = [end - w, top];
@@ -277,9 +277,9 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
         fill(&dl, a, b, t::POPUP);
         line(&dl, a, b, t::BUTTON_LINE);
         text(ui, &dl, a[0] + inset, top, CAP_H, w - 2.0 * inset, t::LABEL, &chord);
-        end = a[0] - space::ICON;
+        end = a[0] - space::icon();
     }
-    let left = on.min[0] + 1.0 + space::EDGE;
+    let left = on.min[0] + 1.0 + space::edge();
     text(ui, &dl, left, on.min[1], HEIGHT, end - left, if focused { t::TEXT } else { t::DIM }, hint);
     super::touch::finish(ui, &dl, on.min, on.max, false, false);
     on
@@ -338,8 +338,8 @@ pub(super) fn drop_shadow(
 pub(crate) fn word(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.calc_text_size(words)[0].ceil();
-    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::DIM, words);
-    ui.dummy([w + 2.0 * space::ICON, size::TOOL]);
+    text(ui, &theme::paint(), x + space::icon(), y, size::TOOL, w, t::DIM, words);
+    ui.dummy([w + 2.0 * space::icon(), size::TOOL]);
     ui.same_line_with_spacing(0.0, 0.0);
 }
 
@@ -347,7 +347,7 @@ pub(crate) fn word(ui: &Ui, words: &str) {
 /// no box. What comes next goes beside it.
 pub(crate) fn stated(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     let w = ui.calc_text_size(words)[0].ceil();
-    let on = touch(ui, &label(words, id), [w + 2.0 * space::ICON, size::TOOL], tip);
+    let on = touch(ui, &label(words, id), [w + 2.0 * space::icon(), size::TOOL], tip);
     let dl = theme::paint();
     text(ui, &dl, on.min[0], on.min[1], size::TOOL, w + 1.0, t::DIM, words);
     on.ring(ui, &dl, false);
@@ -366,14 +366,14 @@ pub(crate) enum End {
 /// its end. The right one is always whole; the left one is cut off where it
 /// would run under it.
 pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
-    ends_at(ui, width, right_w, space::ICON, space::WORD, draw);
+    ends_at(ui, width, right_w, space::icon(), space::WORD, draw);
 }
 
 fn ends_at(ui: &Ui, width: f32, right_w: f32, inset: f32, between: f32, mut draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
     let end = x + width - 2.0 * inset;
     let from = (end - right_w).max(x);
-    ui.with_clip_rect([x, y - space::ICON], [(from - between).max(x), y + size::TOOL + space::ICON], true, || draw(End::Left));
+    ui.with_clip_rect([x, y - space::icon()], [(from - between).max(x), y + size::TOOL + space::icon()], true, || draw(End::Left));
     ui.set_cursor_screen_pos([from, y]);
     draw(End::Right);
 }
@@ -400,7 +400,7 @@ fn whole(ends: &[f32], room: f32, more: f32) -> Option<f32> {
 /// told the room its end has, and draws the left one a second time while
 /// that is open.
 pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMut(End, f32)) {
-    tools_at(ui, id, width, right_w, [space::ICON, space::WORD], draw);
+    tools_at(ui, id, width, right_w, [space::icon(), space::WORD], draw);
 }
 
 fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32; 2], mut draw: impl FnMut(End, f32)) {
@@ -411,9 +411,9 @@ fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32;
     let key = ui.get_id(id).raw();
     let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, gap + size::TOOL)));
     let end = x + cut.unwrap_or(room);
-    let clip = [end, y + size::TOOL + space::ICON];
+    let clip = [end, y + size::TOOL + space::icon()];
     let drawn = within([x + room, f32::MAX], || {
-        parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::ICON], clip, true, || draw(End::Left, room)))
+        parts(ui, 0, Room::To(end), || ui.with_clip_rect([x, y - space::icon()], clip, true, || draw(End::Left, room)))
     });
     ENDED.with_borrow_mut(|all| all.insert(key, drawn.ends.into_iter().map(|at| at - x).collect()));
     if let Some(cut) = cut.filter(|_| room >= size::TOOL) {

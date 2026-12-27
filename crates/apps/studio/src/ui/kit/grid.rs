@@ -452,12 +452,12 @@ impl Grid<'_> {
         let cols = lefts[self.heads.len()];
         let all = cols
             + if self.add.is_some() {
-                size::BAND + space::EDGE
+                size::BAND + space::edge()
             } else {
                 0.0
             };
         let bar = if all > w { BAR } else { 0.0 };
-        let body = (h - size::BAND - bar).max(size::ROW);
+        let body = (h - size::BAND - bar).max(size::row());
         let room = if state.room > 0.0 {
             state.room.min(w)
         } else {
@@ -613,13 +613,13 @@ impl Grid<'_> {
             let held = lefts[self.held.min(self.heads.len())];
             ui.with_clip_rect([x + held, y], [x + room, y + size::BAND], true, || {
                 ui.set_cursor_screen_pos([
-                    x + lefts[self.heads.len()] - across + space::ICON,
-                    mid(y, size::BAND, size::FIELD),
+                    x + lefts[self.heads.len()] - across + space::icon(),
+                    mid(y, size::BAND, size::field()),
                 ]);
                 let id = format!("{}-add", self.id);
                 if aside(ui, || {
                     Tool::new(&id, Icon::Add, words, does)
-                        .side(size::FIELD)
+                        .side(size::field())
                         .off(off)
                         .show(ui)
                 }) {
@@ -642,7 +642,7 @@ impl Grid<'_> {
         on: &mut Option<Touch>,
     ) -> Option<GridHit> {
         let head = &self.heads[n];
-        ui.set_cursor_screen_pos([x, mid(y, size::BAND, size::FIELD)]);
+        ui.set_cursor_screen_pos([x, mid(y, size::BAND, size::field())]);
         if cursor && let Some(mut typing) = state.typing.take() {
             let tip = Tip::new("Name", "Type a name and press Return");
             return self.type_here(ui, state, tip, "Its name", &mut typing, w);
@@ -677,10 +677,10 @@ impl Grid<'_> {
             [x + w, y + size::BAND],
             row_fill(&part, false, false),
         );
-        let mut at = x + space::EDGE;
+        let mut at = x + space::edge();
         if let Some(icon) = head.icon {
             icon::draw(ui, icon, [at, mid(y, size::BAND, size::ICON)]);
-            at += size::ICON + space::ICON;
+            at += size::ICON + space::icon();
         }
         text(
             ui,
@@ -688,7 +688,7 @@ impl Grid<'_> {
             at,
             y,
             size::BAND,
-            x + w - space::EDGE - at,
+            x + w - space::edge() - at,
             if part.held {
                 t::ON_SELECTED
             } else if head.on {
@@ -759,7 +759,7 @@ impl Grid<'_> {
         w: f32,
     ) -> Option<GridHit> {
         let [x, y] = ui.cursor_screen_pos();
-        state.boxed = [[x, y], [x + w, y + size::FIELD]];
+        state.boxed = [[x, y], [x + w, y + size::field()]];
         match type_in(
             ui,
             &format!("##{}-typing", self.id),
@@ -817,34 +817,35 @@ impl Grid<'_> {
     ) -> Option<GridHit> {
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
+        let row_h = size::row();
         state.room = room;
         if std::mem::take(&mut state.go) && !state.head {
-            let top = state.at.row as f32 * size::ROW;
+            let top = state.at.row as f32 * row_h;
             let now = ui.scroll_y();
-            let to = now.min(top).max(top + size::ROW - h);
+            let to = now.min(top).max(top + row_h - h);
             if to != now {
                 ui.set_scroll_y(to.max(0.0));
             }
         }
-        let first = (ui.scroll_y() / size::ROW).floor().max(0.0) as usize;
-        let last = (first + (h / size::ROW).ceil() as usize + 1).min(self.rows);
+        let first = (ui.scroll_y() / row_h).floor().max(0.0) as usize;
+        let last = (first + (h / row_h).ceil() as usize + 1).min(self.rows);
         let (cursor, across) = ((!state.head).then_some(state.at), state.across);
         let mut hit = None;
         let far = cursor.map(|c| c.row).filter(|r| !(first..last).contains(r));
         let dl = theme::paint();
         for row in (first..last).chain(far) {
-            let at = [x, y + row as f32 * size::ROW];
+            let at = [x, y + row as f32 * row_h];
             if cursor.is_some_and(|c| c.row == row) {
-                fill(&dl, at, [x + room, at[1] + size::ROW], t::SELECTED_IDLE);
+                fill(&dl, at, [x + room, at[1] + row_h], t::SELECTED_IDLE);
             }
-            self.columns(ui, across, lefts, at, room, size::ROW, &mut |col, at, w| {
+            self.columns(ui, across, lefts, at, room, row_h, &mut |col, at, w| {
                 let spot = Spot { row, col };
                 hit = self
                     .cell(ui, state, spot, cursor, at, w, focused, on)
                     .or(hit.take());
             });
         }
-        end_at(ui, [x, y + self.rows as f32 * size::ROW]);
+        end_at(ui, [x, y + self.rows as f32 * row_h]);
         hit
     }
 
@@ -902,7 +903,7 @@ impl Grid<'_> {
             is,
             name,
             &format!("{}-{}", spot.row, spot.col),
-            [w, size::ROW],
+            [w, size::row()],
             &tip,
         );
         let right = ui.is_item_clicked_with_button(MouseButton::Right);
@@ -916,7 +917,7 @@ impl Grid<'_> {
         } else {
             theme::FLAT_BUTTON
         };
-        let b = [x + w, y + size::ROW];
+        let b = [x + w, y + size::row()];
         if !box_picked {
             fill(&dl, [x, y], b, rest);
         }
@@ -928,7 +929,7 @@ impl Grid<'_> {
             fill(&dl, [x, y], b, row_fill(&part, box_picked, focused));
         }
         if spot.col + 1 < self.heads.len() {
-            table_rule(&dl, [x, y], w, size::ROW, CELL_LINE);
+            table_rule(&dl, [x, y], w, size::row(), CELL_LINE);
         }
         if cell.warn.is_some() {
             fill(&dl, [x, y], [x + 2.0, b[1]], t::GOLD);
@@ -971,7 +972,7 @@ impl Grid<'_> {
                 opens: !grow
                     && opens
                     && state.list.is_none()
-                    && ((is && state.alone()) || (arrow && from >= b[0] - space::EDGE - MARK)),
+                    && ((is && state.alone()) || (arrow && from >= b[0] - space::edge() - MARK)),
                 slides: slides.map(|s| (s.ends, s.value, s.step)),
                 moved: false,
             });
@@ -1010,8 +1011,8 @@ impl Grid<'_> {
         arrow: bool,
         lit: bool,
     ) -> [f32; 2] {
-        let mut left = x + space::EDGE;
-        let mut right = x + w - space::EDGE;
+        let mut left = x + space::edge();
+        let mut right = x + w - space::edge();
         let [ink, note_ink] = cell_inks(cell, lit);
         let icon_alpha = if cell.off.is_some() {
             DISABLED_ICON
@@ -1024,32 +1025,32 @@ impl Grid<'_> {
             icon::draw_at(
                 ui,
                 icon,
-                [left, mid(y, size::ROW, size::ICON)],
+                [left, mid(y, size::row(), size::ICON)],
                 size::ICON,
                 icon_alpha,
             );
-            left += size::ICON + space::ICON;
+            left += size::ICON + space::icon();
         }
         if self.heads[col].marks {
             if let Some(icon) = cell.mark {
                 icon::draw_at(
                     ui,
                     icon,
-                    [right - MARK, mid(y, size::ROW, MARK)],
+                    [right - MARK, mid(y, size::row(), MARK)],
                     MARK,
                     icon_alpha,
                 );
             }
-            right -= MARK + space::ICON;
+            right -= MARK + space::icon();
         } else if arrow {
             icon::draw_at(
                 ui,
                 Icon::Down,
-                [right - MARK, mid(y, size::ROW, MARK)],
+                [right - MARK, mid(y, size::row(), MARK)],
                 MARK,
                 1.0,
             );
-            right -= MARK + space::ICON;
+            right -= MARK + space::icon();
         }
         // The words keep at least half of the cell.
         let note = theme::fit(ui, &cell.note, ((right - left) * 0.5).max(0.0));
@@ -1063,7 +1064,7 @@ impl Grid<'_> {
             dl,
             right - note_w,
             y,
-            size::ROW,
+            size::row(),
             note_w + 1.0,
             note_ink,
             &note,
@@ -1073,13 +1074,13 @@ impl Grid<'_> {
             dl,
             left,
             y,
-            size::ROW,
+            size::row(),
             right
                 - left
                 - if note.is_empty() {
                     0.0
                 } else {
-                    note_w + space::ICON
+                    note_w + space::icon()
                 },
             ink,
             &cell.words,
@@ -1087,7 +1088,7 @@ impl Grid<'_> {
         if cell.note.is_empty() {
             [x, x + w]
         } else {
-            [right - note_w - space::ICON, right + 1.0]
+            [right - note_w - space::icon(), right + 1.0]
         }
     }
 
@@ -1229,7 +1230,7 @@ impl Grid<'_> {
             state.menu = Some(false);
             return None;
         }
-        let page = (self.heads.len() as isize, (height / size::ROW).floor().max(1.0) as isize);
+        let page = (self.heads.len() as isize, (height / size::row()).floor().max(1.0) as isize);
         let steps = [
             (Key::UpArrow, [-1, 0]),
             (Key::DownArrow, [1, 0]),

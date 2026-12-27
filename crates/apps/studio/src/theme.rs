@@ -27,7 +27,7 @@ use dear_imgui_rs::{
 
 #[cfg(any(feature = "native", not(test)))]
 use crate::play::LinkTone;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, tokens::size};
 #[cfg(all(feature = "native", debug_assertions))]
 use crate::ui::kit::look_values;
 
@@ -935,6 +935,16 @@ pub const PANE_GAP: f32 = crate::ui::kit::tokens::size::PANE_GAP;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = STRIP_EDGE;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
+
+/// Vertical centre of an ordinary control within a toolbar.
+#[inline(always)]
+pub(crate) fn strip_inset_y() -> f32 {
+    #[cfg(all(feature = "native", debug_assertions))]
+    let inset = ((size::toolbar() - size::field()) * 0.5).max(0.0);
+    #[cfg(not(all(feature = "native", debug_assertions)))]
+    let inset = STRIP_INSET_Y;
+    inset
+}
 /// Space between adjacent choices in a segmented control.
 pub const SEGMENT_GAP: f32 = 1.0;
 
@@ -1069,7 +1079,12 @@ pub struct Space {
 
 impl Density {
     pub const fn space(self) -> Space {
-        self.space_with(GAP, TIGHT, WINDOW_PADDING, GROUP_GAP)
+        let (control, row) = match self {
+            Density::Comfortable => (CONTROL_H, ROW_H),
+            Density::Form => (CONTROL_H_COMPACT, CONTROL_H_COMPACT),
+            Density::Compact => (CONTROL_H_COMPACT, ROW_H_COMPACT),
+        };
+        self.space_with(GAP, TIGHT, WINDOW_PADDING, GROUP_GAP, [control, row, FORM_ROW_H])
     }
 
     #[inline(always)]
@@ -1080,26 +1095,31 @@ impl Density {
         }
         #[cfg(all(feature = "native", debug_assertions))]
         {
+            let field = size::field();
+            let row = if matches!(self, Density::Form) { field } else { size::row() };
             self.space_with(
                 look_number("theme.GAP", GAP),
                 look_number("theme.TIGHT", TIGHT),
                 [look_number("theme.EDGE", WINDOW_PADDING[0]), look_number("theme.GAP", WINDOW_PADDING[1])],
                 look_number("theme.GROUP_GAP", GROUP_GAP),
+                [field, row, size::form_row()],
             )
         }
     }
 
-    const fn space_with(self, gap: f32, tight: f32, window_padding: [f32; 2], group_gap: f32) -> Space {
-        let (control_h, row_h) = match self {
-            Density::Comfortable => (CONTROL_H, ROW_H),
-            Density::Form => (CONTROL_H_COMPACT, CONTROL_H_COMPACT),
-            Density::Compact => (CONTROL_H_COMPACT, ROW_H_COMPACT),
-        };
+    const fn space_with(
+        self,
+        gap: f32,
+        tight: f32,
+        window_padding: [f32; 2],
+        group_gap: f32,
+        [control_h, row_h, form]: [f32; 3],
+    ) -> Space {
         Space {
             control_h,
             row_h,
             frame_padding: [gap, (control_h - FONT_SIZE) * 0.5],
-            item_spacing: [gap, if matches!(self, Density::Form) { FORM_ROW_H - control_h } else { tight }],
+            item_spacing: [gap, if matches!(self, Density::Form) { form - control_h } else { tight }],
             item_inner_spacing: [tight; 2],
             window_padding,
             cell_padding: [gap, tight],
@@ -2490,17 +2510,13 @@ fn line_text_offset() -> f32 {
     }
 }
 
-/// The tallest control whose line [`control_baseline`] sets: a control,
-/// not a card or a tile.
-const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
-
 /// A painted control `h` high gives its line the text baseline a framed
 /// widget gives (its label's [`text_top`]), so plain text after it on the
 /// same line sits on the control's text line instead of at its top
 /// (design-standards.md, "Geometry", Baseline). An invisible button sets
 /// none of its own. Taller items (cards, tiles) leave the line as it is.
 fn control_baseline(ui: &Ui, h: f32) {
-    if h > BASELINE_MAX_H {
+    if h > size::field() + 2.0 {
         return;
     }
     let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);

@@ -171,6 +171,16 @@ pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 19
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 
+// Draw-time accessors compile down to the built const outside native debug.
+macro_rules! draw_number {
+    ($module:literal, $name:ident, $built:ident) => {
+        #[inline(always)]
+        pub(crate) fn $name() -> f32 {
+            crate::theme::look_number(concat!($module, ".", stringify!($built)), $built)
+        }
+    };
+}
+
 /// Sizes, in points.
 pub(crate) mod size {
     /// A tree's or a list's row, and a level of its indent.
@@ -231,9 +241,30 @@ pub(crate) mod size {
     pub(crate) const TRACK: f32 = 20.0;
     pub(crate) const WAVE_TRACK: f32 = 40.0;
 
+    draw_number!("size", button, BUTTON);
+    draw_number!("size", field, FIELD);
+    draw_number!("size", form_label_w, FORM_LABEL_W);
+    draw_number!("size", row, ROW);
+    draw_number!("size", toolbar, TOOLBAR);
+
+    /// The form has at least enough height for its field.
     #[inline(always)]
-    pub(crate) fn button() -> f32 {
-        crate::theme::look_number("size.BUTTON", BUTTON)
+    pub(crate) fn form_row() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let height = crate::theme::look_number("size.FORM_ROW", FORM_ROW).max(field());
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let height = FORM_ROW;
+        height
+    }
+
+    /// The same room above and below a field in a form row.
+    #[inline(always)]
+    pub(crate) fn form_field() -> f32 {
+        #[cfg(all(feature = "native", debug_assertions))]
+        let inset = (form_row() - field()) * 0.5;
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        let inset = FORM_FIELD;
+        inset
     }
 }
 
@@ -249,10 +280,10 @@ pub(crate) mod space {
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
 
-    #[inline(always)]
-    pub(crate) fn word() -> f32 {
-        crate::theme::look_number("space.WORD", WORD)
-    }
+    draw_number!("space", word, WORD);
+    draw_number!("space", edge, EDGE);
+    draw_number!("space", icon, ICON);
+    draw_number!("space", tab, TAB);
 }
 
 #[cfg(all(test, not(all(feature = "native", debug_assertions))))]
@@ -268,6 +299,13 @@ mod built_tests {
     #[test]
     fn draw_values_match_the_compiled_tokens() {
         assert_eq!(size::button() + space::word(), BUTTON_AND_INSET);
+        assert_eq!(size::field(), size::FIELD);
+        assert_eq!(size::form_row(), size::FORM_ROW);
+        assert_eq!(size::form_field(), size::FORM_FIELD);
+        assert_eq!(size::form_label_w(), size::FORM_LABEL_W);
+        assert_eq!(size::toolbar(), size::TOOLBAR);
+        assert_eq!(size::row(), size::ROW);
+        assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
         assert_eq!(ROWS.len(), size::ROW as usize);
         assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
         assert_eq!(crate::theme::space(), DENSITY);

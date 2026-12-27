@@ -66,9 +66,9 @@ impl Property<'_> {
     /// cursor. The mark is dragged by the name.
     pub(crate) fn lead(&self, ui: &Ui, w: f32, hit: &mut RowHit) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        self.bar(x, y, size::FORM_ROW);
+        self.bar(x, y, size::form_row());
         ui.set_cursor_screen_pos([x + LEAD, y]);
-        let on = self.name(ui, x + LEAD, (w - LEAD).max(1.0), size::FORM_ROW, false, hit);
+        let on = self.name(ui, x + LEAD, (w - LEAD).max(1.0), size::form_row(), false, hit);
         if self.change != Change::None {
             self.carry_value(ui, &on);
         }
@@ -91,14 +91,14 @@ impl Property<'_> {
                 let shown = theme::fit(ui, &words, room);
                 let w = ui.calc_text_size(&shown)[0].ceil();
                 let off = theme::off(ui, self.off);
-                let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [w, size::FIELD], &Tip::new(&words, does));
-                text(ui, &dl, x, y, size::FIELD, w + 1.0, on.ease(t::DIM, t::LINK, t::ACCENT_PRESS), &shown);
+                let on = touch(ui, &label(&words, &format!("{}-was", self.id)), [w, size::field()], &Tip::new(&words, does));
+                text(ui, &dl, x, y, size::field(), w + 1.0, on.ease(t::DIM, t::LINK, t::ACCENT_PRESS), &shown);
                 on.ring(ui, &dl, false);
                 drop(off);
                 hit.reset = on.clicked;
             }
             _ => {
-                text(ui, &dl, x, y, size::FIELD, room, t::DIM, self.note);
+                text(ui, &dl, x, y, size::field(), room, t::DIM, self.note);
             }
         }
     }
@@ -110,7 +110,7 @@ impl Property<'_> {
         if self.selected {
             fill(&dl, on.min, on.max, t::SELECTED_IDLE);
         }
-        let room = if right { (w - space::TAB).max(0.0) } else { w };
+        let room = if right { (w - space::tab()).max(0.0) } else { w };
         let shown = theme::fit(ui, self.tip.name, room);
         cut_to(self.tip.name, &shown);
         let at = if right { x + room - ui.calc_text_size(&shown)[0] } else { x };
@@ -157,17 +157,19 @@ impl Property<'_> {
         let room = ui.content_region_avail()[0];
         let mut hit = RowHit::default();
         // The name's part has the space before the field in it.
-        let label_w = size::LABEL_W + space::TAB;
-        let name = self.name(ui, x, label_w, size::PROPERTY, true, &mut hit);
+        let label_w = size::LABEL_W + space::tab();
+        let field_h = size::field();
+        let height = size::PROPERTY.max(field_h);
+        let name = self.name(ui, x, label_w, height, true, &mut hit);
         let trail = PROPERTY_TRAIL;
-        let top = mid(y, size::PROPERTY, size::FIELD);
+        let top = mid(y, height, field_h);
         ui.set_cursor_screen_pos([x + label_w, top]);
         field::plain();
         ui.group(|| field((room - label_w - trail).max(1.0), &name));
-        let foot = (ui.item_rect_max()[1] + top - y).max(y + size::PROPERTY);
+        let foot = (ui.item_rect_max()[1] + top - y).max(y + height);
         let plain = field::plain() && self.change == Change::None;
         if !self.fixed && !plain {
-            self.mark(ui, x + room, y, &mut hit);
+            self.mark(ui, x + room, y, height, &mut hit);
             self.take_value(ui, [x, y], [x + room, foot], &mut hit);
         }
         end_at(ui, [x, foot]);
@@ -176,10 +178,10 @@ impl Property<'_> {
 
     /// The square that says it was changed, its right at `right`: pressed it
     /// puts the value back, dragged it carries it.
-    fn mark(&self, ui: &Ui, right: f32, y: f32, hit: &mut RowHit) {
+    fn mark(&self, ui: &Ui, right: f32, y: f32, height: f32, hit: &mut RowHit) {
         let side = size::MARKER + 2.0 * MARK_HIT_PAD;
         let x = right - space::FIELD - size::MARKER - MARK_HIT_PAD;
-        ui.set_cursor_screen_pos([x, mid(y, size::PROPERTY, side)]);
+        ui.set_cursor_screen_pos([x, mid(y, height, side)]);
         let changed = self.change != Change::None;
         let as_was = format!("It was {}", self.was);
         let tip = match self.change {
@@ -214,14 +216,15 @@ impl Property<'_> {
         let (label_w, w) = form_columns(avail, depth());
         let row = ui.get_id(self.id).raw();
         row_light(ui, row, [x, y], x + avail);
-        let name = self.lead(ui, label_w - space::ICON, &mut hit);
-        ui.set_cursor_screen_pos([x + label_w, y + size::FORM_FIELD]);
+        let name = self.lead(ui, label_w - space::icon(), &mut hit);
+        let inset = size::form_field();
+        ui.set_cursor_screen_pos([x + label_w, y + inset]);
         let room = avail - label_w;
         ui.group(|| field(w, &name));
-        let foot = (ui.item_rect_max()[1] + size::FORM_FIELD).max(y + size::FORM_ROW);
+        let foot = (ui.item_rect_max()[1] + inset).max(y + size::form_row());
         let note_room = room - w - space::WORD;
         if note_room > 0.0 {
-            ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + size::FORM_FIELD]);
+            ui.set_cursor_screen_pos([x + label_w + w + space::WORD, y + inset]);
             self.trail(ui, note_room, &mut hit);
         }
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
@@ -235,7 +238,7 @@ const PROPERTY_TRAIL: f32 = size::MARKER + 2.0 * space::FIELD;
 const MARK_HIT_PAD: f32 = 2.0;
 
 fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
-    let label = (size::FORM_LABEL_W - depth as f32 * RAIL).max(LEAD + space::ICON);
+    let label = (size::form_label_w() - depth as f32 * RAIL).max(LEAD + space::icon());
     let value = (avail - label).clamp(1.0, size::FORM_W);
     (label, value)
 }
@@ -260,7 +263,7 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
     section_face(&dl, on.min, on.max, &on);
     fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open);
     let nw = ui.calc_text_size(note)[0];
-    text(ui, &dl, on.max[0] - nw - space::EDGE, on.min[1], size::BAND, nw + 1.0, t::DIM, note);
+    text(ui, &dl, on.max[0] - nw - space::edge(), on.min[1], size::BAND, nw + 1.0, t::DIM, note);
     on.ring(ui, &dl, false);
     folded(ui, &on, open)
 }
@@ -274,7 +277,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BAND], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BAND], &on);
-    let after = fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open) + space::ICON;
+    let after = fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open) + space::icon();
     text(ui, &dl, after, y, size::BAND, (on.max[0] - after).max(0.0), t::DIM, note);
     on.ring(ui, &dl, false);
     let flipped = folded(ui, &on, open);
@@ -287,12 +290,12 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
 /// The arrow and the name of the head that was just touched. Answers where
 /// the name ends.
 fn fold_head(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], right: f32, h: f32, words: &str, open: bool) -> f32 {
-    let at = x + size::ICON + 2.0 * space::ICON;
+    let at = x + size::ICON + 2.0 * space::icon();
     let _font = theme::push_bold(ui);
     // Its whole name is in its tip.
     cut_to(words, &theme::fit(ui, words, right - at));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
-    icon::draw(ui, arrow, [x + space::ICON, mid(y, h, size::ICON)]);
+    icon::draw(ui, arrow, [x + space::icon(), mid(y, h, size::ICON)]);
     at + text(ui, dl, at, y, h, right - at, t::TEXT, words)
 }
 
@@ -460,7 +463,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], menu: Opt
     let mut at = x;
     let mut hit = None;
     let note = menu.map(|does| format!("Right click, the menu key or Shift+F10: {does}")).unwrap_or_default();
-    let mut widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::ICON).ceil()).collect();
+    let mut widths: Vec<f32> = words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::icon()).ceil()).collect();
     let gone = left_out(&widths, width);
     if let Some(first) = first_width(&widths, &gone, width) {
         widths[0] = first;
@@ -475,7 +478,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], menu: Opt
                 let tip = Tip::new(&all, "The levels there is no room for; a press goes to the last of them");
                 let on = tight(ui, || touch(ui, &label("\u{2026}", &format!("{id}-crumb-more")), [MORE_W - NEXT_W, size::BUTTON], &tip));
                 fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-                text(ui, &dl, at + space::ICON, y, size::BUTTON, MORE_W, t::DIM, "\u{2026}");
+                text(ui, &dl, at + space::icon(), y, size::BUTTON, MORE_W, t::DIM, "\u{2026}");
                 on.ring(ui, &dl, false);
                 if on.clicked {
                     hit = Some(CrumbHit { step: n, at: Rect { min: on.min, max: on.max }, menu: false });
@@ -492,7 +495,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], menu: Opt
         let does = if here { "You are here" } else { "Goes to this level" };
         let on = tight(ui, || touch(ui, &label(word, &format!("{id}-crumb-{n}")), [w, size::BUTTON], &Tip::new(word, does).note(&note)));
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        text(ui, &dl, at + space::ICON, y, size::BUTTON, w, if here { t::TEXT } else { *ink }, word);
+        text(ui, &dl, at + space::icon(), y, size::BUTTON, w, if here { t::TEXT } else { *ink }, word);
         on.ring(ui, &dl, false);
         let asked = menu.is_some() && on.asks_menu(ui);
         if on.clicked || asked {
@@ -604,13 +607,13 @@ fn section_with(
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
     fill(&dl, [x, y], [x + RAIL_W + 1.0, y + size::BLOCK], ink);
-    let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::EDGE;
+    let after = fold_head(ui, &dl, on.min, on.max[0], size::BLOCK, words, *open) + space::edge();
     text(ui, &dl, after, y, size::BLOCK, on.max[0] - after, t::DIM, note);
     finish(ui, &dl, [x, y], [x + w, y + size::BLOCK], on.focused || head.here, false);
     folded(ui, &on, open);
     on_head(&on);
     if tools_w > 0.0 {
-        ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::FIELD)]);
+        ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::field())]);
         tools();
     }
     end_at(ui, [x, y + size::BLOCK + 2.0]);
@@ -632,7 +635,7 @@ fn section_with(
                 s.foot = foot;
             }
         });
-        end_at(ui, [x, foot + space::ICON]);
+        end_at(ui, [x, foot + space::icon()]);
     }
 }
 
@@ -642,9 +645,9 @@ mod tests {
 
     #[test]
     fn form_columns_keep_the_same_value_edge_at_each_depth() {
-        assert_eq!(size::LABEL_W + space::TAB, 108.0);
+        assert_eq!(size::LABEL_W + space::tab(), 108.0);
         assert_eq!(PROPERTY_TRAIL, 16.0);
-        assert_eq!((size::FORM_ROW, size::FORM_FIELD, BAR_W), (26.0, 3.0, 2.0));
+        assert_eq!((size::form_row(), size::form_field(), BAR_W), (26.0, 3.0, 2.0));
         for n in 0..4 {
             let inset = n as f32 * RAIL;
             let (label, value) = form_columns(648.0 - inset, n);

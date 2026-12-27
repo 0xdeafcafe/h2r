@@ -110,7 +110,15 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(kit.GLASS_TOP),
     colour!(kit.GLASS_EDGE),
     number!(size.BUTTON, 16.0, 40.0),
+    number!(size.FORM_ROW, 16.0, 56.0),
+    number!(size.FIELD, 16.0, 24.0),
+    number!(size.TOOLBAR, 24.0, 56.0),
+    number!(size.ROW, 16.0, 40.0),
+    number!(size.FORM_LABEL_W, 96.0, 360.0),
     number!(space.WORD, 0.0, 24.0),
+    number!(space.EDGE, 0.0, 24.0),
+    number!(space.ICON, 0.0, 10.0),
+    number!(space.TAB, 0.0, 24.0),
     number!(theme.TIGHT, 0.0, 24.0),
     number!(theme.GAP, 0.0, 32.0),
     number!(theme.EDGE, 0.0, 32.0),
@@ -466,6 +474,45 @@ mod tests {
 
         fs::remove_file(&file).unwrap();
         assert!(receive().values.is_empty());
+    }
+
+    #[test]
+    fn loaded_values_reach_form_geometry_density_and_spacing() {
+        let dir = tempfile::tempdir().unwrap();
+        let studio = dir.path().join("studio");
+        fs::create_dir(&studio).unwrap();
+        fs::write(studio.join(FILE), concat!(
+            "size.FORM_ROW = 30\n",
+            "size.FIELD = 22\n",
+            "size.ROW = 24\n",
+            "size.TOOLBAR = 36\n",
+            "size.FORM_LABEL_W = 240\n",
+            "space.EDGE = 10\n",
+            "space.ICON = 6\n",
+            "space.TAB = 12\n",
+        )).unwrap();
+        let (wake, ready) = mpsc::channel();
+        start(dir.path(), move || { let _ = wake.send(()); }).unwrap();
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(poll());
+
+        assert_eq!(size::form_row(), 30.0);
+        assert_eq!(size::form_field(), 4.0);
+        assert_eq!(theme::control_h(), 22.0);
+        assert_eq!(theme::row_h(), 24.0);
+        assert_eq!(size::toolbar(), 36.0);
+        assert_eq!(theme::strip_inset_y(), 7.0);
+        assert_eq!([space::edge(), space::icon(), space::tab()], [10.0, 6.0, 12.0]);
+        let grid = crate::ui::controls::sheet::Grid::inset(700.0, 20.0);
+        assert_eq!((grid.label_w, grid.control_x), (210.0, 220.0));
+
+        send(Edit::Set("size.FORM_ROW", Value::Number(18.0))).unwrap();
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(poll());
+        assert_eq!(size::form_row(), 22.0);
+        assert_eq!(size::form_field(), 0.0);
+
+        SERVICE.with_borrow_mut(|service| { *service = None; });
     }
 
     #[test]
