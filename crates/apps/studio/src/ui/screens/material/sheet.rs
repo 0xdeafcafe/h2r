@@ -306,6 +306,7 @@ impl Sheet {
                     name: n.title(),
                     does: &said.does,
                     picture: n.kind.picture().map(|_| picture(n.id)),
+                    screen: false,
                     takes: takes.collect(),
                     gives: gives.collect(),
                     wrong: said.wrong.as_deref(),
@@ -316,7 +317,7 @@ impl Sheet {
         let wires: Vec<Wire<'_>> = graph
             .wires
             .iter()
-            .filter_map(|w| Some(Wire { from: row_of(&graph, &w.from, true)?, to: row_of(&graph, &w.to, false)?, bends: &w.bends }))
+            .filter_map(|w| Some(Wire { from: row_of(&graph, &w.from, true)?, to: row_of(&graph, &w.to, false)?, bends: &w.bends, broken: false }))
             .collect();
         let framed: Vec<Vec<u32>> = graph.groups.iter().map(|g| g.nodes.iter().map(|n| n.0).collect()).collect();
         let groups: Vec<Group<'_>> = graph.groups.iter().zip(&framed).map(|(g, nodes)| Group { name: &g.name, nodes }).collect();
@@ -397,6 +398,7 @@ impl Sheet {
             Hit::Duplicate => self.duplicate(cx.app, id, cx.actions),
             Hit::Copy => *clip = self.copy(cx.app, id).or(clip.take()),
             Hit::Paste(at) => self.paste(id, clip.as_ref(), at, cx.actions),
+            Hit::Step(_) | Hit::Fold(_) => {}
         }
     }
 

@@ -361,6 +361,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_setting::UiSetting));
     // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
     api.register(Box::new(super::ui_rules::UiRules));
+    // How every screen links to the others, the ways between two and what is
+    // wrong with them (app::ui_flow).
+    api.register(Box::new(super::ui_flow::UiFlow));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));

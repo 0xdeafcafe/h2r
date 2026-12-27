@@ -1,0 +1,148 @@
+# What opens our screens, as Rust does it (docs/apps/studio/design/menu-flow.md).
+# What a screen's own file opens (`open:`) is read from the file, not here.
+#
+# area   | what an id starts with | area
+# screen | name | kind | area | in words   (one Rust draws, with no file of its own)
+# link   | from | press | words | to | file | a line of that file
+#
+# The line is the proof: `ui_flow` has a test that it is still in the file.
+# When it moved, read the new code and write the link anew.
+
+area | campaign | campaign
+area | skulls | campaign
+area | coop | live
+area | browser. | live
+area | signin | live
+area | account | live
+area | mods | live
+area | clanker | lobby
+area | firefight | lobby
+area | h1-options | lobby
+area | siege | samples
+area | variant | variants
+area | theater. | theater
+area | forge. | forge
+area | lab. | messages
+area | vr. | messages
+area | kit.picker.m | samples
+area | kit.picker | messages
+area | map.picker | samples
+area | kit. | samples
+area | design. | samples
+area | layout. | samples
+area | skulls.h1 | samples
+
+screen | forge.coordinates | dialog | forge | Forge coordinates
+
+link | game:6 | A | Campaign | campaign-home | crates/extensions/game-core/src/campaign_menu.rs | if loader != 0 && set_stack(c, 1, 5) && set_stack(c, 3, loader) {
+link | campaign-home | A | New Campaign | campaigns | crates/extensions/game-core/src/campaign_menu/home.rs | Entry::New | Entry::Coop => Chosen::Open(super::SCREEN),
+link | campaign-home | A | Co-op | campaigns | crates/extensions/game-core/src/campaign_menu/home.rs | Entry::New | Entry::Coop => Chosen::Open(super::SCREEN),
+link | campaign-home | A | New Campaign (no profile) | campaigns | crates/extensions/game-core/src/campaign_menu/home.rs | crate::list_class::open(&cx, chain, super::SCREEN).await
+link | campaign-home | A | A game to resume | game:218 | crates/extensions/game-core/src/campaign_menu/home.rs | super::select(&self.state, *id, name, OPTIONS_LOADER)
+link | campaigns | A | A campaign, co-op | game:218 | crates/extensions/game-core/src/campaign_menu.rs | "Campaign Options"
+link | campaigns | A | A campaign | game:11 | crates/extensions/game-core/src/campaign_menu.rs | "Select Level"
+link | game:11 | A | A level | campaign-rally | crates/extensions/game-core/src/campaign_menu.rs | if rally::is_level_request(ret, stack(c, 3))
+link | campaign-rally | A | The rally point | game:12 | crates/extensions/game-core/src/campaign_menu/rally_screen.rs | return Chosen::Open("Difficulty");
+link | game:11 | A | A level with a warning | kit.picker | crates/extensions/game-core/src/campaign_menu/missions.rs | crate::list_class::open(&cx, cx.arg(0)?, screen).await?;
+link | game:12 | A | A difficulty | skulls | crates/extensions/game-core/src/skulls_screen.rs | cx.call(GuestCall::new(guest_layout::points::OPEN_SCREEN.base).args([mask, loader]))
+link | skulls | A | Review | skulls.start | crates/extensions/game-core/src/skulls_menu.rs | Some(PageRow::Review) => return Chosen::Push(crate::skulls_screen::start::SCREEN),
+link | skulls | A | Sandbox | skulls.sandbox | crates/extensions/game-core/src/skulls_menu.rs | Some(PageRow::Sandbox) => return Chosen::Push(crate::h1_options::CAMPAIGN_SCREEN),
+link | skulls | A | A skull or a set | kit.picker | crates/extensions/game-core/src/skulls_menu.rs | .map_or(Chosen::Nothing, Chosen::Open)
+link | skulls.sandbox | A | Review | skulls.start | crates/extensions/game-core/src/h1_options.rs | return Chosen::Push(crate::skulls_screen::start::SCREEN);
+link | skulls.sandbox | A | A setting | kit.picker | crates/extensions/game-core/src/h1_options.rs | .map_or(Chosen::Nothing, Chosen::Open)
+link | game:178 | A | Skulls | skulls.mp | crates/extensions/game-core/src/skulls_mp_row.rs | let o = match opening(player, profile, stack, list_class::loader_of(MP_SCREEN)) {
+link | skulls.mp | A | A skull | kit.picker | crates/extensions/game-core/src/skulls_menu.rs | .map_or(Chosen::Nothing, Chosen::Open)
+link | game:178 | A | More Options | variant-more-options | crates/extensions/game-core/src/variant_page.rs | let request = match opening(player, stack, list_class::loader_of(SCREEN)) {
+link | variant-more-options | A | A setting | kit.picker | crates/extensions/game-core/src/variant_page.rs | picker::offer(pick).map_or(Chosen::Nothing, Chosen::Open)
+link | game:23 | A | Sandbox Options | h1-options | crates/extensions/game-core/src/h1_options_row.rs | open_from_setup(c, request_at, p, h1_options::SCREEN, "h1 options")
+link | h1-options | A | A setting | kit.picker | crates/extensions/game-core/src/ui_kit/settings.rs | Some(Bound::Pick { shown, offer }) => Row::pick(label, move || shown(), move || offer()),
+link | game:23 | A | Clanker Options... | clankers | crates/extensions/game-core/src/clankers.rs | (player, stack, list_class::loader_of(SCREEN))
+link | clankers | A | A setting | kit.picker | crates/extensions/game-core/src/ui_kit/settings.rs | Some(Bound::Pick { shown, offer }) => Row::pick(label, move || shown(), move || offer()),
+link | game:23 | A | Firefight Options... | firefight | crates/extensions/game-core/src/firefight_options.rs | (player, stack, list_class::loader_of(SCREEN))
+link | firefight | A | A setting | kit.picker | crates/extensions/game-core/src/ui_kit/settings.rs | Some(Bound::Pick { shown, offer }) => Row::pick(label, move || shown(), move || offer()),
+link | firefight.wavesets | A | A wave set | firefight | crates/extensions/game-core/src/firefight_options.rs | crate::ui_kit::screen::Then::Close
+link | game:23 | A | Quick Options | variant-quick | crates/extensions/game-core/src/variant_quick/page.rs | Entry::Ours => {
+link | variant-quick | A | A setting | kit.picker | crates/extensions/game-core/src/variant_quick/page.rs | Ok(Pick::new(
+link | game:23 | A | Map Variant... | kit.picker | crates/extensions/game-core/src/lobby_mode.rs | open_pick(c, request_at, player, stack, pick, "Map Variant")
+link | game:23 | A | Forge Body... | kit.picker | crates/extensions/game-core/src/lobby_mode.rs | return open_pick(c, request_at, player, stack, pick, crate::ui_kit::forge_body::LABEL);
+link | game:14 | X | Game mode | kit.picker | crates/extensions/game-core/src/lobby_tabs/input.rs | let loader = crate::ui_kit::picker::offer_list(pick).and_then(crate::list_class::loader_of);
+link | game:14 | A | A Clanker | clanker_player_options | crates/extensions/game-core/src/clanker_card.rs | &points::PLAYER_OPTIONS_OPEN,
+link | game:13 | Y | Filters | browser.filters | crates/extensions/game-core/src/custom_games/browser_filters/guest.rs | Input::Y => {
+link | browser.filters | A | A filter | kit.picker | crates/extensions/game-core/src/custom_games/browser_filters.rs | Pick::new(row.label(), labels, current, "", set)
+link | game:186 | A | Mods | mods | crates/extensions/game-core/src/layout_glue.rs | return open_screen(cpu, ctx, mask, loader, "mods: opening the mods screen");
+link | mods | A | A map | mods.detail | crates/extensions/game-core/src/mods_screen.rs | Chosen::Open(DETAIL)
+link | mods | A | A pack | mods.pack | crates/extensions/game-core/src/mods_screen.rs | Chosen::Open(PACK)
+link | mods.pack | A | A map | mods.detail | crates/extensions/game-core/src/mods_screen.rs | Some(e) => self.open_page(&e),
+link | game:186 | A | Co-op Campaign (host) | coop | crates/extensions/game-core/src/layout_glue.rs | return open_screen(cpu, ctx, mask, loader, note);
+link | game:186 | A | Co-op Campaign (guest) | coop.join | crates/extensions/game-core/src/coop_live.rs | return JOIN;
+link | * | event | A guest joins co-op | coop.join | crates/extensions/game-core/src/coop_live.rs | let Some(loader) = crate::list_class::loader_of(JOIN) else {
+link | coop | A | Invite a Friend | coop.friends | crates/extensions/game-core/src/coop_live.rs | ROW_INVITE => Chosen::Open(FRIENDS),
+link | * | event | Live sign-in starts waiting | signin-code | crates/extensions/game-core/src/signin_screen.rs | match list_class::loader_of(SCREEN) {
+link | signin-code | A | A line to type | game:167 | crates/extensions/game-core/src/signin_screen.rs | //! own keyboard for it ([`crate::signin_keyboard`]) and the typed text
+link | * | event | Quest app knocks | vr.headset | crates/extensions/game-core/src/vr_headset.rs | logging::info!(target: "vr_headset", "headset {serial} knocked: asking");
+link | * | event | Remote lab job asks to start | lab.takeover | crates/extensions/game-core/src/lab_takeover.rs | (Ask::Start, false) => &START,
+link | * | event | Lab job asks to start alongside | lab.takeover.alongside | crates/extensions/game-core/src/lab_takeover.rs | (Ask::Start, true) => &ALONGSIDE,
+link | * | event | The game opens while a lab job runs | lab.running | crates/extensions/game-core/src/lab_takeover.rs | (Ask::Running, _) => &RUNNING,
+link | game:6 | A | Theater | theater.films | crates/extensions/game-core/src/layout_glue.rs | return open_screen(cpu, ctx, mask, loader, "theater: opening Films");
+link | * | event | Film link opened | theater.films | crates/extensions/game-theater/src/theater_ui/link.rs | let list = if ready.local { list_class::loader_of(FILMS) } else { None };
+link | * | event | Film link opened | theater.film | crates/extensions/game-theater/src/theater_ui/link.rs | cx.call(
+link | theater.film | B | Films | theater.films | crates/extensions/game-theater/src/theater_ui/link.rs | let list = if ready.local { list_class::loader_of(FILMS) } else { None };
+link | theater.films | A | A film | theater.film | crates/extensions/game-theater/src/theater_ui/pages.rs | .press(Press::Open(DETAIL.into()))
+link | theater.films | A | A setting | kit.picker | crates/extensions/game-theater/src/theater_ui/pages.rs | .press(Press::Open(crate::ui_kit::picker::NAME.into()))
+link | theater.film | A | Watch | theater.playback | crates/extensions/game-theater/src/theater_ui.rs | pages::Action::Watch => "Opening film...".into(),
+link | theater.playback | Start | Menu | theater.pause-menu | crates/extensions/game-theater/src/theater_ui/overlay.rs | Input::Start => Control::Menu,
+link | theater.pause-menu | B | Go on | theater.playback | crates/extensions/game-theater/src/theater_ui/playback_page.rs | Input::B | Input::Start => return Some(Command::Resume),
+link | theater.pause-menu | A | A setting | kit.picker.game | crates/extensions/game-theater/src/theater_ui/playback_page.rs | .press(Press::Open(picker::GAME_NAME.into()))
+link | game:195 | A | Game Setup, a setting | kit.picker.game | crates/extensions/game-core/src/pause_change_map/setup.rs | p.and_then(picker::offer_list).map_or(Chosen::Nothing, Chosen::Open)
+link | game:195 | A | Leave Game (unsaved Forge) | forge.question | crates/extensions/game-forge/src/forge_screens.rs | if let Err(why) = screen(Kind::Question).show(sheet::question(Ask::Leave, "")) {
+link | place:forge | Back | Forge menu | forge.menu | crates/extensions/game-forge/src/forge_glue/editing.rs | Menu => screens::request(Kind::Menu)?,
+link | place:forge | X | Objects, nothing aimed at | forge.objects | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(menu)?;
+link | place:forge | X | Aimed or held map thing | forge.object-actions | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(menu)?;
+link | place:forge | X | Object not yet placed | forge.properties | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(sheet)?;
+link | place:forge | X | Aimed drop zone | forge.wave | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::waves::show(screens::waves::Page::Drop(zone))?;
+link | place:forge | X | Links tool | forge.link | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(self.link_sheet(&active))?;
+link | place:forge | DpadRight | Tools | forge.tools | crates/extensions/game-forge/src/forge_glue/editing.rs | Tools => screens::request(Kind::Tools)?,
+link | place:forge | DpadDown | Tool settings | forge.settings | crates/extensions/game-forge/src/forge_glue/editing.rs | Settings => screens::request(Kind::Settings)?,
+link | place:forge | RightStick | Overlays | forge.settings | crates/extensions/game-forge/src/forge_glue/editing.rs | Overlays => screens::open(sheet::overlays_with(self.tool.overlays, self.dev_view))?,
+link | place:forge | event | Map refuses the Forge body | forge.tools | crates/extensions/game-forge/src/forge_glue/editing/body.rs | if let Err(e) = super::screens::open(self.body_sheet(reason)) {
+link | place:forge | event | Piece size command | forge.properties | crates/extensions/game-forge/src/forge_glue/editing/resize.rs | screens::open(blockout::size_sheet(&draft.def))
+link | place:forge | Y | Delete a linked thing | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(sheet::question(Ask::DeleteLinked, ""))?;
+link | forge.menu | A | Tool settings... | forge.settings | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Tool settings...", Act::Open(Kind::Settings))
+link | forge.menu | A | Controls | forge.controls | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Controls", Act::Open(Kind::Controls))
+link | forge.menu | A | Map variants... | forge.variants | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Map variants...", Act::Open(Kind::Variants))
+link | forge.menu | A | Waves... | forge.waves | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Waves...", Act::Open(Kind::Waves))
+link | forge.menu | A | Enemy types... | forge.enemy-types | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Enemy types...", Act::Open(Kind::EnemyTypes))
+link | forge.menu | A | Load | kit.picker.game | crates/extensions/game-forge/src/forge_screens/menu.rs | Act::Pick(PickSpec {
+link | forge.menu | A | Save / Save as | game:167 | crates/extensions/game-forge/src/forge_screens/menu.rs | SheetRow::new("Save as", Act::SaveAs).describe("Save a copy under a new name."),
+link | forge.menu | event | Save as name taken | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | Ok(FileResult::Taken(name)) => match screens::open(sheet::question(Ask::Overwrite, &name)) {
+link | forge.menu | event | Load over unsaved edits | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | self.ask(Ask::Load, "");
+link | forge.variants | A | A variant | forge.variant | crates/extensions/game-forge/src/forge_screens/variants.rs | Act::Variant(r.file.clone(), Box::new(variant_sheet(r, open))),
+link | forge.variant | A | Rename / Duplicate | game:167 | crates/extensions/game-forge/src/forge_screens/variants.rs | .describe(&format!("Give {} another name. A name another variant has is refused.", row.name)),
+link | forge.variant | A | Load it | forge.menu | crates/extensions/game-forge/src/forge_screens/screen.rs | super::screen(Kind::Variants).close_with_dialog();
+link | forge.variant | A | Delete | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | self.ask(Ask::DeleteVariant, &name);
+link | forge.variant | A | Delete (question up) | forge.menu | crates/extensions/game-forge/src/forge_screens/screen.rs | super::screen(Kind::Variants).close_with_dialog();
+link | forge.properties | A | Restore | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | screens::open(sheet::question(Ask::Restore, ""))?;
+link | forge.properties | A | Size... | forge.properties | crates/extensions/game-forge/src/forge_screens/blockout.rs | SheetRow::new("Size...", Act::Dialog(Box::new(size_sheet(&f.def))))
+link | forge.properties | A | Material... | forge.properties | crates/extensions/game-forge/src/forge_screens/blockout.rs | SheetRow::new("Material...", Act::Dialog(Box::new(material_sheet(f))))
+link | forge.tools | A | Volumes | forge.properties | crates/extensions/game-forge/src/forge_screens/blockout.rs | tools.rows.push(SheetRow::new("Volumes", Act::Dialog(Box::new(Sheet {
+link | forge.settings | A | A setting | kit.picker.game | crates/extensions/game-forge/src/forge_screens/sheet.rs | text_value_row(d.label, d.description, d.prop, &values, i)
+link | forge.waves | A | Rounds... | forge.rounds | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Rounds,
+link | forge.waves | A | Problems | forge.wave-problems | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Problems,
+link | forge.waves | A | Reset waves | forge.question | crates/extensions/game-forge/src/forge_screens/waves.rs | Act::Dialog(Box::new(sheet::question(Ask::Waves(WavesAsk::Reset), ""))),
+link | forge.waves | A | Start from... (edited set) | forge.question | crates/extensions/game-forge/src/forge_glue/editing.rs | return screens::ask_over(question);
+link | forge.waves | A | A setting | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | pick_row(
+link | forge.rounds | A | A round | forge.round | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Round(r as u8),
+link | forge.round | A | A wave | forge.wave | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Wave(r, w as u8),
+link | forge.round | A | Remove round | forge.question | crates/extensions/game-forge/src/forge_screens/waves.rs | Act::Dialog(Box::new(sheet::question(
+link | forge.round | A | A setting | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | let mut skull = pick_row(
+link | forge.wave | A | Squads... | forge.squads | crates/extensions/game-forge/src/forge_screens/waves.rs | page_row("Squads...", &wave_help(def, wave), Page::Squads(r, w))
+link | forge.wave | A | Clear wave | forge.question | crates/extensions/game-forge/src/forge_screens/waves.rs | Act::Dialog(Box::new(sheet::question(
+link | forge.wave | A | A setting | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | number_row(
+link | forge.wave | A | Squads that land here | forge.squads | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::DropSquads(zone),
+link | forge.wave | A | Coordinates... | forge.coordinates | crates/extensions/game-forge/src/forge_screens/waves.rs | SheetRow::new("Coordinates...", Act::Open(Kind::Coordinates))
+link | forge.wave | A | Add squad here... | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | choose_row(
+link | forge.squads | A | A squad | forge.squad | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Squad(At {
+link | forge.wave-problems | A | A problem | forge.squad | crates/extensions/game-forge/src/forge_screens/waves.rs | Page::Squad(At {
+link | forge.squad | A | A setting | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | let mut enemy = pick_row(
+link | forge.enemy-types | A | A class | kit.picker.game | crates/extensions/game-forge/src/forge_screens/waves.rs | pick_row(
+link | forge.objects | A | A group | kit.picker.game | crates/extensions/game-forge/src/forge_screens/sheet.rs | SheetRow::new(g.name, Act::Pick(pick)).describe(&count)

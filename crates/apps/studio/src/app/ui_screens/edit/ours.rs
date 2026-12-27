@@ -479,6 +479,20 @@ impl Ours {
         self.docs.clone()
     }
 
+    /// Screen `screen`'s doc as shown, without keeping it: a look over every
+    /// screen leaves none to poll or to draw with.
+    pub fn look(&mut self, screen: &str) -> Result<ScreenDoc, String> {
+        match self.docs.get(screen) {
+            Some(doc) => Ok(doc.clone()),
+            None => self.read(screen),
+        }
+    }
+
+    /// Every screen read so far, as shown.
+    pub fn kept(&self) -> &Docs {
+        &self.docs
+    }
+
     /// The same screens with no edit, as their files have them.
     pub fn unedited(&self) -> &Docs {
         &self.base
@@ -527,6 +541,35 @@ impl Ours {
             after,
             label: label.clone(),
             merge: Some(key),
+        });
+        Ok(label)
+    }
+
+    /// Changes `screen`'s doc by `edit` as one undo step, when it is a screen
+    /// still: the file's own rules say. `what` is the step's label.
+    pub fn edit_doc(
+        &mut self,
+        screen: &str,
+        what: &str,
+        edit: impl FnOnce(&mut ScreenDoc) -> Result<(), String>,
+    ) -> Result<String, String> {
+        let before = self.doc(screen)?.clone();
+        let mut after = before.clone();
+        edit(&mut after)?;
+        parse(screen, &to_yaml(&after))?;
+        let label = format!("{screen}: {what}");
+        if after == before {
+            return Ok(label);
+        }
+        self.docs.insert(screen.to_owned(), after.clone());
+        self.redo.clear();
+        self.sealed = true;
+        self.undo.push(Step {
+            screen: screen.to_owned(),
+            before,
+            after,
+            label: label.clone(),
+            merge: None,
         });
         Ok(label)
     }

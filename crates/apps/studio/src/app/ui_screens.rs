@@ -171,6 +171,8 @@ pub struct UiScreens {
     /// Screens made in this session (`ui.screen.new`): doc-only pages (a
     /// floating menu or a card row) that [`screens::NAMES`] does not list.
     pub made: Vec<String>,
+    /// How the screens link, as it was read last ([`UiScreens::flow`]).
+    pub(super) flow: super::ui_flow::Kept,
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
@@ -221,6 +223,7 @@ impl Default for UiScreens {
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
+            flow: super::ui_flow::Kept::default(),
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),

@@ -864,6 +864,12 @@ pub mod method {
     pub const UI_SETTING_LIST: &str = "ui.setting.list";
     pub const UI_SCREEN_NEW: &str = "ui.screen.new";
     pub const UI_FLOW: &str = "ui.flow";
+    // How the screens link together (docs/apps/studio/design/menu-flow.md;
+    // api/ui_flow.rs).
+    pub const FLOW_GRAPH: &str = "flow.graph";
+    pub const FLOW_PATH: &str = "flow.path";
+    pub const FLOW_CHECK: &str = "flow.check";
+    pub const FLOW_LINK: &str = "flow.link";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
