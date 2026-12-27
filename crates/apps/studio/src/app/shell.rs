@@ -109,7 +109,6 @@ pub enum Surface {
     Playlists,
     UiScreens,
     Hud,
-    Textures,
     Package,
 }
 
@@ -119,10 +118,9 @@ impl Surface {
     /// [`Surface::Hud`] stay the surfaces their documents show on, but
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
-    pub const EDITORS: [(Surface, &'static str); 3] = [
+    pub const EDITORS: [(Surface, &'static str); 2] = [
         (Surface::Scene, "Scenario"),
         (Surface::Playlists, "Playlists"),
-        (Surface::Textures, "Textures"),
     ];
 
     /// The surface shares the map's panels (browser, scene, tags,
@@ -140,7 +138,6 @@ impl Surface {
             Surface::Playlists => ToolKind::Playlists,
             Surface::UiScreens => ToolKind::UiScreens,
             Surface::Hud => ToolKind::Hud,
-            Surface::Textures => ToolKind::Textures,
             Surface::Package => ToolKind::Package,
         }
     }
@@ -150,12 +147,12 @@ impl From<ToolKind> for Surface {
     fn from(tool: ToolKind) -> Self {
         match tool {
             ToolKind::Scenario => Surface::Scene,
-            ToolKind::Tags => Surface::Tags,
+            // A picture is a tag with a page of its own.
+            ToolKind::Tags | ToolKind::Textures => Surface::Tags,
             ToolKind::Scripts => Surface::Scripts,
             ToolKind::Playlists => Surface::Playlists,
             ToolKind::UiScreens => Surface::UiScreens,
             ToolKind::Hud => Surface::Hud,
-            ToolKind::Textures => Surface::Textures,
             ToolKind::Package => Surface::Package,
         }
     }
@@ -338,18 +335,9 @@ impl Doc {
 }
 
 impl App {
-    /// The standalone canvas leaves the document behind it intact.
-    pub(crate) fn textures_in_front(&self) -> bool {
-        self.frame.chain.current().and_then(|link| LinkPage::of(&link.address)) == Some(LinkPage::Textures)
-    }
-
     /// The surface the front page brings forward.
     pub fn surface(&self) -> Surface {
-        if self.textures_in_front() {
-            Surface::Textures
-        } else {
-            Surface::from(self.tool)
-        }
+        Surface::from(self.tool)
     }
 
     /// The surface the guard's pending action asks about.
@@ -621,7 +609,7 @@ impl App {
 
     /// The tag's tab is open as Tag data ([`super::Action::OpenFields`]): the
     /// field panel shows it, and its group's own editor (the sound editor,
-    /// the animation window, the Textures canvas) stays away.
+    /// the animation window, a picture) stays away.
     pub fn as_fields(&self, id: TagId) -> bool {
         self.fields_only.contains(&id)
     }
@@ -1748,7 +1736,7 @@ impl App {
 
     /// The document whose undo stack Undo and Redo take: the tab in front
     /// while the Tags tool shows it (a camera track's: its editor's), the
-    /// bitmap on the Textures canvas (its tab or not), or a tab drawn over
+    /// bitmap that was last chosen (its tab or not), or a tab drawn over
     /// the Engine bench in front (Game variants: the open variant's; Skulls
     /// and Campaigns: their own histories); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {

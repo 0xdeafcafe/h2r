@@ -38,6 +38,7 @@ use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
 use crate::app::pixels::tag_text;
 use crate::app::shell::Page;
+use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
@@ -84,7 +85,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
     if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
         return None;
     }
-    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let (link, key) = tag::front(app)?;
     let its_own = key.group == BITM && frame::tab_of(&link.address, &link.lens) == "bitmap";
     its_own.then(|| tag::entry(app).map_or(Front::Missing, |t| Front::Picture(t.id)))
 }
@@ -93,6 +94,28 @@ fn front(app: &App, page: Page) -> Option<Front> {
 /// form beside it holds the focus.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
     front(app, app.front_page()).is_some() && !matches!(interact::focused(), Some(interact::Panel::Outliner | interact::Panel::TagData | interact::Panel::Library))
+}
+
+/// Whether a picture is in front, and with `to_paint` one that can be painted
+/// on.
+pub(in crate::ui) fn is_open(app: &App, to_paint: bool) -> bool {
+    let there = front(app, app.front_page()).is_some_and(Front::is_there);
+    there && if to_paint { app.pixels.takes_files() } else { app.pixels.doc.is_some() }
+}
+
+/// Asks for a picture's file, and puts it on the one in front.
+pub(in crate::ui) fn bring_in(app: &mut App) {
+    if let Some(path) = bring::ask()
+        && !app.picture_drop(&path)
+    {
+        app.error(format!("{} does not go on this picture", path.display()));
+    }
+}
+
+/// Asks where the picture in front goes, and writes it there as a PNG.
+pub(in crate::ui) fn write_out(app: &mut App) -> Option<BitmapAction> {
+    let at = front(app, app.front_page()).filter(|f| f.is_there())?;
+    bring::write_out(app, at.tag(), 0)
 }
 
 /// Whether the picture can be worked on.
@@ -182,10 +205,11 @@ impl Picture {
         if let Some(tag) = at.tag() {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
-        self.state = self.open(cx.app, at);
-        if cx.app.pixels.make_from.is_some() {
+        if let Some(make) = &cx.app.pixels.make_from {
             self.view = View::Make;
+            self.at = make.at.unwrap_or(self.at);
         }
+        self.state = self.open(cx.app, at);
         if self.state == State::Open && self.seen != Some((at, self.at)) {
             self.seen = Some((at, self.at));
             self.wrap.leave(cx);

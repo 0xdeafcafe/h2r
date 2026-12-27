@@ -159,6 +159,8 @@ pub struct MakeFrom {
     pub words: String,
     /// An art brief's sha256.
     pub brief: Option<String>,
+    /// Which of the bitmap's pictures, when one was asked for.
+    pub at: Option<LayerId>,
 }
 
 /// The pictures being painted.
@@ -191,14 +193,6 @@ pub struct Pixels {
     pub tolerance: u8,
     /// The layer strokes go to.
     pub active: usize,
-    pub zoom: f32,
-    pub mip: usize,
-    pub show_wires: bool,
-    /// The UV edges of the model open in edit mode, as (u0, v0, u1, v1).
-    pub wires: Vec<[f32; 4]>,
-    /// The typed import path, resize fields and format of the panel.
-    pub path: String,
-    pub size: [i32; 2],
     /// What the last action said.
     pub status: String,
     /// Files dropped on the picture in front, for its page to put on.
@@ -210,11 +204,6 @@ pub struct Pixels {
     takes: [bool; 2],
     /// The system pasteboard's count after the last copy made here.
     pub(super) pasteboard: Option<isize>,
-    /// The points of the drag in progress, in pixels; the stroke is made
-    /// when the button is released.
-    pub drag: Vec<[f32; 2]>,
-    /// The composite the canvas shows, with the revision it was made at.
-    pub shown: Option<(u64, Vec<u8>)>,
 }
 
 impl Default for Pixels {
@@ -235,19 +224,11 @@ impl Default for Pixels {
             brush: Brush::default(),
             tolerance: 0,
             active: 0,
-            zoom: 4.0,
-            mip: 0,
-            show_wires: true,
-            wires: Vec::new(),
-            path: String::new(),
-            size: [0, 0],
             status: String::new(),
             dropped: Vec::new(),
             make_from: None,
             takes: [false; 2],
             pasteboard: None,
-            drag: Vec::new(),
-            shown: None,
         }
     }
 }
@@ -264,7 +245,7 @@ impl Pixels {
         self.takes[0] = true;
     }
 
-    pub(super) fn takes_files(&self) -> bool {
+    pub fn takes_files(&self) -> bool {
         self.takes[1]
     }
 
@@ -451,7 +432,6 @@ impl App {
         px.mip = 0;
         px.drag.clear();
         px.status.clear();
-        self.pixels_sync_size();
         self.pixels_follow();
         Ok(())
     }
@@ -599,31 +579,6 @@ impl App {
         px.active = px.active.min(doc.layers().len() - 1);
     }
 
-    /// Read the UV edges of the model open in the Modeling tool's edit mode
-    /// into `pixels.wires` (none when no model is in edit mode).
-    pub fn pixels_wires(&mut self) {
-        self.pixels.wires.clear();
-        let g = &self.modeling.session;
-        let Some(t) = g.active else {
-            return;
-        };
-        let Some(mesh) = g.mesh(t) else {
-            return;
-        };
-        for f in mesh.face_ids() {
-            for l in mesh.face_loops(f) {
-                let (a, b) = (mesh.corner(l).uv, mesh.corner(mesh.loop_next(l)).uv);
-                self.pixels.wires.push([a[0], a[1], b[0], b[1]]);
-            }
-        }
-    }
-
-    fn pixels_sync_size(&mut self) {
-        if let Some(d) = &self.pixels.doc {
-            self.pixels.size = [d.width() as i32, d.height() as i32];
-        }
-    }
-
     /// Start a document from a PNG (the image), or add it as a layer.
     /// Answers the layer it went to.
     pub fn pixels_import(
@@ -650,7 +605,6 @@ impl App {
             }
         };
         self.pixels.active = layer;
-        self.pixels_sync_size();
         Ok(layer)
     }
 
@@ -861,7 +815,7 @@ impl App {
         Ok(())
     }
 
-    /// One pointer action of the bench's pen over `points` of the active
+    /// One pointer action of the pen over `points` of the active
     /// layer. Answers the pixels changed (the picker answers 0 and sets the
     /// brush colour).
     pub fn pixels_pen(&mut self, pen: Pen, points: &[[f32; 2]]) -> Result<usize, String> {
@@ -911,7 +865,6 @@ impl App {
         let n = self.pixels.doc.as_ref().map_or(1, |d| d.layers().len());
         self.pixels.active = self.pixels.active.min(n - 1);
         self.pixels.run = None;
-        self.pixels_sync_size();
     }
 
     /// Take a step back (or again) in the document of picture `at` of bitmap

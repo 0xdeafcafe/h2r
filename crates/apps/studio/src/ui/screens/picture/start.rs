@@ -206,7 +206,7 @@ impl NewPicture {
             Way::Paint => self.begin_empty(cx.app),
             Way::Make => {
                 let form = &cx.app.new_asset.form;
-                let from = MakeFrom { words: form.prompt.clone(), brief: form.brief.clone() };
+                let from = MakeFrom { words: form.prompt.clone(), brief: form.brief.clone(), at: None };
                 let begun = self.begin_empty(cx.app);
                 if begun.is_ok() {
                     cx.app.pixels.make_from = Some(from);

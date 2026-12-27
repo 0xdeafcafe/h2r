@@ -87,7 +87,6 @@ pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
-mod pixels;
 mod play;
 mod play_setup;
 #[cfg(test)]
@@ -125,10 +124,9 @@ pub(crate) mod states;
 pub mod tags;
 mod ui_screens;
 mod hud;
-mod image_gen;
+mod small_picture;
 mod asset_maker;
 mod destination;
-mod textures;
 mod game_setup;
 mod game_content;
 mod game_presets;
@@ -266,7 +264,6 @@ pub struct Studio {
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
     stage_image: frame::stage_lens::StageImage,
-    pub textures: textures::TexturesUi,
     inspector: inspector::InspectorState,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -297,13 +294,9 @@ pub struct Studio {
     rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
-    image_editor: image_gen::Editor,
-    /// The New asset window's picture on the GPU (`ui::new_asset`).
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
-    /// The Pixels bench's pictures (`ui::pixels`).
-    pixels: pixels::PixelsUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
     playtest_ui: playtest::PlaytestUi,
@@ -466,7 +459,6 @@ impl Studio {
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
-            textures: textures::TexturesUi::default(),
             inspector: inspector::InspectorState::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
@@ -484,10 +476,8 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
-            image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
-            pixels: pixels::PixelsUi::default(),
             pose: pose::PoseUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
@@ -606,9 +596,6 @@ impl Studio {
         // The system's Reduce Motion snaps every transition (theme::motion).
         theme::motion::set_reduced(theme::motion::system_reduced());
         app.tool_options.shown = None;
-        // The Bitmaps canvas drawn in the frame before is the one a PNG
-        // dropped now goes into (`Textures::png_drop`).
-        app.textures.canvas_frame();
         app.pixels.begin_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
@@ -823,7 +810,7 @@ impl Studio {
             return;
         }
         match bare.as_str() {
-            "generate" => app.image_panel.open = true,
+            "generate" => app.new_asset.form.open = true,
             "browser" | "library" => frame::show_repository(app),
             // Imports is a page of the strip, not a drawer tab.
             "imports" => app.imports_show(true, None),
@@ -1472,20 +1459,6 @@ impl Studio {
             });
         let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
         frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
-    }
-
-    fn textures_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.textures;
-        let keys = &self.keys.textures;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || textures::list(ui, app, st, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                textures::canvas(ui, app, st, fonts, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
@@ -2170,7 +2143,6 @@ impl Studio {
                 Surface::Hud => "The HUD map".to_owned(),
                 Surface::Tags => "The scenario's tags".to_owned(),
                 Surface::Scripts => "The scenario's scripts".to_owned(),
-                Surface::Textures => "The scenario's bitmaps".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
             use theme::ButtonKind::{Danger, Ghost, Primary};
@@ -2203,7 +2175,7 @@ impl Studio {
             // Cancel, Discard, then the save, which Enter runs (ringed);
             // Escape is Cancel.
             let enter = controls::enter_pressed(ui);
-            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package);
+            let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
             let answer = controls::action_group(ui, |row| {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
@@ -2226,7 +2198,7 @@ impl Studio {
                             None
                         }
                     }
-                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => None,
+                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => None,
                 };
                 if saves {
                     theme::enter_ring(ui);

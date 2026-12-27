@@ -110,12 +110,8 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
-    /// The standalone bitmap list, canvas and inspector (`tool:textures`).
-    Textures,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The image editor on a bitmap's slot (`tool:image-editor`).
-    ImageEditor,
     /// The model editor on the section in edit mode (`tool:model-editor`).
     ModelEditor,
     /// The project's history (`tool:history`).
@@ -133,7 +129,7 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -149,9 +145,7 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
-        LinkPage::Textures,
         LinkPage::Make,
-        LinkPage::ImageEditor,
         LinkPage::ModelEditor,
         LinkPage::History,
         LinkPage::Clouds,
@@ -179,9 +173,7 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
-            LinkPage::Textures => "textures",
             LinkPage::Make => "make",
-            LinkPage::ImageEditor => "image-editor",
             LinkPage::ModelEditor => "model-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
@@ -219,9 +211,7 @@ impl LinkPage {
             LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
-            LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
-            LinkPage::ImageEditor => "Image editor",
             LinkPage::ModelEditor => "Model editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
