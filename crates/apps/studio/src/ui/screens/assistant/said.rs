@@ -196,9 +196,16 @@ impl Assistant {
             return self.nothing_yet(cx, id, room);
         }
         let shows = self.said.come(ui, c);
+        let following = self.said.follow;
+        // Give Newest a row outside the scroll child so it can receive clicks.
+        let height = if following {
+            room[1]
+        } else {
+            (room[1] - size::BUTTON - 2.0 * space::WORD).max(1.0)
+        };
         let mut todo = Vec::new();
         let mut asks = Ok(());
-        scroll(ui, "##assistant-said", room, || {
+        scroll(ui, "##assistant-said", [room[0], height], || {
             let at = ui.scroll_y();
             let end = at >= ui.scroll_max_y() - 1.0;
             self.said.hold = self.said.hold.saturating_sub(1);
@@ -223,7 +230,7 @@ impl Assistant {
                 };
                 let look = look(e, width, page.open, part, turn_ends);
                 let (was, tall) = self.said.tall[n];
-                let seen = down + tall > y - room[1] && down < y + 2.0 * room[1];
+                let seen = down + tall > y - height && down < y + 2.0 * height;
                 if was == look && !seen {
                     down += tall;
                     continue;
@@ -243,16 +250,19 @@ impl Assistant {
             let foot = ui.cursor_screen_pos()[1];
             end_at(ui, [left, foot + space::WORD]);
             if self.said.follow {
-                ui.set_scroll_y(foot - top + room[1]);
+                ui.set_scroll_y(foot - top + height);
             }
         });
-        if !self.said.follow {
+        if !following && !self.said.follow {
             let button = Button::new("assistant-newest", "Newest", "Goes to the end, and stays there as more comes").icon(Icon::ToEnd);
             let w = button.natural(ui);
             ui.set_cursor_screen_pos([x + ((room[0] - w) * 0.5).round(), y + room[1] - size::BUTTON - space::WORD]);
             if button.show(ui) {
                 self.said.to_end();
             }
+        }
+        if following != self.said.follow {
+            crate::perf::keep_drawing("assistant");
         }
         if let Err(why) = asks {
             self.wrong = why;
