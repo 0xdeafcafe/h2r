@@ -15,7 +15,7 @@
 //! if !grip.held() { /* hit.turn looks round */ }
 //! ```
 
-use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::bar;
 use super::icon::{self, Icon};

@@ -359,6 +359,15 @@ fn level_page(app: &App) -> Option<String> {
     (!app.level_tools()).then(|| "Open a Halo 2 level first".to_owned())
 }
 
+fn hand_over_controller(_: &App) -> Action {
+    Action::HandOverController
+}
+
+/// Why the controller cannot be handed over: nothing takes it in turns.
+fn controller_stays(app: &App) -> Option<String> {
+    crate::pads::shared(app).is_none().then(|| "Play the level in ick and choose the Free cam first".to_owned())
+}
+
 fn rebuild(_: &App) -> Action {
     Action::RebuildGame
 }
@@ -500,6 +509,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("pause", M::Game, "Run", i::STOP, "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
     def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
     def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("hand-controller", M::Game, "Run", i::GAMEPAD, "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),

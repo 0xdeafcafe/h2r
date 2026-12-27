@@ -1371,7 +1371,9 @@ pub(crate) fn run_with_theater(
             }
             // Editor mode: Start goes to the tool, so the in-game pause menu
             // never opens (docs/apps/studio/game-view.md).
+            // The controller Studio's camera flies with is not the game's.
             if editor.is_some() {
+                input.add_gate(Box::new(self::editor::EditorFlies::default()));
                 input.add_gate(Box::new(self::editor::NoStart));
             }
         }
