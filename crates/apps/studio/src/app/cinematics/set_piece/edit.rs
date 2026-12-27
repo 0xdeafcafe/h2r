@@ -1,5 +1,5 @@
 //! The timeline's source edits beyond a shot's length
-//! (docs/apps/studio/cinematics.md, "The timeline panel"): a shot's cut style and
+//! (docs/apps/studio/cinematics.md, "Editing shots"): a shot's cut style and
 //! travel, a call moved to another tick, and a call put in at a tick (a
 //! take's `recording_play` cue). Each gives the source with the one change,
 //! as [`super::retime`] does; the editor compiles it.

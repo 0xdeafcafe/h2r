@@ -53,7 +53,7 @@ pub(crate) struct ToolView {
     daylight: daylight::Daylight,
     /// Leave the time-of-day bar and the sun's handle out: the Cinematics
     /// stage, where the script lights the scene and the picture sits on the
-    /// transport (docs/apps/studio/cinematics.md, "The document").
+    /// transport (docs/apps/studio/cinematics.md, "The screen").
     pub(crate) no_daylight: bool,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,

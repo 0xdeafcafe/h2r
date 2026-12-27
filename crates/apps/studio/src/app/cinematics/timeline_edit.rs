@@ -1,5 +1,5 @@
 //! The timeline's edits and its play (docs/apps/studio/cinematics.md, "The
-//! timeline panel"): a shot's cut style and travel and a call moved in time,
+//! timeline"): a shot's cut style and travel and a call moved in time,
 //! each a source edit compiled as a shot's retime is; an item picked and
 //! focused; Studio's own play of the shown cutscene with the viewport
 //! following its camera; the main menu's flythrough opened; placements
