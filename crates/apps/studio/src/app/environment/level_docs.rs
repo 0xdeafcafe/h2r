@@ -140,7 +140,8 @@ type Lay = (u64, [i32; 2], u32, [usize; 2]);
 /// What a picture was made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Of {
-    /// The document's revision, and the ground's.
+    /// The document's revision, and the water's ground's or how many levels
+    /// came in for the sky's pieces.
     pub rev: [u64; 2],
     /// As the map is built, not as it is shown under a drag.
     pub fine: bool,
@@ -591,13 +592,22 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     let seen = None;
     let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
     let skies = if pieces { app.skies() } else { None };
+    app.sky_waits_tick();
+    let own = &app.pairing.environment.own;
+    // Asking on is what brings a piece's level in.
+    if let (Some(skies), Some(sky), Some(drawn)) = (&skies, &own.sky.doc, &own.sky_drawn.made)
+        && !drawn.reading.is_empty()
+    {
+        skies.shown(sky, &own.loaded.files, sky.day.hour(0.0));
+    }
+    let landed = skies.as_ref().map_or(0, |skies| skies.landed());
     let own = &mut app.pairing.environment.own;
     let mut new = own.sky_drawn.poll() | own.water_drawn.poll();
     let sky_rests = own.sky.rests(now, STILL);
     let water_rests = own.water.rests(now, STILL);
 
     if let Some(sky) = &own.sky.doc {
-        let of = Of { rev: [own.sky.rev, 0], fine: sky_rests };
+        let of = Of { rev: [own.sky.rev, landed], fine: sky_rests };
         if own.sky_drawn.wants(of) {
             let (sky, loaded, eye) = (sky.clone(), Arc::clone(&own.loaded), own.made.as_ref().map(|m| m.eye).or(seen));
             own.sky_drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, skies.as_deref(), of.fine));

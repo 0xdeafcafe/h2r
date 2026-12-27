@@ -386,6 +386,9 @@ impl Sky {
                 self.told(done);
             }
         });
+        if cx.app.sky_waits() {
+            land::say(ui, Level::Info, "The sky is being read from your disc");
+        }
         land::acts(ui, |w| {
             let does = "The whole sky on a screen of its own, from the level and from outside, with all of its day";
             if Button::new("sky-skybox", "Open the Skybox", does).width(w).show(ui) {

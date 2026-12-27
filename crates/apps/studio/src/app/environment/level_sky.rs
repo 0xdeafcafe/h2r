@@ -80,6 +80,8 @@ pub(super) struct Drawn {
     pub on_level: [f32; 3],
     pub mirror: Mirror,
     pub notes: Vec<String>,
+    /// The pieces that are not in it yet: their levels are being read.
+    pub reading: Vec<String>,
 }
 
 /// Draws `sky` as it stands when the map starts. `eye` is a map's that was
@@ -114,12 +116,14 @@ pub(super) fn draw(
             (picture, None, None, loaded.missing.clone())
         }
     };
+    let mut reading = Vec::new();
     let picture = match skies {
         _ if sky.pieces().next().is_none() => picture,
         Some(skies) => {
-            let (picture, left_out) = skies.over(sky, &loaded.files, hour, &picture);
-            notes.extend(left_out);
-            picture
+            let over = skies.over(sky, &loaded.files, hour, &picture);
+            notes.extend(over.notes);
+            reading = over.reading;
+            over.picture
         }
         None => {
             notes.push(format!("the pieces are not drawn: {}", sky_scene::NO_DISC));
@@ -127,7 +131,7 @@ pub(super) fn draw(
         }
     };
     let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
-    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes })
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes, reading })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
@@ -621,6 +625,12 @@ impl App {
     /// What a build could not do of the sky, in its words.
     pub fn level_sky_notes(&self) -> &[String] {
         self.pairing.environment.own.sky_drawn.made.as_ref().map_or(&[], |d| &d.notes)
+    }
+
+    /// The pieces that are not drawn yet, by id: the page is reading the
+    /// levels they are of.
+    pub fn level_sky_reading(&self) -> &[String] {
+        self.pairing.environment.own.sky_drawn.made.as_ref().map_or(&[], |d| &d.reading)
     }
 
     /// Why the sky's file cannot be read, or what of the level's own sky and

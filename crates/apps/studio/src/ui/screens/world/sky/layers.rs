@@ -200,6 +200,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         let (note, does) = match (&row.trouble, row.hidden) {
             (Some(why), _) => ("left out", why.as_str()),
             (None, true) => ("hidden", "It is kept here and is not in the sky"),
+            (None, false) if row.reading => ("being read", "It is in the picture once the level it is from is read from your disc"),
             (None, false) => (said.as_str(), "What is higher in the list is nearer. Drag it to change that. What is pressed has its numbers beside it"),
         };
         let icon = if row.trouble.is_some() { Icon::Warning } else { icon };

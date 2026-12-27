@@ -15,7 +15,7 @@ use crate::app::map_pack::Picture;
 use crate::app::sky_outside::{camera, draw_outside, reach};
 use crate::app::sky_place::{self, Bring, TakeTo};
 use crate::app::sky_screen::FAR;
-use crate::app::sky_shelf::{Looked, picture_of};
+use crate::app::sky_shelf::{Looked, Place, picture_of};
 use crate::app::{App, pools};
 use crate::theme;
 use crate::ui::controls;
@@ -50,56 +50,28 @@ const NAME_W: f32 = 220.0;
 /// How high the foot with the buttons is.
 const FOOT: f32 = size::DIALOG_BUTTON[1] + 2.0 * space::WORD;
 
-/// Why nothing opens the window: the page's build has a reason.
-pub(super) const OFF: Option<&str> = None;
-
 const ALL: usize = 0;
 const MULTIPLAYER: usize = 1;
 const CAMPAIGN: usize = 2;
 const MINE: usize = 3;
 
-/// A level whose sky can be opened.
-struct Place {
-    map: String,
-    name: String,
-    group: MapGroup,
-    picture: Option<Arc<Picture>>,
-    /// How many pieces its sky has, once it is read.
-    pieces: Option<usize>,
+fn fits(place: &Place, tab: usize, typed: &str) -> bool {
+    let group = match tab {
+        MULTIPLAYER => matches!(place.group, MapGroup::Multiplayer | MapGroup::MapPack),
+        CAMPAIGN => place.group == MapGroup::Campaign,
+        _ => true,
+    };
+    let typed = typed.trim().to_lowercase();
+    group && (place.name.to_lowercase().contains(&typed) || place.map.to_lowercase().contains(&typed))
 }
 
-impl Place {
-    fn fits(&self, tab: usize, typed: &str) -> bool {
-        let group = match tab {
-            MULTIPLAYER => matches!(self.group, MapGroup::Multiplayer | MapGroup::MapPack),
-            CAMPAIGN => self.group == MapGroup::Campaign,
-            _ => true,
-        };
-        let typed = typed.trim().to_lowercase();
-        group && (self.name.to_lowercase().contains(&typed) || self.map.to_lowercase().contains(&typed))
+/// How many pieces the sky of `map` has, once it is read.
+fn counted(app: &App, map: &str) -> String {
+    match app.sky_shelf.pieces.iter().filter(|p| p.entry.cut.map == map).count() {
+        0 => String::new(),
+        1 => "1 piece".to_owned(),
+        n => format!("{n} pieces"),
     }
-
-    fn note(&self) -> String {
-        match self.pieces {
-            None => String::new(),
-            Some(1) => "1 piece".to_owned(),
-            Some(n) => format!("{n} pieces"),
-        }
-    }
-}
-
-fn places(app: &App) -> Vec<Place> {
-    let entries = app.halo2_map_entries();
-    let counted = |map: &str| {
-        let read = app.sky_shelf.pieces.iter().filter(|p| p.entry.cut.map == map).count();
-        (read > 0).then_some(read)
-    };
-    let of = |map: String| {
-        let entry = entries.iter().find(|e| e.stem == map)?;
-        let picture = entry.card.and_then(|c| c.picture.clone());
-        Some(Place { name: entry.label.to_owned(), group: entry.group, picture, pieces: counted(&map), map })
-    };
-    app.sky_maps().into_iter().filter_map(of).collect()
 }
 
 /// What was asked for of the picked sky.
@@ -252,7 +224,7 @@ impl Open {
             self.close(ui);
             return;
         }
-        let places = places(cx.app);
+        let places = cx.app.sky_places();
         self.head(ui, [x, top], places.len());
         let top = top + size::TOOL + 2.0 * space::ICON;
         let foot = (y + h - FOOT).max(top + 1.0);
@@ -323,7 +295,7 @@ impl Open {
     /// The levels, each by its picture.
     fn levels(&mut self, cx: &mut Cx<'_, '_>, places: &[Place], room: [f32; 2]) -> Option<Does> {
         let ui = cx.ui;
-        let shown: Vec<&Place> = places.iter().filter(|p| p.fits(self.tab, &self.typed)).collect();
+        let shown: Vec<&Place> = places.iter().filter(|p| fits(p, self.tab, &self.typed)).collect();
         if shown.is_empty() {
             let (words, hint) = if places.is_empty() { ("No disc is open", "Open your copy of the game first") } else { ("No level is called that", "Take a letter out of the search, or look under All") };
             feedback::empty(ui, "skybox-open-empty", Icon::Level, words, hint, None, room);
@@ -348,7 +320,7 @@ impl Open {
             let picture = picture.and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &place.map, p)?, [p.width, p.height])));
             let id = format!("skybox-open-{}", place.map);
             let selected = self.picked.as_ref() == Some(&place.map);
-            let note = place.note();
+            let note = counted(cx.app, &place.map);
             let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Own("Return"));
             let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
             let draw = || shot.pick(ui, wide, selected, "");
@@ -433,7 +405,7 @@ impl Open {
         }
         bar::facts(ui, [x + space::WORD, y + HIGH - space::WORD], w - 2.0 * space::WORD, &cx.app.name_of_map(&looked.map), "from outside");
         ui.set_cursor_screen_pos([x, y + HIGH]);
-        let of = looked.sky.layers.len();
+        let of = looked.opened.sky.layers.len();
         let mut open = !self.folded[0];
         form::band(ui, "skybox-open-made", "What it is made of", &of.to_string(), &mut open);
         self.folded[0] = !open;
@@ -458,7 +430,7 @@ impl Open {
         let ui = cx.ui;
         // Return uses the sky, and is no press on the row that has the ring.
         let entered = controls::enter_pressed(ui);
-        for (nth, (at, layer)) in looked.sky.layers.iter().enumerate().rev().enumerate() {
+        for (nth, (at, layer)) in looked.opened.sky.layers.iter().enumerate().rev().enumerate() {
             let shape = looked.shown.scene.pieces.iter().find(|p| p.id == layer.id).map(|p| p.shape.triangles.len());
             let note = match shape {
                 Some(1) => "1 face".to_owned(),
@@ -505,7 +477,7 @@ impl Open {
     fn foot(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], w: f32, looked: Option<&Looked>, mut does: Option<Does>) {
         let ui = cx.ui;
         let mine = self.tab == MINE;
-        let of = looked.map_or(0, |l| l.sky.layers.len());
+        let of = looked.map_or(0, |l| l.opened.sky.layers.len());
         let left = of - self.without.iter().filter(|n| **n < of).count();
         let none = match (mine, looked) {
             (true, _) => self.mine.is_none().then_some("Pick one of your skies first"),
@@ -595,8 +567,8 @@ impl Open {
                 }
             },
         };
-        let bring = bring(looked.sky.layers.len(), &self.without, self.light, self.fog);
-        let notes = cx.app.sky_take_part(Some(&looked.map), Some(&looked.path), &bring, to)?;
+        let bring = bring(looked.opened.sky.layers.len(), &self.without, self.light, self.fog);
+        let notes = cx.app.sky_take_opened(&looked.opened, &bring, to)?;
         notes.into_iter().for_each(|note| cx.app.info(note));
         if does == Does::Keep {
             let name = self.name.take().unwrap_or_default();
@@ -637,16 +609,17 @@ mod tests {
     use super::*;
 
     fn place(map: &str, name: &str, group: MapGroup) -> Place {
-        Place { map: map.into(), name: name.into(), group, picture: None, pieces: None }
+        Place { map: map.into(), name: name.into(), group, picture: None }
     }
 
     #[test]
     fn a_level_is_found_under_its_kind_and_by_either_name() {
         let yard = place("old_yard", "The Yard", MapGroup::Multiplayer);
         let pier = place("pier", "Pier", MapGroup::Campaign);
-        assert!(yard.fits(ALL, "") && yard.fits(MULTIPLAYER, "the y") && yard.fits(MULTIPLAYER, "old_"));
-        assert!(!yard.fits(CAMPAIGN, "") && pier.fits(CAMPAIGN, "") && !pier.fits(ALL, "yard"));
-        assert!(place("late", "Late", MapGroup::MapPack).fits(MULTIPLAYER, ""), "a pack's are played against each other too");
+        assert!(fits(&yard, ALL, "") && fits(&yard, MULTIPLAYER, "the y") && fits(&yard, MULTIPLAYER, "old_"));
+        assert!(!fits(&yard, CAMPAIGN, "") && fits(&pier, CAMPAIGN, "") && !fits(&pier, ALL, "yard"));
+        let late = place("late", "Late", MapGroup::MapPack);
+        assert!(fits(&late, MULTIPLAYER, ""), "a pack's are played against each other too");
     }
 
     #[test]

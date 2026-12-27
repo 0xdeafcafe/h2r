@@ -13,6 +13,7 @@ use std::sync::Arc;
 use sky_edit::{GameCut, Kind, Layer, Op, Piece, Place, Sky, Worth, angles, day};
 
 use super::App;
+use super::art_reads::READING;
 use super::map_pack::Picture;
 use super::sky_list::{Item, NO_PICK};
 use super::sky_outside::Outside;
@@ -189,6 +190,8 @@ impl State {
 struct Seen {
     sky: Sky,
     hour: f32,
+    /// How many levels had come in then ([`super::sky_scene::Skies::landed`]).
+    landed: u64,
     shown: Arc<Shown>,
 }
 
@@ -609,14 +612,18 @@ impl App {
         };
         new.stretch = was.stretch;
         // How large each is across at its own size, for the same size after.
+        // Neither is guessed at while its level is being read.
         let across = |piece: &Piece| {
             let mut sky = Sky { layers: Vec::new(), turn: 0.0, ..Sky::default() };
             sky.layers.push(Layer::new("a", Kind::Piece(piece.clone())));
             let shown = skies.shown(&sky, &self.pairing.environment.own.loaded().files, hour);
-            let [lo, hi] = shown.scene.pieces.first()?.shape.bounds()?;
-            Some((0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt())
+            if !shown.reading.is_empty() {
+                return Err(READING.to_owned());
+            }
+            let bounds = shown.scene.pieces.first().and_then(|p| p.shape.bounds());
+            Ok(bounds.map(|[lo, hi]| (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt()))
         };
-        let larger = across(&was).zip(across(&new)).filter(|(_, b)| *b > 1e-3).map_or(1.0, |(a, b)| a / b);
+        let larger = across(&was)?.zip(across(&new)?).filter(|(_, b)| *b > 1e-3).map_or(1.0, |(a, b)| a / b);
         let made = Piece { from: new.from.clone(), art: None, ..was.clone() };
         put(&mut next, id, Kind::Piece(made))?;
         let ratio = larger * day::at(&new.size, hour) / day::at(&was.size, hour).max(1e-6);
@@ -630,16 +637,29 @@ impl App {
     }
 
     /// The pieces of the level's own sky at the hour it stands at, cut again
-    /// only when either changed.
+    /// only when either changed, or when a level that one is of came in.
     pub fn sky_seen(&mut self) -> Result<Arc<Shown>, String> {
         let hour = self.sky_hour_drawn();
         let sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
-        if let Some(seen) = self.sky_screen.seen.as_ref().filter(|s| s.hour == hour && s.sky == sky) {
-            return Ok(Arc::clone(&seen.shown));
+        let landed = |app: &mut Self| app.skies().map_or(0, |skies| skies.landed());
+        let seen = self.sky_screen.seen.as_ref().filter(|s| s.hour == hour && s.sky == sky);
+        let seen = seen.map(|s| (Arc::clone(&s.shown), s.landed));
+        if let Some((shown, at)) = &seen
+            && shown.reading.is_empty()
+            && *at == landed(self)
+        {
+            return Ok(Arc::clone(shown));
         }
         let shown = if sky.pieces().next().is_none() { Shown::default() } else { self.sky_shown(Some(hour))? };
+        // Taken after the look, which is what brings a level in.
+        let landed = landed(self);
+        if let Some((was, at)) = seen
+            && at == landed
+        {
+            return Ok(was);
+        }
         let shown = Arc::new(shown);
-        self.sky_screen.seen = Some(Seen { sky, hour, shown: Arc::clone(&shown) });
+        self.sky_screen.seen = Some(Seen { sky, hour, landed, shown: Arc::clone(&shown) });
         Ok(shown)
     }
 

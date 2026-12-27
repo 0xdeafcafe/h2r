@@ -148,8 +148,8 @@ pub struct DiscFile {
     state: Arc<Mutex<State>>,
 }
 
-/// The files of the open map: its own, and the shared caches beside it on
-/// the disc.
+/// The files of the open map: its own, and the other maps beside it on the
+/// disc.
 #[derive(Clone)]
 pub struct DiscBytes {
     state: Arc<Mutex<State>>,
@@ -212,7 +212,18 @@ impl DiscBytes {
 
     /// Whether the file `name` is one of them.
     pub fn has(&self, name: &str) -> bool {
-        self.files.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
+        self.named(name).is_some()
+    }
+
+    /// The file `name` as it is called here, whose letters may be larger or
+    /// smaller.
+    pub fn named(&self, name: &str) -> Option<&str> {
+        self.files.iter().map(|(n, _)| &**n).find(|n| n.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether these are the same files, with the same parts kept.
+    pub fn is(&self, other: &DiscBytes) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
     }
 
     /// What `read` makes, once every byte it reads is here: `None` until

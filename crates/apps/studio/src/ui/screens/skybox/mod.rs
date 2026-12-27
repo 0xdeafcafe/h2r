@@ -12,10 +12,6 @@
 mod day;
 mod left;
 mod library;
-#[cfg(feature = "native")]
-mod open;
-#[cfg(not(feature = "native"))]
-#[path = "no_open.rs"]
 mod open;
 mod picture;
 mod side;
@@ -222,7 +218,7 @@ impl Skybox {
     }
 
     /// Closes the step of Undo of a value that was dragged or typed, and
-    /// takes in what the thread has read of the disc's skies.
+    /// takes in what was read of the disc's skies.
     fn settle(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let down = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_down(b));
@@ -359,9 +355,16 @@ impl Skybox {
         if let Some(hint) = self.picture.hint(app) {
             return hint;
         }
+        if app.sky_waits() {
+            return "Reading your disc. What you asked for is done as soon as it is read.".to_owned();
+        }
         if app.level_sky().is_none() {
-            let to_do = if cfg!(feature = "native") { "Make it yours to change it, or open another" } else { "Pick one at the left to change" };
-            return format!("This is the sky the level was made with. {to_do}");
+            return "This is the sky the level was made with. Make it yours to change it, or open another".to_owned();
+        }
+        match app.level_sky_reading().len() {
+            0 => {}
+            1 => return "One piece of this sky is being read from your disc.".to_owned(),
+            n => return format!("{n} pieces of this sky are being read from your disc."),
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

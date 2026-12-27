@@ -212,7 +212,7 @@ impl App {
         let made = if matches!(layer.kind, Kind::Piece(_)) {
             let shown = self.sky_seen().ok()?;
             let at = shown.scene.pieces.iter().position(|p| p.id == id)?;
-            tile_of(&Shown { scene: Scene { pieces: vec![shown.scene.pieces[at].clone()], ..Scene::default() }, paints: vec![shown.paints[at].clone()] })?
+            tile_of(&Shown { scene: Scene { pieces: vec![shown.scene.pieces[at].clone()], ..Scene::default() }, paints: vec![shown.paints[at].clone()], ..Shown::default() })?
         } else {
             let loaded = Arc::clone(self.pairing.environment.own.loaded());
             face(self.level_sky()?, &layer, loaded.pictures())?
