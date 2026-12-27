@@ -12,7 +12,7 @@ fn fill(at: [f32; 2], radius: f32, material: usize) -> Op {
 #[test]
 fn a_file_makes_the_ground_its_steps_made() {
     let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[40.0, 40.0]], 12.0));
-    let recipe = Recipe { at: [0, 0], blocks: [2, 3], z: 1.5, steps: vec![Step::new("Raise", vec![raise.clone()])] };
+    let recipe = Recipe { at: [0, 0], blocks: [2, 3], z: 1.5, steps: vec![Step::new("Raise", vec![raise.clone()])], pools: Vec::new() };
     let recipe = recipe.dressed(Look::GrassAndRock).unwrap();
     let mut by_hand = Ground::flat([0, 0], [2, 3], 1.5).unwrap();
     by_hand.apply(&raise).unwrap();

@@ -252,7 +252,7 @@ pub(crate) fn inspection(method: &str) -> bool {
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS | m::TAG_UNITS
         | m::TAG_USES | m::STRING_ID_LIST | m::STRING_ID_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
-        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
+        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH | m::TAG_OWN_READ | m::TAG_OWN_LIST
         | m::ANIM_GRAPH | m::ANIM_GRAPH_FIND | m::ANIM_GRAPH_CLIP | m::ANIM_MOUTH_AUTO | m::RIG_READ
         | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::MODEL_LOOK_USERS | m::MODEL_BUMPS_READ | m::MODEL_WRAP_READ | m::MODEL_VIEW | m::MODEL_NEEDS | m::MODEL_FILE_READ | m::MODEL_BUILD_PARTS | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ | m::MIX_READ
         | m::EFFECT_TIMELINE | m::EFFECT_ITEM | m::EFFECT_FIT | m::EFFECT_KINDS | m::EFFECT_COPY | m::SHADER_VIEW
@@ -261,7 +261,7 @@ pub(crate) fn inspection(method: &str) -> bool {
         | m::EVENTS_LIST | m::EVENTS_SELECT
         | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT
-        | m::COPY_START | m::COPY_READ)
+        | m::COPY_START | m::COPY_READ | m::NOTES_READ)
 }
 
 /// The draft operations that can be attributed to a request.

@@ -17,6 +17,7 @@ or `can(offer)` for a service, and one of the platform files answers.
 | `files::reveal` | `open -R` | Explorer, with the file picked | the file manager, or its folder | none: a download shows itself |
 | `dialog` (feature `dialogs`) | rfd | rfd | rfd | none: the page has its own pickers |
 | `look()`: reduced motion, dark, accent | yes | yes | the desktop portal | motion and dark |
+| `device_picture()`: a device by its model's code | the system's icon for the model, drawn when it is asked for and never kept in a file | none | none | none |
 | `clipboard`: a PNG | the pasteboard | the clipboard's `PNG` | none | none |
 | `vault`: this app's secret, or a key the user put there | the login Keychain | Credential Manager, a generic credential named for the service | none | none |
 | `process`: a child and all it started, a command that runs after everything else | process group, `nice` | job object, idle priority | process group, `nice` | none |

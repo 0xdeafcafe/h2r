@@ -20,6 +20,20 @@ SVGs and converts their paths to the three glyphs in
 `go run ./scripts/device-marks -icons DIR` (add `-verify` to check the
 digests only).
 
+## Photographs of devices
+
+Studio shows a device by a picture of that exact model
+(`crates/apps/studio/src/ui/kit/device.rs`). Apple's pictures come from the
+Mac it runs on and are in neither this repository nor any build. These
+three are photographs, embedded in the app and credited in its About
+window:
+
+| What | Where | Whose, and what was changed |
+|---|---|---|
+| Meta Quest 3 | `crates/apps/studio/assets/devices/quest-3.png` | ["Meta Quest 3 - 2.jpg"](https://commons.wikimedia.org/wiki/File:Meta_Quest_3_-_2.jpg) by Kyu3a, Wikimedia Commons, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changed: the background, the controller and the hook were removed, and it was scaled. The changed file is under CC BY-SA 4.0 too |
+| Xbox Series X | `crates/apps/studio/assets/devices/xbox-series-x.png` | ["Xbox Series X 2 (transparent background).png"](https://commons.wikimedia.org/wiki/File:Xbox_Series_X_2_(transparent_background).png) by Der. Bellemer, Wikimedia Commons, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: scaled |
+| Original Xbox | `crates/apps/studio/assets/devices/xbox-original.png` | ["Xbox-Console-Set.png"](https://commons.wikimedia.org/wiki/File:Xbox-Console-Set.png) by Evan-Amos, Wikimedia Commons, public domain. Changed: scaled |
+
 ## The game's media, under the Game Content Usage Rules
 
 | What | Where | Whose |

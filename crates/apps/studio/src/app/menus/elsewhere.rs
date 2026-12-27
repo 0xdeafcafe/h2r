@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn an_edit_has_every_place_looked_at_again_and_other_words_do_not() {
         let mut e = Elsewhere::default();
-        let front = Front::Ours("account".into());
+        let front = Front::Ours("kit.choices".into());
         let at = |rev, say| (rev, say, Mode::Full, false);
         let places = || vec![GERMAN, Where::Say(Say::Stretched)];
         e.follow(&front, at(1, Say::default()), places);
@@ -259,7 +259,7 @@ mod tests {
     fn a_screen_of_ours_is_looked_at_in_drawn_out_words() {
         let mut app = App::new();
         app.ui_screens.edit.ours.set_checkout(None);
-        let front = Front::Ours("account".into());
+        let front = Front::Ours("kit.choices".into());
         app.run_menus(super::super::MenusAction::Pick(front.clone()));
         while app.menus_look(&front) {}
         assert!(app.menus.elsewhere.done());

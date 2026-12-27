@@ -235,6 +235,12 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14c4 0 5-7 8-7s4 7 8 7z'/><path fill='#d0d0d0' d='M8 0l3 3.500H9V6H7V3.500H5z'/>"##
     Dig "Dig."
         r##"<path fill='#7cc36e' d='M0 7h3c2 0 2 6 5 6s3-6 5-6h3v7H0z'/><path fill='#d0d0d0' d='M8 11L5 7.500h2V3h2v4.500h2z'/>"##
+    Trench "A trench, a pit."
+        r##"<path fill='#7cc36e' d='M0 5h5v7h6V5h5v10H0z'/><path fill='#d0d0d0' d='M8 10L5.500 7H7V1h2v6h1.500z'/>"##
+    Cliff "A cliff."
+        r##"<path fill='#7cc36e' d='M0 4h8l1 10H0z'/><path fill='#8a8a8f' d='M8 4l1.500 3-.7 2 1.700 5H9L8 9z'/><path fill='#7cc36e' d='M9 12h7v3H0v-1z'/><path fill='#d0d0d0' d='M13 1l3 3.500h-2V9h-2V4.500h-2z'/>"##
+    Hole "A hole in the ground."
+        r##"<path fill='#7cc36e' fill-rule='evenodd' d='M0 5h16v9H0zM8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#2d2d30' d='M8 6.500c-3.500 0-5.500 1.300-5.500 3s2 3 5.500 3 5.500-1.300 5.500-3-2-3-5.500-3z'/><path fill='#d0d0d0' d='M8 10.500L5.500 7.500H7V1h2v6.500h1.500z'/>"##
     Smooth "Smooth."
         r##"<path fill='#7cc36e' d='M0 14V9c5-4 11-4 16 0v5z'/><path fill='#d0d0d0' d='M2 5c4-3 8-3 12 0l-1 1.300C10 4 6 4 3 6.300z'/>"##
     Flatten "Flatten."
@@ -245,6 +251,8 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14V9l2-3 2 3 2-5 3 5 2-4 2 4 3-3v8z'/>"##
     Erode "Wear down."
         r##"<path fill='#7cc36e' d='M0 14V5c4 0 4 6 7 6s3-7 9-7v10z'/><path fill='none' stroke='#4ea6ea' stroke-width='1.5' d='M9 1v4M12 0v3M6 2v5'/>"##
+    Land "New land."
+        r##"<path fill='#7cc36e' d='M0 14l4-6 2 2.500L10 4l6 10z'/><path fill='#e8b93c' d='M4 1l.8 1.900 2 .3-1.500 1.400.4 2L4 5.600l-1.700 1 .4-2L1.200 3.200l2-.3z'/>"##
     Clone "Copy from elsewhere."
         r##"<path fill='#d0d0d0' d='M6 1h4v5h3l1 4H2l1-4h3z'/><path fill='#4ea6ea' d='M2 12h12v3H2z'/>"##
     Slice "A slice."

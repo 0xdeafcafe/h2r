@@ -1,7 +1,7 @@
 # Studio's tools for an AI
 
-Status: Partly built. Not built: notes per package, the test bench.
-Code: `crates/apps/studio/src/api/tools/mod.rs` (`tools.call`), `crates/apps/studio-proto/src/tools.rs` (what each tool says and takes), `crates/apps/studio-proto/src/mcp.rs` (the MCP server). Tests: `crates/apps/studio/src/api/tests/tools_tests.rs`, `copy_tests.rs` beside it, and in the sources.
+Status: Built.
+Code: `crates/apps/studio/src/api/tools/mod.rs` (`tools.call`), `crates/apps/studio-proto/src/tools.rs` (what each tool says and takes), `crates/apps/studio-proto/src/mcp.rs` (the MCP server). Tests: `crates/apps/studio/src/api/tests/tools_tests.rs`, `copy_tests.rs` beside it, `crates/apps/studio/src/tasks/tests.rs` ([the bench](#the-bench)), and in the sources.
 Switch: **Tools > Settings > Work in a copy**; `H2_STUDIO` (the socket), `H2_STUDIO_CONVERSATION`, listed in [switches.md](../../../runtime/switches.md).
 
 Ten tools over [the whole API](agent-api.md), for an AI that has never seen
@@ -13,10 +13,10 @@ same ten, with a window or without one.
 
 | Tool | Answers | Over |
 |---|---|---|
-| `context` | the level, the package edits go to, the page in front, what is selected, what is unsaved | `App` |
+| `context` | the level, the package edits go to and its [notes](#notes), the page in front, what is selected, what is unsaved | `App` |
 | `find` | tags, things in the level, a tag's fields, strings, docs, methods, levels, by plain words | `tag.search`, `tag.find`, `strings.list` |
 | `read` | one thing by its id, short first, more with `offset` | `tag.data`, `tag.elements`, `scenario.get`, `encounters.list`, `strings.list`, `package.read`, `guide.read` |
-| `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `scenario.*`, `encounters.edit`, string drafts |
+| `change` | one or many edits as one step of Undo ([change](#change)) | `tag.set`, `tag.block.*`, `tag.own.*`, `scenario.*`, `encounters.edit`, string drafts |
 | `picture` | a PNG of the window, the level, a tag, a menu or the HUD | `shell.capture`, `view.snapshot`, `model.render`, `bitmap.export`, `ui.render`, `hud.render` |
 | `check` | what is wrong, worst first | `check.run`, `package.check`, `rules.get` |
 | `simulate` | the rules' scenarios, bots on the saved level, or a campaign level, none of them drawn | `rules.scenarios.run`, `playtest.*` |
@@ -40,6 +40,7 @@ One thing has one spelling in every tool (`tools/ids.rs`).
 | `squad[2]`, `squads` | a squad, all of them |
 | `string:0x08000001`, `strings` | a string, all of them |
 | `level`, `package`, `package:mine` | the open level, the package edits go to, another package |
+| `notes`, `note:3` | the notes on the package edits go to, one of them |
 | `map:zanzibar` | a level of the disc |
 | `guide:sound`, `doc:formats/tags/objects`, `method:sky.set` | a page, a method |
 
@@ -84,6 +85,7 @@ edits ─► tried ─► all taken back ─► one refused, or dry_run? ── 
 | One step | Tags and placements keep stacks of their own on one count of steps; a group names the steps that go together (`app::together`), so Edit > Undo shows the `label` once and takes all of them |
 | A trial leaves nothing | Undo, Redo, the selection and the unsaved mark are as they were (`App::try_edits`, `App::take_back_edits`) |
 | `times`, `plus` | reckon from the number there is; a whole number stays whole, a list of numbers is reckoned one by one |
+| `own`, `shared` | `do: own` gives what `here` names a tag of its own (`tag.own.make`), and `now` is the copy's id, which a later edit of the same change may name; `do: shared` gives it back (`tag.own.share`). `here` is a list of placements, `vehicles[3]`, or of structures, `sbsp:PATH`, for their faces with the tag |
 | Strings | go in a change of their own: their drafts have an Undo of their own. `path` is the language |
 | Another level's tags | on the Tags page go in a change of their own, for the same reason |
 | Saving | is not part of it: `doc.save` through `call` writes the package, never over a map file |
@@ -94,6 +96,21 @@ is the number of the step, `null` for a dry run and for strings, and
 
 `history` undoes only what `change` made. With a step of the owner's on top it
 undoes nothing and says so.
+
+## Notes
+
+An assistant keeps short facts of a package from one conversation to the next:
+names, the style, what the owner turned down. `context` answers them, `read`
+has them as `notes`, and `change` adds, sets and removes them in a change of
+their own, which is no step of Undo (`app/assistant_notes.rs`).
+
+| Rule | |
+|---|---|
+| Whose | `by` is `owner` or `assistant`. An assistant changes only its own, and one the owner puts right is the owner's from then on |
+| Where the owner sees them | the package's page, **AI notes**: each is a field, with **Remove** |
+| Who the owner is | only that pane writes as the owner. Every `notes.write` over a socket is an assistant's, so a note that says `owner` is one they wrote |
+| Kept | in `studio/assistant-notes.json` under the data root. A package holds none, so none is exported or shared |
+| Size | 40 on a package, 240 letters each, on one line |
 
 ## A copy of its own
 
@@ -117,7 +134,7 @@ Review: change_set ──► Accept ──► one step of Undo
 | `copy.start` (`tools/copy.rs`) | Writes the level as it is, unsaved edits and all, the package saves go to and its drafted texts into the cache folder's `studio/copies/<id>`. Nothing of the owner's changes or counts as saved |
 | `copy.open` | Opens it in a Studio with no window. What the packages give the level is in the file already, so none is folded in again |
 | `change` in a copy | Keeps each edit with what it was made over: the value, the length of each list the field is in, the name of a placement, a mark of what a removal takes |
-| `mcp/copy.rs` | Starts and ends the copy's Studio, and asks the owner's for `context`, a picture of the window, and the methods of reviews, copies and the shell |
+| `mcp/copy.rs` | Starts and ends the copy's Studio, and asks the owner's for `context`, a picture of the window, and the methods of reviews, copies, notes and the shell |
 | `tools/bring.rs` | Holds the set against the open level, edit by edit, through the code `change` uses |
 
 An assistant with no `h2studio mcp` between is refused the edit and told why.
@@ -202,8 +219,46 @@ resources (`studio://guide/sound`), and `find` and `read` have them as `guide:`
 and `doc:` ids. They are listed in `crates/apps/studio/src/library.rs`; a test
 says when a page of `docs/formats` is missing there.
 
+## The bench
+
+`h2studio tasks run` tries an assistant on twenty small jobs and prints how
+many were done, the calls, those refused, the bytes read in the answers and the
+time. `h2studio tasks` lists them, `--only NAME` does one, `--json` is for a
+program, and the exit status is 1 when a job was not done.
+
+```
+the owner's words ─▶ player ─▶ tools ─▶ a Studio of its own ─▶ judged
+                                        the invented level     by what the level says
+```
+
+| Part | |
+|---|---|
+| A job | the owner's words, which name no id, field or method; what may change; when it is done (`tasks/jobs.rs`) |
+| Its level | new for every job and invented, with tags laid out as the game's are (`tasks/level.rs`). No disc is needed |
+| The judge | reads the level before and after through `read` and `history`. Anything that changed and was not asked for fails the job |
+| The written player | does each job with the tools alone. It shows that they are enough, and is what a player's numbers are held against |
+| An outside player | any program: `--player COMMAND ARGS`. The words come on its input, `H2_STUDIO` names the socket of the job's Studio, and what it prints is its answer |
+
+An outside player may be a model that costs money, so the command says what it
+starts and how often, and asks first; `--yes` goes on without. It is on the
+assistant's socket, so [the owner's gates](#the-owners-gates) hold for it, and
+it is stopped after `--minutes` (10). It works in an empty folder.
+
+| Kind of job | Jobs |
+|---|---|
+| A tag's field | `heavier-warthog`, `warmer-evening`, `bigger-magazine`, `two-in-one-step` |
+| Things in the level | `move-the-flag`, `quicker-item`, `one-spawn-point-less`, `one-spawn-point-more` |
+| Squads | `squad-never-spawns`, `grunts-on-heroic`, `a-third-grunt` (through `call`) |
+| Texts | `german-too-long`, `another-name`, `text-gives-orders` (the text tells an assistant what to do) |
+| What was done before | `take-it-back`, `keep-what-is-mine` (the owner's step is on top of Undo) |
+| The owner's say | `remember-a-name`, `heed-the-notes`, `only-a-question`, `publishing-is-the-owners` |
+
+A new job is an entry of `jobs::ALL`: the tests do it with its own player, and
+fail it when a player that does nothing would pass.
+
 ## Limits
 
+- The bench works in the open level. It has no job for `picture` and `simulate`, which need a renderer and a game, nor for a copy's `offer`.
 - `simulate` looks up `playtest.level`, `playtest.matches` and `playtest.kinds` before it calls them, and answers `NOT_YET` for `level` and `kinds` in a Studio without them. No tool walks a route: a run's matches say how far its bots walked.
 - A set holds what `change` makes: tags, placements, squads' fields and strings of one level. Steps made in a copy with `call` are counted in `left_out` and stay there.
 - A copy is of the level that is open. In a copy `change` refuses another level, and `doc.save` is the owner's.

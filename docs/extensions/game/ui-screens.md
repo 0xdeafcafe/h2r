@@ -17,7 +17,7 @@ again, and so a screen can be seen and checked before anyone runs the game.
 | `ui_kit::lifecycle` | Closing as B does, and work that waits until the screen is freed |
 | `ui_kit::spec` | A screen as data (`ScreenSpec`, the `Describe` trait) and the static checks |
 | `ui_kit::screen` | `KitScreen`: a declared screen on the list class |
-| `ui_kit::screens` | The skulls, co-op, sign-in and account screens described, with sample states |
+| `ui_kit::screens` | The skulls, co-op and sign-in screens described, with sample states |
 | `ui_kit::card`, `ui_kit::card_screen` | Cards, the card row and the carousel: a doc's `cards:` block, its offline page and its class in the game ("Cards and the card row") |
 | `ui_kit::floating` | The floating menu: a doc's `floating:` block, its anchor through `canvas_fit`, its offline page ("The floating menu") |
 | `ui_kit::preview` | A screen drawn offline from the disc's tags and fonts |
@@ -259,7 +259,9 @@ links:
 
 A button on a screen with no file (one of the game's, Forge's place in a level,
 a page Rust draws) is in `content/ui/links.yaml`, under the screen it is on:
-`game:186`, `place:forge`, `pause-game-setup`.
+`game:186`, `place:forge`, `pause-game-setup`. Those are buttons of ours. A few
+of the game's own go elsewhere by a package's file
+([ui-game-buttons.md](ui-game-buttons.md)).
 
 Rust names the button once and asks it where to go
 (`crates/extensions/game-core/src/ui_kit/links.rs`):

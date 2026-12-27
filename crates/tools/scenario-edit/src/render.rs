@@ -1496,6 +1496,15 @@ impl Viewport {
         }
     }
 
+    /// With `out`, the native worlds draw no part whose shader `with` takes by
+    /// its tag path, and without it they do again
+    /// ([`crate::native_view::NativeWorld::leave_out`]).
+    pub fn leave_native_out(&self, queue: &wgpu::Queue, with: &dyn Fn(&str) -> bool, out: bool) {
+        for world in lock(&self.native).iter_mut() {
+            world.leave_out(queue, with, out);
+        }
+    }
+
     /// Redraw bitmap `bitmap`'s image 0 (`width` by `height`, `rgba`) as
     /// the base map of every native world's material that took it: the
     /// Textures tool's painted pixels in the level

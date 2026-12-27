@@ -34,7 +34,7 @@ use crate::app::pieces::Front;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
-use crate::app::ui_screens::edit::ours::{PARTS, SHARED};
+use crate::app::ui_screens::edit::ours::{PARTS, SENT, SHARED};
 use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
@@ -139,6 +139,30 @@ fn open_off(_app: &mut App, _pick: &Pick) -> Option<&'static str> {
     None
 }
 
+/// Starts a screen of the user's own for the main menu.
+#[cfg(feature = "native")]
+fn new_tag(cx: &mut Cx<'_, '_>, _front: Option<&Front>) {
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").show(cx.ui) {
+        crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
+    }
+}
+
+/// Copies the screen that is picked to a tag of the visitor's own. It is
+/// built into the map that is open.
+#[cfg(not(feature = "native"))]
+fn new_tag(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
+    let pick = cx.app.ui_screens.pick.clone().filter(|_| front.is_some_and(Front::is_menu));
+    let (tag, off) = match &pick {
+        Some(pick @ Pick::Retail { tag, .. }) => (Some(tag), open_off(cx.app, pick).map(|_| "Its map is not the one that is open. Open it on Home, to copy this")),
+        _ => (None, Some("Pick one of the game's screens first: a new one starts as a copy of it")),
+    };
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Copies the screen that is picked to a name of your own, in the package saves go to").off(off).show(cx.ui)
+        && let Some(tag) = tag
+    {
+        crate::ui::bring::open(cx.app, &format!("wgit:{tag}"), true);
+    }
+}
+
 /// Opens `pick`, in the state it names, to change its pieces.
 fn open(cx: &mut Cx<'_, '_>, pick: &Pick) {
     if cx.app.ui_screens.pick.as_ref() != Some(pick) {
@@ -184,11 +208,7 @@ fn verbs(cx: &mut Cx<'_, '_>) {
     if hud::alone(cx.app, cx.page) || front.as_ref().is_some_and(Front::is_hud) {
         hud::huds::new_tag(cx);
     } else {
-        let off = (!cfg!(feature = "native")).then_some("A new screen is built into the main menu's map, which h2studio does");
-        if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").off(off).show(ui) {
-            #[cfg(feature = "native")]
-            crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
-        }
+        new_tag(cx, front.as_ref());
     }
     bar::next(ui);
     let off = match (&front, cx.app.ui_screens.pick.clone()) {
@@ -500,7 +520,7 @@ impl Screen for Menus {
                 // Where the buttons of the game's screens go is of no screen
                 // of ours: the map shows it.
                 let changed = cx.app.ui_screens.edit.dirty_screens();
-                if let Some(screen) = changed.iter().find(|s| *s != SHARED && *s != PARTS) {
+                if let Some(screen) = changed.iter().find(|s| ![SHARED, SENT, PARTS].contains(&s.as_str())) {
                     cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen.clone()))));
                     cx.show_pane(PROPERTIES);
                 } else if changed.iter().any(|s| s == PARTS) {

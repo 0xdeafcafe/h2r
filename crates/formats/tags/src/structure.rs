@@ -388,6 +388,11 @@ impl StructureRender {
         let (bytes, address) = read_payload(map, id, FourCC(*b"sbsp"))?;
         Self::decode(id, &TagView::new(&bytes, address))
     }
+    /// The BSP tag's [`Self::checksum`] alone.
+    pub fn read_checksum<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<u32> {
+        let (bytes, address) = read_payload(map, id, FourCC(*b"sbsp"))?;
+        Ok(u32_at(TagView::new(&bytes, address).at(0, 12)?, 8))
+    }
     /// Decode from a payload view.
     pub fn decode(tag: TagId, view: &TagView<'_>) -> Result<Self> {
         let h = view.at(0, Self::HEADER)?;

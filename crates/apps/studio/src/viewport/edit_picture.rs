@@ -15,7 +15,9 @@
 //! ([`super::edited_surface`]). At an hour of its own the art is drawn in
 //! its plain colours, and the light of the hour is laid over it
 //! (`Viewport::set_based_surface`). The ground's sheet
-//! lies over either ([`super::ground_picture`]), then the sky and the water the
+//! lies over either ([`super::ground_picture`]), but for a map made here on the
+//! ground it was built with: that is among its art, and goes from it as the
+//! sheet is changed. Then the sky and the water the
 //! level has of its own, the water placed on it ([`super::water_picture`]) and
 //! its own air, the clouds with depth ([`level_picture::clouds`]), its mists,
 //! then every mark.
@@ -31,6 +33,7 @@ use level_picture::air::AirLayer;
 use level_picture::clouds::CloudLayer;
 use level_picture::dress::{DressStage, Dressing};
 use level_frame::SharedScene;
+use level_objects::ground::draws_built;
 use level_picture::mist::MistLayer;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
 use level_view::scene::Lit;
@@ -70,8 +73,9 @@ pub(crate) type Surface = Vec<((TagId, Owner), Vec<Tri>)>;
 
 /// The level's art, to be drawn in place of what there was of it.
 pub(crate) enum Art {
-    /// All of it, by its base maps.
-    Level { loads: Vec<NativeLoad>, surface: Arc<Surface> },
+    /// All of it, by its base maps, and its surface: that of the ground a map
+    /// made here was built with is apart.
+    Level { loads: Vec<NativeLoad>, surface: Arc<[Surface; 2]> },
     /// What of one structure is still by its base maps, and more of it by its
     /// materials.
     Dressed(Box<[NativeLoad; 2]>),
@@ -111,13 +115,15 @@ struct Open {
     picture: LevelPicture,
     shown: Option<Shown>,
     /// What of the level its art draws; `None` until there is some.
-    surface: Option<Arc<Surface>>,
+    surface: Option<Arc<[Surface; 2]>>,
     /// The parts of it that are drawn as they are edited instead.
     gone: HashSet<(TagId, Owner)>,
     /// The rest is uploaded for the light of the hour.
     lit_surface: bool,
     /// The areas of the level that have edits.
     edited: EditedSurface,
+    /// The built map's own ground is left out: the sheet has it otherwise.
+    laid: bool,
     /// How many cells a square of the ground is across, once it is uploaded.
     ground: Option<usize>,
     /// The level's own sky and water.
@@ -227,6 +233,7 @@ impl Open {
             gone: HashSet::new(),
             lit_surface: false,
             edited: EditedSurface::default(),
+            laid: false,
             ground: None,
             own: DressStage::default(),
             air: AirLayer::default(),
@@ -279,7 +286,8 @@ impl Open {
     /// Uploads what the light of the hour falls on, once.
     fn lay_light(&mut self, gpu: &Gpu<'_>) {
         let Some(surface) = self.surface.as_ref().filter(|_| !self.lit_surface) else { return };
-        let there = surface.iter().filter(|(part, _)| !self.gone.contains(part));
+        let parts = surface.iter().take(if self.laid { 1 } else { 2 }).flatten();
+        let there = parts.filter(|(part, _)| !self.gone.contains(part));
         let tris: Vec<Tri> = there.flat_map(|(_, tris)| tris.iter().copied()).collect();
         self.vp.set_based_surface(gpu.device, &tris);
         self.lit_surface = true;
@@ -311,7 +319,12 @@ impl Open {
     /// Uploads the blocks of the ground's sheet that changed, and all of it
     /// when none of it is there.
     fn follow_ground(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, dug: &BTreeSet<BlockId>) {
-        let Some(sheet) = desk.terrain.sheet() else {
+        let sheet = desk.terrain.sheet().filter(|_| !desk.terrain.as_built());
+        let laid = sheet.is_some();
+        self.lit_surface &= laid == self.laid;
+        self.laid = laid;
+        self.vp.leave_native_out(gpu.queue, &draws_built, laid);
+        let Some(sheet) = sheet else {
             if self.ground.take().is_some() {
                 self.vp.keep_ground(&BTreeSet::new());
             }

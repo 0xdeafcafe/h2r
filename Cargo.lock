@@ -3900,6 +3900,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content-hash",
+ "libc",
+ "paired-link",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "device-pack"
 version = "0.1.0"
 dependencies = [
@@ -3907,6 +3919,13 @@ dependencies = [
  "guest-layout",
  "recomp",
  "xiso",
+]
+
+[[package]]
+name = "device-play"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -6326,7 +6345,7 @@ dependencies = [
  "libc",
  "live-proto",
  "mem-watch",
- "ring",
+ "paired-link",
  "rustls",
  "serde",
  "serde_json",
@@ -6408,6 +6427,7 @@ name = "h2-web"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content",
  "editor-core",
  "font",
  "hostfs",
@@ -6418,9 +6438,12 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "starter-map",
  "studio-proto",
  "tag-defs-data",
  "tags",
+ "tempfile",
+ "workspace",
  "xbe",
  "xiso",
 ]
@@ -9903,6 +9926,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "paired-link"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "rustls",
+]
+
+[[package]]
 name = "palette"
 version = "0.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13099,6 +13131,7 @@ dependencies = [
  "h1-convert",
  "hostfs",
  "level-packs",
+ "lifted",
  "map",
  "pathfind",
  "png 0.18.1",
@@ -13358,6 +13391,7 @@ dependencies = [
  "dear-imgui-winit",
  "dear-imguizmo",
  "dev-texture",
+ "device-play",
  "editor-core",
  "effect-edit",
  "film",
@@ -13414,6 +13448,7 @@ dependencies = [
  "level-sources",
  "level-view",
  "libc",
+ "lifted",
  "live-hle",
  "live-mirror",
  "live-proto",

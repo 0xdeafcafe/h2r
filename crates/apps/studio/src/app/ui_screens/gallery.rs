@@ -534,7 +534,7 @@ mod tests {
         let mut s = UiScreens::default();
         let wanted = [
             native("skulls", "focus-0"),
-            native("account", "focus-1"),
+            native("kit.choices", "focus-1"),
             native("signin-code", "code"),
         ];
         assert_eq!(s.draw_thumbs(&wanted, Duration::ZERO), 1);

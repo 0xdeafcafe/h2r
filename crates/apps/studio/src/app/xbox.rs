@@ -9,7 +9,9 @@
 //!      Problems, the export's window ◄─ workspace::xbox::make, on a thread ◄─┘
 //! ```
 //!
-//! The check and the export are the same work, so they say the same.
+//! The check and the export are the same work, so they say the same. With
+//! the World's switch on the original Xbox ([`PlayAs`]), Play plays that file
+//! too (`play::as_xbox`).
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -31,6 +33,8 @@ use super::level_tab::LevelTab;
 use super::play_package::{With, build_over_copy};
 use super::problems::{Problem, Problems};
 use crate::api::checks::Severity;
+use crate::play::launch::PackageMap;
+use crate::play::pair::Request;
 use crate::play::with_package::Of;
 use crate::play::{launch, look};
 
@@ -45,6 +49,58 @@ const REST: Duration = Duration::from_secs(2);
 /// How often the check looks whether the level changed.
 const LOOK: Duration = Duration::from_millis(500);
 const STOPPED: &str = "the work stopped short";
+/// The picture of the original on the television of its day.
+pub(crate) const SCREEN: [u32; 2] = [640, 480];
+
+/// Which game Play plays the open level in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayAs {
+    #[default]
+    This,
+    Xbox,
+}
+
+impl PlayAs {
+    pub const ALL: [Self; 2] = [Self::This, Self::Xbox];
+
+    /// Its name in the agent API (`game.preview {as}`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::This => "this",
+            Self::Xbox => "xbox",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::This => "This game",
+            Self::Xbox => NAME,
+        }
+    }
+
+    pub fn does(self) -> &'static str {
+        match self {
+            Self::This => "Play plays the level as this build of the game has it",
+            Self::Xbox => "Plays the Xbox file in our build of the original's code, not on the console itself",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.id() == text)
+    }
+}
+
+/// The level played as the original Xbox has it.
+#[derive(Default)]
+struct Preview {
+    plays_as: PlayAs,
+    /// The picture is [`SCREEN`], not the size of the World.
+    screen: bool,
+    /// The game starts on the file once it is made.
+    starts: bool,
+    /// The level whose file the running game plays.
+    runs: Option<Of>,
+}
 
 /// A level made for the original Xbox.
 pub(crate) struct Made {
@@ -65,6 +121,7 @@ pub(crate) struct Xbox {
     looked: Option<Instant>,
     /// The export's window is up.
     pub(crate) asks: bool,
+    preview: Preview,
 }
 
 impl Xbox {
@@ -240,6 +297,9 @@ impl App {
     /// The export's window goes, and the file it held.
     pub(crate) fn leave_xbox_export(&mut self) {
         self.xbox.asks = false;
+        if self.xbox.preview.starts {
+            return;
+        }
         if let Some(job) = self.xbox.running.as_mut().map(|r| &mut r.job) {
             job.keep = false;
         }
@@ -364,6 +424,9 @@ impl App {
         if let Some(r) = self.xbox.running.take() {
             return self.step_xbox(r, false);
         }
+        if std::mem::take(&mut self.xbox.preview.starts) {
+            return self.start_xbox_preview();
+        }
         if !self.xbox.watch || self.xbox.looked.is_some_and(|at| at.elapsed() < LOOK) {
             return;
         }
@@ -404,6 +467,114 @@ impl App {
             Some(Last { made: Ok(made), .. }) => State::Done(made),
             Some(Last { made: Err(why), .. }) => State::Failed(why),
         }
+    }
+
+    /// Which game Play plays the open level in: this one, for a level the
+    /// original could not have.
+    pub fn plays_as(&self) -> PlayAs {
+        if self.xbox_export_off().is_some() { PlayAs::This } else { self.xbox.preview.plays_as }
+    }
+
+    /// The World's switch, and `game.preview {as}`. The original's file is
+    /// made and played at once; back on this game, the preview ends.
+    pub fn set_plays_as(&mut self, to: PlayAs) -> Result<(), String> {
+        match to {
+            PlayAs::Xbox => {
+                self.play_xbox()?;
+                self.xbox.preview.plays_as = to;
+            }
+            PlayAs::This => {
+                self.xbox.preview.plays_as = to;
+                self.xbox.preview.starts = false;
+                if self.xbox.preview.runs.is_some() {
+                    self.pairing.requests.push(Request::EndGame);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes the file of the level as it is now, then plays it.
+    pub(crate) fn play_xbox(&mut self) -> Result<(), String> {
+        if let Some(why) = self.xbox_export_off() {
+            return Err(why.into());
+        }
+        self.begin_xbox()?;
+        self.xbox.preview.starts = true;
+        Ok(())
+    }
+
+    /// The file is made: the game starts on it, or what stops it is shown.
+    fn start_xbox_preview(&mut self) {
+        self.read_play_package();
+        let now = Of::level(self);
+        let made = match self.xbox.last.as_ref().filter(|l| l.of == now).map(|l| &l.made) {
+            Some(Err(why)) => Err(why.clone()),
+            Some(Ok(made)) if !made.check.fits() => {
+                self.xbox.asks = true;
+                return self.error("The level can't play as on the original Xbox yet: the window lists what has to change");
+            }
+            Some(Ok(Made { bytes: Some(bytes), .. })) => self.xbox_map(bytes),
+            // The level changed, or its file was let go of: it is made again.
+            Some(Ok(_)) | None => return self.play_xbox().unwrap_or_else(|why| self.error(format!("{NAME}: {why}"))),
+        };
+        match made {
+            Ok(map) => {
+                self.pairing.requests.push(Request::StartXbox(map));
+                self.preview.focus_game = true;
+            }
+            Err(why) => self.error(format!("{NAME}: {why}")),
+        }
+        if !self.xbox.asks
+            && let Some(Last { made: Ok(made), .. }) = &mut self.xbox.last
+        {
+            made.bytes = None;
+        }
+    }
+
+    /// The made file in a folder of its own, for the game to play.
+    fn xbox_map(&self, bytes: &[u8]) -> Result<PackageMap, String> {
+        let name = look::bare(self.session.map_name().ok_or("the level has no name")?);
+        let map = PackageMap::new(&name).map_err(|e| e.to_string())?;
+        let file = copy_in(map.dir(), &name);
+        std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        Ok(map)
+    }
+
+    /// The game started on the file of the level as it is now.
+    pub(crate) fn xbox_started(&mut self) {
+        self.xbox.preview.runs = Some(Of::level(self));
+    }
+
+    pub(crate) fn xbox_ended(&mut self) {
+        self.xbox.preview.runs = None;
+    }
+
+    /// The running game plays the original's file of the level.
+    pub fn xbox_plays(&self) -> bool {
+        self.xbox.preview.runs.is_some()
+    }
+
+    /// It is of the level as it is now.
+    pub(crate) fn xbox_plays_this(&mut self) -> bool {
+        self.read_play_package();
+        let now = Of::level(self);
+        self.xbox.preview.runs.as_ref() == Some(&now)
+    }
+
+    /// The preview is at the size of the original's own picture.
+    pub fn xbox_screen(&self) -> bool {
+        self.xbox.preview.screen
+    }
+
+    pub fn set_xbox_screen(&mut self, on: bool) {
+        self.xbox.preview.screen = on;
+    }
+
+    /// The size of the running preview's picture, where it is not the
+    /// World's.
+    pub(crate) fn xbox_picture(&self) -> Option<[u32; 2]> {
+        (self.xbox_plays() && self.xbox_screen()).then_some(SCREEN)
     }
 
     /// A map file's name for the export, beside one for this game.
@@ -469,12 +640,21 @@ fn record(map: &str, made: &Made) -> String {
 }
 
 /// The place of a row that is no asset, in its problem's `field`.
-fn place_word(place: &Place) -> Option<String> {
+pub(crate) fn place_word(place: &Place) -> Option<String> {
     match place {
         Place::Map | Place::Item { .. } | Place::Tag(_) => None,
         Place::Placements(_) => Some("placements".into()),
         Place::Script(name) => Some(format!("script {name}")),
         Place::Sky => Some("sky".into()),
+    }
+}
+
+/// The asset of a row's place, in the words Problems and the agent API open.
+pub(crate) fn asset(place: &Place) -> Option<String> {
+    match place {
+        Place::Item { package, index } => Some(format!("item:{package}:{index}")),
+        Place::Tag(tag) => Some(format!("tag:{tag}")),
+        _ => None,
     }
 }
 
@@ -487,11 +667,7 @@ fn problem(code: &str, severity: Severity, message: String, what: &str, place: &
         message,
         target: what.to_owned(),
         path: None,
-        asset: match place {
-            Place::Item { package, index } => Some(format!("item:{package}:{index}")),
-            Place::Tag(tag) => Some(format!("tag:{tag}")),
-            _ => None,
-        },
+        asset: asset(place),
         tool: Some(ToolKind::Scenario),
         field: place_word(place),
         at: None,

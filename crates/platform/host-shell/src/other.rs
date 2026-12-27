@@ -19,6 +19,10 @@ pub(crate) fn look() -> Look {
     Look::default()
 }
 
+pub(crate) fn device_picture(_: &str, _: u32) -> Option<crate::Rgba> {
+    None
+}
+
 pub(crate) fn notices() -> Standing {
     Standing::Lacking(NONE)
 }

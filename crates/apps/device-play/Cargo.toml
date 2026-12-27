@@ -1,0 +1,17 @@
+[package]
+name = "device-play"
+description = "Playing on a person's own iPhone, iPad, Apple TV, Quest or Xbox: works out what is stale, builds, signs, installs, sends what changed, starts the game and follows it (docs/apps/device-play/device-play.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/device-play/device-play.md"]
+status = "in progress"
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

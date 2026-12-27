@@ -343,7 +343,7 @@ impl App {
         let file = self.light_bake.store.read(map, &data)?;
         let lights = tags::bake_lights::read(&mut open).map_err(|e| format!("the skies and light fixtures do not read ({e})"))?;
         let name = open.header().name.clone();
-        let map_checksum = tags::bake_lights::native_map_checksum(&data, &name, open.header().checksum);
+        let map_checksum = tags::bake_lights::own_map_checksum(&data, &name, open.header().checksum);
         let pairs = tags::lighting::bsp_lightmaps(&mut open).map_err(|e| format!("the BSP list does not read ({e})"))?;
         let mut inputs = Inputs {
             recipe: bake_dirty::recipe_fields(&file.resolved),

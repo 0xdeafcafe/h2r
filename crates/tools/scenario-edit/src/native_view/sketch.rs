@@ -117,12 +117,18 @@ impl Shape {
         self.pages.insert(key, page);
     }
 
-    /// The triangles [`Self::plain_sketch`] draws, by what they belong to.
-    pub fn surface(&self) -> Vec<(Owner, Vec<Tri>)> {
+    /// The triangles [`Self::plain_sketch`] draws, by what they belong to:
+    /// those of the shaders `with` does not take by their tag paths, and
+    /// those of the ones it does.
+    pub fn surface(&self, with: &dyn Fn(&str) -> bool) -> [Vec<(Owner, Vec<Tri>)>; 2] {
         let world = &self.loaded.world;
         let at = |i: &u32| world.vertices.get(*i as usize).map(|v| v.position);
-        let mut parts: BTreeMap<Owner, Vec<Tri>> = BTreeMap::new();
+        let mut both: [BTreeMap<Owner, Vec<Tri>>; 2] = Default::default();
         for draw in &world.draws {
+            // A shader level draws its material's own parts.
+            let base = native_render::world::material_level(draw.material).map_or(draw.material, |(base, _)| base);
+            let taken = self.names.get(usize::from(base)).is_some_and(|name| with(name));
+            let parts = &mut both[usize::from(taken)];
             let first = draw.first_index as usize;
             let Some(indices) = world.indices.get(first..first + draw.index_count as usize) else { continue };
             parts.entry(draw.owner).or_default().extend(indices.chunks_exact(3).filter_map(|t| {
@@ -130,7 +136,7 @@ impl Shape {
                 Some(Tri { p, n: normalize(cross(sub(p[1], p[0]), sub(p[2], p[0]))) })
             }));
         }
-        parts.into_iter().collect()
+        both.map(|parts| parts.into_iter().collect())
     }
 
     /// The BSP of the map it is.

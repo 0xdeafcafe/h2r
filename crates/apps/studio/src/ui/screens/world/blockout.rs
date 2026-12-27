@@ -1,30 +1,38 @@
 //! Block-out (docs/apps/studio/blockout.md): a level laid out in plain
 //! brushes on a grid. The pane is here while the mode is on: what the next
-//! brush is, the picked one, and the plan the brushes may be made from.
+//! brush is, the picked one, and the plan the brushes may be made from. The
+//! browser has no plan, and builds the level with its brushes where h2studio
+//! has the game stand the player in it.
 
+#[cfg(feature = "native")]
 mod plan;
 
 use blockout_build::Form;
 use dear_imgui_rs::Ui;
 use forge_shapes::units::GRIDS;
 
+#[cfg(not(feature = "native"))]
+use super::ground;
 use super::land;
 use crate::app::App;
 use crate::app::blockout_bench::{self as bench, Settings};
 use crate::app::blockout_tools::{Gesture, TOOLS, gesture};
-use crate::app::plan_marks;
-use crate::app::reference as cards;
+#[cfg(feature = "native")]
+use crate::app::{plan_marks, reference as cards};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form;
+#[cfg(feature = "native")]
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+#[cfg(feature = "native")]
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
+#[cfg(feature = "native")]
 use crate::ui::{Studio, reference};
 
 pub(super) const ID: &str = "blockout";
@@ -33,18 +41,30 @@ pub(super) struct Blockout {
     /// The next brush, the picked one, its faces, how it measures up, the
     /// cards for it, and the plan.
     open: [bool; 6],
+    #[cfg(feature = "native")]
     plan: plan::Plan,
 }
 
 impl Default for Blockout {
     fn default() -> Self {
-        Self { open: [true, true, false, true, false, true], plan: Default::default() }
+        Self {
+            open: [true, true, false, true, false, true],
+            #[cfg(feature = "native")]
+            plan: Default::default(),
+        }
     }
 }
 
 /// Whether the mode is on, or something of it is what is in front.
+#[cfg(feature = "native")]
 pub(super) fn holds(app: &App) -> bool {
     app.blockout.on || Studio::world_blockout(app).is_some()
+}
+
+/// Whether the mode is on.
+#[cfg(not(feature = "native"))]
+pub(super) fn holds(app: &App) -> bool {
+    app.blockout.on
 }
 
 fn capital(words: &str) -> String {
@@ -88,9 +108,11 @@ impl Blockout {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         scroll(ui, "##blockout-pane", room, || {
+            #[cfg(feature = "native")]
             let front = Studio::world_blockout(cx.app);
             // What was opened by its address is of a level that may not be
             // the one in block-out.
+            #[cfg(feature = "native")]
             if let Some((kind, rest)) = &front {
                 let map = if kind == bench::KIND { bench::parse(rest).map(|(map, _)| map) } else { Some(rest.as_str()) };
                 if map.is_none() || map != cx.app.blockout.map() {
@@ -102,12 +124,15 @@ impl Blockout {
             if let Some(s) = id.and_then(|id| cx.app.blockout.settings(&id)) {
                 self.picked(cx, &s);
             }
-            if front.as_ref().is_some_and(|(kind, _)| kind == plan_marks::KIND) {
-                self.open[5] = true;
-            }
-            form::band(ui, "blockout-plan", "Plan", "", &mut self.open[5]);
-            if self.open[5] {
-                self.plan.draw(cx);
+            #[cfg(feature = "native")]
+            {
+                if front.as_ref().is_some_and(|(kind, _)| kind == plan_marks::KIND) {
+                    self.open[5] = true;
+                }
+                form::band(ui, "blockout-plan", "Plan", "", &mut self.open[5]);
+                if self.open[5] {
+                    self.plan.draw(cx);
+                }
             }
         });
     }
@@ -142,15 +167,12 @@ impl Blockout {
         if let Some(line) = cx.app.blockout.live.line() {
             land::say(ui, Level::Warning, &line);
         }
-        let off = bench::play_here_off(cx.app);
+        #[cfg(not(feature = "native"))]
+        ground::building(cx);
         let mut leave = false;
         land::acts(ui, |w| {
             let half = land::half(w);
-            if Button::new("brush-play-here", "Play here", "Puts the player where the camera looks, in the running game").width(half).off(off).show(ui)
-                && let Err(why) = cx.app.blockout_play_here()
-            {
-                cx.app.error(why);
-            }
+            try_it(cx, half);
             ui.same_line_with_spacing(0.0, space::WORD);
             leave = Button::new("blockout-leave", "Leave block-out", "Puts the grid and this pane away. The brushes stay").width(half).show(ui);
         });
@@ -202,10 +224,12 @@ impl Blockout {
                 }
             }
         }
+        #[cfg(feature = "native")]
         self.cards(cx, s);
     }
 
     /// The reference cards for a brush of its kind.
+    #[cfg(feature = "native")]
     fn cards(&mut self, cx: &mut Cx<'_, '_>, s: &Settings) {
         let ui = cx.ui;
         if !reference::ready(cx.app) {
@@ -223,6 +247,30 @@ impl Blockout {
                 cx.app.reference_open(&card.id);
             }
         }
+    }
+}
+
+/// What puts the player among the brushes.
+#[cfg(feature = "native")]
+fn try_it(cx: &mut Cx<'_, '_>, width: f32) {
+    let off = bench::play_here_off(cx.app);
+    let play = Button::new("brush-play-here", "Play here", "Puts the player where the camera looks, in the running game");
+    if play.width(width).off(off).show(cx.ui)
+        && let Err(why) = cx.app.blockout_play_here()
+    {
+        cx.app.error(why);
+    }
+}
+
+/// What puts the brushes in the level.
+#[cfg(not(feature = "native"))]
+fn try_it(cx: &mut Cx<'_, '_>, width: f32) {
+    let off = cx.app.blockout_build_off();
+    let build = Button::new("blockout-build", "Build", "Builds the level again out of your disc, with these brushes in it");
+    if build.width(width).off(off).show(cx.ui)
+        && let Err(why) = cx.app.blockout_build()
+    {
+        cx.app.error(why);
     }
 }
 

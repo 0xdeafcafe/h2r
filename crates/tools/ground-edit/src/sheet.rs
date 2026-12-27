@@ -107,6 +107,9 @@ pub struct Ground {
     covered: Bits,
     /// The water level, in height units.
     water: Option<i32>,
+    /// The height of the level's pools over each cell ([`crate::pools`]);
+    /// empty without any.
+    pub(crate) pools: Vec<i32>,
     coat: Coat,
 }
 
@@ -140,6 +143,7 @@ impl Ground {
             joins: Vec::new(),
             covered: Bits::new((cols - 1) * (rows - 1)),
             water: None,
+            pools: Vec::new(),
             coat: Coat::new((cols - 1) * (rows - 1)),
         };
         for b in g.block_ids() {
@@ -450,10 +454,17 @@ impl Ground {
             }
             self.coat.paint = after.clone();
         }
+        self.repaint(stale, touched)
+    }
+
+    /// Works out the paint of what is `stale` again. Gives the blocks that
+    /// were `touched` or differ, and how many cells it looked at.
+    pub(crate) fn repaint(&mut self, stale: Stale, mut touched: Vec<bool>) -> (Vec<BlockId>, usize) {
         let mut mix = std::mem::take(&mut self.coat.mix);
         let painted = stale.repaint(self, &mut mix, &mut touched);
         self.coat.mix = mix;
-        (self.block_ids().filter(|[i, j]| touched[j * bw + i]).collect(), painted)
+        let wide = self.blocks[0];
+        (self.block_ids().filter(|[i, j]| touched[j * wide + i]).collect(), painted)
     }
 }
 

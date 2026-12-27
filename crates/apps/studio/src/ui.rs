@@ -11,6 +11,9 @@ pub(crate) mod kit;
 /// guide.
 mod guide;
 mod screens;
+/// An invented history, for the tests that draw it.
+#[cfg(test)]
+pub(crate) use screens::history::sample as past_sample;
 #[cfg(feature = "native")]
 pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
@@ -76,6 +79,9 @@ mod package_dialogs;
 mod bring;
 mod pending_edits;
 mod play;
+mod play_as;
+#[cfg(feature = "native")]
+mod play_on;
 mod play_setup;
 
 mod cinematic_drafts;
@@ -643,6 +649,7 @@ impl Studio {
         // The kit's icons, once.
         kit::icon::upload(gpu, &mut self.map_list);
         kit::art::upload(gpu, &mut self.map_list);
+        kit::device::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
@@ -875,6 +882,9 @@ impl Studio {
         }
         if screens::maker::has_keys(app) {
             return Context::Maker;
+        }
+        if screens::history::has_keys(app) {
+            return Context::History;
         }
         if screens::versions::has_keys(app) {
             return Context::Versions;

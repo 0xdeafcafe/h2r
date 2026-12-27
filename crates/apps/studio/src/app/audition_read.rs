@@ -193,7 +193,7 @@ fn read_map<R: Read + Seek>(
         }
     }
     Ok(Done {
-        loaded: Loaded { key, header, gestalt, sound, clips, mouths },
+        loaded: Loaded { key, header, gestalt: Arc::new(gestalt), sound, clips, mouths },
         rows,
         map: name,
         tables,

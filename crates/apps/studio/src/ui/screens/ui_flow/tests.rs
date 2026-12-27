@@ -60,8 +60,33 @@ fn a_line_goes_only_where_the_button_can_be_sent() {
     // A row of ours on a screen of the game, and each branch of it.
     assert!(may(&flow.graph, &flow.sheet, out("game:186", "coop:guest"), into("coop")).is_ok());
     assert!(may(&flow.graph, &flow.sheet, out("game:6", "theater"), into("video")).is_ok());
-    let game = out("game:6", "row.0");
-    assert!(may(&flow.graph, &flow.sheet, game, into("account")).is_err_and(|why| why.contains("No tag holds it")));
+    // Of the game's own, those that were read.
+    let split = out("game:6", "row.2");
+    for to in ["video", "game:19", "game:30"] {
+        assert!(may(&flow.graph, &flow.sheet, split, into(to)).is_ok_and(|(_, id)| id == to), "{to}");
+    }
+    assert!(may(&flow.graph, &flow.sheet, split, into("game:12")).is_err_and(|why| why.contains("the press that opens it")));
+    assert!(may(&flow.graph, &flow.sheet, out("game:6", "row.0"), into("video")).is_err_and(|why| why.contains("campaign home")));
+    assert!(may(&flow.graph, &flow.sheet, out("game:186", "row.3"), into("video")).is_err_and(|why| why.contains("No tag holds it")));
+}
+
+/// A button that is sent elsewhere is a file's from then on: it stays the one
+/// that is picked.
+#[test]
+fn a_picked_button_of_the_game_stays_picked_as_it_is_sent() {
+    let mut app = App::new();
+    let mut flow = FlowView::default();
+    flow.follow(&mut app);
+    let of = |flow: &FlowView| {
+        let at = flow.graph.at("game:6").unwrap();
+        flow.graph.out(at).find(|(_, l)| l.port() == "row.2").unwrap().0
+    };
+    flow.edge = Some(of(&flow));
+    app.dispatch(Action::UiEdit(EditAction::SetOpen { screen: "game:6".to_owned(), id: "row.2".to_owned(), to: "video".to_owned() }));
+    assert_eq!(app.ui_screens.edit.last_error, None);
+    flow.follow(&mut app);
+    let link = &flow.graph.links[flow.edge.unwrap()];
+    assert_eq!((flow.edge, link.how, link.was), (Some(of(&flow)), How::File, Some("game:30")));
 }
 
 #[test]

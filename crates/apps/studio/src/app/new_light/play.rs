@@ -156,7 +156,7 @@ impl App {
 
     fn placed_to_come(&mut self) -> Option<PlayTags> {
         let s = self.session.scenario()?;
-        let placed: BTreeSet<_> = s.expected_rows().into_iter().filter_map(|(kind, i)| s.object_tag(kind, i)).map(|t| t.id).collect();
+        let placed: BTreeSet<_> = s.expected_rows().into_iter().flat_map(|(kind, i)| s.placed_tags(kind, i)).map(|t| t.id).collect();
         if placed.is_empty() {
             return None;
         }
@@ -220,7 +220,8 @@ impl App {
         let brought = self.brought_placed();
         let n = self.session.scenario().map_or(0, |s| {
             let rows = s.left_out_of_play();
-            rows.into_iter().filter(|&(kind, i)| s.object_tag(kind, i).is_none_or(|t| !brought.contains(&t.id))).count()
+            let comes = |kind, i| s.placed_tags(kind, i).iter().all(|t| !s.is_expected(t.id) || brought.contains(&t.id));
+            rows.into_iter().filter(|&(kind, i)| !comes(kind, i)).count()
         });
         if n == 0 {
             return;

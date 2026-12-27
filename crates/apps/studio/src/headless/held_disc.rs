@@ -145,7 +145,7 @@ fn an_edited_collision_models_patch_is_measured() -> Result<()> {
 
 /// Strokes that raise the ground, up to `want` of them, on the largest areas
 /// that take one: how many there are.
-fn sculpt(app: &mut App, radius: f32, height: f32, want: usize) -> Result<usize> {
+pub(super) fn sculpt(app: &mut App, radius: f32, height: f32, want: usize) -> Result<usize> {
     let (mut done, mut why) = (0, "no area has any ground".to_owned());
     for t in targets(app, TargetKind::Cluster)?.into_iter().take(24).map(|t| t.target) {
         let mesh = open(app, t)?;

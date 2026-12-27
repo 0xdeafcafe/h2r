@@ -70,15 +70,60 @@ fn a_file_says_what_its_buttons_open_and_rust_what_they_do() {
 #[test]
 fn the_games_links_say_why_they_stay() {
     let g = whole();
-    let menu = g.at("game:6").unwrap();
-    let campaign = g.out(menu).map(|(_, l)| l).find(|l| l.words == "Campaign" && l.how == How::Code).unwrap();
-    assert_eq!(campaign.port(), "row.0");
-    let why = campaign.fixed().unwrap();
-    assert!(why.contains(&campaign.at) && why.contains("No tag holds it"), "{why}");
+    let live = g.at("game:186").unwrap();
+    let download = g.out(live).map(|(_, l)| l).find(|l| l.port() == "row.3").unwrap();
+    let why = download.fixed().unwrap();
+    assert!(why.contains(&download.at) && why.contains("No tag holds it"), "{why}");
     for rust in g.links.iter().filter(|l| l.how == How::Rust) {
         let why = rust.fixed().unwrap();
         assert!(why.contains(&rust.at) && why.contains(rust.stays.unwrap().words()), "{why}");
     }
+}
+
+/// Each button of the game's that was read is one line of the map: with no
+/// package it goes where the game sends it, and it can be sent elsewhere or
+/// says why not.
+#[test]
+fn the_buttons_of_the_game_that_were_read_can_be_sent_or_say_why_not() {
+    let g = whole();
+    let mut can = 0;
+    for b in &game_links::BUTTONS {
+        let from = g.at(b.screen).unwrap();
+        let lines: Vec<&Link> = g.out(from).map(|(_, l)| l).filter(|l| l.port() == b.id).collect();
+        assert_eq!(lines.len(), 1, "{} {}", b.screen, b.id);
+        assert_eq!((&lines[0].to, lines[0].how, lines[0].was), (&g.to(b.opens), How::Code, None), "{} {}", b.screen, b.id);
+        match b.call {
+            Ok(_) => can += usize::from(lines[0].fixed().is_none()),
+            Err(why) => assert_eq!(lines[0].fixed().as_deref(), Some(why)),
+        }
+    }
+    assert_eq!(can, 7);
+}
+
+#[test]
+fn a_button_of_the_game_goes_elsewhere_while_a_package_says_so() {
+    let mut docs = built_in();
+    docs.insert(SENT.to_owned(), data::links::doc_named(SENT, &data::links::SharedLinks::new()));
+    let site = Site::Game("game:6 row.2".to_owned());
+    let line = |docs: &BTreeMap<String, ScreenDoc>| {
+        let g = Graph::of(docs);
+        let from = g.at("game:6").unwrap();
+        let l = g.out(from).map(|(_, l)| l).find(|l| l.port() == "row.2").unwrap().clone();
+        let to = if let To::Screen(n) = l.to { id(&g, n).to_owned() } else { String::new() };
+        (to, l.how, l.was, l.fixed())
+    };
+    assert_eq!(line(&docs), ("game:30".to_owned(), How::Code, None, None));
+    let sent = docs.get_mut(SENT).unwrap();
+    assert!(sites::set(sent, &site, "campaigns").unwrap_err().contains("the saved games"));
+    assert!(sites::set(sent, &Site::Game("game:186 row.0".to_owned()), "video").unwrap_err().contains("party"));
+    assert!(sent.links.is_empty());
+    sites::set(sent, &site, "video").unwrap();
+    assert_eq!(line(&docs), ("video".to_owned(), How::File, Some("game:30"), None));
+    // Back where the game sends it, the package says nothing of it.
+    let sent = docs.get_mut(SENT).unwrap();
+    sites::set(sent, &site, "game:30").unwrap();
+    assert!(sent.links.is_empty());
+    assert_eq!(line(&docs), ("game:30".to_owned(), How::Code, None, None));
 }
 
 /// The links that left Rust are each in a file, can be sent elsewhere, and
@@ -124,7 +169,7 @@ fn a_button_goes_only_where_the_game_can_open_the_screen() {
     let row = Site::Row("row.1".into());
     assert!(sites::takes("firefight", &row, "clankers").is_ok());
     assert!(sites::takes("firefight", &row, "video").unwrap_err().contains("has none"));
-    assert!(sites::takes("firefight", &row, "account").is_err());
+    assert!(sites::takes("firefight", &row, "signin-code").is_err());
 }
 
 #[test]
@@ -133,7 +178,8 @@ fn the_shares_add_up() {
     let s = g.share();
     assert_eq!(s.links, g.links.len());
     assert_eq!(s.code + s.tag + s.rust + s.file + s.guess + s.unread, s.links);
-    assert!(s.editable >= 40 && s.editable <= s.file, "{s:?}");
+    // Seven are the game's own, which a package can send elsewhere.
+    assert!(s.editable >= 40 && s.editable <= s.file + 7, "{s:?}");
     assert_eq!(g.json()["links"].as_array().unwrap().len(), s.links);
 }
 

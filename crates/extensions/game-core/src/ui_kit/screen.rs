@@ -1801,7 +1801,7 @@ mod tests {
         );
         let h = s.header().expect("a header");
         assert_eq!(h.icon, Some(icon::CROWN));
-        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id, l.text.as_str())).collect();
+        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id.as_str(), l.text.as_str())).collect();
         assert_eq!(lines, [("header.name", "The name"), ("header.about", "What it is for.")]);
         assert_eq!(h.lines[0].block.rect, QUICK_NAME_TEXT.rect);
         assert_eq!(h.lines[1].block.rect, SETTINGS_ABOUT_TEXT.rect);

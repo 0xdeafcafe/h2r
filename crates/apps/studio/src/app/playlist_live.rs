@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 
-use hopper_edit::choices::variant_label;
 use hopper_edit::map_variants::{self, level_name};
 use hopper_edit::model::{self, EditHopper, EditRecord};
 use hopper_edit::players;
@@ -18,8 +17,8 @@ use live_proto::hopper::{HopperFile, VARIANT_AT};
 use live_proto::maps::MapId;
 use serde_json::{Value, json};
 
-use super::commands::playlist_title;
 use super::live_account::Served;
+use super::playlist_edit::{game_name, playlist_title};
 use super::{App, Doc, ToolKind};
 
 /// What the Live part of the page does.
@@ -95,16 +94,6 @@ fn entry_words(base: &HopperFile, r: &EditRecord) -> String {
     let game = model::entry_variant(base, r).map_or_else(|| "A game type that can't be read".to_owned(), |v| game_name(&v));
     let forged = if r.map_variant.is_some() { ", as a Forge map" } else { "" };
     format!("{game} on {}{forged}", level_name(r.id))
-}
-
-/// What a game type is called: its name, else its kind.
-pub fn game_name(v: &variants::GameVariant) -> String {
-    let label = variant_label(v);
-    match label.split_once(" - ") {
-        Some(("(unnamed)", kind)) => kind.to_owned(),
-        Some((name, _)) => name.to_owned(),
-        None => label,
-    }
 }
 
 /// What `to` has that `from` has not, playlist by playlist.

@@ -296,7 +296,7 @@ and shows while Option is held. An empty state's button takes one through
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
-| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
+| Card of hardware (`Card::drawn`): the same, with a [device's picture](#devices) in the place of its icon | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
 | The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |
@@ -316,6 +316,13 @@ and shows while Option is held. An empty state's button takes one through
 | Something to make (`prose::make_cards`): a picture, its name and a line, **Read** and **Try it** | Picks it; the links open its page and its editor | | Tab |
 | What opens, or is needed (`prose::thing`): an icon, a name and a note, under it where there is no room beside it | | | |
 | The splash (`splash::Splash`, 620 by 330) | | | |
+| Something that was done (`moment::Moment`): its picture with a badge of its kind, a sentence over at most two lines, who and when, and a dot when it waits or is not saved. 62 high. `head` is its day, `sitting` its hours, `point` a save point with a gold diamond ([History](design/history.md)) | Picks it; a right press has what can be done with it | | Return, Up and Down |
+| Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
+| Two waves on one scale (`compare::waves::waves`), each with **Play** | Plays from there | | Return |
+| A text before and after (`compare::text::lines`), in two columns or one | A fold opens its lines | | Return |
+| A value before and after (`delta::Delta`): its name, both, a small bar for a number with a scale, and its own **Undo it**. 28 high | The button does it | | Tab |
+| One of two ways (`either::Either`): how it is and how it was, each with a picture | Picks one | | Return |
+| The strip of time (`when::When`): a mark for each thing done, days, save points, and where one looks at. 52 high | Goes there | Follows | Left and Right, Home, End |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
@@ -356,6 +363,22 @@ writes nothing.
 | Tab | Goes by field while there is one, then on to the next part of the window |
 | `hex::width` | How wide it is, for a page that shares its room out |
 | `hex::colours` | What each ink is, two to a row |
+
+## Devices
+
+`kit::device::Model` is the picture of a device wherever one is shown: a card,
+the Devices page, the box beside Play and the VR page.
+
+| Part | Takes | Draws |
+|---|---|---|
+| `Model::new(kind, code).plate(ui, fonts, at, [w, h], bright)` | The kind of device and its exact model code | Its picture whole, in its own proportions, on a soft lighter plate; `bright` under 1 for one that is away |
+| With no picture of that very model | | The maker's mark on the same plate. Never another model's picture, and never a drawing |
+| `stages::line(ui, id, stops, width)` | A name, a time and a `Mark` for each stage | Something under way as a line of ticks. In a narrow place only the stage that matters has its words |
+| `Button::big()` | | The one large button of a page |
+
+Sides: 112 on the Devices page (64 where it is narrow), 20 in a menu and the
+toolbar. Where each picture comes from is in
+[Devices](design/devices.md#a-devices-picture).
 
 ## Over a picture
 
@@ -751,8 +774,10 @@ The picker opens beside its field and starts in the search box.
 A tag belongs to every map that uses it. With a level open, an edit can also
 belong to that level alone.
 
-- The tag's header says which: **Everywhere** or **Only <level>**. It opens on
-  the last choice for that level, and the choice is a menu, never a dialog.
+- **Edits apply to** says which: **Everywhere on this map** or **In every map**.
+  It opens on the last choice for that level, and the choice is a menu, never a
+  dialog. **Only here**, first in it, is for one thing on the level
+  ([click-to-edit.md](click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.

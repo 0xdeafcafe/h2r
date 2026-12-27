@@ -118,6 +118,7 @@ window. Until then its place in the list is grey and says so.
 | **The editors** | | | |
 | Level | Everything in a level | Moving about, picking, adding, layers, Show, checks | [world.md](world.md) |
 | Geometry | Walls and floors | Points, edges and faces; cut, push, join; making it solid; what the game needs | [bsp-editing.md](../bsp-editing.md) |
+| Ground and paint | The land and what grows on it | Shaping, handles, water, weather, the other half, layers, things | [ground.md](../ground.md) |
 | Building | Rooms from pieces | Pieces, sets, doors, light | [building-tool.md](../building-tool.md) |
 | Sky, fog and light | The air over a level | Pieces of a sky, sun and moon, clouds, mist, baking light, Retail and Evolve | [water-and-sky.md](../water-and-sky.md), [lighting-editor.md](../lighting-editor.md) |
 | Model | One thing and its parts | Looks, Damage, Shape, Wrap, Bumps, bringing one in | [model.md](model.md), [wrap.md](wrap.md) |
@@ -136,6 +137,7 @@ window. Until then its place in the list is grey and says so.
 | Games | Your discs | Adding, converting, what was left out, fixing one that failed | [games.md](games.md) |
 | Playing and trying | From ick to the game | Play, bots, changes while it runs, on another machine | [editor-play.md](../editor-play.md) |
 | Consoles, phones and headsets | Putting it on one | An Xbox, a phone, a headset, how long each takes | [vr-editor.md](../vr-editor.md) |
+| For the original Xbox | Halo 2 from 2004, on a console | What the file leaves out, the two files, the two ways the game finds a map, what only a console can show | [xbox-export.md](../xbox-export.md) |
 | Assistant and review | Having an agent do some of it | Signing in, asking, looking at what it made, deciding | [assistant.md](../assistant.md) |
 | **At the end** | | | |
 | Every key | One list to print | By editor, with a search | The key table ick reads |

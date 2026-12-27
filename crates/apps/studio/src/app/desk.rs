@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, Maps};
 use hostfs as fs;
 
-use super::{package_doc, patch_store, path_tool};
 #[cfg(feature = "native")]
-use super::{App, blockout};
+use super::App;
+use super::{blockout, package_doc, patch_store, path_tool};
 use crate::viewport::desk::ToolStore;
 #[cfg(feature = "native")]
 use crate::viewport::desk::{Desk, DeskMut};
@@ -77,14 +77,8 @@ impl ToolStore for HostStore {
     }
 
     fn built_ground(&self) -> Option<ground_edit::Recipe> {
-        // A map made here is built where the whole disc is read.
-        #[cfg(not(feature = "native"))]
-        return None;
-        #[cfg(feature = "native")]
-        {
-            let name = self.opened.as_ref()?;
-            starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
-        }
+        let name = self.opened.as_ref()?;
+        starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
     }
 
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {
@@ -117,17 +111,14 @@ impl ToolStore for HostStore {
         }
     }
 
-    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String> {
         fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
     }
 
-    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String> {
         blockout::read_bytes(file)
     }
 
-    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
         blockout::put_file(file, bytes)
     }

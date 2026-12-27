@@ -7,7 +7,7 @@ use studio_proto::code;
 
 use super::super::params::{block_kind, block_name};
 use super::super::{err, scenario, tag_fields};
-use crate::app::{App, tag_api};
+use crate::app::{App, kinds, tag_api};
 
 /// What an id names.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +22,8 @@ pub(crate) enum Id {
     Strings,
     Level,
     Package(Option<String>),
+    /// The notes on the package edits go to, or one of them.
+    Notes(Option<u32>),
     /// A level of the disc.
     Map(String),
     Guide(String),
@@ -34,12 +36,18 @@ pub(crate) fn placed(kind: BlockKind, index: usize) -> String {
     format!("{}[{index}]", block_name(kind))
 }
 
-/// The id of a tag: its group and its path.
+/// The id of a tag: its group and its path, as `find` answers it (`sky:`,
+/// though the group ends in a space).
 pub(crate) fn tag(app: &App, id: TagId) -> String {
     match app.shown_tags().tag(id) {
-        Some(t) => format!("{}:{}", ::tags::defs::fourcc_text(t.group), t.name),
+        Some(t) => format!("{}:{}", kinds::group_id(t.group), t.name),
         None => format!("{:#010x}", id.0),
     }
+}
+
+/// The same for a tag another method has named.
+pub(crate) fn named(app: &App, key: &str) -> String {
+    tag_api::find_tag(app.shown_tags(), key).map_or_else(|| key.to_owned(), |id| tag(app, id))
 }
 
 /// `name[3]` as its name and its number.
@@ -56,6 +64,7 @@ pub(crate) fn parse(app: &mut App, text: &str) -> Result<Id, RpcError> {
         "level" => return Ok(Id::Level),
         "package" => return Ok(Id::Package(None)),
         "strings" => return Ok(Id::Strings),
+        "notes" => return Ok(Id::Notes(None)),
         "squads" => return Ok(Id::Squad(None)),
         "" => return Err(err(code::INVALID_PARAMS, "id is empty: context and find answer ids")),
         _ => {}
@@ -65,6 +74,10 @@ pub(crate) fn parse(app: &mut App, text: &str) -> Result<Id, RpcError> {
         match kind {
             "string" => return Ok(Id::Text(name())),
             "package" => return Ok(Id::Package(Some(name()))),
+            "note" => {
+                let id = name().parse().map_err(|_| err(code::INVALID_PARAMS, format!("{text:?} is no note: read notes answers them")))?;
+                return Ok(Id::Notes(Some(id)));
+            }
             "map" => return Ok(Id::Map(name())),
             "guide" => return Ok(Id::Guide(name())),
             "doc" => return Ok(Id::Doc(name())),

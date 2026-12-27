@@ -153,6 +153,26 @@ impl TagDoc {
         }
     }
 
+    /// What the scenario names beside its placements and their palettes: a
+    /// sky, the squads' characters, a sound of a place, what a script asks
+    /// for. A palette lists what may be placed, and is no use by itself.
+    pub(crate) fn level_refs(&self, scenario: &Scenario) -> Vec<Link> {
+        let mut out = self.tag_refs(scenario.tag, None).links;
+        let mut placing = Vec::new();
+        for block in &scenario.blocks {
+            let rows = block.capacity() as u32 * block.def.stride;
+            placing.push(block.address..block.address + rows);
+            let root = self.tag(scenario.tag).map_or(0, |t| t.address);
+            if let Some(palette) = &block.def.palette
+                && let Some((n, at)) = self.pair(scenario.tag, root + palette.offset)
+            {
+                placing.push(at..at + n * palette.stride);
+            }
+        }
+        out.retain(|link| !placing.iter().any(|room| room.contains(&link.datum_at)));
+        out
+    }
+
     fn overlay_scenario_refs(&self, scenario: &Scenario, links: &mut Vec<Link>) {
         let layout = self.layout(scenario.tag);
         let mut source_datums = HashSet::new();

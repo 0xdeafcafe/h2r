@@ -21,6 +21,11 @@ use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
+/// The cells of a level's parts.
+mod areas {
+    mod cells;
+    pub(super) use cells::picker;
+}
 pub mod kit;
 /// New from this.
 mod bring;
@@ -31,7 +36,12 @@ mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+/// The tools of one part of a level, or of a mesh.
+mod modeling;
+mod new_map_dialog;
 mod package_dialogs;
+#[path = "browser/part_tools.rs"]
+mod part_tools;
 #[path = "browser/pose.rs"]
 mod pose;
 /// How a level's rows are named, found and picked.
@@ -55,11 +65,8 @@ mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
 pub mod toast;
-/// The picture of a material, of the native build's UV layout.
-pub(crate) mod uv {
-    mod picture;
-    pub(in crate::ui) use picture::picture;
-}
+/// Where the faces picked take their part of the picture from.
+pub(crate) mod uv;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -76,6 +83,8 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    /// The tools of the part of a level opened by itself.
+    modeling: modeling::ModelingPanel,
     /// The Library pane's search, its folders and the tag picked.
     library: library::LibraryUi,
     shell: shell::Shell,
@@ -105,6 +114,7 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            modeling: Default::default(),
             library: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
@@ -158,6 +168,7 @@ impl Studio {
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::dialog(ui, app);
+        new_map_dialog::modal(ui, app, &mut actions);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);
         tags::keep::draw(ui, app);
@@ -231,9 +242,11 @@ impl Studio {
             _ if screens::clip::has_keys(app) => Context::Clip,
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
+            _ if screens::playlists::has_keys(app) => Context::Playlists,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
+            Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         };
         interact::set_context(context);
@@ -298,7 +311,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

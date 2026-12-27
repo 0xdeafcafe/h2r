@@ -209,7 +209,7 @@ own over the one every map has (`app/level_values.rs`):
 | Reading both | `App::field_values`: here, everywhere, the disc, whose value it is. `App::level_values` lists every one of the level's own; `LevelIndex` keeps what the packages give, by layer, until one changes. |
 | Taking the level's away | `App::level_clear`: an edit back to the value everywhere, one undo step. |
 | Moving one | `App::level_move`: an unsaved value is filed in the other layer at Save; a saved one moves in its package at once, a change its history takes back. |
-| In the form | A row with a value of the level's own has a gold bar, and says after its field what the value is everywhere else; a press on those words takes the level's away. A blue bar is a change for every map. Under **The value is for**, the row's menu has **Everywhere** and **Only** the level, to move it (`fields/level.rs`, `PanelState::follow_level`). |
+| In the form | A row with a value of the level's own has a gold bar, and says after its field what the value is everywhere else; a press on those words takes the level's away. A blue bar is a change for every map. Under **The value is for**, the row's menu has **In every map** and **Everywhere on this map**, to move it (`fields/level.rs`, `PanelState::follow_level`). |
 
 Save writes each value to its own layer (`workspace::patch_layers`): the
 other layer's line is never changed for it. A level's line sits after the
@@ -554,7 +554,7 @@ When the tag has its own fields, inherited sections start folded until a
 click or a jump to a field opens them.
 
 ```text
- blaster > Weapon       Edits apply to [Every level v] [Find a field] [v]
+ blaster > Weapon       Edits apply to [In every map v] [Find a field] [v]
  v Weapon                                                 5 fields
    Speed               [ 2.5          world units a second ]  was 3
    Spread              [ 0.25                            ° ]

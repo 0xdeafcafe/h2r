@@ -11,6 +11,8 @@
 //!   that opens it as the game opens its dialogs.
 //! - [`floating`]: the floating menu over the 3D view, from a doc's
 //!   `floating:` block.
+//! - [`game_links`]: buttons of the game's own menus that a package sends to
+//!   another screen.
 //! - [`ids`]: the one registry of string-id families, checked at compile
 //!   time.
 //! - [`inject`]: our screens as real `wgit` tags in the maps
@@ -52,6 +54,7 @@ pub mod dialog_tag;
 pub mod findings;
 pub mod floating;
 pub mod forge_body;
+pub mod game_links;
 pub mod icons;
 pub mod ids;
 pub mod inject;

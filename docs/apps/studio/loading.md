@@ -276,6 +276,10 @@ lines, not a map, and runs at once.
 - The worker writes the map as it was when asked (`Session::file_save`,
   `Session::package_save`: a `SaveJob`). An edit made meanwhile is a step
   of its own and stays unsaved.
+- A map writer cannot add a tag. For a map with tags of its own the
+  worker writes the level without what names them, then runs a package's
+  build over the bytes (`SaveJob::with_finish`), and only a whole map goes
+  to the file or the patch.
 - The map counts as saved once it is written (`Session::landed`), so its
   dot goes then. A failed write leaves the edits unsaved and says why.
 - One write at a time. A save asked for during one follows it with the

@@ -41,7 +41,6 @@ const fn page_has_none(why: &'static str) -> Option<&'static str> {
 }
 
 const NO_EXPORT: Option<&str> = page_has_none("Not in the browser: the files a tag is taken out as are written by h2studio");
-const NO_TAKE: Option<&str> = page_has_none("Not in the browser: h2studio brings a tag in as it builds the level");
 const NO_FAVOURITES: Option<&str> = page_has_none("Not in the browser: favourites are kept with the tag library, on this computer");
 
 /// The menu of the row just drawn, `at`, of the tag at `address`, `id` in
@@ -72,7 +71,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
         (_, Some(_)) => Some("The open level has it"),
         _ => None,
     };
-    if MenuRow::new("library-row-take", &words).does("Copies the tag and what it uses into the open level").icon(Icon::Insert).off(why.or(NO_TAKE)).show(ui) {
+    if MenuRow::new("library-row-take", &words).does("Copies the tag and what it uses into the open level").icon(Icon::Insert).off(why).show(ui) {
         asked = Some(Do::Take);
     }
     let words = format!("Put in {}", app.package_name(&app.write_target_name()));
@@ -112,7 +111,6 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         }
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
         Do::Copy => bring::open(app, &::workspace::edits::key_text(&key), true),
-        #[cfg(feature = "native")]
         Do::Take => bring::open(app, &::workspace::edits::key_text(&key), false),
         Do::Put(id) => app.put_in_package(id),
         #[cfg(feature = "native")]
@@ -121,7 +119,7 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         Do::Favourite(id) => actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !app.tag_is_favourite(id) })),
         // Their rows are off.
         #[cfg(not(feature = "native"))]
-        Do::Take | Do::Export(_) | Do::Favourite(_) => {}
+        Do::Export(_) | Do::Favourite(_) => {}
         Do::Path => interact::set_system_text(ui, &key.to_string()),
     }
     false

@@ -44,7 +44,7 @@ fn a_drag_of_the_air_is_one_step_and_undo_gives_the_level_its_own() {
 #[test]
 fn air_and_mist_are_saved_in_the_package_and_open_again() {
     let (t, mut app) = open("fog-round");
-    app.fog_preset("graveyard").unwrap();
+    app.fog_preset("marsh").unwrap();
     let laid = app.session.fog().cloned().unwrap();
     assert!(
         laid.air.is_some() && laid.mist.as_ref().is_some_and(|m| m.sheets.is_none()),
@@ -89,7 +89,7 @@ fn a_fog_document_that_does_not_open_is_left_alone() {
 fn the_handles_move_the_sight_and_the_mist() {
     let (_t, mut app) = open("fog-handles");
     assert!(app.set_level_sight(50.0).is_err() || app.level_sight().is_some(), "clear air has no distance to set");
-    app.fog_preset("graveyard").unwrap();
+    app.fog_preset("marsh").unwrap();
     let laid = app.session.fog().cloned();
     app.hold(Some(Drag::Sight { z: 0.0 }));
     for far in [120.0, 80.0, 50.0] {
@@ -127,7 +127,7 @@ fn a_preset_that_is_pointed_at_is_in_the_picture_alone() {
     app.set_level_air(haze(60.0)).unwrap();
     app.set_level_mist(Some(app.usual_mist())).unwrap();
     let (had, kept) = (app.level_haze(), app.session.fog().cloned());
-    app.fog.trying = Some("graveyard");
+    app.fog.trying = Some("marsh");
     assert_eq!(app.level_haze(), had, "the tool is not in hand");
     app.take_world_tool(WorldTool::Fog).unwrap();
     let tried = app.level_haze();

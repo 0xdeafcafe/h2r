@@ -14,6 +14,7 @@ pub mod extract;
 pub mod library;
 pub mod mcp;
 mod short;
+pub mod tasks;
 pub mod tools;
 
 pub use short::{parse_call, split};
@@ -122,6 +123,20 @@ pub mod method {
     pub const DEVICE_BUILD: &str = "device.build";
     /// The devices and game content Device builds can pick from.
     pub const DEVICES_LIST: &str = "devices.list";
+    /// The person's own devices: where Play goes, playing there, the game
+    /// that runs there and what is on the device
+    /// (docs/apps/studio/design/devices.md).
+    pub const DEVICE_TARGET: &str = "device.target";
+    pub const DEVICE_PLAY: &str = "device.play";
+    pub const DEVICE_STOP: &str = "device.stop";
+    pub const DEVICE_PAUSE: &str = "device.pause";
+    pub const DEVICE_STEP: &str = "device.step";
+    pub const DEVICE_DEBUGGER: &str = "device.debugger";
+    pub const DEVICE_LOG: &str = "device.log";
+    pub const DEVICE_PICTURE: &str = "device.picture";
+    pub const DEVICE_CRASHES: &str = "device.crashes";
+    pub const DEVICE_FILES: &str = "device.files";
+    pub const DEVICE_SETUP: &str = "device.setup";
     /// The Android debug key this Mac signs Quest APKs with.
     pub const DEVICE_SIGNING: &str = "device.signing";
 
@@ -499,6 +514,13 @@ pub mod method {
     pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
     pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
     pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
+    // A tag of its own for one use on the open level, and back to the shared
+    // one (api/own_tags.rs; docs/apps/studio/click-to-edit.md, "Only here,
+    // everywhere on this map, in every map").
+    pub const TAG_OWN_READ: &str = "tag.own.read";
+    pub const TAG_OWN_LIST: &str = "tag.own.list";
+    pub const TAG_OWN_MAKE: &str = "tag.own.make";
+    pub const TAG_OWN_SHARE: &str = "tag.own.share";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
@@ -795,6 +817,10 @@ pub mod method {
     /// The copy of a map others build from its recipe
     /// (docs/apps/studio/shared-recipes.md).
     pub const MAP_SHARE: &str = "map.share";
+    /// What the open level is on the original Xbox, and its map file for this
+    /// game or for that one (docs/apps/studio/xbox-export.md).
+    pub const MAP_CHECK: &str = "map.check";
+    pub const MAP_EXPORT: &str = "map.export";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -879,6 +905,7 @@ pub mod method {
     pub const FLOW_PATH: &str = "flow.path";
     pub const FLOW_CHECK: &str = "flow.check";
     pub const FLOW_LINK: &str = "flow.link";
+    pub const FLOW_OPEN: &str = "flow.open";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -1143,6 +1170,8 @@ pub mod method {
     pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
     pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_ADJUST: &str = "terrain.adjust";
+    pub const TERRAIN_AGAIN: &str = "terrain.again";
     pub const TERRAIN_LOOK: &str = "terrain.look";
     pub const TERRAIN_UNDO: &str = "terrain.undo";
     pub const TERRAIN_STOP: &str = "terrain.stop";
@@ -1701,6 +1730,8 @@ pub mod method {
     pub const COPY_SET: &str = "copy.set";
     pub const COPY_READ: &str = "copy.read";
     pub const COPY_TAKE: &str = "copy.take";
+    pub const NOTES_READ: &str = "notes.read";
+    pub const NOTES_WRITE: &str = "notes.write";
 }
 
 #[cfg(test)]

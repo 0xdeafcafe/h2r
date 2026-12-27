@@ -394,6 +394,9 @@ impl Play {
         if self.own_game() && self.sandbox_preview {
             return Some("The sandbox build uses a different tag index. Choose Map native in Setup to send live edits.".into());
         }
+        if self.own_game() && self.original.is_some() {
+            return Some("The game plays the file for the original Xbox. Play makes it again with your changes.".into());
+        }
         if self.own_game() && self.package_preview.is_some() {
             return Some("previewing the built package. Start the open scenario to send live edits.".into());
         }
@@ -1254,6 +1257,7 @@ impl Play {
         let saved = scenario_edit::MapSource::file(file.clone())
             .open()
             .map_err(|e| e.to_string())?;
+        app.light_play_copy(&app.data_root(), &file);
         self.objects.cancel_unsent();
         // The reload's load is not shown: the World keeps Studio's frame
         // until the reloaded level is up and, when Studio places the view,

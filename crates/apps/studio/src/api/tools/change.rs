@@ -13,7 +13,7 @@ use super::super::{P, encounters, err, params, scenario};
 use super::history::What;
 use super::ids::{self, Id};
 use super::read::field;
-use super::{Answer, Desk, bring, copy, cut_text, refused};
+use super::{Answer, Desk, bring, copy, cut_text, notes, refused};
 use crate::app::change_sets::Entry;
 use crate::app::tag_api;
 
@@ -46,9 +46,14 @@ impl Row {
 }
 
 pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
-    copy::may_change(desk)?;
     let edits = p.get("edits").and_then(Value::as_array).cloned().unwrap_or_default();
     let dry = p.bool("dry_run")?;
+    match edits.iter().filter(|e| notes::is_note(&e["id"])).count() {
+        0 => {}
+        n if n == edits.len() => return notes::change(desk, &edits, dry),
+        _ => return Err(err(code::INVALID_PARAMS, "notes go in a change of their own: they are no part of the level. Make two changes")),
+    }
+    copy::may_change(desk)?;
     let label = label(p.opt_str("label")?, &edits);
     let texts = edits.iter().filter(|e| e["id"].as_str().is_some_and(|id| id.trim().starts_with("string:"))).count();
     if texts == edits.len() {
@@ -103,6 +108,8 @@ fn label(asked: Option<&str>, edits: &[Value]) -> String {
     match asked.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         Some(label) => label.chars().take(80).collect(),
         None => match edits {
+            [one] if one["do"] == "own" => "a tag of its own".into(),
+            [one] if one["do"] == "shared" => "back to the shared tag".into(),
             [one] => format!("change {}", one["path"].as_str().unwrap_or("one thing").chars().take(60).collect::<String>()),
             many => format!("{} changes", many.len()),
         },
@@ -227,6 +234,14 @@ fn path_of<'a>(edit: &'a P) -> Result<&'a str, RpcError> {
 }
 
 fn of_tag(desk: &mut Desk, edit: &P, key: String, verb: &str, real: bool) -> Result<Row, RpcError> {
+    match verb {
+        "own" => return own(desk, edit, key, real),
+        "shared" => {
+            let done = desk.api.gated(desk.app, m::TAG_OWN_SHARE, json!({"tag": key}), real)?;
+            return Ok(Row { id: key, path: String::new(), was: done["tag"].clone(), now: done["to"].clone(), does: Some("what had the level's own tag has the shared one") });
+        }
+        _ => {}
+    }
     let path = path_of(edit)?;
     let before = field(desk, &key, path)?;
     if verb == "set" {
@@ -277,6 +292,43 @@ fn of_tag(desk: &mut Desk, edit: &P, key: String, verb: &str, real: bool) -> Res
     let done = desk.make(method, params, real)?;
     Ok(Row { id: key, path: path.to_owned(), was: before["count"].clone(), now: done["count"].clone(), does: Some(does) })
 }
+
+/// A tag of its own for the uses `here` names. `now` is the tag to edit.
+fn own(desk: &mut Desk, edit: &P, key: String, real: bool) -> Result<Row, RpcError> {
+    let mut params = json!({"tag": key});
+    if let Some(here) = edit.get("here").and_then(Value::as_array) {
+        let read = desk.ask(m::TAG_OWN_READ, json!({"tag": key}))?;
+        let uses = read["uses"].as_array().cloned().unwrap_or_default();
+        let mut meant = Vec::new();
+        for id in here {
+            let id = id.as_str().unwrap_or_default();
+            let found: Vec<Value> = match ids::parse(desk.app, id)? {
+                Id::Placed(kind, Some(index)) => vec![json!({"block": params::block_name(kind), "index": index})],
+                Id::Tag(tag) => {
+                    let structure = json!(ids::tag(desk.app, tag));
+                    uses.iter().filter(|u| u["structure"] == structure).cloned().collect()
+                }
+                _ => Vec::new(),
+            };
+            if found.is_empty() {
+                return Err(err(code::INVALID_PARAMS, format!("here: {id:?} has no {key}. Give placements as vehicles[3], or a structure (sbsp) with faces of it")));
+            }
+            meant.extend(found);
+        }
+        params["here"] = json!(meant);
+    }
+    let alone = |done: &Value| if done["alone"] == true { ONLY } else { "a copy for what here names: edit it by this id" };
+    let mut dry = params.clone();
+    dry["dry_run"] = json!(true);
+    let would = desk.api.gated(desk.app, m::TAG_OWN_MAKE, dry, false)?;
+    // With nothing to copy it is a choice of where the next edits go, and a
+    // trial leaves that as it is.
+    let done = if real || would["alone"] != true { desk.api.gated(desk.app, m::TAG_OWN_MAKE, params, real)? } else { would };
+    Ok(Row { id: done["tag"].as_str().unwrap_or(&key).to_owned(), path: String::new(), was: json!(key), now: done["tag"].clone(), does: Some(alone(&done)) })
+}
+
+/// `does` of an `own` with nothing to copy.
+const ONLY: &str = "nothing else on the level uses it: its edits are for this level alone";
 
 fn placed(desk: &mut Desk, edit: &P, kind: BlockKind, index: Option<usize>, verb: &str, real: bool) -> Result<Row, RpcError> {
     let block = params::block_name(kind);

@@ -2,7 +2,7 @@
 
 use super::{End, Kind, Runs};
 use crate::app::App;
-use crate::app::activity::{Amount, Task};
+use crate::app::activity::{Amount, ON_DEVICE, Task};
 use crate::app::jobs::{BAKE_LIGHTMAPS, INSTALL_CONTENT};
 use crate::app::rebuild;
 use crate::device_build;
@@ -29,6 +29,9 @@ fn task_kind(app: &App, key: &str) -> Option<Kind> {
     }
     if key.starts_with("import:") {
         return Some(Kind::Import);
+    }
+    if key.starts_with(ON_DEVICE) {
+        return Some(Kind::Build);
     }
     Some(match key {
         "building" | "rebuild" | "device" => Kind::Build,
@@ -81,6 +84,11 @@ impl App {
         if let Some(id) = key.strip_prefix("import:") {
             let last = self.campaign_evolved_import_latest().filter(|j| j["id"].as_u64().is_some_and(|n| n.to_string() == id))?;
             return ended(last["status"] == "done");
+        }
+        if let Some(id) = key.strip_prefix(ON_DEVICE) {
+            let board = &self.devices.board;
+            let failed = board.run(id).is_some_and(|r| r.failed());
+            return (failed || board.live(id).is_some()).then_some(if failed { End::Failed } else { End::Done });
         }
         match key {
             LINES => ended(self.voices.batch.counts().failed == 0),

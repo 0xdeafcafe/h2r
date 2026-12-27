@@ -166,6 +166,16 @@ for jump reach, and **How it measures up** in the pane, which reads each
 dimension as a verdict ("wide 96 u: Chief yes, Ghost no"). The same
 verdicts are the gauge findings of `blockout.check`.
 
+### In the browser
+
+**Tools > Block-out** is the same mode on a [map made there](../studio-web/web-editor.md#a-map-made-here): its shapes, snaps, groups, materials, size guides and Undo. It has no Plan, no Reference and no **Play here**.
+
+| Part | In the page |
+|---|---|
+| `blockout.yaml` | in the map's package among the page's files, written at each step (`app::blockout::document_of`, `ToolStore::write_blockout`) |
+| the gauges | the player's and the vehicles' own tags, read off the open map (`default_gauges` in `crates/apps/studio/src/app/browser/blockout_live.rs`). Gravity is measured in a running game, so nothing says how high he jumps until it is known |
+| the level | **Build** in the pane builds it again with the shapes, in place of **Play here** (`App::blockout_build`). It needs the disc and the level saved. Until then the pane says that the level has the shapes as it was last built |
+
 ## The data
 
 Two files in the package hold a level's block-out, and nothing else

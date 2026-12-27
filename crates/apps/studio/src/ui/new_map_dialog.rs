@@ -7,6 +7,9 @@
 //! then opens with its first tool in hand (`App::land_new_map`). Under a name
 //! a map has already it says what that one holds, and builds in its place only
 //! once **Replace** is on (`app::replaced_map`).
+//! In the browser a build runs in a worker of the page's
+//! (`app/browser/made_maps.rs`), the dialog can stop it, and no map takes the
+//! place of another.
 //! The fields are `app.dialogs.new_map`, so an agent can set them.
 
 use std::cell::OnceCell;
@@ -15,11 +18,19 @@ use dear_imgui_rs::{ChildFlags, Key, StyleVar, Ui};
 use starter_map::{Kind, Template};
 
 use super::{controls, states};
-use crate::app::{Action, App};
+use crate::app::{Action, App, new_map};
 use crate::theme::{self, icon};
 use crate::ui::kit::tips;
 
 pub(super) const POPUP: &str = "New scenario###new-map";
+
+/// A build in the browser ends with its worker. The native one is a thread,
+/// which runs to its end.
+const STOPS: bool = cfg!(not(feature = "native"));
+
+/// Whether a new map may take the place of another, which is then kept aside.
+/// A page has room for one of each name.
+const REPLACES: bool = cfg!(feature = "native");
 
 /// The kinds, as the dialog lists them, each with what it makes.
 const KINDS: [(Kind, &str, &str); 2] = [
@@ -73,7 +84,7 @@ fn build_reason(title: &str, valid: bool, taken: Option<&str>, refusal: Option<&
     } else if !valid {
         Some("Start with a letter and use up to 31 letters, digits, spaces, underscores or hyphens".into())
     } else if let Some(map) = taken {
-        Some(format!("Give it another name, or replace {map}"))
+        Some(if REPLACES { format!("Give it another name, or replace {map}") } else { format!("Give it another name, or delete {map} on Home first") })
     } else {
         refusal.map(|why| controls::tooltip(why.trim_end_matches('.')))
     }
@@ -87,7 +98,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
+    let running = app.new_map_running().map(|r| (r.step(), r.started.elapsed().as_secs()));
     let mut shown = true;
     let Some(_modal) = controls::auto_dialog(ui, POPUP, running.is_none().then_some(&mut shown)) else {
         if !shown {
@@ -117,7 +128,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     let name = starter_map::template::map_name(&form.title);
     let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();
-    if let Some(there) = &there {
+    if let Some(there) = there.as_ref().filter(|_| REPLACES) {
         let _wrap = ui.push_text_wrap_pos(left + width);
         let holds = &there.holds;
         ui.text_colored(theme::WARN, format!("There is a map {} already. A new one in its place has none of what it has: {holds}.", there.title));
@@ -180,14 +191,17 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 {
                     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     ui.text(short(&chosen.description));
-                    ui.text_disabled(crate::api::new_map_holds_line(chosen, form.kind));
+                    ui.text_disabled(new_map::holds_line(chosen, form.kind));
                 }
                 app.new_map_refusal_for(chosen, form.kind)
             });
         });
 
     let replaces = there.is_some() && form.replace;
+    #[cfg(feature = "native")]
     let unsaved = name.as_deref().ok().filter(|_| replaces).and_then(|n| app.replace_refusal(n));
+    #[cfg(not(feature = "native"))]
+    let unsaved: Option<String> = None;
     let taken = there.as_ref().filter(|_| !replaces).map(|t| t.title.as_str());
     let reason = build_reason(&form.title, name.is_ok(), taken, unsaved.or(refusal).as_deref());
     ui.spacing();
@@ -199,17 +213,27 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.text_disabled(format!("Made as maps/{n}/"));
         }
     }
-    if let Some(secs) = running {
-        states::loading_step(ui, &format!("Building the map, {secs} s so far"));
+    if let Some((step, secs)) = &running {
+        states::loading_step(ui, &format!("{step}, {secs} s so far"));
     } else if let Some(e) = app.new_map_error() {
         states::failed(ui, "The map was not built", e);
     }
 
     ui.spacing();
-    // Cancel, then Build map: the primary on the right. The build cannot
-    // stop once it runs, so Cancel is off until it ends.
+    // Cancel, then Build map: the primary on the right. A build that cannot
+    // stop holds Cancel until it ends, and one that can has Stop in its place.
     let building = running.is_some().then_some("The map is building");
-    let cancel = (tips::told(ui, controls::action_off(ui, "Cancel", "new-map-cancel", building), "Closes this without making a map") || ui.is_key_pressed(Key::Escape)) && running.is_none();
+    #[cfg(not(feature = "native"))]
+    if running.is_some() && tips::told(ui, controls::action_off(ui, "Stop", "new-map-stop", None), "Ends the build. Nothing of the map is kept") {
+        app.stop_new_map();
+        form.built = false;
+    }
+    let pressed = if STOPS && running.is_some() {
+        false
+    } else {
+        tips::told(ui, controls::action_off(ui, "Cancel", "new-map-cancel", building), "Closes this without making a map")
+    };
+    let cancel = (pressed || ui.is_key_pressed(Key::Escape)) && running.is_none();
     ui.same_line();
     let (does, says) = match replaces {
         true => ("Replace and build", "Makes the map in the place of the one that has its name, and opens it"),

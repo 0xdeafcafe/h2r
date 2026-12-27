@@ -684,7 +684,7 @@ fn sun_tint(elevation: f32) -> [f32; 3] {
 }
 
 /// The open sky's light with the sun at `elevation` degrees: full by day,
-/// warm at twilight, the night's moonlit floor below.
+/// warm at twilight, and dim at night.
 fn sky_light(elevation: f32, night: &Night) -> [f32; 3] {
     let level = PREVIEW_NIGHT + (1.0 - PREVIEW_NIGHT) * day_cycle::smoothstep(-10.0, 8.0, elevation);
     let twilight = day_cycle::smoothstep(-8.0, 0.0, elevation) * (1.0 - day_cycle::smoothstep(4.0, 18.0, elevation));

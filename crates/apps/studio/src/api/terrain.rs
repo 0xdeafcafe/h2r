@@ -10,6 +10,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
+use crate::app::terrain::grips::Which;
 use crate::app::terrain::sheet::Recipe;
 use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
 use crate::app::world_tool::WorldTool;
@@ -18,7 +19,7 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out}","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
@@ -38,8 +39,8 @@ const AT: MethodDef = def(
 
 const NEW: MethodDef = def(
     m::TERRAIN_NEW,
-    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. With `take_plate` it takes the place of the level's floor plate: it lies where that is, the plate goes, and the starts and items on it stand on the ground. It is written at once, to the map's own package for a map made by map.new and else to the package edits go to. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone; and with `take_plate` when there is no plate",
-    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","replace?":"boolean","take_plate?":"boolean"}"#,
+    "Lay a level ground sheet under the open level, to shape and paint. Without parameters it goes under all of the level, at its lowest. `at` is the lattice cell of its south-west block, `blocks` how many go east and north (a block is 32 world units, 256 at most in all), `z` its height. It wears `look` (grass_and_rock unless given): rock where it is steep, sand at the water and so on, with no paint; `none` leaves it plain. With `take_plate` it takes the place of the level's floor plate: it lies where that is, the plate goes, and the starts and items on it stand on the ground. It is written at once, to the map's own package for a map made by map.new and else to the package edits go to. REFUSED when the level has a sheet, unless `replace` is true: that throws the old one away and cannot be undone; and with `take_plate` when there is no plate",
+    r#"{"at?":"[integer,integer]","blocks?":"[integer,integer]","z?":"number","look?":"grass_and_rock|island|sand|desert|snow|forerunner_floor|none","replace?":"boolean","take_plate?":"boolean"}"#,
     STATE_RESULT,
     r#"{"at":[-2,-2],"blocks":[4,4],"z":0}"#,
 );
@@ -62,10 +63,26 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
-    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string"}"#,
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
+);
+
+const ADJUST: MethodDef = def(
+    m::TERRAIN_ADJUST,
+    "Drag one of the handles on the last step of the ground: the step is done again from there, and is still one step. `terrain.state` lists the `handles` there are and where: a ramp's `start` and `end` and their `start_height` and `end_height`, the ends and `height` of a cut, the ends of a mirror's line, the `place` and `height` of what was pulled up, the `place` and `turn` of a copy. There are some while the tool that made the last step is in hand. `to` is where the handle goes, in world units: a height only looks at its z, the others at its x and y. REFUSED with no such handle, or when the ground cannot take it: then it is as it was",
+    r#"{"handle":"start|end|start_height|end_height|place|turn|height","to":"[x,y,z]"}"#,
+    STATE_RESULT,
+    r#"{"handle":"end","to":[12,4,3]}"#,
+);
+
+const AGAIN: MethodDef = def(
+    m::TERRAIN_AGAIN,
+    "Make what the last step of the ground made again, from the next seed: other hills, gullies or bumps in the same place, as far and as high. It takes the last one's place and is still one step of Undo. New ground and weather run a step a frame: terrain.state says how far, and terrain.stop with `keep` false brings the last one back. REFUSED when the last step has no seed (it takes regenerate, erode, or a noise or cliff stroke), or while something is under way",
+    r#"{}"#,
+    STATE_RESULT,
+    r#"{}"#,
 );
 
 const LOOK: MethodDef = def(
@@ -86,15 +103,15 @@ const UNDO: MethodDef = def(
 
 const STOP: MethodDef = def(
     m::TERRAIN_STOP,
-    "Stop the weather or the new ground where it is. What is done so far is one step of Undo. `stopped` is false when nothing was running",
-    r#"{}"#,
+    "Stop the weather or the new ground where it is. What is done so far is one step of Undo, or with `keep` false the ground goes back to how it was. `stopped` is false when nothing was running",
+    r#"{"keep?":"boolean (default true)"}"#,
     r#"{"stopped":"boolean"}"#,
     r#"{}"#,
 );
 
 const TOOL: MethodDef = def(
     m::TERRAIN_TOOL,
-    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull_up, slice, mirror, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
+    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, hole, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
     r#"{"hand?":"ground|paint|none","tool?":"string","size?":"number","strength?":"number","soft?":"number","layer?":"integer","things?":"boolean","picked?":"[string]"}"#,
     STATE_RESULT,
     r#"{"hand":"paint","tool":"brush","layer":1,"size":4}"#,
@@ -104,7 +121,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -116,6 +133,8 @@ impl Provider for TerrainApi {
             m::TERRAIN_TAKE_PLATE => take_plate,
             m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
+            m::TERRAIN_ADJUST => adjust,
+            m::TERRAIN_AGAIN => again,
             m::TERRAIN_LOOK => look,
             m::TERRAIN_UNDO => undo,
             m::TERRAIN_STOP => stop,
@@ -206,6 +225,7 @@ fn state(app: &App) -> Value {
             "things": app.paints_things(),
             "picked": g.picked.ids,
         },
+        "handles": g.grips().iter().map(|grip| json!({"handle": grip.which.id(), "at": grip.at})).collect::<Vec<_>>(),
         "can_undo": g.can_undo(),
         "can_redo": g.can_redo(),
     })
@@ -251,6 +271,11 @@ fn new(app: &mut App, p: &P) -> Reply {
     if app.terrain.busy() && app.terrain.opening().is_none() {
         return Err(refused("the ground is still changing"));
     }
+    let look = match p.opt_str("look")? {
+        None => Some(Look::FIRST),
+        Some("none") => None,
+        Some(name) => Some(named(name)?),
+    };
     let take = p.has("take_plate") && p.bool("take_plate")?;
     if take {
         app.terrain_see_plates().map_err(refused)?;
@@ -264,12 +289,23 @@ fn new(app: &mut App, p: &P) -> Reply {
         blocks: pair(p, "blocks")?.unwrap_or(first.blocks),
         z: p.opt_f32("z")?.unwrap_or(first.z),
         steps: Vec::new(),
+        pools: Vec::new(),
+    };
+    let recipe = match look {
+        Some(look) => recipe.dressed(look).map_err(|e| invalid(e.to_string()))?,
+        None => recipe,
     };
     app.desk_mut().terrain_lay(recipe).map_err(refused)?;
     if take {
         app.terrain_take_plates().map_err(refused)?;
     }
-    app.desk_mut().terrain_tick();
+    // Its one step, the look, may take a frame or two to be there.
+    for _ in 0..4 {
+        app.desk_mut().terrain_tick();
+        if app.terrain.opening().is_none() {
+            break;
+        }
+    }
     Ok(state(app))
 }
 
@@ -307,16 +343,41 @@ fn change(app: &mut App, p: &P) -> Reply {
     if name.trim().is_empty() || name.chars().count() > 64 {
         return Err(invalid("name: 1 to 64 characters"));
     }
-    app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
-    Ok(state(app))
+    if !(p.has("things") && p.bool("things")?) {
+        app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
+        return Ok(state(app));
+    }
+    let swap = !p.has("swap_teams") || p.bool("swap_teams")?;
+    let done = app.desk_mut().terrain_do_halves(&name, ops, swap).map_err(invalid)?;
+    let mut out = state(app);
+    out["things"] = json!({"copied": done.copied, "taken": done.taken, "left_out": done.left_out});
+    Ok(out)
+}
+
+fn named(name: &str) -> Result<Look, agent_proto::RpcError> {
+    serde_json::from_value(json!(name))
+        .map_err(|_| invalid(format!("look: grass_and_rock, island, sand, desert, snow or forerunner_floor, not {name:?}")))
 }
 
 fn look(app: &mut App, p: &P) -> Reply {
-    let name = p.str("look")?;
-    let look: Look = serde_json::from_value(json!(name))
-        .map_err(|_| invalid(format!("look: grass_and_rock, island, sand, desert, snow or forerunner_floor, not {name:?}")))?;
-    let missing = app.coat_look(look).map_err(refused)?;
+    let missing = app.coat_look(named(p.str("look")?)?).map_err(refused)?;
     Ok(json!({"missing": missing, "layers": layers(app)}))
+}
+
+fn adjust(app: &mut App, p: &P) -> Reply {
+    let id = p.str("handle")?;
+    let which = Which::from_id(id).ok_or_else(|| {
+        let ids = Which::ALL.map(Which::id).join(", ");
+        invalid(format!("handle: one of {ids}, not {id:?}"))
+    })?;
+    let to: [f32; 3] = p.get("to").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or_else(|| invalid("to: expected [x, y, z]"))?;
+    app.desk_mut().terrain_adjust(which, to).map_err(refused)?;
+    Ok(state(app))
+}
+
+fn again(app: &mut App, _p: &P) -> Reply {
+    app.desk_mut().terrain_again().map_err(refused)?;
+    Ok(state(app))
 }
 
 fn undo(app: &mut App, p: &P) -> Reply {
@@ -329,8 +390,10 @@ fn undo(app: &mut App, p: &P) -> Reply {
     Ok(state(app))
 }
 
-fn stop(app: &mut App, _p: &P) -> Reply {
-    Ok(json!({"stopped": app.desk_mut().terrain_stop()}))
+fn stop(app: &mut App, p: &P) -> Reply {
+    let keep = !p.has("keep") || p.bool("keep")?;
+    let mut desk = app.desk_mut();
+    Ok(json!({"stopped": if keep { desk.terrain_stop() } else { desk.terrain_cancel() }}))
 }
 
 fn part(p: &P, k: &str) -> Result<Option<f32>, agent_proto::RpcError> {

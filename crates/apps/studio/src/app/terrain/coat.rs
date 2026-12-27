@@ -295,7 +295,7 @@ mod tests {
 
     fn on_ground(t: &Temp) -> App {
         let mut app = level_app(&t.0);
-        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
         for _ in 0..200 {
             app.desk_mut().terrain_tick();
         }

@@ -22,6 +22,7 @@ use super::screen_kit::ui_kit::preview::{RetailField, inspect, retail_field};
 use super::screen_kit::ui_kit::view::{Kind as Drawn, View, Widget};
 use super::shell::Doc;
 use super::ui_screens::edit::EditAction;
+use super::ui_screens::edit::ours;
 use super::ui_screens::edit::retail::PANE;
 use super::{Action, App, Pick, frame};
 
@@ -368,6 +369,7 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
             false => held_menu(&w.id),
             true if matches!(w.id.as_str(), "title" | "legend") => [Some("The layout of its menu says where it is"); 2],
             true if w.id.starts_with("row.") => [Some("Its list says where a row is"), Some("Its list sets the size of a row")],
+            true if w.id.starts_with("card.") || w.id.starts_with("cards.") => [Some("Its row of cards says where it is"), Some("Its row of cards sets the size of a card")],
             true => [None, None],
         };
         let text = w.text().map(str::to_owned);
@@ -535,11 +537,22 @@ impl App {
             Front::Package(name) => self.package_pieces(name)?,
             _ => {
                 let was = self.ui_screens.before().and_then(|s| s.view.clone().or_else(|| s.retail_view.clone()));
-                let mut all = of_view(self.ui_screens.edit_view()?, was.as_ref(), matches!(front, Front::Ours(_)));
-                if let Front::Ours(screen) = front
-                    && let Ok(doc) = self.ui_screens.edit.ours.doc(screen)
-                {
-                    all.iter_mut().for_each(|p| of_doc(p, doc));
+                let doc = match front {
+                    Front::Ours(name) => self.ui_screens.edit.ours.look(name).ok(),
+                    _ => None,
+                };
+                let view = self.ui_screens.edit_view()?;
+                let mut all = of_view(view, was.as_ref(), matches!(front, Front::Ours(_)));
+                if let Some(doc) = &doc {
+                    for piece in &mut all {
+                        // What is typed over is all of a text the picture cut.
+                        if piece.text.is_some()
+                            && let Some(whole) = view.widget(&piece.id).and_then(|w| ours::whole(doc, w))
+                        {
+                            piece.text = Some(whole);
+                        }
+                        of_doc(piece, doc);
+                    }
                 }
                 all
             }

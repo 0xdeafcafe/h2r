@@ -98,6 +98,8 @@ pub struct EditState {
     pub(super) reach: BTreeMap<String, Reach>,
     /// What the packages give a map, by layer, for the packages' revision.
     pub(super) level_index: Option<(String, u64, std::sync::Arc<super::level_values::LevelIndex>)>,
+    /// Tags of one use's own (`app/own_tags.rs`).
+    pub(super) own: super::own_tags::OwnState,
 }
 
 /// What Save and the Changes account keep of one tag document's draft:
@@ -263,6 +265,40 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
         list.insert(at, patch);
     }
     Ok(out)
+}
+
+/// What [`App::file_own`] did to a package's patches.
+#[derive(Default)]
+struct FiledOwn {
+    changed: bool,
+    /// The copies an undo left with no use, which the document still holds.
+    unused: Vec<String>,
+    /// What other packages still make.
+    elsewhere: Vec<String>,
+}
+
+/// Of a structure's changes, those a build can make stay in `lines`: which
+/// tag an entry of its lists names (docs/tools/workspace/tag-workspace.md,
+/// "A structure's references"). The rest need the map's own file.
+fn structure_lines_only(doc: &TagDoc, lines: &mut Lines) {
+    const SBSP: &str = "sbsp:";
+    let points = |tag: &str, path: &str| {
+        let one = path.matches('[').count() == 1 && path.matches('.').count() == 1;
+        let kind = tag_by_ref(doc, tag).filter(|_| one).and_then(|id| tag_api::resolve(doc, id, path).ok());
+        kind.is_some_and(|(.., f)| matches!(f.kind, Kind::TagRef { .. }))
+    };
+    for i in lines.items.iter_mut().filter(|i| i.tag_ref.starts_with(SBSP) && i.needs_export.is_none()) {
+        if i.kind != LineKind::Set || !points(&i.tag_ref, &i.line) {
+            i.needs_export = Some("a package can only change which tags a level's structure names".to_owned());
+        }
+    }
+    for e in lines.edits.iter_mut().filter(|e| e.tag.starts_with(SBSP)) {
+        e.block.clear();
+        let tag = e.tag.clone();
+        e.set.retain(|l| points(&tag, &l.path));
+        e.set.iter_mut().for_each(|l| l.from = None);
+    }
+    lines.edits.retain(|e| !e.set.is_empty() || !e.block.is_empty());
 }
 
 /// The models made of files with parts that were changed (`app::modeling`'s
@@ -605,6 +641,14 @@ impl App {
         let mut list = self
             .patches_read(pkg)
             .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
+        let own = match of {
+            TagsOf::Open => self.file_own(pkg, &mut list),
+            TagsOf::Browsed => FiledOwn::default(),
+        };
+        let spare = |tag: &str| own.unused.iter().any(|name| name.eq_ignore_ascii_case(tag));
+        lines.edits.retain(|e| !spare(&e.tag));
+        lines.items.retain(|i| !spare(&i.tag_ref));
+        structure_lines_only(self.tags_of(of), &mut lines);
         let mut filed_copies = file_copies(self.tags_of(of), &map, &mut list)?;
         let shapes = match of {
             TagsOf::Open => file_shapes(self.tags_of(of), self.own_shapes(), &list, &mut filed_copies),
@@ -692,7 +736,8 @@ impl App {
         };
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
-        if !(copies.is_empty() && filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
+        settled.extend(own.unused.iter().cloned());
+        if own.changed || !(copies.is_empty() && filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
             let wrote = self.put_meshes(pkg, &meshes);
             match wrote.and_then(|()| self.patches_write_recorded(pkg, &list, Default::default(), Vec::new())) {
                 Ok((receipt, change)) => {
@@ -776,7 +821,7 @@ impl App {
                 }
             }
         }
-        out.elsewhere = also.into_iter().map(|(p, n)| format!("also changed by {p} ({n})")).collect();
+        out.elsewhere = also.into_iter().map(|(p, n)| format!("also changed by {p} ({n})")).chain(own.elsewhere).collect();
         let notes = self.notes_of(of);
         notes.left.retain(|(t, _), _| !settled.contains(t));
         notes.left.extend(left);
@@ -892,6 +937,55 @@ impl App {
             ::content::store::write_atomic(&path, bytes).map_err(said)?;
         }
         Ok(())
+    }
+
+    /// Take the copies that were given back (`app/own_tags.rs`), and those
+    /// an undo after a Save left with no use, out of `list`, the patches of
+    /// `pkg`; and put back any that an undo brought back.
+    fn file_own(&mut self, pkg: &str, list: &mut Vec<Patch>) -> FiledOwn {
+        let same = |p: &Patch, name: &str| p.tag.eq_ignore_ascii_case(name);
+        let filed: Vec<String> = {
+            let copies = self.tags.copies().into_iter().filter(|(_, c)| c.filed);
+            copies.filter_map(|(id, _)| edit_lines::tag_ref(&self.tags, id)).collect()
+        };
+        let unused = self.unused_own();
+        let gone = self.tags.taken_out().into_iter().filter(|name| !filed.iter().any(|f| f.eq_ignore_ascii_case(name)));
+        let gone: Vec<String> = gone.chain(unused.iter().cloned()).collect();
+        let mut changed = false;
+        for name in &gone {
+            let (out, stay): (Vec<Patch>, Vec<Patch>) = std::mem::take(list).into_iter().partition(|p| same(p, name));
+            *list = stay;
+            if !out.is_empty() {
+                changed = true;
+                self.edits.own.out.retain(|(of, p)| of != pkg || !same(p, name));
+                self.edits.own.out.extend(out.into_iter().map(|p| (pkg.to_owned(), p)));
+            }
+        }
+        for name in filed.iter().filter(|name| !unused.contains(name)) {
+            if list.iter().any(|p| p.new.is_some() && same(p, name)) {
+                continue;
+            }
+            let back = self.edits.own.out.iter().filter(|(of, p)| of == pkg && same(p, name)).map(|(_, p)| p.clone());
+            for mut p in back.collect::<Vec<_>>() {
+                if list.iter().any(|q| q.id == p.id) {
+                    p.id = next_id(list);
+                    let group = p.tag.split(':').next().unwrap_or_default();
+                    let source = ::workspace::patches::derived_tag_source(&p.id, group);
+                    p.new.iter_mut().for_each(|new| new.source.clone_from(&source));
+                }
+                let at = if p.new.is_some() { list.iter().take_while(|q| q.new.is_some()).count() } else { list.len() };
+                list.insert(at, p);
+                changed = true;
+            }
+        }
+        let mut still = Vec::new();
+        for other in self.stack_packages().into_iter().filter(|o| o != pkg && !gone.is_empty()) {
+            let makes = self.patches_read(&other).unwrap_or_default();
+            still.extend(gone.iter().filter(|name| makes.iter().any(|p| p.new.is_some() && same(p, name))).map(|name| {
+                format!("{other} still makes {name}, which nothing uses: take it out there")
+            }));
+        }
+        FiledOwn { changed, unused, elsewhere: still }
     }
 
     /// Put the copy `tag` of `like` that a package makes for `map` in `doc`.

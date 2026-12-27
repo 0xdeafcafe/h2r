@@ -9,8 +9,9 @@ use super::MethodDef;
 /// bar to take. Match their full names: e.g. `hud.read` also opens a HUD,
 /// `tag.uses` can highlight placements, and a provider can add its own verbs.
 pub(crate) fn is_action(method: &MethodDef) -> bool {
-    // A copy is an assistant's, and `h2studio mcp` works it.
-    if method.planned.is_some() || method.name.starts_with("command.") || method.name.starts_with("copy.") {
+    // A copy is an assistant's, and `h2studio mcp` works it; so are the
+    // notes written this way.
+    if method.planned.is_some() || ["command.", "copy.", "notes."].iter().any(|area| method.name.starts_with(area)) {
         return false;
     }
     !matches!(
@@ -34,7 +35,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::TAG_LIST | m::TAG_DATA | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
             | m::TAG_KINDS | m::TAG_UNITS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ | m::FONT_LIST | m::FONT_READ
-            | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
+            | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH | m::TAG_OWN_READ | m::TAG_OWN_LIST
             | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST | m::STRING_ID_LIST | m::STRING_ID_USES
             | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS
             | m::SHADER_READ | m::SHADER_CODE | m::SOUND_READ | m::MIX_READ | m::MIX_MEASURE
@@ -49,7 +50,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::GAME_LIST | m::PLAY_STATE | m::GAME_STATUS | m::GAME_COST | m::GAME_WAIT_FRAME | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
             | m::VIEW_STATS | m::VIEW_COMPARE_RENDERERS_STATUS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
-            | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
+            | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET | m::MAP_CHECK
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
             | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::EVENTS_LIST | m::CINE_READ | m::CINE_TIMELINE | m::SCRIPT_LIST | m::SCRIPT_USES

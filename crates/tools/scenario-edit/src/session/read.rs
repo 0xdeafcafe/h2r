@@ -246,6 +246,9 @@ pub fn read_map_offering(
         .map(|limit| (limit, map.header().meta_size));
     let doc = Doc {
         tag_memory,
+        cache_type: map.header().cache_type,
+        added: 0,
+        saved_added: 0,
         source_checksum: map.header().checksum,
         cache_name: map.header().name.clone(),
         scenario_path: map.header().scenario_path.clone(),

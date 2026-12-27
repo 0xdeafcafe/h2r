@@ -29,6 +29,7 @@
 //! [`Bundle::drawn_shade`] rebuilds the shade the arm draws.
 use hostfs as fs;
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
 };
@@ -118,6 +119,35 @@ pub fn of_structure(data_root: &Path, bsp: u16, structure_checksum: u32, basis: 
             (m.basis == basis && m.bsp == bsp && m.structure_checksum == structure_checksum).then_some((path, m))
         })
         .collect()
+}
+
+/// The map checksum of the bake a Play copy of `map` is lit with:
+/// `own`, the level's, if one of its bakes names that, else the one of the
+/// newest bake. A bake counts when its structure is one of `structures`
+/// (each BSP's structure checksum) and the game would read it
+/// (`level_light::relight`). None: the level was never baked.
+pub fn last_bake(data_root: &Path, map: &str, own: u32, structures: &BTreeMap<u16, u32>) -> Option<u32> {
+    let mut newest: Option<(Option<std::time::SystemTime>, u32)> = None;
+    for (&bsp, &structure) in structures {
+        let dir = data_root.join(DIRECTORY).join(sun_directory(map, bsp));
+        for f in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = f.path();
+            if path.extension().is_none_or(|e| e != EXTENSION) {
+                continue;
+            }
+            let Ok(m) = Bundle::read_manifest(&path) else { continue };
+            let of_it = m.bsp == bsp && m.structure_checksum == structure && m.map.eq_ignore_ascii_case(map);
+            if !of_it || m.basis != Basis::Halo2 || m.transfer.is_none() {
+                continue;
+            }
+            if m.map_checksum == own {
+                return Some(own);
+            }
+            let found = (f.metadata().and_then(|m| m.modified()).ok(), m.map_checksum);
+            newest = newest.max(Some(found));
+        }
+    }
+    newest.map(|(_, checksum)| checksum)
 }
 
 /// What a texel holds, and the frame its normal is in.

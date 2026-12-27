@@ -64,7 +64,7 @@ pub struct Style {
 }
 
 /// The styles, in the cards' order: three across.
-pub const STYLES: [Style; 10] = [
+pub const STYLES: [Style; 9] = [
     Style {
         name: "cumulus",
         label: "Cumulus",
@@ -181,20 +181,6 @@ pub const STYLES: [Style; 10] = [
         ]),
         light: None,
     },
-    Style {
-        name: "moonlit",
-        label: "Moonlit",
-        looks: "Before a low moon",
-        about: "Torn banks a low orange moon shines through. Made for the sky Harvest moon and the fog Graveyard",
-        #[rustfmt::skip]
-        values: Some([
-            0.6, 1200.0, 700.0, 0.03, 0.0, 0.35, 0.9, 0.4,
-            2.2, 2.0, 0.85, 0.8, 2000.0, 360.0, 14000.0,
-            0.7, 0.35, 3.0, 0.4,
-            0.35, 6000.0, 14000.0, 6.0, 0.0,
-        ]),
-        light: Some(([1.0, 0.5, 0.27], 0.3)),
-    },
     Style { name: "clear", label: "Clear", looks: "No cloud", about: "No cloud at all. The rest of their numbers are kept", values: None, light: None },
 ];
 
@@ -208,18 +194,18 @@ pub fn names() -> Vec<&'static str> {
     STYLES.iter().map(|s| s.name).collect()
 }
 
-/// Whether `layer` has the light a style brought.
-fn lent(layer: &SkyClouds) -> bool {
-    STYLES.iter().filter_map(|s| s.light).any(|light| (layer.sun_tint, layer.sun_strength) == light)
-}
-
 /// `base` in style `s`: its [`SHAPE`] fields set, the rest kept. The light is
 /// the style's when it has one, and daylight where another style's was.
 pub fn styled(base: &SkyClouds, s: &Style) -> SkyClouds {
+    styled_among(base, s, &STYLES)
+}
+
+fn styled_among(base: &SkyClouds, s: &Style, styles: &[Style]) -> SkyClouds {
     let mut out = *base;
+    let lent = || styles.iter().filter_map(|s| s.light).any(|light| (base.sun_tint, base.sun_strength) == light);
     if let Some(light) = s.light {
         (out.sun_tint, out.sun_strength) = light;
-    } else if s.values.is_some() && lent(base) {
+    } else if s.values.is_some() && lent() {
         let day = SkyClouds::default();
         (out.sun_tint, out.sun_strength) = (day.sun_tint, day.sun_strength);
     }
@@ -292,14 +278,18 @@ mod tests {
         assert_eq!(SkyClouds { coverage: base.coverage, cirrus: base.cirrus, ..clear }, base);
     }
 
-    /// The one made for a moon brings its light, and leaves none behind.
+    /// A style with its own light lends it until another shape is chosen.
     #[test]
-    fn a_style_made_for_a_moon_brings_its_light_and_the_next_puts_day_back() {
-        let (moonlit, cumulus) = (style("moonlit").unwrap(), style("cumulus").unwrap());
-        let night = styled(&SkyClouds::default(), moonlit);
-        assert!(night.sun_tint[0] > 1.5 * night.sun_tint[1] && night.sun_strength < 0.5, "dim and warm");
-        assert_eq!(styled(&night, cumulus), styled(&SkyClouds::default(), cumulus));
-        let clear = styled(&night, style("clear").unwrap());
+    fn a_style_with_its_own_light_brings_it_and_the_next_puts_day_back() {
+        let light = ([0.2, 0.4, 0.8], 0.25);
+        let lit = Style { light: Some(light), ..*style("torn").unwrap() };
+        let styles = [lit];
+        let base = SkyClouds::default();
+        let cumulus = style("cumulus").unwrap();
+        let night = styled_among(&base, &lit, &styles);
+        assert_eq!((night.sun_tint, night.sun_strength), light);
+        assert_eq!(styled_among(&night, cumulus, &styles), styled(&base, cumulus));
+        let clear = styled_among(&night, style("clear").unwrap(), &styles);
         assert_eq!((clear.sun_tint, clear.sun_strength), (night.sun_tint, night.sun_strength), "Clear keeps the rest");
     }
 

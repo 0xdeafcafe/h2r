@@ -11,6 +11,10 @@
 //! The file is an item of kind `tag`, as the game's own are: a build of the
 //! package puts it in the map at [`TAG`]. A map has one such tag, so a level
 //! that has clouds already is given no others.
+//!
+//! A map made here keeps them in its sky (`sky_edit::Sky::depth`), where its
+//! build reads them: an edit is held here until it rests, and goes there
+//! (`level_docs::flush`).
 
 use std::path::Path;
 
@@ -76,6 +80,12 @@ fn in_the_map(app: &App) -> Result<Option<SkyClouds>, String> {
     read_root(&root).map(Some)
 }
 
+/// A map made here was just opened, with its sky.
+#[cfg(not(feature = "native"))]
+pub(super) fn opened_made(app: &mut App) {
+    app.pairing.environment.own.clouds_were = crate::app::clouds::of_its_sky(app);
+}
+
 /// The level `map` was just opened, with its edits in `package`.
 #[cfg(not(feature = "native"))]
 pub(super) fn opened(app: &mut App, package: &str, map: &str) {
@@ -103,6 +113,9 @@ pub(super) fn opened(app: &mut App, package: &str, map: &str) {
 /// The clouds the level has now, the game's or its own.
 pub(in crate::app) fn now(app: &App) -> Option<SkyClouds> {
     let own = &app.pairing.environment.own;
+    if own.made_here() && !own.clouds.waits() {
+        return crate::app::clouds::of_its_sky(app);
+    }
     own.clouds_given.or(own.clouds.doc)
 }
 
@@ -126,8 +139,8 @@ pub(in crate::app) fn unread(app: &App) -> Option<&str> {
 /// Puts `next` in the level, or none. Answers the clouds before. The file
 /// follows once they rest.
 pub(in crate::app) fn swap(app: &mut App, next: Option<SkyClouds>) -> Option<SkyClouds> {
+    let was = now(app).filter(|_| !given(app));
     let own = &mut app.pairing.environment.own;
-    let was = own.clouds.doc;
     own.clouds.put(next);
     if next.is_some() && own.clouds_were.is_none() {
         own.clouds_were = next;
@@ -141,9 +154,13 @@ pub(in crate::app) fn add(app: &mut App) -> Result<SkyClouds, String> {
     if given(app) {
         return Err(GIVEN.to_owned());
     }
-    let own = &app.pairing.environment.own;
-    if own.clouds.open()?.is_some() {
+    app.pairing.environment.own.clouds.open()?;
+    if now(app).is_some() {
         return Err("The level has clouds with depth already".to_owned());
+    }
+    let own = &app.pairing.environment.own;
+    if own.made_here() && own.sky.doc.is_none() {
+        return Err("Give the level a sky first: a map you made keeps its clouds with its sky".to_owned());
     }
     let layer = own.clouds_were.unwrap_or_default();
     let was = swap(app, Some(layer));
@@ -156,7 +173,8 @@ pub(in crate::app) fn remove(app: &mut App) -> Result<(), String> {
     if given(app) {
         return Err(GIVEN.to_owned());
     }
-    app.pairing.environment.own.clouds.open()?.ok_or("The level has no clouds with depth")?;
+    app.pairing.environment.own.clouds.open()?;
+    now(app).ok_or("The level has no clouds with depth")?;
     let was = swap(app, None);
     app.pairing.environment.own.clouds_were = was;
     super::super::environment_undo::note_level_clouds(app, was);

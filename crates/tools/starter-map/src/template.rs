@@ -8,10 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use forge_shapes::{PieceDef, Shape};
 use map::scenario_layout::ITEM_GROUPS;
 use serde::{Deserialize, Serialize};
-use content_kit::stage::{Layout, Player};
+use content_kit::stage::{Layout, Player, timing};
 use tags::repo::TagKey;
 
 use crate::coverage::Census;
+use crate::disc::{Disc, Whole};
+use crate::progress;
 use crate::{Error, Result};
 
 /// What kind of map New map makes.
@@ -757,14 +759,20 @@ impl Template {
         kind: Kind,
         disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     ) -> Result<(Template, Option<sky_edit::Sky>)> {
+        self.prepared_from(kind, &Whole::new(disc))
+    }
+
+    /// [`Self::prepared`] over any disc.
+    pub fn prepared_from<D: Disc>(&self, kind: Kind, disc: &D) -> Result<(Template, Option<sky_edit::Sky>)> {
         let mut out = self.clone();
         let sky = self.sky_preset.as_deref().filter(|_| self.worn.is_none()).map(preset).transpose()?;
         if let Some(sky) = &sky {
+            timing::starts(progress::SKY);
             let none = crate::sky::Loaded::default();
             out.worn = Some(crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?);
         }
         if let (Some(land), None) = (&self.land, &self.laid) {
-            out.laid = Some(crate::ground::ready(&land.recipe()?, self.common(kind).base, disc)?);
+            out.laid = Some(crate::ground::ready_from(&land.recipe()?, self.common(kind).base, disc)?);
         }
         Ok((out, sky))
     }
@@ -774,7 +782,7 @@ impl Template {
         &mut self,
         kind: Kind,
         name: &str,
-        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+        disc: &impl Disc,
     ) -> Result<()> {
         let scenario = self.common(kind).scenario_path(name);
         let folder = content_kit::stage::kit::Keys::new(&scenario).sky_pieces();

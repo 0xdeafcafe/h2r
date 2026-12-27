@@ -145,3 +145,56 @@ fn with_no_level_open_there_is_nothing_to_export() {
     app.wait_xbox();
     assert!(matches!(app.xbox_state(), State::Failed(_)));
 }
+
+/// The World's switch makes the file and hands it to the game, and a level
+/// that changed since is made again.
+#[test]
+fn the_switch_plays_the_file_the_export_would_write() {
+    let t = Temp::with("xbox-play", &fixture_retail());
+    let mut app = t.open();
+    app.pairing.requests.clear();
+    assert_eq!(app.plays_as(), PlayAs::This);
+    app.set_plays_as(PlayAs::Xbox).unwrap();
+    // The export's window going leaves what the game waits for.
+    app.leave_xbox_export();
+    app.wait_xbox();
+    app.poll_xbox();
+    let [Request::StartXbox(map)] = app.pairing.requests.as_slice() else { panic!("{:?}", app.pairing.requests) };
+    let bytes = std::fs::read(map.dir().join("example.map")).unwrap();
+    let survey = ::tags::cache_export::survey_map(&bytes, map::CacheTarget::Xbox).unwrap();
+    assert!(survey.is_clean() && survey.refused.is_empty());
+    assert!(done(&app).bytes.is_none(), "the game has its own copy");
+
+    app.pairing.requests.clear();
+    app.xbox_started();
+    assert!(app.xbox_plays() && app.xbox_plays_this());
+    assert_eq!(app.xbox_picture(), None);
+    app.set_xbox_screen(true);
+    assert_eq!(app.xbox_picture(), Some([640, 480]));
+    app.session
+        .apply(scenario_edit::Command::set(
+            scenario_edit::BlockKind::NetgameFlags,
+            0,
+            "position",
+            scenario_edit::Value::Vec3([5.0, 3.0, 3.0]),
+        ))
+        .unwrap();
+    assert!(!app.xbox_plays_this());
+
+    app.set_plays_as(PlayAs::This).unwrap();
+    assert_eq!(app.pairing.requests, [Request::EndGame]);
+    app.xbox_ended();
+    assert_eq!(app.xbox_picture(), None);
+}
+
+#[test]
+fn both_names_of_the_switch_fit_and_are_read_back() {
+    for a in PlayAs::ALL {
+        assert_eq!(PlayAs::parse(a.id()), Some(a));
+        assert!(a.does().chars().count() <= 90, "{}", a.does());
+    }
+    assert_eq!(PlayAs::parse("both"), None);
+    let mut app = App::new();
+    assert!(app.set_plays_as(PlayAs::Xbox).unwrap_err().contains("Open a level"));
+    assert_eq!(app.plays_as(), PlayAs::This);
+}

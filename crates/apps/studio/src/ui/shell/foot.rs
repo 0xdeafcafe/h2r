@@ -35,6 +35,8 @@ enum Does {
     /// It says there is no document, and is not pressed.
     Nothing,
     Game,
+    /// The Devices page, at the device this names.
+    Device,
 }
 
 /// One cell, before it borrows for the kit.
@@ -80,6 +82,14 @@ fn work_cells(tasks: &[Task]) -> Vec<Cell> {
     cells
 }
 
+/// The device whose game shows what is changed here, by its id and its name:
+/// where Play goes, else the first there is.
+fn edited_device(app: &App) -> Option<(String, String)> {
+    let hub = &app.devices;
+    let live = hub.target_live().into_iter().chain(&hub.board.live).find(|l| l.edits)?;
+    hub.board.device(&live.device).map(|d| (d.id.clone(), d.name.clone()))
+}
+
 fn error_cells(error: Option<&str>) -> Vec<Cell> {
     let Some(error) = error.filter(|e| !e.is_empty()) else { return Vec::new() };
     // The Console has the raw text, on its own line.
@@ -113,6 +123,11 @@ impl Studio {
         }
         let said = std::mem::take(&mut self.chrome.said);
         cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, plain::shown(&c.words).into_owned(), c.does) }));
+        let edited = edited_device(app);
+        if let Some((_, name)) = &edited {
+            let words = format!("Editing the game on {name}");
+            cells.push(Cell { icon: Some(Icon::Device), ..Cell::new(Does::Device, "status-device", theme::fit(ui, &words, WORDS_MAX), "What you change shows in the game that runs there. A press opens the Devices page") });
+        }
         let nothing = app.front_tab_name().is_none();
         if nothing {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
@@ -162,6 +177,10 @@ impl Studio {
             }
             Some(Does::Dismiss) => app.error_seen(),
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
+            Some(Does::Device) => {
+                app.devices.picked = edited.map(|(id, _)| id);
+                crate::ui::screens::devices::open(app);
+            }
             Some(Does::Game | Does::Nothing) | None => {}
         }
         let corner = [r.pos[0] + r.size[0] - space::ICON, r.pos[1] - 2.0];

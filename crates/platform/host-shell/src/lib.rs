@@ -13,6 +13,7 @@ pub mod dialog;
 
 pub mod clipboard;
 pub mod clock;
+mod device;
 pub mod files;
 mod look;
 mod machine;
@@ -48,6 +49,7 @@ mod sys;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod dbus;
 
+pub use device::{Rgba, device_picture};
 pub use look::{Look, look};
 pub use machine::{Machine, Memory, Power, Pressure, machine};
 pub use random::random;

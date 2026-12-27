@@ -99,7 +99,7 @@ fn live(api: &Api, app: &App) -> Option<&'static str> {
     app.loaded_map().is_none().then_some("no level is open")
 }
 
-pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
+pub(in crate::api) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::COPY_SETTING => setting(app, p),
         m::COPY_START => start(api, app),

@@ -79,7 +79,7 @@ impl Style {
     pub const ALL: [Style; 5] = [Style::Hills, Style::Canyon, Style::Coast, Style::Mesa, Style::SnowRidges];
 
     /// How high and how large it is, in world units, when not told.
-    fn size(self) -> (f32, f32) {
+    pub fn size(self) -> (f32, f32) {
         match self {
             Style::Hills => (16.0, 56.0),
             Style::Canyon => (12.0, 64.0),

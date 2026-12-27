@@ -299,6 +299,8 @@ At a custom BSP's load the game takes the first that holds:
 
 `level_light::relight::level_bake` does this, by the hash `lightmap_state::expected_state` (in `level_light`) takes from the loaded map (of several bundles of the state: the highest tier, then the newest; no hash: the newest, stale); `lightmap_state::loaded` records it for `lighting.state`.
 
+A bundle also names its map's checksum: the store's header for a native map, else the one in the map file (`tags::bake_lights::own_map_checksum`). A Play copy, whose edits are not saved, stands for the level it was made from by a note under `<data>/lightmaps/play-copies/` that holds while the copy is on disk (`stand_for`, read by `native_map_checksum`; [light-lens.md](../../../apps/studio/light-lens.md#light-in-play-before-a-save)).
+
 Moving a custom map’s sun changes the state hash. Studio can bake the new state on each machine.
 
 ### Other games
@@ -445,7 +447,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 |---|---|---|---|
 | `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, and `installed` and `refused` (whether the world bound the bundle); `drawn`, the last walk's world draws of lightmapped parts by source. The game has no `lighting.bake`: its process never bakes |
 | `lighting.rebuild` | act | `{pause?}` | pauses (`true`) or resumes (`false`) the rebuild at launch; answers `lighting.state`'s `rebuild` ([Rebuild at launch](#rebuild-at-launch)); refused `UNAVAILABLE` when no rebuild runs |
-| `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
+| `render.capture`, `render.compare` | read | none, two PNGs | the shown frame under each arm, with `settings.set` on `graphics.lighting` and `render.param` `lightmap.source` between |
 
 - **Shipped lighting.** The renderer keeps each game's shipped pages in
   every lighting mode. Only custom maps can install Studio bundles.

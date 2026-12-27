@@ -7,7 +7,7 @@ Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crate
 Switch: none.
 
 ```text
- options of the tool in hand                [Perspective] [Show] | [light] [Retail]
+ options of the tool in hand   [Perspective] [Show] [This game] | [light] [Retail]
  +--+------------------------------------------------------+   +--------------+
  |Q | the running game's picture                           |   | Properties,  |
  |G |                                                      |   | or the tool  |
@@ -54,6 +54,9 @@ click does. Everything else stays put. The frame round it is
   flies at any time.
 - **Steer in 3D** in Properties flies the thing instead, with the camera
   ([Steer in 3D](../editor-scenario.md#steer-in-3d)).
+- **Only here** in Properties, for one thing or one picked wall, gives it a
+  copy of its tag to change alone, and **Back to shared** takes it away
+  ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)).
 - The keyboard cursor: arrows move it over the surface, Space presses the
   tool there.
 
@@ -82,6 +85,9 @@ click does. Everything else stays put. The frame round it is
 **Show** ticks what is drawn over the picture: names, player starts, flags,
 areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
 arrow shows only that one.
+
+**Preview as** picks what Play plays: this game, or the file the original
+Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
@@ -179,8 +185,8 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Twelve tools: raise, dig, smooth, flatten, ramp, roughen, erode, copy, pull
-up, slice, mirror, lock. Size, strength and soft edge are in the options bar;
+Sixteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, new land, copy, pull
+up, slice, mirror, water, lock. Size, strength and soft edge are in the options bar;
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
@@ -318,7 +324,7 @@ Xbox, or the level is over it.
 |---|---|
 | Picking, moving | `world.pick`, `world.move`, `scenario.select`, `scenario.set`, `scenario.group` |
 | Placing | `palettes.list`, `place.scatter`, `path.tool`, `path.add`, `volume.add` |
-| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
+| Ground, paint | `terrain.state`, `terrain.new`, `terrain.do`, `terrain.adjust`, `terrain.again`, `terrain.stop`, `terrain.look`, `terrain.tool`, `terrain.build`; `palettes.list` and `place.scatter` for things |
 | Water | `level_water.state`, `level_water.do`; `water.tool`, `water.add`, `water.set`, `water.looks` for water placed on a level of the disc |
 | Sky | `level_sky.state`, `level_sky.do`; `sky.list`, `sky.set`, `env.set`, `env.sun`, `clouds.set` for the sky a running game wears |
 | Fog | `fog.state`, `fog.preset`, `fog.air`, `fog.mist`, `fog.place`, `fog.order`, `fog.view` |

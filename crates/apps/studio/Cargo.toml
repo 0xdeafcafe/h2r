@@ -70,6 +70,8 @@ web = [
     "dep:serde", "dep:content-hash",
     # The ground, and the packages the World's tools keep it in.
     "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
+    # The plain shapes a level made here is drawn with first.
+    "dep:blockout-build", "dep:forge-shapes", "dep:content-kit",
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.
@@ -86,8 +88,8 @@ web = [
     "dep:rules", "dep:firefight",
     # A level's own scripts.
     "dep:hs",
-    # Which skulls a multiplayer game may name.
-    "dep:live-proto",
+    # Which skulls a multiplayer game may name, and the playlists.
+    "dep:live-proto", "dep:hopper-edit",
     # The fields of a light tag as a package has them.
     "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",
@@ -140,6 +142,9 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core" }
+# The person's devices: what is known of them, in the browser too, and what
+# sends the game to them (docs/apps/device-play/device-play.md).
+device-play = { path = "../device-play" }
 # Its features are h2 desktop's, named, so h2 and h2studio share one build of it
 # and everything above it (docs/dev/build-speed.md, "One feature set").
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
@@ -431,6 +436,9 @@ content-kit = { path = "../../tools/content-kit", features = ["fixture"] }
 # anim.*'s tests build the invented two-bone model and its graph with the
 # Halo 1 converter's writers (api/anim/tests.rs).
 h1-assets = { path = "../../games/h1-assets" }
+# The original's own map loader, for a level written for the original Xbox
+# (src/headless/xbox_disc.rs).
+lifted = { path = "../../runtime/lifted" }
 # The agent's real server behind an invented game (src/play/tests.rs).
 agent = { path = "../../extensions/agent" }
 # Invented script tables and an invented executable for the Scripts tool.

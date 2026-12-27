@@ -31,6 +31,7 @@ status bar, after the hint:
 | … a package build (`build-project`, `check-package`) | its label and last line | none |
 | A Campaign Evolved import | `import:<id>`, `Importing <level>`, step the stage | stages done of 5 |
 | A device build (`DeviceBuild`) | `device`, `Device <action> (<target>)`, step its last line | none |
+| The game on its way to a device (`Board::runs`, [Devices](design/devices.md#getting-there)) | `on-device:<id>`, `Playing on <name>`, step what is happening. A press opens the page at that device | stages done of 6 |
 | A window capture past 750 ms (`WindowCapture::running_for`) | `capture`, `Capturing the window` | none |
 | An AI job (`ai::Hub::jobs`) | `ai:<id>`, `Generating <kind>`, step its note | its progress once above 0 |
 

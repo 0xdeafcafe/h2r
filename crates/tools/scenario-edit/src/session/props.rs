@@ -15,6 +15,9 @@ pub const GROUND_LIFT: f32 = 0.5;
 /// on it: a flag's 0.05, and a crate placed by its middle.
 const STANDS: std::ops::RangeInclusive<f32> = -0.25..=1.0;
 
+/// What a step of [`Session::carry`] is called.
+pub const CARRIED: &str = "stand on the ground";
+
 /// The height of some ground at a place; `None` where there is none.
 pub type Heights<'a> = dyn Fn([f32; 2]) -> Option<f32> + 'a;
 
@@ -133,7 +136,7 @@ impl Session {
         }
         let moved = ops.len();
         if moved > 0 {
-            self.apply(Command { label: "stand on the ground".into(), ops, merge })?;
+            self.apply(Command { label: CARRIED.into(), ops, merge })?;
         }
         Ok(moved)
     }
