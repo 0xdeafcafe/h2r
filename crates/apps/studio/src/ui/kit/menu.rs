@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleColor, StyleVar, Ui, WindowHoveredFlags, sys};
+use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleColor, Ui, WindowHoveredFlags, sys};
 
 use super::button::{Button, Tone};
 use super::icon::{self, Icon};
