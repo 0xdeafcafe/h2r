@@ -279,32 +279,32 @@ impl App {
         draft.or_else(|| self.recolour_kept(tag)).filter(|how| !how.is_nothing())
     }
 
-    /// Keeps the draft in the package, as one step of Undo. Answers how many
-    /// pictures it changed.
-    pub(crate) fn pictures_keep(&mut self) -> Result<usize, String> {
+    /// Keeps the draft in the package, as one step of Undo. Answers what to
+    /// say of it.
+    pub(crate) fn pictures_keep(&mut self) -> Result<Vec<String>, String> {
         let draft = self.colours.pictures.draft.clone();
-        let as_kept = |app: &App, tag| app.recolour_kept(tag).unwrap_or_default();
-        let after: Vec<(TagId, Recolour)> = draft
-            .into_iter()
-            .map(|(tag, how)| (TagId(tag), how))
-            .filter(|(tag, how)| {
-                let was = as_kept(self, *tag);
-                was != *how && !(was.is_nothing() && how.is_nothing())
-            })
+        let recipes: Vec<(TagId, Recolour)> = draft.into_iter().map(|(tag, how)| (TagId(tag), how)).collect();
+        let said = self.pictures_change(&recipes)?;
+        self.colours.pictures.draft.clear();
+        Ok(said)
+    }
+
+    /// [`App::recolour_keep`], as one step of Undo.
+    pub(crate) fn pictures_change(&mut self, recipes: &[(TagId, Recolour)]) -> Result<Vec<String>, String> {
+        let after: Vec<(TagId, Recolour)> = recipes
+            .iter()
+            .filter(|(tag, how)| self.recolour_kept(*tag).unwrap_or_default() != *how)
+            .cloned()
             .collect();
-        if after.is_empty() {
-            self.colours.pictures.draft.clear();
-            return Ok(0);
+        let before = after.iter().map(|(tag, _)| (*tag, self.recolour_kept(*tag).unwrap_or_default())).collect();
+        let said = self.recolour_keep(&after)?;
+        if !said.is_empty() {
+            let serial = self.tags.next_step();
+            let p = &mut self.colours.pictures;
+            p.undone.clear();
+            p.done.push(Step { serial, before, after });
         }
-        let before = after.iter().map(|(tag, _)| (*tag, as_kept(self, *tag))).collect();
-        self.recolour_keep(&after)?;
-        let serial = self.tags.next_step();
-        let p = &mut self.colours.pictures;
-        p.draft.clear();
-        p.undone.clear();
-        let many = after.len();
-        p.done.push(Step { serial, before, after });
-        Ok(many)
+        Ok(said)
     }
 
     /// The number of the newest recolour not undone.
