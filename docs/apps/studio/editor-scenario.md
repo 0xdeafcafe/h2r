@@ -435,15 +435,16 @@ the shared controls (`ui/new_map_dialog.rs`):
 |---|---|
 | **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length (2 × 2); the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
 (`[base] derived = true`) in `<data>/maps/<name>/`. When the build ends the
-dialog closes and the new map opens in block-out with the Plan tool on
-(`App::land_new_map`), and the status line gives the next step: draw the
-plan, then build the block-out. If the map has no block-out sketch, it
-opens as built and the line says to play it.
+dialog closes and the new map opens with its first tool in hand
+(`App::land_new_map`), and the status line gives the next step. A map with
+ground opens with the Ground tool. Any other opens in block-out with the Plan
+tool on: draw the plan, then build the block-out. If the map has no block-out
+sketch, it opens as built and the line says to play it.
 
 The agent API's `map.new` runs the same build
 ([agent-api.md](agent-api/agent-api.md), "New maps"), and
@@ -460,19 +461,20 @@ paired game after the write, and any game sees it with its watcher
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
-The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, `range.yaml` and `incursion.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Template | Is |
 |---|---|
-| `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
+| `ground` (default) | a sheet of grass 128 u a side: a middle that rolls by less than a unit, hills all round it with rock where they are steep, under a clear day's sun; every retail mode starts. The pictures are read from the levels they are of when it is built |
+| `courtyard` | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
 | `empty` | a floor plate under the sky; every retail mode starts |
 | `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
 | `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 30 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps the base kit’s Elite biped for the parked class, a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
 
 | Step | What it makes | Code |
 |---|---|---|
-| Structure | the template's brushes (a floor plate, 4 walls, a ramp, a platform, 2 pillars): render mesh, collision from the collision compiler with its MOPP, the lightmap from the sun and sky fill, the sky | `content_kit::stage::map::build_over` |
-| Pieces | 3 cover blocks: block-out pieces, each with its `bloc`, render model, `coll` and `phmo`, placed as crates | `forge_build::blockout::install` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) |
+| Structure | the template's ground, or its brushes (for `courtyard` a floor plate, 4 walls, a ramp, a platform, 2 pillars), or both: render mesh, collision from the collision compiler with its MOPP, the lightmap from the sun and sky fill, the sky | `content_kit::stage::map::build_over` |
+| Pieces | `courtyard`'s 3 cover blocks: block-out pieces, each with its `bloc`, render model, `coll` and `phmo`, placed as crates | `forge_build::blockout::install` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) |
 | Placements | spawns, netgame flags, equipment, through a scenario-edit recipe, each checked as the editor checks it | `starter_map::build::place` |
 | Check | the scenario read back starts every mode the template claims | `starter_map::coverage` |
 | Package | the built map as layer 1, the placements as layer 2, `report.json` | `starter_map::write` |

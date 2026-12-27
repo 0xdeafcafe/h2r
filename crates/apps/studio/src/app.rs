@@ -2150,12 +2150,8 @@ impl App {
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
                 self.dialogs.land = true;
-                let built = if template == "courtyard" {
-                    self.start_new_map(&title, kind, false)
-                } else {
-                    starter_map::Template::named(template).map_err(|why| why.to_string())
-                        .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
-                };
+                let built = starter_map::Template::named(template).map_err(|why| why.to_string())
+                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));

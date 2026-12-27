@@ -108,6 +108,12 @@ pub fn read(sources: &Path) -> Result<Option<Sky>> {
     Ok(Some(sky))
 }
 
+/// Writes `sky` in `sources` as the map's own.
+pub(crate) fn write(sources: &Path, sky: &Sky) -> std::io::Result<()> {
+    let text = serde_json::to_vec_pretty(sky).map_err(std::io::Error::other)?;
+    content::store::write_atomic(&sources.join(FILE), &text)
+}
+
 /// What the map was last built with; `None` when it wore no sky of its own.
 pub fn read_worn(sources: &Path) -> Option<Worn> {
     serde_json::from_slice(&hostfs::read(sources.join(WORN_FILE)).ok()?).ok()

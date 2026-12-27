@@ -2,9 +2,9 @@
 //! File > New scenario... and `shell.dialog {id: "new-map"}` open it. A name, a
 //! kind and a starter (the tiles `map.templates` lists, each with what it is
 //! and what a map made from it holds), then **Build map**. The build runs
-//! in the background (`App::start_new_map`); the dialog shows its progress,
+//! in the background (`App::start_new_map_with`); the dialog shows its progress,
 //! closes when the new map opens, or says why it did not build. The map
-//! then opens in block-out with the Plan tool on (`App::land_new_map`).
+//! then opens with its first tool in hand (`App::land_new_map`).
 //! The fields are `app.dialogs.new_map`, so an agent can set them.
 
 use std::cell::OnceCell;
@@ -54,9 +54,10 @@ fn short(description: &str) -> &str {
 
 fn glyph(name: &str) -> &'static str {
     match name {
+        "ground" => icon::MOUNTAIN,
         "courtyard" => icon::MAP,
         "range" => icon::FOCUS,
-        "incursion" => icon::MOUNTAIN,
+        "incursion" => icon::FLAG,
         _ => icon::LAYERS,
     }
 }

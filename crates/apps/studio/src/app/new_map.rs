@@ -7,9 +7,10 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Instant;
 
-use starter_map::build::SHARED;
+use editor_core::MapSource;
 use starter_map::{Kind, Request, Template};
 
+use super::world_tool::WorldTool;
 use super::{Action, App};
 
 /// What a finished build wrote: `starter_map::write`'s answer.
@@ -17,6 +18,30 @@ pub type Written = starter_map::Written;
 
 /// Reads a map of the open source by its file stem.
 type Disc = dyn Fn(&str) -> Result<Vec<u8>, String>;
+
+/// Reads any map of `source` by its file stem, on whatever thread it is
+/// called: the base a map is built over, the shared caches that leans on, and
+/// the levels a ground's materials are from.
+fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send> {
+    let places: Vec<_> = source
+        .map_names()
+        .into_iter()
+        .map(|n| {
+            let at = source.location(&n).map_err(|e| format!("{n}: {e:#}"));
+            (n, at)
+        })
+        .collect();
+    Box::new(move |stem: &str| {
+        let (_, at) = places
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(stem))
+            .ok_or_else(|| format!("the open source has no {stem}"))?;
+        let (path, region) = at.clone()?;
+        scenario_edit::MapSource::region(path, region)
+            .read_base()
+            .map_err(|e| format!("reading {stem}: {e}"))
+    })
+}
 
 /// A new map building on its own thread.
 pub struct Running {
@@ -26,6 +51,9 @@ pub struct Running {
     /// Start the GPU bake of the structure when the build is done (the
     /// window's import, `App::bake_when_built`).
     pub bake: bool,
+    /// It takes the place of whatever map had its name: nothing of that is
+    /// kept.
+    anew: bool,
     rx: mpsc::Receiver<Result<Written, String>>,
 }
 
@@ -46,7 +74,7 @@ impl App {
     /// Why a new map can't start, if it can't: it takes its tags from the
     /// open Halo 2 source, which must hold the template's base map.
     pub fn new_map_refusal(&self, kind: Kind) -> Option<String> {
-        match Template::builtin() {
+        match Template::named(starter_map::FIRST) {
             Ok(t) => self.new_map_refusal_for(&t, kind),
             Err(e) => Some(e.to_string()),
         }
@@ -65,15 +93,9 @@ impl App {
         (!has).then(|| format!("The open source has no {base}, which a {} map is built over.", kind.name()))
     }
 
-    /// Start building a new map called `title`. `replace` overwrites a
+    /// Start building a new map called `title` from `template`
+    /// (`map.new {template}`, the dialog's starters). `replace` overwrites a
     /// package of the same name; without it one is refused.
-    pub fn start_new_map(&mut self, title: &str, kind: Kind, replace: bool) -> Result<(), String> {
-        let template = Template::builtin().map_err(|e| e.to_string())?;
-        self.start_new_map_with(title, kind, replace, template)
-    }
-
-    /// [`Self::start_new_map`] from `template`: `map.new {template}`, and
-    /// `blockout.build`, which builds a package's own `blockout.yaml`.
     pub fn start_new_map_with(
         &mut self,
         title: &str,
@@ -106,39 +128,26 @@ impl App {
         }
         let source = self.source.as_ref().expect("new_map_refusal checks the source");
         req.shared = Some(source.path().to_path_buf());
-        // Where each map the build may read is: the base, and the shared
-        // caches the source has (a base that leans on a missing one stops
-        // the build naming it).
-        let names = source.map_names();
-        let base = template.common(kind).base;
-        let mut locations = Vec::new();
-        for stem in std::iter::once(base).chain(SHARED.iter().map(|(s, _)| *s)) {
-            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
-                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
-                locations.push((stem.to_owned(), at));
-            }
-        }
+        let disc = reader(source);
         let data = self.data_root();
-        // A map that is built again is built under the sky its package has,
-        // as it is now.
+        // A map that is built again is built on the ground and under the sky
+        // its package has, as they are now.
         super::environment::level_docs::flush(self);
         let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let disc = |stem: &str| -> Result<Vec<u8>, String> {
-                let (_, (path, region)) = locations
-                    .iter()
-                    .find(|(s, _)| s == stem)
-                    .ok_or_else(|| format!("the open source has no {stem}"))?;
-                scenario_edit::MapSource::region(path.clone(), *region)
-                    .read_base()
-                    .map_err(|e| format!("reading {stem}: {e}"))
+            let dressed = if again {
+                template.of_package(&sources, kind)
+            } else if template.sky_preset.is_some() {
+                Ok(template)
+            } else {
+                starter_map::sky::from_package(&sources, template.eye(kind)).map(|worn| template.with_sky(worn))
             };
-            let r = starter_map::sky::from_package(&sources, template.eye(kind))
-                .and_then(|worn| starter_map::build_with(&template.with_sky(worn), &req, &disc, mesh.as_ref()))
+            let r = dressed
+                .and_then(|template| starter_map::build_with(&template, &req, &*disc, mesh.as_ref()))
                 .and_then(|built| {
                     if again {
-                        starter_map::write_again(&built, &data, &disc)
+                        starter_map::write_again(&built, &data, &*disc)
                     } else {
                         starter_map::write(&built, &data, replace)
                     }
@@ -153,6 +162,7 @@ impl App {
             kind,
             started: Instant::now(),
             bake: false,
+            anew: !again,
             rx,
         });
         Ok(())
@@ -188,9 +198,18 @@ impl App {
         })
     }
 
+    /// Start building package `name`, a map made by New map, again from what
+    /// it keeps now: its ground, its brushes or its mesh, and its sky, the
+    /// scenario as saved (`terrain.build`, `starter_map::build_again`).
+    pub(super) fn start_build_again(&mut self, name: &str, kind: Kind) -> Result<(), String> {
+        self.start_map_work(name, kind, format!("building the ground of {name} into its map..."), |data, name, disc| {
+            starter_map::build_again(data, name, disc)
+        })
+    }
+
     /// Start `work` on package `name` on its own thread, saying `doing`. It
     /// is given the data directory, the name and a reader of the open
-    /// source's shared caches.
+    /// source's maps.
     pub(super) fn start_map_work(
         &mut self,
         name: &str,
@@ -204,29 +223,13 @@ impl App {
         let source = self.source.as_ref().ok_or_else(|| {
             "Open your Halo 2 disc first: a rebuilt map reads the shared caches from it.".to_owned()
         })?;
-        let names = source.map_names();
-        let mut locations = Vec::new();
-        for stem in SHARED.iter().map(|(s, _)| *s) {
-            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
-                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
-                locations.push((stem.to_owned(), at));
-            }
-        }
+        let disc = reader(source);
         let data = self.data_root();
         super::environment::level_docs::flush(self);
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let disc = move |stem: &str| -> Result<Vec<u8>, String> {
-                let (_, (path, region)) = locations
-                    .iter()
-                    .find(|(s, _)| s == stem)
-                    .ok_or_else(|| format!("the open source has no {stem}"))?;
-                scenario_edit::MapSource::region(path.clone(), *region)
-                    .read_base()
-                    .map_err(|e| format!("reading {stem}: {e}"))
-            };
-            let r = work(&data, &package, &disc).map_err(|e| e.to_string());
+            let r = work(&data, &package, &*disc).map_err(|e| e.to_string());
             let _ = tx.send(r);
         });
         self.new_map_error = None;
@@ -236,14 +239,14 @@ impl App {
             kind,
             started: Instant::now(),
             bake: false,
+            anew: false,
             rx,
         });
         Ok(())
     }
 
-    /// A reader of the maps of the open source, by file stem: `base` and the
-    /// shared caches it leans on (what [`starter_map::open`] takes). Err
-    /// when no source is open or it lacks `base`.
+    /// A [`reader`] of the open source (what [`starter_map::open`] takes).
+    /// Err when no source is open or it lacks `base`.
     pub fn base_disc(
         &self,
         base: &str,
@@ -252,26 +255,10 @@ impl App {
             .source
             .as_ref()
             .ok_or_else(|| format!("Open your Halo 2 disc first: the gauges are read from {base}."))?;
-        let names = source.map_names();
-        let mut locations = Vec::new();
-        for stem in std::iter::once(base).chain(SHARED.iter().map(|(s, _)| *s)) {
-            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
-                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
-                locations.push((stem.to_owned(), at));
-            }
-        }
-        if !locations.iter().any(|(s, _)| s == base) {
+        if !source.map_names().iter().any(|n| n.eq_ignore_ascii_case(base)) {
             return Err(format!("The open source has no {base}."));
         }
-        Ok(Box::new(move |stem: &str| {
-            let (_, (path, region)) = locations
-                .iter()
-                .find(|(s, _)| s == stem)
-                .ok_or_else(|| format!("the open source has no {stem}"))?;
-            scenario_edit::MapSource::region(path.clone(), *region)
-                .read_base()
-                .map_err(|e| format!("reading {stem}: {e}"))
-        }))
+        Ok(reader(source))
     }
 
     /// Pick up a finished new map (each frame).
@@ -301,11 +288,16 @@ impl App {
         }
     }
 
-    /// A map built from the New map dialog opens in block-out with the Plan
-    /// tool on, so the sketch tools are in front, and the status line gives
-    /// the next step. A map with no block-out sketch opens as built.
+    /// A map built from the New map dialog opens with the tool its first step
+    /// takes in hand, and the status line gives that step: Ground on a map
+    /// with ground of its own, else block-out with the Plan tool. A map with
+    /// neither opens as built.
     pub(crate) fn land_new_map(&mut self, name: &str) {
-        if self.blockout_set_mode(true, None).is_ok() {
+        self.desk_mut().terrain_tick();
+        let has_ground = self.terrain.sheet().is_some() || self.terrain.opening().is_some();
+        if has_ground && self.take_world_tool(WorldTool::Ground).is_ok() {
+            self.info(format!("{name} is built: shape its ground with the Ground tool, or press Play (F5) to walk on it"));
+        } else if self.blockout_set_mode(true, None).is_ok() {
             self.plan_tool(Some(plan_gen::Section::Regions));
             self.info(format!("{name} is built: draw its plan with the Plan tool, then build the block-out"));
         } else {
@@ -330,12 +322,17 @@ impl App {
                 ));
                 self.refresh_packages();
                 super::environment::level_docs::read_again(self);
+                if r.anew {
+                    self.desk_mut().terrain_forget();
+                }
                 let key = w
                     .dir
                     .file_name()
                     .map(|d| d.to_string_lossy().into_owned())
                     .unwrap_or_else(|| w.name.clone());
                 self.dispatch(Action::OpenPackageEntry(key));
+                self.desk_mut().terrain_see_built();
+                self.terrain.builds += 1;
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
                 }
