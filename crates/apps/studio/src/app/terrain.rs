@@ -19,7 +19,7 @@ use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
-    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stroke, Style,
+    Area, Brush, Climber, Drag, Edit, Erode, Extrude, Falloff, Fill, Look, Mirror, Op, Ramp, Regenerate, Run, Side, Slice, Stamp, Stretch, Stroke, Style,
     Symmetry, Weights,
 };
 use scenario_edit::geometry::{Ray, Vec3};
@@ -1277,6 +1277,19 @@ impl DeskMut<'_> {
         let (edit, blocks) = sheet.attempt(&ops)?;
         self.terrain.changed(&blocks);
         self.terrain_keep(Step::new(name, ops), edit)
+    }
+
+    /// The level's lakes, rivers and pools stand here now: their shores are
+    /// painted, and the file says where they are for the build. Left for
+    /// later while the ground is being changed.
+    pub(crate) fn terrain_pools(&mut self, pools: Vec<Stretch>) -> Result<(), String> {
+        if self.terrain.busy() {
+            return Ok(());
+        }
+        let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
+        let blocks = sheet.set_pools(pools)?;
+        self.terrain.changed(&blocks);
+        self.terrain_write()
     }
 
     /// Begins weather or new ground, a step a frame.

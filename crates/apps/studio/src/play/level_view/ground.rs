@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     fn sheet(terrain: &mut TerrainTool, at: [i32; 2], blocks: [usize; 2]) {
-        terrain.lay_for_test(Recipe { at, blocks, z: 1.0, steps: Vec::new() });
+        terrain.lay_for_test(Recipe { at, blocks, z: 1.0, steps: Vec::new(), pools: Vec::new() });
     }
 
     #[test]

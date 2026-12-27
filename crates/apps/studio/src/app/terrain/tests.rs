@@ -12,7 +12,7 @@ const NONE: Held = Held { other: false, smooth: false, take: false };
 /// The invented map with level ground, two blocks by two, from -32 to 32.
 fn on_ground(t: &Temp) -> App {
     let mut app = level_app(&t.0);
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
     opened(&mut app);
     app
 }
@@ -51,7 +51,7 @@ fn steps(app: &App) -> Vec<String> {
 #[test]
 fn a_recipe_reads_back_as_it_was_written_a_step_to_a_line() {
     let lock = Step::new("Lock", vec![Op::Lock { area: Area::Circle { at: [1.0, 2.0], radius: 3.0 }, on: true }]);
-    let recipe = Recipe { at: [-2, 1], blocks: [3, 1], z: 0.5, steps: vec![lock, Step::new("Water", vec![Op::Water { level: None }])] };
+    let recipe = Recipe { at: [-2, 1], blocks: [3, 1], z: 0.5, steps: vec![lock, Step::new("Water", vec![Op::Water { level: None }])], pools: Vec::new() };
     let text = recipe.text().unwrap();
     assert_eq!(text.lines().count(), 4, "{text}");
     assert_eq!(Recipe::parse(&text).unwrap(), recipe);
@@ -149,7 +149,7 @@ fn flatten_takes_a_slope_and_its_arrow_makes_it_steeper() {
 fn water_rises_under_a_drag_and_is_one_step_with_a_beach() {
     let t = Temp::new("terrain-water");
     let mut app = level_app(&t.0);
-    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() };
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() };
     app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
     opened(&mut app);
     hill(&mut app, -6.0);
@@ -187,7 +187,7 @@ fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
     let t = Temp::new("terrain-home");
     let mut app = level_app(&t.0);
     app.opened_package = Some("yard".into());
-    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
     opened(&mut app);
     hill(&mut app, 3.0);
     let folder = content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
@@ -396,7 +396,7 @@ fn weather_runs_a_step_a_frame_and_stops_where_it_is() {
 fn new_land_wears_its_own_country_until_a_look_was_chosen() {
     let t = Temp::new("terrain-country");
     let mut app = level_app(&t.0);
-    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() };
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new(), pools: Vec::new() };
     app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
     opened(&mut app);
     let bottom = |app: &App| app.coat().unwrap().materials[0].name.clone();

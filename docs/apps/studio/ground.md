@@ -160,7 +160,7 @@ name the same ones.
 | `slope` | degrees from level |
 | `height` | world height |
 | `facing` | degrees between the way the ground falls and a direction. Level ground faces no way |
-| `water` | world units from the water's edge, 0 in the water, up to 64 |
+| `water` | world units from the water's edge, 0 in the water, up to 64. The water is the ground's own level, and the lakes, rivers and pools of the level ([water-and-sky.md](water-and-sky.md#in-the-editor)): `Ground::set_pools` says where they are |
 | `curve` | how far the ground stands above what is some way round it: below 0 a hollow, above 0 a ridge |
 | `noise` | seeded, -1 to 1 |
 

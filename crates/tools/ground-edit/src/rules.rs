@@ -176,7 +176,7 @@ impl Paint {
 
     /// How far from water the rules look, in world units; `None` when they
     /// do not.
-    fn water_reach(&self) -> Option<f64> {
+    pub(crate) fn water_reach(&self) -> Option<f64> {
         self.tests()
             .filter(|t| t.by == By::Water)
             .map(|t| f64::from(t.from.unwrap_or(0.0).max(t.to.unwrap_or(0.0))) + f64::from(t.soft) / 2.0)
@@ -260,12 +260,12 @@ impl Here {
 }
 
 /// Four times a cell's average height, in height units.
-fn four(g: &Ground, [c, r]: [usize; 2]) -> i64 {
+pub(crate) fn four(g: &Ground, [c, r]: [usize; 2]) -> i64 {
     [[c, r], [c + 1, r], [c, r + 1], [c + 1, r + 1]].iter().map(|&[c, r]| i64::from(g.height(c, r))).sum()
 }
 
-fn wet(g: &Ground, cell: [usize; 2], level: i32) -> bool {
-    four(g, cell) < 4 * i64::from(level)
+pub(crate) fn wet(g: &Ground, cell: [usize; 2]) -> bool {
+    g.water_at(cell).is_some_and(|level| four(g, cell) < 4 * i64::from(level))
 }
 
 /// What the rules make of a cell, as shares that add up to 1.
@@ -307,12 +307,12 @@ struct Shore {
 impl Shore {
     /// For the cells `lo` to `hi`, right up to `reach` world units; what is
     /// further off is only known to be.
-    fn of(g: &Ground, level: i32, lo: [usize; 2], hi: [usize; 2], reach: f64) -> Shore {
+    fn of(g: &Ground, lo: [usize; 2], hi: [usize; 2], reach: f64) -> Shore {
         let round = (reach / CELL).ceil() as usize + 2;
         let first = lo.map(|v| v.saturating_sub(round));
         let last = [0, 1].map(|a| (hi[a] + round).min(g.cells()[a] - 1));
         let size = [0, 1].map(|a| last[a] - first[a] + 1);
-        let squared = nearest(size, |[c, r]| wet(g, [first[0] + c, first[1] + r], level));
+        let squared = nearest(size, |[c, r]| wet(g, [first[0] + c, first[1] + r]));
         Shore { first, size, squared }
     }
 
@@ -344,17 +344,30 @@ impl Stale {
         Stale { all: true, marked: Bits::default(), cells: Vec::new(), wet: Vec::new() }
     }
 
+    /// What moving any of the water can reach, read before it moves.
+    pub fn waters(g: &Ground) -> Stale {
+        let (n, wide) = (g.coat().mix.len(), g.cells()[0]);
+        let looks = g.watered() && g.paint().water_reach().is_some();
+        let cells = if looks { 0..n } else { 0..0 };
+        let wet = cells.map(|i| [i % wide, i / wide]).map(|cell| (cell, wet(g, cell))).collect();
+        Stale { all: false, marked: Bits::new(n), cells: Vec::new(), wet }
+    }
+
     /// What `edit` can reach, read before it is on the ground.
     pub fn before(g: &Ground, edit: &Edit) -> Stale {
         let paint = g.paint();
         let reach = paint.water_reach();
         // Where there was no water, or is none after, every rule that looks
         // for it changes.
-        let begins = edit.water.is_some_and(|(before, after)| before.is_none() || after.is_none());
+        let begins = g.pools.is_empty() && edit.water.is_some_and(|(before, after)| before.is_none() || after.is_none());
         if edit.paint.is_some() || (begins && reach.is_some()) {
             return Stale::all();
         }
-        let mut out = Stale { all: false, marked: Bits::new(g.coat().mix.len()), cells: Vec::new(), wet: Vec::new() };
+        let mut out = match edit.water {
+            // The water rises or falls: any cell may turn.
+            Some(_) => Stale::waters(g),
+            None => Stale { all: false, marked: Bits::new(g.coat().mix.len()), cells: Vec::new(), wet: Vec::new() },
+        };
         let wide = g.cells()[0];
         // Without rules the shape of the ground changes nothing here.
         if paint.working().next().is_some() {
@@ -374,13 +387,8 @@ impl Stale {
                     }
                 }
             }
-            if let (Some(level), Some(_)) = (g.water_units(), reach) {
-                let was = |cell| (cell, wet(g, cell, level));
-                out.wet = match edit.water {
-                    // The water rises or falls: any cell may turn.
-                    Some(_) => (0..g.coat().mix.len()).map(|i| was([i % wide, i / wide])).collect(),
-                    None => moved.into_iter().map(was).collect(),
-                };
+            if g.watered() && reach.is_some() && edit.water.is_none() {
+                out.wet = moved.into_iter().map(|cell| (cell, wet(g, cell))).collect();
             }
         }
         for h in &edit.hand {
@@ -402,11 +410,11 @@ impl Stale {
 
     /// Adds the land round every cell that became wet or dry.
     fn follow_water(&mut self, g: &Ground) {
-        let (Some(level), Some(reach)) = (g.water_units(), g.paint().water_reach()) else { return };
+        let Some(reach) = g.paint().water_reach() else { return };
         // A box a block, so a long stroke does not take in all it passes.
         let mut turned: BTreeMap<[usize; 2], [[usize; 2]; 2]> = BTreeMap::new();
         for (cell, was) in std::mem::take(&mut self.wet) {
-            if wet(g, cell, level) != was {
+            if wet(g, cell) != was {
                 let [lo, hi] = turned.entry(cell.map(|v| v / CELLS)).or_insert([cell, cell]);
                 for a in 0..2 {
                     lo[a] = lo[a].min(cell[a]);
@@ -437,18 +445,18 @@ impl Stale {
         } else {
             self.cells.iter().copied().for_each(&mut put);
         }
-        let water = g.water_units().zip(g.paint().water_reach());
+        let water = g.paint().water_reach().filter(|_| g.watered());
         let mut looked = 0;
         for (cells, touched) in blocks.iter().zip(touched) {
             let place = |i: u32| [i as usize % wide, i as usize / wide];
             let Some(&first) = cells.first() else { continue };
-            let shore = water.map(|(level, reach)| {
+            let shore = water.map(|reach| {
                 let (mut lo, mut hi) = (place(first), place(first));
                 for cell in cells.iter().map(|&i| place(i)) {
                     lo = [0, 1].map(|a| lo[a].min(cell[a]));
                     hi = [0, 1].map(|a| hi[a].max(cell[a]));
                 }
-                Shore::of(g, level, lo, hi, reach)
+                Shore::of(g, lo, hi, reach)
             });
             looked += cells.len() + shore.as_ref().map_or(0, |s| s.squared.len());
             for &i in cells {

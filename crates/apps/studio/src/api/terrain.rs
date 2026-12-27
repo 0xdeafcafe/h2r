@@ -280,6 +280,7 @@ fn new(app: &mut App, p: &P) -> Reply {
         blocks: pair(p, "blocks")?.unwrap_or(first.blocks),
         z: p.opt_f32("z")?.unwrap_or(first.z),
         steps: Vec::new(),
+        pools: Vec::new(),
     };
     let recipe = match look {
         Some(look) => recipe.dressed(look).map_err(|e| invalid(e.to_string()))?,

@@ -4,11 +4,12 @@
 //! Who fords how much comes from measurements in the game. What is not known
 //! gives no verdict, and says what is missing.
 
-use ground_edit::sheet::CELL;
+use ground_edit::pools::{Stretch, stretches};
+use ground_edit::sheet::{CELL, Z_UNITS};
 use ground_edit::{Climber, Ground};
 use serde::Serialize;
 
-use crate::lay::{Laid, Pools, Region};
+use crate::lay::{LEVEL, Laid, Pools, Region};
 use crate::{Result, within};
 
 /// The water at a place.
@@ -140,6 +141,27 @@ impl Laid {
 }
 
 impl Pools {
+    /// Where the bodies stand over the ground and how high, for the ground to
+    /// have their shores ([`Ground::set_pools`]). Its own level is left out:
+    /// it knows that. A height is good to a sixteenth of a unit, so that a
+    /// river has few of them.
+    pub fn stands(&self, ground: &Ground) -> Vec<Stretch> {
+        const STEP: f64 = Z_UNITS / 16.0;
+        let [w, h] = [ground.columns() - 1, ground.rows() - 1];
+        let mut cells: Vec<Option<i32>> = vec![None; w * h];
+        for laid in self.all.iter().filter(|l| l.id != LEVEL) {
+            let (first, size) = (laid.grid.first, laid.grid.size);
+            for r in first[1]..(first[1] + size[1]).min(h) {
+                for c in first[0]..(first[0] + size[0]).min(w) {
+                    let middle = ground.place(c, r).map(|v| v + CELL / 2.0);
+                    let stands = laid.top(ground, middle).map(|z| ((z * Z_UNITS / STEP).round() * STEP) as i32);
+                    cells[r * w + c] = cells[r * w + c].max(stands);
+                }
+            }
+        }
+        stretches(cells)
+    }
+
     /// The water an eye is under; the one whose surface is highest over it.
     pub fn over(&self, ground: &Ground, eye: [f32; 3]) -> Option<&Laid> {
         let p = [f64::from(eye[0]), f64::from(eye[1])];

@@ -174,7 +174,7 @@ pub fn ready(recipe: &Recipe, base: &str, disc: &Disc) -> Result<Ready> {
 /// Collision that nothing meets, for a map with nothing left in it: a scrap
 /// far under everything.
 pub fn nothing_solid() -> Result<tags::collision::Bsp> {
-    let gone = gone(&Recipe { at: [0, 0], blocks: [1, 1], z: -100.0, steps: Vec::new() })?;
+    let gone = gone(&Recipe { at: [0, 0], blocks: [1, 1], z: -100.0, steps: Vec::new(), pools: Vec::new() })?;
     let (scene, options) = gone.under(None)?;
     let built = structure_import::build(&scene, &options, &|_| None).map_err(fail)?;
     Ok(built.brushed.collision)
