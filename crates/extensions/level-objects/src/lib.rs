@@ -16,7 +16,8 @@
 //! [`ground`] is the height sheet's part of the same: how a live patch is
 //! meshed, blended and given its pictures, and a holder that draws a sheet
 //! with no game. [`decals`] is the decals' part of a draw for both, and
-//! builds the ones a level places itself.
+//! builds the ones a level places itself. [`plants`] is the same for its
+//! decorators, and draws those a person is laying too.
 //!
 //! What a process answers differently (the loaded maps, the built light,
 //! the display's projection) comes in as [`Seams`]: the game gives its own
@@ -62,6 +63,7 @@ mod loading;
 mod models;
 mod pass;
 pub mod plan;
+pub mod plants;
 pub mod rasterizer_textures;
 mod read_ahead;
 mod seams;

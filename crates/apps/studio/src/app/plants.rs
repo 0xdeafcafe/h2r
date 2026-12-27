@@ -6,6 +6,7 @@
 //! A plant is no placement: it is in none of the scenario's blocks, cannot
 //! be selected, and the game draws it once the package is built.
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ::content::package::{Kind, Maps};
 use ::content::plants_doc::{self, PlantRow, Plants, PlantsDoc};
@@ -88,21 +89,62 @@ impl Desk<'_> {
         self.session.scenario()?.plant_set(item.tag?)
     }
 
+    /// The plants the brush in hand would lay as it is, by set: those of the
+    /// stroke being drawn, or of the first touch under the pointer.
+    pub(crate) fn plants_in_hand(&self) -> BTreeMap<String, Arc<Vec<PlantRow>>> {
+        let scatter = &self.place_tools.scatter;
+        let mut rows: BTreeMap<String, Vec<PlantRow>> = BTreeMap::new();
+        if scatter.brushing() && !scatter.brush.erase {
+            let mut sets: Vec<(Item, Option<String>)> = Vec::new();
+            for (item, p) in scatter.brush.shown_items() {
+                let at = sets.iter().position(|(held, _)| held == item).unwrap_or_else(|| {
+                    sets.push((*item, self.plant_set(item)));
+                    sets.len() - 1
+                });
+                if let Some(set) = &sets[at].1 {
+                    match rows.get_mut(set) {
+                        Some(rows) => rows.push(plant(p)),
+                        None => {
+                            rows.insert(set.clone(), vec![plant(p)]);
+                        }
+                    }
+                }
+            }
+        }
+        rows.into_iter().map(|(set, rows)| (set, Arc::new(rows))).collect()
+    }
+
+    /// The brush's points that a dot stands for: all but the plants the
+    /// picture draws.
+    pub(crate) fn points_marked(&self) -> Vec<Point> {
+        let drawn = &self.place_tools.plants_drawn;
+        let brush = &self.place_tools.scatter.brush;
+        let seen = |item: &Item| !drawn.is_empty() && self.plant_set(item).is_some_and(|set| drawn.contains(&set));
+        brush.shown_items().filter(|(item, _)| !seen(item)).map(|(_, p)| *p).collect()
+    }
+
     /// The laid plants near the pointer, and whether the eraser takes each:
-    /// what the brush shows of them.
+    /// what the brush shows of them. One the picture draws is marked only
+    /// when the eraser takes it.
     pub(crate) fn plants_marked(&self) -> Vec<(Vec3, bool)> {
         let brush = &self.place_tools.scatter.brush;
         let (Some(at), Some(plants)) = (brush.at(), self.session.plants()) else { return Vec::new() };
-        let near = |p: &&PlantRow| (0..2).all(|k| (p.at[k] - at[k]).abs() <= MARKED);
+        let near = |p: &PlantRow| (0..2).all(|k| (p.at[k] - at[k]).abs() <= MARKED);
         let here = [at];
         let line = if brush.rubbed().is_empty() { &here[..] } else { brush.rubbed() };
+        let drawn = &self.place_tools.plants_drawn;
         plants
             .0
             .iter()
-            .flat_map(|s| s.plants.iter())
-            .filter(near)
+            .flat_map(|s| {
+                let drawn = drawn.contains(&s.set);
+                s.plants.iter().map(move |p| (drawn, p))
+            })
+            .filter(|(_, p)| near(p))
+            .map(|(drawn, p)| (drawn, p.at, brush.erase && rubs(line, brush.radius, p.at)))
+            .filter(|(drawn, _, goes)| *goes || !drawn)
             .take(MOST_MARKS)
-            .map(|p| (p.at, brush.erase && rubs(line, brush.radius, p.at)))
+            .map(|(_, at, goes)| (at, goes))
             .collect()
     }
 }

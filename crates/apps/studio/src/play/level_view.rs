@@ -9,13 +9,15 @@ pub(crate) mod compare;
 mod edits;
 mod ground;
 pub(super) mod handover;
+mod plants;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ::content::plants_doc::PlantRow;
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
     self, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
@@ -128,6 +130,8 @@ struct Wanted {
     dress: Option<(u64, Worn)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
+    /// The plants laid on the level that opened at this `world_rev`.
+    plants: Option<(u64, plants::Laid)>,
     pose: Option<Value>,
     closed: bool,
 }
@@ -146,6 +150,7 @@ impl Wanted {
             || self.place.is_some()
             || self.dress.is_some()
             || self.ground.is_some()
+            || self.plants.is_some()
             || !self.images.is_empty()
     }
 
@@ -154,7 +159,7 @@ impl Wanted {
     fn merge(&mut self, mut newer: Wanted) {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
-                (self.place, self.dress, self.ground, self.pose) = (None, None, None, None);
+                (self.place, self.dress, self.ground, self.plants, self.pose) = (None, None, None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -165,6 +170,13 @@ impl Wanted {
         self.place = newer.place.or(self.place.take());
         self.dress = newer.dress.or(self.dress.take());
         self.ground = match (self.ground.take(), newer.ground) {
+            (Some((on, mut waits)), Some((world, laid))) if on == world => {
+                waits.merge(laid);
+                Some((world, waits))
+            }
+            (waits, laid) => laid.or(waits),
+        };
+        self.plants = match (self.plants.take(), newer.plants) {
             (Some((on, mut waits)), Some((world, laid))) if on == world => {
                 waits.merge(laid);
                 Some((world, waits))
@@ -335,6 +347,16 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                 let _ = call(&mut client, control, wire::method::GROUND, json!(params))?;
             }
         }
+        if let Some((world, laid)) = wanted.plants
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            match laid.call(serial, files) {
+                Ok(params) => {
+                    let _ = call(&mut client, control, wire::method::PLANTS, json!(params))?;
+                }
+                Err(why) => control.said().refused = Some(why),
+            }
+        }
         if let Some((_, serial)) = on {
             for (tag, painting) in wanted.images {
                 let pixels = match painting.map(|p| store(files, tag, &p)).transpose() {
@@ -501,6 +523,7 @@ struct Sent {
     dress: Worn,
     /// It has a height sheet.
     ground: bool,
+    plants: BTreeMap<(String, bool), Arc<Vec<PlantRow>>>,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }
@@ -607,6 +630,12 @@ impl LevelView {
             let tick = self.picture().and_then(Picture::frame).and_then(|f| f.tick);
             tick.is_some_and(|tick| (opens.first..=opens.last).contains(&tick))
         })
+    }
+
+    /// The decorator sets whose laid plants the picture of the level at
+    /// `world` shows.
+    fn plants_drawn(&self, world: u64) -> BTreeSet<String> {
+        if self.shows(world) { plants::drawn(&self.said.status.plants).collect() } else { BTreeSet::new() }
     }
 
     fn opens(&self, world: u64) -> Option<Opens> {
@@ -825,6 +854,7 @@ impl LevelView {
             // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
             self.sent.ground = false;
+            self.sent.plants.clear();
             self.edits = Edits::default();
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
@@ -840,6 +870,7 @@ impl LevelView {
             wanted.dress = Some((world, inputs.dressing));
         }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
+        wanted.plants = plants::Laid::of(app, &mut self.sent.plants).map(|laid| (world, laid));
         let revision = app.session.placement_rev();
         if self.sent.placements != Some(revision) {
             self.sent.placements = Some(revision);
@@ -879,6 +910,10 @@ impl Play {
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
+        // Where the game draws the World, the plants are as its last build
+        // had them.
+        app.place_tools.plants_drawn =
+            if self.picture_shown(app) { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
         compare::drive(app, now);
         self.drive_handover(app, now);

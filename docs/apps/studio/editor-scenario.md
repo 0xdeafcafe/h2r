@@ -864,7 +864,7 @@ plant is no placement (`app/plants.rs`).
 ```text
  stroke ─► plants on the open level ─► Save ─► levels/<map>.plants.toml ─► build ─► the game draws them
               │                                 in the package
-              └─ shown as dots while the brush or the eraser is in hand
+              └─ in the World as they are painted (`level.plants`)
 ```
 
 | | How |
@@ -875,7 +875,11 @@ plant is no placement (`app/plants.rs`).
 | Keep | Save writes the [plants document](../../tools/scenario-edit/plants-document.md) in the package that has it, else in the edit target. Opening the level lays it again |
 | Which size and tint | From where the plant stands, over all its set gives. The brush's size makes it bigger or smaller |
 
-- The editor's picture does not draw them: the dots say where they are.
+- The World draws them where they stand, the stroke in hand too, once its
+  renderer says it has their set (`PlaceTools::plants_drawn`,
+  [native-plants-host.md](../../engine/native-render/objects/native-plants-host.md)).
+  Until then, and where the game draws the World, dots say where they are
+  while the brush or the eraser is in hand.
 - The plants the level shipped with are not listed, and no eraser takes them.
 - A map saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.

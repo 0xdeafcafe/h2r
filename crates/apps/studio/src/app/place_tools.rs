@@ -14,7 +14,7 @@
 //!   phantom type its physics model's materials name
 //!   (`phmo` `phantom_types[i].direction_max_velocity`, one tag undo step).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ::tags::decal_rows;
 use ::tags::repo::TagKey;
@@ -195,6 +195,9 @@ pub struct PlaceTools {
     /// The tags (`<group>:<path>`) of what was laid, a rock by its id in the
     /// palettes, until [`App::brush_laid`] keeps them as the last placed.
     pub(super) laid: Vec<String>,
+    /// The decorator sets (`DECR:<path>`) whose plants the World's picture
+    /// shows where they are laid: no dot stands for one of theirs.
+    pub(crate) plants_drawn: BTreeSet<String>,
 }
 
 impl PlaceTools {

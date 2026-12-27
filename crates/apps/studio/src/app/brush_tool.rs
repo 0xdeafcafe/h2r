@@ -14,7 +14,7 @@ use scenario_edit::geometry::Vec3;
 use super::place_tools::Item;
 use crate::viewport::brush::{Brush, Painting, Piece, Pool};
 use crate::viewport::desk::DeskMut;
-use crate::viewport::scatter::{Spec, reroll};
+use crate::viewport::scatter::{Point, Spec, reroll};
 
 /// How far a brush keeps from spawns and paths unless told, world units.
 pub const KEEP_CLEAR: f32 = 1.5;
@@ -132,6 +132,16 @@ impl BrushTool {
     pub fn shown(&self) -> Option<&Painting> {
         let resting = self.resting.as_ref().filter(|r| self.hover == Some(r.at)).map(|r| &r.painting);
         self.stroke.as_ref().map(|s| &s.painting).or(resting)
+    }
+
+    /// The points of [`Self::shown`], each with the thing that stands there.
+    pub(crate) fn shown_items(&self) -> impl Iterator<Item = (&Item, &Point)> {
+        let resting = self.resting.as_ref().filter(|r| self.hover == Some(r.at)).map(|r| (&r.laying, &r.painting));
+        let shown = self.stroke.as_ref().map(|s| (&s.laying, &s.painting)).or(resting);
+        shown.into_iter().flat_map(|(laying, painting)| {
+            let laid = painting.laid();
+            laid.pieces.iter().zip(&laid.points).filter_map(move |(i, p)| Some((laying.items.get(*i)?, p)))
+        })
     }
 
     /// Why the brush cannot lay on this level as it is set.

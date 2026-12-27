@@ -262,7 +262,7 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             marks.polyline(&region.outline(), true, BLOCKED, 2.0);
         } else if let Some(painting) = brush.shown() {
             marks.polyline(&painting.outline(), true, ACCENT, 2.0);
-            points_world(&painting.laid().points, marks);
+            points_world(&desk.points_marked(), marks);
         }
         for (at, goes) in desk.plants_marked() {
             marks.dot(at, 0.04, if goes { BLOCKED } else { ARC });
@@ -365,7 +365,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         } else if let Some(painting) = brush.shown() {
             if !by_game {
                 outlined(painting.outline());
-                dotted(&painting.laid().points);
+                dotted(&desk.read().points_marked());
             }
             chips.push(brush_tool::said(painting, brush.painting()));
         } else if let Some(why) = brush.problem() {

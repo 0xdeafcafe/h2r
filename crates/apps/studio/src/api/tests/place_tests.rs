@@ -620,8 +620,14 @@ fn a_drag_paints_plants_and_the_eraser_takes_them_off() {
         point(&mut app, Some(*at), HELD, true);
     }
     let shown = app.place_tools.scatter.brush.shown().unwrap().laid().points.len();
+    let hand = app.desk().plants_in_hand();
+    let (set, rows) = hand.first_key_value().unwrap();
+    assert_eq!((hand.len(), rows.len(), app.desk().points_marked().len()), (1, shown, shown));
+    app.place_tools.plants_drawn.insert(set.clone());
+    assert!(app.desk().points_marked().is_empty(), "the picture draws them");
     assert_eq!(count(&app), 0);
     point(&mut app, LINE.last().copied(), LET_GO, false);
+    assert!(app.desk().plants_in_hand().is_empty());
     assert_eq!(count(&app), shown);
 
     let rub = |app: &mut App, at, press, down| place_tools::rub_input(&mut app.desk_mut(), at, press, true, down);
@@ -632,7 +638,8 @@ fn a_drag_paints_plants_and_the_eraser_takes_them_off() {
     assert!(rub(&mut app, Some(LINE[0]), Press { cancel: true, ..HELD }, true));
     assert_eq!(count(&app), shown);
     assert!(rub(&mut app, Some(LINE[0]), PRESSED, true));
-    assert!(app.desk().plants_marked().iter().any(|(_, goes)| *goes));
+    let marked = app.desk().plants_marked();
+    assert!(!marked.is_empty() && marked.iter().all(|(_, goes)| *goes), "of what is drawn, only what goes");
     assert_eq!(count(&app), shown, "nothing goes until the button is up");
     assert!(rub(&mut app, Some(LINE[4]), LET_GO, false));
     assert_eq!(count(&app), 0);
