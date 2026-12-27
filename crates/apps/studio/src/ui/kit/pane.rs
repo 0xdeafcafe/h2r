@@ -3,12 +3,11 @@
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
-use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
-use super::icon::Icon;
+use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
+use super::touch::{end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What was done to a pane's title.
@@ -72,6 +71,16 @@ pub(crate) struct Title<'a> {
     pub key: Bound,
 }
 
+// The two stops of .pt and .tab.o in ick.css.
+const TITLE_TOP: [f32; 4] = [0x33 as f32 / 255.0, 0x33 as f32 / 255.0, 0x37 as f32 / 255.0, 1.0];
+pub(super) const ACTIVE_TOP: [f32; 4] = [0x14 as f32 / 255.0, 0x88 as f32 / 255.0, 0xd8 as f32 / 255.0, 1.0];
+pub(super) const ACTIVE_FOOT: [f32; 4] = [0.0, 0x74 as f32 / 255.0, 0xc4 as f32 / 255.0, 1.0];
+pub(super) const CHROME_ICON: f32 = 14.0;
+const TITLE_TOOL: f32 = 20.0;
+const TITLE_RIGHT: f32 = 2.0;
+const GRIP_GAP: f32 = 6.0;
+const GRIP_HEIGHT: f32 = 5.0;
+
 impl Title<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Option<PaneHit> {
         let closes = match self.pin {
@@ -83,14 +92,15 @@ impl Title<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let b = [x + width, y + size::PANE_TITLE];
         let dl = theme::paint();
-        wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
+        let (top, foot) = if self.focused { (ACTIVE_TOP, ACTIVE_FOOT) } else { (TITLE_TOP, t::WINDOW) };
+        dl.add_rect_down([x, y], b, theme::ink(top), theme::ink(foot));
         let pin = self.pin.words();
         let all = [
             (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
             (!matches!(self.pin, Pin::None | Pin::Half), Icon::Pin, pin.0, pin.1, PaneHit::Pin),
             (self.closes, Icon::Close, "Close", closes, PaneHit::Close),
         ];
-        let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * size::FIELD + 2.0;
+        let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * TITLE_TOOL + TITLE_RIGHT;
         let does = match (self.fills, self.moves) {
             (true, true) => "Goes to the pane. Double click fills the window, dragging docks it elsewhere",
             (true, false) => "Goes to the pane. Double click fills the window",
@@ -100,11 +110,11 @@ impl Title<'_> {
         let tip = Tip::new(self.words, does).key(self.key);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
-        let end = x + space::EDGE + text(ui, &dl, x + space::EDGE, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
+        let text_x = x + space::EDGE;
+        let end = text_x + text(ui, &dl, text_x, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
         let dots = if self.focused { t::GRIP_FOCUSED } else { t::GRIP };
-        const DOTS: f32 = 5.0;
-        let top = mid(y, size::PANE_TITLE, DOTS);
-        grip(&dl, [end + space::EDGE, top], [b[0] - tools - space::EDGE, top + DOTS], dots);
+        let top = y + (size::PANE_TITLE - GRIP_HEIGHT) * 0.5;
+        grip(&dl, [end + GRIP_GAP, top], [b[0] - tools - GRIP_GAP, top + GRIP_HEIGHT], dots);
         on.ring(ui, &dl, self.focused);
         let mut hit = on.clicked.then_some(PaneHit::Focus);
         if self.fills && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -121,30 +131,49 @@ impl Title<'_> {
         }
         let mut left = b[0] - tools;
         for (_, icon, name, does, answer) in all.into_iter().filter(|(has, ..)| *has) {
-            ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, size::FIELD)]);
-            if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(size::FIELD).over_accent(self.focused).show(ui) {
+            ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, TITLE_TOOL)]);
+            let tip = Tip::new(name, does);
+            if chrome_tool(ui, &format!("{}-{name}", self.id), icon, &tip, [TITLE_TOOL; 2], self.focused) {
                 hit = Some(answer);
             }
-            left += size::FIELD;
+            left += TITLE_TOOL;
         }
         end_at(ui, [x, b[1]]);
         hit
     }
 }
 
-/// The dots a bar is held by.
+/// A title's 14-point artwork with its own hit area.
+pub(super) fn chrome_tool(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, area: [f32; 2], accent: bool) -> bool {
+    let on = tight(ui, || touch(ui, &format!("##{id}"), area, tip));
+    if on.id == 0 {
+        return false;
+    }
+    let dl = theme::paint();
+    let hover = if accent { t::ON_ACCENT_HOVER } else { t::FIELD_HOVER };
+    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, hover, t::ACCENT_PRESS));
+    let [x, y] = on.min;
+    icon::draw_at(ui, icon, [mid(x, area[0], CHROME_ICON), mid(y, area[1], CHROME_ICON)], CHROME_ICON, 1.0);
+    on.ring(ui, &dl, accent);
+    on.clicked
+}
+
+/// The 4-point tile of a dotted grip, clipped at the edge of the rail.
 pub(super) fn grip(dl: &theme::Paint, a: [f32; 2], b: [f32; 2], ink: [f32; 4]) {
+    if b[0] <= a[0] || b[1] <= a[1] {
+        return;
+    }
     const PITCH: f32 = 4.0;
-    let mut row = 0;
-    let mut y = a[1];
-    while y < b[1] {
-        let mut x = a[0] + if row % 2 == 1 { PITCH * 0.5 } else { 0.0 };
-        while x < b[0] {
-            fill(dl, [x, y], [x + 1.0, y + 1.0], ink);
+    const RADIUS: f32 = 1.0;
+    let _clip = dl.clip(a, b);
+    let mut y = a[1] + PITCH * 0.5;
+    while y - RADIUS < b[1] {
+        let mut x = a[0] + PITCH * 0.5;
+        while x - RADIUS < b[0] {
+            dl.add_circle([x, y], RADIUS, theme::ink(ink)).filled(true).build();
             x += PITCH;
         }
-        y += 2.0;
-        row += 1;
+        y += PITCH;
     }
 }
 
@@ -196,7 +225,11 @@ thread_local! {
 impl Splitter<'_> {
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         let axis = usize::from(!self.upright);
-        let area = if self.upright { [size::PANE_GAP, self.length] } else { [self.length, size::PANE_GAP] };
+        if self.length <= 0.0 {
+            return false;
+        }
+        let mut area = [self.length; 2];
+        area[axis] = size::PANE_GAP;
         let tip = Tip::new("Splitter", "Sizes the panes beside it. Double click gives them their usual size");
         let on = tight(ui, || touch(ui, &format!("##{}", self.id), area, &tip));
         let was = *value;
@@ -227,7 +260,11 @@ impl Splitter<'_> {
             *value = value.clamp(self.ends[0], self.ends[1].max(self.ends[0]));
         }
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::LINE, t::ACCENT));
+        let mut rail = on.min;
+        rail[axis] += (size::PANE_GAP - 1.0) * 0.5;
+        let mut end = on.max;
+        end[axis] = rail[axis] + 1.0;
+        fill(&dl, rail, end, on.ease(theme::FLAT_BUTTON, t::LINE, t::ACCENT));
         on.ring(ui, &dl, false);
         *value != was
     }

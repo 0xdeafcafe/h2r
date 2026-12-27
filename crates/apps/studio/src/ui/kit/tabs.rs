@@ -4,12 +4,12 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
-use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
+use super::pane::{ACTIVE_FOOT, ACTIVE_TOP, CHROME_ICON, chrome_tool};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{cut_to, end_at, fill, label, mid, over, text, tight, touch, wash};
+use super::touch::{cut_to, end_at, fill, finish, label, line, mid, over, text, tight, touch};
 use crate::theme;
 
 /// What was done to a [`DocTab`].
@@ -46,8 +46,12 @@ pub(crate) struct DocTab<'a> {
 /// What a tab carried is an entry of. Its key is the tab's `id`.
 pub(crate) const TAB: &str = "document-tab";
 
-/// A tab's pin and its cross.
-const TAB_TOOL: f32 = 16.0;
+const TAB_GAP: f32 = 4.0;
+const TAB_TOOL: f32 = CHROME_ICON + TAB_GAP;
+const TAB_ACTIVE_RIGHT: f32 = 4.0;
+// The tab's controls use half the gap on either side of their artwork.
+const TOOL_EDGE: f32 = TAB_GAP * 0.5;
+const ACTIVE_SPACER: f32 = 2.0;
 
 impl DocTab<'_> {
     fn shown(&self) -> String {
@@ -58,14 +62,27 @@ impl DocTab<'_> {
         TAB_TOOL * (f32::from(u8::from(self.pinned.is_some())) + f32::from(u8::from(self.closes)))
     }
 
-    /// As wide as its name. Only the one in front has room for its pin and
-    /// its cross: under the pointer they lie over the end of another's
-    /// name, so no tab moves as the pointer goes along the strip.
+    fn name_at(&self) -> f32 {
+        space::TAB + if self.icon.is_some() { CHROME_ICON + TAB_GAP } else { 0.0 }
+    }
+
+    fn after_name(&self, tools: f32) -> f32 {
+        if self.on && tools > 0.0 {
+            TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER
+        } else if self.on {
+            TAB_ACTIVE_RIGHT
+        } else if tools > 0.0 {
+            TAB_ACTIVE_RIGHT + tools
+        } else {
+            space::TAB
+        }
+    }
+
+    /// The front tab reserves room for its tools. On hover, the tools on
+    /// any other tab use its existing width.
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
-        let icon = if self.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
-        let name = ui.calc_text_size(self.shown())[0];
-        let rest = if self.on { name + self.tools() } else { name.max(self.tools()) };
-        (2.0 * space::TAB + icon + rest).ceil()
+        let tools = if self.on { self.tools() } else { 0.0 };
+        (self.name_at() + ui.calc_text_size(self.shown())[0] + self.after_name(tools)).ceil()
     }
 
     /// Draw it `width` wide. A middle click closes it, and a double click
@@ -74,25 +91,27 @@ impl DocTab<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
         let hot = over(ui, a, b);
-        let tools = if self.on || hot { self.tools() } else { 0.0 };
-        let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::TAB], &Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"))));
-        let at = x + space::TAB + if self.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
-        // Past its name a tab with no tools shown has only its own inset.
-        let end = if tools > 0.0 { b[0] - tools - 2.0 } else { b[0] - space::TAB + 1.0 };
-        // Its whole name is in its tip.
-        let (name, room) = (self.shown(), (end - at).max(0.0));
+        let tools = self.tools();
+        let tools = if (self.on || hot) && width >= self.name_at() + self.after_name(tools) { tools } else { 0.0 };
+        let tool_start = width - tools - (TAB_ACTIVE_RIGHT - TOOL_EDGE);
+        let hit_width = if tools > 0.0 { tool_start } else { width };
+        let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
+        let on = tight(ui, || touch(ui, &label(self.words, self.id), [hit_width, size::TAB], &tip));
+        let at = x + self.name_at();
+        let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
         cut_to(&name, &theme::fit(ui, &name, room));
         let dl = theme::paint();
-        let accent = self.on && self.focused;
-        match (self.on, self.focused) {
-            (true, true) => wash(&dl, a, b, t::ACCENT),
-            (true, false) => fill(&dl, a, b, t::SELECTED_IDLE),
-            _ if on.held || hot => fill(&dl, a, b, t::ACCENT_HOVER),
-            _ => {}
+        let accent = (self.on && self.focused) || on.held;
+        if accent {
+            dl.add_rect_down(a, b, theme::ink(ACTIVE_TOP), theme::ink(ACTIVE_FOOT));
+        } else if self.on {
+            fill(&dl, a, b, t::SELECTED_IDLE);
+        } else if hot {
+            fill(&dl, a, b, t::ACCENT_HOVER);
         }
         let lit = accent || (hot && !self.on);
-        if let Some(icon) = self.icon {
-            icon::draw(ui, icon, [x + space::TAB, mid(y, size::TAB, size::ICON)]);
+        if let Some(icon) = self.icon.filter(|_| width >= space::TAB + CHROME_ICON) {
+            icon::draw_at(ui, icon, [x + space::TAB, mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
         }
         text(ui, &dl, at, y, size::TAB, room, if lit { t::ON_SELECTED } else { t::TEXT }, &name);
         on.ring(ui, &dl, lit);
@@ -120,13 +139,13 @@ impl DocTab<'_> {
             });
         }
         // The pin and the cross show on the tab in front and under the pointer.
-        if self.on || hot {
-            let mut left = b[0] - tools - 2.0;
+        if tools > 0.0 {
+            let mut left = x + tool_start;
             let pin = self.pinned.map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
             let close = self.closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
             for (icon, name, says, does) in pin.into_iter().chain(close) {
-                ui.set_cursor_screen_pos([left, mid(y, size::TAB, TAB_TOOL)]);
-                if Tool::new(&format!("{}-{name}", self.id), icon, name, says).side(TAB_TOOL).over_accent(lit).show(ui) {
+                ui.set_cursor_screen_pos([left, y]);
+                if chrome_tool(ui, &format!("{}-{name}", self.id), icon, &Tip::new(name, says), [TAB_TOOL, size::TAB], lit) {
                     hit = Some(does);
                 }
                 left += TAB_TOOL;
@@ -178,27 +197,50 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
     hit
 }
 
-/// The switch between workspaces, at the toolbar's right.
+/// A segmented switch, centred in a toolbar's 24-point slot.
 pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
     let mut hit = None;
     for (n, (word, tip)) in words.iter().enumerate() {
-        if n > 0 {
+        let first = n == 0;
+        let last = n + 1 == words.len();
+        if !first {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let w = (ui.calc_text_size(word)[0] + 2.0 * space::WORD).ceil();
+        let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
         let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, size::TOOL], &Tip::new(word, tip));
         let dl = theme::paint();
-        let face = if n == on { t::SELECTED_IDLE } else { at.ease(theme::FLAT_BUTTON, theme::Surface::Chrome.hover(), t::ACCENT) };
-        fill(&dl, at.min, at.max, face);
-        text(ui, &dl, at.min[0] + space::WORD, at.min[1], size::TOOL, w, if n == on { t::TEXT } else { t::LABEL }, word);
-        at.ring(ui, &dl, false);
+        let top = mid(at.min[1], size::TOOL, size::FIELD);
+        let a = [at.min[0], top];
+        let b = [at.max[0], top + size::FIELD];
+        let selected = n == on;
+        let face = if selected { t::PANE } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
+        fill(&dl, a, b, face);
+        if selected {
+            line(&dl, a, b, t::LINK);
+        } else {
+            fill(&dl, a, [b[0], top + 1.0], t::FIELD_LINE);
+            fill(&dl, [a[0], b[1] - 1.0], b, t::FIELD_LINE);
+            if first {
+                fill(&dl, a, [a[0] + 1.0, b[1]], t::FIELD_LINE);
+            }
+            if last || n + 1 != on {
+                fill(&dl, [b[0] - 1.0, top], b, t::FIELD_LINE);
+            }
+        }
+        let ink = if selected { t::ON_SELECTED } else { t::LABEL };
+        text(ui, &dl, a[0] + space::WORD, top, size::FIELD, w - 2.0 * space::WORD, ink, word);
+        finish(ui, &dl, a, b, at.focused, false);
         hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
     }
     hit
 }
 
+fn segment_width(ui: &Ui, word: &str) -> f32 {
+    (ui.calc_text_size(word)[0] + 2.0 * space::WORD).ceil() + 1.0
+}
+
 pub(crate) fn switch_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
-    words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * space::WORD).ceil()).sum()
+    words.iter().map(|(w, _)| segment_width(ui, w)).sum::<f32>() + f32::from(u8::from(!words.is_empty()))
 }
 
 /// The panes that share a place, at its foot. The one shown joins it.
@@ -210,17 +252,25 @@ pub(crate) fn foot_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, width: f32
     let mut left = x;
     for (n, word) in words.iter().enumerate() {
         let room = (x + width - left).max(0.0);
-        let w = (ui.calc_text_size(word)[0] + 2.0 * space::TAB).ceil().min(room);
-        if w < 2.0 * space::TAB {
+        let shown = n == on;
+        let inset = space::TAB + if shown { 1.0 } else { 0.0 };
+        let w = (ui.calc_text_size(word)[0] + 2.0 * inset).ceil().min(room);
+        if w < 2.0 * inset {
             break;
         }
         ui.set_cursor_screen_pos([left, y]);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [w, size::FOOT_TAB], &Tip::new(word, "Shows this pane")));
-        let shown = n == on;
         let face = if shown { t::PANE } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS) };
         fill(&dl, at.min, at.max, face);
+        if shown {
+            let right = left + w;
+            let foot = y + size::FOOT_TAB;
+            fill(&dl, [left, y], [left + 1.0, foot], t::LINE);
+            fill(&dl, [right - 1.0, y], [right, foot], t::LINE);
+            fill(&dl, [left, foot - 1.0], [right, foot], t::LINE);
+        }
         let ink = if shown { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
-        text(ui, &dl, left + space::TAB, y, size::FOOT_TAB, w - space::TAB, ink, word);
+        text(ui, &dl, left + inset, y, 22.0, w - 2.0 * inset, ink, word);
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
         left += w;
@@ -254,29 +304,15 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: Option<us
     hit
 }
 
-/// A strip of words over what they switch: a preview's Drive, Look and
-/// Damage. The one in front is filled.
+/// A segmented switch over what it shows, such as a preview's Drive,
+/// Look and Damage.
 pub(crate) fn strip_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
-    let mut hit = None;
-    for (n, (word, does)) in words.iter().enumerate() {
-        if n > 0 {
-            ui.same_line_with_spacing(0.0, 0.0);
-        }
-        let w = (ui.calc_text_size(word)[0] + 2.0 * 8.0).ceil();
-        let at = touch(ui, &label(word, &format!("{id}-{n}")), [w, size::TOOL], &Tip::new(word, does));
-        let dl = theme::paint();
-        let front = n == on;
-        fill(&dl, at.min, at.max, if front { t::ACCENT } else { at.ease(theme::FLAT_BUTTON, t::LINE, t::ACCENT) });
-        text(ui, &dl, at.min[0] + 8.0, at.min[1], size::TOOL, w, if front { t::ON_SELECTED } else { t::LABEL }, word);
-        at.ring(ui, &dl, front);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
-    }
-    hit
+    switch(ui, id, words, on)
 }
 
-/// How wide [`strip_tabs`] is.
+/// The width of the preview switch.
 pub(crate) fn strip_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
-    words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * 8.0).ceil()).sum()
+    switch_width(ui, words)
 }
 
 /// What a list is narrowed to, in equal parts across `width`: All tags,
