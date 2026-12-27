@@ -373,6 +373,21 @@ fn carried_changes_write_the_bytes_of_a_save() {
     assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
 }
 
+/// The structures' lists of the decals go with a carried save too.
+#[test]
+fn a_carried_save_takes_a_decal_out_of_its_structure() {
+    let t = Temp::new("carried-decals");
+    let (bytes, _) = crate::fixture::fixture_with_decals();
+    let (_, source) = t.map("source.map", &bytes);
+    let mut s = read(&source);
+    s.remove(BlockKind::Decals, 0).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    carry::write_carried(&mut source.open().unwrap(), &carry::carry(&s).unwrap(), &mut out).unwrap();
+    assert_eq!(out.into_inner(), std::fs::read(&kept).unwrap());
+}
+
 /// The tag editor's changes with no scenario read.
 #[test]
 fn carried_tag_changes_need_no_level() {
