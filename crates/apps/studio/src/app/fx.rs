@@ -721,19 +721,17 @@ pub struct Placed {
     /// Its palette entry and the `deca` it names (none past the palette).
     pub palette: i16,
     pub decal: TagId,
-    /// Yaw and pitch as stored, -127 to 127 for a half turn either way.
+    /// Yaw and pitch as stored, the way into the surface: 127 a half turn
+    /// of yaw and a quarter turn of pitch.
     pub yaw: i8,
     pub pitch: i8,
     pub position: [f32; 3],
 }
 
 impl Placed {
-    /// The surface normal the decal faces, from its yaw and pitch (**S**:
-    /// a byte of -127..127 read as -pi..pi).
+    /// The way the surface it lies on faces.
     pub fn normal(&self) -> [f32; 3] {
-        let to = |v: i8| f32::from(v) / 127.0 * std::f32::consts::PI;
-        let (y, p) = (to(self.yaw), to(self.pitch));
-        [y.cos() * p.cos(), y.sin() * p.cos(), p.sin()]
+        tags::decal_rows::direction([self.yaw, self.pitch]).map(|v| -v)
     }
 }
 

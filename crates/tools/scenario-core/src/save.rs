@@ -8,6 +8,7 @@
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
+use crate::layout::BlockKind;
 use crate::scenario::play_tags::PlayTags;
 use crate::scenario::{Changes, GeometryChanges, Scenario};
 use crate::{Error, Result};
@@ -16,6 +17,8 @@ use map::build::Block;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tags::decal_rows::{self, Row, StructureDecals};
+use tags::geometry::TagView;
 use tags::repo::StoreFile;
 
 /// What serves a source in place of the disk: a level's immutable store
@@ -330,6 +333,9 @@ pub struct PreviewSnapshot {
     address: u32,
     size: u32,
     changes: Changes,
+    /// The decals the scenario lost and the ones it gained, which the
+    /// structures they are in list too.
+    decals: (Vec<Row>, Vec<Row>),
     area_record: Option<Vec<u8>>,
     /// Tags the copy adds to the map's ([`Scenario::set_play_tags`]).
     tags: Option<PlayTags>,
@@ -368,6 +374,7 @@ impl PreviewSnapshot {
             address: scenario.address,
             size: scenario.size,
             changes,
+            decals: decals_changed(scenario),
             area_record: scenario.area_record(),
             tags: None,
         }
@@ -402,6 +409,67 @@ impl PreviewSnapshot {
         let like = like.filter(|p| p.fs_is_file()).or_else(|| source.own_file());
         write_file(source, self, out, like, false)
     }
+}
+
+/// The decal rows of the source `scenario` lacks, and the ones it adds.
+fn decals_changed(scenario: &Scenario) -> (Vec<Row>, Vec<Row>) {
+    let block = scenario.block(BlockKind::Decals);
+    let row = |b: &[u8]| Row::try_from(b).ok();
+    let was: Vec<Row> = block.source_entries().iter().filter_map(|b| row(b)).collect();
+    let now: Vec<Row> = (0..block.len()).filter_map(|i| row(block.entry(i)?)).collect();
+    decal_rows::changed(&was, &now)
+}
+
+/// What a structure lists of the decals after a change.
+struct DecalWrite {
+    space: map::AddressSpace,
+    /// The address of the rows' `(count, address)` pair.
+    pair: u32,
+    /// Where they are, and how many fit there.
+    home: (u32, usize),
+    rows: Vec<Row>,
+    /// Each cluster's words of them that changed, by address.
+    runs: Vec<(u32, [u8; 4])>,
+}
+
+/// The structures' lists after `(gone, new)`: the game makes a level's
+/// decals from those, not from the scenario's.
+fn decal_writes<R: Read + Seek>(map: &mut Map<R>, (gone, new): &(Vec<Row>, Vec<Row>)) -> Result<Vec<DecalWrite>> {
+    if gone.is_empty() && new.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut laid = vec![false; new.len()];
+    let mut out = Vec::new();
+    let structures: Vec<_> = map
+        .tags()
+        .iter()
+        .filter(|t| t.group.0 == *b"sbsp")
+        .filter_map(|t| Some((t.id, t.location?)))
+        .collect();
+    for (id, at) in structures {
+        let bytes = decal_rows::read_structure(map, id)?;
+        let view = TagView::new(&bytes, at.address);
+        let mut decals = StructureDecals::read(&view)
+            .map_err(|e| Error::Declined(format!("a structure of the level does not take its decals: {e}")))?;
+        if !decals.change(gone, new, &mut laid) {
+            continue;
+        }
+        let word = |field: usize| -> Result<u32> {
+            let bytes = view.at(field, 4)?;
+            Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        };
+        let clusters = word(decal_rows::CLUSTERS_FIELD + 4)?;
+        let runs = decals.moved_runs(&view)?;
+        let runs = runs.into_iter().map(|(at, run)| (clusters + at as u32, run)).collect();
+        out.push(DecalWrite {
+            space: at.space,
+            pair: at.address + decal_rows::FIELD as u32,
+            home: (word(decal_rows::FIELD + 4)?, word(decal_rows::FIELD)? as usize),
+            rows: decals.rows(),
+            runs,
+        });
+    }
+    Ok(out)
 }
 
 /// Stream `map` with the scenario's patches applied into `out` (at its
@@ -443,6 +511,8 @@ fn write_snapshot<R: Read + Seek>(
     if let Some(reason) = &changes.level_refusal {
         return Err(Error::Declined(reason.clone()));
     }
+    let decals = decal_writes(map, &scenario.decals)?;
+    let metadata = map.metadata_space();
     let first = map.strings().len();
     let mut editor = map.edit();
     // New string IDs first: the patches already hold their values.
@@ -552,6 +622,30 @@ fn write_snapshot<R: Read + Seek>(
             None => editor.patch_metadata(g.pair, &pair)?,
             Some(space) => editor.patch_bsp(space, g.pair, &pair)?,
         }
+    }
+    // The structures' own lists of the decals. What an earlier save moved
+    // to the ordinary metadata is written there.
+    for d in &decals {
+        let mut put = |at: u32, bytes: &[u8]| match metadata.filter(|m| at >= m.virtual_base) {
+            Some(_) => editor.patch_metadata(at, bytes),
+            None => editor.patch_bsp(d.space, at, bytes),
+        };
+        for (at, run) in &d.runs {
+            put(*at, run)?;
+        }
+        let bytes = d.rows.concat();
+        let (home, room) = d.home;
+        let at = if d.rows.len() <= room {
+            if !bytes.is_empty() {
+                put(home, &bytes)?;
+            }
+            home
+        } else {
+            editor.append_metadata(&bytes, 16)?
+        };
+        let mut pair = (d.rows.len() as u32).to_le_bytes().to_vec();
+        pair.extend_from_slice(&at.to_le_bytes());
+        editor.patch_bsp(d.space, d.pair, &pair)?;
     }
     // A tag that grew (a bitmap with images or sequences added): its raw
     // blocks first, their pointers written into the copy, then the copy

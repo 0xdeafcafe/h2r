@@ -751,8 +751,8 @@ pub static BLOCKS: &[BlockDef] = &[
         }),
         fields: &[
             f("palette index", 0x00, I16, PaletteIndex, true, "V: below the palette count on disc; C"),
-            f("yaw", 0x02, U8, Plain, true, "C: a signed byte, 127 is half a turn; the way the surface faces"),
-            f("pitch", 0x03, U8, Plain, true, "C: a signed byte, 127 is half a turn"),
+            f("yaw", 0x02, U8, Plain, true, "V: a signed byte, 127 is half a turn; with the pitch, the way into the surface"),
+            f("pitch", 0x03, U8, Plain, true, "V: a signed byte, 127 is a quarter turn"),
             f("position", 0x04, Vec3, Position, true, "V: inside the level; C"),
         ],
         remove_refusal: None,

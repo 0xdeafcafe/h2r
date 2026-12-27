@@ -314,6 +314,8 @@ fn brush_of(
         keep: if clear > 0.0 { app.desk_mut().brush_keeps(clear) } else { Vec::new() },
         water: if flag(p, "water", careful)? { app.desk_mut().brush_water().map_err(refused)? } else { Water::default() },
         plants,
+        // An area is laid from above: decals too lie on the ground in it.
+        marks: false,
     };
     brush.problem().map_or(Ok(brush), |why| Err(invalid(why)))
 }

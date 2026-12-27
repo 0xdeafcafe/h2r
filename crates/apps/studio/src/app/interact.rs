@@ -1831,6 +1831,7 @@ impl App {
                             .ok_or("the block has no palette")?;
                         let o = f.offset as usize;
                         entry[o..o + 2].copy_from_slice(&slot.index.to_le_bytes());
+                        self.session.lay_on_surface(kind, &mut entry, *at);
                     }
                     PlaceBy::Reference(offset) => {
                         let o = offset as usize;
