@@ -441,17 +441,21 @@ fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
     return 1.0 - exp(-EXPOSURE * max(sun * octaves + open_sky, 0.0));
 }
 
-// The stored colour `c` of a cloud seen along `dir`, whose like in the
-// open is `white` (`white_of`), with its luma held under `tone_cap` (none
-// with no cube), its hue kept.
-fn tone_capped(c: vec3f, dir: vec3f, white: f32) -> vec3f {
+// The stored colour of a cloud's light `x` seen along `dir`, whose like in
+// the open is `white` (`white_of`), with its luma held under `tone_cap`
+// (none with no cube). What the cap rolls off is a rim against the sun: it
+// takes the light's own hue, so a low sun's lining is gold and not white.
+fn tone_capped(x: vec3f, dir: vec3f, white: f32) -> vec3f {
+    let c = tone(x);
     if !sky_valid() {
         return c;
     }
     let cap = tone_cap(dir);
     let scaled = c * min(1.0, cap / max(white, 1e-5));
     let l = luma_of(scaled);
-    return scaled * (capped_luma(l, cap) / max(l, 1e-5));
+    let held = capped_luma(l, cap);
+    let own = hue_of(sqrt(max(x, vec3f(0.0))));
+    return mix(scaled / max(l, 1e-5), own, smoothstep(0.6 * cap, cap, l)) * held;
 }
 
 // The haze's share of a cloud `dist` world units away, for a march
@@ -1423,7 +1427,7 @@ fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32,
     // `paint` to the painted tones at its place on the ramp. The haze takes
     // its share of that colour to the painted sky along the ray.
     let h = haze(dist, reach);
-    let volumetric = squeeze(tone_capped(tone(light / gathered), dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
+    let volumetric = squeeze(tone_capped(light / gathered, dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
     let graded = mix(volumetric, painted(ramp_at(lit / gathered), dir, cos_sun), cp.light3.w);
     let colour = mix(graded, haze_colour(dir), h);
     // The cover also fades below the fade's elevation at the horizon, so
@@ -1502,7 +1506,7 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
     // One octave: a thin sheet scatters the sun's light once.
     let white = white_of(luma_of(sun_colour()), luma_of(sky_lit), 0.0);
     let h = haze(dist, reach);
-    let colour = mix(tone_capped(tone(light), dir, white), haze_colour(dir), h);
+    let colour = mix(tone_capped(light, dir, white), haze_colour(dir), h);
     return Cirrus(colour, alpha, t);
 }
 
