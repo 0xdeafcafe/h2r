@@ -282,7 +282,7 @@ official pictures are in the repository.
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
 the level kind's glyph). The Games page's cards and the Open
-level picker's (`theme::map_card` with `MapCardLook::poster`) use
+level picker's (`kit::card::level::map_card` with `MapCardLook::poster`) use
 it; Home draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.

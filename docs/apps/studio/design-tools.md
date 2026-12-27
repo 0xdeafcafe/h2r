@@ -224,7 +224,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
 | A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
-| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `theme::segmented`, `controls::choice`, `thumbnail_grid` |
+| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `tabs::switch`, `tabs::choice`, `tile::thumbnail_grid` |
 | A length, strength or ratio | A bar: the fill is the value, the short label sits inside, the number in the text colour in its own well at the right, which the fill never runs under. A native slider carries no text on its thumb either: `theme::slider_f32` puts its value in the same well | `value_bar`, `count_bar` |
 | An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
 | A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
@@ -234,7 +234,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 | The last operation's options | A head naming it over its values, shown only while there is one | `last_op_head` |
 | One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
-| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `theme::badge` |
+| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `feedback::badge::badge` |
 
 ```
  icon_modes   icon_toolbar (groups, hairline between)      mark_badge

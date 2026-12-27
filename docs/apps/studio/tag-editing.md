@@ -161,7 +161,7 @@ bring them back, for every tag, kept in the layout's file
 
 A sound, a picture, an animation, a level, a string table, a HUD and a
 screen have a page of their own: a head, the tabs and the kind's editor
-(`ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`;
+(`ui/kit/form/header.rs`, `ui/kit/tabs/marked.rs`;
 [design-standards.md](design-standards.md#the-tag-document-grid)). Its Tag
 data, Bytes and Live tabs are the Tag screen, and its Changes tab is the
 form with the Changes pane in front.

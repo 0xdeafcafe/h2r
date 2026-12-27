@@ -3,7 +3,7 @@
 //! Dear ImGui's own widgets and draw lists, against `raw_counts.txt`. A
 //! file's count may only fall. After moving a file to the kit, lower its
 //! line (or delete it at none); `H2_KIT_COUNTS=lower` rewrites the file
-//! with every count that fell.
+//! with every count that fell. An inline comment records why a screen's drawing remains.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -87,23 +87,35 @@ pub(super) fn may_only_fall(list: &str, what: &str, fix: &str, screen: fn(&str) 
         }
     }
     let listed = std::fs::read_to_string(root.join(list)).unwrap();
-    let allowed: BTreeMap<String, usize> = listed
+    let allowed: BTreeMap<String, (usize, &str)> = listed
         .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let (n, name) = l.trim().split_once(' ').expect("a count, then a file");
-            (name.trim().to_owned(), n.parse().expect("a count"))
+        .filter_map(|line| {
+            let (entry, why) = line.split_once('#').unwrap_or((line, ""));
+            let entry = entry.trim();
+            if entry.is_empty() {
+                return None;
+            }
+            let (n, name) = entry.split_once(' ').expect("a count, then a file");
+            Some((name.trim().to_owned(), (n.parse().expect("a count"), why.trim())))
         })
         .collect();
+    let limit = |name: &str| allowed.get(name).map_or(0, |(count, _)| *count);
     let more: Vec<String> = now
         .iter()
-        .filter(|(name, lines)| lines.len() > allowed.get(*name).copied().unwrap_or(0))
-        .map(|(name, lines)| format!("{name}: {} {what}, {} allowed, on lines {lines:?}", lines.len(), allowed.get(name).copied().unwrap_or(0)))
+        .filter(|(name, lines)| lines.len() > limit(name))
+        .map(|(name, lines)| format!("{name}: {} {what}, {} allowed, on lines {lines:?}", lines.len(), limit(name)))
         .collect();
     assert!(more.is_empty(), "{fix}: {more:#?}");
     if std::env::var("H2_KIT_COUNTS").is_ok_and(|v| v == "lower") {
         let head: String = listed.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
-        let rows: String = now.iter().map(|(name, lines)| format!("{} {name}\n", lines.len())).collect();
+        let rows: String = now.iter().map(|(name, lines)| {
+            let why = allowed.get(name).map_or("", |(_, why)| *why);
+            if why.is_empty() {
+                format!("{} {name}\n", lines.len())
+            } else {
+                format!("{} {name} # {why}\n", lines.len())
+            }
+        }).collect();
         std::fs::write(root.join(list), head + &rows).unwrap();
     }
 }

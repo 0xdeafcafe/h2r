@@ -48,7 +48,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Rows | Global bar 32 high, viewport strip 34 high, both with 12 at each end |
 | Spacing | 8 between ordinary controls, 4 between segments. Group divider 1 × 16 with 8 on each side |
 | Focus | A 2 pt inset accent outline follows the control’s radius |
-| Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`theme::press_box`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
+| Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`kit::touch::touch`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
 | Radius | Tag data wells and their focus rings have square corners. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
 | Floating surfaces | Menus, combo lists and tooltips have 12 × 8 pt padding and the same 1 pt bevel as dialogs |
 
@@ -57,7 +57,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 Every menu draws one row, `theme::menu_row`: the bar dropdowns and
 viewport popovers as rich menus (`ui/kit/menu/rich.rs` `rich_menu`,
 `rich_rows`, `rich_row`), and every other menu item, a right-click menu's
-or a ⋯ menu's, as a `theme::MenuEntry` (or `theme::menu_item`). A row is
+or a ⋯ menu's, as a `menu::rich::MenuEntry` (or `menu::rich::menu_item`). A row is
 44 pt tall (30 without an explainer) and reads left to right:
 
 ```text
@@ -343,7 +343,7 @@ step under the starters and in the **Build map** tooltip.
 | Control | Takes its reason from |
 |---|---|
 | A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
-| A menu item | `theme::menu_item(ui, label, key, selected, why)` |
+| A menu item | `menu::rich::menu_item(ui, label, key, selected, why)` |
 | A catalogue row (bar menus, Content, command pane) | its `when` and `catalogue::off` |
 | A system menu item (macOS) | `State::why`, set as the item's tooltip |
 
@@ -416,7 +416,7 @@ The shared controls draw through it:
 | button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
 | `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
 | tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |
-| segments (`theme::segmented`, `drawer::segments`) | underline or pill slides under the labels (`Layers`) |
+| segments (`tabs::switch`) | underline or pill slides under the labels (`Layers`) |
 | a menu row's switch | knob slides, track fills (`ANIM_SWITCH`) |
 | checkbox, combo, splitters | fill, border, rule |
 | field rows (`fields::hierarchy::row_backdrop`), Bytes cells | hover fill, cell outline |

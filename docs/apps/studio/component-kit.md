@@ -95,7 +95,8 @@ Colour never says a thing alone: there is an icon, a word or a mark with it.
 
 The frame, active tab, section, button and status ramps use the stops below.
 Floating cards and picture overlays use translucent fills and an inset light
-edge. Popups cast a soft shadow. Control corners are square.
+edge. Popups cast a soft shadow. Controls, caption badges and status plates
+have square corners. A status dot retains its circular mark.
 
 ## Drawing and implementation
 
@@ -570,6 +571,11 @@ by `run::axes` and `run::typed`.
 
 ## A flat picture
 
+`card::picture` supplies the square backing, border, crop and texture
+placement. It also draws fixed-height loading and failure surfaces.
+The About and Problems photo uses `card::captioned::Captioned` for the
+same fitted picture with a caption band.
+
 `Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that
 are taken hold of: a HUD, a menu. The page describes the parts (a box in the
 picture's pixels, a name, why it can't move or be sized), keeps a `View` (the
@@ -750,6 +756,12 @@ without a note, and finds the buttons under it at one place. Each pane that
 follows the game has such a test of its own.
 
 ## The plot
+
+`plot::Canvas` and `plot::Stroke` paint sampled traces for the kit plot,
+function curves, sculpt falloff and Director pace. Screens supply values
+and their domain-specific marks. Sound and tag previews share the signed
+peak band in `waveform::Band`. Its playback painter draws the selection
+and playhead over the same bounds.
 
 One measure against steps or time, as a line with round values at its left. Code:
 `crates/apps/studio/src/ui/kit/plot.rs`. The page keeps which point is picked;
@@ -1015,6 +1027,14 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 | Animation graph | The creature moves through the graph, the live state lit |
 
 
+## Dialog commands
+
+`menu::dialog_foot_buttons` lays out the supplied kit buttons and maps
+Enter or Escape to the actions the caller gives it. The buttons carry
+their full labels, tips and disabled reasons. Idle lists and job notices
+share the kit's feedback surfaces, while a screen supplies the message
+and decides when to show it.
+
 ## Checks
 
 `headless/system_sheet.rs` contains two checks. `studio_component_sheet_2x`
@@ -1043,7 +1063,8 @@ The other 2× fixtures use the same directory and keep the 1× files.
   comments, quoted samples and test code. Native and browser sources
   follow the same rule.
 - The draw-list and tooltip counts in `ui/kit/raw.rs` and `ui/kit/told.rs`
-  track drawing and tooltip call sites. Give a caller-supplied tooltip
+  track drawing and tooltip call sites. Each retained drawing file has a
+  reason in `ui/kit/raw_counts.txt`. Give a caller-supplied tooltip
   where the control is drawn, or name its source on that line with `// tip:`.
 - A box means that a value can be changed. `ui/kit/never.rs` checks for
   empty choices and fields that can never be edited. Draw these with
