@@ -18,7 +18,7 @@ pub(crate) static HELP: Help = Help {
     commands: &[],
     options: &[
         ("--group <coll|phmo>", "pick one when the name exists as both"),
-        ("--obj <FILE>", "write the geometry as a Wavefront OBJ (needs one group)"),
+        ("--obj <FILE>", "write the geometry as a Wavefront OBJ, marked as built from your disc (needs one group)"),
         ("--force", "replace an existing --obj file"),
         ("--all", "check every coll and phmo tag in MAP, or in every disc map with all; exit 1 if any fails"),
         ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
@@ -174,10 +174,13 @@ fn out_parts(path: &Path) -> Result<(PathBuf, Vec<String>)> {
     Ok((root, parts))
 }
 
+/// Writes `text`, geometry of the disc, with the mark that says so
+/// (docs/apps/studio/structure-pack.md, "Built from your disc").
 fn write_obj(path: &Path, text: &str, force: bool) -> Result<()> {
     let (root, parts) = out_parts(path)?;
-    let written = OutDir::new(root, force)?.write(&parts, text.as_bytes())?;
-    println!("wrote {} ({} bytes)", written.display(), text.len());
+    let obj = content::disc_mark::seal_obj(text.as_bytes());
+    let written = OutDir::new(root, force)?.write(&parts, &obj)?;
+    println!("wrote {} ({} bytes)", written.display(), obj.len());
     Ok(())
 }
 
@@ -409,6 +412,9 @@ mod output_tests {
         assert!(write_obj(&base.join("link").join("m.obj"), "x", true).is_err());
         assert!(!real.join("m.obj").exists());
         assert!(write_obj(&base.join("fresh").join("m.obj"), "x", false).is_ok());
+        let written = std::fs::read(base.join("fresh").join("m.obj")).unwrap();
+        assert!(content::disc_mark::holds(&written), "it says it is the disc's");
+        assert!(written.ends_with(b"\nx"));
         assert!(write_obj(&base.join("fresh").join("m.obj"), "y", false).is_err());
         assert!(out_parts(Path::new("a/../b.obj")).is_err());
         std::fs::remove_dir_all(&base).unwrap();
