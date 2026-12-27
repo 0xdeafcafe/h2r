@@ -161,7 +161,7 @@ fn a_renderer_that_does_not_start_gives_the_old_one_back() {
     assert!(why.contains("renderer ended") && why.contains("from before the build runs again"), "{why}");
     assert_eq!((shade(&r["before"]), &r["after"]), (40, &Value::Null));
     let kept = rig.root().join("target/release/level-view-before");
-    assert_eq!(rig.app.rebuild.run_instead(Part::Renderer), Some(kept.as_path()));
+    assert_eq!(rig.runs_instead(Part::Renderer), Some(kept.canonicalize().unwrap()));
     assert_eq!(rig.app.rebuild.run_instead(Part::Game), None, "the game's next start is its own");
     assert!(rig.app.pairing.level_view.shows(rig.app.session.world_rev()));
 }
