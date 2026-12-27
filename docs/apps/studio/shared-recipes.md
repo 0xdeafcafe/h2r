@@ -186,7 +186,11 @@ Tests: `a_map_is_published_by_its_recipe_without_the_map`,
 3. puts the shared copy in the lobby when the host picks a working map that
    has a current one (`starter_map::shared::copy_of`), and otherwise says
    `Share this map in Studio to host it.` Until then the host picks the copy
-   itself, under Mods.
+   itself, under Mods;
+4. sees that the copy is on Live before anyone joins. A Forge map variant is
+   sent unlisted by the host's game when a lobby picks it; a shared map is
+   sent by hand, with `h2 live maps publish DIR --unlisted`, and a joiner is
+   told it is not published until then.
 
 The browser has no `MapGate`, so it joins no such map.
 

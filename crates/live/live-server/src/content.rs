@@ -60,8 +60,8 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use content::Manifest;
-use content::map_recipe::MapRecipe;
+use ::content::Manifest;
+use ::content::map_recipe::MapRecipe;
 use futures_util::StreamExt;
 use live_proto::disc_mark::{self, Way};
 use live_proto::maps::{

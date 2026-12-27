@@ -61,7 +61,7 @@ pub(crate) static HELP: Help = Help {
         ("PUBLISH OPTIONS", &[
             ("--category <C>", "gameplay, weapons, vehicles, visuals, maps or other"),
             ("--source-url <URL>", "where the package came from; mod.toml gives it too"),
-            ("--unlisted", "keep it out of the lists: found by its map id, as a lobby on it gives"),
+            ("--unlisted", "in no list: only its map id finds it, as a lobby on it does"),
         ]),
         ("IMPORT OPTIONS", &[
             ("--base <MAP>", "the disc map the mod is built on"),
