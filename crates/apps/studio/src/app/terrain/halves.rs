@@ -348,6 +348,7 @@ pub(super) mod tests {
         let t = Temp::new("terrain-halves-grip");
         let mut app = yard(&t);
         hill(&mut app, [20.0, -20.0]);
+        let before = weapons(&app);
         mirror(&mut app);
         assert!(near(weapons(&app)[1], [-6.0, 5.0, 0.05]), "{:?}", weapons(&app));
         for which in ["start", "end"] {
@@ -355,15 +356,18 @@ pub(super) mod tests {
             let grip = app.terrain.grips().into_iter().find(|g| g.which == which).unwrap();
             app.desk_mut().terrain_adjust(which, [0.0, grip.at[1], grip.at[2]]).unwrap();
         }
-        assert_eq!(weapons(&app).len(), 2);
-        assert!(near(weapons(&app)[1], [-10.0, 5.0, 0.05]), "{:?}", weapons(&app));
+        let adjusted = weapons(&app);
+        assert_eq!(adjusted.len(), 3);
+        // The first weapon now stands on the line and is kept once.
+        assert_eq!(&adjusted[..2], before.as_slice());
+        assert!(near(adjusted[2], [-10.0, 5.0, 0.05]), "{adjusted:?}");
         let grip = app.terrain.grips()[0];
         app.desk_mut().terrain_grip(grip.which, grip.at);
         app.desk_mut().terrain_drag([5.0, grip.at[1], grip.at[2]]);
         assert!(app.desk_mut().terrain_drop());
-        assert!(near(weapons(&app)[1], [-10.0, 5.0, 0.05]), "{:?}", weapons(&app));
+        assert_eq!(weapons(&app), adjusted);
         app.desk_mut().terrain_undo_redo(true);
-        assert!(near(weapons(&app)[1], [10.0, 5.0, 0.05]), "{:?}", weapons(&app));
+        assert_eq!(weapons(&app), before);
     }
 
     #[test]
