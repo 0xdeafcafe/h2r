@@ -66,6 +66,19 @@ pub struct PadSample {
     pub rt: f32,
 }
 
+impl PadSample {
+    /// The controller `s` as it is: how far each stick and trigger is over.
+    pub fn of(s: &HostPadState) -> Self {
+        Self {
+            buttons: HostButton::ALL.into_iter().filter(|b| s.buttons.contains(*b)).map(pad_name).collect(),
+            left: [s.left_stick.0, s.left_stick.1],
+            right: [s.right_stick.0, s.right_stick.1],
+            lt: s.left_trigger,
+            rt: s.right_trigger,
+        }
+    }
+}
+
 /// The devices as one UI frame read them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
@@ -284,9 +297,9 @@ fn params(step: PadStep) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The agent's step for a host pad state: the held buttons by name.
-pub fn pad_step(s: &HostPadState) -> PadStep {
-    let name = |b: HostButton| match b {
+/// A button's name on the game's pad (`agent_proto::pad::PAD_BUTTONS`).
+fn pad_name(b: HostButton) -> &'static str {
+    match b {
         HostButton::South => "a",
         HostButton::East => "b",
         HostButton::West => "x",
@@ -301,17 +314,18 @@ pub fn pad_step(s: &HostPadState) -> PadStep {
         HostButton::DpadDown => "down",
         HostButton::DpadLeft => "left",
         HostButton::DpadRight => "right",
-    };
+    }
+}
+
+/// The agent's step for a host pad state: the held buttons by name.
+pub fn pad_step(s: &HostPadState) -> PadStep {
+    let pad = PadSample::of(s);
     PadStep {
-        buttons: HostButton::ALL
-            .into_iter()
-            .filter(|b| s.buttons.contains(*b))
-            .map(|b| name(b).to_owned())
-            .collect(),
-        left: [s.left_stick.0, s.left_stick.1],
-        right: [s.right_stick.0, s.right_stick.1],
-        lt: (s.left_trigger > 0.0).then_some(s.left_trigger),
-        rt: (s.right_trigger > 0.0).then_some(s.right_trigger),
+        buttons: pad.buttons.iter().map(|b| (*b).to_owned()).collect(),
+        left: pad.left,
+        right: pad.right,
+        lt: (pad.lt > 0.0).then_some(pad.lt),
+        rt: (pad.rt > 0.0).then_some(pad.rt),
         ..Default::default()
     }
 }

@@ -116,7 +116,7 @@ fn playing(cx: &mut Cx<'_, '_>, kind: Kind, [w, h]: [f32; 2]) {
     let at = [x + ((w - shape[0]) * 0.5).round(), y + size::PANE_TOOLS + ((room[1] - shape[1]) * 0.5).round()];
     ui.set_cursor_screen_pos(at);
     let tip = Tip::new("The running game", "A click gives it the keys, the mouse and the controller. Escape takes them back");
-    let hit = Stage { id: "tag-try-game", tip, picture: texture, icon: icon(kind), words: &words, busy }.show(ui, shape);
+    let hit = Stage { id: "tag-try-game", tip, picture: texture, icon: icon(kind), words: &words, busy }.show_as(ui, shape, &[], None);
     if texture.is_some() && !busy && !popped {
         game_view::play_input(ui, cx.app, hit.touch.hovered, at, shape);
     }

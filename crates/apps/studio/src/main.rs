@@ -992,6 +992,7 @@ impl Win {
             return;
         }
         self.studio.play.update(app);
+        self.pads.hold(self.game.as_ref().is_some_and(|g| g.side.window.has_focus()));
         self.draw_game(app);
     }
 
@@ -1079,8 +1080,10 @@ impl Win {
             self.studio.service_hidden(app);
             return Ok(false);
         }
+        let front = self.window.has_focus();
+        self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()));
         let io = main_ctx(&mut self.ctx)?.io_mut();
-        self.pads.feed(self.window.has_focus(), studio::pads::taken(app), |key, down, v| {
+        self.pads.feed(front, studio::pads::taken(app), |key, down, v| {
             io.add_key_analog_event(key, down, v);
         });
         self.platform
