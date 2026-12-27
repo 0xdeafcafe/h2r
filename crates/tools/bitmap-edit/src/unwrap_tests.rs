@@ -102,6 +102,18 @@ fn a_picture_that_repeats_is_the_same_place_on_every_copy() {
 }
 
 #[test]
+fn a_piece_over_more_copies_than_one_has_no_lines_inside_it() {
+    // The picture twice each way: each half lies on a copy of its own.
+    let u = Unwrap::new(square([0, 1], 0.0, 1.0, [0.0, 0.0], 2.0).to_vec());
+    assert_eq!(u.pieces(), 1);
+    for lay in [Lay::OnPicture, Lay::AsItIs] {
+        assert_eq!(u.piece_outline(0, lay).len(), 4);
+        assert_eq!(u.outline(0, Lines::Pieces, lay).len(), 4);
+        assert_eq!(u.face_outline(0, lay).len(), 3);
+    }
+}
+
+#[test]
 fn triangles_of_one_name_are_one_face() {
     let u = Unwrap::new(square([5, 5], 0.0, 1.0, [0.0, 0.0], 1.0).to_vec());
     let lines = u.face_outline(1, Lay::OnPicture);
