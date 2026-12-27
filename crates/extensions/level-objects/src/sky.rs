@@ -894,8 +894,9 @@ mod tests {
         assert!(!halo1_sky(None));
     }
 
-    /// A part whose shader is a painted cloud layer fades over the band
-    /// while the volumetric layer draws and the toggle is on; the others
+    /// A part whose shader is a painted cloud layer fades while the
+    /// volumetric layer draws and the toggle is on: over the band where the
+    /// layer keeps it, else all over the sky. The others
     /// draw whole. Coagulation's sky (`h2 tags coagulation`): the cloud
     /// cover is its own `two_alpha_clouds` shader beside the stars dome,
     /// the ring, the fog band, the glow and the moons; the tag lists its
@@ -916,10 +917,13 @@ mod tests {
         assert!(section.hides(0xe000_0004, &hidden));
         assert!(!section.hides(0xe000_0003, &hidden) && !section.hides(0xe000_0004, &[]));
         let painted = vec![0xe1a0_0003];
-        let layer = sky_clouds::SkyClouds::default();
+        let layer = sky_clouds::SkyClouds { keep_painted: true, ..Default::default() };
         let band = sky_clouds::band_sines(&layer);
         let faded = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&layer), n));
         assert_eq!(faded, [((2, 3), band)], "the cloud cover alone fades");
+        let gone = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&Default::default()), n));
+        let [((2, 3), nowhere)] = gone[..] else { panic!("the cloud cover alone gives way: {gone:?}") };
+        assert!([-1.0, 0.0, 0.5, 1.0].iter().all(|up| sky_clouds::painted_share(nowhere, *up) == 0.0), "none of it is left where the layer does not keep it");
         assert!(faded_parts(&section, |n| sky_clouds::fade_band(true, false, &painted, Some(&layer), n)).is_empty(), "toggle off: both draw whole");
         assert!(faded_parts(&section, |n| sky_clouds::fade_band(false, true, &painted, Some(&layer), n)).is_empty(), "no volumetric layer: the painted clouds draw whole");
     }
