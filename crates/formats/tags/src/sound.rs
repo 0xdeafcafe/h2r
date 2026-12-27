@@ -545,6 +545,18 @@ impl Gestalt {
         p: &Permutation,
         r: &mut dyn ResourceReader,
     ) -> Result<Option<MouthSpan>> {
+        Ok(self.mouth_held(h, p, r)?.map(|(span, _)| span).filter(|span| !span.curve.is_empty()))
+    }
+
+    /// [`Self::mouth_span`] with the facial sequence beside the curve, for a
+    /// copy of all a permutation has: either may be empty. `Ok(None)` when
+    /// the permutation names no descriptor.
+    pub fn mouth_held(
+        &self,
+        h: &SoundHeader,
+        p: &Permutation,
+        r: &mut dyn ResourceReader,
+    ) -> Result<Option<(MouthSpan, Vec<u8>)>> {
         if h.extra_info == u16::MAX {
             return Ok(None);
         }
@@ -597,14 +609,21 @@ impl Gestalt {
         let curve = data
             .get(start..start.saturating_add(u32_at(d, 4) as usize))
             .ok_or(Error::Invalid("a mouth curve runs outside the extra-info data"))?;
+        let facial = match (u32_at(d, 8) as usize, u32_at(d, 12) as usize) {
+            (_, 0) => &[][..],
+            (at, len) => data
+                .get(at..at.saturating_add(len))
+                .ok_or(Error::Invalid("a facial sequence runs outside the extra-info data"))?,
+        };
         // The data buffer's own offset in the resource, then the curve's in it.
         let offset = 0x18 + e.locators[0].offset + start as u32;
-        Ok((!curve.is_empty()).then(|| MouthSpan {
+        let span = MouthSpan {
             resource: e.pointer,
             resource_size: e.size,
             offset,
             curve: curve.to_vec(),
-        }))
+        };
+        Ok(Some((span, facial.to_vec())))
     }
 }
 

@@ -201,6 +201,9 @@ impl Side {
         if button(ui, "lips-revert", name, does, Icon::Undo, off.or(own)) {
             act(app, &Act::Revert {});
         }
+        if s.copied {
+            words_in(ui, "Many levels share this sound's mouth. What is drawn here is your package's own copy of it, and Save keeps it there.");
+        }
         let long = lips::secs(s.ticks() as f64);
         if s.length - long > 0.5 {
             words_in(ui, &format!("The mouth ends at {long:.2} s, before the sound does: the game shuts it there."));

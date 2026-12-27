@@ -12,7 +12,11 @@
 //! ([`Place::Package`]): Save writes it into the package Studio saves to
 //! ([`App::mouths_keep`]), `sources/mouths/<sound>.mouth.yaml` and a `raw`
 //! patch of the sound, and the level's build puts it beside the sound's
-//! audio (`workspace::import::give_mouths`).
+//! audio (`workspace::import::give_mouths`). So is a curve that is in a
+//! shared cache, which the editor never writes and a build has not got: the
+//! package has a copy of every mouth of that sound, facial sequences and
+//! all ([`Mouths::whole`]), with what is drawn in it. Drawn back to what the
+//! sound came with, the copy goes.
 //!
 //! The edits live here until the map is saved; each is
 //! one step of its sound's document beside the sound's own writes, numbered
@@ -21,15 +25,12 @@
 //! patterns"). `sound.mouth`'s `undo` takes the last redraw of the shown
 //! map, any sound ([`App::sound_mouth_undo`]).
 //!
-//! **What is refused, by name.** Over a curve the sound came with
-//! ([`check_writable`]): one whose extra-info resource is in another cache
-//! file (the editor never writes those). For a take without one
+//! **What is refused, by name.** For a curve that goes into the package
 //! ([`App::sound_mouth_room`]): a sound of a class the game moves no mouth
 //! for, one that is set to use none, one with more takes than the game has
-//! mouths for, a take that is too long, has no sound or does not decode, a
-//! sound with a mouth in a shared cache already, and one whose audio the
-//! package replaces (that brings its own mouth). For both: a curve of
-//! another length, and a map that is browsed, not open.
+//! mouths for, a take that is too long, has no sound or does not decode, and
+//! one whose audio the package replaces (that brings its own mouth). For
+//! any: a curve of another length, and a map that is browsed, not open.
 //!
 //! `from_sound` ([`envelope`]) is our own generator and claims
 //! nothing about how the retail curves were made: the RMS of each 30 Hz
@@ -44,12 +45,12 @@ use map::{FourCC, ResourceFile, TagId};
 use scenario_edit::{GeometryChanges, RawPatch};
 use sound_edit::Mouths;
 use sound_edit::lipsync;
-use sound_edit::mouths::{EXTENSION, MOST_TICKS};
+use sound_edit::mouths::{EXTENSION, MOST_TICKS, TakeMouth};
 use tag_writers::sounds::mouth::MOST_PERMUTATIONS;
 use tags::sound::{MOUTH_HZ, MouthSpan};
 
 use super::audition::{Clip, SoundError};
-use super::lips::{Sheet, file_stem};
+use super::lips::{Sheet, file_stem, refused};
 use super::music::write_file;
 use super::tag_doc::TagDoc;
 use super::{App, edit_lines, package_doc};
@@ -69,16 +70,17 @@ type Slot = (String, TagId, usize, usize);
 pub(super) enum Place {
     /// Over the one the sound came with, where that is stored.
     Map(MouthSpan),
-    /// Into the package Studio saves to: the sound came without one. A
-    /// curve that never opens is no mouth.
-    Package { ticks: usize },
+    /// Into the package Studio saves to: the sound came without one, and
+    /// a curve that never opens is no mouth; or it `came` with this one, in
+    /// a shared cache.
+    Package { ticks: usize, came: Option<Arc<[u8]>> },
 }
 
 impl Place {
     fn ticks(&self) -> usize {
         match self {
             Self::Map(span) => span.curve.len(),
-            Self::Package { ticks } => *ticks,
+            Self::Package { ticks, .. } => *ticks,
         }
     }
 
@@ -91,7 +93,7 @@ impl Place {
     fn check(&self, curve: &[u8]) -> Result<(), String> {
         match self {
             Self::Map(span) => check_writable(span, curve),
-            Self::Package { ticks } => check_length(*ticks, curve),
+            Self::Package { ticks, .. } => check_length(*ticks, curve),
         }
     }
 }
@@ -508,30 +510,38 @@ impl App {
     }
 
     /// Where the permutation's curve goes: over the one it came with, or
-    /// into the package for one that came without. Refused with the reason
-    /// when the game would move no mouth to it.
+    /// into the package for one that came without or has it in a shared
+    /// cache. Refused with the reason when the game would move no mouth to
+    /// it.
     pub(super) fn sound_mouth_room(
         &mut self,
         id: TagId,
         range: usize,
         permutation: usize,
     ) -> Result<Place, SoundError> {
+        let mut came = None;
         if self.sound_mouth_stored(id, range, permutation)?.is_some()
             && let Some((span, _)) = self.sound_mouth_place(id, range, permutation)?
         {
-            return Ok(Place::Map(span));
+            if span.resource.file == ResourceFile::Local {
+                return Ok(Place::Map(span));
+            }
+            came = Some(Arc::from(span.curve));
         }
         if let Some(why) = self.sound_mouth_never(id)? {
             return Err(SoundError::Refused(why));
         }
         if let Some(given) = self.sound_mouth_given(id, range, permutation)? {
-            return Ok(Place::Package { ticks: given.len() });
+            return Ok(Place::Package { ticks: given.len(), came });
+        }
+        if let Some(came) = came {
+            return Ok(Place::Package { ticks: came.len(), came: Some(came) });
         }
         let clip = self.sound_clip(id, range, permutation)?;
         let ticks = lipsync::ticks(clip.frames(), clip.rate);
         match ticks {
             0 => Err(SoundError::Refused("This take has no sound for a mouth to move to".into())),
-            1..=MOST_TICKS => Ok(Place::Package { ticks }),
+            1..=MOST_TICKS => Ok(Place::Package { ticks, came: None }),
             _ => Err(SoundError::Refused(format!(
                 "This take is {} seconds long: the game counts a mouth of {} at the most",
                 ticks / lipsync::HZ as usize,
@@ -561,8 +571,7 @@ impl App {
         spoken(self.shown_tags()).contains(&class)
     }
 
-    /// Why no take of sound `id` that came without a mouth can be given
-    /// one.
+    /// Why the package can give no take of sound `id` a mouth.
     pub(super) fn sound_mouth_never(&mut self, id: TagId) -> Result<Option<String>, SoundError> {
         let doc = self.shown_tags();
         let tag = doc.tag(id).ok_or_else(|| SoundError::Failed("no such tag".into()))?;
@@ -592,14 +601,14 @@ impl App {
                 "The sound has {takes} takes, and the game has mouths for {MOST_PERMUTATIONS} of one sound"
             )));
         }
-        if let Some(file) = self.sound_mouths_file(id)?.filter(|file| *file != ResourceFile::Local) {
-            return Ok(Some(format!(
-                "The mouths of the sound's other takes are in the shared cache {file:?}, which the level's build cannot read to put this one beside them"
-            )));
-        }
         let package = self.write_target_name();
         let kept = self.sound_kept(id, &package).map_err(SoundError::Failed)?;
         Ok(kept.replaced.map(|file| replaced(&package, &file)))
+    }
+
+    /// Whether sound `id` has its mouths in a shared cache.
+    pub(super) fn sound_mouths_shared(&mut self, id: TagId) -> Result<bool, SoundError> {
+        Ok(self.sound_mouths_file(id)?.is_some_and(|file| file != ResourceFile::Local))
     }
 
     /// The curve the package Studio saves to gives the permutation.
@@ -611,7 +620,10 @@ impl App {
     ) -> Result<Option<Arc<[u8]>>, SoundError> {
         let package = self.write_target_name();
         let kept = self.sound_kept(id, &package).map_err(SoundError::Failed)?;
-        Ok(kept.mouths.get(range, permutation).filter(|c| opens(c)).map(Into::into))
+        // A shut one is no mouth, but for a line that would have its own.
+        let whole = kept.mouths.whole;
+        let given = kept.mouths.get(range, permutation);
+        Ok(given.filter(|c| if whole { !c.is_empty() } else { opens(c) }).map(Into::into))
     }
 
     /// The curve at `place` with nothing drawn: as the map stores it, or as
@@ -625,9 +637,9 @@ impl App {
     ) -> Result<Arc<[u8]>, SoundError> {
         match place {
             Place::Map(span) => Ok(span.curve.as_slice().into()),
-            Place::Package { ticks } => {
+            Place::Package { ticks, came } => {
                 let given = self.sound_mouth_given(id, range, permutation)?;
-                Ok(given.unwrap_or_else(|| vec![0; *ticks].into()))
+                Ok(given.or_else(|| came.clone()).unwrap_or_else(|| vec![0; *ticks].into()))
             }
         }
     }
@@ -697,6 +709,7 @@ impl App {
     fn mouths_put(&mut self, id: TagId, package: &str, slots: &[Slot]) -> Result<(), String> {
         let tag = edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, path)| path).to_owned();
+        let own = self.sound_mouths_copied(id).map_err(refused)?;
         let sounds = self.sounds_kept(package)?;
         let kept = sounds.of(&path)?;
         if let Some(file) = &kept.replaced {
@@ -704,9 +717,21 @@ impl App {
         }
         let source = kept.source.unwrap_or_else(|| sounds.free(&path));
         let mut mouths = (*kept.mouths).clone();
+        let there = |mouths: &Mouths, t: &TakeMouth| mouths.takes.iter().any(|m| (m.range, m.permutation) == (t.range, t.permutation));
+        if let Some(own) = &own {
+            mouths.whole = true;
+            let more: Vec<_> = own.iter().filter(|t| !there(&mouths, t)).cloned().collect();
+            mouths.takes.extend(more);
+            mouths.takes.sort_by_key(|t| (t.range, t.permutation));
+        }
         for slot in slots {
-            let drawn = self.audition.mouth.edits.get(slot).map(|e| e.drawn.clone());
-            mouths.put(slot.2, slot.3, drawn.as_deref().filter(|c| opens(c)));
+            let Some(e) = self.audition.mouth.edits.get(slot) else { continue };
+            // Over one it came with, a shut mouth is said.
+            let said = matches!(&e.place, Place::Package { came: Some(_), .. }) || opens(&e.drawn);
+            mouths.put(slot.2, slot.3, said.then_some(&*e.drawn));
+        }
+        if own.is_some_and(|own| own == mouths.takes) {
+            mouths.takes.clear();
         }
         let some = !mouths.takes.is_empty();
         if some {
@@ -736,6 +761,25 @@ impl App {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// Every mouth sound `id` has in a shared cache, with the facial
+    /// sequences; none when they are in the map, or it has none.
+    fn sound_mouths_copied(&mut self, id: TagId) -> Result<Option<Vec<TakeMouth>>, SoundError> {
+        if !self.sound_mouths_shared(id)? {
+            return Ok(None);
+        }
+        let mut all = Vec::new();
+        let ranges: Vec<usize> = self.sound_info(id)?.ranges.iter().map(Vec::len).collect();
+        for (range, takes) in ranges.into_iter().enumerate() {
+            for permutation in 0..takes {
+                let (curve, facial) = self.sound_mouth_held(id, range, permutation)?;
+                if !curve.is_empty() || !facial.is_empty() {
+                    all.push(TakeMouth { range, permutation, curve, facial });
+                }
+            }
+        }
+        Ok(Some(all))
     }
 
     /// The audio of the sound at `path` is about to be another in `package`,

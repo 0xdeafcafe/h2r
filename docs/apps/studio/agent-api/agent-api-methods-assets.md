@@ -215,7 +215,7 @@ Notes on some:
   aside. An unvoiced permutation is given its mouth by the same calls: as
   many values as the `ticks` of `lips.view`, saved in the package that is saved to and written by the level's build.
   `written` is `{ticks, changed, edited}`. It is `REFUSED`, by
-  name, for a sound whose data is in a shared cache, a sound that can have
+  name, for a sound that can have
   no mouth ([why](../lips.md#a-line-without-a-mouth)), a curve of another
   length and a browsed map; `INVALID_PARAMS` for a value outside 0 to 1 or more than
   one of `curve`, `from_sound` and `revert`. The Lips screen
@@ -246,7 +246,9 @@ Notes on some:
   `finish {gain?, softer?}`, `speaker {who?}`. It takes the `tag`, `range` and
   `permutation` of `lips.view` too, else it works on the line shown. A take
   that came without a mouth has `by` `missing` until something draws it, and
-  `given` true: its mouth is kept in the package. A sound that can have none is
+  `given` true: its mouth is kept in the package. One whose mouth is in a
+  shared cache has `copied` true: what is drawn is kept in the package, in a
+  copy of the sound's mouths. A sound that can have none is
   `REFUSED` with the [reason](../lips.md#a-line-without-a-mouth). `lips.lines {find?, limit?}` lists the level's
   dialogue: `{tag, name, scene, who, seconds, text}`.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as

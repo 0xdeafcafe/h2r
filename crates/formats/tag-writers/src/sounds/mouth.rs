@@ -20,12 +20,14 @@ pub const MOST_PERMUTATIONS: usize = 128;
 pub const MOST_TICKS: usize = i16::MAX as usize + 1;
 
 /// A curve for one permutation of a sound: its pitch range of the sound's,
-/// its place in the range, and an aperture byte a tick.
+/// its place in the range, an aperture byte a tick, and the facial sequence
+/// beside it, empty for the one it has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Given {
     pub range: usize,
     pub permutation: usize,
     pub curve: Vec<u8>,
+    pub facial: Vec<u8>,
 }
 
 /// What one descriptor holds, as it is stored.
@@ -111,7 +113,7 @@ fn held<'a>(element: &Nested, raw: &'a [u8]) -> Result<Vec<Held<'a>>> {
 }
 
 /// Give the sound with the header `header` the curves `given`. `raw` is the
-/// bytes of its [`resource`], when it has one. The rows, the resource and
+/// bytes of its [`resource`], when it has one whose other mouths are kept. The rows, the resource and
 /// the header's indices are written; the gestalt is left to be installed.
 pub fn give(
     gestalt: &mut SoundGestalt,
@@ -158,6 +160,9 @@ pub fn give(
                 .find(|g| (g.range, g.permutation) == (range, permutation))
             {
                 mouth.curve = &new.curve;
+                if !new.facial.is_empty() {
+                    mouth.facial = &new.facial;
+                }
             }
             mouths.push(mouth);
             permutations.push(own);

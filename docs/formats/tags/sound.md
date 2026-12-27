@@ -106,6 +106,12 @@ takes:
   curve: [0, 12, 80]  # one a tick, 30 a second, 255 all the way open
 ```
 
+A build cannot read the shared caches. A sound that has its mouths in one is
+given all of them at once: the file says `whole: true`, has every take that
+had a mouth, and beside a `curve` the take's `facial` sequence, as the bytes
+the game has. With `whole`, the mouths the sound came with are not read, so a
+take left out has none.
+
 `workspace::import::give_mouths` reads it into the build. A take or a sound
 that is not there is refused by name, and so is a take that is there twice.
 
@@ -121,7 +127,7 @@ when its class speaks (`workspace::importer`).
 | it is not told to use none | `snd!` flags bit 9, `dont_use_lipsync_data`. No sound on the disc has it on | it is never read |
 | it has at most 128 permutations | the signed byte at a permutation's `+5` | refused |
 | its curve is at most 32,768 ticks, 18 minutes | the game counts them in 16 bits | refused |
-| the mouths it has are in the map being built | a shared cache's bytes are not the build's to read | refused |
+| the mouths it has are in the map being built, or the file has them all (`whole`) | a shared cache's bytes are not the build's to read | refused |
 
 ## Codec facts
 

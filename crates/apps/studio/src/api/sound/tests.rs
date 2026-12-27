@@ -205,6 +205,15 @@ pub(crate) fn half_voiced_map() -> Vec<u8> {
     b
 }
 
+/// [`half_voiced_map`] with its mouths in the shared cache beside it, which
+/// is `half_voiced_map` as `shared.map`.
+pub(crate) fn shared_mouth_map() -> Vec<u8> {
+    let mut b = half_voiced_map();
+    let away = ::map::RawPointer { file: ::map::ResourceFile::Shared, offset: RESOURCE_AT as u32 };
+    put(&mut b, META_FILE + 0x1200 + 0xa0 + 8, away.encode());
+    b
+}
+
 fn open(t: &Temp) -> (crate::App, Api) {
     let (mut app, ..) = tag_tests::app_with_registry(&t.0, sound_map(), tag_tests::registry());
     app.audition.headless = true;

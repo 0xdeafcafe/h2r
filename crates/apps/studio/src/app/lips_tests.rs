@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::api::sound::tests::{half_voiced_map, line_map, mouth_map};
+use crate::api::sound::tests::{half_voiced_map, line_map, mouth_map, shared_mouth_map};
 use crate::app::shell_tests::Temp;
 use crate::app::{Action, Doc, tag_tests};
 
@@ -135,6 +135,50 @@ fn a_given_mouth_is_saved_in_the_package_and_can_be_taken_away_again() {
     app.dispatch(Action::Save);
     assert_eq!((given_in(&app), app.sound_mouth(id, 0, 1).unwrap()), (Vec::new(), None));
     assert!(!app.doc_dirty(Doc::Tag(id)));
+}
+
+/// Most lines of a campaign keep their mouth in a cache many levels share:
+/// what is drawn is the package's, beside a copy of the sound's others.
+#[test]
+fn a_line_in_a_shared_cache_is_drawn_in_the_packages_own_copy() {
+    let t = Temp::new("lips-shared");
+    std::fs::write(t.0.join("shared.map"), half_voiced_map()).unwrap();
+    let mut app = bench_of(&t, shared_mouth_map());
+    let id = app.lips_sound().unwrap();
+    let came = shown(&mut app);
+    assert_eq!((came.given, came.copied, came.sheet.by, came.why.clone()), (false, true, By::Sound, None));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let drawn = shown(&mut app).curve.clone();
+    assert_eq!((drawn.len(), drawn == came.curve), (TICKS, false));
+    assert!(app.doc_dirty(Doc::Tag(id)) && !app.session.is_dirty(), "it is the package's to save, not the map's");
+    // The other take, which came without one, is given one beside it.
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "from_sound"})).unwrap();
+    let second = shown(&mut app).curve.clone();
+    app.dispatch(Action::Save);
+    let kept = |app: &App| {
+        let source = given_in(app).pop()?;
+        let file = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None)).join(source);
+        Some(sound_edit::Mouths::from_yaml(&std::fs::read_to_string(file).unwrap()).unwrap())
+    };
+    let mouths = kept(&app).expect("the package has a copy");
+    assert_eq!((mouths.whole, mouths.get(0, 0), mouths.get(0, 1)), (true, Some(&*drawn), Some(&*second)));
+    app.lips.show((0, 0));
+    assert_eq!((shown(&mut app).curve.clone(), app.doc_dirty(Doc::Tag(id))), (drawn, false), "it is still the one that is shown");
+
+    // Shut from end to end is a mouth too, where it came with one.
+    act(&mut app, json!({"do": "finish", "gain": 0.0})).unwrap();
+    app.dispatch(Action::Save);
+    assert_eq!(kept(&app).unwrap().get(0, 0), Some(&[0; TICKS][..]));
+    assert!(app.sound_mouth(id, 0, 0).unwrap().is_some_and(|c| c.iter().all(|&open| open == 0)));
+
+    // As it came with both takes, the copy goes.
+    act(&mut app, json!({"do": "revert"})).unwrap();
+    assert_eq!((shown(&mut app).curve.clone(), shown(&mut app).sheet.by), (came.curve.clone(), By::Sound));
+    app.lips.show((0, 1));
+    act(&mut app, json!({"do": "finish", "gain": 0.0})).unwrap();
+    app.dispatch(Action::Save);
+    assert!(kept(&app).is_none(), "nothing in it differs");
 }
 
 /// Another sound in a line's place has a mouth of its own, and what was

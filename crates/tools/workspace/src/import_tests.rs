@@ -628,6 +628,33 @@ fn a_facial_sequence_stays_when_a_take_is_given_a_mouth() {
     assert_eq!(&raw[0x18 + 4 + word(8)..][..4], b"face");
 }
 
+/// A build has no shared cache to read: a sound with its mouths in one is
+/// given them all.
+#[test]
+fn a_sound_with_its_mouths_in_a_shared_cache_is_given_a_copy_of_them() {
+    let boom = "invented\\snd\\boom";
+    let wav = wav_of(&sines(1, 22_050, 640));
+    let items = [("sound", "sounds/a.wav", Some(boom), "all"), ("data", "sounds/a.sound.yaml", None, "all")];
+    let files: [(&str, &[u8]); 2] = [("sounds/a.wav", &wav), ("sounds/a.sound.yaml", b"replace: true\nmouth: [9, 9, 9]\n")];
+    let mut set = base();
+    build(&mut set, &[pkg("s", &[], &items, &files)], &target(), None).unwrap();
+    let mut g = SoundGestalt::from_set(&set).unwrap();
+    let index = usize::from(header_of(&set, boom).extra_info);
+    g.extra_raws.remove(&index);
+    let away = map::RawPointer { file: map::ResourceFile::SinglePlayerShared, offset: 0x1000 };
+    g.nested[blocks::EXTRA_INFOS][index].bytes[8..12].copy_from_slice(&away.encode().to_le_bytes());
+    g.install(&mut set, "invented\\gestalt").unwrap();
+
+    let why = build(&mut set, &[mouths(boom, "takes:\n- curve: [1, 2, 3]\n")], &target(), None).unwrap_err().why;
+    assert!(why.contains("shared cache") && why.contains("whole: true"), "{why}");
+    let whole = "whole: true\ntakes:\n- curve: [1, 0, 3]\n  facial: [102, 97, 99, 101]\n";
+    build(&mut set, &[mouths(boom, whole)], &target(), None).unwrap();
+    assert_eq!(read_back(&set, boom)[0].0.as_deref(), Some(&[1, 0, 3][..]));
+    let g = SoundGestalt::from_set(&set).unwrap();
+    let raw = &set.raw[g.extra_raws[&usize::from(header_of(&set, boom).extra_info)].0].bytes;
+    assert!(raw.windows(4).any(|w| w == b"face"), "with the sequence beside it");
+}
+
 #[test]
 fn a_mouth_for_what_is_not_there_is_refused_by_name() {
     let boom = "invented\\snd\\boom";

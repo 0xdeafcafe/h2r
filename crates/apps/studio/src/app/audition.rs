@@ -754,12 +754,37 @@ impl App {
         // saved or reverted.
         let drawn = self.mouth_edited(id, range, permutation);
         if stored.is_some() {
+            // The package's copy, for one in a shared cache.
+            if drawn.is_none() && self.sound_mouths_shared(id)? {
+                return Ok(self.sound_mouth_given(id, range, permutation)?.or(stored));
+            }
             return Ok(drawn.or(stored));
         }
         match drawn {
             Some(drawn) => Ok(drawn.iter().any(|&open| open != 0).then_some(drawn)),
             None => self.sound_mouth_given(id, range, permutation),
         }
+    }
+
+    /// The curve and the facial sequence the file has for permutation
+    /// `permutation` of range `range` of sound `id`: either may be empty.
+    pub(super) fn sound_mouth_held(&mut self, id: TagId, range: usize, permutation: usize) -> Result<(Vec<u8>, Vec<u8>), SoundError> {
+        let (header, p) = self.sound_take(id, range, permutation)?;
+        let mut files = self.shown_raw_files()?;
+        let l = self.audition.loaded.as_ref().expect("loaded");
+        let held = l.gestalt.mouth_held(&header, &p, &mut Raw(&mut files));
+        let held = held.map_err(|e| SoundError::Failed(e.to_string()))?;
+        Ok(held.map(|(span, facial)| (span.curve, facial)).unwrap_or_default())
+    }
+
+    /// The header of sound `id` and one of its permutations.
+    fn sound_take(&mut self, id: TagId, range: usize, permutation: usize) -> Result<(tags::sound::SoundHeader, Permutation), SoundError> {
+        self.ensure_sound(id)?;
+        let l = self.audition.loaded.as_ref().expect("loaded");
+        let takes = l.sound.ranges.get(range).ok_or_else(|| SoundError::Failed(format!("no pitch range {range}")))?;
+        let p = takes.permutations.get(permutation);
+        let p = *p.ok_or_else(|| SoundError::Failed(format!("no permutation {permutation} in range {range}")))?;
+        Ok((l.header.clone(), p))
     }
 
     /// Where permutation `permutation` of range `range` of sound `id` keeps
@@ -771,21 +796,7 @@ impl App {
         range: usize,
         permutation: usize,
     ) -> Result<Option<(tags::sound::MouthSpan, Permutation)>, SoundError> {
-        self.ensure_sound(id)?;
-        let (header, p) = {
-            let l = self.audition.loaded.as_ref().expect("loaded");
-            let p = *l
-                .sound
-                .ranges
-                .get(range)
-                .ok_or_else(|| SoundError::Failed(format!("no pitch range {range}")))?
-                .permutations
-                .get(permutation)
-                .ok_or_else(|| {
-                    SoundError::Failed(format!("no permutation {permutation} in range {range}"))
-                })?;
-            (l.header.clone(), p)
-        };
+        let (header, p) = self.sound_take(id, range, permutation)?;
         let mut files = self.shown_raw_files()?;
         let l = self.audition.loaded.as_ref().expect("loaded");
         let span = l

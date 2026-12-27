@@ -431,7 +431,8 @@ pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>, h
 /// Give takes of the map's `snd!` at `path` the curves of `mouths`. Its
 /// audio, its other takes' curves and every facial sequence stay as they
 /// are, and so does its datum: only its rows in the gestalt are written
-/// again ([`tag_writers::sounds::mouth::give`]).
+/// again ([`tag_writers::sounds::mouth::give`]). Of a sound with its mouths
+/// in a shared cache the file has them all.
 pub fn give_mouths(cx: &mut Cx<'_>, path: &str, mouths: &sound_edit::Mouths) -> Result<(), String> {
     let key = Cx::key(SND, path);
     let id = cx.replace_in_place(&key)?;
@@ -447,14 +448,15 @@ pub fn give_mouths(cx: &mut Cx<'_>, path: &str, mouths: &sound_edit::Mouths) -> 
     let named = slot.name.clone();
     cx.touch(ugh)?;
     let mut gestalt = SoundGestalt::from_set(cx.set).map_err(failed)?;
-    let held = match mouth::resource(&gestalt, &sound.bytes).map_err(failed)? {
+    let own = mouth::resource(&gestalt, &sound.bytes).map_err(failed)?;
+    let held = match own.filter(|_| !mouths.whole) {
         None => None,
         Some((at, len)) => Some(raw_of(cx, at, len).map_err(|e| format!("reading the mouths {key} has: {e}"))?),
     };
     let given: Vec<Given> = mouths
         .takes
         .iter()
-        .map(|t| Given { range: t.range, permutation: t.permutation, curve: t.curve.clone() })
+        .map(|t| Given { range: t.range, permutation: t.permutation, curve: t.curve.clone(), facial: t.facial.clone() })
         .collect();
     mouth::give(&mut gestalt, cx.set, &mut sound.bytes, held.as_deref(), &given).map_err(failed)?;
     gestalt.install(cx.set, DEFAULT_NAME).map_err(failed)?;
@@ -474,7 +476,9 @@ fn raw_of(cx: &Cx<'_>, at: RawRef, len: usize) -> Result<Vec<u8>, String> {
             bytes.map(<[u8]>::to_vec).ok_or_else(|| "they end before they should".into())
         }
         RawRef::External { file: ResourceFile::Local, offset } => cx.read_prefix(u64::from(offset), len),
-        RawRef::External { .. } => Err("they are in a shared cache, which this map does not hold".into()),
+        RawRef::External { .. } => Err(
+            "they are in a shared cache, which this map does not hold. A file with every mouth of the sound says whole: true".into(),
+        ),
         RawRef::Null => Err("there is nothing there".into()),
     }
 }

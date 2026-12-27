@@ -45,6 +45,7 @@ words and their shapes are Studio's own (`Sheet`).
 |---|---|---|
 | The curve of a line that came with one | the open map's sound, at the length it came with (`App::sound_mouth_put`) | with the map that is exported |
 | The curve of a line that came without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`) | with the level that is built. The sound's audio is not touched |
+| The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
 
 One change is one step of the sound's own Undo, with the words and the curve
@@ -72,7 +73,6 @@ and a call is refused with the same words (`App::sound_mouth_never`):
 | An effect, music, a menu's sound | the game moves a mouth only to a [class that speaks](../../formats/tags/sound.md#giving-a-sound-a-mouth) |
 | One with `dont_use_lipsync_data` on | the game is told not to |
 | One with more than 128 takes, or longer than 18 minutes | the game cannot count further |
-| One whose other takes have mouths in a shared cache | the build cannot read them, and they would be lost |
 | One the package puts other audio in place of | that audio brings its own mouth |
 | One whose length cannot be read | its audio does not decode here |
 
@@ -169,7 +169,7 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 | **Between keys** | straight lines, a byte a tick |
 | A slower line | not there: it plays at the speed it has |
 | Another length | not there: a curve is as long as its line |
-| A line whose mouth is in a shared cache | shown, and refused when it is changed. Most lines of the campaign are |
+| A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |
 | The words the level shows | not changed by what is typed here. Its strings are |
 | Other languages | words are taken apart as English is spelt |
 

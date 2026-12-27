@@ -12,8 +12,9 @@
 //!
 //! A take that came without a mouth is a line like any other, with a curve
 //! that is shut from end to end ([`By::Missing`]): the first thing that
-//! draws it gives it one. Only a sound the game would move no mouth to is
-//! not shown ([`Front::Silent`], with why).
+//! draws it gives it one. One whose mouth is in a shared cache is drawn in
+//! the package's copy of it ([`Showing::copied`]). Only a sound the game
+//! would move no mouth to is not shown ([`Front::Silent`], with why).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -184,6 +185,9 @@ pub struct Showing {
     pub takes: Vec<Take>,
     /// It came without a mouth: what is drawn goes into the package.
     pub given: bool,
+    /// It came with one that is in a shared cache: what is drawn goes into
+    /// the package, in a copy of the sound's mouths.
+    pub copied: bool,
     pub curve: Arc<[u8]>,
     pub sheet: Arc<Sheet>,
     pub keys: Vec<Key>,
@@ -513,8 +517,9 @@ impl App {
         if !matches!(self.sound_mouth(id, range, permutation), Ok(Some(_))) {
             return By::Missing;
         }
-        let came = matches!(self.sound_mouth_stored(id, range, permutation), Ok(Some(_)));
-        if came && !self.sound_mouth_is_edited(id, range, permutation) { By::Sound } else { By::Hand }
+        // The package may have another in its copy of the sound's mouths.
+        let came = self.sound_mouth_stored(id, range, permutation).ok().flatten();
+        if came.is_some() && matches!(self.sound_mouth(id, range, permutation), Ok(shown) if shown == came) { By::Sound } else { By::Hand }
     }
 
     /// The line on the bench, as it is now.
@@ -556,8 +561,9 @@ impl App {
         };
         let path = self.shown_tags().tag(id).map(|t| t.name.clone()).ok_or("the level has no such sound")?;
         let keys = sheet.keys(&curve);
-        let given = self.sound_mouth_stored(id, range, permutation).map_err(refused)?.is_none();
-        let s = Arc::new(Showing { id, path, take: (range, permutation), takes, given, keys, curve, sheet, length, why, wave });
+        let came = self.sound_mouth_stored(id, range, permutation).map_err(refused)?.is_some();
+        let copied = came && self.sound_mouths_shared(id).map_err(refused)?;
+        let s = Arc::new(Showing { id, path, take: (range, permutation), takes, given: !came, copied, keys, curve, sheet, length, why, wave });
         self.lips.showing = Some(s.clone());
         Ok(Front::Here(s))
     }
@@ -815,7 +821,10 @@ impl App {
             }
             Act::Revert {} => {
                 let place = self.sound_mouth_open(s.id, s.take.0, s.take.1).map_err(refused)?;
-                let own = self.sound_mouth_own(&place, s.id, s.take.0, s.take.1).map_err(refused)?.to_vec();
+                let own = match self.sound_mouth_stored(s.id, s.take.0, s.take.1).map_err(refused)? {
+                    Some(came) => came.to_vec(),
+                    None => self.sound_mouth_own(&place, s.id, s.take.0, s.take.1).map_err(refused)?.to_vec(),
+                };
                 let (by, said) = match (s.given, own.iter().any(|&open| open != 0)) {
                     (false, _) => (By::Sound, "The mouth the sound came with"),
                     (true, true) => (By::Hand, "The mouth that was saved"),
