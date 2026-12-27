@@ -106,6 +106,30 @@ pub struct Look {
     /// A file of the pack. Without one the material is missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
+    /// The picture's clear texels are holes in it, as between leaves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_out: bool,
+}
+
+/// What a material of a level is drawn with, as the pack is given it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drawn {
+    /// The picture's file.
+    pub file: String,
+    /// As [`Look::cut_out`]: the level's shader tests its alpha.
+    pub cut_out: bool,
+}
+
+impl Look {
+    /// The look of a material drawn as `drawn` says.
+    pub fn new(of: &Material, drawn: Option<Drawn>) -> Look {
+        Look {
+            shader: of.name.clone(),
+            kind: of.kind,
+            cut_out: drawn.as_ref().is_some_and(|d| d.cut_out),
+            picture: drawn.map(|d| d.file),
+        }
+    }
 }
 
 /// What a structure is, and what is wrong with it.
@@ -287,7 +311,7 @@ impl Packed {
         level: &Level,
         p: &Proposal,
         from: &str,
-        picture: &dyn Fn(u16) -> Option<String>,
+        picture: &dyn Fn(u16) -> Option<Drawn>,
     ) -> Packed {
         let (closed, collided) = (&p.settled.closed, &p.settled.collided);
         let patches = closed.closed.iter().flat_map(|(_, patches)| patches);
@@ -311,11 +335,7 @@ impl Packed {
             let from = face.material;
             face.material = *numbers[usize::from(from)].get_or_insert_with(|| {
                 let of = &level.structure.materials[usize::from(from)];
-                materials.push(Look {
-                    shader: of.name.clone(),
-                    kind: of.kind,
-                    picture: picture(from),
-                });
+                materials.push(Look::new(of, picture(from)));
                 (materials.len() - 1) as u16
             });
         }
@@ -639,7 +659,11 @@ mod tests {
         let (taken, settled) = settle(&level, &recipe, &words, &library);
         let mut p = Proposal::new(recipe, taken);
         p.settled = settled;
-        let picture = |m: u16| (m == STONE).then(|| "textures/stone.png".to_string());
+        let stone = Drawn {
+            file: "textures/stone.png".into(),
+            cut_out: true,
+        };
+        let picture = |m: u16| (m == STONE).then(|| stone.clone());
         let packed = Packed::new(&level, &p, "Invented", &picture);
         (level, packed)
     }
@@ -659,6 +683,9 @@ mod tests {
         assert!(near(light.at[1], -4.0) && near(light.at[2], 4.0));
         assert!(near(light.turn[0], 0.5 - 90f32.to_radians()));
         assert_eq!(p.summary.missing, [r"shaders\window_glass"]);
+        let cut_out = |m: &Look| m.cut_out == m.picture.is_some();
+        assert!(p.materials.iter().all(cut_out), "{:?}", p.materials);
+        assert_eq!(Packed::decode(&p.encode()).unwrap().materials, p.materials);
         assert_eq!(p.summary.rims, 1);
     }
 

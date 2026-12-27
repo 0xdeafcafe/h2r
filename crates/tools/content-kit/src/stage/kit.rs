@@ -19,7 +19,9 @@
 use std::collections::HashMap;
 
 use h1_convert::clusters::{self, Portal, Visibility};
-use h1_convert::shad::{self, Bound, Fixed, Library, ONE_ALPHA_ENV, Role, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL};
+use h1_convert::shad::{
+    self, Bound, Fixed, Library, ONE_ALPHA_ENV, Role, TEX_BUMP, TEX_BUMP_ALPHA_TEST, TEX_BUMP_DETAIL_BLEND_DETAIL,
+};
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
 };
@@ -181,6 +183,10 @@ pub struct Facts {
     /// The stem two pictures of open ground are blended with
     /// ([`crate::stage::brushed::Blend`]); `None` when the base has none.
     pub blend: Option<TagKey>,
+    /// The stem a picture with holes is drawn with
+    /// ([`crate::stage::brushed::Picture::cut_out`]); `None` when the base
+    /// has none.
+    pub cutout: Option<TagKey>,
     /// Each of [`FIXED`]: its bitmap and LOD offset.
     pub fixed: Vec<(Fixed, TagKey, f32)>,
 }
@@ -297,8 +303,12 @@ impl Facts {
         if src.read(&sky_stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {sky_stem}")));
         }
-        let blend = TagKey::new(STEM, TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
-        let blend = src.read(&blend)?.is_some().then_some(blend);
+        let mut had = |stem: &str| -> Result<Option<TagKey>> {
+            let key = TagKey::new(STEM, stem);
+            Ok(src.read(&key)?.is_some().then_some(key))
+        };
+        let blend = had(TEX_BUMP_DETAIL_BLEND_DETAIL.stem)?;
+        let cutout = had(TEX_BUMP_ALPHA_TEST.stem)?;
         let mut fixed = Vec::new();
         for f in FIXED {
             let key = TagKey::new(BITM, f.path());
@@ -319,6 +329,7 @@ impl Facts {
             stem,
             sky_stem,
             blend,
+            cutout,
             fixed,
         })
     }
@@ -411,6 +422,12 @@ fn colour_bitmap(img: &Picture) -> Result<h1_assets::models::Converted> {
         pixels: img.pixels.clone(),
     })
     .map_err(|e| fail("a stage texture", e))
+}
+
+/// A picture of ours with holes: it with its alpha, and the bump that cuts
+/// it out (`h1_assets::bitmaps::picture::cut_out`).
+fn cut_out_bitmaps(img: &Picture) -> Result<[h1_assets::models::Converted; 2]> {
+    h1_assets::bitmaps::picture::cut_out(img.width, img.height, &img.pixels).map_err(|e| fail("a picture with holes", e))
 }
 
 /// The baked lightmap page ([`light::bake`]) as a `bitm` laid out as a
@@ -790,6 +807,9 @@ pub(super) fn install_with_surfaces(
     if let Some(blend) = &facts.blend {
         stems.push((TEX_BUMP_DETAIL_BLEND_DETAIL.stem, find(set, blend)?));
     }
+    if let Some(cutout) = &facts.cutout {
+        stems.push((TEX_BUMP_ALPHA_TEST.stem, find(set, cutout)?));
+    }
     let library = Library::new(&stems, &fixed);
 
     let mut rows: Vec<Timing> = Vec::new();
@@ -831,19 +851,25 @@ pub(super) fn install_with_surfaces(
             })
             .zip(b.picture_keys(keys))
         {
-            let id = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&m.image))?
-                .install(set, &bk.path)
-                .map_err(|e| fail(&m.name, e))?;
-            let maps = HashMap::from([(
-                Role::Base,
-                Bound {
-                    id,
-                    scale: [1.0, 1.0],
-                    lod_offset: shad::lod_offset(m.image.width as u16, m.image.height as u16),
-                },
-            )]);
+            let lod_offset = shad::lod_offset(m.image.width as u16, m.image.height as u16);
+            let bound = |id| Bound { id, scale: [1.0, 1.0], lod_offset };
+            let (id, maps, layout) = if m.cut_out {
+                if facts.cutout.is_none() {
+                    let stem = TEX_BUMP_ALPHA_TEST.stem;
+                    return Err(Error::Base(format!("the base has no {stem}, which a picture with holes ({}) is drawn with", m.name)));
+                }
+                let [picture, bump] = timing::timed(&mut rows, "bitmaps", || cut_out_bitmaps(&m.image))?;
+                let id = picture.install(set, &bk.path).map_err(|e| fail(&m.name, e))?;
+                let bump = bump.install(set, &Brushed::cut_key(&m.name, keys).path).map_err(|e| fail(&m.name, e))?;
+                (id, HashMap::from([(Role::Base, bound(id)), (Role::Bump, bound(bump))]), &TEX_BUMP_ALPHA_TEST)
+            } else {
+                let id = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&m.image))?
+                    .install(set, &bk.path)
+                    .map_err(|e| fail(&m.name, e))?;
+                (id, HashMap::from([(Role::Base, bound(id))]), &TEX_BUMP)
+            };
             let tree = library
-                .build(&TEX_BUMP, &maps)
+                .build(layout, &maps)
                 .map_err(|e| fail(&m.name, e))?;
             let shader = set
                 .add_tag(SHAD, &sk.path, TagPayload::Built(tree))

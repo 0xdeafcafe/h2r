@@ -78,6 +78,7 @@ fn tower(key: &str, things: Vec<Thing>) -> Packed {
             shader: "shaders\\stone".into(),
             kind: MaterialKind::Built,
             picture: None,
+            cut_out: true,
         }],
         faces: vec![face([a, b, c]), face([a, c, d])],
         openings: Vec::new(),
@@ -224,6 +225,8 @@ fn a_structure_is_a_scene_where_it_stands_with_its_own_collision() {
     assert_eq!(scene.check(), Ok(()));
     let names: Vec<&str> = scene.materials.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(names, ["shaders\\stone", "shaders\\stone@"]);
+    let cut_out: Vec<bool> = scene.materials.iter().map(|m| m.cut_out).collect();
+    assert_eq!(cut_out, [true, false], "what is drawn, not what is solid");
     let [drawn, solid] = scene.meshes.as_slice() else {
         panic!("{}", scene.meshes.len())
     };

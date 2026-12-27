@@ -13,6 +13,7 @@
 pub mod browse;
 pub mod catalogue;
 pub mod evidence;
+pub mod footing;
 pub mod loose;
 pub mod maker;
 pub mod names;
@@ -23,6 +24,7 @@ pub mod text;
 pub use browse::{Filter, Route, Similar, Within};
 pub use catalogue::{Catalogue, Entry, Source, Spot};
 pub use evidence::{Evidence, Kind, Moves, Need, Team};
+pub use footing::Footing;
 pub use loose::{Loose, Stands, Subject, loose};
 pub use maker::Look;
 pub use shelf::Shelf;

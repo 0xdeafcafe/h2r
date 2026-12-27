@@ -27,7 +27,7 @@ use scenario_edit::collision_view::{
     CollisionSurface, collision_shaders, instance_surfaces, structure_collision, surfaces_of,
 };
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
-use scenario_edit::scene::{BitmapRole, bitmap_role, decode_bitmap, shader_bitmaps};
+use scenario_edit::scene::{BitmapRole, Blend, bitmap_role, decode_bitmap, shader_bitmaps, template_blend};
 use tags::geometry::{RawSource, TagView};
 use tags::structure::StructureRender;
 
@@ -183,6 +183,7 @@ pub fn export<R: Read + Seek>(
             colour: [1.0; 4],
             picture,
             two_sided: false,
+            cut_out: shader_cuts_out(map, shader),
         }
     };
     let (mut materials, mut meshes) = assemble(&groups, &mut look);
@@ -233,6 +234,7 @@ impl ByName {
                 colour: [1.0; 4],
                 picture: None,
                 two_sided: false,
+                cut_out: false,
             });
             materials.len() as u32 - 1
         })
@@ -678,6 +680,12 @@ pub fn shader_picture<R: Read + Seek>(
         notes.push(format!("{shader_name}: base map does not decode"));
     }
     picture
+}
+
+/// Whether a shader draws only where its base map covers: its template is an
+/// alpha-tested one ([`template_blend`]). One that does not read does not.
+pub fn shader_cuts_out<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> bool {
+    shader_bitmaps(map, shader).is_ok_and(|(template, _)| template_blend(&template) == Blend::Mask)
 }
 
 /// Joins each group's parts into one mesh named for the group and lists

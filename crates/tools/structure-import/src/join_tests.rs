@@ -7,6 +7,7 @@ fn named(name: &str) -> Material {
         colour: [1.0; 4],
         picture: None,
         two_sided: false,
+        cut_out: false,
     }
 }
 

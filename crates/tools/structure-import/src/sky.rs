@@ -102,6 +102,7 @@ mod tests {
             colour: [1.0, 1.0, 1.0, 0.5],
             picture: None,
             two_sided: false,
+            cut_out: false,
         };
         Scene {
             up: Up::Y,

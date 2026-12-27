@@ -109,6 +109,7 @@ pub fn write(scene: &Scene) -> Result<Vec<u8>> {
             "name": m.name,
             "pbrMetallicRoughness": pbr,
             "doubleSided": m.two_sided,
+            "alphaMode": if m.cut_out { "MASK" } else { "OPAQUE" },
         }));
     }
 
