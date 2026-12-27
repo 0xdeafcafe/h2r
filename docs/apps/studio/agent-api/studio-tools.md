@@ -98,7 +98,7 @@ undoes nothing and says so.
 ## A copy of its own
 
 **Tools > Settings > Work in a copy** (`copy.setting`, off to begin with, kept
-in `studio/assistant.json` under the data root) says where an assistant's
+in `studio/assistants.json` under the data root) says where an assistant's
 edits go. Off, they are made in the open level, unsaved, as the owner watches.
 On, they are made in a copy, and come back as one set the owner accepts.
 
