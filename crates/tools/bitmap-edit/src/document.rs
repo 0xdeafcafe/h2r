@@ -445,6 +445,7 @@ pub struct Document {
     saved: Option<usize>,
     next: u32,
     rev: u64,
+    made: u64,
     dirty: Rect,
     pub(crate) active: Option<Box<Painting>>,
 }
@@ -466,6 +467,7 @@ impl Document {
             saved: Some(0),
             next: 1,
             rev: 0,
+            made: 0,
             dirty: Rect::default(),
             active: None,
         })
@@ -487,6 +489,7 @@ impl Document {
             saved: Some(0),
             next: 2,
             rev: 0,
+            made: 0,
             dirty: Rect::default(),
             active: None,
         }
@@ -575,6 +578,12 @@ impl Document {
         self.undo.len()
     }
 
+    /// How many undo steps were ever made: one more means the last call
+    /// made one, also when the oldest was dropped for it.
+    pub fn steps_made(&self) -> u64 {
+        self.made
+    }
+
     pub fn redo_len(&self) -> usize {
         self.redo.len()
     }
@@ -633,6 +642,7 @@ impl Document {
             self.saved = None;
         }
         self.redo.clear();
+        self.made += 1;
         self.undo.push(Step {
             kind,
             state: before,
@@ -1027,6 +1037,30 @@ impl Document {
             c.write_changed(r, rgba)?;
             Ok(())
         })
+    }
+
+    /// Has the picture show `rgba` in `r`: pixels that another tool wrote.
+    /// They go into the picture's one layer, or into a layer `name` over the
+    /// others. It is no undo step, and the steps there are stay as they were.
+    pub fn take_in(&mut self, name: &str, r: Rect, rgba: &[u8]) -> Result<(), Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        let plain = |n: &Node| {
+            let whole = n.visible && n.opacity == 1.0 && n.blend == BlendMode::Normal;
+            whole && n.mask.is_none() && n.canvas().is_some()
+        };
+        let top = self.nodes().last().filter(|n| plain(n));
+        let own = top.filter(|n| self.nodes().len() == 1 || n.name == name);
+        let own = own.map(|n| n.id);
+        let (undo, redo, made) = (self.undo.clone(), std::mem::take(&mut self.redo), self.made);
+        let done = match own {
+            Some(id) => Ok(id),
+            None => self.add_layer(name, Place::Top),
+        }
+        .and_then(|id| self.write_pixels(id, r, rgba));
+        (self.undo, self.redo, self.made, self.saved) = (undo, redo, made, None);
+        done.map(drop)
     }
 
     /// Performs `f` on a layer's pixels: one step when any changed. Answers

@@ -88,7 +88,7 @@ pub use color::{Channels, blend, replace, to_linear, to_srgb};
 pub use document::{
     Change, Content, Document, Group, HISTORY_LIMIT, LayerMask, Node, NodeId, Place, StepKind,
 };
-pub use engine::{BrushStroke, Build, PaintBrush, Pressure, Sample, Tip};
+pub use engine::{Across, BrushStroke, Build, PaintBrush, Pressure, Sample, Tip};
 pub use error::Error;
 pub use fill::{fill_rect, flood};
 pub use gradient::{Gradient, GradientKind, Stop};

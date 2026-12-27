@@ -42,7 +42,8 @@ tool's own `Brush` blends in linear light
 
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
-(`Document::history_bytes`).
+(`Document::history_bytes`). `Document::take_in` puts in what another tool
+wrote to the same picture, and is no step.
 
 ## A stroke
 
@@ -58,10 +59,12 @@ with `Error::Busy`.
 | `spacing` | between stamps, as a share of the size |
 | `pressure` | what pressing harder changes: size, opacity, flow |
 | `tip` | a picture in place of the round tip |
+| `across` | where else it paints: the other side of the middle (`mirror`), and in at the opposite edge (`repeat`) |
 
 The stroke is a sheet of coverage over the pixels as they were when it
-began. The ink is put through that sheet: a colour, the eraser, a clone, or
-a heal, which tones its copy to the pixels round the stroke when it ends.
+began. The ink is put through that sheet: a colour, the eraser, a clone, a
+heal, which tones its copy to the pixels round the stroke when it ends, or
+the layer's own pixels made softer.
 
 ## On a model
 

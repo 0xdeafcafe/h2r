@@ -484,3 +484,25 @@ fn a_resize_takes_every_layer_and_undoes_whole() {
     assert_eq!((d.width(), d.height()), (4, 4));
     assert!(d.resize(0, 4).is_err());
 }
+
+#[test]
+fn what_another_tool_wrote_is_taken_in_and_is_no_step() {
+    let mut d = Document::open("image", Canvas::new(8, 8, BLACK).unwrap());
+    let r = Rect::new(2, 2, 1, 1);
+    d.take_in("From elsewhere", r, &RED).unwrap();
+    assert_eq!(
+        (d.nodes().len(), d.undo_len(), d.pick(2, 2)),
+        (1, 0, Some(RED))
+    );
+    assert!(d.is_edited());
+    let top = d.add_layer("Paint", Place::Top).unwrap();
+    d.write_pixels(top, r, &[0, 255, 0, 255]).unwrap();
+    d.undo();
+    let blue = [0, 0, 255, 255];
+    d.take_in("From elsewhere", r, &blue).unwrap();
+    assert_eq!((d.nodes().len(), d.pick(2, 2)), (3, Some(blue)));
+    // The steps before and after it are as they were.
+    assert_eq!((d.undo_len(), d.redo_len()), (1, 1));
+    d.redo();
+    assert_eq!(d.pick(2, 2), Some([0, 255, 0, 255]));
+}

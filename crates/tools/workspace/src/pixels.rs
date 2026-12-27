@@ -17,8 +17,8 @@
 use std::sync::Arc;
 
 use bitmap_edit::{
-    BlendMode, Bucket, Build, Canvas, Change, Document, Falloff, Ink, Node, NodeId, Paint,
-    PaintBrush, Place, Sample, StepKind, Target,
+    BlendMode, Bucket, Build, Canvas, Change, Document, Falloff, Ink, Mask, Node, NodeId, Paint,
+    PaintBrush, Place, Sample, StepKind, Target, Text,
 };
 use serde::{Deserialize, Serialize};
 
@@ -135,6 +135,17 @@ impl Doc {
         let mut imported = Self::new(u32::from(p.width), u32::from(p.height), p.rgba)?;
         imported.doc.mark_unsaved();
         Ok(imported)
+    }
+
+    /// The picture itself, for what [`Doc`] has no call for.
+    pub fn picture(&self) -> &Document {
+        &self.doc
+    }
+
+    /// As [`Doc::picture`], to change. Its layers stay a flat stack of
+    /// pixels, the image under the others.
+    pub fn picture_mut(&mut self) -> &mut Document {
+        &mut self.doc
     }
 
     pub fn width(&self) -> u32 {
@@ -382,10 +393,24 @@ impl Doc {
         for (i, l) in self.layers().iter().enumerate() {
             let file = format!("sources/{name}.layer{i}.png");
             out.push((file.clone(), encode_png(self.width(), self.height(), &l.rgba())?));
+            let mask = match &l.mask {
+                Some(m) => {
+                    let file = format!("sources/{name}.layer{i}.mask.png");
+                    let grey: Vec<u8> = m.cover.to_bytes().iter().flat_map(|v| [*v, *v, *v, 255]).collect();
+                    out.push((file.clone(), encode_png(self.width(), self.height(), &grey)?));
+                    Some(SidecarMask { file, enabled: m.enabled })
+                }
+                None => None,
+            };
             rows.push(SidecarLayer {
                 name: l.name.clone(),
                 visible: l.visible,
                 file,
+                opacity: l.opacity,
+                blend: l.blend,
+                lock: l.lock_alpha,
+                mask,
+                text: l.text.clone(),
             });
         }
         let side = Sidecar {
@@ -424,8 +449,26 @@ impl Doc {
                 }
             };
             let id = d.id(i)?;
-            for change in [Change::Name(row.name.clone()), Change::Visible(row.visible)] {
+            let changes = [
+                Change::Name(row.name.clone()),
+                Change::Visible(row.visible),
+                Change::Opacity(row.opacity),
+                Change::Blend(row.blend),
+                Change::LockAlpha(row.lock),
+            ];
+            for change in changes {
                 d.doc.set(id, change).map_err(text)?;
+            }
+            if let Some(mask) = &row.mask {
+                let bytes = read(&mask.file).ok_or_else(|| format!("{}: missing", mask.file))?;
+                let p = decode(&bytes)?;
+                let grey: Vec<u8> = p.rgba.chunks_exact(4).map(|p| p[0]).collect();
+                let cover = Mask::from_bytes(u32::from(p.width), u32::from(p.height), &grey).map_err(text)?;
+                d.doc.set_mask(id, Some(cover)).map_err(text)?;
+                d.doc.enable_mask(id, mask.enabled).map_err(text)?;
+            }
+            if let Some(words) = &row.text {
+                d.doc.say(id, words.clone()).map_err(text)?;
             }
             doc = Some(d);
         }
@@ -475,6 +518,36 @@ struct SidecarLayer {
     name: String,
     visible: bool,
     file: String,
+    #[serde(default = "whole", skip_serializing_if = "is_whole")]
+    opacity: f32,
+    #[serde(default, skip_serializing_if = "is_normal")]
+    blend: BlendMode,
+    /// Its clear pixels stay clear.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    lock: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mask: Option<SidecarMask>,
+    /// What a layer of text says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<Text>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SidecarMask {
+    file: String,
+    enabled: bool,
+}
+
+fn whole() -> f32 {
+    1.0
+}
+
+fn is_whole(v: &f32) -> bool {
+    *v == 1.0
+}
+
+fn is_normal(v: &BlendMode) -> bool {
+    *v == BlendMode::Normal
 }
 
 /// The file stem a tag's document is saved under: the last part of its path.
