@@ -79,7 +79,8 @@ func TestWireBootGraphReplay(t *testing.T) {
 		"let mut after = plan.keep_graph", "families.remove(index)", "restore_oxidised(&mut plan)",
 		"assert!(new.is_subset(&old));", "assert_eq!(removed, addresses.into_iter().collect());",
 		"after = before;", "let link = super::profiles::XNET_LINK_STATUS;",
-		"families.pop()", "fn numbers_inside_the_configuration_insert_do_not_keep_it()",
+		"families.pop()", "fn the_base_displacement_rule_drops_only_the_named_functions()",
+		"restore_oxidised(&mut replaced)", "let cut = |rule: bool| {", "fn numbers_inside_the_configuration_insert_do_not_keep_it()",
 		"restore_oxidised(&mut plan)", "let all = numbers.len();",
 	} {
 		at := strings.Index(src[pos:], anchor)

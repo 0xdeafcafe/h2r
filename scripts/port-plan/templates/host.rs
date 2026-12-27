@@ -377,7 +377,7 @@ fn generated_integer_returns_match_the_image() {
                 regions: &[(0x0100_0000, 4096)],
                 sp: 0x0100_0800,
                 cases: 4,
-                world: |_, _, _, _| {},
+                world: |_, _, cpu, put| put(cpu.esp, runtime::runner::HARNESS_EXIT),
                 answer: |_, _, _| unreachable!(),
             },
         );

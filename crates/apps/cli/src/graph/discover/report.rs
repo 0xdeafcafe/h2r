@@ -158,6 +158,7 @@ pub(super) fn write(
     save("functions.tsv", &functions(d, inv)?)?;
     save("returns.tsv", &returns(d, inv)?)?;
     save("hooked.tsv", &entry_table(&boot::registration::hooked_entries())?)?;
+    save("jump-targets.tsv", &entry_table(&d.graph.jump_targets)?)?;
     save(
         "native-hosts.tsv",
         &entry_table(&boot::registration::synchronous_export_targets())?,

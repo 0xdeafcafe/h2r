@@ -79,6 +79,7 @@ affect the lift. Keep the reports with the local tables.
 | `summary.json` | Image hash, keep digest, discovered and emitted counts, symbol coverage and one joint replay of the selected batches |
 | `functions.tsv` | Each emitted address, symbol, aliases, guest bytes, first keep reason, callers, pointer slots, interior sites, Rust calls or resumes, gap evidence and instruction shape |
 | `edges.tsv` | Source, edge kind, target address and owning entry for transfers into live code. Stored sources are table slots. Rust sources use zero. |
+| `jump-targets.tsv` | CFG jump and switch targets. A held interior address outside this set keeps its owner reachable without declaring a callable entry. |
 | `tables.tsv` | Contiguous runs of code pointers, live and dropped readers, slots pointed to by data and emitted targets |
 | `batches.tsv` | Proposed entry addresses, estimated losses, replayed losses and any proposed entries that stay live |
 

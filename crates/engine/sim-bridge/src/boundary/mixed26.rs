@@ -158,16 +158,16 @@ mod tests {
             &[],
             Fixture {
                 virtuals: &[],
-                regions: &[(BASE, SIZE)],
-                sp: STACK,
+                regions: &[(BASE, SIZE), (0x0060_0000, 0x1000)],
+                sp: 0x0060_0800,
                 cases: 8,
                 world: |_, case, cpu, put| {
                     let head = if case == 0 { NONE } else { FIRST };
                     cpu.eax = 0x9567_4abc;
                     cpu.ebx = [FIRST, FIRST, MIDDLE, LAST, 0x9223_0000, NONE, FIRST, MIDDLE]
                         [case as usize];
-                    put(STACK, HARNESS_EXIT);
-                    put(STACK + 4, QUEUE);
+                    put(cpu.esp, HARNESS_EXIT);
+                    put(cpu.esp + 4, QUEUE);
                     put(RECORDS, HEADER);
                     put(HEADER + DATA, DATA_START);
                     put(QUEUE + HEAD, head);

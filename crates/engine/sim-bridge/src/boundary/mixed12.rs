@@ -61,11 +61,11 @@ mod tests {
             &[],
             Fixture {
                 virtuals: &[],
-                regions: &[(BASE, (END - BASE) as usize)],
-                sp: SP,
+                regions: &[(BASE, (END - BASE) as usize), (0x0060_0000, 0x1000)],
+                sp: 0x0060_0800,
                 cases: 4,
                 world: |_, case, cpu, put| {
-                    put(SP, HARNESS_EXIT);
+                    put(cpu.esp, HARNESS_EXIT);
                     match case {
                         0 => put(STATES, 0),
                         1 | 2 => put(STATES, BLOCK),

@@ -298,6 +298,7 @@ pub(super) fn restore_oxidised(plan: &mut emit::pruned::Replaced) {
 		edits = append(edits, [][3]string{
 			{tests, after, after + replay},
 			{tests, numbers, "    restore_oxidised(&mut plan);\n" + numbers},
+			{tests, "    let cut = |rule: bool| {", "    restore_oxidised(&mut replaced);\n    let cut = |rule: bool| {"},
 			{audio, audioTest, audioTest + audioEntries},
 			{audio, `c.keep.kept.contains(&entry), "missing guest audio code`, `available.contains(&entry), "missing guest audio code`},
 			{audio, "c.keep.kept.contains(&0x366465)", "available.contains(&0x366465)"},

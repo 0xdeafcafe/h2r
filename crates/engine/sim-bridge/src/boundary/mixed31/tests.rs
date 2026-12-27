@@ -12,7 +12,7 @@ const GAME_TIME: u32 = 0x0051_0c54;
 /// One region over every global, so that a fault run can cut it short.
 const BASE: u32 = 0x004e_0000;
 const END: u32 = 0x0051_1000;
-const REGIONS: [(u32, usize); 1] = [(BASE, (END - BASE) as usize)];
+const REGIONS: [(u32, usize); 2] = [(BASE, (END - BASE) as usize), (0x0060_0000, 0x1000)];
 
 const HEADER: u32 = 0x004e_1000;
 const DATA: u32 = 0x004e_2000;
@@ -36,7 +36,7 @@ fn check(entry: u32, cases: u32, world: fn(u32, u32, &mut CpuAbi, &mut dyn FnMut
         Fixture {
             virtuals: &[],
             regions: &REGIONS,
-            sp: SP,
+            sp: 0x0060_0800,
             cases,
             world,
             answer: |target, _, _| unreachable!("a leaf called {target:#x}"),
@@ -100,7 +100,7 @@ fn perception_knowledge_matches_the_original() {
             (2, -1),
         ][case as usize];
         cpu.eax = ACTOR;
-        put(SP, HARNESS_EXIT);
+        put(cpu.esp, HARNESS_EXIT);
         put(ACTOR_TABLE, HEADER);
         put(HEADER + 0x44, DATA);
         put(DATA + ACTOR_OFFSET + 0x84, levels(awareness, update_level));
@@ -231,7 +231,7 @@ impl Scene {
 #[ignore = "requires the original default.xbe in H2_XBE"]
 fn immediate_pathfinding_matches_the_original() {
     check(PATHFINDING, 15, |_, case, cpu, put| {
-        let scene = [
+        let mut scene = [
             BIPED,
             Scene {
                 stamp: TICK - 1,
@@ -281,6 +281,7 @@ fn immediate_pathfinding_matches_the_original() {
                 ..BIPED
             },
         ][case as usize];
+        scene.sp = cpu.esp;
         cpu.ecx = scene.object;
         for (at, value) in scene.words() {
             put(at, value);
@@ -302,7 +303,7 @@ fn immediate_pathfinding_of_no_object_matches_the_original() {
             ..BIPED
         };
         cpu.ecx = NONE;
-        put(scene.sp, HARNESS_EXIT);
+        put(cpu.esp, HARNESS_EXIT);
         put(OBJECT_TABLE, scene.header);
         put(GAME_TIME, scene.clock);
         put(scene.clock + 8, TICK);

@@ -111,7 +111,7 @@ fn put_string(put: &mut dyn FnMut(u32, u32), at: u32, len: u32) {
     for word in 0..=len / 4 {
         let bytes = [0, 1, 2, 3].map(|byte| {
             if 4 * word + byte < len {
-                0x41 + 0x40 * byte as u8
+                0x41u8.wrapping_add(0x40 * byte as u8)
             } else {
                 0
             }
