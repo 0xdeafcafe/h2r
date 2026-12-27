@@ -19,7 +19,7 @@ use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{HostedBase, Viewport};
 
 use super::desk::Desk;
-use super::{Gpu, nav, upload_collision, upload_overlays};
+use super::{Gpu, nav, upload_collision};
 
 /// What was uploaded last: the level, its placements and its marks, as the
 /// session counts them, and the layers shown.
@@ -118,7 +118,6 @@ impl Open {
         self.vp.set_layers(desk.layers);
         upload_collision(&mut self.vp, gpu.device, desk);
         nav::upload(&mut self.vp, gpu.device, desk);
-        upload_overlays(&mut self.vp, gpu.device, desk, &[]);
         if let Some(scene) = session.scene() {
             let shown: Vec<_> = session.markers().iter().copied().filter(|m| desk.layers.scene_placement(m.block)).collect();
             self.vp.set_linked_models(gpu.device, scene, &shown, &session.selection(), &Default::default());

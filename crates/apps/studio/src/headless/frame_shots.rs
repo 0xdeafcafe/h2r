@@ -863,6 +863,21 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
+    // Its placements have a frame in the picture. The pane stops them, and
+    // outlines them again with the level in front; the status bar stops them.
+    assert_eq!(app.highlighted.len(), 2);
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    assert!(app.highlighted.is_empty());
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(app.highlighted.len(), 2);
+    assert_eq!(app.front_page(), crate::app::shell::Page::World);
+    shot(&mut h, &mut app, &dir, "0j-level-uses-outlined");
+    h.step(&mut app, &click("##status-row>###world-uses")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(app.highlighted.is_empty());
+
     // The next preview leaves the kept tag in the strip.
     app.open_page("world").unwrap();
     h.frames(&mut app, 3).unwrap();

@@ -231,6 +231,8 @@ pub struct App {
     /// Where the panes round the level are.
     pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
+    /// The tag they are the uses of, when a person asked for them.
+    pub(crate) outlined: Option<editing::Outlined>,
     log: Log,
     fly_speed: f32,
     camera_fov: f32,
@@ -272,6 +274,7 @@ impl App {
             world: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
+            outlined: None,
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
@@ -351,6 +354,7 @@ impl App {
     }
 
     fn set_highlighted_uses(&mut self, placements: Vec<(BlockKind, usize)>) {
+        self.outlined = None;
         self.highlighted = placements.into_iter().collect();
     }
 

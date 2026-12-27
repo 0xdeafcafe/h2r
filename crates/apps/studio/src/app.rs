@@ -1199,9 +1199,10 @@ pub struct App {
     /// `native.gaps` lists them with the BSPs'.
     pub level_gaps: Vec<String>,
     /// The placements `tag.uses highlight` outlines in the viewport
-    /// (a square on the ground each), until the next highlight or
-    /// selection.
+    /// (a frame round each), until the next highlight or selection.
     pub highlighted: BTreeSet<(BlockKind, usize)>,
+    /// The tag they are the uses of, when a person asked for them.
+    pub(crate) outlined: Option<editing::Outlined>,
     overlay_rev: u64,
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
@@ -1574,6 +1575,7 @@ impl App {
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
+            outlined: None,
             overlay_rev: 0,
             new_map: None,
             new_map_error: None,
@@ -1692,6 +1694,7 @@ impl App {
     /// The placements `tag.uses highlight` outlines in the viewport; an
     /// empty list clears them. A new selection clears them too.
     pub fn set_highlighted_uses(&mut self, placements: Vec<(BlockKind, usize)>) {
+        self.outlined = None;
         let next: BTreeSet<_> = placements.into_iter().collect();
         if next != self.highlighted {
             self.highlighted = next;

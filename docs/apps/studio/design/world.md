@@ -61,7 +61,7 @@ click does. Everything else stays put. The frame round it is
 | Hover | A thin outline and its name after 400 ms |
 | Z | Lights off and on |
 | End | Drops the selection to the surface under it |
-| Escape | The drag, then the selection, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
+| Escape | The drag, then the selection, then the outlines of a tag's uses, then back to Select. With the pointer over the level it is the tool's, even while a pane has the keyboard |
 
 | Dropped on it | Does |
 |---|---|
@@ -78,6 +78,19 @@ arrow shows only that one.
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
+
+## Where a tag is used
+
+**What uses it** in the Library and **Outline in the level** in a tag's Used
+by pane put a frame round every placement the tag is in, straight or through
+another tag. A frame shows through walls and is never too small to see.
+
+| Part | Does |
+|---|---|
+| The status bar | **2 placements of blaster outlined**. A press stops them |
+| Escape, with nothing picked | Stops them |
+| **Stop outlining in the level** | The same, in the Used by pane |
+| A pick, an edit | They stay, and follow what is added, deleted or undone |
 
 ## Level pane
 

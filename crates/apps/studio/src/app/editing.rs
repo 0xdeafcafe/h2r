@@ -4,12 +4,13 @@
 //! level, frame the selection. The browser build runs the same ones
 //! (docs/apps/studio-web/viewport-desk.md, "The shell"); what a build keeps
 //! round a selection is its `App::picking`.
+use map::TagId;
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
 use scenario_edit::volumes::{Frame, VolumeKind};
 use scenario_edit::{BlockKind, Command, LabelKind, Session, Value, layout};
 
-use super::App;
+use super::{App, tag_api};
 
 /// An edit's refusal as the status line says it: a refusal that names
 /// itself is the sentence alone.
@@ -37,15 +38,68 @@ pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> 
         })
 }
 
+/// The tag whose placements the level's picture outlines
+/// ([`App::outline_uses`]), and the level and the revision of its
+/// placements they were found in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Outlined {
+    pub(crate) tag: TagId,
+    world: u64,
+    placements: u64,
+}
+
 impl App {
+    /// Outline every placement in the level that `tag` is in, straight or
+    /// through another tag. They stay through picks and edits, until
+    /// [`Self::stop_outlines`]. How many there are.
+    pub(crate) fn outline_uses(&mut self, tag: TagId) -> usize {
+        let found = tag_api::uses(&self.tags, self.session.scenario(), tag).placements;
+        self.set_highlighted_uses(found.iter().map(|p| (p.kind, p.index)).collect());
+        self.outlined = Some(Outlined { tag, world: self.session.world_rev(), placements: self.session.placement_rev() });
+        self.highlighted.len()
+    }
+
+    /// Outline nothing any more. Whether something was.
+    pub(crate) fn stop_outlines(&mut self) -> bool {
+        let any = !self.highlighted.is_empty();
+        self.set_highlighted_uses(Vec::new());
+        any
+    }
+
+    /// Find the outlined tag's placements again after an edit, and let go of
+    /// them when the level is another. Called before the World draws.
+    pub(crate) fn follow_outlines(&mut self) {
+        let Some(was) = self.outlined else { return };
+        if was.world != self.session.world_rev() {
+            self.stop_outlines();
+        } else if was.placements != self.session.placement_rev() {
+            self.outline_uses(was.tag);
+        }
+    }
+
+    /// What the picture outlines, for the status bar.
+    pub(crate) fn outlined_words(&self) -> Option<String> {
+        let n = match self.highlighted.len() {
+            0 => return None,
+            1 => "1 placement".to_owned(),
+            n => format!("{n} placements"),
+        };
+        Some(match self.outlined {
+            Some(o) => format!("{n} of {} outlined", tag_api::display_name(&self.tags, o.tag)),
+            None => format!("{n} outlined"),
+        })
+    }
+
     /// Select one entry, or nothing. A click on open sky selects nothing
-    /// and keeps its pick.
+    /// and keeps its pick. A tag's outlines stay, to go from one to the next.
     pub(super) fn pick_entry(&mut self, entry: Option<(BlockKind, usize)>) {
         self.picking(entry.is_some(), |s| {
             s.select(entry);
             Ok(())
         });
-        self.set_highlighted_uses(Vec::new());
+        if self.outlined.is_none() {
+            self.set_highlighted_uses(Vec::new());
+        }
     }
 
     pub(super) fn toggle_entry(&mut self, entry: (BlockKind, usize)) {
@@ -291,5 +345,45 @@ impl App {
             let camera = self.session.camera_mut();
             (camera.yaw, camera.pitch) = (yaw, pitch);
         }
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use scenario_edit::BlockKind;
+
+    use crate::app::shell_tests::{Temp, level_app};
+    use crate::app::{Action, tag_tests::weap_id};
+
+    #[test]
+    fn a_tags_outlines_follow_edits_and_stay_until_they_are_stopped() {
+        let t = Temp::new("outline-uses");
+        let mut app = level_app(&t.0);
+        assert_eq!(app.outline_uses(weap_id()), 2);
+        assert_eq!(app.outlined_words().as_deref(), Some("2 placements of blaster outlined"));
+
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        assert_eq!(app.highlighted.len(), 2, "a pick goes from one to the next");
+        app.dispatch(Action::Delete);
+        app.follow_outlines();
+        assert_eq!(app.outlined_words().as_deref(), Some("1 placement of blaster outlined"));
+
+        // Escape lets go of a pick first, then of the outlines.
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        app.dispatch(Action::StepOut);
+        assert_eq!((app.session.selected(), app.highlighted.len()), (None, 1));
+        app.dispatch(Action::StepOut);
+        assert!(app.highlighted.is_empty() && app.outlined.is_none());
+        assert_eq!(app.outlined_words(), None);
+    }
+
+    #[test]
+    fn a_highlight_of_no_tag_goes_with_the_next_pick() {
+        let t = Temp::new("outline-highlight");
+        let mut app = level_app(&t.0);
+        app.set_highlighted_uses(vec![(BlockKind::Weapons, 1)]);
+        assert_eq!(app.outlined_words().as_deref(), Some("1 placement outlined"));
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        assert!(app.highlighted.is_empty());
     }
 }

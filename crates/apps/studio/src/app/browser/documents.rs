@@ -51,7 +51,7 @@ impl App {
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
         self.session = session;
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
@@ -61,7 +61,7 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.sync_tags();
         self.drop_level();
     }
@@ -79,7 +79,7 @@ impl App {
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
-        self.highlighted.clear();
+        self.set_highlighted_uses(Vec::new());
         self.recent.clear();
         self.edits = Edits::default();
         self.nav = Default::default();
