@@ -587,3 +587,28 @@ fn save_files_block_lines_then_sets_and_takes_resets_out() {
     // The file reads back whole: one op per patch.
     assert_eq!(parse(&text(&list).unwrap()).unwrap().len(), 4);
 }
+
+/// A mesh file is a model item, and a patch after it may change any tag it is
+/// made of, on the maps that get it.
+#[test]
+fn a_mesh_brought_in_lowers_to_a_model_and_takes_the_patches_after_it() {
+    let new = Patch::bring("p-0001", r"hlmt:mine\crate", "models/crate.glb", names(&["lockout"])).unwrap();
+    let on = |id: &str, tag: &str| {
+        let mut p = patch(id, names(&["lockout", "midship"]));
+        p.tag = tag.to_owned();
+        p
+    };
+    let list = [new.clone(), on("p-0002", r"mode:mine\crate"), on("p-0003", r"shad:mine\crate\wood"), on("p-0004", r"shad:mine\crates\wood")];
+    let (lowered, receipt) = lower(&list, &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001", "p-0002", "p-0003"]);
+    assert_eq!(receipt.maps["lockout"].lacks, ["p-0004"]);
+    assert_eq!(receipt.maps["midship"].applies, Vec::<String>::new());
+    let first = &lowered.items[0];
+    assert_eq!((first.kind, first.source.as_deref(), first.tag.as_deref()), (Kind::Model, Some("models/crate.glb"), Some(r"mine\crate")));
+    assert!(patches::is_lowered(&list, first));
+    // The file is the package's own: the lowering writes none for it.
+    assert!(!lowered.files.contains_key("models/crate.glb"));
+
+    assert!(Patch::bring("p-0001", r"mode:mine\crate", "models/crate.glb", Maps::default()).is_err());
+    assert!(Patch::bring("p-0001", r"hlmt:mine\crate", "models/crate.fbx", Maps::default()).is_err());
+}

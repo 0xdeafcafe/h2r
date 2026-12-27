@@ -58,8 +58,12 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
+#[cfg(feature = "native")]
+mod brought;
 mod copies;
 pub mod strings;
+#[cfg(feature = "native")]
+pub(crate) use brought::{Brought, BroughtMap};
 
 #[cfg(test)]
 thread_local! {
@@ -463,6 +467,10 @@ struct Loaded {
     left: BTreeMap<u32, (u32, u32)>,
     /// The tags a package adds: copies of the map's own ([`copies`]).
     copies: BTreeMap<TagId, copies::Copied>,
+    /// The models brought in as mesh files, and the map they are drawn from
+    /// ([`brought`]).
+    #[cfg(feature = "native")]
+    brought: Option<Arc<BroughtMap>>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -927,6 +935,8 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
+            #[cfg(feature = "native")]
+            brought: None,
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -2054,8 +2064,11 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            let keep = l.new_strings.len().saturating_sub(step.strings.len());
-            l.new_strings.truncate(keep);
+            // They stay when a package's tags took theirs after them: a
+            // string's value is its place.
+            if l.new_strings.ends_with(&step.strings) {
+                l.new_strings.truncate(l.new_strings.len() - step.strings.len());
+            }
             for (t, _) in step.made.iter().rev() {
                 l.drop_copy(t.id);
             }
@@ -2091,7 +2104,9 @@ impl TagDoc {
         }
         self.changed_step(&step);
         if let Some(l) = self.loaded.as_mut() {
-            l.new_strings.extend(step.strings.iter().cloned());
+            if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
+                l.new_strings.extend(step.strings.iter().cloned());
+            }
         }
         if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;

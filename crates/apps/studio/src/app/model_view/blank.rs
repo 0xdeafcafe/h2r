@@ -173,7 +173,8 @@ impl App {
 
     /// Give `tag` the model of `from`, an object or a model. A thing the
     /// package adds gets a copy of it, with the looks and the damage; one of
-    /// the level's own names that model, as the map file can't name a copy.
+    /// the level's own names that model, as the map file can't name a copy,
+    /// and so does one that starts from a model brought in from a file.
     /// It starts with the look `from` does. One step of Undo. The model it
     /// has then, and whether that is a copy.
     pub(crate) fn start_model(&mut self, tag: TagId, from: TagId) -> Result<(TagId, bool), String> {
@@ -188,7 +189,11 @@ impl App {
         let name = |id: TagId| doc.tag(id).map(|t| t.name.rsplit('\\').next().unwrap_or(&t.name).to_owned()).unwrap_or_default();
         let (mine, theirs) = (name(tag), name(from));
         let look = tag_api::read_tag(doc, from).ok().and_then(|t| t["fields"]["default_variant"].as_str().map(str::to_owned)).unwrap_or_default();
-        let copies = doc.copied(tag).is_some();
+        #[cfg(feature = "native")]
+        let copies = doc.copied(tag).is_some() && doc.brought_as(model).is_none();
+        // The thing of a package was refused above.
+        #[cfg(not(feature = "native"))]
+        let copies = false;
         let starts = tag_api::resolve(doc, tag, "default_variant").is_ok();
         #[cfg_attr(not(feature = "native"), allow(unused_mut))]
         let mut has = model;

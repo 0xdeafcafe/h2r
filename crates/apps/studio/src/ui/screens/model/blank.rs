@@ -8,7 +8,7 @@ use map::{FourCC, TagId};
 
 use super::parts::{short, words_in};
 use super::side::names_tag;
-use super::{Desk, free};
+use super::{Desk, bring, free};
 use crate::app::model_view::blank::{Need, What};
 use crate::app::{App, kinds};
 use crate::theme;
@@ -28,7 +28,6 @@ const WIDE: f32 = 400.0;
 const LIST: &str = "##model-start-list";
 
 /// Why the ways that need a new model made rest.
-const NO_FILE: &str = "ick can't make a game model of a file yet. Start from one in the game";
 const NO_BOX: &str = "ick can't make a new model from nothing yet. Start from one in the game, and change its shape";
 
 /// What the status bar says meanwhile.
@@ -71,13 +70,17 @@ fn has_words(need: &Need) -> String {
 impl Blank {
     /// The ways to start one, in the middle of the picture's place.
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
+        if bring::shows(cx.app, tag) {
+            return bring::draw(cx, desk, tag);
+        }
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
         let off = cx.app.no_model_start(tag);
+        let no_file = cx.app.mesh_refusal(tag);
         let cards = [
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
-            ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Makes a model of a file", Some(NO_FILE)),
+            ("model-start-file", Icon::Download, "Bring in a model", "GLB, glTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
             ("model-start-box", Icon::Crate, "Build it here", "Starts with a box, 1 unit across", "Makes a box, and goes to Shape", Some(NO_BOX)),
         ];
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
@@ -93,7 +96,10 @@ impl Blank {
             ui.set_cursor_screen_pos([left, at]);
             let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected: n == 0, off };
             if (card.row(ui, wide).clicked || (enter && n == 0)) && off.is_none() {
-                self.pick.open(ui, LIST);
+                match id {
+                    "model-start-file" => bring::begin(cx, desk, tag),
+                    _ => self.pick.open(ui, LIST),
+                }
             }
             at += step;
         }

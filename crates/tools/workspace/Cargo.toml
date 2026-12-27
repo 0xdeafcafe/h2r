@@ -84,6 +84,8 @@ vfs.workspace = true
 # The `model` builder: the primitive YAML's mesh, the atlas and the tags a
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
+# A `model` item that is a mesh file brought in (`structure_import::model`).
+structure-import = { path = "../structure-import" }
 # The stage kit's fresh keep lists (`stage::project_kit`).
 h1-convert = { path = "../../games/h1-convert" }
 

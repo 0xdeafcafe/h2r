@@ -107,6 +107,7 @@ workspace_library(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/shader-edit:shader-edit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/weapon-glyph:weapon-glyph",
     ],
     named_deps = {
@@ -177,6 +178,7 @@ workspace_test(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/shader-edit:shader-edit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/weapon-glyph:weapon-glyph",
     ],
     named_deps = {
@@ -248,6 +250,7 @@ workspace_test(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/shader-edit:shader-edit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/weapon-glyph:weapon-glyph",
         ":workspace",
     ],
@@ -320,6 +323,7 @@ workspace_test(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/shader-edit:shader-edit",
         "//crates/tools/sound-edit:sound-edit",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/weapon-glyph:weapon-glyph",
         ":workspace",
     ],

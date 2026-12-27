@@ -99,6 +99,11 @@ impl App {
         Ok((map, files, id))
     }
 
+    /// Why a mesh file can't be brought in as a model on a page.
+    pub(crate) fn mesh_refusal(&self, _: TagId) -> Option<String> {
+        Some("A model made of a file is kept in a package, and the page has none".to_owned())
+    }
+
     /// Why a look can't have a health of its own on a page.
     pub fn own_health_refusal(&self, _: &Setup, _: usize) -> Option<String> {
         Some(NO_OWN_HEALTH.to_owned())

@@ -1361,6 +1361,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 app.tags.allow_growth = true;
             }
         }
+        m::MODEL_FILE_READ | m::MODEL_FILE_TAKE => super::model_file_tests::ready(app, &t.0),
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
         m::ANIM_RETARGET | m::ANIM_IMPORT => {

@@ -594,7 +594,7 @@ pub struct Tags {
     pub bitmap: TagId,
 }
 
-fn groups(set: &mut TagSet) {
+pub(crate) fn groups(set: &mut TagSet) {
     for (group, parent, grandparent) in [
         (b"phmo", None, None),
         (b"nhdt", None, None),

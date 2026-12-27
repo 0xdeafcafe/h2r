@@ -524,6 +524,8 @@ Code: `api/anim/player.rs`.
 | `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, at?}}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
+| `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
+| `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
 | `model.bumps.read` | `{tag}` | `{coll, phmo, moves, skins, move_materials, skin_materials, bones, off, wrong}` |
 | `model.bumps.make` | `{tag, faces?}` | `{skins, faces, kept}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
@@ -565,6 +567,16 @@ Code: `api/anim/player.rs`.
   Tags tool (`doc.undo {doc: "tags"}`). Two changes in one call, or none,
   are `INVALID_PARAMS`; a browsed map, a taken name and a full block
   are `REFUSED`.
+- `model.file.read` says what a `.glb`, `.gltf` or `.obj` would be as a
+  model, and changes nothing. `size` is metres from front to back, side to
+  side and up. `up` (`y` or `z`), `metres` (what one unit of the file is),
+  `mass` and `bones` (a `hlmt` whose bones and clips it gets) take it another
+  way. `matched` is how many of that model's bones the file has, and of how
+  many. `refused` says why it can't be a model, and what it would be is then
+  left out. `model.file.take` makes it the model of `tag`, an object a
+  package adds, as one undo step
+  ([structure-import.md](../structure-import.md#in-studio)). Code:
+  `api/model_file.rs`.
 - `model.damage.read`: `parts` is the table: the whole (`part: null`),
   then each part as `{part, section, share, points, versions, states}`.
   `states` has `new`, `minor`, `medium`, `major` and `destroyed` where

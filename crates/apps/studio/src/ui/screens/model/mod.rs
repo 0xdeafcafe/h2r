@@ -11,6 +11,8 @@
 //! with no model yet has the ways to start one there ([`blank`]).
 
 mod blank;
+#[cfg(feature = "native")]
+mod bring;
 #[cfg(not(feature = "native"))]
 mod browser;
 #[cfg(feature = "native")]
@@ -36,7 +38,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 #[cfg(not(feature = "native"))]
-use self::browser::{bumps, lay, port, shape};
+use self::browser::{bring, bumps, lay, port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::tag;
 use crate::app::frame;
@@ -729,7 +731,8 @@ impl Screen for Model {
         let Some(f) = self.last().filter(|f| f.tag == id) else {
             let mut hint = String::new();
             if blank_tag(app).is_some() {
-                hint = self.desk.refused.clone().unwrap_or_else(|| blank::HINT.to_owned());
+                let usual = if bring::shows(app, id) { bring::HINT } else { blank::HINT };
+                hint = self.desk.refused.clone().unwrap_or_else(|| usual.to_owned());
                 cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
             }
             cells.extend(tag::cells(app, id));

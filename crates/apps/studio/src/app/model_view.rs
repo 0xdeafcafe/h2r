@@ -566,6 +566,10 @@ pub struct ModelView {
     shaping: shape::Shaping,
     #[cfg(feature = "native")]
     bumps: bumps::Kept,
+    /// The mesh file that is looked at, and the thing it is for
+    /// (`app::mesh_model`).
+    #[cfg(feature = "native")]
+    pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,
 }
 
 /// What the picture says while it shows geometry that is not saved.
@@ -708,7 +712,8 @@ pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Targ
     };
     const NONE: &str = "the object names no model (obje.model is null)";
     let hlmt = match &group.0 {
-        b"hlmt" | b"mode" if !copied => return resolve(ctx, tag),
+        // The map read has a model brought in, under the id it has here.
+        b"hlmt" | b"mode" if !copied || doc.root_like(tag) == tag => return resolve(ctx, tag),
         b"hlmt" => tag,
         _ if copied => named(doc, tag, "model").ok_or(NONE)?,
         _ => {

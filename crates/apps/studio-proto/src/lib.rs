@@ -1471,6 +1471,8 @@ pub mod method {
     pub const MODEL_WRAP_READ: &str = "model.wrap.read";
     pub const MODEL_NEEDS: &str = "model.needs";
     pub const MODEL_START: &str = "model.start";
+    pub const MODEL_FILE_READ: &str = "model.file.read";
+    pub const MODEL_FILE_TAKE: &str = "model.file.take";
     pub const MODEL_BUMPS_READ: &str = "model.bumps.read";
     pub const MODEL_BUMPS_MAKE: &str = "model.bumps.make";
     pub const ANIM_PLAY: &str = "anim.play";

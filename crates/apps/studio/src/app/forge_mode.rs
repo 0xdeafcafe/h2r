@@ -178,7 +178,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
-        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "shader.edit")
+        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "model.file.take" | "shader.edit")
     {
         return Some(HIDDEN[2].1);
     }
