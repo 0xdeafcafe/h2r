@@ -109,7 +109,7 @@ pub fn make(job: &Job) -> Result<Option<PathBuf>, Fail> {
     for dir in [&data, &stage] {
         fs::create_dir_all(dir).map_err(said)?;
     }
-    let made = fill(job, &discs, &work, &data, &stage);
+    let made = fill(job, &discs, &work, &data, &stage).and_then(|()| mark(id, &discs, &stage));
     if made.is_ok() {
         let _ = fs::remove_dir_all(&done);
         fs::rename(&stage, &done).map_err(said)?;
@@ -122,6 +122,27 @@ pub fn make(job: &Job) -> Result<Option<PathBuf>, Fail> {
     }
     let _ = fs::remove_dir_all(&work);
     made.map(|()| Some(done))
+}
+
+/// Says to the app which games' levels are in it, and which making of them
+/// this is: it takes them in once for each (`h2host::maps::imports`).
+fn mark(id: &str, discs: &Discs, stage: &Path) -> Result<(), Fail> {
+    let games: Vec<&str> = [("halo1", &discs.halo1), ("halo3", &discs.halo3)]
+        .into_iter()
+        .filter_map(|(game, disc)| disc.is_some().then_some(game))
+        .collect();
+    if games.is_empty() {
+        return Ok(());
+    }
+    let mut parts = vec![id.to_owned()];
+    for game in &games {
+        parts.push(
+            fs::read_to_string(stage.join("tags").join(game).join("revision")).map_err(said)?,
+        );
+    }
+    let making = key(parts.iter().map(String::as_str));
+    let text = format!("v1 {} {}\n", &making[..32], games.join(" "));
+    fs::write(stage.join("device-imports"), text).map_err(said)
 }
 
 fn fill(job: &Job, discs: &Discs, work: &Path, data: &Path, stage: &Path) -> Result<(), Fail> {
@@ -346,6 +367,9 @@ mod tests {
         ] {
             assert!(made.join(file).is_file(), "{file}");
         }
+        let mark = fs::read_to_string(made.join("device-imports")).unwrap();
+        assert!(mark.starts_with("v1 ") && mark.ends_with(" halo1\n"));
+        assert_eq!(mark.split(' ').nth(1).unwrap().len(), 32);
         assert!(!made.join("settings.toml").exists());
         assert!(!made.join("tags/halo1/log.txt").exists());
         assert_eq!(with_discs(&temp, &sends, &tools), Ok(Some(made.clone())));

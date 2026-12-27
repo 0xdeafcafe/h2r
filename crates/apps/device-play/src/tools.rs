@@ -121,6 +121,9 @@ pub trait Tools: Send + Sync {
 
     /// Where a program is, for what only wants to know.
     fn find(&self, program: &str) -> Option<PathBuf>;
+
+    /// Shows a page or opens a file as a double click does.
+    fn open(&self, what: &str) -> Result<(), String>;
 }
 
 /// This computer's own programs.
@@ -236,6 +239,14 @@ impl Tools for Real {
     fn find(&self, program: &str) -> Option<PathBuf> {
         host_shell::program::find(program, &self.dirs, Path::is_file)
     }
+
+    fn open(&self, what: &str) -> Result<(), String> {
+        if what.contains("://") {
+            host_shell::files::open_link(what)
+        } else {
+            host_shell::files::open(Path::new(what))
+        }
+    }
 }
 
 /// Each line of `from`, with whether it is the standard output's. A line of a
@@ -315,6 +326,11 @@ pub mod acted {
 
         fn find(&self, program: &str) -> Option<PathBuf> {
             Some(PathBuf::from(program))
+        }
+
+        fn open(&self, what: &str) -> Result<(), String> {
+            self.calls.lock().unwrap().push(format!("open {what}"));
+            Ok(())
         }
     }
 }

@@ -17,6 +17,13 @@ pub trait Driver: Send + Sync {
     /// The app as the sources are now. What is current is left as it is.
     fn build(&self, job: &Job) -> Result<App, Fail>;
 
+    /// The id of the app that is built, when it is made of the sources as
+    /// they are now: asked without building.
+    fn current(&self, job: &Job) -> Result<Option<String>, Fail>;
+
+    /// The app that was built last, current or not.
+    fn known(&self, job: &Job) -> Result<Option<App>, Fail>;
+
     /// Whether the device has exactly this app.
     fn has(&self, job: &Job, app: &App) -> Result<bool, Fail>;
 

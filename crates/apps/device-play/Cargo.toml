@@ -18,6 +18,8 @@ serde.workspace = true
 # The game's own API there, and the socket it is answered on here.
 agent-proto = { path = "../../extensions/agent-proto" }
 anyhow.workspace = true
+# What a map package is made of, and where maps are kept.
+content = { workspace = true }
 content-hash.workspace = true
 # The connection to the app on the device.
 device-link = { path = "../device-link" }

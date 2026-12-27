@@ -126,6 +126,9 @@ pub struct Receipt {
     pub module: String,
     pub app: String,
     pub commit: String,
+    /// Everything the last app was made of, to know at once whether it is
+    /// current.
+    pub whole: String,
 }
 
 impl Receipt {

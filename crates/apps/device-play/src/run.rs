@@ -284,12 +284,58 @@ pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Op
     };
     let memory = with.memory;
     progress.stage(order, memory, Stage::Check, || does.check())?;
-    let app = progress.stage(order, memory, Stage::Build, || Ok(with.driver.build(&job)?))?;
+    let app = progress.stage(order, memory, Stage::Build, || {
+        Ok(with.driver.build(&job)?)
+    })?;
     let new = progress.stage(order, memory, Stage::Install, || does.install(&app))?;
     let (way, runs) = progress.stage(order, memory, Stage::Content, || does.content(&app, new))?;
     let status = progress.stage(order, memory, Stage::Start, || does.start(&way, runs))?;
     progress.stage(order, memory, Stage::Connect, || does.connect(&way))?;
     Ok(Reached { way, app, status })
+}
+
+/// A way to the app there without playing anything: the one that is open, or
+/// with `opens` one that is opened and waits.
+pub fn visit(progress: &Progress, order: &Order, with: &With, opens: bool) -> Result<Way, Trouble> {
+    let told = |_: &str, _: Option<f32>| {};
+    let job = Job {
+        tools: with.tools,
+        stop: &progress.stop,
+        places: with.places,
+        hashes: with.hashes,
+        device: &order.device,
+        sends: &order.sends,
+        clean: false,
+        told: &told,
+    };
+    let does = Does {
+        progress,
+        order,
+        with,
+        job: &job,
+    };
+    let device = &order.device;
+    let find = || -> Result<Way, Wrong> {
+        if with.memory.of(&device.id).pairing.is_none() {
+            return Err(unlinked(device).into());
+        }
+        let closed = || Trouble {
+            what: format!("The game is not open on {}", device.name),
+            todo: "Play on it. Then what is on it is shown here".into(),
+            mend: None,
+            said: String::new(),
+        };
+        let app = with.driver.known(&job)?.ok_or_else(closed)?;
+        match does.there(&app)? {
+            Some((way, ..)) => Ok(way),
+            None if opens => Ok(does.open(&app)?.0),
+            None => Err(closed().into()),
+        }
+    };
+    find().map_err(|wrong| match wrong {
+        Wrong::Trouble(trouble) => trouble,
+        Wrong::Fail(fail) => trouble(device.kind, &device.name, Stage::Connect, &fail),
+    })
 }
 
 /// What a game that runs already is to do.
@@ -321,6 +367,9 @@ impl Does<'_> {
         let device = &self.order.device;
         if self.with.memory.of(&device.id).pairing.is_none() {
             return Err(unlinked(device).into());
+        }
+        if let Some(trouble) = no_sources(self.with.places) {
+            return Err(trouble.into());
         }
         let iso = self.job.iso();
         if !iso.is_file() {
@@ -412,7 +461,10 @@ impl Does<'_> {
         driver.give(self.job, app, HOLD, b"")?;
         driver.start(self.job, app)?;
         let began = Instant::now();
-        let mut why = (NoLink::Silent, "it has not said where it listens".to_owned());
+        let mut why = (
+            NoLink::Silent,
+            "it has not said where it listens".to_owned(),
+        );
         while began.elapsed() < OPENS {
             // What an earlier start left is not it.
             if let Some(at) = self.listens(app)?.filter(|at| Some(at) != before.as_ref()) {
@@ -522,10 +574,7 @@ impl Does<'_> {
             return Ok(false);
         };
         let map = status.pointer("/at/map").and_then(|m| m.as_str());
-        Ok(
-            map.is_some_and(|m| m.eq_ignore_ascii_case(&front.level))
-                && has(client, parcels)?,
-        )
+        Ok(map.is_some_and(|m| m.eq_ignore_ascii_case(&front.level)) && has(client, parcels)?)
     }
 
     fn send(&self, client: &mut Client, parcels: &[Parcel]) -> Result<(), Wrong> {
@@ -604,7 +653,10 @@ impl Does<'_> {
             "activation": queued["activation"], "map": queued["map"],
             "phase": "gameplay", "map_ticks": 1,
         });
-        game.call("session.wait", json!({ "until": until, "timeout_ms": 80_000 }))?;
+        game.call(
+            "session.wait",
+            json!({ "until": until, "timeout_ms": 80_000 }),
+        )?;
         Ok(())
     }
 
@@ -651,6 +703,16 @@ fn beside(client: &mut Client, play: &mut Parcel) -> Result<String, Wrong> {
     }
     piece.want.path.clone_from(&name);
     Ok(name)
+}
+
+/// The game is built here, from the project's own sources.
+pub fn no_sources(places: &Places) -> Option<Trouble> {
+    (!places.root.join("Cargo.toml").is_file()).then(|| Trouble {
+        what: "The game's sources are not on this computer".into(),
+        todo: "Get the project from its page and open ick from that folder. Each player builds the game for their own devices".into(),
+        mend: None,
+        said: format!("no Cargo.toml in {}", places.root.display()),
+    })
 }
 
 pub fn unlinked(device: &Device) -> Trouble {

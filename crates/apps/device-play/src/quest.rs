@@ -286,6 +286,33 @@ pub fn with_java(call: Call) -> Call {
     }
 }
 
+/// Android's installer: the SDK's own, or one on the `PATH`.
+pub fn sdkmanager(tools: &dyn Tools, sdk: &Sdk) -> Option<Call> {
+    let own = sdk
+        .root
+        .join("cmdline-tools/latest/bin")
+        .join(script("sdkmanager"));
+    let path = if own.is_file() {
+        own
+    } else {
+        tools.find("sdkmanager")?
+    };
+    Some(with_java(Call::new(path)))
+}
+
+/// The JDK's tool for keys. It is never asked for a key, only to make one or
+/// to say what a certificate is.
+pub fn keytool(tools: &dyn Tools) -> Call {
+    let own = java_home().map(|home| home.join("bin").join(exe("keytool")));
+    match own
+        .filter(|p| p.is_file())
+        .or_else(|| tools.find("keytool"))
+    {
+        Some(path) => Call::new(path),
+        None => Call::new("keytool"),
+    }
+}
+
 /// Where the debug key is, which `apksigner` signs with.
 pub fn keystore() -> PathBuf {
     std::env::home_dir()
@@ -311,7 +338,37 @@ fn manifest(of: &str) -> String {
         .join("\n")
 }
 
+/// What is in the app beside the game.
+const AROUND: &[&str] = &[
+    "ship/platform/quest/app/src",
+    "ship/platform/quest/third_party",
+];
+
 impl Quest {
+    fn app(out: &Path, receipt: Receipt) -> App {
+        let pack = out.join("pack");
+        App {
+            id: receipt.app,
+            commit: receipt.commit,
+            path: out.join("h2.apk"),
+            bundle: BUNDLE.to_owned(),
+            module: Some((pack.join("libh2game.so"), pack.join("libh2game.so.stamp"))),
+            cache: pack.join("bootcache"),
+        }
+    }
+
+    /// All that an app is made of. Nothing where Git does not say.
+    fn whole(job: &Job) -> Result<Option<String>, Fail> {
+        let around = sources(job, AROUND)?;
+        let (Some(game), Some(around)) = (game_sources(job)?, around) else {
+            return Ok(None);
+        };
+        let Ok(iso) = image(&job.iso()) else {
+            return Ok(None);
+        };
+        Ok(Some(key([&*game, &around, &iso])))
+    }
+
     /// The runtime, for the headset.
     fn runtime(&self, job: &Job, sdk: &Sdk, host: &Path) -> Result<(), Fail> {
         (job.told)("Building the game for the headset", None);
@@ -555,15 +612,22 @@ impl Driver for Quest {
             receipt.commit = commit(job);
         }
         receipt.app = made;
+        receipt.whole = Self::whole(job)?.unwrap_or_default();
         receipt.write(job.places, "quest")?;
-        Ok(App {
-            id: receipt.app,
-            commit: receipt.commit,
-            path: apk,
-            bundle: BUNDLE.to_owned(),
-            module: Some((module, stamp)),
-            cache: pack_dir.join("bootcache"),
-        })
+        Ok(Self::app(&out, receipt))
+    }
+
+    fn current(&self, job: &Job) -> Result<Option<String>, Fail> {
+        let receipt = Receipt::read(job.places, "quest");
+        let whole = Self::whole(job)?;
+        let same = whole.is_some_and(|w| w == receipt.whole);
+        Ok((same && !receipt.app.is_empty()).then_some(receipt.app))
+    }
+
+    fn known(&self, job: &Job) -> Result<Option<App>, Fail> {
+        let receipt = Receipt::read(job.places, "quest");
+        let out = job.places.work.join("quest");
+        Ok((!receipt.app.is_empty()).then(|| Self::app(&out, receipt)))
     }
 
     fn has(&self, job: &Job, app: &App) -> Result<bool, Fail> {
@@ -610,7 +674,18 @@ impl Driver for Quest {
     }
 
     fn reach(&self, job: &Job, at: &Where) -> Result<Vec<SocketAddr>, Fail> {
-        let port = job.text(&on(job).args(["forward", "tcp:0", &format!("tcp:{}", at.port)]))?;
+        // One that is there is used again, or each start would leave one.
+        let there = format!("tcp:{}", at.port);
+        let list = job.text(&adb(job.tools).args(["forward", "--list"]))?;
+        let old = list.lines().find_map(|line| {
+            let mut words = line.split_whitespace();
+            let (id, here, to) = (words.next()?, words.next()?, words.next()?);
+            (id == job.device.id && to == there).then(|| here.strip_prefix("tcp:"))?
+        });
+        let port = match old {
+            Some(port) => port.to_owned(),
+            None => job.text(&on(job).args(["forward", "tcp:0", &there]))?,
+        };
         let port = port
             .parse()
             .map_err(|_| Fail::Said(format!("adb forward: {port}")))?;

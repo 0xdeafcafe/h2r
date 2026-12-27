@@ -54,6 +54,36 @@ fn project(kind: Kind) -> Project {
     }
 }
 
+/// The project's folder in `ship/platform`.
+pub fn folder(kind: Kind) -> &'static str {
+    project(kind).name
+}
+
+/// `Xcode 27.1`, or why there is none that builds.
+pub fn version(tools: &dyn Tools, stop: &Stop) -> Result<String, Fail> {
+    let call = Call::new("xcodebuild")
+        .arg("-version")
+        .env("DEVELOPER_DIR", developer_dir(tools)?);
+    let said = tools.run(&call, stop, &mut |_| {})?;
+    let said = String::from_utf8_lossy(&said);
+    Ok(said.lines().next().unwrap_or("Xcode").trim().to_owned())
+}
+
+/// What the device calls the app's own program.
+pub fn scheme(kind: Kind) -> &'static str {
+    project(kind).scheme
+}
+
+/// The two programs of the app that was built last, by their names.
+pub fn binaries(places: &Places, kind: Kind) -> Vec<(&'static str, PathBuf)> {
+    let project = project(kind);
+    let app = Apple::app_path(places, &project);
+    vec![
+        (project.scheme, app.join(project.scheme)),
+        ("h2game", app.join("Frameworks/h2game.framework/h2game")),
+    ]
+}
+
 /// Xcode's folder of tools. The one that is selected when it is a whole
 /// Xcode; the command line tools alone build for no device.
 fn developer_dir(tools: &dyn Tools) -> Result<PathBuf, Fail> {
@@ -239,7 +269,7 @@ pub fn list(tools: &dyn Tools, stop: &Stop, work: &Path) -> Result<Vec<Listed>, 
 }
 
 /// The team the checkout's own settings name (`Local.xcconfig`).
-fn has_team(root: &Path, name: &str) -> bool {
+pub(crate) fn has_team(root: &Path, name: &str) -> bool {
     ["apple", name].iter().any(|dir| {
         let file = root.join("ship/platform").join(dir).join("Local.xcconfig");
         fs::read_to_string(file).is_ok_and(|text| {
@@ -355,6 +385,44 @@ impl Apple {
             .join("DerivedData/Build/Products")
             .join(format!("Release-{}", project.sdk))
             .join(format!("{}.app", project.scheme))
+    }
+
+    fn app(job: &Job, project: &Project, receipt: Receipt) -> Result<App, Fail> {
+        let path = Self::app_path(job.places, project);
+        let bundle = job.text(
+            &Call::new("plutil")
+                .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+                .arg(path.join("Info.plist")),
+        )?;
+        Ok(App {
+            id: receipt.app,
+            commit: receipt.commit,
+            path,
+            bundle,
+            module: None,
+            cache: Self::dir(job.places, project).join("build/bootcache"),
+        })
+    }
+
+    /// All that an app is made of. Nothing where Git does not say.
+    fn whole(job: &Job, project: &Project) -> Result<Option<String>, Fail> {
+        let around = sources(job, &Self::around(project))?;
+        let (Some(game), Some(around)) = (game_sources(job)?, around) else {
+            return Ok(None);
+        };
+        let Ok(iso) = image(&job.iso()) else {
+            return Ok(None);
+        };
+        Ok(Some(key([&*game, &around, &iso, job.sends.team.trim()])))
+    }
+
+    fn around(project: &Project) -> [&'static str; 2] {
+        let own = if project.name == "tvos" {
+            "ship/platform/tvos"
+        } else {
+            "ship/platform/ios"
+        };
+        ["ship/platform/apple", own]
     }
 
     fn copy_to(&self, job: &Job, bundle: &str, from: &Path, name: &str) -> Result<(), Fail> {
@@ -501,20 +569,27 @@ impl Driver for Apple {
             receipt.commit = commit(job);
         }
         receipt.app = signed;
+        receipt.whole = Self::whole(job, &project)?.unwrap_or_default();
         receipt.write(job.places, project.name)?;
-        let bundle = job.text(
-            &Call::new("plutil")
-                .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-                .arg(app.join("Info.plist")),
-        )?;
-        Ok(App {
-            id: receipt.app,
-            commit: receipt.commit,
-            path: app,
-            bundle,
-            module: None,
-            cache: out.join("bootcache"),
-        })
+        Self::app(job, &project, receipt)
+    }
+
+    fn current(&self, job: &Job) -> Result<Option<String>, Fail> {
+        let project = project(job.device.kind);
+        let receipt = Receipt::read(job.places, project.name);
+        let whole = Self::whole(job, &project)?;
+        let app = Self::app_path(job.places, &project);
+        let same = whole.is_some_and(|w| w == receipt.whole) && fresh(&app);
+        Ok((same && !receipt.app.is_empty()).then_some(receipt.app))
+    }
+
+    fn known(&self, job: &Job) -> Result<Option<App>, Fail> {
+        let project = project(job.device.kind);
+        let receipt = Receipt::read(job.places, project.name);
+        if receipt.app.is_empty() || !Self::app_path(job.places, &project).is_dir() {
+            return Ok(None);
+        }
+        Self::app(job, &project, receipt).map(Some)
     }
 
     fn has(&self, job: &Job, app: &App) -> Result<bool, Fail> {

@@ -16,16 +16,45 @@ pub mod build;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod content;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod crashes;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod debugger;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod driver;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod find;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod items;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kept;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod live;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod machine;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod quest;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod relay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod remedy;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod run;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod seed;
-#[cfg(test)]
-mod temp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod setup;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod talk;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod terminal;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tools;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod xbox;
+
+#[cfg(all(test, unix))]
+mod stand_in;
+#[cfg(test)]
+mod temp;
+#[cfg(all(test, unix))]
+mod tests;

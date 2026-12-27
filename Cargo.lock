@@ -3927,6 +3927,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "content",
  "content-hash",
  "device-link",
  "flate2",

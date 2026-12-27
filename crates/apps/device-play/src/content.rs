@@ -324,7 +324,10 @@ pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went>
         lacking.push(lacks);
     }
     let of = |parcel: &'_ Parcel, lacks: &[String]| -> u64 {
-        let going = parcel.pieces.iter().filter(|p| lacks.contains(&p.want.path));
+        let going = parcel
+            .pieces
+            .iter()
+            .filter(|p| lacks.contains(&p.want.path));
         going.map(|p| p.want.size).sum()
     };
     let all: u64 = parcels.iter().zip(&lacking).map(|(p, l)| of(p, l)).sum();
