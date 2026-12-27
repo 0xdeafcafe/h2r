@@ -163,7 +163,7 @@ fn fitting(app: &App) -> (&'static str, &'static [&'static str]) {
         Page::Doc(Doc::Voice) => ("voice", CONTENT),
         Page::Doc(Doc::Rules | Doc::GameContent) => ("game-types", RULES),
         Page::Doc(Doc::Hud | Doc::Ui) => ("hud", CONTENT),
-        Page::Doc(Doc::Package) | Page::Link(LinkPage::Packages) => ("packages", &[]),
+        Page::Doc(Doc::Package) => ("packages", &[]),
         Page::Link(LinkPage::NewPicture | LinkPage::Make) => ("picture", PICTURE),
         Page::Link(LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler) => ("playing", GAME),
         _ => ("", &[]),

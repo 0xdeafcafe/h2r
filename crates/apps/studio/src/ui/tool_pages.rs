@@ -96,10 +96,8 @@ mod tests {
     /// on, and `shell.dialog` closes both.
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
-        use crate::app::Action;
-        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
+        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 3] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
-            (LinkPage::Git, |a| a.dispatch(Action::GitWindow(true)), |a| a.history.shown),
             (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
             (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];

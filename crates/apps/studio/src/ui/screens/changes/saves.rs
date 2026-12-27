@@ -1,17 +1,20 @@
-//! The History view: every save of the package, day by day, and in the pane
-//! at the foot what the one that is open did.
+//! Individual saves of one package, opened in History.
 
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key as K, MouseButton};
 
-use super::command::{Ask, UNDO, UNDOES};
-use super::parts::{Pack, Ring};
+use super::command::{UNDO, UNDOES};
+use super::parts::{Pack, Ring, beside, fact};
 use super::table::{Group, Line, Look, Sort, Table, fits, turned};
-use super::DID;
 use crate::app::changes_history::{DiffRow, Entry, author, time_of_day};
 use crate::app::changes_view::By;
 use crate::app::dates;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::field::{Combo, TextField, search};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
@@ -48,12 +51,22 @@ const TEXT_W: f32 = 0.45;
 type Of = (Arc<Result<Vec<Entry>, String>>, String, By, Sort, String);
 
 #[derive(Default)]
-pub(super) struct History {
+pub(in crate::ui::screens) struct Saves {
+    name: Option<Named>,
+    refused: Option<(String, String)>,
+    package: String,
     table: Table,
     groups: Vec<Group<String>>,
     of: Option<Of>,
     sort: Sort,
     did: Did,
+}
+
+struct Named {
+    package: String,
+    id: String,
+    before: String,
+    words: String,
 }
 
 /// The rows of the entry that is open.
@@ -115,7 +128,126 @@ fn groups(mut entries: Vec<&Entry>, sort: Sort, now: u64) -> Vec<Group<String>> 
     out
 }
 
-impl History {
+impl Saves {
+    pub(in crate::ui::screens) fn dialog(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let mut open = cx.app.past.page.saves_open;
+        crate::ui::controls::dialog(ui, "Saved entries###history-saved-entries", &mut open, [620.0, 420.0], [1120.0, 720.0], || {
+            let outer = (cx.room, cx.focused);
+            cx.room = ui.content_region_avail();
+            cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
+            self.inside(cx);
+            (cx.room, cx.focused) = outer;
+            false
+        });
+        cx.app.past.page.saves_open = open;
+    }
+
+    fn inside(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(id) = cx.app.past.page.package_id.clone() else { return };
+        if cx.app.changes_show(&id).is_err() {
+            return;
+        }
+        if self.package != id {
+            self.package = id.clone();
+            self.name = None;
+            self.refused = None;
+        }
+        let pack = Pack::all(cx.app).into_iter().find(|pack| pack.id == id).unwrap_or_default();
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        let mut ask = None;
+        bar::tools(ui, "history-saves-tools", w, 180.0, |end, _| match end {
+            bar::End::Left => {
+                let on = By::ALL.iter().position(|by| *by == cx.app.changes_page.by).unwrap_or(0);
+                let choices = ["Anyone", "You", "Agents"];
+                let tip = Tip::new("Made by", "Whose saves are listed");
+                if let Some(n) = Combo::new("changes-by", tip, choices[on], 100.0).bar().choose(ui, &choices, on) {
+                    cx.app.changes_page.by = By::ALL[n];
+                }
+                bar::gap(ui);
+                let entry = cx.app.changes_page.entry.clone();
+                let off = pack.why_fixed().or(entry.is_none().then_some("Pick a save first"));
+                if Tool::new("changes-undo-it", Icon::Undo, UNDO, UNDOES).off(off).show(ui) {
+                    ask = entry;
+                }
+            }
+            bar::End::Right => bar::centred(ui, size::SEARCH, || {
+                let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
+                search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
+            }),
+        });
+        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
+        self.read(cx);
+        if cx.focused && !ui.io().want_text_input() && !ui.is_any_item_active() {
+            let by = isize::from(ui.is_key_pressed(K::DownArrow)) - isize::from(ui.is_key_pressed(K::UpArrow));
+            if by != 0 && let Some(id) = beside(&self.keys(), cx.app.changes_page.entry.as_ref(), by).cloned() {
+                cx.app.changes_page.entry = Some(id);
+                self.go();
+            }
+        }
+        let list_h = (h * 0.39).max(100.0);
+        let hit = self.draw(cx, &pack, [w, list_h]);
+        if let Some(save) = hit.or(ask) {
+            match cx.app.change_revert(&id, &save) {
+                Ok(made) => {
+                    self.refused = None;
+                    cx.app.changes_enter(&made.id);
+                }
+                Err(why) => self.refused = Some((save, why)),
+            }
+        }
+        let Some(entry) = cx.app.changes_entry() else { return };
+        ui.set_cursor_screen_pos([x, y + size::TOOLBAR + list_h + space::EDGE]);
+        self.selected(cx, &id, &entry);
+        cx.room = ui.content_region_avail();
+        self.did(cx);
+    }
+
+    fn selected(&mut self, cx: &mut Cx<'_, '_>, package: &str, entry: &Entry) {
+        let ui = cx.ui;
+        let c = &entry.change;
+        let tip = Tip::new("Name", "What this save is called");
+        let mut words = self.name.as_ref().filter(|n| n.package == package && n.id == c.id)
+            .map_or_else(|| c.name.clone(), |n| n.words.clone());
+        if TextField::new("history-save-name", tip, "Name", size::FORM_W).show(ui, &mut words) {
+            self.name = Some(Named { package: package.to_owned(), id: c.id.clone(), before: c.name.clone(), words });
+        }
+        if ui.is_key_pressed(K::Escape) {
+            self.name = None;
+        }
+        if !ui.is_any_item_active() && let Some(n) = self.name.take()
+            && n.words.trim() != n.before
+            && let Err(why) = cx.app.change_rename(&n.package, &n.id, &n.words)
+        {
+            self.refused = Some((n.id, why));
+        }
+        let facts = format!("{} · {} · {} · {} rows", author(&c.by), dates::date_line(entry.ms), entry.levels, c.rows.len());
+        bar::said(ui, &facts);
+        for (key, words, other) in [("history-save-from", "Moved from", &c.moved_from), ("history-save-to", "Moved to", &c.moved_to)] {
+            if let Some(id) = other {
+                fact(ui, key, words, "The other package", &cx.app.changes_name(id));
+            }
+        }
+        let all = cx.app.changes_history();
+        for (id, label, related) in [
+            ("history-save-undoes", "Undoes", all.iter().flatten().find(|e| c.reverts.as_deref() == Some(e.change.id.as_str()))),
+            ("history-save-undone", "Undone by", all.iter().flatten().find(|e| e.change.reverts.as_deref() == Some(c.id.as_str()))),
+        ] {
+            if let Some(related) = related
+                && Button::new(id, &format!("{label} {}", related.change.name), "Shows that save").show(ui)
+            {
+                cx.app.changes_enter(&related.change.id);
+            }
+        }
+        if let Some((_, why)) = self.refused.as_ref().filter(|(id, _)| id == &c.id) {
+            feedback::explain(ui, Level::Error, why, ui.content_region_avail()[0]);
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::ICON]);
+    }
+
     /// Make the list again when the journal, the search or the day did. The
     /// newest is open until another is.
     pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
@@ -148,7 +280,7 @@ impl History {
         self.table.go = true;
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<String> {
         if self.groups.is_empty() {
             self.nothing(cx, room);
             return None;
@@ -161,6 +293,7 @@ impl History {
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
         let look = Look { id: "changes-history", size: room, columns: &columns, cells, sorted };
         let open = cx.app.changes_page.entry.clone();
+        let mut undo = None;
         let hit = self.table.draw(
             cx,
             &look,
@@ -168,13 +301,16 @@ impl History {
             open.as_ref(),
             |_| None,
             |app, id| app.changes_page.entry.as_ref() == Some(id),
-            |cx, on, line, ring| press(cx, on, line, ring, pack),
+            |cx, on, line, ring| {
+                undo = press(cx, on, line, ring, pack).or(undo.take());
+                None
+            },
         );
         if let Some(n) = hit.sort {
             self.sort = turned(self.sort, cells[n]);
             self.go();
         }
-        hit.ask
+        undo
     }
 
     /// Why nothing is listed.
@@ -214,15 +350,15 @@ fn press(cx: &mut Cx<'_, '_>, on: &Touch, line: &Line<String>, ring: &mut Ring, 
     }
     let mut ask = None;
     if let Some(_menu) = menu::context(ui, &line.id, on) {
-        if MenuRow::new("changes-did-show", "Show what it did").icon(Icon::List).does("Lists what it changed, at the foot").show(ui) {
-            cx.show_pane(DID);
+        if MenuRow::new("changes-did-show", "Show what it did").icon(Icon::List).does("Lists what it changed below the saves").show(ui) {
+            cx.app.changes_page.entry = Some(line.key.clone());
         }
         if MenuRow::new("changes-undo", UNDO).icon(Icon::Undo).does(UNDOES).off(pack.why_fixed()).show(ui) {
-            ask = Some(Ask::Undo(line.key.clone()));
+            ask = Some(line.key.clone());
         }
     }
     if (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, K::Enter) {
-        cx.show_pane(DID);
+        cx.app.changes_page.entry = Some(line.key.clone());
     }
     ask
 }

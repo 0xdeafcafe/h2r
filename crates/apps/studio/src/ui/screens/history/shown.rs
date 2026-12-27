@@ -177,6 +177,10 @@ impl History {
         let ui = cx.ui;
         let foot = y + h;
         let thing = cx.app.past.page.thing.min(detail.things.len().saturating_sub(1));
+        #[cfg(feature = "native")]
+        if self.front.of.as_ref().is_none_or(|(key, _)| *key != entry.key) {
+            self.review_detail = entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet);
+        }
         self.front.turn(&entry.key, thing);
         if cx.app.past.renames.take_if(|key| *key == entry.key).is_some() {
             self.front.rename(entry);
@@ -186,6 +190,27 @@ impl History {
         let wide = (w - 2.0 * PAD).max(1.0);
         ui.set_cursor_screen_pos([left, y + PAD]);
         self.head(cx, entry, wide);
+        #[cfg(feature = "native")]
+        if !cx.app.past.page.choosing && cx.app.past.page.then.is_none()
+            && let Some(id) = entry.key.strip_prefix("review:").and_then(|s| s.parse().ok())
+            && let Some(item) = cx.app.reviews.get(id).cloned()
+        {
+            use crate::app::review::Kind;
+            let compares = matches!(item.kind, Kind::Image | Kind::ChangeSet) && !detail.things.is_empty();
+            if compares {
+                let words = if self.review_detail { "Before and after" } else { "Review details" };
+                if Button::new("history-review-detail", words, "Switches between the comparison and the full proposal").show(ui) {
+                    self.review_detail = !self.review_detail;
+                }
+            }
+            if self.review_detail || !compares {
+                let top = ui.cursor_screen_pos()[1];
+                let room = [wide, (foot - PAD - top).max(1.0)];
+                let has_keep = item.kind == Kind::ChangeSet && compares;
+                crate::ui::review::draw(cx, &mut self.review, &item, room, !has_keep);
+                return;
+            }
+        }
         self.above(cx, entry, detail, left, wide);
         let top = ui.cursor_screen_pos()[1];
         let room = [wide, (foot - PAD - top).max(1.0)];

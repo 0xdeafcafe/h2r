@@ -88,6 +88,8 @@ struct Typed {
 
 pub(super) struct About {
     typed: Option<Typed>,
+    #[cfg(feature = "native")]
+    pub(super) repository: Option<String>,
     words: bool,
     credit: bool,
     changes: bool,
@@ -95,7 +97,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { typed: None, words: true, credit: true, changes: true }
+        Self { typed: None, #[cfg(feature = "native")] repository: None, words: true, credit: true, changes: true }
     }
 }
 
@@ -144,6 +146,16 @@ impl About {
         scroll(ui, "##package-about", cx.room, || {
             self.picture(cx, pictures, read);
             marks(ui, read);
+            #[cfg(feature = "native")]
+            if read["editable"] == true
+                && id != SCRATCH
+                && let Some(dir) = read["dir"].as_str()
+            {
+                let off = (read["from_disc"] == true).then_some("Built from your disc. Its files stay here");
+                if Button::new("package-keep-in-git", "Keep in Git…", "Opens the package folder and its versions").off(off).show(ui) {
+                    self.repository = Some(dir.to_owned());
+                }
+            }
             band(ui, "package-words", "Words", "", &mut self.words);
             if self.words {
                 let kept = built_in.or((id == SCRATCH).then_some("Unsorted keeps its name"));
@@ -161,6 +173,17 @@ impl About {
                 }
             }
             changes(cx, read, &mut self.changes);
+            #[cfg(feature = "native")]
+            if let Some(dir) = read["dir"].as_str()
+                && Button::new("package-show-folder", "Show its folder", "Shows its files outside Studio").show(ui)
+            {
+                crate::ui::screens::changes::command::reveal(cx, std::path::Path::new(dir));
+            }
+            if read["editable"] == true
+                && Button::new("package-saved-entries", "Saved entries", "Lists each save, who made it and what it changed").show(ui)
+            {
+                cx.app.open_package_saves(id);
+            }
         });
         self.settle(cx, read);
     }

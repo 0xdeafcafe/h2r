@@ -26,7 +26,6 @@ fn bad(why: impl Into<String>) -> agent_proto::RpcError {
 
 /// `change.page {package?, view?, list?, find?, by?, pick?, thing?, entry?}`.
 fn page(app: &mut App, p: &P) -> Reply {
-    app.changes_follow();
     // Everything given is read before anything is set.
     let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels or files")))).transpose()?;
     let by = p.opt_str("by")?.map(|w| By::parse(w).ok_or_else(|| bad(format!("by {w:?}: anyone, you or agents")))).transpose()?;
@@ -86,6 +85,9 @@ fn page(app: &mut App, p: &P) -> Reply {
         app.changes_page.view = view;
     }
     let pkg = app.changes_package();
+    if view == Some(View::History) || p.opt_str("entry")?.is_some_and(|id| !id.is_empty()) {
+        app.open_package_saves(&pkg);
+    }
     let shown = held.found(&app.changes_page.find);
     let rows = |app: &App, s: &Saved| {
         json!({

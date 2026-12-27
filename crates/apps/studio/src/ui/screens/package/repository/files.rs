@@ -237,7 +237,7 @@ fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool) -> Option<Stri
         if MenuRow::new("versions-turn", does).icon(does_icon).does(says).show(ui) {
             turn(cx, &e.path, side);
         }
-        if MenuRow::new("versions-log", "The file's commits").icon(Icon::List).does("Lists every commit that changed it, at the foot").show(ui) {
+        if MenuRow::new("versions-log", "The file's commits").icon(Icon::List).does("Lists every commit that changed it").show(ui) {
             call(cx, m::HISTORY_LOG, json!({"path": e.path}));
         }
         let new = e.unstaged == Some(Change::Untracked) && e.staged.is_none();

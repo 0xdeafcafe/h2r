@@ -1,5 +1,5 @@
 //! The drawer panels' one shape (docs/apps/studio/design-standards.md,
-//! "Drawer panels"): Console, Problems, Output, Changes and Review
+//! "Drawer panels"): Console, Problems and Output
 //! each draw a [`head`] bar, a body of [`Row`]s under [`section`]
 //! heads, and one [`empty`] state. The footer's tab for a panel and the
 //! panel's head show the same [`Mark`]: its glyph, accent when open, and
@@ -50,11 +50,6 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
         }
         // Everything running, not only the Jobs entries (`App::activity`).
         Drawer::Jobs => (icon::LOG, count(app.activity().len()), theme::ACCENT),
-        Drawer::Patches => {
-            let _t = crate::perf::span("footer.patches");
-            (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT)
-        }
-        Drawer::Review => (icon::CHECK, count(app.reviews.count(crate::app::review::State::Pending)), theme::ACCENT),
     };
     Mark { glyph, count, tone }
 }

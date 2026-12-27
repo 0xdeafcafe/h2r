@@ -69,7 +69,10 @@ impl Shots {
         let context = format!("{:?}", h.size);
         let mut app = history_shots::with_changes(h, &t.0, &context, &mut self.problems);
         history_shots::show_history(h, &mut app);
-        self.save(h, &mut app, "history", &["win:screen-changes", "win:pane-changes-did", "##changes-entry-undo"]);
+        self.save(h, &mut app, "history", &["win:screen-history", "##history-save-name", "##changes-undo-it"]);
+        app.past.page.saves_open = false;
+        let package = app.changes_package();
+        app.open_page(&format!("package:{package}")).unwrap();
         app.changes_page.view = crate::app::changes_view::View::Changes;
         let first = app.changes_held().keys().into_iter().next();
         app.changes_page.pick(first);

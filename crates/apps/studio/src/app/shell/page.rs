@@ -156,8 +156,6 @@ pub enum LinkPage {
     Extract,
     /// Films and screenshots (`films:`, `film:`, `shot:`).
     Films,
-    /// The write target's packages (`pkg:<target>`).
-    Packages,
     /// The string tables (`text:Text`).
     Strings,
     /// The font editor (`font:Fonts`).
@@ -166,8 +164,6 @@ pub enum LinkPage {
     Make,
     /// Everything that was done (`tool:history`).
     History,
-    /// A project folder in Git (`tool:git`).
-    Git,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
     /// The New picture tool (`tool:new-asset`; docs/apps/studio/new-asset.md).
@@ -204,12 +200,10 @@ impl LinkPage {
             ("games" | "imports", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
-            ("pkg" | "patch", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
             ("tool", "make") => LinkPage::Make,
-            ("tool", "history") => LinkPage::History,
-            ("tool", "git") => LinkPage::Git,
+            ("tool", "history" | "git" | "review") => LinkPage::History,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
@@ -223,7 +217,7 @@ impl LinkPage {
 
     /// The address it opens on the first time (`package` names the write
     /// target, for the packages).
-    pub fn address(self, package: &str) -> Address {
+    pub fn address(self, _package: &str) -> Address {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
@@ -238,12 +232,12 @@ impl LinkPage {
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(LIBRARY, LIBRARY_REST),
-            LinkPage::Packages => other("pkg", package),
+
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
-            LinkPage::Git => other("tool", "git"),
+
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -253,7 +247,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 24] = [
+    pub const ALL: [LinkPage; 22] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -266,12 +260,12 @@ impl LinkPage {
         LinkPage::Pose,
         LinkPage::Extract,
         LinkPage::Films,
-        LinkPage::Packages,
+
         LinkPage::Strings,
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
-        LinkPage::Git,
+
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -308,12 +302,12 @@ impl LinkPage {
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
             LinkPage::Films => "films",
-            LinkPage::Packages => "packages",
+
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
-            LinkPage::Git => "git",
+
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -325,7 +319,11 @@ impl LinkPage {
 
     pub fn from_key(key: &str) -> Option<LinkPage> {
         // The conversions had a page of their own.
-        let key = if key == "imports" { LinkPage::Games.key() } else { key };
+        let key = match key {
+            "imports" => LinkPage::Games.key(),
+            "git" => LinkPage::History.key(),
+            _ => key,
+        };
         Self::ALL.into_iter().find(|p| p.key() == key)
     }
 
@@ -347,12 +345,12 @@ impl LinkPage {
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
-            LinkPage::Packages => "Changes",
+
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
             LinkPage::History => "History",
-            LinkPage::Git => "Git",
+
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

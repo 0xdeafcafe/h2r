@@ -248,7 +248,6 @@ impl Studio {
             _ if screens::fonts::has_keys(app) => Context::Fonts,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
-            Page::Link(LinkPage::Packages) => Context::Changes,
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         };
@@ -315,7 +314,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Changes | Context::Fonts) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !app.strings_in_front() && !matches!(context, Context::Cinematic | Context::Sound | Context::Skybox | Context::Package | Context::Picture | Context::Playlists | Context::Fonts) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

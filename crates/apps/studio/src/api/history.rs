@@ -211,7 +211,21 @@ fn repo(app: &App) -> Result<Repo, agent_proto::RpcError> {
 
 /// Refuses an authoring root that holds or lies inside the game data.
 fn apart(app: &App, root: &Path) -> Result<(), agent_proto::RpcError> {
-    history::refuse_data_root(root, &app.data_root(), &app.tags_root()).map_err(failed)
+    let data = app.data_root();
+    if let Some(id) = app.package_document.id()
+        && id != crate::app::patch_store::SCRATCH
+        && let Some(read) = app.package_as_read(id)
+        && read["editable"] == true
+        && read["from_disc"] != true
+        && let Some(dir) = read["dir"].as_str()
+        && let Ok(dir) = hostfs::canonicalize(dir)
+        && let Ok(packages) = hostfs::canonicalize(data.join("packages"))
+        && dir.parent() == Some(packages.as_path())
+        && hostfs::canonicalize(root).is_ok_and(|at| at == dir)
+    {
+        return Ok(());
+    }
+    history::refuse_data_root(root, &data, &app.tags_root()).map_err(failed)
 }
 
 /// Opens `repo` in the window: the root, a fresh status, nothing selected.
@@ -219,7 +233,6 @@ fn opened(app: &mut App, repo: &Repo) -> Result<Value, agent_proto::RpcError> {
     app.history.root = Some(repo.root().to_path_buf());
     app.history.diff = None;
     app.history.log = None;
-    app.history.shown = true;
     refresh(app, repo)?;
     let status = app.history.status.as_ref().expect("status just read");
     Ok(json!({"root": status.root, "branch": status.branch}))
@@ -265,6 +278,15 @@ fn refresh(app: &mut App, repo: &Repo) -> Result<usize, agent_proto::RpcError> {
         app.history.diff = Some(fresh);
     }
     Ok(staged)
+}
+
+/// A read or a file change in the open package can change its document.
+fn refresh_package(app: &mut App, repo: &Repo) {
+    let dir = app.package_document.read.as_ref().and_then(|read| read["dir"].as_str());
+    if dir.and_then(|dir| hostfs::canonicalize(dir).ok()).is_some_and(|dir| dir == repo.root()) {
+        app.packages_changed();
+        app.refresh_package_document();
+    }
 }
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
@@ -332,6 +354,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             let repo = Repo::open(&root).map_err(failed)?;
             refresh(app, &repo)?;
+            refresh_package(app, &repo);
             let s = app.history.status.as_ref().expect("status just read");
             Ok(json!({
                 "open": true, "root": s.root, "branch": s.branch, "head": s.head,
@@ -344,7 +367,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let d = r.diff(p.str("path")?, p.bool("staged")?).map_err(failed)?;
             let v = serde_json::to_value(&d).expect("a diff is JSON");
             app.history.diff = Some(d);
-            app.history.shown = true;
             Ok(v)
         }
         m::HISTORY_STAGE | m::HISTORY_UNSTAGE => {
@@ -365,6 +387,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             guard(&r, p)?;
             let id = r.commit(message).map_err(failed)?;
             refresh(app, &r)?;
+            refresh_package(app, &r);
             Ok(json!({
                 "commit": id, "short": id.chars().take(8).collect::<String>(),
                 "drafts": app.history_drafts(),
@@ -379,6 +402,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
             r.restore(&list).map_err(failed)?;
             refresh(app, &r)?;
+            refresh_package(app, &r);
             Ok(json!({"restored": list}))
         }
         m::HISTORY_LOG => {
@@ -393,7 +417,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let commits = r.history(path, limit).map_err(failed)?;
             let v = json!({"path": path, "commits": commits});
             app.history.log = Some((path.to_owned(), commits));
-            app.history.shown = true;
             Ok(v)
         }
         m::HISTORY_BRANCHES => {
@@ -419,6 +442,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             // A refused switch may still have made the branch: show it.
             refresh(app, &r)?;
             let b = made.map_err(failed)?;
+            if switch {
+                refresh_package(app, &r);
+            }
             Ok(serde_json::to_value(&b).expect("a branch is JSON"))
         }
         m::HISTORY_SWITCH => {
@@ -436,6 +462,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if moved {
                 app.history.diff = None;
                 app.history.log = None;
+                refresh_package(app, &r);
             }
             Ok(json!({"branch": name.trim(), "moved": moved}))
         }

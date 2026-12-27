@@ -30,7 +30,6 @@ pub(super) struct Pack {
     pub local: bool,
     /// Saves go to it.
     pub working: bool,
-    pub release: Option<String>,
 }
 
 impl Pack {
@@ -62,7 +61,6 @@ impl Pack {
                     fixed: l.always_on,
                     local: l.dir.is_some(),
                     working: l.id == working,
-                    release: of.and_then(|s| s.release.clone()),
                     id: l.id.clone(),
                 }
             })

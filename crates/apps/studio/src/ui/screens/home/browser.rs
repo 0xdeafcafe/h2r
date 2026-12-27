@@ -172,7 +172,7 @@ fn ways(ui: &Ui, app: &mut App) {
     }
     let tip = Tip::new("Your packages", "What each one changes, and the order they load in");
     if list.put(ui, |w| Link::new("home-packages", Icon::Package, tip).show(ui, w)) {
-        app.open_tool_page(LinkPage::Packages);
+        app.open_working_package();
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));

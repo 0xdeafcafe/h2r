@@ -1006,7 +1006,7 @@ impl WebStudio {
             if theme::MenuEntry::new("Skybox").show(ui) {
                 self.editor.show_skybox();
             }
-            if theme::MenuEntry::new("Changes").icon(icon::PACKAGE).show(ui) {
+            if theme::MenuEntry::new("Open package").icon(icon::PACKAGE).show(ui) {
                 self.editor.show_changes();
             }
             let no_level = self.scenario().is_none().then_some("Open the level first");

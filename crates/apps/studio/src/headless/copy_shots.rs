@@ -1,4 +1,4 @@
-//! What an assistant made in a copy of the level, in the Review drawer, and
+//! What an assistant made in a copy of the level, in History, and
 //! the switch for copies in Settings
 //! (docs/apps/studio/agent-api/studio-tools.md, "A copy of its own"), as
 //! pictures at 1440x900 and 1100x760 in `<temp>/studio-package-shots/`:
@@ -10,7 +10,6 @@ use serde_json::json;
 use super::package_shots::{SIZES, click, shots};
 use super::*;
 use crate::app::change_sets::{ChangeSet, Entry};
-use crate::app::frame::Drawer;
 use crate::app::review::{Kind, ReviewAction, State, Target};
 use crate::app::{Action, App};
 
@@ -48,7 +47,6 @@ fn a_change_set_is_looked_at_and_taken_in_the_review_drawer() {
         let (mut app, ..) = crate::app::tag_tests::app(&t.0);
         h.frames(&mut app, 4).unwrap();
         let review = offered(&mut app);
-        app.frame.drawer = Some(Drawer::Review);
         app.dispatch(Action::Review(ReviewAction::Open(review)));
         h.screenshot(&mut app, 6, &shots().join(format!("copy-review-{w}.png"))).unwrap();
         assert!(h.scene.find("##change-set-1").is_err(), "{w}: only a clash is chosen on");

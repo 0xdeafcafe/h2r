@@ -724,6 +724,16 @@ impl App {
 
     /// Open or bring forward the page `key` names ([`Self::page_key`]).
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if matches!(key, "packages" | "changes" | "patches") {
+            self.open_working_package();
+            return Ok(());
+        }
+        if key == "review" {
+            return self.open_page("history");
+        }
+        if let Some(id) = key.strip_prefix("pkg:") {
+            return self.open_page(&format!("package:{id}"));
+        }
         if key == "world" {
             return self.open_world();
         }
@@ -870,6 +880,9 @@ impl App {
             }
             Dest::Level => self.open_world(),
             Dest::Hop { address, lens } => {
+                if self.open_package_link(&address, &lens) {
+                    return Ok(());
+                }
                 if let Some(why) = LinkPage::of(&address).and_then(page_off) {
                     return Err(why);
                 }

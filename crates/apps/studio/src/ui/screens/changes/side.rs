@@ -1,117 +1,41 @@
-//! Properties: what is picked, whole, and what can be done with it. With
-//! nothing picked, the package.
+//! The package's About pane while a change is picked.
 
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::command::{Ask, EXPORTS, MOVE, OUT, Picked, TAKE_OUT, TURN, UNDO, UNDOES};
-use super::packages::{no_export, switch};
-use super::parts::{NONE, Pack, band, below, counted, fact};
-use crate::app::changes_history::{Entry, author};
+use super::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN};
+use super::parts::{NONE, band, counted, fact};
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::{Part, Saved};
-use crate::app::{App, dates};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::TextField;
-use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 
-/// Why no folder can be shown.
-const NO_FOLDERS: Option<&str> = if cfg!(feature = "native") { None } else { Some("A page has no folder to show. Export gives you its file") };
-
-/// A change's name while it is typed: it is given once.
-struct Named {
-    package: String,
-    id: String,
-    was: String,
-    words: String,
-}
-
 #[derive(Default)]
 pub(super) struct Side {
     shut: BTreeSet<&'static str>,
-    name: Option<Named>,
-    /// The entry that could not be undone, and why.
-    pub(super) refused: Option<(String, String)>,
 }
 
 impl Side {
-    /// What is picked: of the changes, or with `entries` of the history.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, entries: bool) -> Option<Ask> {
+    /// What is picked in the package.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
         scroll(ui, "##changes-side", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if entries {
-                ask = match cx.app.changes_entry() {
-                    Some(entry) => self.entry(cx, pack, &entry),
-                    None => self.package(cx, pack),
-                };
-                return;
-            }
             let picked = Picked::of(cx);
             ask = match picked.keys.as_slice() {
-                [] => self.package(cx, pack),
+                [] => None,
                 [one] => self.one(cx, one, &picked),
                 _ => self.many(cx, &picked),
             };
         });
-        self.settle(cx.app, ui);
-        ask
-    }
-
-    fn package(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
-        let ui = cx.ui;
-        if !band(ui, &mut self.shut, "changes-pack-band", &pack.name, "") {
-            return None;
-        }
-        if let Some(why) = &pack.why {
-            said(ui, Level::Warning, why);
-        }
-        fact(ui, "changes-pack-in", "In the game", "Whether the game has it", if pack.fixed { "Always" } else if pack.on { "Yes" } else { "No, it is off" });
-        if pack.local {
-            fact(ui, "changes-pack-count", "Changes", "How many it holds", &pack.changes.to_string());
-            let held = cx.app.changes_held();
-            let beaten = held.parts.iter().flat_map(|p| &p.saved).filter(|s| s.beaten()).count();
-            if beaten > 0 {
-                fact(ui, "changes-pack-beaten", "Overridden", "Changes a package that loads later sets too", &beaten.to_string());
-            }
-            fact(ui, "changes-pack-release", "Released", "The version others can get", pack.release.as_deref().unwrap_or("Not yet"));
-            let working = cx.app.working_summary().name;
-            fact(ui, "changes-pack-saves", "Saves go to", "The package that gets what you save", &working);
-        } else {
-            words_in(ui, "It comes with the game. Its files are not here, so what it changes is not listed.");
-        }
-        let mut ask = None;
-        if does(ui, "changes-open-page", Icon::Open, "Open its page", "Shows what is in it, its words and its picture", None) {
-            ask = Some(Ask::Page(pack.id.clone()));
-        }
-        let off = pack.why_fixed().or(pack.working.then_some("Saves go here already"));
-        if does(ui, "changes-here", Icon::Pin, "Save here", "What you save from here on goes in this package", off) {
-            ask = Some(Ask::SaveHere(pack.id.clone()));
-        }
-        let (words, turns) = switch(pack);
-        if does(ui, "changes-pack-switch", Icon::Show, words, turns, pack.fixed.then_some("The game always has it")) {
-            ask = Some(Ask::Switch(pack.id.clone(), !pack.on));
-        }
-        if does(ui, "changes-export", Icon::Download, "Export", EXPORTS, no_export(pack)) {
-            ask = Some(Ask::Export(pack.id.clone()));
-        }
-        let folder = cx.app.changes_folder().filter(|_| pack.local);
-        let off = NO_FOLDERS.or(folder.is_none().then_some("It has no folder here"));
-        if does(ui, "changes-folder", Icon::FolderOpen, "Show its folder", "Shows its files outside Studio", off)
-            && let Some(dir) = folder
-        {
-            super::command::reveal(cx, &dir);
-        }
         ask
     }
 
@@ -199,70 +123,6 @@ impl Side {
         ask
     }
 
-    /// An entry of the history.
-    fn entry(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack, entry: &Entry) -> Option<Ask> {
-        let ui = cx.ui;
-        let c = &entry.change;
-        let mut ask = None;
-        if !band(ui, &mut self.shut, "changes-entry-band", "Change", &c.id) {
-            return None;
-        }
-        let mut words = self.name.as_ref().filter(|n| n.id == c.id && n.package == pack.id).map_or_else(|| c.name.clone(), |n| n.words.clone());
-        let tip = Tip::new("Name", "What it is called here and to those who get the package");
-        let mut typed = false;
-        Property { id: "changes-entry-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            typed = TextField::new("changes-entry-name-field", tip, "Name", w).show(ui, &mut words);
-        });
-        if typed {
-            self.name = Some(Named { package: pack.id.clone(), id: c.id.clone(), was: c.name.clone(), words });
-        }
-        fact(ui, "changes-entry-by", "Made by", "Who saved it", author(&c.by));
-        fact(ui, "changes-entry-at", "Made", "When it was saved", &dates::date_line(entry.ms));
-        fact(ui, "changes-entry-levels", "Levels", "The levels it reaches", &entry.levels);
-        fact(ui, "changes-entry-rows", "Rows", "How many things it changed", &c.rows.len().to_string());
-        for (id, name, tip, other) in [
-            ("changes-entry-from", "Moved from", "The package these were in", &c.moved_from),
-            ("changes-entry-to", "Moved to", "The package these went to", &c.moved_to),
-        ] {
-            if let Some(other) = other {
-                fact(ui, id, name, tip, &cx.app.changes_name(other));
-            }
-        }
-        // The change it undoes, or the one that undid it.
-        let all = cx.app.changes_history();
-        let named = |id: &str| all.iter().flatten().find(|e| e.change.id == id).map(|e| (e.change.id.clone(), e.change.name.clone()));
-        let undoes = c.reverts.as_deref().and_then(named);
-        let undone = all.iter().flatten().find(|e| e.change.reverts.as_deref() == Some(c.id.as_str())).map(|e| (e.change.id.clone(), e.change.name.clone()));
-        for (id, words, other) in [("changes-entry-undoes", "Undoes", undoes), ("changes-entry-undone", "Undone by", undone)] {
-            if let Some((other, name)) = other
-                && does(ui, id, Icon::Undo, &format!("{words} {name}"), "Goes to that change", None)
-            {
-                cx.app.changes_enter(&other);
-            }
-        }
-        below(ui);
-        if does(ui, "changes-entry-undo", Icon::Undo, UNDO, UNDOES, pack.why_fixed()) {
-            self.refused = None;
-            ask = Some(Ask::Undo(c.id.clone()));
-        }
-        if let Some((_, why)) = self.refused.as_ref().filter(|(id, _)| *id == c.id) {
-            said(ui, Level::Error, why);
-        }
-        ask
-    }
-
-    /// Gives a change the name that was typed, once its field is left.
-    fn settle(&mut self, app: &mut App, ui: &Ui) {
-        if ui.is_any_item_active() {
-            return;
-        }
-        let Some(n) = self.name.take() else { return };
-        if n.words.trim() != n.was
-            && let Err(why) = app.change_rename(&n.package, &n.id, &n.words)
-        {
-            app.error(why);
-        }
-    }
 }
 
 /// Something to do, as a row of the pane.

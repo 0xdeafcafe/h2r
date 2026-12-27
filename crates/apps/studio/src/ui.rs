@@ -262,8 +262,6 @@ pub struct Studio {
     pub(crate) outline_empty: bool,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
-    /// The Review panel's state.
-    pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     /// Rebuild game's Compare (`ui::rebuild`).
@@ -449,7 +447,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             outline_empty: false,
             problems: problems::ProblemsUi::default(),
-            review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
@@ -728,7 +725,6 @@ impl Studio {
         if app.jobs.reveal.is_some() {
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
-        self.review_focus(app);
         if std::mem::take(&mut self.play.director_requested) {
             self.console.open_director();
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -804,10 +800,8 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "patches" => Some(Drawer::Patches),
             "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
-            "review" => Some(Drawer::Review),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
         };
@@ -828,10 +822,9 @@ impl Studio {
                 self.play.focus_level_game(app);
                 app.frame.chain.restore(None);
             }
-            "packages" => {
-                let target = app.write_target_name();
-                frame::open(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
-            }
+            "packages" => app.open_working_package(),
+            "patches" => app.open_game_edits(),
+            "review" => app.open_review_history(),
             _ => self.want_panel = Some((format!("###{id}"), 6)),
         }
     }
@@ -877,17 +870,11 @@ impl Studio {
         if let Some(context) = screens::captures::context(app) {
             return context;
         }
-        if let Some(context) = screens::changes::context(app) {
-            return context;
-        }
         if screens::maker::has_keys(app) {
             return Context::Maker;
         }
         if screens::history::has_keys(app) {
             return Context::History;
-        }
-        if screens::versions::has_keys(app) {
-            return Context::Versions;
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
@@ -1989,14 +1976,6 @@ impl Studio {
                 theme::settle_cursor(ui);
             });
         padding.pop();
-    }
-
-    /// An item opened from elsewhere (`review.get {open}`, the assistant's
-    /// Open in Review) shows the Review tab of the drawer.
-    fn review_focus(&mut self, app: &mut App) {
-        if std::mem::take(&mut app.reviews.focus) {
-            self.show_drawer = Some(crate::app::frame::Drawer::Review);
-        }
     }
 
     /// View > Assistant: bring it out with the keyboard in its box, or put

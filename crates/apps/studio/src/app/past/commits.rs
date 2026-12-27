@@ -79,7 +79,7 @@ fn entry(package: &str, name: &str, commit: &Commit) -> Entry {
         at: time_of(&commit.date).unwrap_or(0),
         package: name.to_owned(),
         kind: Kind::Package,
-        about: format!("A commit, {}", commit.short),
+        about: "Saved outside Studio".to_owned(),
         ..Entry::default()
     }
 }

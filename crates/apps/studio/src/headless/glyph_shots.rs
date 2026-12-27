@@ -73,7 +73,7 @@ fn the_save_receipt_shows_its_ok_warning_and_fail_lines() {
     });
     h.frames(&mut app, 2).unwrap();
     shot(&mut h, &mut app, "receipt");
-    for id in ["Show in Changes", "Export map", "Save again", "tag-receipt-close"] {
+    for id in ["Show in History", "Export map", "Save again", "tag-receipt-close"] {
         assert!(drew(&h, id), "the receipt band draws {id}");
     }
     let _ = std::fs::remove_dir_all(&dir);

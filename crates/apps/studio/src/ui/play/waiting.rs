@@ -1,8 +1,4 @@
-//! The Changes pane (docs/apps/studio/frame-content.md, "The panes at the
-//! foot"): the edits that wait for the running game, by what sending them
-//! does, what the game already holds, and the game's own settings. Saved
-//! and unsaved changes are the Changes page's (`ui/screens/changes`): one
-//! link here goes there.
+//! Edits for the game, on the Running game page.
 
 use dear_imgui_rs::{ChildFlags, StyleVar, Ui};
 use serde_json::Value;
@@ -10,7 +6,6 @@ use serde_json::Value;
 use super::PlayUi;
 use crate::app::App;
 use crate::app::frame::plural;
-use crate::app::graph::Address;
 use crate::app::panel_state::{Panel, State};
 use crate::play::Apply;
 use crate::play::pair::Request;
@@ -25,7 +20,7 @@ use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::paragraph;
-use crate::ui::{controls, frame, states};
+use crate::ui::{controls, states};
 
 /// The conflict of a waiting edit the game changed too, by its place in
 /// the game, when it can be settled here.
@@ -86,7 +81,7 @@ impl PlayUi {
         ];
         let unsaved = app.unsaved_count();
         let words = plural(unsaved, "unsaved edit", "unsaved edits");
-        let does = format!("Goes to the Changes page of {}", app.working_summary().name);
+        let does = format!("Shows unsaved edits on the page for {}", app.working_summary().name);
         let page = (unsaved > 0).then(|| Button::new("sync-changes", &words, &does).icon(Icon::Save).tone(Tone::Link));
         bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
             End::Left => {
@@ -103,8 +98,7 @@ impl PlayUi {
             }
             End::Right => {
                 if page.is_some_and(|page| bar::centred(ui, size::BUTTON, || page.show(ui))) {
-                    let rest = app.write_target_name();
-                    frame::hop(app, Address::Other { kind: "pkg".into(), rest });
+                    app.open_working_package();
                 }
             }
         });
