@@ -1,4 +1,4 @@
-use crate::{Catalog, Datum, Global, Node, Reference, Result, Script, invalid, wire::word};
+use crate::{Catalog, Datum, Expression, Global, Node, Reference, Result, Script, invalid, wire::word};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{Read, Seek},
@@ -211,28 +211,7 @@ impl Scenario {
         };
         let begin_name = token("begin");
         let called_name = token(inner.name()?);
-        let mut salt = self.nodes.iter().map(|n| n.salt).max().unwrap_or(0);
-        let mut free = (0..self.nodes.len())
-            .filter(|&i| !self.nodes[i].live())
-            .chain(self.nodes.len()..);
-        let datums = [(); 4].map(|()| {
-            let slot = free.next().unwrap_or(usize::MAX);
-            salt = salt.wrapping_add(1) | 0x8000;
-            (
-                slot,
-                Datum((u32::from(salt) << 16) | (slot as u32 & 0xffff)),
-            )
-        });
-        let slots = datums.iter().map(|(slot, _)| slot + 1).max().unwrap_or(0);
-        if slots > RETAIL_NODES.max(self.nodes.len()) {
-            return Err(invalid(format!(
-                "the scripts need more than {RETAIL_NODES} nodes"
-            )));
-        }
-        if slots > out.nodes.len() {
-            out.nodes.resize(slots, Node::decode(&[0; Node::SIZE])?);
-        }
-        let [begin, begin_head, call, call_head] = datums.map(|(_, d)| d);
+        let [begin, begin_head, call, call_head] = out.room()?;
         let body = outer.root;
         let mut put =
             |at: Datum, opcode: u16, value_type: u16, flags: u16, next, string_offset, data| {
@@ -263,6 +242,121 @@ impl Scenario {
         out.scripts[caller].root = begin;
         out.validate_graph()?;
         Ok(out)
+    }
+
+    /// Room for `N` more nodes: free slots first, then new ones at the end.
+    /// Their handles; the slots are the caller's to fill.
+    fn room<const N: usize>(&mut self) -> Result<[Datum; N]> {
+        let mut salt = self.nodes.iter().map(|n| n.salt).max().unwrap_or(0);
+        let held = self.nodes.len();
+        let mut free = (0..held).filter(|&i| !self.nodes[i].live()).chain(held..);
+        let datums = [(); N].map(|()| {
+            let slot = free.next().unwrap_or(usize::MAX);
+            salt = salt.wrapping_add(1) | 0x8000;
+            (
+                slot,
+                Datum((u32::from(salt) << 16) | (slot as u32 & 0xffff)),
+            )
+        });
+        let slots = datums.iter().map(|(slot, _)| slot + 1).max().unwrap_or(0);
+        if slots > RETAIL_NODES.max(held) {
+            return Err(invalid(format!(
+                "the scripts need more than {RETAIL_NODES} nodes"
+            )));
+        }
+        if slots > held {
+            self.nodes.resize(slots, Node::decode(&[0; Node::SIZE])?);
+        }
+        Ok(datums.map(|(_, d)| d))
+    }
+
+    /// The tables with `(cinematic_subtitle NAME SECONDS)` run just before
+    /// each of `calls`, the handles of calls. Where a call was there is a
+    /// `begin` of the subtitle and then the call, so it still answers what
+    /// the call does (`(sleep (ai_play_line ..))`). The string's own number
+    /// is 0, for whoever writes the map to fill in, as [`crate::compile`]
+    /// leaves one it is given no number for.
+    pub fn with_subtitle(&self, calls: &[Datum], name: &str, seconds: f32) -> Result<Self> {
+        use crate::type_names::STRING_ID;
+        const VOID: u16 = 4;
+        const REAL: u16 = 6;
+        const FUNCTION_NAME: u16 = 2;
+        const BEGIN: u16 = 0;
+        const SUBTITLE: u16 = 563;
+        let mut out = self.clone();
+        let mut token = |text: &str| {
+            let at = out.strings.len() as u32;
+            out.strings.extend_from_slice(text.as_bytes());
+            out.strings.push(0);
+            at
+        };
+        let [begin_name, subtitle_name, string_name] = ["begin", "cinematic_subtitle", name].map(&mut token);
+        for &at in calls {
+            let was = *out.node(at)?;
+            if was.atom() {
+                return Err(invalid("a subtitle goes with a call"));
+            }
+            let [begin_head, subtitle, subtitle_head, string, time, call] = out.room()?;
+            let mut put = |at: Datum, opcode, value_type, flags, next, string_offset, data| {
+                out.nodes[at.slot()] = Node {
+                    salt: at.salt(),
+                    opcode,
+                    value_type,
+                    flags,
+                    next,
+                    string_offset,
+                    data,
+                };
+            };
+            put(at, BEGIN, was.value_type, 8, was.next, u32::MAX, begin_head.0);
+            put(begin_head, BEGIN, FUNCTION_NAME, 9, subtitle, begin_name, 0);
+            put(subtitle, SUBTITLE, VOID, 8, call, u32::MAX, subtitle_head.0);
+            put(subtitle_head, SUBTITLE, FUNCTION_NAME, 9, string, subtitle_name, 0);
+            put(string, STRING_ID, STRING_ID, 9, time, string_name, 0);
+            put(time, REAL, REAL, 9, Datum::NULL, u32::MAX, seconds.to_bits());
+            put(call, was.opcode, was.value_type, was.flags, Datum::NULL, was.string_offset, was.data);
+        }
+        out.validate_graph()?;
+        Ok(out)
+    }
+
+    /// The tables with every subtitle `name` the scripts show lasting
+    /// `seconds`, and how many calls show it. One whose time isn't a plain
+    /// number keeps it, and counts.
+    pub fn with_subtitle_time(&self, name: &str, seconds: f32) -> Result<(Self, usize)> {
+        const REAL: u16 = 6;
+        let mut out = self.clone();
+        let mut shown = 0;
+        for at in self.reachable(self.roots())? {
+            if self.node(at)?.atom() {
+                continue;
+            }
+            let Expression::Call { name: "cinematic_subtitle", children, .. } = self.expression(at)? else {
+                continue;
+            };
+            let [string, time] = children.collect::<Result<Vec<_>>>()?[..] else {
+                continue;
+            };
+            if self.word_of(string)?.is_none_or(|w| !w.eq_ignore_ascii_case(name)) {
+                continue;
+            }
+            shown += 1;
+            let node = &mut out.nodes[time.slot()];
+            if node.atom() && !node.global() && node.opcode == REAL {
+                node.data = seconds.to_bits();
+            }
+        }
+        Ok((out, shown))
+    }
+
+    /// The word a literal is spelled with: a tag's path, a string's name.
+    /// None for a call, a global or a number.
+    pub fn word_of(&self, at: Datum) -> Result<Option<&str>> {
+        let n = self.node(at)?;
+        if !n.atom() || n.global() || n.opcode < crate::type_names::STRING_ID {
+            return Ok(None);
+        }
+        self.string(n.string_offset).map(Some)
     }
 
     fn decode_tables(
