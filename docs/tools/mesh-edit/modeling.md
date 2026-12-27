@@ -206,6 +206,8 @@ selected face on one side only), `Vb` the verts on `B`.
 | `SetMaterial` | assigns the face material | none |
 | `BindWeights`, `PaintWeights`, `SetWeights` | which nodes a vertex follows and how much: from the bones, by a brush, or exactly. A vertex's weights still sum to 255 on at most four nodes (`ops/weights.rs`; [the rig](../anim-edit/animation-documents.md#weights)) | none |
 | `UvTransform` | applies two affine rows to selected, unpinned corners in UV space | none |
+| `UvPinCorners` | pins and unpins corners, each by its face and its number round it; the selection is neither read nor changed | none |
+| `UvSeam` | flags sides, each by its face and the corner it starts from, as seams or as none; `UvUnwrap` cuts there. Coordinates and the selection stay | none |
 | `UvPlace` | lays each corner that is named, by its face and its number round it, where it says; pinned corners stay, and the selection is neither read nor changed | none |
 | `UvProject` | projects in mesh space onto XY (planar), the face normal's dominant plane (box), or around Z with Z as V (cylindrical) | none |
 | `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |

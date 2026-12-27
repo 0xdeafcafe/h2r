@@ -271,7 +271,7 @@ adds why.
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
 | [Sweep of places](#the-sweep) | Picks the place | Moves it, and answers the drag as one | Left and Right a place, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
-| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |
+| Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Dots` points 3 across, or 7 when they are picked, `Mark::Line` the line that is being drawn |
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
 | Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
@@ -349,7 +349,7 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
 | `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `mesh` | The mesh worked on: its edges in `tokens::MESH_EDGE` and one pixel of the screen wide, a face picked in `tokens::MESH_FACE`, an edge picked 2 thick and a corner 7 across in the accent, the edge under the pointer in the link's blue |
-| `wash`, `dashed` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4 |
+| `wash`, `dashed`, `dots` | Faces filled in one colour, so that the picture shows through. The lines round what else lies where the picked faces do, in dashes of 4. Points that are picked, 7 across |
 | `arms`, `rings` | Three arms or rings in the axes' colours, 2 thick and 14 to hit, the one taken in gold. Arrows move, square ends size. `arm_at` and `ring_at` say which is there |
 | `boxed`, `brush`, `measure`, `lines` | The box being dragged, a brush's edge where it lies, a gold line with its length in a chip, and lines in a colour of their own: `tokens::BUMP_BODY` for what a thing moves by, `tokens::BUMP_SKIN` for what shots hit. `off_lines` says how near they are to a place |
 | `said` | A line about what is picked, after an icon, in a chip at the foot on the left |

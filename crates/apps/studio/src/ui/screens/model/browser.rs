@@ -74,12 +74,6 @@ pub(super) mod shape {
             format!("Not in the browser. {WHY}.")
         }
 
-        /// The material its pane is on, of which there is none.
-        pub(in super::super) fn wrapped(&mut self, cx: &mut Cx<'_, '_>, _: &mut super::lay::Look) -> Option<u16> {
-            feedback::empty(cx.ui, "model-wrap-none", Icon::Mesh, "Not in the browser", WHY, None, cx.room);
-            None
-        }
-
         pub(in super::super) fn side(&mut self, cx: &mut Cx<'_, '_>, _: &Facts, _: &mut Desk) {
             feedback::empty(cx.ui, "model-shape-none", Icon::Mesh, "Not in the browser", WHY, None, cx.room);
         }
@@ -132,15 +126,12 @@ pub(super) mod bumps {
 /// How a picture lies on the model: the picture is not drawn that way, and
 /// the pane says so.
 pub(super) mod lay {
-    use std::sync::Arc;
-
     use dear_imgui_rs::Ui;
     use scenario_edit::geometry::Camera;
-    use scenario_edit::native_view::preview::Piece;
 
     use super::super::side::Side;
-    use super::laid::{Shown, Skinned};
-    use super::{Cx, Desk, Facts, Icon, feedback};
+    use super::laid::{Met, Shown, Skinned};
+    use super::{Cx, Facts, Icon, feedback};
     use crate::ui::kit::marks::Over;
 
     pub(in super::super) const HINT: &str = "Not in the browser. How a picture lies on the model is in the app you install.";
@@ -174,9 +165,9 @@ pub(super) mod lay {
             None
         }
 
-        pub(in super::super) fn over(&mut self, _: Option<(u32, u16)>) {}
+        pub(in super::super) fn over(&mut self, _: Option<Met>) {}
 
-        pub(in super::super) fn press(&mut self, _: Option<(u32, u16)>, _: Option<&str>) {}
+        pub(in super::super) fn press(&mut self, _: Option<Met>, _: bool, _: Option<&str>) {}
 
         pub(in super::super) fn on_model(&mut self, _: &Over, _: &Skinned, _: &Camera, _: f32) {}
 
@@ -195,8 +186,6 @@ pub(super) mod lay {
         pub(in super::super) fn cell(&self) -> Option<String> {
             None
         }
-
-        pub(in super::super) fn beside(&mut self, _: &mut Cx<'_, '_>, _: &Facts, _: &Desk, _: Option<Arc<Piece>>, _: Option<u16>) {}
 
         pub(in super::super) fn tools(&mut self, _: &mut Cx<'_, '_>) {}
 
@@ -239,6 +228,9 @@ pub(super) mod laid {
         []
     }
 
+    /// Where the pointer meets a face.
+    pub(in super::super) struct Met;
+
     pub(in super::super) struct Skinned;
 
     impl Skinned {
@@ -252,6 +244,10 @@ pub(super) mod laid {
 
         pub(in super::super) fn at(&self, _: &Camera, _: f32, _: [f32; 2]) -> Option<(u32, u16, f32)> {
             None
+        }
+
+        pub(in super::super) fn met(&self, _: (u32, u16), _: &Camera, _: f32, _: [f32; 2]) -> Met {
+            Met
         }
     }
 }

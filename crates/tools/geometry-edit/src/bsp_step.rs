@@ -46,9 +46,11 @@ pub fn changes_surface(op: &MeshOp) -> bool {
             | MeshOp::SetWeights { .. }
             | MeshOp::UvSelectIsland
             | MeshOp::UvPin { .. }
+            | MeshOp::UvPinCorners { .. }
             | MeshOp::UvTransform { .. }
             | MeshOp::UvProject { .. }
             | MeshOp::UvPlace { .. }
+            | MeshOp::UvSeam { .. }
             | MeshOp::UvUnwrap { .. }
     )
 }

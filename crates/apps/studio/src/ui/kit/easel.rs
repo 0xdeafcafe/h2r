@@ -35,6 +35,9 @@ const CORNER_HIT: f32 = 10.0;
 const WIRES: usize = 12_000;
 /// How wide the line round something is.
 const RIM: f32 = 2.0;
+/// How far a point that can be picked reaches from its middle, and one that
+/// is.
+const DOTS: [f32; 2] = [1.5, 3.5];
 /// How strong the colour of a filled triangle is.
 const TINT: f32 = 0.7;
 /// How faint the picture is round itself.
@@ -142,6 +145,8 @@ pub(crate) enum Mark<'a> {
     Wash { faces: &'a [Corners], ink: [f32; 4] },
     /// Triangles filled so that the picture shows through a little.
     Tints(&'a [Tinted]),
+    /// The points of something, small, or larger as those that are `picked`.
+    Dots { at: &'a [[f32; 2]], ink: [f32; 4], picked: bool },
     /// Something to take hold of ([`Lies::on_corner`]).
     Corner { at: [f32; 2], held: bool },
     /// Where a copy is read from.
@@ -406,6 +411,14 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             let (a, b) = (lies.screen(*from), lies.screen(*to));
             dl.add_line(a, b, dark).thickness(3.0).build();
             dl.add_line(a, b, theme::ink(*ink)).build();
+        }
+        Mark::Dots { at, ink, picked } => {
+            let r = DOTS[usize::from(*picked)];
+            let there = |p: &[f32; 2]| (0..2).all(|i| p[i] >= on.min[i] - r && p[i] <= on.max[i] + r);
+            for p in at.iter().map(|p| lies.screen(*p)).filter(there).take(WIRES) {
+                dl.add_circle(p, r + 1.0, dark).filled(true).build();
+                dl.add_circle(p, r, theme::ink(*ink)).filled(true).build();
+            }
         }
         Mark::Corner { at, held } => {
             let [x, y] = lies.screen(*at);

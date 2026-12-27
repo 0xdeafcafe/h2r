@@ -169,6 +169,7 @@ one face.
 |---|---|
 | `at`, `all_at` | the face at a place of the picture, on any copy of one that repeats |
 | `next_at` | the same, and the next one there each time it is asked with the last |
+| `cut` | the same faces with sides that hold nothing together, though they lie in one place |
 | `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
 | `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
 | `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |

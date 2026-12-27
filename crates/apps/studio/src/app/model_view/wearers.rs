@@ -84,7 +84,8 @@ impl App {
         let ours: BTreeSet<(TagId, usize)> = made.sheets.iter().filter(|s| s.tile.unwrap_or_default().times == [1.0; 2]).map(|s| (s.bitmap, s.image)).collect();
         // Which image of a bitmap a material shows is asked of those with
         // several alone: a plain one can be on hundreds of materials.
-        let images = |id: TagId| tag_api::read_tag(self.shown_tags(), id).ok().and_then(|t| t["fields"]["bitmaps"].as_array().map(Vec::len)).unwrap_or(1);
+        let stored = |id: TagId| tag_api::read_tag(self.shown_tags(), id).ok().and_then(|t| t["fields"]["bitmaps"].as_array().map(Vec::len)).unwrap_or(1);
+        let images = |id: TagId| stored(id) + self.new_images(id);
         let alone: HashSet<TagId> = ours.iter().map(|(id, _)| *id).filter(|id| images(*id) < 2).collect();
         let shows = |shader: TagId, named: &[TagId]| {
             named.iter().any(|id| alone.contains(id))

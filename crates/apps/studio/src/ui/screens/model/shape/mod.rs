@@ -1,7 +1,6 @@
 //! The Shape bench (docs/apps/studio/design/model.md, "Shape"): one part's
 //! points, edges and faces, worked on where they are in the picture
-//! ([`hand`]), by operations with their numbers ([`ops`], [`side`]), and the
-//! way its pictures are wrapped round it ([`wrap`]).
+//! ([`hand`]) and by operations with their numbers ([`ops`], [`side`]).
 //!
 //! It works on the mesh that is in edit mode: every edit is the `MeshOp`s
 //! the level's own mesh tools and the agent API apply
@@ -10,7 +9,6 @@
 mod hand;
 mod ops;
 mod side;
-mod wrap;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -139,7 +137,8 @@ pub(super) struct Shape {
     /// Why the last thing asked was not done.
     why: Option<String>,
     side: side::State,
-    wrap: wrap::Wrap,
+    /// The material whose picture the Wrap bench is opened on, once.
+    pub(super) opens: Option<u16>,
     draft: Draft,
 }
 
@@ -168,7 +167,7 @@ impl Default for Shape {
             asked: None,
             why: None,
             side: side::State::default(),
-            wrap: wrap::Wrap::default(),
+            opens: None,
             draft: Draft::default(),
         }
     }

@@ -29,7 +29,9 @@
 //! with every image record's writes made in the new copy.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use assets::encode::{Dirty, PixelRect, Planes, Span};
 use assets::write::{Class, Edit, Reshape, plan_image};
@@ -42,7 +44,7 @@ use scenario_edit::{GeometryChanges, MapSource as EditSource, MovedRaw, RawAppen
 use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
-use super::App;
+use super::{App, tag_api};
 use super::modeling::ModelAction;
 use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
@@ -276,6 +278,10 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String, table: 
     })
 }
 
+/// A bitmap that gained images or sequences as a save writes it: the whole
+/// tag with its new pixels, and what changes of those that are stored.
+pub(super) type Grown = Arc<(TagMove, Vec<RawPatch>)>;
+
 /// One sequence of a bitmap, as `bitmap.read` and the pickers show it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SequenceInfo {
@@ -460,6 +466,9 @@ pub struct Textures {
     /// The pictures the Picture page has at another size than the map's.
     sized: HashMap<(TagId, usize), OwnSize>,
     reshape_rev: u64,
+    /// The bitmaps that gained images or sequences, laid out
+    /// ([`App::grown_pictures`]) as they were at a [`Textures::stamp`].
+    laid_out: HashMap<TagId, ((u64, u64), Option<Grown>)>,
     /// The images whose size or format was asked about since the map was
     /// opened: one with nothing asked now is to be as it is stored.
     pub(super) asked: HashSet<(TagId, usize)>,
@@ -501,6 +510,7 @@ impl Default for Textures {
             sized: HashMap::new(),
             asked: HashSet::new(),
             reshape_rev: 0,
+            laid_out: HashMap::new(),
             pushed: HashMap::new(),
             kept: HashMap::new(),
         }
@@ -667,9 +677,11 @@ impl Textures {
         })
     }
 
-    /// The pixels of each edited bitmap, by a number that changes with them.
+    /// The pixels of each bitmap that is painted or has new images, by a
+    /// number that changes with them.
     pub(crate) fn painted(&self) -> Vec<(TagId, u64)> {
-        let mut out: Vec<(TagId, u64)> = self.open.values().filter(|o| o.bitmap.is_edited()).map(|o| (o.tag, o.bitmap.rev())).collect();
+        let painted = self.open.values().filter(|o| o.bitmap.is_edited() || o.grown());
+        let mut out: Vec<(TagId, u64)> = painted.map(|o| (o.tag, o.bitmap.rev())).collect();
         out.sort_unstable_by_key(|(t, _)| t.0);
         out
     }
@@ -688,6 +700,26 @@ impl Textures {
             };
             (s.serial, does)
         })
+    }
+
+    /// A number that changes when a bitmap gains or loses an image, or one of
+    /// those has another size or format, and not with what is painted. 0
+    /// while none has any.
+    pub(super) fn grown_rev(&self) -> u64 {
+        let mut grown: Vec<&OpenBitmap> = self.open.values().filter(|o| o.grown()).collect();
+        if grown.is_empty() {
+            return 0;
+        }
+        grown.sort_unstable_by_key(|o| o.tag.0);
+        let mut hash = std::hash::DefaultHasher::new();
+        for o in grown {
+            (o.tag.0, o.new_sequences.len()).hash(&mut hash);
+            for image in &o.images {
+                let wanted = self.wanted(o.tag, image.index).map(|r| (r.width, r.height, format!("{:?}", r.format)));
+                (image.added.is_some(), image.width, image.height, &image.format, wanted).hash(&mut hash);
+            }
+        }
+        hash.finish()
     }
 
     /// The brush a stroke paints with: the settings, the foreground colour
@@ -733,6 +765,7 @@ impl Textures {
         self.redo.clear();
         self.carried.clear();
         self.along.clear();
+        self.laid_out.clear();
         self.last = None;
     }
 }
@@ -1082,6 +1115,45 @@ impl App {
             }
         }
         c
+    }
+
+    /// How many images bitmap `id` of the shown map gained that are not saved.
+    pub(crate) fn new_images(&self, id: TagId) -> usize {
+        let open = self.textures.open.get(&id).filter(|_| self.browsing().is_none());
+        open.map_or(0, |o| o.images.len() - o.stored_images())
+    }
+
+    /// How many images the bitmap at `path` of the shown map has, with those
+    /// that are not saved; 1 when it is not there.
+    pub(crate) fn image_count(&self, path: &str) -> u16 {
+        let doc = self.shown_tags();
+        let new = tag_api::find_tag(doc, &format!("bitm:{path}")).map_or(0, |id| self.new_images(id));
+        tag_api::bitmap_images(doc, path).saturating_add(u16::try_from(new).unwrap_or(u16::MAX))
+    }
+
+    /// Each bitmap that gained images or sequences as a save writes it
+    /// ([`Self::moved_bitmap`]), by its tag. One that can't be written is not
+    /// among them: its save says why.
+    pub(super) fn grown_pictures(&mut self) -> Vec<Grown> {
+        let grown = self.textures.open.values().filter(|o| o.grown());
+        let mut tags: Vec<(TagId, (u64, u64))> = grown.map(|o| (o.tag, self.textures.stamp(o))).collect();
+        tags.sort_unstable_by_key(|(tag, _)| tag.0);
+        let mut out = Vec::new();
+        for (tag, stamp) in tags {
+            let kept = self.textures.laid_out.get(&tag).filter(|(at, _)| *at == stamp);
+            let laid = match kept {
+                Some((_, laid)) => laid.clone(),
+                None => {
+                    let table = self.bump_table();
+                    let read = self.shown_raw_files().and_then(|mut files| self.moved_bitmap(&self.textures.open[&tag], table.as_ref(), &mut files));
+                    let laid = read.ok().map(Arc::new);
+                    self.textures.laid_out.insert(tag, (stamp, laid.clone()));
+                    laid
+                }
+            };
+            out.extend(laid);
+        }
+        out
     }
 
     /// The write of a bitmap that gained images or sequences: the whole

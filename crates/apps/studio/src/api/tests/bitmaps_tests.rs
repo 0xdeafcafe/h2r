@@ -1293,6 +1293,46 @@ fn a_resized_image_is_one_undo_step_and_saves_at_its_new_size() {
     );
 }
 
+/// The map as it will be, read without a save: what draws a model reads its
+/// materials from it (`app/model_view/worn.rs`).
+#[test]
+fn an_added_image_is_read_before_it_is_saved() {
+    let t = Temp::new("bitmaps-add-shown");
+    let (mut api, mut app, src) = bitmaps_last(&t);
+    let (_, before) = floor_of(&src);
+    let id = fixture::id(7);
+    let plain = app.edits_now();
+    call(&mut api, &mut app, m::BITMAP_IMAGE_ADD, json!({"bitmap": "floor", "size": [8, 8]}));
+    let added = app.edits_now();
+    assert_ne!(added, plain, "it is another map");
+    let was = app.painted_now();
+    call(
+        &mut api,
+        &mut app,
+        m::BITMAP_FILL,
+        json!({"bitmap": "floor", "image": 1, "rect": [0, 0, 8, 8], "color": [10, 200, 30, 255]}),
+    );
+    assert_eq!(app.edits_now(), added, "a fill is other pixels of the same");
+    assert_ne!(app.painted_now(), was);
+
+    let (mut map, mut files) = app.painted_shown_map().unwrap().open().unwrap();
+    let mut picture = |image| crate::app::flat_picture::bitmap_picture(&mut map, &mut files, id, image).unwrap();
+    let new = picture(1);
+    assert_eq!((new.width, new.height), (8, 8));
+    assert_eq!(new.rgba, [10, 200, 30, 255].repeat(64));
+    assert_eq!(picture(0).rgba, before[0]);
+    // The files alone, for a map that was opened before the fill.
+    let mut files = app.painted_raw_files_of(|_| false).unwrap();
+    assert_eq!(crate::app::flat_picture::bitmap_picture(&mut map, &mut files, id, 1).unwrap().rgba, new.rgba);
+
+    for _ in 0..2 {
+        call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "bitmaps"}));
+    }
+    assert_eq!(app.edits_now(), plain);
+    let (mut map, mut files) = app.painted_shown_map().unwrap().open().unwrap();
+    assert!(crate::app::flat_picture::bitmap_picture(&mut map, &mut files, id, 1).is_err());
+}
+
 #[test]
 fn an_added_sequence_names_the_added_image_and_reads_back() {
     let t = Temp::new("bitmaps-sequence");

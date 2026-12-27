@@ -542,7 +542,7 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?}` |
-| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, op, by?, paint?, room?}` | `{faces, said}` |
+| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
@@ -561,14 +561,24 @@ Code: `api/anim/player.rs`.
   picture, which is no fault; `places`, how many places the pieces lie on.
   `worn: true` adds `worn: {models, level}`: who else wears the pictures that
   `model.wrap.set` paints for the material, by name, and whether surfaces of
-  the level do.
+  the level do. `corners`, some of the faces, adds `lies.corners`, where the
+  three corners of each lie, in pixels.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
   of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
-  piece one of them is in. `op` is `move`, `turn`, `size`, `mirror`,
-  `straighten`, `flat`, `own` or `pack`, and `by` is in pixels, degrees or
-  times. Every picture of the material lies the same way. `paint` (default
+  piece one of them is in. `corners`, `[[face, corner]]` with corners from 0
+  to 2, moves, turns or sizes those points alone, and the faces of the piece
+  that have them stretch after them. `op` is `move`, `turn`, `size`, `mirror`,
+  `straighten`, `flat`, `own`, `pack`, `even`, `cut`, `join`, `pin`, `ahead`,
+  `sides` or `round`, and `by` is
+  in pixels, degrees or times. `even` takes the pieces `faces` are of, or all
+  of them with none. `cut` and `join` take the sides from each of
+  `corners` to the next corner of its face. `pin` keeps `corners` where they
+  are, or frees them when all are pinned; no other `op` moves one that is, and
+  those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
+  out as they are seen: as one, each from the side it looks to, or as a label
+  goes round a tin. Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
