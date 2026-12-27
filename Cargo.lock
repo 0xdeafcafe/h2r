@@ -2026,7 +2026,8 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "host-dirs",
- "hostfs", "key-curves",
+ "hostfs",
+ "key-curves",
  "map",
  "png 0.18.1",
  "serde",
