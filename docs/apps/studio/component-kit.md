@@ -423,7 +423,10 @@ and its tooltip says of how many.
   Pointing at it shows the picture, name, facts and what uses it.
 - A position with a direction (a camera, a marker) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
-  controller moves it. Return keeps it, Escape goes back.
+  controller moves it. Return keeps it, Escape goes back. The rig is
+  `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
+  or turned, and holds no value of its own. Tab goes to the thing and to a
+  knob on each ring, and the arrows do what a drag does; Shift is finer.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
 

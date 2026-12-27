@@ -542,12 +542,17 @@ impl<'a> Number<'a> {
     }
 }
 
+/// The button that opens **Steer in 3D** ([`super::steer`]), at the right of
+/// a position's numbers or a marker's name.
+pub(crate) fn steer_button<'a>(id: &'a str, off: Option<&'a str>) -> Button<'a> {
+    Button::new(id, "Steer in 3D", "Places it and turns it over the model: Return keeps it, Escape goes back").icon(Icon::Steer).beside_field().off(off)
+}
+
 /// What was done to a [`Vector`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VectorHit {
     pub changed: bool,
-    /// Steer was pressed: the 3D view takes the pointer and turns it,
-    /// Return keeps it and Escape puts it back ([`super::bar::steer_note`]).
+    /// **Steer in 3D** was pressed ([`super::steer`]).
     pub steer: bool,
 }
 
@@ -571,10 +576,7 @@ impl Vector<'_> {
         const GAP: f32 = 4.0;
         const AXIS: [&str; 4] = ["X", "Y", "Z", "W"];
         let id = format!("{}-steer", self.id);
-        let steer = Button::new(&id, "Steer in 3D", "Takes over the 3D view to turn it there: Return keeps it, Escape goes back")
-            .icon(Icon::Steer)
-            .beside_field()
-            .off(self.off);
+        let steer = steer_button(&id, self.off);
         let steer_w = if self.steers { steer.natural(ui) + GAP } else { 0.0 };
         let n = value.len().max(1) as f32;
         let each = ((self.width - steer_w - GAP * (n - 1.0)) / n).max(1.0);

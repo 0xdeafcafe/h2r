@@ -36,10 +36,13 @@ mod boards;
 mod bytes;
 pub(super) mod cells;
 mod start;
+mod steer;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 10] =
-    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
+pub(crate) const PARTS: [&str; 11] = [
+    "Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane",
+    "Start and splash", "Steer in 3D",
+];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +125,7 @@ struct Sample {
     head: usize,
     split: f32,
     boards: boards::Boards,
+    steer: steer::Steer,
     cells: cells::Table,
     lines: lines::Pick,
     bytes: bytes::Bytes,
@@ -157,6 +161,7 @@ impl Default for Sample {
             head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
+            steer: steer::Steer::default(),
             cells: cells::Table::default(),
             lines: lines::Pick::default(),
             bytes: bytes::Bytes::default(),
@@ -206,7 +211,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
-            _ => start::draw(ui, fonts, &mut s.head),
+            9 => start::draw(ui, fonts, &mut s.head),
+            _ => steer::draw(ui, &mut s.steer),
         }
     });
 }
@@ -813,8 +819,6 @@ fn panes(ui: &Ui, s: &mut Sample) {
     if let Some(n) = tabs::strip_tabs(ui, "kit-lit", &[("Lit", "Lights it as the game does"), ("No light", "Shows its textures as they are")], s.lit) {
         s.lit = n;
     }
-    ui.set_cursor_screen_pos([gx + 10.0, gy + 84.0]);
-    bar::steer_note(ui, "Camera");
     bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
