@@ -241,6 +241,8 @@ impl App {
         self.doc_trail.replay = true;
         self.open_doc(doc);
         self.doc_trail.replay = false;
+        // The browser's `open_doc` brings the tab's link with it.
+        #[cfg(feature = "native")]
         self.bench_follows(doc);
     }
 
