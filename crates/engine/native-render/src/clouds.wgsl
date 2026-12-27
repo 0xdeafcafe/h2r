@@ -996,11 +996,15 @@ const SHEET_HOLLOW: f32 = 0.35;
 const SHEET_THICK: f32 = 0.3;
 // How far the shape leans a tower's thin rim, so it is no upright wall.
 const LEAN: f32 = 0.5;
+// How much faster a tower's shape goes by upwards than across. A tower is less
+// than one lump of the shape high, so without it a lump goes through it from
+// the base to the top as an upright column.
+const UPRIGHT: f32 = 2.4;
 // The weather is looked up so far aside (shape tiles), one way and the other,
 // as the shape at CELL_FINE of its scale and level CELL_MIP says, so that no
 // cell of it has a straight side.
-const CELL_PUSH: f32 = 0.18;
-const CELL_FINE: f32 = 1.1;
+const CELL_PUSH: f32 = 0.28;
+const CELL_FINE: f32 = 2.0;
 const CELL_MIP: f32 = 1.0;
 // The sun's light over the sky's.
 const SUNLIT: f32 = 2.0;
@@ -1125,7 +1129,7 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
         return vec4f(0.0);
     }
     let hn = h / top;
-    let own = mix(footed(hn), hn, wc.z);
+    let own = mix(footed(hn) * UPRIGHT, hn, wc.z);
     let p = shape_pos(vec3f(w.xy, cp.layer.x + (cp.layer.y - cp.layer.x) * top * own));
     let curl = vec3f(big.g - 0.5, big.b - 0.5, 0.0) * cp.eye.w * SHAPE_CURL;
     let shape_lod = lod_of(foot, cp.scale.x, f32(textureDimensions(shape_tex).x));

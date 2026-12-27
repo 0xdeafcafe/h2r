@@ -538,7 +538,8 @@ pub mod light {
     /// lift it and the detail eats of it (`HANG`, `RAG`, `FRAY`); how far
     /// the shape leans a tower's thin rim (`LEAN`) and pushes the place the
     /// weather is looked up at, in its tiles, read at so much of its scale
-    /// (`CELL_PUSH`, `CELL_FINE`); a closed deck's body
+    /// (`CELL_PUSH`, `CELL_FINE`); how much faster a tower's shape goes by
+    /// upwards than across (`UPRIGHT`); a closed deck's body
     /// under its noise (`DECK_BODY`).
     pub const BASES: f32 = 0.22;
     pub const BASE_SHARE: f32 = 0.14;
@@ -546,8 +547,9 @@ pub mod light {
     pub const RAG: f32 = 0.05;
     pub const FRAY: f32 = 0.55;
     pub const LEAN: f32 = 0.5;
-    pub const CELL_PUSH: f32 = 0.18;
-    pub const CELL_FINE: f32 = 1.1;
+    pub const CELL_PUSH: f32 = 0.28;
+    pub const CELL_FINE: f32 = 2.0;
+    pub const UPRIGHT: f32 = 2.4;
     pub const DECK_BODY: f32 = 0.65;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
     /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
@@ -1273,9 +1275,10 @@ pub mod light {
     }
 
     impl Point {
-        /// The layer height the shape is read at.
+        /// The layer height the shape is read at: past the layer's own top in
+        /// a tall tower, since the shape tiles.
         pub fn read_at(&self) -> f32 {
-            self.top * mix(footed(self.hn), self.hn, self.flat)
+            self.top * mix(footed(self.hn) * UPRIGHT, self.hn, self.flat)
         }
     }
 
@@ -2972,6 +2975,7 @@ mod tests {
             ("LEAN", LEAN),
             ("CELL_PUSH", CELL_PUSH),
             ("CELL_FINE", CELL_FINE),
+            ("UPRIGHT", UPRIGHT),
             ("DECK_BODY", DECK_BODY),
             ("EXPOSURE", EXPOSURE),
             ("G_FORWARD", G_FORWARD),
