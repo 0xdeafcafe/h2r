@@ -1,4 +1,4 @@
-//! Fitting (docs/apps/studio/building-tool.md, "Fitting"): which modules
+//! Fitting (docs/tools/building-kit/building-pieces.md, "Fitting"): which modules
 //! close a join, and where they stand.
 //!
 //! Two joins close when the edges of one run back along the edges of the

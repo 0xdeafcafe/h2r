@@ -1,4 +1,4 @@
-//! A library in numbers (docs/apps/studio/building-tool.md, "The disc
+//! A library in numbers (docs/tools/building-kit/building-pieces.md, "The disc
 //! report"): what a person needs to judge whether a level was put together
 //! into useful modules, and whether [`fits`] finds what the level had.
 

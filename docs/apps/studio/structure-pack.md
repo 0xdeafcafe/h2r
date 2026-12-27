@@ -339,7 +339,7 @@ device group with one that is left behind (`parted`).
 
 `pieces` splits a structure into walls, floors, roofs, stairs and the rest,
 each with its role and its open edges, as
-[the building tool](building-tool.md) reads a whole level. Each piece says
+[`building-kit`](../../tools/building-kit/building-pieces.md) reads a whole level. Each piece says
 which faces of the structure it is made of, and `loose` counts those in none.
 
 ## The pack
@@ -365,7 +365,7 @@ One that Studio cut has no picture until `pack` builds it again. The two hold
 
 A structure is kept on its own: its middle at the origin, the ground at height
 0 and its front facing +x. `Packed::structure` gives its faces to
-[the building tool](building-tool.md), for its walls, floors and roofs.
+[`building-kit`](../../tools/building-kit/building-pieces.md), for its walls, floors and roofs.
 
 | Run | What it does |
 |---|---|
