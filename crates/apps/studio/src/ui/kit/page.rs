@@ -13,8 +13,10 @@ use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
 use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
+use super::findings::{self, Finding};
 use super::form::{self, Property};
 use super::icon::{self, Icon};
+use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
@@ -30,6 +32,7 @@ use crate::theme::{self, Fonts, Pose};
 use crate::ui::controls::popup_anchor;
 
 mod boards;
+mod bytes;
 pub(super) mod cells;
 
 /// The page's parts, in the order of its tabs.
@@ -115,6 +118,8 @@ struct Sample {
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
+    lines: lines::Pick,
+    bytes: bytes::Bytes,
     command: CommandPane,
     said: String,
 }
@@ -146,6 +151,8 @@ impl Default for Sample {
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
+            lines: lines::Pick::default(),
+            bytes: bytes::Bytes::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -166,6 +173,12 @@ pub(crate) fn show_part(n: usize) {
 #[cfg(test)]
 pub(super) fn sample_cells<T>(on: impl FnOnce(&mut cells::Table) -> T) -> T {
     SAMPLE.with(|s| on(&mut s.borrow_mut().cells))
+}
+
+/// What the page's bytes hold.
+#[cfg(test)]
+pub(super) fn sample_bytes<T>(on: impl FnOnce(&bytes::Bytes) -> T) -> T {
+    SAMPLE.with(|s| on(&s.borrow().bytes))
 }
 
 /// The page's body.
@@ -295,7 +308,7 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             });
         }
         row("With an icon", &mut |state| {
-            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::Palette)).off(state.off()).show(ui);
+            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::OpenSource)).off(state.off()).show(ui);
         });
         row("Tool", &mut |state| {
             Tool::new("tool", Icon::Move, "Move", "Moves what is selected").on(state.on()).off(state.off()).show(ui);
@@ -623,6 +636,9 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Whose it is", &mut |state| {
             Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("A change of one level", &mut |state| {
+            Row::new("one-level", "Maximum forward speed").note("7.0 \u{2192} 7.5").tree(1, None).does("Goes to the field").trail_on_hover(Icon::Undo, "Put it back", "The value it is everywhere").change(Change::Level).selected(state.on(), true).off(state.off()).show(ui);
+        });
         row("An eye on hover", &mut |state| {
             Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
         });
@@ -671,11 +687,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");
-    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 3.0 * size::ROW], || {
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::ROW], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");
         row::group(ui, "Barrels");
         Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
         Row::new("kit-found-1", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").selected(true, true).show(ui);
+        row::legend(ui, Change::Everywhere, "Changed for every level");
+        row::legend(ui, Change::Level, "Changed for coagulation only");
     });
     heading(ui, "Table");
     let columns = [
@@ -689,8 +707,24 @@ fn rows(ui: &Ui, s: &mut Sample) {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    heading(ui, "What is wrong");
+    findings::levels(ui, "kit-levels", &[(Level::Error, 1, true), (Level::Warning, 2, true), (Level::Info, 14, false)]);
+    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+        findings::head(ui, "kit-findings-head", None);
+        Finding::new("kit-finding-0", Level::Error, "Player start 14 is inside a wall", "coagulation, red_base").fix("Move it out", "Moves it to the nearest clear ground").selected(true, true).show(ui);
+        Finding::new("kit-finding-1", Level::Warning, "warthog is changed and not in a package", "2 places").fold(true).show(ui);
+        Finding::new("kit-finding-2", Level::Warning, "warthog is changed and not in a package", "warthog.vehicle").fix("Add to Canyon night", "Puts the change in the package").inside(true).show(ui);
+    });
+    heading(ui, "A log");
+    let log = [("0:00", "opened /Volumes/Games/mappack.iso (9 maps)", t::TEXT), ("0:04", "no shader for objects/decal_4", t::WARN), ("0:09", "the build failed: 1 error", t::ERROR)];
+    lines::list(ui, "##kit-log", [700.0, 50.0], log.len(), false, None, |n| {
+        let (time, words, ink) = log[n];
+        lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
+    });
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
+    ui.dummy([1.0, space::EDGE]);
+    bytes::draw(ui, &mut s.bytes);
 }
 
 fn panes(ui: &Ui, s: &mut Sample) {
@@ -796,22 +830,13 @@ fn panes(ui: &Ui, s: &mut Sample) {
 }
 
 fn found() -> Vec<Found> {
-    let f = |kind, icon, words: &str, note: &str| Found {
-        kind,
-        icon,
-        words: words.into(),
-        note: note.into(),
-        keys: Bound::None,
-        facts: Vec::new(),
-        picture: None,
-        tree: "",
-        inside: false,
-        off: None,
-    };
+    let f = |kind, icon, words: &str, note: &str| Found::new(kind, icon, words, note);
     let tag = |icon, words, note| Found {
         facts: vec!["Changed in coagulation: 1 field".into(), "Placed twice in this level".into(), "Used by 14 tags".into()],
-        tree: "Tag Explorer",
+        beside: true,
+        tree: "the Library",
         inside: true,
+        copies: true,
         ..f(Kind::Tag, icon, words, note)
     };
     vec![
@@ -823,7 +848,7 @@ fn found() -> Vec<Found> {
         f(Kind::Placed, Icon::Vehicle, "Warthog, Red base", "coagulation"),
         f(Kind::Field, Icon::Label, "Seats \u{203a} warthog_d \u{203a} Label", "warthog_d"),
         f(Kind::Field, Icon::Settings, "Maximum forward speed", "7.5 units a second"),
-        Found { keys: Bound::Own("Shift+Cmd+D"), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "in the preview") },
+        Found { keys: "Shift+Cmd+D".into(), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "in the preview") },
         Found { off: Some("No level is open".into()), ..f(Kind::Command, Icon::Add, "Place a Warthog", "in coagulation") },
         f(Kind::Setting, Icon::Settings, "Interface size", "How big Studio draws its text and tools"),
         f(Kind::Recent, Icon::Level, "coagulation", "2 minutes ago"),
@@ -846,7 +871,7 @@ fn floats(ui: &Ui) {
         });
     });
     ui.dummy([1.0, space::EDGE]);
-    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0);
+    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::EDGE]);
     {
         let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
@@ -908,7 +933,7 @@ fn command(ui: &Ui, s: &mut Sample) {
         .into_iter()
         .filter(|f| kind.is_none_or(|k| k == f.kind) && (words == "wart" || find::fits(&f.words, words).is_some()))
         .collect();
-    if let Some((n, go)) = s.command.show(ui, &shown) {
+    if let Some((n, go)) = s.command.show(ui, find::SIZE, &shown, &mut |_, _, _| false) {
         s.said = format!("{go:?}: {}", shown[n].words);
     }
     if !s.said.is_empty() {

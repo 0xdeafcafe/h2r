@@ -119,6 +119,26 @@ What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The
 list of pieces is `world::pieces::draw`.
 
+`world.tool` takes a tool as its button does and reads what is in hand, with
+every written tool, its key and why it is off
+([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
+`app.world.structure` says the structure is what is worked on
+(`App::work_on_structure`): only then does a press pick the ground, a wall or a
+built-in piece ([world-pick.md](world-pick.md)). The Structure row of the Level
+pane turns it, a cell of the status bar shows it, and it ends with Escape or
+with a tool that does not arrange.
+
+Properties (`world/properties.rs`) is about what is selected:
+
+| Selected | Shows |
+|---|---|
+| nothing | the level: how far it reaches, its parts, faces, scripts, cinematics and game types, and its file |
+| a piece picked in the picture | what it is, its material as a tag field, and its buttons |
+| placements, one or several | their shared fields, where they stand, when they come back, their game types and what the running game says of them ([editor-scenario.md](editor-scenario.md#properties)) |
+| a trigger volume | its box, and what uses it |
+| a nav face, the sky, a live object, a tag; a mesh being edited | the old inspector |
+
 ## Rules and limits
 
 - Everything is drawn with `ui::kit` ([component-kit.md](component-kit.md)).

@@ -107,8 +107,8 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::clouds::GROUP],
         draw: crate::ui::clouds_editor::placeholder,
     },
-    // The Model tab (docs/apps/studio/model-tab.md): ui/tags.rs draws it
-    // with the app mutable, as it reads and caches the model.
+    // The Model tab (docs/apps/studio/design/model.md): ui/screens/model
+    // draws it.
     TagView {
         id: super::model_view::ID,
         label: "Model",
@@ -188,34 +188,6 @@ pub fn stored_form(view: FieldView) -> &'static str {
         FieldView::HdrRgb => "three floats, values above 1 allowed",
         FieldView::Function => "a function curve in a data reference",
     }
-}
-
-/// Draw the tab bar of a tag whose group has tag views, and say which tab
-/// is shown (`shown` as [`tab`] gives it). Returns the tab clicked, if it
-/// is not the shown one. Draws nothing for a group with only **Tag data**.
-pub fn tab_bar(ui: &Ui, group: FourCC, shown: &str) -> Option<&'static str> {
-    let tabs = tabs(group);
-    if tabs.len() < 2 {
-        return None;
-    }
-    // One segmented control after its caption: the group's own editor
-    // (`Sky editor`, `Model editor`; a shader's is its `Program`) and the
-    // whole form, `Tag data`.
-    let labels: Vec<String> = tabs
-        .iter()
-        .map(|t| match t.id {
-            DATA_TAB => "Tag data".to_owned(),
-            _ if t.label == "Shader" => "Program".to_owned(),
-            _ => format!("{} editor", t.label),
-        })
-        .collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let on = tabs.iter().position(|t| t.id == shown).unwrap_or(0);
-    let mut picked = on;
-    ui.align_text_to_frame_padding();
-    ui.text_disabled("Show");
-    ui.same_line();
-    crate::theme::segmented(ui, "tag-view", &labels, &mut picked).then(|| tabs[picked].id)
 }
 
 #[cfg(test)]

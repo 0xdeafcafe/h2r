@@ -16,6 +16,7 @@ use map::TagId;
 use serde_json::{Value, json};
 
 use super::{Action, App, NavAction, Selection};
+use crate::viewport::StageAction;
 
 /// A call that has not answered by now is given up, so the next point goes.
 const STALE: Duration = Duration::from_millis(1500);
@@ -38,6 +39,22 @@ impl Ask {
             Ask::Hover(at) | Ask::Click(at) => at,
         }
     }
+}
+
+/// Whether `r` is of the structure: its ground, walls and roofs, and the
+/// pieces built into them.
+fn is_structure(r: &PickRecord) -> bool {
+    matches!(r.pick_kind(), Some(PickKind::Cluster | PickKind::Instance))
+}
+
+/// What a press takes of `answer`, first to last: what is seen there,
+/// objects before anything else. The structure is taken only while it is
+/// what is worked on (`WorldState::structure`), so a press on the ground
+/// picks nothing.
+pub fn taken(answer: &WorldPick, structure: bool) -> Vec<&PickRecord> {
+    let seen = || answer.hit.iter().chain(answer.under.iter().filter(|r| !r.hidden)).filter(move |r| structure || !is_structure(r));
+    let object = |r: &&PickRecord| r.pick_kind() == Some(PickKind::Object);
+    seen().filter(object).chain(seen().filter(|r| !object(r))).collect()
 }
 
 /// What Studio opens for a record.
@@ -170,10 +187,15 @@ impl WorldPicks {
         self.hover.as_ref().filter(|(h, _)| near(*h, at)).map(|(_, a)| a)
     }
 
-    /// The thing seen under `at`, from the hover, unless it is the sky
-    /// (the viewport's own sky pick answers that).
-    pub fn seen_at(&self, at: [f32; 2]) -> Option<&PickRecord> {
-        self.hover_at(at)?.hit.as_ref().filter(|r| r.pick_kind() != Some(PickKind::Sky))
+    /// The thing a press at `at` takes ([`taken`]), from the hover, unless
+    /// it is the sky (the viewport's own sky pick answers that).
+    pub fn seen_at(&self, at: [f32; 2], structure: bool) -> Option<&PickRecord> {
+        taken(self.hover_at(at)?, structure).into_iter().next().filter(|r| r.pick_kind() != Some(PickKind::Sky))
+    }
+
+    /// Whether the game drew anything but the sky at `at`.
+    pub fn covered_at(&self, at: [f32; 2]) -> bool {
+        self.hover_at(at).and_then(|a| a.hit.as_ref()).is_some_and(|r| r.pick_kind() != Some(PickKind::Sky))
     }
 
     /// Lose the hover, the asks and the pick (the game went).
@@ -223,7 +245,7 @@ fn group_of(kind: PickKind) -> Option<[u8; 4]> {
 
 impl App {
     /// The open map's tag named `name`, of `group` when given.
-    fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {
+    pub(crate) fn tag_named(&mut self, name: &str, group: Option<[u8; 4]>) -> Option<TagId> {
         self.sync_tags();
         self.tags
             .tags()
@@ -344,18 +366,32 @@ impl App {
         self.pairing.world_pick.picked = Some(Picked { record, under, source });
     }
 
-    /// A click's answer: its seen thing is selected; nothing (or the sky
-    /// with no sky to show) clears the pick.
+    /// A click's answer. A placement or a live object along its ray is
+    /// Studio's own pick and comes first, as under the pointer; else what
+    /// [`taken`] says is selected, and with nothing to take nothing is.
     pub fn land_world_click(&mut self, answer: WorldPick) {
-        match answer.hit {
-            Some(mut hit) => {
-                if hit.pick_kind() == Some(PickKind::Sky) {
-                    hit.point = answer.direction;
-                }
-                self.select_world_pick(hit, answer.under);
+        let ray = scenario_edit::geometry::Ray { origin: answer.origin, dir: answer.direction };
+        let mut own = Vec::new();
+        crate::viewport::pick_click(&self.desk(), Some(&*self), &ray, false, 0, &Default::default(), None, &mut own);
+        if !own.is_empty() && !matches!(own.as_slice(), [StageAction::Select(None)]) {
+            self.drop_world_pick();
+            self.pairing.environment.picked = None;
+            for action in own {
+                self.stage_dispatch(action);
             }
-            None => self.pairing.world_pick.picked = None,
+            return;
         }
+        let mut seen: Vec<PickRecord> = taken(&answer, self.world.structure).into_iter().cloned().collect();
+        if seen.is_empty() {
+            self.drop_world_pick();
+            self.pairing.environment.picked = None;
+            return self.run(Action::Select(None));
+        }
+        let mut hit = seen.remove(0);
+        if hit.pick_kind() == Some(PickKind::Sky) {
+            hit.point = answer.direction;
+        }
+        self.select_world_pick(hit, seen);
     }
 
     /// The pick while it is still what the Inspector shows: its tag
@@ -429,6 +465,31 @@ mod tests {
     }
 
     #[test]
+    fn a_press_takes_objects_first_and_the_ground_only_when_the_structure_is_worked_on() {
+        let record = |kind: &str, hidden: bool| json!({"id": [0, 0], "key": kind, "kind": kind, "label": kind, "distance": 3.0,
+            "point": [3.0, 0.0, 0.0], "hidden": hidden, "tested": "sphere"});
+        let mut v = answer("cluster");
+        v["under"] = json!([record("light", false), record("object", false), record("decal", true)]);
+        let answer: WorldPick = serde_json::from_value(v).unwrap();
+        let kinds = |structure| taken(&answer, structure).iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(false), ["object", "light"], "what is hidden is not seen");
+        assert_eq!(kinds(true), ["object", "cluster", "light"]);
+    }
+
+    #[test]
+    fn a_placement_along_the_ray_is_taken_before_what_the_game_says() {
+        let t = crate::app::shell_tests::Temp::new("world-pick-own");
+        let mut app = crate::app::shell_tests::level_app(&t.0);
+        app.world.structure = true;
+        let [x, y, z] = app.session.markers().first().expect("the invented level has placements").position;
+        let mut v = answer("cluster");
+        (v["origin"], v["direction"]) = (json!([x, y, z + 1.0]), json!([0.0, 0.0, -1.0]));
+        app.land_world_click(serde_json::from_value(v).unwrap());
+        assert!(app.session.selected().is_some(), "not the ground behind it");
+        assert!(app.world_picked().is_none());
+    }
+
+    #[test]
     fn one_call_at_a_time_with_the_newest_point() {
         let mut w = WorldPicks::default();
         let t0 = Instant::now();
@@ -450,7 +511,8 @@ mod tests {
         // A hover already for the pointer's point asks nothing more.
         w.answered(second, Ok(answer("cluster")));
         assert_eq!(w.next_call(t0), None);
-        assert_eq!(w.seen_at([0.7, 0.5]).map(|r| r.kind.as_str()), Some("cluster"));
+        assert_eq!(w.seen_at([0.7, 0.5], true).map(|r| r.kind.as_str()), Some("cluster"));
+        assert!(w.seen_at([0.7, 0.5], false).is_none() && w.covered_at([0.7, 0.5]), "the ground is there, and a press leaves it");
         // A call never answered is given up.
         w.point(Some([0.1, 0.1]));
         let (_lost, _) = w.next_call(t0).unwrap();
@@ -475,7 +537,7 @@ mod tests {
         // The pointer leaving drops the hover; the sky is not a seen thing.
         let (serial, _) = w.next_call(t0).unwrap();
         w.answered(serial, Ok(answer("sky")));
-        assert!(w.hover_at([0.2, 0.2]).is_some() && w.seen_at([0.2, 0.2]).is_none());
+        assert!(w.hover_at([0.2, 0.2]).is_some() && w.seen_at([0.2, 0.2], true).is_none() && !w.covered_at([0.2, 0.2]));
         w.point(None);
         assert!(w.hover.is_none());
     }

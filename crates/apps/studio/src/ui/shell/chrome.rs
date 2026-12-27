@@ -13,7 +13,7 @@ use crate::ui::kit::bar::{self, Top};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{icon, touch};
-use crate::ui::{Studio, about, palette};
+use crate::ui::{Studio, about};
 use crate::viewport::Gpu;
 
 /// The room the system's lights take at the title's left. The row is as
@@ -85,7 +85,7 @@ impl Studio {
     /// The find box was pressed since this was last asked.
     pub(in crate::ui) fn open_find(&mut self) {
         if std::mem::take(&mut self.chrome.find) {
-            self.palette.open(palette::Mode::Open);
+            self.palette.open();
         }
     }
 
@@ -103,7 +103,7 @@ impl Studio {
             touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::LABEL, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
-            self.chrome.find |= bar::find(ui, "bar-studio", "Search or run anything", &tip, find);
+            self.chrome.find |= bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));
             self.chrome.free = Some([[x, y], [at - space::WORD, y + h]]);
         });
     }

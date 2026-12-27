@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use content_kit::stage::timing::{self, Timing};
 use serde_json::{Value, json};
-use starter_map::placed::Change;
+use starter_map::placed::{Change, Placements};
 use structure_import::level::ExportOptions;
 use structure_import::{Options, Up};
 use studio_proto::{code, method as m};
@@ -62,9 +62,9 @@ impl Provider for Structure {
             ),
             def(
                 m::STRUCTURE_PLACED,
-                "The structures of the pack that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
+                "The structures of the pack, and the buildings of the Building tool, that stand in package `map` (default the open one): `id` (its number in this map, which never changes), `key`, name, `at` (world units, the middle of it at the height of the ground), `turn` (degrees from +x towards +y its front faces) and how many things it brought. A building has the `file` it is kept in. `built` is what the last build said of them, with what was left out and why. The package keeps the recipe and the place in `sources/<map>/placed.toml`, never the geometry. NO_DOCUMENT when no package is open",
                 r#"{"map?":"string (a package; default the open one)"}"#,
-                r#"{"map":"string","path":"string","structures":"[{id,key,name,at,turn,things}]","built":"{structures,triangles,things,left_out}|null"}"#,
+                r#"{"map":"string","path":"string","structures":"[{id,key,name,file,at,turn,things}]","built":"{structures,triangles,things,left_out}|null"}"#,
                 "{}",
             ),
             def(
@@ -96,7 +96,7 @@ fn invalid(msg: impl Into<String>) -> RpcError {
 }
 
 /// A structure failure as the error code it has always had.
-fn rpc(e: StructureError) -> RpcError {
+pub(super) fn rpc(e: StructureError) -> RpcError {
     match e {
         StructureError::Invalid(m) => err(code::INVALID_PARAMS, m),
         StructureError::Refused(m) => err(code::REFUSED, m),
@@ -207,7 +207,7 @@ pub(super) fn timed(mut answer: Value, rows: &[Timing]) -> Value {
 }
 
 /// Waits for the build started and gives its receipt.
-fn built(app: &mut App) -> Reply {
+pub(super) fn built(app: &mut App) -> Reply {
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {
         let refused = e.contains("already exists")
@@ -259,7 +259,7 @@ fn get(app: &mut App, p: &P) -> Reply {
 }
 
 /// `k` as a boolean, none when absent.
-fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
+pub(super) fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
     p.get(k)
         .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false"))))
         .transpose()
@@ -277,6 +277,7 @@ fn pack(app: &App) -> Reply {
             "part_of": r.part_of,
             "style": r.style,
             "kind": r.kind,
+            "tags": r.tags,
             "state": r.state,
             "size": s.size,
             "triangles": s.triangles,
@@ -293,6 +294,12 @@ fn pack(app: &App) -> Reply {
     }))
 }
 
+/// What the structure or the building of that key is called.
+fn name_of<'a>(placed: &'a Placements, key: &str) -> Option<&'a String> {
+    let own = placed.building(key).map(|b| &b.name);
+    own.or_else(|| placed.recipes.iter().find(|r| r.key == key).map(|r| &r.name))
+}
+
 fn placed(app: &App, p: &P) -> Reply {
     let (name, dir) = package(app, p.opt_str("map")?)?;
     let placed = app.structures_placed(&name).map_err(rpc)?;
@@ -300,7 +307,8 @@ fn placed(app: &App, p: &P) -> Reply {
         json!({
             "id": s.id,
             "key": s.key,
-            "name": placed.recipes.iter().find(|r| r.key == s.key).map(|r| &r.name),
+            "name": name_of(&placed, &s.key),
+            "file": placed.building(&s.key).map(|b| &b.file),
             "at": s.at,
             "turn": s.turn,
             "things": s.things.len(),

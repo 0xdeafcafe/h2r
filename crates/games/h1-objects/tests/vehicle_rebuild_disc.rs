@@ -306,7 +306,7 @@ fn every_vehicle_rebuilds_from_its_definition() {
                 let h1_type = u16::from_le_bytes([b[H1_VEHICLE_TYPE], b[H1_VEHICLE_TYPE + 1]]);
                 assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(h1_type.into())), "{name}");
                 let flags = match r.at("vehicle_flags") {
-                    Some(Val::Int(x)) => *x as u32,
+                    Some(Val::Flags(x)) => *x,
                     x => panic!("{name}: flags {x:?}"),
                 };
                 assert_eq!(flags & 0xffff, u32_at(b, H1_VEHICLE_FLAGS) & 0xffff, "{name}");

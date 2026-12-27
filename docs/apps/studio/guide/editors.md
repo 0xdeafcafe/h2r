@@ -11,7 +11,7 @@ a result. Two tags can have the same short name.
 
 | I want to… | Open | Try this first |
 |---|---|---|
-| Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-document) |
+| Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-screen) |
 | Pose a model | **Tags → Animation graphs** (`jmad`) → **Motion** | Pick a clip and a bone. Drag the playhead and watch the pose inspector. Use **K** to key a channel or **Shift+K** to key the node. [Animation](../animation-editor.md) |
 | Match a mouth to a line | Open a dialogue sound (`snd!`) → **Wave** and pick a take with mouth data | Find the mouth track under the waveform. Choose an actor for a face preview, then adjust a key at a syllable. [Lip sync](../rich-editors.md#lipsync) |
 | Hear a sound change | **Tags → Sounds** (`snd!`) → **Wave** | Select a take, drag across the waveform and loop the region. Use **Play draft** in a package source to hear edits. [Sound](../rich-editors.md#sounds-and-facial-animation) |
@@ -29,7 +29,7 @@ Keep Simulation open to retain the sample history.
    look for `c03_intro_scene_01`. Select a shot in the left outline. The
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
-   `c03_1030_jon` in the command bar. Open the sound and line up the waveform,
+   `c03_1030_jon` in the command pane. Open the sound and line up the waveform,
    mouth curve and keys. Only takes with mouth ticks show the actor and face.
    Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
    to zoom and double-click the portrait to return to the front.

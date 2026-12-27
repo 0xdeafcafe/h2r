@@ -905,6 +905,9 @@ struct Change<'a> {
     mesh: Option<&'a Mesh>,
     /// The structures of the pack that stand in it from here on.
     placed: Option<&'a Placements>,
+    /// Asked once all is built and nothing is written: no leaves the package
+    /// as it was.
+    go: Option<&'a dyn Fn() -> bool>,
 }
 
 /// Stands exactly the structures of `placed` in package `name`, a map
@@ -920,6 +923,19 @@ pub fn place_structures(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+}
+
+/// [`place_structures`], which asks `go` once the map is built and before
+/// anything of the package is written. On no it is [`Error::Stopped`] and the
+/// package is as it was, for an editor whose user has changed the map since.
+pub fn place_structures_if(
+    data_root: &Path,
+    name: &str,
+    placed: &Placements,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    go: &dyn Fn() -> bool,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
 }
 
 /// [`write`] over the package `built` was built from, with the structures that
@@ -971,6 +987,27 @@ pub fn restructure(
     rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
 }
 
+/// What package `name` in `dir` was made from, by its `report`: the template,
+/// with the brushes the package keeps.
+fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
+    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
+    let template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
+    let blockout_at = dir.join("sources").join(name).join(BLOCKOUT_FILE);
+    let Ok(text) = hostfs::read_to_string(&blockout_at) else { return Ok((kind, template)) };
+    let doc = blockout_build::Document::parse(&text)
+        .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
+    Ok((kind, template.with_structure(doc)))
+}
+
+/// Where a build of package `name` in `dir` takes its sky's fog
+/// ([`Template::eye`]); `None` when the package is no map [`write`] made, so
+/// no build puts it under a sky of its own.
+pub fn own_eye(dir: &Path, name: &str) -> Option<[f32; 3]> {
+    let report = serde_json::from_slice(&hostfs::read(dir.join("report.json")).ok()?).ok()?;
+    let (kind, template) = own_template(dir, name, &report).ok()?;
+    Some(template.eye(kind))
+}
+
 fn rebuild(
     data_root: &Path,
     name: &str,
@@ -1011,14 +1048,7 @@ fn rebuild(
                 package.dir.display()
             ))
         })?;
-    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
-    let mut template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
-    let blockout_at = package.dir.join("sources").join(name).join(BLOCKOUT_FILE);
-    if let Ok(text) = hostfs::read_to_string(&blockout_at) {
-        let doc = blockout_build::Document::parse(&text)
-            .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
-        template = template.with_structure(doc);
-    }
+    let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
     let template = template.with_sky(worn);
@@ -1149,6 +1179,9 @@ fn rebuild(
     // A map just made anew has no such report, and nothing they brought.
     let before = if report["placed_structures"].is_null() { Placements::default() } else { had };
     placed::bring(&mut s, &before, &mut standing, &structures, &mut stands)?;
+    if change.go.is_some_and(|go| !go()) {
+        return Err(Error::Stopped);
+    }
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;

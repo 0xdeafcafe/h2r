@@ -559,7 +559,7 @@ impl App {
             Some(k) if k.rich.is_some_and(|r| r == self.tag_fields.tab) => k.id,
             _ => "data",
         };
-        let view = kind.filter(|k| k.id == tab).and_then(|_| super::view_of(&a, "primary"));
+        let view = kind.filter(|k| k.id == tab).and_then(|k| super::view_of(&a, k.lens));
         Some(TabShown { tab, view })
     }
 }

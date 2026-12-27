@@ -189,12 +189,13 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
 }
 
 /// The box that opens the command pane: `hint`, its key and the glass.
-/// Whether it was pressed. It is a button: the typing happens in the pane.
-pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32) -> bool {
+/// Whether it was pressed. It is a button: the typing happens in the pane,
+/// and it is lit while that is `open`.
+pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, open: bool) -> bool {
     let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER));
-    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT));
+    fill(&dl, on.min, on.max, if open { t::FIELD_HOVER } else { on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER) });
+    line(&dl, on.min, on.max, if open { t::ACCENT } else { on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT) });
     let glass = mid(on.max[0] - size::SEARCH, size::SEARCH, 14.0);
     icon::draw_at(ui, Icon::Search, [glass, mid(on.min[1], size::SEARCH, 14.0)], 14.0, 1.0);
     let chord = tip.key.chord();
@@ -262,6 +263,24 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End))
     ui.with_clip_rect([x, y - space::ICON], [(from - space::WORD).max(x), y + size::TOOL + space::ICON], true, || draw(End::Left));
     ui.set_cursor_screen_pos([from, y]);
     draw(End::Right);
+}
+
+/// The tools over a pane's content, `width` wide and
+/// [`size::PANE_TOOLS`] tall: their two [`ends`], on the pane's own
+/// ground. What follows starts under them.
+pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    ends(ui, width, right_w, draw);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+}
+
+/// Words said among a bar's tools, dim: a count, a state.
+pub(crate) fn said(ui: &Ui, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.calc_text_size(words)[0].ceil();
+    text(ui, &theme::paint(), x, y, size::TOOL, w + 1.0, t::DIM, words);
+    ui.dummy([w, size::TOOL]);
 }
 
 /// The room a gap between two groups of a bar takes ([`gap`]).

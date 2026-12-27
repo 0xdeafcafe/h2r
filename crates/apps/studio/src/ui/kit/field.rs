@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseCursor, StyleColor, Ui};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseCursor, StyleColor, TextCallbackData, Ui};
 
 use super::button::{Button, Tool};
 use super::drag::{self, Cargo, Carried};
@@ -37,7 +37,7 @@ impl Change {
         }
     }
 
-    fn edge(self) -> [f32; 4] {
+    pub(super) fn edge(self) -> [f32; 4] {
         self.colour().unwrap_or(t::FIELD_LINE)
     }
 }
@@ -365,14 +365,48 @@ fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
     typed
 }
 
+/// A box for more than one line of text. Whether the text changed.
+pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2]) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let max = [x + size[0], y + size[1]];
+    let dl = theme::paint();
+    fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
+    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
+    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).build());
+    theme::pop_vars(1);
+    tips::offer(ui, &tip, [x, y], max);
+    line(&dl, [x, y], max, t::FIELD_LINE);
+    finish(ui, &dl, [x, y], max, item_focused(ui), false);
+    typed
+}
+
+/// Puts the caret at the end, unselected, the first frame a field is typed
+/// in after the keyboard was sent to it: that selects all, so the next
+/// letter would replace what is there.
+pub(crate) struct CaretEnd<'a>(pub &'a mut bool);
+
+impl InputTextCallbackHandler for CaretEnd<'_> {
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        if std::mem::take(self.0) {
+            let end = data.str().len();
+            data.set_cursor_pos(end);
+            data.set_selection_start(end);
+            data.set_selection_end(end);
+        }
+    }
+}
+
 /// Text typed straight onto a bar, with no box of its own: the command
-/// pane's search. Whether it changed, and whether it is typed in.
-pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, [w, h]: [f32; 2]) -> (bool, bool) {
+/// pane's search. `caret` puts the caret at the end, once, when it is next
+/// typed in. Whether it changed, and whether it is typed in.
+pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, caret: &mut bool, [w, h]: [f32; 2]) -> (bool, bool) {
     let [x, y] = ui.cursor_screen_pos();
     theme::push_colour(StyleColor::TextDisabled, t::DIM);
     theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [0.0, ((h - theme::FONT_SIZE) * 0.5).max(0.0)]);
     ui.set_next_item_width(w.max(1.0));
-    let typed = bare(|| ui.input_text(format!("##{id}"), value).hint(hint).build());
+    let typed = bare(|| {
+        ui.input_text(format!("##{id}"), value).hint(hint).callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build()
+    });
     theme::pop_vars(1);
     theme::pop_colours(1);
     let typing = ui.is_item_active();
@@ -405,6 +439,9 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
     changed
 }
 
+/// What a field says that stands for several things with values of their own.
+pub(crate) const DIFFER: &str = "differ";
+
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit
 /// stands inside the box, and one with ends is filled as far as it goes.
@@ -417,13 +454,14 @@ pub(crate) struct Number<'a> {
     decimals: usize,
     unit: &'a str,
     ends: Option<[f32; 2]>,
+    differs: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> Number<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32) -> Self {
-        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", ends: None, change: Change::None, off: None }
+        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", ends: None, differs: false, change: Change::None, off: None }
     }
 
     /// What a point of drag adds, and the places it shows.
@@ -456,6 +494,13 @@ impl<'a> Number<'a> {
         self
     }
 
+    /// It stands for several things that do not have the same number: it
+    /// says so until one is typed or dragged, which is then for them all.
+    pub(crate) fn differs(mut self, on: bool) -> Self {
+        self.differs = on;
+        self
+    }
+
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         let _off = theme::off(ui, self.off);
         let _size = theme::density(ui, theme::Density::Compact);
@@ -463,12 +508,19 @@ impl<'a> Number<'a> {
         let max = [x + self.width, y + size::FIELD];
         let dl = theme::paint();
         fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-        if let Some([lo, hi]) = self.ends {
+        if let Some([lo, hi]) = self.ends.filter(|_| !self.differs) {
             let end = x + self.width * theme::bar_fraction(*value, lo, hi);
             fill(&dl, [x, y], [end, max[1]], t::VALUE);
             fill(&dl, [end - 1.0, y], [end, max[1]], t::ACCENT);
         }
-        let mut moved = bare(|| theme::number_f32(ui, &format!("##{}", self.id), value, self.width, self.speed, self.decimals));
+        // A hair off the first one's own, so that typing that very number is
+        // a change too: it is one for the others.
+        let mut now = if self.differs { value.next_up() } else { *value };
+        let says = self.differs.then_some(DIFFER);
+        let mut moved = bare(|| theme::number_f32_shown(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says));
+        if moved {
+            *value = now;
+        }
         if let Some([lo, hi]) = self.ends.filter(|_| moved) {
             *value = value.clamp(lo, hi);
             moved = true;

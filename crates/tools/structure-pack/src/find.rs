@@ -1302,6 +1302,9 @@ impl Look<'_> {
             placements: Some(placements),
             cut: Vec::new(),
             leave: Leave::default(),
+            tags: Vec::new(),
+            capped: false,
+            close: Vec::new(),
             note: String::new(),
             part_of: None,
         }

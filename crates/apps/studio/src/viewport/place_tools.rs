@@ -250,6 +250,11 @@ fn apex_point(l: &launch::Launch) -> Vec3 {
 /// level) and a ring where it is blocked. The landing marker and the apex
 /// handle stay Studio's: the pointer drags them ([`overlay`]).
 pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    // A rock shows as itself once it is built in.
+    for (at, radius) in desk.place_tools.rocks.marks() {
+        marks.ring(at, radius.max(0.1), POINT, 2.0);
+        marks.dot(at, 0.05, POINT);
+    }
     if desk.place_tools.scatter.brushing() {
         let brush = &desk.place_tools.scatter.brush;
         if let Some(region) = rubbing(brush) {
@@ -330,6 +335,14 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         }
     };
 
+    if !by_game {
+        for (at, radius) in desk.place_tools.rocks.marks() {
+            let ring: Vec<[f32; 2]> = Region::stroke(&[at], radius.max(0.1), 0.0).outline().into_iter().filter_map(|p| s.at(p)).collect();
+            for w in 0..ring.len() {
+                list.add_line(ring[w], ring[(w + 1) % ring.len()], POINT).thickness(2.0).build();
+            }
+        }
+    }
     if desk.place_tools.scatter.brushing() {
         if !desk.place_tools.scatter.brush.erase {
             desk.brush_rest();

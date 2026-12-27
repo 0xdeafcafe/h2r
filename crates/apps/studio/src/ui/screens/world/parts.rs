@@ -4,6 +4,7 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::BlockKind;
 
+use crate::app::shell::Doc;
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, tag_api};
 use crate::theme;
@@ -112,6 +113,22 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
     Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
 }
 
+/// Bring `at` to the middle of the picture, with `across` units of the level
+/// round it in sight.
+pub(super) fn go_to(app: &mut App, at: [f32; 3], across: f32) {
+    let camera = app.session.camera_mut();
+    camera.exact = None;
+    (camera.target, camera.distance) = (at, (across * 1.2).max(5.0));
+}
+
+/// Open the tag `name` of the open level in a tab, or say why not.
+pub(super) fn open_tag(cx: &mut Cx<'_, '_>, name: &str, class: Option<[u8; 4]>) {
+    match cx.app.tag_named(name, class) {
+        Some(tag) => cx.actions.push(Action::OpenDoc(Doc::Tag(tag))),
+        None => cx.app.info(format!("{name} is not a tag of this level: a shared map holds it")),
+    }
+}
+
 /// Words in a pane as long as they are, with an icon before them.
 pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
     let [x, y] = ui.cursor_screen_pos();
@@ -131,7 +148,7 @@ pub(super) fn count(app: &App) -> usize {
 
 /// Controls of the old panels, in a pane of `room` with the inset and the
 /// density they were laid out for.
-pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
+pub(in crate::ui::screens) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
     let _dense = theme::density(ui, theme::Density::Compact);
     theme::inset_pane(ui, id, room, || {
         let _face = theme::panel_face(ui);

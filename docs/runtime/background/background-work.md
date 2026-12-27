@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_load`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `load_current`, `raise_to_load`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_load`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `load_current`, `raise_to_load`, `load_process`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -96,6 +96,11 @@ starts lowers itself.
   split across: `H2_BACKGROUND_THREADS` when it is a positive number (at
   most the cores), else a quarter of the cores, at least one
   (`workers_from`).
+- A process with no game in it calls `background::load_process()` first
+  thing: Studio's level renderer, where everything is waited for
+  ([level-view.md](../../apps/studio/level-view.md)). There `lower_current`
+  is `load_current`, and `workers()` without the switch is all the cores but
+  two, at most eight (`load_workers`).
 
 ## What runs on it
 

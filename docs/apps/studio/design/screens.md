@@ -12,6 +12,7 @@ Switch: none.
 | [Tags](tags.md) | The form, its search and its bytes |
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -146,7 +147,7 @@ and the file of the same name.
 | Shell | `frame.rs`, `frame/docking.rs`, `frame/footer.rs`, `bar.rs`, `layout.rs`, `interact.rs`, `document_tabs/*`, `chain_row.rs`, `native_menu/*`, `menu_commands.rs`, `content_rows.rs`, `toast.rs`, `message.rs`, `states.rs`, `package_bar.rs`, `preview_switch.rs`, `rebuild.rs`, `update` rows of `workspace.rs` |
 | Kit | `kit/*`, `controls/*`, `text` styles in `theme.rs` |
 | Start | `workspace.rs`, `workspace/get_started.rs`, `map_list.rs` |
-| Command pane | `palette.rs`, `palette/*`, `palette_pane.rs` |
+| Command pane | `palette.rs`, `palette/*` |
 | Level: select, place, path | `toolbar.rs`, `tool_options.rs`, `viewport_menus.rs`, `layers.rs`, `world_pick.rs`, `inspect.rs`, `props.rs`, `inspector/*`, `place_tools.rs`, `path_tool.rs`, `forge_palette.rs`, `forge_thumbnails.rs`, `forge_variant.rs`, `outliner/*`, `frame/level_panel.rs`, `level_editors.rs` |
 | Level: ground, block-out, plan | `blockout.rs`, `frame/brush_lens.rs`, `frame/plan_lens.rs` |
 | Level: sky, light | `sky.rs`, `light.rs`, `lighting.rs`, `light_ab.rs`, `light_bake.rs`, `light_dialog.rs`, `light_env/*`, `light_inspect.rs`, `light_sky.rs`, `light_sky3d.rs`, `clouds_editor.rs` |
@@ -154,13 +155,13 @@ and the file of the same name.
 | Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
-| Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `bytes_view.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
+| Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
 | Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
 | Model | `model_edit.rs`, `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |
 | Rig | `pose/*`, `anim/skeleton.rs`, `vr_grip.rs` |
 | Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
-| Cinematic | `cinematics.rs`, `cinematic_authored.rs`, `cinematic_curves.rs`, `cinematic_drafts.rs`, `cinematic_frame.rs`, `cinematic_lanes.rs`, `cinematic_marks.rs`, `cinematic_timeline.rs` |
+| Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
 | Voice | `voices/*` |
 | Script | `game_script.rs`, `rules_slot.rs`, `scripts.rs`, `script_ai.rs` |

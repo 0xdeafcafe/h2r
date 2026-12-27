@@ -242,6 +242,6 @@ const fn icon_of(take: Take) -> Icon {
         Take::Area | Take::Spot | Take::Place => Icon::Volume,
         Take::Object | Take::Movable | Take::Gone => Icon::Crate,
         Take::Machine => Icon::Door,
-        Take::Squad => Icon::Squad,
+        Take::Squad | Take::Slot | Take::LevelSquad => Icon::Squad,
     }
 }

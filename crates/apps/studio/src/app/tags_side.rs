@@ -804,10 +804,6 @@ pub fn lost_tag(map: &str) -> (String, String) {
     (format!("This tag is not in {map}"), "Its map was closed, or it was never in this one.".to_owned())
 }
 
-/// The lost tab's actions, the primary first: close it, or find the tag
-/// by its name.
-pub const LOST_ACTIONS: [&str; 2] = ["Close tab###tag-lost-close", "Find by name###tag-lost-find"];
-
 /// The name **Find by name** searches for: the path's last part.
 pub fn lost_query(path: &str) -> &str {
     path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path)
@@ -1039,7 +1035,6 @@ mod tests {
         let (title, hint) = lost_tag("ascension");
         assert_eq!(title, "This tag is not in ascension");
         assert!(!hint.is_empty());
-        assert!(LOST_ACTIONS[0].starts_with("Close tab###"));
         assert_eq!(lost_query(r"objects\weapons\rifle\battle_rifle"), "battle_rifle");
         assert_eq!(lost_query("rifle"), "rifle");
     }

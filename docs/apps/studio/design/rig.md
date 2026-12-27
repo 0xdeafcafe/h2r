@@ -1,8 +1,11 @@
 # Rig
 
-Status: Planned. A character's bones: posing them, changing them and matching
-another skeleton to them. Drawn with a marine.
-Code: `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
+Status: Partly built, in the desktop window. A character's bones: posing them,
+changing them and matching another skeleton to them. Drawn with a marine. Pose
+is built but for what [its list](#not-in-pose-yet) names. Bones and Match, and
+the switch between the three, are not built.
+Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
+Tests: `ui::screens::rig`, `app::pose_hand`, `app::pose`, `crates/apps/studio/src/headless/pose_page.rs`.
 Switch: none.
 
 ```text
@@ -50,8 +53,22 @@ he looks, for characters whose skeleton has a face.
 | Add | Keeps this one, named |
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
-Lights, background, camera and pictures of a pose are in **Show**. A picture
-goes to [Pictures](screens.md).
+The bones, the views and the way to the **Light and background** pane are in
+**Show**. How a pose is kept, mirrored, lit and drawn is in
+[pose-studio.md](../pose-studio.md).
+
+### Not in Pose yet
+
+| Part | What stands in its way |
+|---|---|
+| **Look**, the character's variant | the pose's picture takes none |
+| **Size** | the pose has no scale of its own |
+| **Hands**, **Blinks**, **Bends to** | nothing finds the fingers or the lids, or limits a joint |
+| A weapon in his hand | the picture draws the character alone |
+| Several bones picked, and a box | the app keeps one |
+| A pose tried on by pointing at it, or dropped on him | |
+| A finer ring with Shift | the gizmo has one speed |
+| **Changes**, **Used by**, **History** | the document is a pose, not a tag |
 
 ## Bones
 
@@ -88,24 +105,28 @@ with the same bones.
 | Loading | The bones first, then the body |
 | No face | The Face section says the skeleton has none |
 | Too many bones to fit | The count in red, with the limit |
-| Changed and not saved | "Not in the game until you save it as a clip" in the status bar |
+| Posed and not saved | "Not in the game until you save it as a clip" in the status bar |
 
 ## Keyboard
 
 | Key | Does |
 |---|---|
-| E, W, R | Turn, move, size |
+| E, W, Q | Turn, move, look at |
 | X, Y, Z then a number | Turns it by that much |
+| M, Shift+M | Gives the other side the same, mirrors the pose |
 | K | Keys it, with a clip open |
-| M | Mirrors the pose |
+| P | It stays where it is |
 | Up, Down | The bone above, the first below |
 | Left, Right | The bone beside |
 | `.` | Fits the picked bone |
+
+The rest are in [pose-studio.md](../pose-studio.md#controls).
 
 ## Calls
 
 `pose.open`, `pose.get`, `pose.set`, `pose.select`, `pose.reset`, `pose.ik`,
 `pose.mirror`, `pose.mouth`, `pose.brow`, `pose.look`, `pose.presets`,
-`pose.preset.save`, `pose.preset.apply`, `pose.animation.save`,
+`pose.preset.save`, `pose.preset.apply`, `pose.preset.delete`, `pose.clips`,
+`pose.clip.apply`, `pose.panel`, `pose.animation.save`,
 `pose.characters`, `pose.camera`, `pose.lights`, `pose.background`,
 `pose.render`, `anim.nodes`, `anim.port`, `anim.retarget`, `anim.import`.

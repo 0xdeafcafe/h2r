@@ -124,14 +124,21 @@ pub struct Entry {
     pub min: f64,
     pub max: f64,
     pub step: f64,
+    /// An angle the file holds in degrees, where most are in radians: it is
+    /// shown as it stands.
+    pub in_degrees: bool,
 }
 
 const fn entry(groups: &'static [[u8; 4]], field: &'static str, unit: Unit, min: f64, max: f64, step: f64) -> Entry {
-    Entry { groups, field, unit: Some(unit), min, max, step }
+    Entry { groups, field, unit: Some(unit), min, max, step, in_degrees: false }
+}
+
+const fn in_degrees(groups: &'static [[u8; 4]], field: &'static str, unit: Unit, min: f64, max: f64, step: f64) -> Entry {
+    Entry { groups, field, unit: Some(unit), min, max, step, in_degrees: true }
 }
 
 const fn plain(groups: &'static [[u8; 4]], field: &'static str, min: f64, max: f64, step: f64) -> Entry {
-    Entry { groups, field, unit: None, min, max, step }
+    Entry { groups, field, unit: None, min, max, step, in_degrees: false }
 }
 
 const WEAP: &[[u8; 4]] = &[*b"weap"];
@@ -201,6 +208,13 @@ pub const TABLE: &[Entry] = &[
     entry(BIPD, "radius", WorldUnits, 0.0, 2.0, 0.01),
     entry(VEHI, "maximum_forward_speed", WorldUnitsPerSecond, 0.0, 50.0, 0.1),
     entry(VEHI, "maximum_reverse_speed", WorldUnitsPerSecond, 0.0, 50.0, 0.1),
+    // The turn is made radians as it is read, by the same code as Halo 1's
+    // (`h1_sim::vehicle`, the turn).
+    in_degrees(VEHI, "maximum_left_turn", Degrees, -90.0, 90.0, 0.5),
+    in_degrees(VEHI, "maximum_right_turn", Degrees, -90.0, 90.0, 0.5),
+    in_degrees(VEHI, "turn_rate", DegreesPerSecond, 0.0, 720.0, 1.0),
+    entry(VEHI, "wheel_circumference", WorldUnits, 0.0, 10.0, 0.05),
+    entry(VEHI, "blur_speed", WorldUnitsPerSecond, 0.0, 50.0, 0.1),
     entry(VEHI, "maximum_left_slide", WorldUnitsPerSecond, 0.0, 50.0, 0.1),
     entry(VEHI, "maximum_right_slide", WorldUnitsPerSecond, 0.0, 50.0, 0.1),
     entry(VEHI, "crouch_transition_time", Seconds, 0.0, 2.0, 0.01),
@@ -389,7 +403,7 @@ mod tests {
                 match (f.unit, e.unit) {
                     (Some(d), Some(t)) => assert!(d == t || (d, t) == (Degrees, DegreesPerSecond), "{what}: {d:?}, {t:?}"),
                     (Some(d), None) => panic!("{what}: the definition has {d:?}"),
-                    (None, t) => assert_eq!(t.is_some_and(Unit::is_angle), row::is_angle(&f), "{what}"),
+                    (None, t) => assert_eq!(t.is_some_and(Unit::is_angle), row::is_angle(&f) != e.in_degrees, "{what}"),
                 }
                 if let Some(r) = f.range {
                     assert!(!r.outside(e.min) && !r.outside(e.max), "{what}: past the definition's range");
@@ -415,6 +429,10 @@ mod tests {
         assert_eq!(chance.unit, Some((Fraction, From::Name)));
         assert_eq!((chance.word(), chance.scale()), (Some("percent"), 100.0));
         assert_eq!(chance.span, Some((0.0, 1.0, From::Definition)));
+        // An angle the file holds in degrees.
+        let turn = of(b"vehi", "turn_rate");
+        assert_eq!((turn.unit, turn.word()), (Some((DegreesPerSecond, From::Table)), Some("\u{b0} a second")));
+        assert!(!row::is_angle(&field(b"vehi", "turn_rate")));
         // A name tells the unit, and the span is only the unit's.
         let power = of(b"weap", "weapon_power_on_time");
         assert_eq!(power.unit, Some((Seconds, From::Name)));

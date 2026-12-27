@@ -217,7 +217,9 @@ fn a_flag_no_setting_uses_has_no_built_in_label_in_either_reader() {
     // It keeps its place, as the game's reader leaves it.
     assert_eq!(rows.flags, [FlagRow::of(2, 1, 0, 0)]);
     assert_eq!(rows.flags[0].kind, FlagRow::LEFT_OUT);
-    assert!(Census::of_file(&mut map, None).unwrap().labels.is_empty());
+    // Only the objects' own names are left.
+    let census = Census::of_file(&mut map, None).unwrap();
+    assert_eq!(census.labels.keys().collect::<Vec<_>>(), ["nm"]);
     // Its own label still names it.
     let doc = doc(vec![label(base(BlockKind::NetgameFlags, 0), "hill", Some(2))]);
     assert_eq!(Census::of_file(&mut map, Some(&doc)).unwrap().labels["hill"].len(), 1);

@@ -5,7 +5,7 @@
 //! progress ([`setup`]); **Lines** is the batch of
 //! [`crate::app::voice_batch`] with this voice as its default ([`lines`]).
 //! A voice that is not set up opens on Setup. The Browser's **Voices** kind
-//! lists them, Go to anything finds them and a dialogue sound's **Lines**
+//! lists them, the command pane finds them and a dialogue sound's **Lines**
 //! pane starts a line (`ui::sound`); there is no other way in.
 //!
 //! A line the voice already said comes back at once from the cache. The

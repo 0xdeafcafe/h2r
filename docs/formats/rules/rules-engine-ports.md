@@ -251,7 +251,9 @@ run, and are listed (`builtin::LISTED`, [rules-variants.md](../variants/rules-va
 The examples are compiled into the game, so a record names one by its
 hash prefix with no store or fetch; a record with no mode never runs
 one. `tests/modes.rs` plays the listed modes over scenarios on the fake
-game (the JSON files in `tests/scenarios/`). Prop Hunt has no script.
+game (the JSON files in `tests/scenarios/` and, for those Studio lists too,
+`content/core/rules/scenarios/` and `content/modes/rules/scenarios/`;
+`builtin::scenarios`). Prop Hunt has no script.
 
 - **Race** (listed in Party Games). The checkpoints are the map's race
   checkpoints (`label checkpoint: zones numbered at least 3 at most 64 =

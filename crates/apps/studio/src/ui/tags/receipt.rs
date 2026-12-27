@@ -294,7 +294,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     }
     match act {
         Some(Act::Show) => {
-            st.changes_view.only = Some(super::changes::Only::Skipped);
+            st.changes_view.only = Some(crate::ui::screens::tag::changes::Only::Skipped);
             if let Some(c) = app.frame.chain.cursor
                 && let Some(link) = app.frame.chain.links.get_mut(c)
             {

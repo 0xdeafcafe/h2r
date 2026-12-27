@@ -1,7 +1,7 @@
 # Water and sky for a new map
 
-Status: Partly built. Both cores are built. No part of them is on Studio's screen or in a level.
-Code: `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`), `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`). Tests: `src/tests/` in each.
+Status: Partly built. Studio keeps, edits, draws and builds both documents, through `level_sky.*` and `level_water.*`. The World screen has no panes for them.
+Code: the documents `crates/tools/sky-edit` (`Sky::apply`, `Sky::at`, `Now::light`) and `crates/tools/water-edit` (`Waters::apply`, `Waters::lay`, `Laid::mesh`); in Studio `crates/apps/studio/src/app/environment/` (`level_docs.rs`, `level_sky.rs`, `level_water.rs`) and `crates/apps/studio/src/api/level_sky.rs`, `level_water.rs`; the picture `crates/tools/level-picture/src/dress.rs`; the build `crates/tools/starter-map/src/sky.rs`; the game's water `crates/formats/level-packs/src/water_sheets.rs` and `crates/extensions/game-render/src/native_water_authored/sheets.rs`. Tests: `src/tests/` in the two documents' crates, `*_tests.rs` beside Studio's files and in `api/tests/`.
 Switch: none.
 
 An author puts water and a sky on ground they have made. Each is one document
@@ -18,7 +18,7 @@ Both crates open no file, start no thread and build for wasm.
 [Placed water](water.md) and the [sky library](sky-library.md) are how a
 running game takes water and skies, on any level.
 
-## Water
+## The water
 
 ```
  Waters ─► lay(ground) ─► Pools ─┬─► Laid::mesh   triangles: depth, shore, waves, foam, flow
@@ -114,14 +114,15 @@ down by a coarser shore.
 answer is `None` with what is missing (**Test**
 `a_ford_is_judged_only_when_it_is_known`). A Warthog's are not known.
 
-### Placed in a running game today
+### As level rectangles
 
 `Laid::rects(ground, most)` gives the level rectangles `water.add` takes. The
 level is one. A lake is few, for the bank hides what runs on under it, and
 none lies over other low ground or another rectangle. A map holds 64. A river
-is refused: the game places level water only.
+has no level height and is refused. Studio gives a game the meshes instead
+([What the game draws](#what-the-game-draws)).
 
-## Sky
+## The sky
 
 ```
  Sky ─► at(hour, seconds, picture) ─► Now ─┬─► colour(way)     what one sees
@@ -217,42 +218,108 @@ An eye in a fog area sees that fog all round. Where areas overlap, the first
 in the list leads by its share and the rest fill what is left (**Test**
 `the_first_fog_leads_and_the_rest_fill_what_is_left`).
 
+## In the editor
+
+```
+ level opens ─► level_docs::follow ─► sources/<map>/sky.json, water.json
+                                          │
+ level_sky.do / level_water.do ─► Op ─► document ─► undo step (Step::LevelSky, Step::LevelWater)
+                                          │
+              ┌───────────────────────────┼──────────────────────────┐
+        Studio's picture          the package, half a second     a running game,
+     (level-view, viewport)        after the last change         once they rest
+```
+
+| File in `sources/<map>/` | Is |
+|---|---|
+| `sky.json` | the `Sky` |
+| `sky/<name>.png` | the pictures it names |
+| `sky-worn.json` | what the map was last built with; the build writes it |
+| `water.json` | the `Waters` |
+
+The folder is the open map's own package, or for a level of the disc the
+package edits go to. A file that does not read is named (`problem`) and never
+written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`).
+
+| Rule | Test |
+|---|---|
+| A drag is one undo step, and written once it pauses | `a_drag_of_one_control_is_one_step_and_adding_a_layer_is_its_own`, `a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own` |
+| All changes of a call go in, or none | `all_of_a_call_goes_in_or_none_and_undo_takes_it_back_in_the_package_too` |
+| While a level has a sky of its own, the time bar, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
+| All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
+| A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
+| **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
+
+The calls are in [the agent API](agent-api/agent-api-extensions.md#sky-and-water-of-a-level).
+
+## In Studio's picture
+
+`level_picture::dress::Dressing` is what a map wears over the level's own
+picture, in the World (`level-view`) and in Studio's viewport alike:
+
+| Part | Is | Left out |
+|---|---|---|
+| `Dome` | the whole sky as one picture: its backdrop, sun and layers. The picture a build would give the map (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`) | clouds that drift; layers of the kind `Model` |
+| `Haze` | the fog at the eye as one ramp by depth | fog that stands beside the eye's area |
+| `Pool` | each body of water's own mesh, with its depth, foam and ripples, under the light of the level's sky | waves that move; anything but the sky in its mirror |
+
+A level of the disc keeps its own sky model, and a map that already wears its
+sky has no dome drawn over it (**Test**
+`a_map_built_under_its_sky_has_nothing_set_over_it`). The light on the ground
+and the objects is the lightmap's, so it changes with a build. Rain, snow,
+lightning and wind are not drawn. A drag draws a smaller dome and fewer
+triangles of water, and the whole follows when it rests.
+
 ## What the game draws
 
-`water_edit::game::ROWS` and `sky_edit::game::ROWS` hold what a running game
-draws of each part, how, and what is missing. `Waters::shows` and
-`Sky::shows` give the rows a document needs, so Studio marks a part where the
-author sets it. `Sky::today` gives what the game can be set to, in the names
-`sky_light::environment::EnvDoc`, `sky_clouds::FIELDS` and
-`sky_light::night::DIALS` have (**Test** `every_name_is_one_the_game_has`).
+A map made here, after a build:
 
-What the renderer and the simulation need for the rest:
+| Part | Retail | Evolve | Missing |
+|---|---|---|---|
+| Backdrop, sun, stars, moon, planet, ring, hills | yes, painted on the dome | yes | they stand still |
+| Clouds | yes, still | yes, still | drift |
+| Sky models (`Model`) | no | no | the map's own models in its sky |
+| Light of the sun and the sky | yes, in the lightmap and the sky's light | yes | |
+| Fog | one over the whole map, by distance | the same | fog areas: the view's fog set from `Air::ramp` at the eye |
+| A day that runs | no, the hour it was built at | yes, by the game's own path of the sun | the painted sky does not go with it; the document's path; numbers read at their hour |
+| Rain, snow, lightning, wind | no | no | [below](#what-the-renderer-and-the-simulation-need) |
+| Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
+| Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
-| Part | Today | Needs |
-|---|---|---|
-| Shores, rivers, outlines | level rectangles (`water.add`) | the document's own mesh in the water pack: `level_packs::water_pack::Surface` holds any triangles; `water[0]` takes `waves`, `water[1]` takes `depth` |
-| Colour, clarity, waves | a look of the level's own | a `water_pack::Look` made from a `Look`: `WATER_DIFFUSE`, `WATER_MURKINESS`, `REFRACTION_EXTINCT_DISTANCE`, `WAVE_HEIGHT` |
-| Foam, flow | what the look paints, one scroll | foam and a scroll from vertex values |
-| Floating, swimming, being under | placed water adds no volume ([water.md](water.md)) | the simulation's own water bodies (`sim-core::water`), and the view's fog, colour and sound from `Under` |
-| Water in split views | no pass for it in multiview | a pass per view |
-| A panorama, or a gradient on a map with no retail sky | Studio's content stage draws a panorama | a sky pass that draws either |
-| Ring, planet, moon | on a level whose sky has them, as a 3D sky ([3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)) | the same bodies on any map |
-| Stars, distant ground, a sky model of the map's own | the level's art | a pass of stars, a far mesh and a model, before the level |
-| Fog | one for a view, by distance and one plane (`frame_scene::view_fog::ViewFog`) | the view's fog set from `Air::ramp` at the eye |
-| Rain and snow | the level's plates (`native-render/src/weather_scene.rs`) | the same plates from `Sky::falls`, and `Weather::falls_at` for dry places |
-| Lightning | nothing | `Sky::flash` on the sun's light, `Strike::heard` for thunder |
-| Wind | the fog layers' and the clouds' own | one value that waves, fog, rain and snow read |
-| Keys over the day | the game walks its own day | the game reading each number at its hour |
+A level of the disc keeps its own sky and lightmap. Of a document it takes in
+Evolve the sun's place and strength, a day that runs and the night's light
+(`Sky::today`, in the names of `sky_light::environment::EnvDoc` and
+`sky_light::night::DIALS`, **Test** `every_name_is_one_the_game_has`). `today`
+also has a cover for the clouds, which no game reads. Water is the same on
+every level.
+
+`water_edit::game::ROWS` and `sky_edit::game::ROWS` hold this list.
+`Waters::shows` and `Sky::shows` give the rows a document needs, so Studio
+marks a part where the author sets it.
+
+### What the renderer and the simulation need
+
+| Part | Needs |
+|---|---|
+| Floating, swimming, drowning, the fog and sound under water | `h3_game::level_water::load` reads imported packs only. It reads this water once its callers, `crates/apps/boot/src/lib.rs` and `crates/apps/web-runtime/src/services.rs`, give it the package's `water` items |
+| Water in split views | a pass per view |
+| A sky on a level of the disc | a sky pass that draws a panorama in place of the level's sky model |
+| Ring, planet, moon that move | the bodies of [the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md) on a map with no retail sky |
+| Fog areas | the view's fog (`frame_scene::view_fog::ViewFog`) set from `Air::ramp` |
+| Rain and snow | the plates of `native-render/src/weather_scene.rs` from `Sky::falls`, and `Weather::falls_at` for dry places |
+| Lightning | `Sky::flash` on the sun's light, `Strike::heard` for thunder |
+| Wind | one value that clouds, waves, fog, rain and snow read |
+| Keys over the day | the game reading each number at its hour |
 
 ## Not verified
 
-- No water and no sky from these crates has been drawn in Studio or in a game. The tests measure them.
-- The way `wind.x` and `wind.y` carry the game's clouds, against this document's wind (**S**: set a west wind in a game and watch).
+- No water and no sky from these documents has been looked at in Studio or in a game. The tests measure them, and "What the game draws" is read from the code.
+- Whether a smooth sky shows bands once the map's bitmap is packed.
+- What a paired game does while water is dragged on it: it loads its world again at each rest.
 - The strength of the sky's light against the game's own, for one sky.
 - How the presets look. Their numbers are chosen.
 - How deep a Warthog, a Ghost or a player gets through (**S**: drive one into deepening water in a game).
 - How much time a river's query takes on a long one: it looks at every station.
-- The rows of "What the game draws" are read from the code and its pages, not from a run.
 
 ## Related
 

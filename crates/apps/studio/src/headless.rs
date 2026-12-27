@@ -35,8 +35,6 @@ pub struct Headless {
     /// The controls the last frame drew, with their kinds
     /// (docs/apps/studio/frame.md, "Controls").
     pub controls: Vec<crate::ui::controls::Drawn>,
-    /// The row chips the last frame drew, with their groups' types.
-    pub chips: Vec<crate::ui::controls::Chip>,
     /// The text the World overlay drew, with its rectangles.
     pub overlay: Vec<crate::ui::controls::OverlayText>,
     /// Duplicate IDs Dear ImGui counted under the mouse in any frame since
@@ -120,7 +118,6 @@ impl Headless {
             target,
             scene: Scene::default(),
             controls: Vec::new(),
-            chips: Vec::new(),
             overlay: Vec::new(),
             id_conflicts: Vec::new(),
             callouts: Vec::new(),
@@ -226,7 +223,6 @@ impl Headless {
             windows: probe::windows(),
         };
         self.controls = crate::ui::controls::drawn();
-        self.chips = crate::ui::controls::chips();
         self.overlay = crate::ui::controls::overlay_texts();
         Self::note_id_conflict(&mut self.id_conflicts, &self.scene, self.mouse);
         draw_callouts(ui, &self.scene, &self.callouts);
@@ -1180,11 +1176,11 @@ mod tests {
         app.reviews.focus = true;
         h.frames(&mut app, 4).unwrap();
         assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
-        let review = h.scene.find("win:review").expect("the Review panel shows").0;
+        let review = h.scene.find("win:pane-window-review").expect("the Review pane shows").0;
         let world = h.scene.find("win:screen-world").expect("the World shows").0;
-        assert!(review[1] >= world[3], "the Review panel sits under the World: {review:?} {world:?}");
+        assert!(review[1] >= world[3], "the Review pane sits under the World: {review:?} {world:?}");
         let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
-        assert_eq!(tops.len(), 1, "one Review panel, docked, none floating");
+        assert_eq!(tops.len(), 1, "one Review pane, docked, none floating");
     }
 
     #[test]
@@ -1508,7 +1504,6 @@ mod tests {
             "##placement-hierarchy",
             // The scenario sidebar and the independently scrolling tag panes.
             "##tag-found",
-            "##tag-drawer",
             "##pane-library",
             "##pane-level",
             "##pane-properties",
@@ -1517,19 +1512,28 @@ mod tests {
             "##pane-light",
             "##level-rows",
             "##world-properties",
+            "##world-properties-level",
+            "##world-properties-piece",
+            "##world-properties-placed",
+            "##world-properties-volume",
+            "##water-pane",
+            "##old-path",
             "##old-tools",
             "##old-environment",
             "##old-lighting",
             "##pane-preview",
             "##pane-curve",
             "##pane-changes",
-            "##pane-links",
+            "##pane-used-by",
+            "##pane-uses",
             "##pane-history",
-            "##tag-side-preview",
+            "##tag-preview-materials",
+            "##tag-preview-effect",
             "##tag-side-curve",
-            "##tag-side-changes",
-            "##tag-side-links",
-            "##tag-side-history",
+            "##tag-changes-rows",
+            "##tag-used-by-rows",
+            "##tag-uses-rows",
+            "##tag-history-rows",
             "##tag-path-picker",
             // The Scenario tags list, one scroll, and the editor under it.
             "##map-tags-tool",
@@ -1539,7 +1543,12 @@ mod tests {
             "##library-results-here",
             "##map-tags-form",
             "##tag-form",
-            "##tag-aside",
+            "##tag-kind",
+            "##tag-vr",
+            "##tag-bytes-tree",
+            "##tag-bytes-rows",
+            "##tag-bytes-side",
+            "##tag-live",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -1548,16 +1557,37 @@ mod tests {
             "##map-grid",
             "##variant-list",
             "##playlist-list",
-            "##palette-results",
+            // The command pane's list, and the picked one's side of it.
+            "##command-pane-list",
+            "##command-pane-well",
+            "##command-pane-facts",
+            "##command-pane-fields",
             "##empty-card",
-            "##bsp-bytes",
             "##browser-rows",
             // The Playtest lens's readiness report (`ui/playtest.rs`).
             "##playtest-readiness",
-            // The Console's panes, each its own scroll (`theme::panel_pane`).
-            "##console-jobs",
-            "##console-view",
+            // The foot panes' lists, each its own scroll, and the panes
+            // themselves.
+            "##pane-problems",
+            "##pane-jobs",
+            "##pane-patches",
+            "##pane-review",
+            "##pane-console",
+            "##pane-chat",
+            "##problems",
+            "##problem-rows",
+            "##output-list",
+            "##output-task",
             "##job-lines",
+            "##waiting",
+            "##director",
+            "##waiting-game",
+            "##review-rows",
+            "##review-item",
+            "##review-comment",
+            "##review-prompt",
+            "##chat-sheet",
+            "##agent-messages",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {
@@ -1935,12 +1965,9 @@ mod tests {
         h.scene.find("win:###console-run-job").unwrap();
         h.step(&mut app, &Step::Click("###job-cancel".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        for tab in ["Terminal###console-view-0", "Agent###console-view-1", "Job output###console-view-2"] {
-            assert!(h.scene.find(tab).is_err());
-        }
+        assert!(h.scene.find("###console-view-0").is_err(), "the Console's views are not the Output pane's");
         h.scene.find("###console-run-job").unwrap();
         assert!(h.scene.find("win:##studio-pty").is_err());
-        assert!(h.scene.find("##job-row-shell").is_err());
         assert!(h.scene.find("win:###console-run-job").is_err());
     }
 
@@ -1974,10 +2001,8 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         let (panel, _) = h.scene.find("win:###palette").unwrap();
-        let (field, _) = h.scene.find("##palette-query").unwrap();
-        let (close, _) = h.scene.find("##palette-close").unwrap();
-        assert!(field[0] > panel[0] && field[1] > panel[1]);
-        assert!(close[0] > field[2] && close[2] < panel[2]);
+        let (field, _) = h.scene.find("##command-pane-search").unwrap();
+        assert!(field[0] > panel[0] && field[1] >= panel[1] && field[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1986,7 +2011,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_open_accepts_a_command_prefix_and_tabs_into_arguments() {
+    fn cmd_p_opens_the_same_pane_and_a_method_asks_for_its_arguments() {
         use dear_imgui_rs::Key;
 
         let Some((_turn, mut h)) = headless() else { return };
@@ -1999,22 +2024,29 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type(">shell.front".into())).unwrap();
-        // Enter on a command with arguments opens their form (Tab moves
-        // between the sections).
-        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        // Return on a method with arguments opens their form.
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         let (form, _) = h.scene.find("win:###palette").unwrap();
-        let (run, _) = h.scene.find("###palette-run").unwrap();
-        let (back, _) = h.scene.find("###palette-back").unwrap();
+        let (run, _) = h.scene.find("###command-pane-run").unwrap();
+        let (back, _) = h.scene.find("###command-pane-back").unwrap();
         assert!(run[2] < back[0] && back[3] < form[3]);
-        h.step(&mut app, &Step::Click("###palette-back".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("##open-query").is_ok());
-        assert!(h.scene.find("###palette-run").is_err());
-        // Returning keeps the query and selection. Enter reopens the same form.
+        h.step(&mut app, &Step::Click("###command-pane-back".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        assert!(h.scene.find("###command-pane-run").is_err());
+        // Escape steps back too, with the words and the pick kept: Return
+        // opens the same form again.
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.scene.find("###palette-run").unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -2953,8 +2985,8 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-frame")),
-            "the inspector shows the volume"
+                .any(|i| i.window.contains("pane-world-properties") && i.label.ends_with("###volume-go")),
+            "Properties shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.
         let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] * 0.5);
@@ -2972,13 +3004,13 @@ mod tests {
         app.dispatch(Action::OpenSource(dir.map("example")));
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("pane-world-properties>##position-0").is_err());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_err());
         let row = "pane-world-level>###place:scenery:0";
         h.step(&mut app, &Step::Click(row.into(), Button::Double)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));
         assert_eq!(app.session.camera().target, app.session.selection_sphere().unwrap().0);
-        assert!(h.scene.find("pane-world-properties>##position-0").is_ok());
+        assert!(h.scene.find("pane-world-properties>##placed-position-0").is_ok());
         assert!(h.scene.find("win:screen-world").is_ok());
     }
 
@@ -3455,19 +3487,17 @@ mod tests {
         app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
         // Tall enough to show a row.
         app.frame.widths.drawer = Some(360.0);
-        h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);
         // The list is worst first, then by source: the HUD's row is first.
-        h.step(&mut app, &Step::Click("##problem-0".into(), Button::Double))
+        h.step(&mut app, &Step::Click("###problem-0".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tool, crate::ToolKind::Hud);
-        h.studio.problems.focus = 4;
         // Past the double-click time: the rows moved a few points, and a
         // click this soon after would count as the third.
         h.frames(&mut app, 30).unwrap();
-        h.step(&mut app, &Step::Click("##problem-1".into(), Button::Double))
+        h.step(&mut app, &Step::Click("###problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();
         // A package finding names its item: the Library holds tags only.

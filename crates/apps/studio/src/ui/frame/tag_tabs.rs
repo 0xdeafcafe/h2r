@@ -3,13 +3,11 @@
 //! docs/apps/studio/tag-editing.md, "Tabs"): underline tabs from the grid's
 //! edge, in a fixed order (the kind tab, Tag data, Bytes, Live, Changes,
 //! `frame::tag_tabs`), Changes marked while the tag has unsaved changes and
-//! Live while a game takes its edits; at the right a kind tab's views
-//! (a weapon's Overview and VR poses), a narrow page's drawer buttons and
-//! the side panel's fold.
+//! Live while a game takes its edits. Only the kinds with a page of their
+//! own have it: the Tag screen has a bar (`screens::tag::bar`).
 use super::*;
 use crate::app::live::Target;
-use crate::ui::tags as sheet;
-use crate::ui::tags::grid::{GAP, TABS_H};
+use crate::ui::tags::grid::TABS_H;
 use crate::ui::tags::keys;
 
 /// The gap between two tabs' words, and the selected tab's underline.
@@ -18,8 +16,6 @@ const UNDERLINE: f32 = 2.0;
 /// A mark's dot after a tab's words, and the gap before it.
 const MARK: f32 = 6.0;
 const MARK_GAP: f32 = theme::TIGHT;
-/// The side panel's fold at the row's right end.
-const FOLD: f32 = 26.0;
 
 /// What a tab says after its words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,18 +64,16 @@ pub(crate) fn live_mark(app: &App, id: Option<map::TagId>) -> Option<bool> {
 }
 
 impl Studio {
-    /// The tab row at window-local `[x0, y0]` (`x0` the grid's edge),
-    /// `width` between the edges; `unsaved` is the head's count.
+    /// The tab row at window-local `[x0, y0]` (`x0` the grid's edge);
+    /// `unsaved` is the head's count.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tag_view_row(
         &mut self,
         ui: &Ui,
         app: &mut App,
         l: &frame::Link,
-        key: &tags::repo::TagKey,
         id: Option<map::TagId>,
         [x0, y0]: [f32; 2],
-        width: f32,
         unsaved: usize,
     ) {
         let [wx, wy] = ui.window_pos();
@@ -90,7 +84,6 @@ impl Studio {
             dl.add_rect([wx, sy], [wx + full, sy + TABS_H], theme::HEADER).rounding(theme::PANE_R).filled(true).build();
         }
         let tab = frame::tab_of(&l.address, &l.lens);
-        let kind = frame::kind_tab_of(&l.address);
         let live = live_mark(app, id);
         let mut go: Option<&'static str> = None;
         let text_y = (sy + (TABS_H - ui.text_line_height()) * 0.5).round();
@@ -140,46 +133,6 @@ impl Studio {
         {
             super::tag_header::select_lens(app, lens);
         }
-
-        // The right end: the fold, then (leftwards) the drawer's buttons on a
-        // narrow page and a kind tab's views.
-        let row = theme::control_h();
-        let control_y = (sy + (TABS_H - row) * 0.5).round();
-        let mut right = sx + width;
-        ui.set_cursor_screen_pos([right - FOLD, (sy + (TABS_H - FOLD) * 0.5).round()]);
-        let folded = app.frame.aside_folded;
-        let (dir, words) = if folded { (theme::Chevron::Left, "Show the side panel") } else { (theme::Chevron::Right, "Fold the side panel") };
-        if theme::chevron_button(ui, "tag-aside-toggle", &keys::tip(words, "aside"), dir) {
-            app.frame.aside_folded = !folded;
-        }
-        right -= FOLD + GAP;
-        let st = &mut self.tags;
-        let form = tab == "data" || (tab != "bytes" && tab != "live" && tab != "changes" && kind.is_some_and(|k| k.rich.is_some()));
-        let drawer = (form && width < sheet::layout::MEDIUM_FROM && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key)));
-        if let Some(labels) = &drawer {
-            // The words where they stand clear of the tabs, else the icons.
-            let tabs_end = x - TAB_GAP * 0.5 + GAP;
-            let icons = right - sheet::drawer::width(ui, labels, false) < tabs_end;
-            right -= sheet::drawer::width(ui, labels, icons);
-            ui.set_cursor_screen_pos([right, control_y]);
-            sheet::drawer::buttons(ui, app, labels, icons, key.group.0 == *b"snd!");
-            right -= GAP;
-        }
-        if let Some(k) = kind.filter(|k| tab == k.id && !k.views.is_empty()) {
-            let labels: Vec<&str> = k.views.iter().map(|(_, label)| *label).collect();
-            let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
-            let w = controls::segmented_width(ui, &owned);
-            let on = k.views.iter().position(|(lens, _)| *lens == l.lens).unwrap_or(0);
-            if right - w > x {
-                ui.set_cursor_screen_pos([right - w, control_y]);
-                if let Some(i) = controls::segmented(ui, &labels, "tag-views", on) {
-                    super::tag_header::select_lens(app, k.views[i].0);
-                }
-            }
-        }
-        // The page's tabs are drawn here: the sheet leaves out its own.
-        st.in_head = true;
-        let _ = key;
     }
 }
 
@@ -204,9 +157,6 @@ mod tests {
             (b"jmad", "animation"),
             (b"scnr", "scenario"),
             (b"sbsp", "scenario"),
-            (b"weap", "weapon"),
-            (b"vehi", "vehicle"),
-            (b"bipd", "biped"),
             (b"effe", "effect"),
             (b"prt3", "effect"),
             (b"sky ", "sky"),
@@ -224,6 +174,16 @@ mod tests {
             // The bench's lenses say the same tabs, the kind tab as `primary`.
             let lenses: Vec<&str> = lenses(&a).into_iter().map(|(id, _)| id).collect();
             assert_eq!(lenses, ["primary", "data", "bytes", "live", "changes"], "{}", a);
+        }
+        // A thing with a model opens on its form, its own view a lens of it.
+        for (group, own) in [(b"weap", "weapon"), (b"vehi", "vehicle"), (b"bipd", "biped")] {
+            let a = tag(group);
+            let ids: Vec<&str> = frame::tag_tabs(&a).into_iter().map(|(id, _)| id).collect();
+            assert_eq!(ids, ["data", own, "bytes", "live", "changes"], "{}", a);
+            assert_eq!(frame::default_tab(&a), "data");
+            assert_eq!(frame::lens_of(&a, own, None), Some("model"));
+            assert_eq!((frame::tab_of(&a, "primary"), frame::tab_of(&a, "model")), ("data", own));
+            assert!(frame::lens_ok(&a, "model"));
         }
         // A kind with no view of its own opens on Tag data.
         for group in [b"proj", b"coll", b"itmc"] {
@@ -244,7 +204,7 @@ mod tests {
         let a = tag(b"weap");
         assert_eq!(frame::tab_of(&a, "vr"), "weapon");
         assert_eq!(frame::view_of(&a, "vr").as_deref(), Some("vr_poses"));
-        assert_eq!(frame::view_of(&a, "primary").as_deref(), Some("overview"));
+        assert_eq!(frame::view_of(&a, "model").as_deref(), Some("overview"));
         assert_eq!(frame::lens_of(&a, "weapon", Some("vr_poses")), Some("vr"));
         assert_eq!(frame::lens_of(&a, "weapon", Some("nope")), None);
         assert_eq!(frame::lens_of(&a, "data", None), Some("data"));

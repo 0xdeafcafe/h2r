@@ -42,7 +42,7 @@ The words, one each across the window and the guide:
 
 | Row | Code | Holds |
 |---|---|---|
-| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command bar](#command-bar). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
+| Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command pane](#command-pane). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
 | Menus | `ui/native_menu.rs` | every command ([Menus](#menus)). macOS shows the same menus in the system's menu bar too |
 | Toolbar | `ui/shell/toolbar.rs` | history, files, undo, the game, what waits on you, the package ([The toolbar](#the-toolbar)) |
 | Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document, over the document and no wider ([Documents](#documents)) |
@@ -159,7 +159,7 @@ key and reason everywhere.
 ```
 catalogue ──► the window's menus, and the system's on macOS
     │     ──► the toolbar's tools
-    │     ──► command bar rows (place · explanation or reason)
+    │     ──► command pane rows (place · explanation or reason)
     └─────► shell.menus / shell.menu
 ```
 
@@ -167,7 +167,7 @@ catalogue ──► the window's menus, and the system's on macOS
 |---|---|
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
-| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command bar..., Quick open..., the two write rules. Edit follows the panel with the keys |
+| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
@@ -240,7 +240,7 @@ package or a file brings it in front of Home.
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
-| Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
+| Pose | `pose` | its own page (`page:pose`): the [Rig](design/rig.md) screen |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
@@ -283,7 +283,7 @@ of each page; opening one that is open brings it forward.
 | Tag > UI screens, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the Devices panel says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
-| Animate > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
+| Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |
 | Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |
 | Tag > Tag library | `tags` | shows the sidebar and focuses its search; the front page stays. Indexing or empty, the sidebar says so. On a page the sidebar does not stand beside (Home, Games, Devices...) it opens over the page's left edge |
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
@@ -412,7 +412,7 @@ as one page of the strip, never as a window over the frame
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
 | Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
-| New picture | `new-asset` | File > New > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| New picture | `new-asset` | File > New > New picture..., File > New, the command pane, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
 | Component kit | `kit` | Tools > Component kit | none |
 
@@ -560,7 +560,7 @@ The viewport's share follows what is in front of the Bench
 | Class | In front | Here | Bench |
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
-| Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
+| Form | a tag with no editor of its own, a string table, the Tag data, Bytes and Live lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, at least 260 pt when the World is beside a tag | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
@@ -648,12 +648,12 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The list of open documents follows the tabs; the level picker is the toolbar's **Open** |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`check_chips`). The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip. The library with a class chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
 | Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Level pane](#the-level-pane)) |
 
-The UI gate and frame shots run `controls::check` and `controls::check_chips`.
+The UI gate and frame shots run `controls::check`.
 They check that labelled chrome uses a control kind, follows that kind's
-marks, and has a distinct name. Type chips must add information to their group.
+marks, and has a distinct name.
 
 The gate also fails World overlay text that overlaps other text or runs off
 the picture (`controls::check_overlay`), and a kind listed with nothing in
@@ -804,7 +804,7 @@ Studio saves the last tool for each level in the session
 
 | Part | Rule |
 |---|---|
-| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the panes beside a tag are put away, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Pane | Holds |
 |---|---|
@@ -1094,9 +1094,9 @@ In [frame-content.md](frame-content.md#peek-and-edit-strip).
 
 In [frame-content.md](frame-content.md#keys).
 
-## Command bar
+## Command pane
 
-In [frame-content.md](frame-content.md#command-bar).
+In [frame-content.md](frame-content.md#command-pane).
 
 ## The test, read-only
 

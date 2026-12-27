@@ -39,6 +39,10 @@ pub enum Step {
     WorldDraft(Option<SkyWorld>),
     /// The cloud layer (`app::clouds::undo` takes it back; no redo).
     Clouds,
+    /// The level's own sky, with the light it had set.
+    LevelSky(env::level_sky::Before),
+    /// The level's own water.
+    LevelWater(env::level_water::Before),
 }
 
 impl Step {
@@ -47,6 +51,8 @@ impl Step {
         match (self, other) {
             (Step::Dial { name: a, .. }, Step::Dial { name: b, .. }) => a == b,
             (Step::Draft { edit: a, .. }, Step::Draft { edit: b, .. }) => a.joins(b),
+            (Step::LevelSky(a), Step::LevelSky(b)) => a.joins(b),
+            (Step::LevelWater(a), Step::LevelWater(b)) => a.joins(b),
             _ => false,
         }
     }
@@ -58,6 +64,8 @@ impl Step {
             Step::Draft { edit, .. } => edit.word(),
             Step::WorldTag(_) | Step::WorldDraft(_) => "the world".into(),
             Step::Clouds => "the clouds".into(),
+            Step::LevelSky(_) => "the level's sky".into(),
+            Step::LevelWater(_) => "the level's water".into(),
         }
     }
 }
@@ -139,6 +147,14 @@ impl History {
         self.done.clear();
         self.undone.clear();
     }
+
+    /// Drops the steps of a sky and a water that are no longer the ones held:
+    /// another package's are.
+    pub(super) fn forget_level_docs(&mut self) {
+        let other = |step: &Step| !matches!(step, Step::LevelSky(_) | Step::LevelWater(_));
+        self.done.retain(|(step, _)| other(step));
+        self.undone.retain(other);
+    }
 }
 
 /// Notes a dial's change: `name` as it stands now, before the edit.
@@ -184,9 +200,10 @@ pub fn note_clouds(app: &mut App) {
 
 impl App {
     /// Whether Undo and Redo are the Environment tool's: it is the level's
-    /// tab in front.
+    /// tab in front, or a pane of the level's own sky or water is
+    /// (`App::level_docs_in_front`).
     pub(super) fn environment_takes_undo(&self) -> bool {
-        self.level_tab() == Some(super::level_tab::LevelTab::Environment)
+        self.level_tab() == Some(super::level_tab::LevelTab::Environment) || self.pairing.environment.own.in_front
     }
 
     pub(super) fn environment_can_undo(&self, undo: bool) -> bool {
@@ -196,7 +213,9 @@ impl App {
 
     /// One step of the Environment tool's history. `false` with none to
     /// take (the map's own undo follows).
-    pub(super) fn environment_undo_redo(&mut self, undo: bool) -> bool {
+    pub(crate) fn environment_undo_redo(&mut self, undo: bool) -> bool {
+        // A step is of the level that is open.
+        let _ = env::level_docs::follow(self);
         let step = {
             let h = &mut self.pairing.environment.history;
             if undo { h.done.pop().map(|(s, _)| s) } else { h.undone.pop() }
@@ -258,6 +277,8 @@ impl App {
                 }
                 return Ok(());
             }
+            Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
+            Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
         };
         let h = &mut self.pairing.environment.history;
         if undo { h.undone.push(inverse) } else { h.done.push((inverse, Instant::now().checked_sub(MERGE).unwrap_or_else(Instant::now))) }

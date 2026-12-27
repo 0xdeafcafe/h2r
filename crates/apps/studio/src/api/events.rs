@@ -15,9 +15,9 @@ use crate::app::events::{EventAction, EventsNow, make, words};
 
 const LIST: MethodDef = def(
     m::EVENTS_LIST,
-    "The open level's events, as the World's Events pane lists them. They are a block of the open game type script (rules.get), and state says whether there is a list: ready, no_script (none is open), built_in (the script plays a built-in game, which holds none) or unread (a line of the block was changed in a way the list cannot show; problems name it), with why in words. Each event is its value, as events.edit takes it, and its words. problems are the list's own faults, names the level has lost and the compiler's errors, each at its event and the part of it (event, trigger, condition or action, with the row). names are the level's things an event can name, with what each is; classes are the Firefight kit's, for a squad. search keeps the events whose words have every word. tried is the event the game was last sent alone, and what sets it off when it does not go by itself",
+    "The open level's events, as the World's Events pane lists them. They are a block of the open game type script (rules.get), and state says whether there is a list: ready, no_script (none is open), built_in (the script plays a built-in game, which holds none) or unread (a line of the block was changed in a way the list cannot show; problems name it), with why in words. Each event is its value, as events.edit takes it, and its words. problems are the list's own faults, names the level has lost and the compiler's errors, each at its event and the part of it (event, trigger, condition or action, with the row). names are the level's things an event can name, with what each is; orders are the level's, for a squad; classes are the Firefight kit's, for a squad. search keeps the events whose words have every word. tried is the event the game was last sent alone, and what sets it off when it does not go by itself",
     r#"{"search?":"string"}"#,
-    r#"{"state":"ready|no_script|built_in|unread","why":"string|null","events":"[{index,name,value,when,if,after,repeat,do,problems:[string]}]","problems":"[{event,part,row,message}]","names":"[{name,kind}]","classes":"[string]","music":"[string]","cinematics":"[string]","selected":"integer|null","action":"integer|null","tried":"{name,waits_for}|null","unsaved":"boolean"}"#,
+    r#"{"state":"ready|no_script|built_in|unread","why":"string|null","events":"[{index,name,value,when,if,after,repeat,do,problems:[string]}]","problems":"[{event,part,row,message}]","names":"[{name,kind}]","classes":"[string]","orders":"[string]","music":"[string]","cinematics":"[string]","selected":"integer|null","action":"integer|null","tried":"{name,waits_for}|null","unsaved":"boolean"}"#,
     "{}",
 );
 
@@ -31,7 +31,7 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::EVENTS_EDIT,
-    "Change the level's events, as one step of the map's undo. op start opens a new game type script named after the level, for a level with no script to hold them (REFUSED while the open script has unsaved edits: the window asks about it). add puts a new event after the picked one: value, or one that says its name when a round starts, by name or the next free one. set puts value in the place of event (a new name is taken by the events that ask about it), duplicate and remove take event, and move takes it to the place to. value is an event as events.list has it: {name, when, conditions?, delay? (ticks, 30 a second), repeat? (once, once_a_round, always), actions}. An edit the script cannot hold is REFUSED with the reason and changes nothing: a name the level does not have, an event that asks about one that is not there, a squad on a level with no Firefight kit",
+    "Change the level's events, as one step of the map's undo. op start opens a new game type script named after the level, for a level with no script to hold them (REFUSED while the open script has unsaved edits: the window asks about it). add puts a new event after the picked one: value, or one that says its name when a round starts, by name or the next free one. set puts value in the place of event (a new name is taken by the events that ask about it or start it), duplicate and remove take event, and move takes it to the place to. value is an event as events.list has it: {name, when, conditions?, delay? (ticks, 30 a second), repeat? (once, once_a_round, always), actions}. An event whose when is started happens when another one has the action {start: {event, after?}}, and {wait: {time}} holds the actions under it that long. A squad of the level's own comes out as the level has it with {spawn_squad: {squad, order?}}, a squad ff_slot_00 to ff_slot_15 of the Firefight kit is placed with {spawn: {squads: [{squad, class, count, at}]}}, and {order: {squad, order}} tells either to go by one of the level's orders. An edit the script cannot hold is REFUSED with the reason and changes nothing: a name the level does not have, an event that asks about one that is not there, a squad with no starting location",
     r#"{"op":"start|add|set|duplicate|remove|move","event?":"integer","name?":"string","value?":"object","to?":"integer"}"#,
     r#"{"event":"integer|null","problems":"[{event,part,row,message}]","unsaved":"boolean"}"#,
     r#"{"op":"add","name":"gate_opens"}"#,
@@ -123,6 +123,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         "problems": findings(&now),
         "names": named.collect::<Vec<_>>(),
         "classes": make::classes(),
+        "orders": now.level.names.orders(),
         "music": now.level.music,
         "cinematics": now.level.cinematics,
         "selected": app.events.selected,

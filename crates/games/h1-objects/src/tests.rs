@@ -1011,7 +1011,7 @@ fn rebuilt_vehicle_is_the_definition_with_seats_and_the_turret_role() {
         .unwrap();
     // Halo 1's flags: the low half only (the turret tables have no high
     // half).
-    want.set("vehicle_flags", Val::Int(0xc0)).unwrap();
+    want.set("vehicle_flags", Val::Flags(0xc0)).unwrap();
     let mut w = defs::default_record(def.child("unit.weapons").unwrap());
     w.set(
         "weapon",

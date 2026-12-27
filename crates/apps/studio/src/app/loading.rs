@@ -719,6 +719,11 @@ impl App {
             self.tool = ToolKind::Scenario;
         }
         self.forget_library_state();
+        self.rocks_left();
+        self.building_left(match open {
+            Open::Derived { key, .. } => Some(key.as_str()),
+            _ => None,
+        });
         self.store_loaded = None;
         self.store_card = None;
         self.saved_path = None;
@@ -825,6 +830,9 @@ impl App {
             }
         }
         self.accept_opening_camera(fitted_aspect);
+        if let Open::Derived { key, .. } = open {
+            self.rocks_seen_again(key);
+        }
         self.warn_left_out_flags();
         Ok(())
     }

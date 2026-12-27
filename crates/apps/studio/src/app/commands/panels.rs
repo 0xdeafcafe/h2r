@@ -1,4 +1,4 @@
-//! Dock destinations shared by shell.panel and the command bar.
+//! Dock destinations shared by shell.panel and the command pane.
 use crate::app::{Action, App, Doc, Surface, level_tab::LevelTab, shell::Scope};
 
 pub(crate) struct Panel {

@@ -270,6 +270,10 @@ pub mod method {
     pub const WORLD_GET: &str = "world.get";
     pub const WORLD_SOURCE: &str = "world.source";
     pub const WORLD_MOVE: &str = "world.move";
+    // The tool in hand over the level, what Place puts down and whether the
+    // structure is worked on (api/world.rs; docs/apps/studio/screens.md,
+    // "The World's tools").
+    pub const WORLD_TOOL: &str = "world.tool";
     // The lighting of Studio's own game (api/world.rs; docs/apps/studio/game-view.md, "Lighting").
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
@@ -816,6 +820,12 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    // A tag tried in the game (docs/apps/studio/design/tags.md, "Trying it
+    // in the game"; api/try_it.rs).
+    pub const PREVIEW_TRY: &str = "preview.try";
+    pub const PREVIEW_DO: &str = "preview.do";
+    pub const PREVIEW_STOP: &str = "preview.stop";
+    pub const PREVIEW_STATE: &str = "preview.state";
     pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
@@ -891,10 +901,8 @@ pub mod method {
     // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
     pub const PLACE_PLANTS: &str = "place.plants";
     pub const PLACE_UNPLANT: &str = "place.unplant";
-    // Strokes of another map's things (app/place_bring.rs).
-    pub const PLACE_WAITING: &str = "place.waiting";
-    pub const PLACE_SETTLE: &str = "place.settle";
-    pub const PLACE_UNBRING: &str = "place.unbring";
+    // A level's own rocks (app/rocks.rs; editor-scenario.md, "Rocks").
+    pub const PLACE_ROCKS: &str = "place.rocks";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
@@ -909,6 +917,16 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // The level's own sky and water (api/level_sky.rs, api/level_water.rs;
+    // docs/apps/studio/water-and-sky.md).
+    pub const LEVEL_SKY_STATE: &str = "level_sky.state";
+    pub const LEVEL_SKY_START: &str = "level_sky.start";
+    pub const LEVEL_SKY_DO: &str = "level_sky.do";
+    pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
+    pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
+    pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    pub const LEVEL_WATER_STATE: &str = "level_water.state";
+    pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";
@@ -946,6 +964,17 @@ pub mod method {
     pub const STRUCTURE_PACK: &str = "structure.pack";
     pub const STRUCTURE_PLACED: &str = "structure.placed";
     pub const STRUCTURE_PLACE: &str = "structure.place";
+    // Buildings made of whole structures (docs/apps/studio/building-tool.md, "In Studio").
+    pub const BUILDING_STYLES: &str = "building.styles";
+    pub const BUILDING_OFFER: &str = "building.offer";
+    pub const BUILDING_OPEN: &str = "building.open";
+    pub const BUILDING_HANDLES: &str = "building.handles";
+    pub const BUILDING_STEP: &str = "building.step";
+    pub const BUILDING_FITS: &str = "building.fits";
+    pub const BUILDING_CHECKS: &str = "building.checks";
+    pub const BUILDING_PLACE: &str = "building.place";
+    pub const BUILDING_SAVE: &str = "building.save";
+    pub const BUILDING_GET: &str = "building.get";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";
@@ -1183,6 +1212,14 @@ pub mod method {
     pub const CINE_NEW: &str = "cine.new";
     pub const CINE_SAVE: &str = "cine.save";
     pub const CINE_SHOT_IMPORT: &str = "cine.shot.import";
+    // A package cinematic's timeline (docs/tools/cine-edit/cinematic-timeline.md).
+    pub const CINE_TIMELINE: &str = "cine.timeline";
+    pub const CINE_EDIT: &str = "cine.edit";
+    pub const CINE_ABOUT: &str = "cine.about";
+    pub const CINE_FILL: &str = "cine.fill";
+    pub const CINE_PICK: &str = "cine.pick";
+    pub const CINE_MINE: &str = "cine.mine";
+    pub const CINE_SHOT_HERE: &str = "cine.shot.here";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).
@@ -1240,6 +1277,15 @@ pub mod method {
     pub const RULES_RELOAD: &str = "rules.reload";
     pub const RULES_EXTERNAL: &str = "rules.external";
     pub const RULES_RUN: &str = "rules.run";
+    pub const RULES_OPTIONS: &str = "rules.options";
+    pub const RULES_OPTION_SET: &str = "rules.option.set";
+    pub const RULES_SETTING_SET: &str = "rules.setting.set";
+    pub const RULES_SCENARIOS: &str = "rules.scenarios";
+    pub const RULES_SCENARIOS_RUN: &str = "rules.scenarios.run";
+    pub const RULES_SCENARIOS_KEEP: &str = "rules.scenarios.keep";
+    pub const RULES_AT: &str = "rules.at";
+    pub const RULES_RENAME: &str = "rules.rename";
+    pub const RULES_FIX: &str = "rules.fix";
 
     // Model poses (docs/apps/studio/agent-api/agent-api.md, "Model poses"; the M1 slice
     // of docs/apps/studio/rich-editors.md): a `jmad` tag's animations listed
@@ -1293,6 +1339,9 @@ pub mod method {
     pub const POSE_PRESETS: &str = "pose.presets";
     pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
     pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_PRESET_DELETE: &str = "pose.preset.delete";
+    pub const POSE_CLIPS: &str = "pose.clips";
+    pub const POSE_CLIP_APPLY: &str = "pose.clip.apply";
     pub const POSE_ANIMATION_SAVE: &str = "pose.animation.save";
     pub const POSE_MOUTH: &str = "pose.mouth";
     pub const POSE_BROW: &str = "pose.brow";

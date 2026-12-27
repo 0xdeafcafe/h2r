@@ -22,14 +22,15 @@ pub enum Take {
     /// Where a squad stands.
     Place,
     Squad,
+    /// A squad of the Firefight kit, which is told what comes out and where.
+    Slot,
+    /// A squad of the level's own, which comes out as the level has it.
+    LevelSquad,
     /// What Remove takes: an object or a squad.
     Gone,
 }
 
 impl Take {
-    pub const ALL: [Take; 8] =
-        [Take::Area, Take::Object, Take::Movable, Take::Machine, Take::Spot, Take::Place, Take::Squad, Take::Gone];
-
     pub fn takes(self, kind: Kind) -> bool {
         let object = matches!(kind, Kind::Object | Kind::Machine);
         match self {
@@ -39,8 +40,10 @@ impl Take {
             Take::Machine => kind == Kind::Machine,
             Take::Spot => object || kind == Kind::Area,
             Take::Place => object || matches!(kind, Kind::Area | Kind::SquadPlace),
-            Take::Squad => matches!(kind, Kind::Squad(_)),
-            Take::Gone => object || matches!(kind, Kind::Squad(_)),
+            Take::Squad => kind.is_squad(),
+            Take::Slot => matches!(kind, Kind::Squad(_)),
+            Take::LevelSquad => kind == Kind::LevelSquad,
+            Take::Gone => object || kind.is_squad(),
         }
     }
 
@@ -51,6 +54,8 @@ impl Take {
             Take::Machine => "a door or a lift",
             Take::Spot | Take::Place => "a place",
             Take::Squad => "a squad",
+            Take::Slot => "a squad of the Firefight kit",
+            Take::LevelSquad => "a squad of the level's own",
             Take::Gone => "an object or a squad",
         }
     }
@@ -63,7 +68,9 @@ impl Take {
             Take::Movable => "The level has no crate, vehicle or switch with a name. Give one a name in Properties",
             Take::Machine => "The level has no door or lift with a name and a position group",
             Take::Spot | Take::Place => "The level has nothing with a name to go to. Name an object or a trigger volume",
-            Take::Squad => "The level has no Firefight kit, and a script's squads come from it. Set up Firefight on the level",
+            Take::Squad => "The level has no squad that can come out. Make one with the Squad tool, or set up Firefight on the level",
+            Take::Slot => "Only a squad of the Firefight kit is put where you like, and the level has none. Set up Firefight on the level",
+            Take::LevelSquad => "The level has no squad of its own that can come out. Make one with the Squad tool",
         }
     }
 }
@@ -75,7 +82,7 @@ fn first(now: &EventsNow, take: Take) -> Made<String> {
 }
 
 /// The kinds of trigger, in the menu's order.
-pub const TRIGGERS: [&str; 9] = [
+pub const TRIGGERS: [&str; 10] = [
     "Someone enters",
     "Someone leaves",
     "A squad is dead",
@@ -85,6 +92,7 @@ pub const TRIGGERS: [&str; 9] = [
     "Time passes",
     "An objective is set",
     "A round starts",
+    "Another event starts it",
 ];
 
 pub const fn trigger_kind(t: &Trigger) -> usize {
@@ -98,6 +106,7 @@ pub const fn trigger_kind(t: &Trigger) -> usize {
         Trigger::Timer { .. } => 6,
         Trigger::ObjectiveSet { .. } => 7,
         Trigger::RoundStart => 8,
+        Trigger::Started => 9,
     }
 }
 
@@ -123,9 +132,18 @@ pub fn trigger(kind: usize, from: &Trigger, now: &EventsNow) -> Made<Trigger> {
             let text = objectives(&now.list).into_iter().next();
             Trigger::ObjectiveSet { text: text.ok_or("No event sets an objective yet")? }
         }
-        _ => Trigger::RoundStart,
+        8 => Trigger::RoundStart,
+        _ => Trigger::Started,
     })
 }
+
+/// The events another one may start.
+pub fn startable(list: &EventList) -> Vec<String> {
+    list.events.iter().filter(|e| e.when == Trigger::Started).map(|e| e.name.clone()).collect()
+}
+
+/// Why there is none.
+pub const NONE_STARTS: &str = "No event waits to be started. In the one to start, set Happens to “Another event starts it”";
 
 /// The objectives some event sets, each once.
 pub fn objectives(list: &EventList) -> Vec<String> {
@@ -185,7 +203,7 @@ pub fn condition(kind: usize, event: usize, now: &EventsNow) -> Made<Condition> 
 }
 
 /// The kinds of action, in the menu's order, and the group each is in.
-pub const ACTIONS: [(&str, &str); 18] = [
+pub const ACTIONS: [(&str, &str); 21] = [
     ("Level", "Open or close a door"),
     ("Level", "Send a door or a lift"),
     ("Level", "Move an object"),
@@ -193,6 +211,7 @@ pub const ACTIONS: [(&str, &str); 18] = [
     ("Level", "Remove"),
     ("Squads", "Spawn a squad"),
     ("Squads", "Bring a squad by drop ship"),
+    ("Squads", "Give a squad an order"),
     ("Players", "Message"),
     ("Players", "Title"),
     ("Players", "Objective"),
@@ -203,6 +222,8 @@ pub const ACTIONS: [(&str, &str); 18] = [
     ("Sound and picture", "Play a cinematic"),
     ("Sound and picture", "Set the time of day"),
     ("Sound and picture", "Put the level's light back"),
+    ("Then", "Start another event"),
+    ("Then", "Wait"),
     ("Script", "Script"),
 ];
 
@@ -213,19 +234,22 @@ pub const fn action_kind(a: &Action) -> usize {
         Action::Move { .. } => 2,
         Action::Damage { .. } => 3,
         Action::Remove { .. } => 4,
-        Action::Spawn { .. } => 5,
+        Action::Spawn { .. } | Action::SpawnSquad { .. } => 5,
         Action::DropShip { .. } => 6,
-        Action::Message { .. } => 7,
-        Action::Title { .. } => 8,
-        Action::Objective { .. } => 9,
-        Action::Checkpoint => 10,
-        Action::PlayMusic { .. } => 11,
-        Action::StopMusic => 12,
-        Action::PlaySound { .. } => 13,
-        Action::Cinematic { .. } => 14,
-        Action::TimeOfDay { .. } => 15,
-        Action::ResetTimeOfDay => 16,
-        Action::Script { .. } => 17,
+        Action::Order { .. } => 7,
+        Action::Message { .. } => 8,
+        Action::Title { .. } => 9,
+        Action::Objective { .. } => 10,
+        Action::Checkpoint => 11,
+        Action::PlayMusic { .. } => 12,
+        Action::StopMusic => 13,
+        Action::PlaySound { .. } => 14,
+        Action::Cinematic { .. } => 15,
+        Action::TimeOfDay { .. } => 16,
+        Action::ResetTimeOfDay => 17,
+        Action::Start { .. } => 18,
+        Action::Wait { .. } => 19,
+        Action::Script { .. } => 20,
     }
 }
 
@@ -242,20 +266,63 @@ pub fn action(kind: usize, event: usize, now: &EventsNow) -> Made<Action> {
         }
         3 => Action::Damage { object: first(now, Take::Object)?, percent: 100 },
         4 => Action::Remove { what: first(now, Take::Gone)? },
-        5 => Action::Spawn { squads: vec![placing(event, now)?] },
+        5 => match unused(Take::LevelSquad, now) {
+            Some(squad) => Action::SpawnSquad { squad, order: None },
+            None if now.names(Take::Squad).is_empty() => return Err(Take::Squad.none().into()),
+            None => Action::Spawn { squads: vec![placing(event, now)?] },
+        },
         6 => Action::DropShip { squad: placing(event, now)? },
-        7 => Action::Message { to: Audience::All, text: name() },
-        8 => Action::Title { text: name() },
-        9 => Action::Objective { team: None, text: name() },
-        10 => Action::Checkpoint,
-        11 => Action::PlayMusic { track: now.level.music.first().cloned().ok_or("The level has no music")? },
-        12 => Action::StopMusic,
-        13 => Action::PlaySound { sound: now.level.sounds.first().cloned().ok_or("The level has no sound")?, at: None },
-        14 => Action::Cinematic { name: now.level.cinematics.first().cloned().ok_or("The level has no cinematic")? },
-        15 => Action::TimeOfDay { hour: 18.0.into(), pace: 0.0.into() },
-        16 => Action::ResetTimeOfDay,
+        7 => {
+            let order = now.level.names.orders().first().cloned().ok_or(NO_ORDER)?;
+            Action::Order { squad: first(now, Take::Squad)?, order }
+        }
+        8 => Action::Message { to: Audience::All, text: name() },
+        9 => Action::Title { text: name() },
+        10 => Action::Objective { team: None, text: name() },
+        11 => Action::Checkpoint,
+        12 => Action::PlayMusic { track: now.level.music.first().cloned().ok_or("The level has no music")? },
+        13 => Action::StopMusic,
+        14 => Action::PlaySound { sound: now.level.sounds.first().cloned().ok_or("The level has no sound")?, at: None },
+        15 => Action::Cinematic { name: now.level.cinematics.first().cloned().ok_or("The level has no cinematic")? },
+        16 => Action::TimeOfDay { hour: 18.0.into(), pace: 0.0.into() },
+        17 => Action::ResetTimeOfDay,
+        18 => {
+            let own = name();
+            let other = startable(&now.list).into_iter().find(|n| *n != own);
+            Action::Start { event: other.ok_or(NONE_STARTS)?, after: Ticks(0) }
+        }
+        19 => Action::Wait { time: Ticks::seconds(3) },
         _ => Action::Script { lines: "for each players p { score(p, 1) }".into() },
     })
+}
+
+/// Why no squad can be given an order.
+pub const NO_ORDER: &str = "The level has no order with a name. Make one with the Squad tool";
+
+/// The first squad `take` takes that no event spawns yet, or the first.
+fn unused(take: Take, now: &EventsNow) -> Option<String> {
+    let all = now.names(take);
+    let used = |name: &String| now.list.events.iter().flat_map(|e| &e.actions).any(|a| spawns(a, name));
+    all.iter().find(|n| !used(n)).or(all.first()).cloned()
+}
+
+/// A spawn once its squad was picked from every squad of the level: one of
+/// the level's own comes out as the level has it, and one of the kit's is
+/// told what and where.
+pub fn settle(a: &mut Action, event: usize, now: &EventsNow) {
+    let own = |name: &str| now.level.names.find(name).map(|t| t.kind == Kind::LevelSquad);
+    let next = match &*a {
+        Action::SpawnSquad { squad, .. } if own(squad) == Some(false) => {
+            let Ok(kit) = placing(event, now) else { return };
+            Action::Spawn { squads: vec![Placing { squad: squad.clone(), ..kit }] }
+        }
+        Action::Spawn { squads } => match &squads[..] {
+            [one] if own(&one.squad) == Some(true) => Action::SpawnSquad { squad: one.squad.clone(), order: None },
+            _ => return,
+        },
+        _ => return,
+    };
+    *a = next;
 }
 
 /// A squad for a new row: the first slot no event spawns into yet.
@@ -271,9 +338,7 @@ pub fn placing(event: usize, now: &EventsNow) -> Made<Placing> {
 }
 
 fn placing_at(at: Option<&str>, now: &EventsNow) -> Made<Placing> {
-    let all = now.names(Take::Squad);
-    let used = |name: &String| now.list.events.iter().flat_map(|e| &e.actions).any(|a| spawns(a, name));
-    let squad = all.iter().find(|n| !used(n)).or(all.first()).cloned().ok_or(Take::Squad.none())?;
+    let squad = unused(Take::Slot, now).ok_or(Take::Slot.none())?;
     let at = at.map_or_else(|| first(now, Take::Place), |at| Ok(at.to_owned()))?;
     Ok(Placing { squad, class: "grunt".into(), count: 4, at })
 }
@@ -284,7 +349,7 @@ pub enum Put {
     /// The area that sets it off.
     #[default]
     Area,
-    /// A squad that spawns there.
+    /// A squad that spawns there, or the level's squad that was pressed.
     Squad,
     /// Where the picked thing it does happens.
     Place,
@@ -315,6 +380,16 @@ pub fn put(put: Put, name: &str, event: &mut Event, row: Option<usize>, now: &Ev
                 when => *when = Trigger::Enters { area: name.into(), who: Who::Players },
             }
             Ok(row)
+        }
+        Put::Squad if is(Take::Squad).is_ok() => {
+            // With an order picked, it is the one the order goes to.
+            if let Some(Action::Order { squad, .. }) = row.and_then(|r| event.actions.get_mut(r)) {
+                *squad = name.into();
+                return Ok(row);
+            }
+            is(Take::LevelSquad)?;
+            event.actions.push(Action::SpawnSquad { squad: name.into(), order: None });
+            Ok(Some(event.actions.len() - 1))
         }
         Put::Squad => {
             is(Take::Place)?;
@@ -374,6 +449,7 @@ fn spawns(a: &Action, squad: &str) -> bool {
     match a {
         Action::Spawn { squads } => squads.iter().any(|s| s.squad == squad),
         Action::DropShip { squad: s } => s.squad == squad,
+        Action::SpawnSquad { squad: s, .. } => s == squad,
         _ => false,
     }
 }

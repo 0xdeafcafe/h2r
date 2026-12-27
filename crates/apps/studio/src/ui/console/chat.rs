@@ -23,7 +23,14 @@ use super::terminal::{Program, Terminal};
 use crate::app::chat_session::{self, Accounts, Harness};
 use crate::app::App;
 use crate::app::rush_run::{self, Invocation, Runner, system_runner};
-use crate::theme::{self, ButtonKind, Fonts};
+use crate::brand::PRODUCT;
+use crate::theme::Fonts;
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::{Button, Tone, web_link};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::words::paragraph;
 
 /// What opening the chat does: the session, where it works, its binding.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,7 +210,7 @@ impl Chat {
 
     pub fn focused(&self) -> bool {
         match &self.phase {
-            // The native view has no text box: its typing is the command bar's.
+            // The native view has no text box: its typing is the command pane's.
             Phase::Running(_, _) if !self.native.hosted => false,
             Phase::Running(t, _) | Phase::SigningIn(t, _) => t.focused(),
             _ => false,
@@ -279,7 +286,8 @@ impl Chat {
         };
     }
 
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
+    /// Draw it over `room`.
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, room: [f32; 2]) {
         if matches!(self.phase, Phase::Idle) {
             match self.plan(app) {
                 Ok(plan) if plan.id.is_empty() => self.phase = Phase::Choose(plan),
@@ -296,32 +304,38 @@ impl Chat {
                 if app.has_chat_messages() {
                     next = Some(Phase::Idle);
                 } else {
-                    switch = self.native.choose(ui, app, plan, &self.run);
+                    switch = self.native.choose(ui, app, plan, &self.run, room);
                 }
             }
-            Phase::Checking(..) => crate::ui::states::loading_step(ui, "Checking your Rush sign-in"),
+            Phase::Checking(..) => {
+                crate::perf::keep_drawing("chat check");
+                sheet(ui, room, |w| feedback::message(ui, Level::Info, "Checking your Rush sign-in", w));
+            }
             Phase::NoRush(why) => {
-                if no_rush_card(ui, fonts, why) {
+                if no_rush(ui, why, room) {
                     next = Some(Phase::Idle);
                 }
             }
-            Phase::SignIn(accounts, plan) => match sign_in_card(ui, fonts, *accounts) {
+            Phase::SignIn(accounts, plan) => match sign_in(ui, *accounts, room) {
                 Some(Pressed::SignIn(h)) => next = Some(Phase::SigningIn(Terminal::new(plan.sign_in(h)), h)),
                 Some(Pressed::Again) => next = Some(Phase::Idle),
                 None => {}
             },
             Phase::SigningIn(terminal, h) => {
-                ui.text(format!("Signing in to {} in Rush.", h.label()));
-                ui.same_line();
-                let done = crate::ui::controls::ghost(ui, "Done", "console-chat-signed-in");
+                let done = Button::new("console-chat-signed-in", "Done", "Checks the sign-in again");
+                let mut pressed = false;
+                bar::pane_tools(ui, room[0], done.natural(ui), |end| match end {
+                    End::Left => bar::said(ui, &format!("Signing in to {} in Rush", h.label())),
+                    End::Right => pressed = bar::centred(ui, size::BUTTON, || done.show(ui)),
+                });
                 terminal.draw(ui, app, fonts);
                 // The sign-in ended, or the user is done: check again.
-                if done || terminal.exited() {
+                if pressed || terminal.exited() {
                     next = Some(Phase::Idle);
                 }
             }
             Phase::Running(terminal, plan) => {
-                switch = self.native.draw(ui, app, plan, &self.run, self.sending.is_some());
+                switch = self.native.draw(ui, app, plan, &self.run, self.sending.is_some(), room);
                 if self.native.hosted {
                     terminal.draw(ui, app, fonts);
                 } else {
@@ -331,10 +345,13 @@ impl Chat {
             Phase::Failed(e) => {
                 // A send Rush refused (`pump`) is not a Chat that did not open.
                 let title = if e.starts_with("rush session send:") { "The Chat did not take the message" } else { "The Chat did not open" };
-                let failure = crate::app::panel_state::Failure::new(title, e);
-                if crate::ui::states::error_action(ui, &failure, "Try again") {
-                    next = Some(Phase::Idle);
-                }
+                sheet(ui, room, |w| {
+                    feedback::message(ui, Level::Error, title, w);
+                    paragraph(ui, e, t::LABEL, w);
+                    if Button::new("console-chat-again", "Try again", "Opens the Chat again, and sends what waits").show(ui) {
+                        next = Some(Phase::Idle);
+                    }
+                });
             }
         }
         if let Some(phase) = next {
@@ -359,7 +376,7 @@ impl Chat {
         self.pump(app);
     }
 
-    /// Where the pane stands, for the command bar.
+    /// Where the pane stands, for the command pane.
     fn link(&self) -> chat_session::ChatLink {
         use chat_session::ChatLink;
         match &self.phase {
@@ -443,59 +460,59 @@ enum Pressed {
     Again,
 }
 
-/// The card's title and why, over its buttons.
-fn card_head(ui: &Ui, fonts: &Fonts, why: &str) {
-    ui.dummy([0.0, 8.0]);
-    theme::bold_text(ui, fonts, SIGN_IN_TITLE);
-    let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-    ui.text_wrapped(why);
+/// What the pane says in place of a conversation, over `room`: `body`
+/// draws it in the width it is given.
+pub(super) fn sheet(ui: &Ui, room: [f32; 2], body: impl FnOnce(f32)) {
+    scroll(ui, "##chat-sheet", room, || {
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+        ui.group(|| body((ui.content_region_avail()[0] - space::EDGE).clamp(1.0, 2.0 * size::FORM_W)));
+        end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+    });
 }
 
 /// Neither agent is signed in: a sign-in button each, run by Rush in the
 /// PTY, and Check again.
-fn sign_in_card(ui: &Ui, fonts: &Fonts, accounts: Accounts) -> Option<Pressed> {
-    card_head(
-        ui,
-        fonts,
-        "The Chat runs on your own Claude or Codex account, signed in through Rush, and drives \
-         Studio for you. Studio keeps no key.",
-    );
+fn sign_in(ui: &Ui, accounts: Accounts, room: [f32; 2]) -> Option<Pressed> {
     let mut pressed = None;
-    for h in Harness::ALL {
-        let signed = match h {
-            Harness::Claude => accounts.claude,
-            Harness::Codex => accounts.codex,
-        };
-        let kind = if h == Harness::Claude { ButtonKind::Primary } else { ButtonKind::Secondary };
-        if theme::button(ui, &format!("Sign in to {}##console-chat-sign-in-{}", h.label(), h.id()), kind) {
-            pressed = Some(Pressed::SignIn(h));
+    sheet(ui, room, |w| {
+        feedback::message(ui, Level::Warning, SIGN_IN_TITLE, w);
+        paragraph(ui, &format!("The Chat runs on your own Claude or Codex account, signed in through Rush, and works in {PRODUCT} for you. {PRODUCT} keeps no key."), t::LABEL, w);
+        for h in Harness::ALL {
+            let signed = match h {
+                Harness::Claude => accounts.claude,
+                Harness::Codex => accounts.codex,
+            };
+            let (id, words) = (format!("console-chat-sign-in-{}", h.id()), format!("Sign in to {}", h.label()));
+            let does = format!("{}. Runs rush {} here", if signed { "It is signed in" } else { "It is not signed in" }, h.sign_in_args().join(" "));
+            if Button::new(&id, &words, &does).show(ui) {
+                pressed = Some(Pressed::SignIn(h));
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
         }
-        if ui.is_item_hovered() {
-            let state = if signed { "signed in" } else { "not signed in" };
-            ui.tooltip_text(format!("{}: {state}. Runs `rush {}` here", h.label(), h.sign_in_args().join(" ")));
+        if check_again().show(ui) {
+            pressed = Some(Pressed::Again);
         }
-        ui.same_line();
-    }
-    if crate::ui::controls::ghost(ui, "Check again", "console-chat-check") {
-        pressed = Some(Pressed::Again);
-    }
+    });
     pressed
 }
 
+fn check_again() -> Button<'static> {
+    Button::new("console-chat-check", "Check again", "Asks Rush again").tone(Tone::Link)
+}
+
 /// No `rush`: where to get it, and Check again.
-fn no_rush_card(ui: &Ui, fonts: &Fonts, why: &str) -> bool {
-    card_head(
-        ui,
-        fonts,
-        &format!("The Chat runs in Rush, on your own Claude or Codex account, and Rush is not installed ({why})."),
-    );
-    ui.text_link_open_url("Install Rush", chat_session::INSTALL_URL);
-    ui.same_line();
-    {
-        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        ui.text("or brew install 0xdeafcafe/tap/rush");
-    }
-    crate::ui::controls::ghost(ui, "Check again", "console-chat-check")
+fn no_rush(ui: &Ui, why: &str, room: [f32; 2]) -> bool {
+    let mut again = false;
+    sheet(ui, room, |w| {
+        feedback::message(ui, Level::Warning, SIGN_IN_TITLE, w);
+        paragraph(ui, &format!("The Chat runs in Rush, on your own Claude or Codex account, and Rush is not installed ({why})."), t::LABEL, w);
+        paragraph(ui, "Install it from its page, or with brew install 0xdeafcafe/tap/rush", t::DIM, w);
+        web_link(ui, "console-chat-install", "Install Rush", chat_session::INSTALL_URL);
+        ui.same_line_with_spacing(0.0, space::WORD);
+        again = check_again().show(ui);
+    });
+    again
 }
 
 #[cfg(test)]

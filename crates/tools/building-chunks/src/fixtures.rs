@@ -163,6 +163,9 @@ pub fn source(key: &str, mass: Mass) -> Source {
         placements: None,
         cut: Vec::new(),
         leave: Leave::default(),
+        tags: Vec::new(),
+        capped: false,
+        close: Vec::new(),
         note: String::new(),
     };
     Source::of(recipe, mass, [0.0, -1.0], false)

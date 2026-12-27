@@ -168,7 +168,8 @@ and bounces").
 | `follow(s, p)` | `squad_follow` | an order's follow target, a field the kit writes empty; how the engine resolves it is not read | untraced | as above |
 | `attack(s, o)` | `squad_attack` | no entry; `AI_TARGET_SCORE` (`0x265d30`) is the point a preference would answer | traced | as above |
 | `set_squad_team(s, t)` | `squad_team` | `AI_SET_TEAM` (`0x275b60`) | named | unit team in the entity |
-| a map's own squads, by name: `label wardens: squad = "<squad name>"` | a label kind `squad` | the scenario's squad block (`scnr+0x160`), read by name as the kit's slots are | not built; see "Advanced data" |
+| a map's own squads: `level_squad("<squad name>")`, `spawn_squad(s)` | `level_squad`, `spawn_squad` | the scenario's squad block (`scnr+0x160`), read by name as the kit's slots are, and `AI_SQUAD_PLACE` (`rules/world/squads.rs`) | named; not run in a game | the host decides; bodies replicate |
+| `order_squad(s, "<order name>")`: an order the level has | `order_squad` | `AI_SET_ORDERS` with the scenario's order of that name (`scnr+0x240`) | named; not run in a game | as above |
 
 ### Bots
 
@@ -682,7 +683,7 @@ Reads and one event, no capability. Slice W9.
 | `squad_fighting(s)`, `squad_strength(s)` (`fixed`, 0 to 1) | reads | actor state beyond what the agent API's `world.ai` snapshot reads (`crates/extensions/agent/src/ai.rs`); no engine field is traced | untraced: the fake answers, a host refuses a script that reads either |
 | `on actor_kill`, `on actor_assist`, `on squad_dead` | exist | `SimEvent::ActorKilled` (`crates/engine/sim-objects/src/events.rs`) | named |
 | `on damage(o, by, amount)` | an event | `SimEvent::Damage`, the same stream: `o` the object, `by` the player it is credited to (`none` for none), `amount` the body and shield damage together as a fraction of full vitality. `world::data::damage_inputs` maps a tick's events to `Input::Damage`, the first 16 in the order the game applied them. `Runtime::post_tick` takes the tick's sim events (`sim_state::events`, filled by the object update in Rust), fires the damage inputs before the roster's changes and `on tick`, and drains them only for a script with an `on damage` handler | built; a tick with no events fires none |
-| a map's own squads, by name: `label wardens: squad = "<squad name>"` | none | the scenario's squad block (`scnr+0x160`) is not read, and a kit squad slot is `squad(n)`; no research row settles the name lookup | not built; no label kind `squad` exists, so the declaration is a compile error |
+| `level_squad("<squad name>")` | `level_squad`, a read | the scenario's squad block (`scnr+0x160`), by the squad's name whatever its case; a kit squad slot is `squad(n)` | named |
 
 Every machine in a game loads the same map, so a tag read is the same
 on each. A float field is rounded once to `fixed`. A script names a

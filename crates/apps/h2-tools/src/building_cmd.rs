@@ -30,7 +30,7 @@ pub(crate) static HELP: Help = Help {
     name: "h2 building",
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
-        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--no-pictures] [--disc <ISO>]",
+        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--fresh] [--no-pictures] [--disc <ISO>]",
     ],
     summary: "Make new buildings from the disc's own structures, and report what its levels cut into.",
     commands: &[
@@ -64,6 +64,10 @@ pub(crate) static HELP: Help = Help {
         (
             "--plan <FILE>",
             "with make: a drawn building.yaml whose size, storeys and ways out to come near",
+        ),
+        (
+            "--fresh",
+            "with make: read the structures off the disc again, not from the cache folder",
         ),
         ("--no-pictures", "leave the sheets out"),
         (

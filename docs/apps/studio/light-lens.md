@@ -15,7 +15,7 @@ and saved in `content/sky`.
 
 Open a level, then pick **Environment** in the Scenario home's tool row
 ([studio-redesign.md](studio-redesign.md#two-homes)), or **View >
-Environment** (Shift+Cmd+L, also in the command bar). The sky is the
+Environment** (Shift+Cmd+L, also in the command pane). The sky is the
 page's subject; every value is dragged, none is typed into a box
 ([design-standards.md](design-standards.md), "Visual tools"):
 
@@ -147,7 +147,7 @@ tooltip and an **Off:** line says it (`ui::light::water_about`).
 
 The bodies are named **Ring**, **Planet** and **Moon**; the level's sky part each was read from (`coag_ring`) is in the heading's tooltip.
 
-**Content > Sky** (also the command bar; `Action::OpenSky`) brings the open level's Environment tool forward on its Sky section (`env.tab {tab:"sky"}` does the same). The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+**Content > Sky** (also the command pane; `Action::OpenSky`) brings the open level's Environment tool forward on its Sky section (`env.tab {tab:"sky"}` does the same). The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|

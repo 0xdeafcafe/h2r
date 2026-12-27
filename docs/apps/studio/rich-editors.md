@@ -48,11 +48,10 @@ A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
 tab the selected tag's group lacks shows **Tag data**. A group with no view
-has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
-`fields::model_view::draw` with the app mutable, as the tab reads and
-caches the model while it draws.
+has no bar. The Model tab's row draws nothing: the Model screen does
+(`ui::screens::model`, [model.md](design/model.md)).
 
-The `clds` group's **Clouds** tab works the same way: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
+The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
 [Clouds editor](clouds-editor.md), which edits the open map's cloud tag
 through `app::clouds`.
 
@@ -833,9 +832,12 @@ package
   `start_ms` and `end_ms` in the sidecar. FLAC decodes with
   `sound_edit::flac` (ours, RFC 9639: 16-bit or narrower, one or two
   channels).
-- The other permutations are the map's audio, decoded as for play, with
+- The other permutations stay as an earlier replacement in the package left
+  them. Without one they are the map's audio, decoded as for play, with
   their gain and skip fraction. A codec stream needs the source's
   executable.
+- Another sound of the same leaf name in the package gets the folder
+  `<leaf>-2`, so neither writes over the other.
 - A voiced permutation keeps its mouth curve. A replaced voiced one gets
   a new curve at its new length from `sound_edit::lipsync::auto`.
 - The `sound` builder (`workspace::sound`, `replace: true`) writes every
@@ -843,7 +845,8 @@ package
   It encodes them as Xbox ADPCM at one rate and channel count (the rate
   the highest part's rate converts to, stereo when any part is), which the
   engine's own path decodes. It keeps the tag's datum, flags, class, playback row and
-  scale. A sound another package already overrides, or a path the map
+  scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
+  say. A sound another package already overrides, or a path the map
   does not have, is refused by name.
 - A sound with more than one pitch range is refused: the builder writes
   one range.

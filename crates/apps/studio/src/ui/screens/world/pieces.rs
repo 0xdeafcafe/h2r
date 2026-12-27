@@ -1,7 +1,8 @@
 //! The pieces Place can put down, as the Library pane lists them
 //! (docs/apps/studio/level-palettes.md): the level's palettes off the
 //! owner's disc, the favourites and the last placed, and the new entries
-//! that need no tag. A press takes one in hand; a drag carries it.
+//! that need no tag. A press takes one in hand; a drag carries it. The
+//! structures of the player's own pack are among them ([`super::structures`]).
 
 use std::collections::BTreeSet;
 
@@ -42,12 +43,34 @@ enum Did {
 fn icon(palette: Palette) -> Icon {
     match palette {
         Palette::Rocks => Icon::Rock,
+        Palette::Plants | Palette::Cover => Icon::Scenery,
+        Palette::Animals => Icon::Bone,
         Palette::Vehicles => Icon::Vehicle,
         Palette::Weapons => Icon::Weapon,
         Palette::Lights => Icon::Light,
-        Palette::Plants | Palette::Animals => Icon::Scenery,
+        Palette::Game => Icon::Flag,
+        Palette::Decals => Icon::Decal,
+        Palette::Human | Palette::Covenant | Palette::Forerunner | Palette::Flood | Palette::Wreckage => Icon::Crate,
+    }
+}
+
+/// The icon of `entry`'s palette.
+pub(super) fn icon_of(entry: &Entry) -> Icon {
+    match entry.place {
+        Spot::Palette(palette) => icon(palette),
         _ => Icon::Crate,
     }
+}
+
+/// What a tip says of `entry`: its tag, or what a level's own thing is, how
+/// large it is and the maps it is in.
+pub(super) fn does(entry: &Entry) -> String {
+    let path = match &entry.source {
+        Source::Tag { path, .. } => path.as_str(),
+        Source::Level(_) => entry.why.as_str(),
+    };
+    let size = entry.extents.map_or_else(String::new, |[x, y, z]| format!(" {x:.1} \u{d7} {y:.1} \u{d7} {z:.1} units."));
+    format!("{path}.{size} In {}", entry.maps.join(", "))
 }
 
 /// Why `entry` cannot be put down, if it cannot.
@@ -59,20 +82,13 @@ fn off(entry: &Entry) -> Option<&'static str> {
     }
 }
 
-/// How large it is, for the end of its row.
-fn note(entry: &Entry) -> String {
-    match entry.extents {
-        Some([x, y, z]) => format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}"),
-        None => String::new(),
-    }
-}
-
 /// Draw the pieces that fit `find`, one row under another.
 pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     let find = find.trim();
     let mut state = std::mem::take(&mut cx.studio.pieces);
     let mut did = Vec::new();
     plain(cx, &mut state, find, &mut did);
+    super::structures::draw(cx, &mut state, find);
     if cx.app.palettes.known().is_none() {
         waiting(cx, &mut state);
     } else {
@@ -123,7 +139,7 @@ fn waiting(cx: &mut Cx<'_, '_>, state: &mut Pieces) {
 }
 
 /// A group's row. Whether its rows follow.
-fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, words: &str, icon: Icon, count: usize, finding: bool) -> bool {
+pub(super) fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, words: &str, icon: Icon, count: usize, finding: bool) -> bool {
     if count == 0 && finding {
         return false;
     }
@@ -183,7 +199,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
             let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
             if group(cx, state, key, words, icon, kept.len(), false) {
                 for entry in kept {
-                    row(cx, entry, key, did);
+                    row(cx, entry, &catalogue.from(entry), key, did);
                 }
             }
         }
@@ -198,7 +214,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         }
         let whole = found.len() <= FEW || state.whole.contains(palette.key());
         for n in found.iter().take(if whole { found.len() } else { FEW }) {
-            row(cx, &entries[*n], palette.key(), did);
+            row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
         }
         let all = format!("Show all {}", theme::thousands(found.len()));
         if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
@@ -211,23 +227,14 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
     }
 }
 
-/// One piece, in the group `of`.
-fn row(cx: &Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+/// One piece, in the group `of`, from the level `from`.
+fn row(cx: &Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<Did>) {
     let id = entry.id();
     let on = cx.app.world.piece.as_deref() == Some(id.as_str());
     let kept = cx.app.palettes.shelf().is_favourite(&id);
-    let path = match &entry.source {
-        Source::Tag { path, .. } => path.as_str(),
-        Source::Level(_) => entry.why.as_str(),
-    };
-    let does = format!("{path}. In {}", entry.maps.join(", "));
-    let icon = match entry.place {
-        Spot::Palette(palette) => icon(palette),
-        _ => Icon::Crate,
-    };
-    let large = note(entry);
+    let (does, icon) = (does(entry), icon_of(entry));
     let line = format!("{of}-{id}");
-    let part = Row::new(&line, &entry.name).icon(icon).note(&large).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
+    let part = Row::new(&line, entry.own_name()).icon(icon).note(from).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
     let part = if kept {
         part.trail(Icon::Star, "Not a favourite", "Takes it off your favourites")
     } else {

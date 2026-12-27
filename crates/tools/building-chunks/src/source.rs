@@ -5,14 +5,21 @@ use building_kit::Material;
 use building_kit::geom::{Transform, Vec2, Vec3, dot, length, sub};
 use structure_pack::{Joint, Level, Matter, Proposal, Recipe, Words, matter};
 
+use crate::glow::unlit;
 use crate::mass::{Mass, Palette, Skin, level};
 
 /// Directions are counted in this many slots a quarter turn.
 const SLOTS: usize = 180;
-/// The share of the foot that lies no higher than where the ground is put.
+/// The share of the foot that lies no higher than where the ground is put,
+/// unless more than [`HIDDEN`] of the structure's area would be under it.
 const UP: f32 = 0.9;
+pub const HIDDEN: f32 = 0.5;
 /// And the share that lies lower than what is counted as buried.
 const DOWN: f32 = 0.1;
+/// Two structures are the same when no side differs by more than this, in
+/// units, nor their area by more than this share.
+const SIDE: f32 = 0.05;
+const AREA: f32 = 0.002;
 /// An edge this little above the ground is on it.
 pub const ON_GROUND: f32 = 0.3;
 
@@ -22,6 +29,8 @@ pub struct Source {
     pub key: String,
     pub name: String,
     pub recipe: Recipe,
+    /// The levels that have it.
+    pub levels: Vec<String>,
     pub mass: Mass,
     /// Where the level's own space lies in this one.
     pub moved: Transform,
@@ -31,8 +40,13 @@ pub struct Source {
     pub buried: f32,
     /// No ground met it, so it was set down on its lowest point.
     pub hangs: bool,
+    /// Its foot climbs a cliff: most of it lies lower than where most of its
+    /// foot does, so it was set down on its lowest point.
+    pub cliff: bool,
     /// Only made to be seen from afar.
     pub backdrop: bool,
+    /// How many of its glowing strips are built unlit.
+    pub unlit: usize,
     /// Where it was parted from something larger, or a doorway leads out of
     /// it. Each is open until another structure stands against it.
     pub joints: Vec<Joint>,
@@ -168,15 +182,17 @@ impl Source {
                 open.push(e);
             }
         }
-        let mass = Mass {
+        let mut mass = Mass {
             skins,
             open,
             foot: settled.foot.line.clone(),
             objects,
         };
+        let unlit = unlit(&mut mass, &palette.materials);
         let backdrop = proposal.backdrop.is_some();
         let (s, c) = proposal.recipe.front.to_radians().sin_cos();
         let mut out = Source::of(proposal.recipe.clone(), mass, [c, s], backdrop);
+        out.unlit = unlit;
         out.joints = settled.joints.clone();
         for joint in &mut out.joints {
             joint.at = out.moved.point(joint.at);
@@ -204,7 +220,13 @@ impl Source {
         };
         let [low, high] = mass.moved(&moved).bounds();
         let top = under(&mass.foot, UP);
-        let ground = top.unwrap_or(low[2]);
+        let is_most_under = |ground: f32| {
+            let all: Vec<(f32, f32)> = mass.skins.iter().map(Skin::height).collect();
+            let under = all.iter().filter(|(z, _)| *z < ground).map(|(_, a)| a);
+            under.sum::<f32>() > HIDDEN * all.iter().map(|(_, a)| a).sum::<f32>()
+        };
+        let cliff = top.is_some_and(is_most_under);
+        let ground = top.filter(|_| !cliff).unwrap_or(low[2]);
         moved.offset = [
             -0.5 * (low[0] + high[0]),
             -0.5 * (low[1] + high[1]),
@@ -214,15 +236,38 @@ impl Source {
         Source {
             key: recipe.key.clone(),
             name: recipe.name.clone(),
+            levels: vec![recipe.level.clone()],
             recipe,
-            buried: ground - under(&mass.foot, DOWN).unwrap_or(ground),
+            buried: (ground - under(&mass.foot, DOWN).unwrap_or(ground)).max(0.0),
             hangs: top.is_none(),
+            cliff,
             mass: mass.moved(&moved),
             moved,
             front: [way[0], way[1]],
             backdrop,
+            unlit: 0,
             joints: Vec::new(),
         }
+    }
+
+    /// Whether another is the same structure, wherever either was found.
+    pub fn is_twin(&self, other: &Source) -> bool {
+        if self.mass.skins.len() != other.mass.skins.len() {
+            return false;
+        }
+        let size = |s: &Source| {
+            let [low, high] = s.mass.bounds();
+            let (x, y) = (high[0] - low[0], high[1] - low[1]);
+            [x.min(y), x.max(y), high[2] - low[2]]
+        };
+        let (own, theirs) = (size(self), size(other));
+        let (area, a) = (self.mass.area(), other.mass.area());
+        (0..3).all(|k| (own[k] - theirs[k]).abs() <= SIDE) && (area - a).abs() <= AREA * area
+    }
+
+    /// Whether some level has both.
+    pub fn is_beside(&self, other: &Source) -> bool {
+        self.levels.iter().any(|l| other.levels.contains(l))
     }
 }
 
@@ -234,7 +279,8 @@ impl Mass {
             list.iter()
                 .filter(|[a, b]| 0.5 * (a[2] + b[2]) > from)
                 .map(|[a, b]| length(sub(*b, *a)))
-                .sum()
+                // An empty sum is -0.
+                .fold(0.0, |sum, long| sum + long)
         };
         [above(&self.open, 0.0), above(&self.foot, ON_GROUND)]
     }
@@ -330,6 +376,42 @@ cut = [{ prism = [[5, 5], [40, 5], [40, 30], [5, 30]], from = 0, to = 9 }]
         assert_eq!(source.mass.gaping(), [0.0; 2]);
         assert!(!source.hangs && source.buried < 1e-3);
         assert_eq!(source.mass.skins.len(), hall(3).skins.len());
+    }
+
+    #[test]
+    fn a_tower_on_a_cliff_stands_on_its_lowest_point() {
+        // Its foot runs along the top of the cliff but for a little of it.
+        let mut mass = hall(3);
+        let long = 3.0 * BAY;
+        mass.foot = vec![
+            [[0.0, 0.0, 2.8], [long, 0.0, 2.8]],
+            [[0.0, 0.0, 0.0], [0.0, 0.5, 0.0]],
+        ];
+        let tower = crate::fixtures::source("tower-1", mass.clone());
+        assert!(tower.cliff && !tower.hangs);
+        let [low, high] = tower.mass.bounds();
+        assert_eq!((low[2], high[2] - low[2]), (0.0, 3.0));
+        // The ground of the cliff does not reach it on level ground.
+        assert!(tower.mass.gaping()[1] > 7.0);
+
+        // One with only its base in the ground stays in it.
+        mass.foot[0] = [[0.0, 0.0, 0.5], [long, 0.0, 0.5]];
+        let hall = crate::fixtures::source("hall-1", mass);
+        assert!(!hall.cliff);
+        assert!((hall.mass.bounds()[0][2] + 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_same_structure_is_known_wherever_it_was_found() {
+        let of = crate::fixtures::source;
+        let one = of("hall-1", hall(3));
+        let turned = Transform {
+            turn: [0.0, 1.0],
+            offset: [40.0, 2.0, 7.0],
+            ..Transform::default()
+        };
+        assert!(one.is_twin(&of("hall-2", hall(3).moved(&turned))));
+        assert!(!one.is_twin(&of("hall-3", hall(4))));
     }
 
     #[test]

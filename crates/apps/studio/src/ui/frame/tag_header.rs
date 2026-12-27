@@ -683,7 +683,7 @@ impl Studio {
         }
 
         // The tab row under the head (band B).
-        self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE, unsaved);
+        self.tag_view_row(ui, app, l, id, [EDGE, head.height], unsaved);
 
         // The scope menu, hung from the chip.
         if editable {

@@ -173,6 +173,10 @@ impl MapSource {
     pub fn store_hash(&self) -> Option<&str> {
         self.store_file().map(StoreFile::file_hash)
     }
+    /// The map file this source is, whole and on the disk as it is.
+    fn own_file(&self) -> Option<&Path> {
+        (self.bytes.is_none() && self.store.is_none() && self.region.is_none()).then_some(self.path.as_path())
+    }
     /// This source without its in-memory package layer.
     pub fn base(&self) -> Self {
         Self { bytes: None, ..self.clone() }
@@ -387,7 +391,16 @@ impl PreviewSnapshot {
     /// Write the copy to `out` as [`save_preview`] does: the bytes of a
     /// save, renamed into place without waiting for durable storage.
     pub fn write(&self, source: &MapSource, out: &Path) -> Result<u64> {
-        write_file(source, self, out, false)
+        self.write_like(source, out, None)
+    }
+
+    /// [`Self::write`], sharing on the disk what the copy has in common with
+    /// `like`, an earlier copy, or with the source when that is a map file
+    /// of its own (`save/over.rs`). The bytes are the same whatever `like`
+    /// holds.
+    pub fn write_like(&self, source: &MapSource, out: &Path, like: Option<&Path>) -> Result<u64> {
+        let like = like.filter(|p| p.fs_is_file()).or_else(|| source.own_file());
+        write_file(source, self, out, like, false)
     }
 }
 
@@ -587,7 +600,7 @@ fn write_snapshot<R: Read + Seek>(
 /// file, syncs it and renames it into place, so a failed save leaves `out`
 /// as it was.
 pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
-    write_file(source, &PreviewSnapshot::whole(scenario), out, true)
+    write_file(source, &PreviewSnapshot::whole(scenario), out, None, true)
 }
 
 /// [`save_as`] for a copy that can be written again from the document (a
@@ -599,10 +612,40 @@ pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Resu
     PreviewSnapshot::new(scenario).write(source, out)
 }
 
+/// The temporary file `tmp`, made by the caller as `file`: over a clone of
+/// `like` where the file system has one, else written whole.
+fn write_out(
+    map: &mut Map<MapReader>,
+    scenario: &PreviewSnapshot,
+    new_tags: &[Block],
+    file: File,
+    like: Option<(&Path, &Path)>,
+) -> Result<(File, u64)> {
+    #[cfg(unix)]
+    let file = match like {
+        None => file,
+        Some((like, tmp)) => match over::cloned(like, tmp) {
+            Some(clone) => {
+                let mut w = BufWriter::new(over::Over::new(clone)?);
+                let n = write_snapshot(map, scenario, new_tags, &mut w)?;
+                let over = w.into_inner().map_err(|e| e.into_error())?;
+                return Ok((over.finish(n)?, n));
+            }
+            None => File::create(tmp)?,
+        },
+    };
+    #[cfg(not(unix))]
+    let _ = like;
+    let mut w = BufWriter::new(file);
+    let n = write_snapshot(map, scenario, new_tags, &mut w)?;
+    Ok((w.into_inner().map_err(|e| e.into_error())?, n))
+}
+
 fn write_file(
     source: &MapSource,
     scenario: &PreviewSnapshot,
     out: &Path,
+    like: Option<&Path>,
     sync: bool,
 ) -> Result<u64> {
     let mut name = out
@@ -636,9 +679,8 @@ fn write_file(
         Err(e) => return Err(e.into()),
     };
     let result = (|| {
-        let mut w = BufWriter::new(file);
-        let n = write_snapshot(&mut map, scenario, &new_tags, &mut w)?;
-        let file = w.into_inner().map_err(|e| e.into_error())?;
+        let like = like.map(|like| (like, tmp.as_path()));
+        let (file, n) = write_out(&mut map, scenario, &new_tags, file, like)?;
         if sync {
             file.sync_all()?;
         }
@@ -651,6 +693,9 @@ fn write_file(
     }
     result
 }
+
+#[cfg(unix)]
+mod over;
 
 #[cfg(test)]
 #[path = "save_tests.rs"]

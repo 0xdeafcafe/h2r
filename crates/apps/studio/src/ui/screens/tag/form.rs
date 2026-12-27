@@ -40,7 +40,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     if tags::coverage(cx.app.shown_tags(), t.id).is_none() {
         let act = Some(("Open Bytes", "Shows the tag as the bytes the game reads"));
         if feedback::empty(ui, "tag-open-bytes", Icon::Text, "ick has no field names for this tag", "Its bytes can still be read and changed", act, cx.room) {
-            show(cx.app, View::Bytes.lens());
+            show(cx.app, View::Bytes.id());
         }
         return;
     }
@@ -153,7 +153,7 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
         return;
     }
     match key {
-        "bytes" => show(app, View::Form.other().lens()),
+        "bytes" => show(app, View::Bytes.id()),
         "help" => app.open_tool_page(LinkPage::Shortcuts),
         // A jump from the keyboard lands on a row: it wears the outline.
         "jump" => {
@@ -211,7 +211,7 @@ fn from_elsewhere(ui: &Ui, app: &mut App, t: &TagEntry) {
 
 /// The open level names the tag and does not hold it: why, and the level
 /// that does.
-fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
+pub(super) fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
     let act = t.elsewhere.as_ref().map(|map| format!("Show it in {map}"));
     let act = act.as_deref().map(|words| (words, "Opens the tag in the level that holds it"));
     if !feedback::empty(cx.ui, "tag-elsewhere", Icon::Level, "Nothing to show of this tag here", why, act, cx.room) {
@@ -238,7 +238,7 @@ pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
     };
     let act = Some(("Find by name", "Searches every tag for its name"));
     if feedback::empty(ui, "tag-lost-find", Icon::Search, &title, &hint, act, cx.room) {
-        let query = serde_json::json!({ "query": lost_query(&path), "mode": "open" });
+        let query = serde_json::json!({ "query": format!("#{}", lost_query(&path)) });
         if cx.app.dialog_set("command-bar", true, &query, true).is_err() {
             cx.app.error("The search cannot be opened now");
         }

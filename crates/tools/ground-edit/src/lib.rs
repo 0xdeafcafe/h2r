@@ -17,8 +17,9 @@
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
 //!   locks. [`water`]: the lakes a water level makes.
 //! - [`paint`]: up to four materials, blended: rules lay them by themselves
-//!   ([`rules`]), and hand paint lies over the rules. [`look`]: materials and
-//!   rules to start from, in one go.
+//!   ([`rules`]), and hand paint lies over the rules. [`materials`]: the
+//!   ground and cliffs of the disc's levels, which it is made of. [`look`]:
+//!   materials and rules to start from, in one go.
 //! - [`erode`]: rain and settling. [`regenerate`]: new ground from a seed and
 //!   a style. [`run`]: either one a step at a time, so a window can show it
 //!   happen and stop it.
@@ -28,6 +29,8 @@
 //!   building corner for corner.
 //! - [`query`]: what the brush says: the height, the slope, and who can walk
 //!   or drive up it.
+//! - [`recipe`]: a ground as a package keeps it. [`blend`] and [`seen`]: its
+//!   paint and its light, for the level built from it.
 //!
 //! Heights are whole numbers and every sum is plain arithmetic (`+ - * /`,
 //! `sqrt`, `floor`, `round`), so the same op on the same ground gives the
@@ -36,6 +39,7 @@
 #![forbid(unsafe_code)]
 
 pub mod area;
+pub mod blend;
 pub mod brush;
 pub mod cut;
 pub mod drag;
@@ -44,16 +48,19 @@ pub mod erode;
 mod field;
 pub mod join;
 pub mod look;
+pub mod materials;
 pub mod op;
 pub mod outline;
 pub mod paint;
 pub mod patch;
 pub mod query;
 mod rain;
+pub mod recipe;
 pub mod regenerate;
 mod ridges;
 pub mod rules;
 pub mod run;
+pub mod seen;
 mod shape;
 pub mod sheet;
 pub mod stamp;
@@ -69,11 +76,13 @@ pub use edit::{Change, Edit, History, Work};
 pub use erode::Erode;
 pub use join::{Join, Strip};
 pub use look::{Dress, Kind, Look, Offer};
+pub use materials::{Biome, Source};
 pub use mesh_edit::Falloff;
 pub use op::Op;
 pub use paint::{Fill, Material, Paint, Repaint, Weights};
 pub use patch::Patch;
 pub use query::{Climb, Climber, Point, Relief};
+pub use recipe::{Recipe, Step};
 pub use regenerate::{Regenerate, Style};
 pub use rules::{By, Rule, When};
 pub use run::Run;

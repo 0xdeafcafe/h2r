@@ -124,7 +124,8 @@ pub const TAG_TABS: [&str; 4] = ["data", "bytes", "live", "changes"];
 /// The lenses a type has of its own, beside `primary` and a tag's four
 /// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
 /// `rig` on a model or an animation, `light` on a level and on a light's
-/// documents, `vr` (the VR poses) on a weapon. A scenario's `light`,
+/// documents, `model` on a thing that opens on its form ([`KindTab::lens`]),
+/// `vr` (the VR poses) on a weapon. A scenario's `light`,
 /// `scripts`, `cinematics` and `playtest` name the Map home's tools
 /// (`app::level_tab`): `chain.open` shows the tool and keeps the lens
 /// `primary`.
@@ -136,7 +137,8 @@ pub fn own_lenses(a: &Address) -> &'static [&'static str] {
             match group_name(&group).as_str() {
                 "snd!" | "udlg" => &["mouth"],
                 "hlmt" | "mode" | "jmad" => &["rig"],
-                "weap" => &["vr"],
+                "vehi" | "bipd" => &["model"],
+                "weap" => &["model", "vr"],
                 "scnr" => &["light", "scripts", "cinematics", "playtest"],
                 "sbsp" | "ltmp" | "sky " | "fog " | "fpch" | "ligh" => &["light"],
                 _ => &[],
@@ -155,24 +157,30 @@ pub fn lens_ok(a: &Address, lens: &str) -> bool {
 }
 
 /// A tag's kind tab (docs/apps/studio/tag-editing.md, "Tabs"): the one tab
-/// before Tag data that draws the kind its own way. `id` is the tab's id
-/// as `tag.view` and `tag.open` say it; the chain link keeps `primary`
-/// for it. `views` are the switch inside it, each a lens of the link
-/// (`primary` the first), and `rich` names the field panel's tag view it
-/// draws (`fields::rich`) when it has no editor of its own.
+/// that draws the kind its own way. `id` is the tab's id as `tag.view` and
+/// `tag.open` say it, and `lens` the link's lens it stands for: `primary`
+/// where the tag opens on it, `model` for a vehicle, a weapon and a biped,
+/// which open on Tag data. `views` are the switch inside it, each a lens of
+/// the link (`lens` the first), and `rich` names the field panel's tag view
+/// it draws (`fields::rich`) when it has no editor of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindTab {
     pub id: &'static str,
     pub label: &'static str,
+    pub lens: &'static str,
     pub views: &'static [(&'static str, &'static str)],
     pub rich: Option<&'static str>,
 }
 
 const fn kind(id: &'static str, label: &'static str) -> KindTab {
-    KindTab { id, label, views: &[], rich: None }
+    KindTab { id, label, lens: "primary", views: &[], rich: None }
 }
 const fn rich(id: &'static str, label: &'static str, view: &'static str) -> KindTab {
-    KindTab { id, label, views: &[], rich: Some(view) }
+    KindTab { id, label, lens: "primary", views: &[], rich: Some(view) }
+}
+/// A thing with a model, which opens on its form.
+const fn thing(id: &'static str, label: &'static str) -> KindTab {
+    KindTab { id, label, lens: "model", views: &[], rich: Some("model") }
 }
 
 /// The kind tab of a tag of `group`: none for a kind with no view of its
@@ -187,9 +195,9 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
         b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
-        b"weap" => KindTab { views: &[("primary", "Overview"), ("vr", "VR poses")], ..rich("weapon", "Weapon", "model") },
-        b"vehi" => rich("vehicle", "Vehicle", "model"),
-        b"bipd" => rich("biped", "Biped", "model"),
+        b"weap" => KindTab { views: &[("model", "Overview"), ("vr", "VR poses")], ..thing("weapon", "Weapon") },
+        b"vehi" => thing("vehicle", "Vehicle"),
+        b"bipd" => thing("biped", "Biped"),
         b"effe" => rich("effect", "Effect", "effect"),
         b"prt3" => rich("effect", "Effect", "particle"),
         b"deca" => rich("effect", "Effect", "decal"),
@@ -212,13 +220,15 @@ pub fn kind_tab_of(a: &Address) -> Option<KindTab> {
     }
 }
 
-/// The tab a tag opens on: its kind tab's, else Tag data.
+/// The tab a tag opens on: its kind tab where that is the `primary` lens,
+/// else Tag data.
 pub fn default_tab(a: &Address) -> &'static str {
-    kind_tab_of(a).map_or("data", |k| k.id)
+    tab_of(a, "primary")
 }
 
-/// A tag's tabs in order (id, label): its kind tab, then Tag data, Bytes,
-/// Live and Changes. A raw resource has Bytes and Changes only.
+/// A tag's tabs in order (id, label): the one it opens on, then its kind
+/// tab or Tag data, whichever is left, Bytes, Live and Changes. A raw
+/// resource has Bytes and Changes only.
 pub fn tag_tabs(a: &Address) -> Vec<(&'static str, &'static str)> {
     let mut out = Vec::new();
     match a {
@@ -226,20 +236,21 @@ pub fn tag_tabs(a: &Address) -> Vec<(&'static str, &'static str)> {
         Address::Tag { .. } => {}
         _ => return out,
     }
+    out.push(("data", "Tag data"));
     if let Some(k) = kind_tab_of(a) {
-        out.push((k.id, k.label));
+        out.insert(usize::from(k.lens != "primary"), (k.id, k.label));
     }
-    out.extend([("data", "Tag data"), ("bytes", "Bytes"), ("live", "Live"), ("changes", "Changes")]);
+    out.extend([("bytes", "Bytes"), ("live", "Live"), ("changes", "Changes")]);
     out
 }
 
-/// The tab a link's `lens` stands in: a kind tab's view (its `primary`,
-/// `mouth`, `rig`, `vr`) is the kind tab; a kindless tag's `primary` is
-/// Tag data.
+/// The tab a link's `lens` stands in: the kind tab's own lens and its views
+/// (`mouth`, `rig`, `vr`) are the kind tab; `primary` is Tag data where the
+/// kind tab is another lens, or there is none.
 pub fn tab_of(a: &Address, lens: &str) -> &'static str {
     let kind = kind_tab_of(a);
     if let Some(k) = kind
-        && (lens == "primary" || k.views.iter().any(|(v, _)| *v == lens))
+        && (lens == k.lens || k.views.iter().any(|(v, _)| *v == lens))
     {
         return k.id;
     }
@@ -253,14 +264,14 @@ pub fn tab_of(a: &Address, lens: &str) -> &'static str {
 }
 
 /// The link lens tab `tab` (and its `view`) of the tag at `a` is: a kind
-/// tab is `primary` or its view's lens. None when the tag has no such tab
+/// tab is its own lens or its view's. None when the tag has no such tab
 /// or view.
 pub fn lens_of(a: &Address, tab: &str, view: Option<&str>) -> Option<&'static str> {
     if let Some(k) = kind_tab_of(a)
         && tab == k.id
     {
         return match view {
-            None => Some("primary"),
+            None => Some(k.lens),
             Some(v) => k.views.iter().find(|(_, label)| view_word(label) == v).map(|(lens, _)| *lens),
         };
     }
@@ -772,13 +783,13 @@ pub struct Frame {
     /// The widths the user dragged (the Map home's tool panel, the tag
     /// sheet's Links), kept by the session.
     pub widths: Widths,
-    /// The tag page's side panel (the preview, a sound's player, Links
-    /// and History) is folded to its rail (`ui/tags.rs`, `aside_rail`):
-    /// the user's, saved in the layout's file ([`aside_ini`]), not per tag.
+    /// The panes beside a tag (its preview, its changes, its links and its
+    /// history) are put away (`screens::tag`): the user's, saved in the
+    /// layout's file ([`aside_ini`]), not per tag.
     pub aside_folded: bool,
     /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
-    /// The command bar's Clear tag filters asked the Tags home to show
+    /// The command pane's Clear tag filters asked the Tags home to show
     /// everything: its next draw clears the search, type, origin and map
     /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,
@@ -862,13 +873,13 @@ impl Widths {
 const FRAME_INI_SECTION: &str = "[Studio][Frame]";
 
 /// The frame's settings as an ini section: `AsideFolded=1` while the tag
-/// page's side panel is folded to its rail ([`Frame::aside_folded`]).
+/// page's panes are put away ([`Frame::aside_folded`]).
 pub fn aside_ini(folded: bool) -> String {
     format!("{FRAME_INI_SECTION}\nAsideFolded={}\n", u8::from(folded))
 }
 
-/// Whether an ini text keeps the tag page's side panel folded (open where
-/// it says nothing).
+/// Whether an ini text keeps the tag page's panes put away (not, where it
+/// says nothing).
 pub fn aside_from_ini(text: &str) -> bool {
     let mut inside = false;
     for line in text.lines().map(str::trim) {

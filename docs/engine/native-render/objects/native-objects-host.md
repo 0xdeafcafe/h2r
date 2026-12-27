@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
 Status: World and Pose draw placed models with level lighting, overlays, sorted parts and shadows. Studio estimates the light from the BSP and sky tags.
-Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
+Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/read_ahead.rs` (`ReadAhead`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
 A host with no game (Studio's own drawing) draws a scenario's placed objects
@@ -15,8 +15,16 @@ textures and coverage) and the definition's sun caster model
 ```text
  game:  load_objects  --+
                         +--> load_definition --> preload_model, CasterSet::add
- host:  HostObjects::load
+ host:  HostObjects::load, ::load_ahead
 ```
+
+A whole level loads with `HostObjects::load_ahead`: up to eight threads read
+the render models, each on its own handle of the map, make their stage
+textures and hand their programs' sources to a `shader_cache::Prewarm`, while
+the caller uploads the definitions in their own order (`src/read_ahead.rs`,
+the host's form of the
+[game's read-ahead](native-objects-residency.md)). A model no reader sent is
+read at its upload.
 
 The host keeps one thing the game's load does not: each definition's rest
 model (`RestModel`), made beside its caster model from the same default
@@ -103,10 +111,17 @@ Then each name the definition's shaders read (`shader_function_names`)
 that `bab40` answers at the base level's emblem callout (`bc970`) takes
 the value a new profile's emblem gives, and name 0 takes 0.
 
-A name the definition exports (`obje +0x64`, `export_names`) or another
-level answers is not given, and its draws are refused by name. The scenario
-type the callout tests is read from the scenario tag (`+0x10`). The World
-viewport gives none.
+A name the definition exports itself (`obje +0x64`) has its value at rest
+where that is known, with an emblem or without one (`exports_at_rest`):
+
+| The function's input | Its value |
+|---|---|
+| `variant` | the place of the model's default variant among its variants, the last at 1 (`variant_value`), through the function's curve. The Banshee's `change_to_heretic` picks its paint so |
+| any other, a gate, a scale, a random start, or a periodic curve | not given |
+
+A name with no value there, or that another level answers, is not given, and
+its draws are refused by name. The scenario type the callout tests is read
+from the scenario tag (`+0x10`). The World viewport gives no emblem.
 
 ## Draw
 
@@ -140,7 +155,7 @@ use `HostObjects::stage_sorted`. Each placement takes the following passes.
 | 1 | before layer 3 | the depth and the texture accumulation target | `ObjectsDraw.before` (Opaque) |
 | 3 | | the opaque parts | `ObjectsDraw.stage` (Opaque) |
 | 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's emblem, `mc_emblem`) | `ObjectsDraw.after` (AfterLights) |
-| 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them | `ObjectsDraw.sorted` (AfterLights) |
+| 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them; over the sky and the screen fog | `ObjectsDraw.sorted` (Transparents) |
 
 Layer 1 writes the scene's depth and fills the texture accumulation target
 (`Game(1)`). Layer 3's passes test that depth `Equal`, write none, and read
@@ -169,7 +184,7 @@ colour bound again; for layer 2 the pass alone.
       +--> sorted parts (Items.sorted), farthest placement first
              --> plan_items (15): push_layer + push_layer_item per part and pass
              --> plan_layer_item (opaque_states, the pass's own over them)
-             --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (AfterLights)
+             --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (Transparents)
 ```
 
 A scene layer hands the frame its ops in order through

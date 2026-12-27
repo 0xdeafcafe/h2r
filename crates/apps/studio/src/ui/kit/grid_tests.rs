@@ -119,6 +119,12 @@ fn a_cell_is_picked_then_opened_and_its_choice_typed() {
 }
 
 #[test]
+fn a_number_is_told_from_a_name() {
+    assert!(["25", "25%", ".5", "0"].iter().all(|w| is_number(w)));
+    assert!(["", "base", "-", "inf", "%"].iter().all(|w| !is_number(w)));
+}
+
+#[test]
 fn a_box_of_cells_takes_one_value() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let (mut h, mut app) = page();

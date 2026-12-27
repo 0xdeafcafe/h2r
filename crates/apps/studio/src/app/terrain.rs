@@ -396,8 +396,6 @@ pub struct TerrainTool {
     /// Paint lays things from the palettes, not a layer of the ground. When
     /// nothing was chosen it does on a level without a sheet.
     pub things: Option<bool>,
-    /// The materials the open level has for the ground.
-    pub(crate) offers: coat::Offers,
     /// The things from the palettes a drag of Paint lays.
     pub(crate) picked: coat::Picked,
     /// Why the drag under way could not go on, so it is said once.
@@ -432,7 +430,6 @@ impl Default for TerrainTool {
             outbox: BTreeSet::new(),
             game_refused: None,
             things: None,
-            offers: coat::Offers::default(),
             picked: coat::Picked::default(),
             said: None,
             sheet: None,
@@ -860,7 +857,7 @@ impl DeskMut<'_> {
         g.counted.clear();
         g.uncounted.clear();
         g.layer = 0;
-        (g.offers, g.picked) = Default::default();
+        g.picked = Default::default();
     }
 
     /// Ground's or Paint's pointer on the sheet, or neither. What was under

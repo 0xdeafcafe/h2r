@@ -79,5 +79,5 @@ pub use scenario_core::{
 pub use package::{PackageForm, SavedPackage};
 pub use save_job::{SaveJob, Saved};
 pub use session::{
-    AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, TagMemory, Reference, RotationField, Session, Transform,
+    AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, TagMemory, Reference, RotationField, Session, Transform, stood::Stood,
 };

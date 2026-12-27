@@ -194,6 +194,15 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play
   basename. Both `--level halo3_guardian` and the play copy
   (`halo3_guardian.map`, `launch::served_stem`) use that name. The VFS's level backend serves the store's own
   image for a name the override dir does not hold.
+- A copy is a whole map with little changed. On APFS it is written over a
+  clone of the copy before it, or of the map file it is made from, and only
+  the blocks that differ take room (`PreviewSnapshot::write_like`,
+  `crates/tools/scenario-core/src/save/over.rs`). Its bytes are the same
+  either way. The first copy of a level from a disc image has nothing to
+  share and is written whole.
+- `$TMPDIR/h2studio-play-<pid>` goes when Studio ends
+  (`launch::ScratchGuard`). What a killed one left goes at the next Studio's
+  start (`host_dirs::tidy::studio_temp`).
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's
   `disc/halo2.iso` (`launch::source_disc`, `editor_core::default_disc`).
@@ -429,7 +438,7 @@ The native form of the web admin's playlist builder (docs/live/live-server/admin
 server's copy. Playlists are a Live admin's tool: the page opens from the bar's
 **Live** menu, whose **Playlists...** row only a signed-in Live admin sees
 (`LiveAccount::is_admin`, `ui/bar.rs`), or by its key
-(`shell.open {page: "playlists"}`). For anyone else the command bar hides
+(`shell.open {page: "playlists"}`). For anyone else the command pane hides
 `Open editor: Playlists` and its panels, and every way in refuses with
 `why: not_admin` (`App::playlists_refusal`): every `playlist.*` call,
 `shell.open`, `doc.open` and `shell.panel`, and `--hopper` at launch
@@ -451,7 +460,7 @@ menu row opens it.
   the file it was opened from, the pane says which (`Save: <file> in
   <package>`, or `Save copy to:` for a file read from elsewhere), from the
   same reading the save makes (`App::playlist_save_place`,
-  `package_doc::document_place`). The command bar's **Export playlist file...**
+  `package_doc::document_place`). The command pane's **Export playlist file...**
   writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
   keep its built-in playlists). With no file open the entries pane asks

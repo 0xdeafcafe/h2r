@@ -169,7 +169,7 @@ is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
 
 To make a new picture asset, choose **File > New picture...** (or **New picture**
-in the command bar). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
+in the command pane). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
 choose a size, press **Make picture**, look at the preview, press **Try again**
 with other words or **Keep** to put it in a
 package ([New picture](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)
@@ -179,30 +179,30 @@ for the corresponding agent methods.
 
 | State | Mark | Means |
 |---|---|---|
-| Pending | eye | the agent's work is ready for your verdict |
-| Changes asked | alert | you commented; the agent sends its work again |
+| Pending | clock | the agent's work is ready for your verdict |
+| Changes asked | warning | you commented; the agent sends its work again |
 | Accepted | tick | kept |
 | Discarded | cross | dropped |
 
-The **Review** panel lists what agents left for you: a picture for a
+The **Review** pane lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
 the **Review** pane at the foot of every page, beside
 **Console** and **Problems**, so it never covers the World or a column.
-An item an agent or the Chat opens shows it, and Go to anything opens it
+An item an agent or the Chat opens shows it, and the command pane opens it
 as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
 
-1. Open **Review**. The buttons over the list narrow it to one state;
+1. Open **Review**. The menu over the list narrows it to one state;
    the newest item is first.
 2. Click an item. Its target opens: a picture's image in the Textures
    tool, a screen in the UI Screens tool, a tag in its editor, a sketch
    read in the World's Plan layer, the marks drawn over your sketch. The
-   panel shows the note beside the list.
+   pane shows the note beside the list.
 3. Look at the work. A picture shows what the slot holds on the left and
    the agent's candidate on the right; the candidate is not in the map
-   yet. A screen is drawn in the panel as the UI Screens tool draws it.
+   yet. A screen is drawn in the pane as the UI Screens tool draws it.
 4. Give the verdict:
    - **Accept** keeps the work. A picture's candidate goes into its slot
      as one undo step and is written when you save the map. A sketch
@@ -211,9 +211,9 @@ with `review.add` and `image.generate`'s `review`
      your approval again. Only you can approve a read.
    - **Discard** drops it. A candidate never reaches its slot. For a
      screen or a tag the agent takes its edits out.
-   - **Comment**: write what to change and press **Comment**. The item
+   - **Ask for changes**: write what to change and press **Send**. The item
      becomes **Changes asked** and the agent reads your words.
-   - **Regenerate** (pictures): edit the prompt and press it. A new
+   - **Make it again** (pictures): edit the words and press it. A new
      candidate is generated from this one and the item is pending again.
 5. Save the map to write accepted pictures (**File > Save**).
 
@@ -229,8 +229,8 @@ methods, so it can do anything you can from the menus, except your
 verdicts: Accept, Key, Settle, resolving a review, approving or
 exporting. Those it puts in **Review** and tells you what to open.
 
-1. Open **View > Chat** (or **Chat** in Go to anything). It opens in the
-   Console at the bottom.
+1. Open **View > Chat** (or **Chat** in the command pane). It opens at the
+   window's foot.
 2. The first time, the Chat shows **Sign in to Claude or Codex in Rush**.
    Press **Sign in to Claude** or **Sign in to Codex** and finish the
    sign-in in the pane; the Chat opens when it is done. Studio keeps no
@@ -538,13 +538,13 @@ names the other tag and waits for **Edit both** or **Cancel**.
 
 ### Bytes
 
-**Bytes** follows the field you selected, not the mouse. Beside the bytes,
-**Field details** says what the field is, its unit, its value in the map
-file with **Reset to file value**, and when the game sees a change.
-**Developer details** inside it has the path for scripts, the offset, the
-address and the evidence. **Data and resources** lists the raw data inside
-the tag and each resource (pixels, model geometry, sound) with the file
-that holds it and its size.
+**Bytes** follows the field you selected, not the mouse. Type over a byte to
+change it; Tab goes to the next field. The **Bytes** pane beside it says what
+the bytes are and what they read as: type a number there and it is written.
+**Compare with** shows the same bytes on the disc, in a kept point or in
+another tag, and **Put this back** takes them. **Data and resources** lists
+the raw data inside the tag and each resource (pixels, model geometry, sound)
+with the file that holds it and its size.
 
 ### Export and import a tag
 
@@ -579,7 +579,7 @@ the map like any other edit. What to know:
 
 ### Announcer lines
 
-Open the **command bar** (Cmd/Ctrl+K), search for a character or
+Open the **command pane** (Cmd/Ctrl+K), search for a character or
 `announcer` and open the voice document. It has two panes, **Setup** and
 **Lines**. The announcer's **Lines** pane makes announcer lines from text.
 Type the line, give a clip id (such as `superbounce`) if it is for one,
@@ -603,7 +603,7 @@ for bundled art.
 
 ### Lines in a game character's voice
 
-Find the character in the **command bar** and open the voice. A voice with no dataset opens
+Find the character in the **command pane** and open the voice. A voice with no dataset opens
 on **Setup**, one that can say lines on **Lines**. **Lines** goes top to
 bottom: **Lines** (type or paste many lines, one per line, or import a
 text file; each row has an output name and the game sound it replaces),

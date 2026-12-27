@@ -27,9 +27,12 @@
 //! A texel is a light level as the engine reads it: a byte of 128 is full
 //! light (`half`, Halo 2's lightmap texels are half scale). The same
 //! layout gives the same page.
+//!
+//! Open ground is lit whole ([`Chart`]): one cell for all its faces, laid
+//! over them from above, so hills shade evenly across their triangles.
 
 use crate::stage::data::{LightData, data};
-use crate::stage::brushed::Lighting;
+use crate::stage::brushed::{Chart, Lighting};
 use crate::stage::layout::{Layout, Light};
 use crate::stage::mesh::{Mesh, Occluders, V3};
 use crate::stage::texture::Image;
@@ -159,17 +162,19 @@ fn extent(size: f32, density: f32) -> u32 {
 
 /// The page for `mesh`'s faces (module docs).
 pub fn bake(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
-    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], false)
+    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], false, None)
 }
 
 /// The page for `mesh`'s faces lit as `lighting` asks: [`bake`] for
 /// [`Lighting::Quick`]. For [`Lighting::Flat`] every face gets a flat-grey
 /// chart whatever its bay's light, and no ray is cast.
 pub fn bake_lit(layout: &Layout, mesh: &Mesh, lighting: Lighting) -> Result<Baked> {
-    match lighting {
-        Lighting::Quick => bake(layout, mesh),
-        Lighting::Flat => bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], true),
-    }
+    bake_charted(layout, mesh, lighting, None)
+}
+
+/// [`bake_lit`] with the faces of `chart` lit as one.
+pub fn bake_charted(layout: &Layout, mesh: &Mesh, lighting: Lighting, chart: Option<&Chart>) -> Result<Baked> {
+    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], lighting == Lighting::Flat, chart)
 }
 
 /// Bake the editor preview with a small area sun. Rays share the direct
@@ -187,14 +192,14 @@ pub fn bake_preview(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
         let offset = add(scale(across, x * 0.12), scale(up, y * 0.12));
         unit(add(sun, offset), sun)
     });
-    bake_with_sun(layout, mesh, &rays, false)
+    bake_with_sun(layout, mesh, &rays, false, None)
 }
 
 /// `flat` controls the initial colour. Mapped UVs must survive import.
-fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3], flat: bool) -> Result<Baked> {
+fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3], flat: bool, chart: Option<&Chart>) -> Result<Baked> {
     let mut density = light_data().texels_per_unit;
     while density >= light_data().min_density {
-        if let Some(b) = try_bake(layout, mesh, density, rays, flat) {
+        if let Some(b) = try_bake(layout, mesh, density, rays, flat, chart) {
             return Ok(b);
         }
         density /= 2.0;
@@ -238,7 +243,41 @@ fn frame(points: &[V3], normal: V3) -> Frame {
     }
 }
 
-fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool) -> Option<Baked> {
+/// The colour of each point of `chart`: the sky it sees, and the sun where
+/// neither its own ground nor another face is in the way.
+fn chart_light(layout: &Layout, mesh: &Mesh, chart: &Chart, rays: &[V3]) -> Vec<[f32; 3]> {
+    let lights = &layout.lights;
+    let ours: std::collections::HashSet<u32> = chart.faces.iter().copied().collect();
+    let others = mesh.faces.iter().enumerate().filter(|(i, _)| !ours.contains(&(*i as u32)));
+    let others = Mesh { faces: others.map(|(_, f)| f.clone()).collect() };
+    let occluders = (!others.faces.is_empty()).then(|| others.occluders());
+    let step = [0, 1].map(|k| chart.size[k] / ([chart.columns, chart.rows()][k] - 1) as f32);
+    (chart.points.iter().enumerate())
+        .map(|(n, p)| {
+            let (i, j) = (n as u32 % chart.columns, n as u32 / chart.columns);
+            let at = [chart.from[0] + step[0] * i as f32, chart.from[1] + step[1] * j as f32, p.z];
+            let from = add(at, scale(p.normal, light_data().bias));
+            let mut direct = 0.0;
+            for &ray in rays.iter().filter(|_| p.sun > 0.0) {
+                let square = dot(p.normal, ray);
+                if square > 0.0 && !occluders.as_ref().is_some_and(|o| o.occluded(0, usize::MAX, from, ray)) {
+                    direct += square / rays.len() as f32;
+                }
+            }
+            let (up, direct) = ((0.5 + 0.5 * p.normal[2]) * p.sky, lights.sun.power * direct * p.sun);
+            [0, 1, 2].map(|c| lights.fill[c] * up + lights.sun.color[c] * direct)
+        })
+        .collect()
+}
+
+fn try_bake(
+    layout: &Layout,
+    mesh: &Mesh,
+    density: f32,
+    rays: &[V3],
+    flat: bool,
+    chart: Option<&Chart>,
+) -> Option<Baked> {
     let lights = &layout.lights;
     let sun = rays[0];
 
@@ -246,12 +285,19 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
     enum Need {
         Flat,
         Dark,
+        Chart,
         Mapped(Frame, u32, u32),
+    }
+    let mut charted = vec![false; mesh.faces.len()];
+    for f in chart.iter().flat_map(|c| &c.faces) {
+        charted[*f as usize] = true;
     }
     let needs: Vec<Need> = mesh
         .faces
         .iter()
-        .map(|f| match if flat { Light::Day } else { layout.bays[f.bay].light } {
+        .zip(&charted)
+        .map(|(f, charted)| match if flat { Light::Day } else { layout.bays[f.bay].light } {
+            _ if *charted => Need::Chart,
             Light::Flat => Need::Flat,
             Light::Dark => Need::Dark,
             Light::Day => {
@@ -264,13 +310,15 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
     let occluders = (!flat && needs.iter().any(|n| matches!(n, Need::Mapped(..))))
         .then(|| mesh.occluders());
 
-    // The cells, the shared ones first: flat, dark, then the faces.
+    // The cells, the shared ones first: flat, dark, the chart, then the faces.
     let mut sizes = vec![(light_data().constant_side, light_data().constant_side); 2];
+    sizes.extend(chart.map(|c| (c.columns, c.rows())));
     let mut face_cell = Vec::with_capacity(needs.len());
     for need in &needs {
         face_cell.push(match need {
             Need::Flat => 0,
             Need::Dark => 1,
+            Need::Chart => 2,
             Need::Mapped(_, w, h) => {
                 sizes.push((*w, *h));
                 sizes.len() - 1
@@ -305,6 +353,12 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
             }
         }
     }
+    if let Some(chart) = chart.filter(|_| !flat) {
+        let c = cell(2);
+        for (n, rgb) in (0..).zip(chart_light(layout, mesh, chart, rays)) {
+            page.set(c.x + n % c.w, c.y + n / c.w, [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), 0xff]);
+        }
+    }
     let mut places = Vec::with_capacity(needs.len());
     let mut day = Vec::with_capacity(needs.len());
     for (idx, need) in needs.iter().enumerate() {
@@ -312,6 +366,18 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
             Need::Flat | Need::Dark => {
                 places.push(Place::Constant(cell(face_cell[idx])));
                 day.push(None);
+            }
+            Need::Chart => {
+                let chart = chart?;
+                places.push(Place::Mapped {
+                    cell: cell(2),
+                    origin: [chart.from[0], chart.from[1], 0.0],
+                    e1: [1.0, 0.0, 0.0],
+                    e2: [0.0, 1.0, 0.0],
+                    min: [0.0; 2],
+                    size: chart.size,
+                });
+                day.push((!flat).then_some(sun));
             }
             Need::Mapped(fr, w, h) => {
                 let c = cell(face_cell[idx]);

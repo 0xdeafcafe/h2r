@@ -1,4 +1,4 @@
-//! Water, Sky and Light: the tools of what is round the things of a level.
+//! Sky and Light: the tools of what is round the things of a level.
 
 use super::hand::Hand;
 use super::parts;
@@ -13,42 +13,6 @@ use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) fn body(cx: &mut Cx<'_, '_>, tab: LevelTab) {
     let (ui, room) = (cx.ui, cx.room);
     parts::old(ui, &format!("##old-{}", tab.id()), room, || cx.studio.level_tool_body(ui, cx.app, cx.gpu, tab, cx.actions));
-}
-
-pub(super) struct Water;
-
-impl Hand for Water {
-    fn tool(&self) -> WorldTool {
-        WorldTool::Water
-    }
-
-    fn icon(&self) -> Icon {
-        Icon::Water
-    }
-
-    fn name(&self) -> &'static str {
-        "Water"
-    }
-
-    fn does(&self) -> &'static str {
-        "Draws a sheet of water, and shapes what is there"
-    }
-
-    fn options(&mut self, cx: &mut Cx<'_, '_>) {
-        parts::snap(cx);
-    }
-
-    fn facts(&self, app: &App) -> Option<(String, String)> {
-        let id = app.water.selected.as_deref()?;
-        let sheet = app.water.shown().into_iter().find(|s| s.id == id)?;
-        let [w, d] = [(sheet.rect[2] - sheet.rect[0]).abs(), (sheet.rect[3] - sheet.rect[1]).abs()];
-        Some((sheet.id, format!("{w:.1} \u{d7} {d:.1} units, {:.2} high", sheet.height)))
-    }
-
-    fn status(&self, _app: &App) -> Status {
-        let hint = "Drag on the ground for a new sheet. Drag a corner to shape it, the arrow for its height.";
-        Status { hint: hint.to_owned(), cells: Vec::new() }
-    }
 }
 
 pub(super) struct Sky;

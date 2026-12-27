@@ -38,15 +38,17 @@
 //! One history orders the point, shot and curve edits ([`history`]): the
 //! page's Undo and Redo and Cmd-Z while the page is in front step it.
 
+pub mod acts;
 pub mod authored;
 pub mod bsp;
 pub mod curves;
-pub mod curves_edit;
 pub mod history;
 pub mod lanes;
+pub mod line;
 pub mod markers;
 pub mod seek;
 pub mod set_piece;
+pub mod sheet;
 pub mod take;
 pub mod timeline;
 pub mod timeline_edit;
@@ -177,6 +179,34 @@ impl Refusal {
     }
 }
 
+/// What the Cinematic screen's stage shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum See {
+    /// Through the camera at the shown tick.
+    #[default]
+    Shot,
+    /// From anywhere, with each camera, its path and each mark.
+    Level,
+    /// The level, with the shot's framing in a corner.
+    Both,
+}
+
+impl See {
+    pub const ALL: [See; 3] = [See::Shot, See::Level, See::Both];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            See::Shot => "shot",
+            See::Level => "level",
+            See::Both => "both",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.id() == s)
+    }
+}
+
 /// What the panel and the API ask of the document.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CinematicAction {
@@ -189,9 +219,6 @@ pub enum CinematicAction {
     Scrub(u32),
     /// The playhead was let go: the own game lands on its last tick.
     ScrubEnd,
-    /// Have the Game panel look through the playhead's camera, or give
-    /// the view back to the player.
-    LookThrough(bool),
     /// One step of a drag on point `index`: the whole drag is one undo
     /// step, closed by [`CinematicAction::EndGesture`].
     Gesture {
@@ -228,8 +255,6 @@ pub enum CinematicAction {
         ticks: u32,
         travel: u32,
     },
-    /// Undo the last shot edit.
-    ShotUndo,
     /// Undo (or redo) the cinematic's last edit, a point, a shot or a
     /// curve's keys ([`history`]): the page's Undo and Redo, and Cmd-Z
     /// while the page is in front.
@@ -265,15 +290,14 @@ pub enum CinematicAction {
     Tick,
     /// Clear what the game said last (the inspector's band).
     Dismiss,
-    /// The pointer skims the timeline at a tick (`None`: it left): the
-    /// viewport and the own game show that instant, the playhead stays.
-    Skim(Option<u32>),
     /// Skims seek Studio's own game too (off: they move only the World and
     /// the stage).
     SkimGame(bool),
-    /// The Cinematics stage looks through the shot camera (`false`) or
-    /// steps out to a free camera over every camera setup (`true`).
-    StepOut(bool),
+    /// What the Cinematic screen's stage shows.
+    See(See),
+    /// Whether moving the view while it looks through the shot moves the
+    /// shot's camera.
+    Steer(bool),
     /// Add a marker to the shown cutscene at `tick`, named `name` or the
     /// next `Marker N`.
     MarkerAdd { tick: u32, name: Option<String> },
@@ -281,35 +305,9 @@ pub enum CinematicAction {
     MarkerSet { index: usize, tick: Option<u32>, name: Option<String> },
     /// Take marker `index` of the shown cutscene away.
     MarkerRemove(usize),
-    /// Have the Scene viewport look through the playhead's camera.
-    Follow(bool),
     /// Studio's own play loops at the cutscene's end (a continuous script
     /// always does).
     Loop(bool),
-    /// Open the main menu's map and show its flythrough.
-    OpenMenu,
-    /// Put a placement on the timeline as a prop track, or take it off.
-    Prop {
-        block: scenario_edit::BlockKind,
-        index: usize,
-        on: bool,
-    },
-    /// Expand an actor's recording bar into its channel lanes, or fold it.
-    CurveToggle(String),
-    /// Show a channel of a recording in the curve editor (`None` closes).
-    CurveSelect(Option<(String, String)>),
-    /// The ticks of the selected keys.
-    CurveKeysPicked(std::collections::BTreeSet<u32>),
-    /// One step of a drag: a channel's keys as they are now, not written.
-    CurveDraft {
-        recording: String,
-        channel: String,
-        keys: Vec<hs::recording_curves::Key>,
-        /// The ticks the dragged keys are at in `keys`.
-        picked: Option<std::collections::BTreeSet<u32>>,
-    },
-    /// Close the drag: write the keys as one undo step.
-    CurveCommit,
     /// The gesture ended where it began: drop the draft, write nothing.
     CurveCancel,
     /// Replace a channel's keys at once (an added or deleted key, a new
@@ -319,19 +317,6 @@ pub enum CinematicAction {
         channel: String,
         keys: Vec<hs::recording_curves::Key>,
     },
-    /// Move keys: write the channel's keys, and only then pick `picked`,
-    /// the ticks the moved keys are at (a refused write keeps the pick).
-    CurveNudge {
-        recording: String,
-        channel: String,
-        keys: Vec<hs::recording_curves::Key>,
-        picked: std::collections::BTreeSet<u32>,
-    },
-    /// Show recording cue `cue` (an index into the actor's cues) in an
-    /// actor's lanes.
-    CurveCue { actor: String, cue: usize },
-    /// Undo (or redo) the last recording edit.
-    CurveStep { redo: bool },
     /// Edit a package cinematic (`name`, else the shown one) as one undo
     /// step ([`authored`]); what it added or changed is picked.
     Author { name: Option<String>, edit: authored::Edit },
@@ -339,6 +324,13 @@ pub enum CinematicAction {
     /// the whole drag is one undo step, closed by `AuthorEnd`.
     AuthorDrag(authored::Edit),
     AuthorEnd,
+    /// Changes to the shown package cinematic's timeline as one undo step
+    /// ([`line`]); the last clip they made is picked.
+    Line(Vec<::workspace::cinematic::Change>),
+    /// A shot from the World view at a tick of the shown package cinematic.
+    ShotHere(u32),
+    /// Copy the shown cutscene of the level into the package.
+    Mine,
     /// Pick a point, flag, title or shot of the shown package cinematic.
     AuthorPick(Option<authored::Pick>),
     /// Open the page's New cinematic form, or close it.
@@ -451,7 +443,7 @@ pub struct CinematicsTool {
     /// The world revision the tool was read at: a re-read at the same one
     /// (a compile) keeps the selection, the playhead and the shot edits.
     read_rev: Option<u64>,
-    /// The timeline's zoom, pan and snap.
+    /// What the timeline has in sight, its snap and range, and the speed.
     pub view: timeline::View,
     /// The item the side panel edits.
     pub picked: Option<timeline::Target>,
@@ -473,9 +465,10 @@ pub struct CinematicsTool {
     /// Skims seek Studio's own game too; off by default, kept for the
     /// session.
     pub skim_game: bool,
-    /// The Cinematics stage shows a free camera over every camera setup,
-    /// not the shot camera.
-    pub step_out: bool,
+    /// What the Cinematic screen's stage shows.
+    pub see: See,
+    /// Moving the view through a shot leaves the shot's camera where it is.
+    pub held: bool,
     /// The Cinematics stage is drawing through the shot camera this frame
     /// (set and cleared round its drawing): the viewport leaves the path
     /// and the camera setups out of the picture.
@@ -1000,13 +993,13 @@ impl super::App {
         // Lanes, picks and cue choices are about one map: another map's
         // (or none) start empty, even when a recording there is named alike.
         let map = self.loaded_map().map(str::to_owned);
-        // The markers are the map's too; the stage's step-out is the page's.
+        // The markers are the map's too; what the stage shows is the page's.
         let mut markers = std::mem::take(&mut self.cinematics.markers);
         if self.cinematics.markers_map != map {
             markers.clear();
         }
         let markers_map = map.clone();
-        let step_out = self.cinematics.step_out;
+        let (see, held) = (self.cinematics.see, self.cinematics.held);
         let skim_game = self.cinematics.skim_game;
         if curves.map != map {
             curves = crate::app::cinematics::curves::CurveState::default();
@@ -1034,7 +1027,8 @@ impl super::App {
             authored,
             markers,
             markers_map,
-            step_out,
+            see,
+            held,
             skim_game,
             ..CinematicsTool::default()
         };
@@ -1395,7 +1389,6 @@ impl super::App {
                 self.cinematic_seek_follow(false);
                 Ok(())
             }
-            CinematicAction::LookThrough(on) => self.cinematic_look(on),
             CinematicAction::Gesture {
                 index,
                 position,
@@ -1446,7 +1439,6 @@ impl super::App {
                 .cinematic_selected_name()
                 .and_then(|name| self.cinematic_add_shot(&name, after, &point, ticks, travel))
                 .map(|landed| self.cinematic_landed(landed)),
-            CinematicAction::ShotUndo => self.cinematic_shot_undo().map(|_| ()),
             CinematicAction::Undo { redo } => self.cinematic_history_step(redo).map(|stepped| {
                 if !stepped {
                     self.info(format!("Cinematics: nothing to {}", if redo { "redo" } else { "undo" }));
@@ -1469,7 +1461,11 @@ impl super::App {
                 Ok(())
             }
             CinematicAction::View(view) => {
+                let faster = view.speed != self.cinematics.view.speed;
                 self.cinematics.view = view;
+                if faster {
+                    self.cinematic_speed(view.speed);
+                }
                 Ok(())
             }
             CinematicAction::Possess(actor) => self.cinematic_possess(&actor).map(|_| ()),
@@ -1486,16 +1482,16 @@ impl super::App {
                 self.cinematics.game = None;
                 Ok(())
             }
-            CinematicAction::Skim(tick) => {
-                self.cinematic_skim(tick);
-                Ok(())
-            }
             CinematicAction::SkimGame(on) => {
                 self.cinematics.skim_game = on;
                 Ok(())
             }
-            CinematicAction::StepOut(on) => {
-                self.cinematics.step_out = on;
+            CinematicAction::See(see) => {
+                self.cinematics.see = see;
+                Ok(())
+            }
+            CinematicAction::Steer(on) => {
+                self.cinematics.held = !on;
                 Ok(())
             }
             CinematicAction::MarkerAdd { tick, name } => self.cinematic_marker_add(tick, name.as_deref()).map(|_| ()),
@@ -1503,37 +1499,10 @@ impl super::App {
                 self.cinematic_marker_set(index, tick, name.as_deref()).map(|_| ())
             }
             CinematicAction::MarkerRemove(index) => self.cinematic_marker_remove(index).map(|_| ()),
-            CinematicAction::Follow(on) => {
-                self.cinematics.follow = on;
-                self.cinematic_show();
-                Ok(())
-            }
             CinematicAction::Loop(on) => {
                 self.cinematics.loop_play = on;
                 Ok(())
             }
-            CinematicAction::OpenMenu => self.cinematic_open_menu(),
-            CinematicAction::Prop { block, index, on } => self.cinematic_prop(block, index, on),
-            CinematicAction::CurveToggle(actor) => {
-                let key = actor.to_ascii_lowercase();
-                let open = &mut self.cinematics.curves.open;
-                if !open.remove(&key) {
-                    open.insert(key);
-                }
-                Ok(())
-            }
-            CinematicAction::CurveSelect(channel) => {
-                self.cinematic_curve_select(channel);
-                Ok(())
-            }
-            CinematicAction::CurveKeysPicked(keys) => {
-                self.cinematics.curves.selected = keys;
-                Ok(())
-            }
-            CinematicAction::CurveDraft { recording, channel, keys, picked } => {
-                self.cinematic_curve_drag(&recording, &channel, keys, picked)
-            }
-            CinematicAction::CurveCommit => self.cinematic_curve_commit(),
             CinematicAction::CurveCancel => {
                 self.cinematic_curve_cancel();
                 Ok(())
@@ -1544,31 +1513,26 @@ impl super::App {
                 self.cinematic_curve_cancel();
                 self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
             }
-            CinematicAction::CurveNudge { recording, channel, keys, picked } => {
-                self.cinematic_curve_commit().ok();
-                match self.cinematic_recording_set(&recording, &channel, keys) {
-                    Ok(_) => {
-                        self.cinematics.curves.selected = picked;
-                        Ok(())
-                    }
-                    Err(why) => Err(why),
-                }
-            }
-            CinematicAction::CurveCue { actor, cue } => {
-                self.cinematic_curve_cue(&actor, cue);
-                Ok(())
-            }
-            CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo).map(|_| ()),
             CinematicAction::Author { name, edit } => {
+                // What a field changed is still picked.
+                let stays = matches!(edit, authored::Edit::About { .. } | authored::Edit::Line(_));
                 let asked = edit.clone();
-                self.cinematic_author(name.as_deref(), edit)
-                    .map(|at| self.cinematics.authored.picked = authored::pick_of(&asked, at))
+                self.cinematic_author(name.as_deref(), edit).map(|at| {
+                    if !stays {
+                        self.cinematics.authored.picked = authored::pick_of(&asked, at);
+                    }
+                })
             }
             CinematicAction::AuthorDrag(edit) => self.cinematic_author_drag(edit),
             CinematicAction::AuthorEnd => {
                 self.cinematic_author_end();
                 Ok(())
             }
+            CinematicAction::Line(changes) => self.cinematic_line(None, &changes).map(|made| self.cinematic_pick_made(&made)),
+            CinematicAction::ShotHere(tick) => self.cinematic_shot_here(None, tick).map(|_| ()),
+            CinematicAction::Mine => self.cinematic_mine(None).map(|name| {
+                self.info(format!("Copied to {name}: everything in it can change (unsaved until Save)"));
+            }),
             CinematicAction::AuthorPick(pick) => {
                 self.cinematic_author_end();
                 self.cinematics.authored.picked = pick;

@@ -15,7 +15,7 @@ use scenario_edit::layout::{self, Role};
 use scenario_edit::{BlockKind, Command, Value};
 
 mod bar;
-pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag};
+pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag, prefixed};
 pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
@@ -281,7 +281,7 @@ pub(crate) fn placement_matches(query: &str, block: &str, label: &str, index: us
     words_match(query, label, &format!("{block} #{index}"))
 }
 
-/// Quick open searches mounted tags and the extracted tree, packages, items
+/// The command pane searches mounted tags and the extracted tree, packages, items
 /// and voices. The popup keeps the extracted keys and package set while
 /// open so typing another letter only re-ranks its tag candidates.
 pub(crate) fn palette_assets(app: &App, query: &str) -> Palette {

@@ -123,7 +123,7 @@ Lighting or Environment tool shows it, the status line (the BSP editor's
 one row; text that does not fit is cut with an ellipsis and whole in its
 tooltip.
 
-**Editing modes** (the BSP editor, Block-out, an armed placement tool) show
+**Editing modes** (the BSP editor and Block-out) show
 a floating tool palette over the picture (`viewport/palette.rs`): the mode's
 name, its tools as large icons (the active one lit, its key in the tooltip)
 and an exit button marked Esc. Drag it by the title; it stays inside the

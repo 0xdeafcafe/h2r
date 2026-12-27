@@ -34,8 +34,14 @@ pub enum EditOwner {
     Doc(Doc),
     /// The Water tool's.
     Water,
+    /// The rocks Paint laid that wait to be built in, while laying them was
+    /// the last thing done to the level (`app::rocks`).
+    Rocks,
     /// Ground's and Paint's, on the level's height sheet.
     Terrain,
+    /// The Building tool's, while it is in hand: the steps of the building
+    /// and what was stood in the level (`app::building`).
+    Building,
     /// The Environment tab's history.
     Environment,
     /// The open font's own stack, while the Fonts page is in front: the
@@ -89,11 +95,17 @@ impl App {
             return vec![EditOwner::Doc(doc)];
         }
         let mut chain = Vec::new();
+        if self.paints_things() {
+            chain.push(EditOwner::Rocks);
+        }
         if self.water.takes_undo() {
             chain.push(EditOwner::Water);
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
+        }
+        if self.world_tool() == super::world_tool::WorldTool::Building {
+            chain.push(EditOwner::Building);
         }
         if self.environment_takes_undo() {
             chain.push(EditOwner::Environment);
@@ -133,6 +145,8 @@ impl App {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
+            EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
+            EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
@@ -231,6 +245,8 @@ impl App {
             }
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
+            EditOwner::Rocks => "Rocks".into(),
+            EditOwner::Building => "Building".into(),
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
@@ -259,6 +275,12 @@ impl App {
             Some(EditOwner::Water) => {
                 self.desk_mut().water_undo_redo(undo);
             }
+            Some(EditOwner::Rocks) => self.place_tools.rocks.step(undo),
+            Some(EditOwner::Building) => {
+                if let Err(why) = self.building_undo_redo(undo) {
+                    self.error(why.to_string());
+                }
+            }
             Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);
@@ -278,7 +300,7 @@ impl App {
     fn bring_owner_forward(&mut self, owner: EditOwner) {
         match owner {
             EditOwner::Doc(doc) => self.focus_tab(doc),
-            EditOwner::Water | EditOwner::Terrain => self.bring_tool_forward(ToolKind::Scenario),
+            EditOwner::Water | EditOwner::Rocks | EditOwner::Terrain | EditOwner::Building => self.bring_tool_forward(ToolKind::Scenario),
             EditOwner::Environment => {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }

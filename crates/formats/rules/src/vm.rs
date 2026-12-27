@@ -17,7 +17,7 @@ use crate::limits::{Spent, Write};
 use crate::sun::Sun;
 use crate::policy;
 use crate::ty::{
-    MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, Ty, fixed, object_id, object_value,
+    MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, SQUADS, Ty, fixed, object_id, object_value,
 };
 use crate::verify::{self, Refusal};
 
@@ -2172,7 +2172,7 @@ impl Vm {
             Input::Enter { zone, object } | Input::Leave { zone, object } => {
                 vec![o(*zone), o(*object)]
             }
-            Input::SquadDead(s) => vec![if (*s as usize) < MAX_SQUADS { *s as i32 } else { 0 }],
+            Input::SquadDead(s) => vec![if (*s as usize) < SQUADS { *s as i32 } else { 0 }],
             Input::ActorKill { killer, class } => vec![op(*killer), self.class(class)],
             Input::ActorAssist {
                 killer,
@@ -2745,7 +2745,7 @@ impl<'a> Run<'a> {
             caps::id::MOVE_TO => (Write::Move, 0),
             caps::id::PUSH => (Write::Push, 0),
             caps::id::DAMAGE => (Write::Damage, 0),
-            caps::id::HUNT => (Write::Squad, 0),
+            caps::id::HUNT | caps::id::ORDER_SQUAD => (Write::Squad, 0),
             caps::id::SEAT | caps::id::EJECT | caps::id::UNLOAD | caps::id::PLACE_SQUAD_IN => (Write::Seat, 0),
             caps::id::BOT_GO
             | caps::id::BOT_HOLD

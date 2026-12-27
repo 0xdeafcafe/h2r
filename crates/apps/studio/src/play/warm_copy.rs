@@ -96,9 +96,10 @@ impl Pending {
             .name("ick play copy".into())
             .spawn(move || {
                 let out = Ready(root.join(format!("preparing-{serial}.map")));
+                let last = launch::last_copy().clone();
                 let result = std::fs::create_dir_all(&root)
                     .map_err(|e| e.to_string())
-                    .and_then(|()| snapshot.write(&source, &out.0).map_err(|e| e.to_string()))
+                    .and_then(|()| snapshot.write_like(&source, &out.0, last.as_deref()).map_err(|e| e.to_string()))
                     .map(|_| out);
                 let _ = send.send(result);
             })

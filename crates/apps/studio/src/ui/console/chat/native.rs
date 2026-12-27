@@ -1,27 +1,31 @@
 //! Native Rush transcript. Only a visible conversation reads Rush. The worker
 //! owns a snapshot of the plan, so switching sessions discards late replies.
 use super::{Harness, Plan, Runner, chat_session};
+use super::sheet;
 use crate::app::App;
-use crate::theme::{self, icon};
-use crate::ui::controls;
+use crate::app::shortcuts::Command;
+use crate::theme;
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::{Button, Tone, Tool, fly_out};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, past_tab, scroll, tight};
+use crate::ui::kit::words::paragraph;
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-/// The Agent panel's way to the one place to type: a button with the
-/// bar's key beside it, not a second text box. It opens the command bar
-/// on this conversation, its Ask row first (docs/apps/studio/studio-chat.md,
-/// "One bar").
-fn bar_button(ui: &Ui) -> bool {
-    let key = crate::app::shortcuts::text(crate::app::shortcuts::Command::CommandBar);
-    let clicked = controls::action(ui, "Ask in the command bar", "agent-bar");
-    ui.set_item_tooltip(&format!("The command bar ({key}): a command, page or tag runs; anything else comes here"));
-    if !key.is_empty() {
-        ui.same_line();
-        theme::key_hint(ui, &key, "");
-    }
-    clicked
+/// The Chat's way to the one place to type: a button, not a second text
+/// box. It opens the command pane on this conversation, its Ask row first
+/// (docs/apps/studio/studio-chat.md, "One bar").
+fn ask() -> Button<'static> {
+    let does = "A command, a page or a tag typed there runs. Anything else comes here";
+    Button::new("agent-bar", "Ask in the command pane", does).key(Bound::Shell(Command::CommandBar))
 }
 
 /// Why the chat cannot switch conversation now.
@@ -49,6 +53,16 @@ struct Session {
     label: String,
     waiting: bool,
     active: bool,
+}
+
+impl Session {
+    fn icon(&self) -> Icon {
+        match (self.waiting, self.active) {
+            (true, _) => Icon::Warning,
+            (_, true) => Icon::Play,
+            _ => Icon::Chat,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -217,41 +231,131 @@ impl Conversation {
     }
 
     /// Browsing the history alone never starts a host or sends a prompt.
-    pub(super) fn choose(&mut self, ui: &Ui, app: &mut App, plan: &Plan, run: &Runner) -> Option<Switch> {
+    pub(super) fn choose(&mut self, ui: &Ui, app: &mut App, plan: &Plan, run: &Runner, room: [f32; 2]) -> Option<Switch> {
         self.update(run, plan);
         let mut picked = None;
-        let mut bar = false;
-        theme::panel_body(ui, "##agent-welcome", || {
-            ui.text_colored(theme::ACCENT_BRIGHT, "Start a conversation");
-            ui.text_wrapped(
-                "Agents can inspect and edit this workspace. You approve reviews in ick.",
-            );
+        sheet(ui, room, |w| {
+            paragraph(ui, "Start a conversation", t::TEXT, w);
+            paragraph(ui, "An agent can look at this workspace and change it. What it asks you to approve is in Review.", t::LABEL, w);
             for h in Harness::ALL {
-                if h == Harness::Codex {
-                    ui.same_line();
-                }
-                if controls::action(ui, h.label(), h.id()) {
+                let words = format!("Start with {}", h.label());
+                if Button::new(h.id(), &words, "Starts a conversation of its own").show(ui) {
                     picked = Some(Switch::New(h));
                 }
+                ui.same_line_with_spacing(0.0, space::WORD);
             }
-            ui.text_disabled("Or ask in the command bar: a message starts one on your signed-in agent.");
-            bar = bar_button(ui);
+            if ask().show(ui) {
+                app.open_bar_for_agent();
+            }
             if let Some(e) = &self.error {
-                ui.text_wrapped(e);
+                feedback::explain(ui, Level::Warning, e, w);
             } else if !self.snapshot.history.is_empty() {
-                ui.separator();
-                ui.text_disabled("History");
-                for row in &self.snapshot.history {
-                    if ui.selectable(&row.label) {
-                        picked = Some(Switch::Resume(row.id.clone()));
+                paragraph(ui, "Earlier conversations", t::DIM, w);
+                tight(ui, || {
+                    for row in &self.snapshot.history {
+                        let id = format!("chat-resume-{}", row.id);
+                        if Row::new(&id, &row.label).list().icon(row.icon()).does("Goes on with it").show(ui).clicked {
+                            picked = Some(Switch::Resume(row.id.clone()));
+                        }
                     }
-                }
+                });
             }
         });
-        if bar {
-            app.open_bar_for_agent();
-        }
         picked
+    }
+
+    /// The conversations and what they are read through, over the pane.
+    fn tools(&mut self, ui: &Ui, app: &mut App, plan: &Plan, sending: bool, w: f32) -> Option<Switch> {
+        let waiting = self.waiting(plan);
+        let blocked = sending || app.has_chat_messages() || app.agent_watch().is_some();
+        let mut switch = None;
+        let ask = ask();
+        bar::pane_tools(ui, w, ask.natural(ui), |end| {
+            if end == End::Right {
+                if bar::centred(ui, size::BUTTON, || ask.show(ui)) {
+                    app.open_bar_for_agent();
+                }
+                return;
+            }
+            let open = Tool::new("chat-history", Icon::Clock, "Conversations", "The ones of this workspace, to go on with").show(ui);
+            fly_out(ui, "chat-history", open, || {
+                for row in &self.snapshot.history {
+                    let why = if row.id == plan.id { Some("It is the one open now") } else { blocked.then_some(BUSY) };
+                    let id = format!("chat-resume-{}", row.id);
+                    if MenuRow::new(&id, &row.label).does("Goes on with it").check(row.id == plan.id).off(why).show(ui) {
+                        switch = Some(Switch::Resume(row.id.clone()));
+                    }
+                }
+                if !self.snapshot.history.is_empty() {
+                    menu::rule(ui);
+                }
+                if MenuRow::new("chat-close", "Close the Chat").does("Closes its view. The conversation goes on in Rush").icon(Icon::Close).show(ui) {
+                    switch = Some(Switch::Close);
+                }
+            });
+            bar::next(ui);
+            let open = Tool::new("chat-new", Icon::New, "New conversation", "Starts another beside this one").show(ui);
+            fly_out(ui, "chat-new", open, || {
+                for h in Harness::ALL {
+                    if MenuRow::new(h.id(), h.label()).does("Starts a conversation of its own").off(blocked.then_some(BUSY)).show(ui) {
+                        switch = Some(Switch::New(h));
+                    }
+                }
+            });
+            bar::next(ui);
+            let does = "Shows the conversation in Rush itself, where questions and approvals are answered";
+            let mut flip = Tool::new("chat-hosted", Icon::Terminal, "Rush view", does).switch(self.hosted).show(ui);
+            if waiting && !self.hosted {
+                ui.same_line_with_spacing(0.0, space::WORD);
+                let answer = Button::new("chat-answer", "Rush needs your answer", does).tone(Tone::Link).icon(Icon::Warning);
+                flip |= bar::centred(ui, size::BUTTON, || answer.show(ui));
+            }
+            if flip {
+                self.hosted = !self.hosted;
+                self.refresh();
+            }
+        });
+        switch
+    }
+
+    /// What was said, over `room`.
+    fn transcript(&mut self, ui: &Ui, sending: bool, room: [f32; 2]) {
+        scroll(ui, "##agent-messages", room, || {
+            let at_end = ui.scroll_y() >= ui.scroll_max_y() - 3.0;
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let w = (ui.content_region_avail()[0] - space::EDGE).clamp(1.0, 2.0 * size::FORM_W);
+            ui.group(|| {
+                if let Some(e) = self.error.as_ref().or(self.snapshot.read_error.as_ref()) {
+                    feedback::explain(ui, Level::Warning, "The conversation could not be read here. The Rush view has it", w);
+                    paragraph(ui, e, t::LABEL, w);
+                } else if self.snapshot.messages.is_empty() {
+                    let words = if self.pending.is_some() { "Reading the conversation" } else { "Nothing is said yet. Ask in the command pane, about what is selected or for a change" };
+                    paragraph(ui, words, t::DIM, w);
+                }
+                for (n, line) in self.snapshot.messages.iter().enumerate() {
+                    if line.tool {
+                        let words = format!("{}  {}", line.author, line.text.replace('\n', " "));
+                        let icon = if line.failed { Icon::Error } else { Icon::Done };
+                        past_tab(ui, || Row::new(&format!("chat-tool-{n}"), &words).list().icon(icon).dim(true).does(&line.text).show(ui));
+                        continue;
+                    }
+                    {
+                        let _bold = theme::push_bold(ui);
+                        paragraph(ui, &line.author, if line.author == "You" { t::TEXT } else { t::LINK }, w);
+                    }
+                    paragraph(ui, &line.text, t::TEXT, w);
+                }
+                if sending {
+                    paragraph(ui, "Sending", t::DIM, w);
+                }
+            });
+            end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+            if (at_end || self.follow) && !self.snapshot.messages.is_empty() {
+                ui.set_scroll_here_y(1.0);
+                self.follow = false;
+            }
+        });
     }
 
     pub(super) fn draw(
@@ -261,130 +365,14 @@ impl Conversation {
         plan: &Plan,
         run: &Runner,
         sending: bool,
+        [w, h]: [f32; 2],
     ) -> Option<Switch> {
         if !self.hosted {
             self.update(run, plan);
         }
-        let waiting = self.current(plan).is_some_and(|s| s.waiting);
-        let toggle = if self.hosted {
-            "Messages"
-        } else if waiting {
-            "Rush · needs you"
-        } else {
-            "Rush view"
-        };
-        let gap = ui.clone_style().item_spacing()[0];
-        controls::same_line_with_room(
-            ui,
-            controls::menu_width(ui, "History")
-                + controls::menu_width(ui, "New chat")
-                + controls::button_width(ui, toggle)
-                + 4.0 * gap,
-        );
-        let mut switch = None;
-        let blocked = sending || app.has_chat_messages() || app.agent_watch().is_some();
-        if let Some(_menu) = controls::menu(
-            ui,
-            "History",
-            "chat-history",
-            "ick conversations in this workspace",
-        ) {
-            if self.snapshot.history.is_empty() {
-                ui.text_disabled("No saved conversations here");
-            }
-            if blocked {
-                ui.text_disabled("Finish the current message or request before switching.");
-            }
-            for row in &self.snapshot.history {
-                let selected = row.id == plan.id;
-                let why = if selected {
-                    Some("This is the conversation open now")
-                } else if blocked {
-                    Some(BUSY)
-                } else {
-                    None
-                };
-                if theme::menu_item(ui, &row.label, None, selected, why) {
-                    switch = Some(Switch::Resume(row.id.clone()));
-                }
-            }
-            ui.separator();
-            if theme::MenuEntry::new("Close chat").icon(icon::CLOSE).show(ui) {
-                switch = Some(Switch::Close);
-            }
-        }
-        ui.same_line();
-        if let Some(_menu) =
-            controls::menu(ui, "New chat", "chat-new", "Start a separate conversation")
-        {
-            if blocked {
-                ui.text_disabled("Finish the current message or request before switching.");
-            }
-            for h in Harness::ALL {
-                if theme::menu_item(ui, h.label(), None, false, blocked.then_some(BUSY)) {
-                    switch = Some(Switch::New(h));
-                }
-            }
-        }
-        controls::same_line_with_room(ui, controls::button_width(ui, toggle) + gap);
-        if controls::ghost(ui, toggle, "chat-hosted") {
-            self.hosted = !self.hosted;
-            self.refresh();
-        }
-        ui.set_item_tooltip("Open Rush for approvals, questions and the full conversation");
-        if self.hosted || switch.is_some() {
-            return switch;
-        }
-        let height =
-            (ui.content_region_avail()[1] - ui.frame_height() - ui.clone_style().item_spacing()[1])
-                .max(1.0);
-        theme::inset_pane(ui, "##agent-messages", [0.0, height], || {
-            let at_end = ui.scroll_y() >= ui.scroll_max_y() - 3.0;
-            if let Some(e) = self.error.as_ref().or(self.snapshot.read_error.as_ref()) {
-                ui.text_colored(theme::WARN, "Open Rush view for the conversation");
-                ui.text_wrapped(e);
-            } else if self.snapshot.messages.is_empty() {
-                ui.text_disabled(if self.pending.is_some() {
-                    "Reading conversation…"
-                } else {
-                    "Ask about the current selection or request an edit with Ask in the command bar, below."
-                });
-            }
-            for line in &self.snapshot.messages {
-                if line.tool {
-                    let text = format!("{}  {}", line.author, line.text);
-                    let fitted = controls::fit_text(ui, &text, ui.content_region_avail()[0]);
-                    ui.text_colored(
-                        if line.failed {
-                            theme::ERROR
-                        } else {
-                            theme::DIM
-                        },
-                        fitted,
-                    );
-                    ui.set_item_tooltip(text);
-                } else {
-                    ui.text_colored(
-                        if line.author == "You" {
-                            theme::TEXT
-                        } else {
-                            theme::ACCENT
-                        },
-                        &line.author,
-                    );
-                    ui.text_wrapped(&line.text);
-                }
-            }
-            if sending {
-                ui.text_disabled("Sending…");
-            }
-            if (at_end || self.follow) && !self.snapshot.messages.is_empty() {
-                ui.set_scroll_here_y(1.0);
-                self.follow = false;
-            }
-        });
-        if bar_button(ui) {
-            app.open_bar_for_agent();
+        let switch = self.tools(ui, app, plan, sending, w);
+        if !self.hosted && switch.is_none() {
+            self.transcript(ui, sending, [w, (h - size::PANE_TOOLS).max(1.0)]);
         }
         switch
     }

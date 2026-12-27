@@ -7,6 +7,7 @@
 
 pub(crate) mod compare;
 mod edits;
+pub(super) mod handover;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -419,7 +420,7 @@ impl Process {
         let out = std::fs::File::create(&log).map_err(|e| format!("creating {}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
         let files = tempfile::Builder::new()
-            .prefix("h2studio-level-")
+            .prefix(&format!("h2studio-level-{pid}-"))
             .tempdir()
             .map_err(|e| format!("a folder for its maps: {e}"))?;
         let child: OwnedChild = std::process::Command::new(program)
@@ -846,11 +847,13 @@ impl Play {
     /// Once a frame: the renderer's process follows the open level, and the
     /// game starting behind its picture is kept out of the way.
     pub(crate) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
+        crate::app::environment::level_docs::tick(app, timeline::host_clock::Instant::now());
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         app.pairing.level_view = view;
         compare::drive(app, now);
+        self.drive_handover(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,

@@ -107,6 +107,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::Ship(ref act) => crate::rules::world::drop_ships::apply(cx, act).await,
             Call::Hunt(slot) => crate::rules::world::squads::hunt(cx, slot).await,
             Call::EraseSquad(slot) => crate::rules::world::squads::erase(cx, slot).await,
+            Call::OwnSquad(ref own) => crate::rules::world::squads::act(cx, own).await,
         };
         if let Err(e) = result {
             // The VM is told a refused put, so a barrier it holds open at a

@@ -6,12 +6,15 @@ use scenario_edit::BlockKind;
 use super::hand::Hand;
 use super::parts;
 use crate::app::App;
+use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::shell::{Cx, Status};
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::size;
+use crate::ui::shell::{Cx, Pane, Place as Side, Status};
 use crate::viewport::tools::PLACEABLE;
 
 /// Place: the piece in hand goes down at each press.
@@ -156,11 +159,41 @@ impl Hand for Path {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
         parts::snap(cx);
+        bar::gap(ui);
+        let mut asked = Ok(());
+        if Tool::new("path-new", Icon::Add, "New path", "Leaves this path as it is, and the next press starts another").show(ui) {
+            asked = cx.app.desk_mut().path_select(None);
+        }
+        bar::next(ui);
+        let closed = cx.app.path_tool.doc.recipe.closed;
+        if Tool::new("path-closed", Icon::Loop, "Closed loop", "Joins the last point to the first").switch(closed).show(ui) {
+            cx.app.path_tool.set_closed(!closed);
+            cx.app.desk_mut().path_settle();
+        }
+        bar::next(ui);
+        let off = cx.app.path_tool.point.is_none().then_some("Pick a point of the path first");
+        if Tool::new("path-delete", Icon::Delete, "Delete the point", "Takes the picked point out of the path").key(Bound::Shell(Command::Delete)).off(off).show(ui) {
+            asked = asked.and(cx.app.path_tool.remove_point());
+            cx.app.desk_mut().path_settle();
+        }
+        if let Err(why) = asked {
+            cx.app.info(why);
+        }
     }
 
-    fn status(&self, _app: &App) -> Status {
-        Status { hint: "Click for each point of the line. Esc puts the tool away.".to_owned(), cells: Vec::new() }
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new("path", "Path", Icon::Path, Side::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        parts::old(ui, "##old-path", room, || crate::ui::path_tool::body(ui, cx.app));
+    }
+
+    fn status(&self, app: &App) -> Status {
+        Status { hint: crate::viewport::path_tool::hint(&app.desk()), cells: Vec::new() }
     }
 }
 

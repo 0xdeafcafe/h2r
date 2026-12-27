@@ -17,7 +17,7 @@ use structure_pack::{Joint, JointKind};
 use crate::Result;
 use crate::chunk::{Chunk, chunks};
 use crate::form::Form;
-use crate::judge::{Band, Judged, judge};
+use crate::judge::{APART, Band, Judged, judge};
 use crate::luck::Luck;
 use crate::mass::{Axis, Mass, Side};
 use crate::section::{CLOSED, Section};
@@ -30,13 +30,17 @@ const STEPS: [f32; 4] = [3.0, 4.0, 2.0, 1.0];
 /// The least a building measures each way, and how much larger than the
 /// style's largest it may be.
 const LEAST: f32 = 3.0;
+/// Nothing is begun from a structure with more than this standing apart.
+const HOPELESS: f32 = 0.3;
 const LARGER: f32 = 1.6;
 /// The most triangles: a level's collision numbers its faces in 15 bits.
-const FACES: usize = 0x7fff;
+pub(crate) const FACES: usize = 0x7fff;
 /// A mirror image may meet what it mirrors in creases along this share.
 const CREASED: f32 = 0.08;
-/// The share of a cut whose material may change where structures join.
+/// The share of a cut whose material may change where structures of one
+/// level join, and where no level has both.
 const CHANGES: f32 = 0.2;
+const FOREIGN: f32 = 0.01;
 /// Cuts looked at for one step, and how many ways on are found among them.
 const LOOKED: usize = 100;
 const FOUND: usize = 12;
@@ -50,10 +54,18 @@ const JOINT: f32 = 0.03;
 /// poor one is begun from this often.
 const BURIED: f32 = 1.5;
 const POOR: f32 = 0.25;
+/// Too few whole structures to say how far a style goes.
+const FEW: usize = 3;
+/// How many of the best may begin as the same structure, before others that
+/// are not as good have had their turn.
+const EACH: usize = 3;
 /// Two buildings are the same when they are this near in area, as a share,
 /// and in every side, in units.
 const AREA: f32 = 0.03;
 const SIDE: f32 = 0.4;
+/// Two of the best are alike when they are this near, as a share, in area
+/// and in every side.
+const ALIKE: f32 = 0.08;
 /// What counts against a building beside being unlike its style.
 const TEXTURE: f32 = 0.5;
 const PLAIN: f32 = 0.25;
@@ -99,7 +111,7 @@ impl Wish {
         let off = |(want, is): (Option<f32>, f32)| {
             want.map_or(0.0, |w| ((is - w).abs() / w.max(1.0)).min(2.0))
         };
-        let ways = self.openings.unwrap_or(0).saturating_sub(judged.openings);
+        let ways = self.openings.unwrap_or(0).saturating_sub(judged.doors);
         sides.into_iter().map(off).sum::<f32>() + 0.25 * ways as f32
     }
 }
@@ -120,6 +132,8 @@ pub enum Miss {
     Same,
     /// A hole, a foot in the air, or a wall with no body.
     Wrong,
+    /// Not one body, or most of it under the ground.
+    Apart,
     /// Stairs that lead nowhere, climb too high or are out of step.
     Stairs,
 }
@@ -133,6 +147,7 @@ impl Miss {
             Miss::Size => "too large or too small",
             Miss::Same => "just like one of the game's",
             Miss::Wrong => "a hole, a foot in the air or a wall with no body",
+            Miss::Apart => "parts in the air or apart, or most of it under the ground",
             Miss::Stairs => "stairs that lead nowhere, climb too high or are out of step",
         }
     }
@@ -156,8 +171,8 @@ pub struct Made {
 
 /// A step that may be taken, and what counts against it.
 #[derive(Clone, Debug)]
-struct Way {
-    step: Step,
+pub(crate) struct Way {
+    pub step: Step,
     texture: f32,
     plain: bool,
 }
@@ -207,17 +222,31 @@ impl Styled {
     /// With each source studied already.
     pub fn studied(sources: Vec<Source>, materials: Vec<Material>, studies: Vec<Study>) -> Styled {
         let judged: Vec<Judged> = studies.iter().map(|s| s.judged).collect();
-        let sound = |i: &usize| {
-            let j = &judged[*i];
-            !sources[*i].backdrop && j.holes == 0.0 && j.hanging == 0.0
-        };
+        let sound = |i: &usize| !sources[*i].backdrop && judged[*i].is_sound();
         let mut own: Vec<usize> = (0..sources.len()).filter(sound).collect();
-        if own.is_empty() {
-            own = (0..sources.len()).collect();
+        if own.len() < FEW {
+            // Then those with the least wrong with them say as much as any.
+            let wrong = |i: &usize| {
+                let j = &judged[*i];
+                [j.floating, j.backs, j.apart, j.holes + j.hanging]
+            };
+            let mut rest: Vec<usize> = (0..sources.len())
+                .filter(|i| !sources[*i].backdrop && !own.contains(i))
+                .collect();
+            rest.sort_by(|a, b| {
+                let (a, b) = (wrong(a), wrong(b));
+                let sum = |x: [f32; 4]| x[0] + x[1] + x[2] + 0.01 * x[3];
+                sum(a).total_cmp(&sum(b))
+            });
+            rest.truncate(FEW - own.len());
+            own.extend(rest);
         }
         let band = Band::new(&own.iter().map(|i| judged[*i]).collect::<Vec<_>>());
         let weight = |(i, s): (usize, &Source)| {
-            if s.backdrop {
+            // A step or two never makes a building of these.
+            let is_hopeless =
+                judged[i].faces > FACES || judged[i].parted(HOPELESS).is_some() || s.backdrop;
+            if is_hopeless {
                 0.0
             } else if sound(&i) && !s.hangs && s.buried <= BURIED {
                 1.0
@@ -247,20 +276,42 @@ impl Styled {
         }
     }
 
-    /// Whether a structure is begun from as often as any.
-    pub fn is_good(&self, source: usize) -> bool {
-        self.weights[source] >= 1.0
+    /// How often a structure is begun from: 1 for as often as any, 0 for
+    /// never.
+    pub fn weight(&self, source: usize) -> f32 {
+        self.weights[source]
     }
 
     /// One building a seed decides, or why it came to nothing.
     pub fn attempt(&self, seed: u64, wish: &Wish) -> std::result::Result<Made, Miss> {
+        let base = Luck::new(seed).weighed(&self.weights);
+        self.attempt_from(seed, wish, base.ok_or(Miss::NoStep)?, &[])
+    }
+
+    /// One building a seed decides that goes on from another: `first` is
+    /// what was done to the structure `base` already.
+    pub fn attempt_from(
+        &self,
+        seed: u64,
+        wish: &Wish,
+        base: usize,
+        first: &[Step],
+    ) -> std::result::Result<Made, Miss> {
         let mut luck = Luck::new(seed);
-        let base = luck.weighed(&self.weights).ok_or(Miss::NoStep)?;
+        // The first number drawn is what a base is chosen by.
+        let _ = luck.below(1);
         let count = 1 + luck.weighed(&STEPS).unwrap_or(0);
         let mut mass = self.sources[base].mass.clone();
-        let (mut steps, mut seams) = (Vec::new(), Vec::new());
+        let (mut steps, mut seams) = (first.to_vec(), Vec::new());
         let (mut texture, mut plain) = (0.0, 0);
         let mut joints = self.sources[base].joints.clone();
+        for step in first {
+            let done = apply(&mass, step, &self.sources);
+            let (next, made) = done.map_err(|_| Miss::Crowded)?;
+            joints = self.left_open(&joints, step, &next);
+            mass = next;
+            seams.extend(made);
+        }
         let mut miss = Miss::NoStep;
         for _ in 0..count {
             let (cuts, chunks) = if steps.is_empty() {
@@ -272,7 +323,7 @@ impl Styled {
                 (Cow::Owned(cuts), Cow::Owned(chunks))
             };
             let whole = steps.is_empty().then_some(base);
-            let Some(way) = self.way(&mut luck, &cuts, &chunks, &joints, whole) else {
+            let Some(way) = self.way(&mut luck, &cuts, &chunks, &joints, base, whole) else {
                 continue;
             };
             let (next, made) = match apply(&mass, &way.step, &self.sources) {
@@ -286,7 +337,7 @@ impl Styled {
                 miss = Miss::Open;
                 continue;
             }
-            if !self.fits(&next) {
+            if !self.is_sized(&next) {
                 miss = Miss::Size;
                 continue;
             }
@@ -297,13 +348,22 @@ impl Styled {
             plain += usize::from(way.plain);
             steps.push(way.step);
         }
-        if steps.is_empty() {
+        if steps.len() == first.len() {
             return Err(miss);
         }
         if self.is_known(&mass) {
             return Err(Miss::Same);
         }
+        // Quick to tell, and so told first.
+        if mass.gaping() != [0.0; 2] {
+            return Err(Miss::Wrong);
+        }
         let judged = judge(&mass, &self.materials);
+        // What stood apart in the game may still.
+        let own = self.studies[base].judged.apart + APART;
+        if judged.parted(self.band.apart.max(own)).is_some() {
+            return Err(Miss::Apart);
+        }
         if judged.wrong(&self.band).is_some() {
             return Err(Miss::Wrong);
         }
@@ -326,7 +386,7 @@ impl Styled {
         })
     }
 
-    fn fits(&self, mass: &Mass) -> bool {
+    fn is_sized(&self, mass: &Mass) -> bool {
         let [low, high] = mass.bounds();
         let (x, y) = (high[0] - low[0], high[1] - low[1]);
         mass.skins.len() <= FACES
@@ -352,13 +412,14 @@ impl Styled {
     }
 
     /// One step on from a building with these cuts, open at these joints.
-    /// `whole` is the source it still is.
+    /// It began as the source `base`, and `whole` is the source it still is.
     fn way(
         &self,
         luck: &mut Luck,
         cuts: &Cuts,
         found: &[Chunk],
         joints: &[Joint],
+        base: usize,
         whole: Option<usize>,
     ) -> Option<Way> {
         let repeat = |c: &Chunk, times: u32| Way {
@@ -403,11 +464,11 @@ impl Styled {
         let own = ends(cuts);
         let (tops, sides): (Vec<End>, Vec<End>) =
             own.into_iter().partition(|e| e.place.axis == Axis::Z);
-        let tops = self.joins(luck, tops, whole);
-        let sides = self.joins(luck, sides, whole);
+        let tops = self.joins(luck, tops, base, whole);
+        let sides = self.joins(luck, sides, base, whole);
         let mut kinds = [
             // What is open has to be closed first.
-            (12.0, self.attached(joints)),
+            (12.0, self.attached(joints, base)),
             (3.0, bays),
             (3.0, storeys),
             (3.0, wings),
@@ -425,8 +486,15 @@ impl Styled {
     }
 
     /// Ends, wings and tops of the style's structures that are cut the same
-    /// as one of `own`.
-    fn joins(&self, luck: &mut Luck, own: Vec<End>, whole: Option<usize>) -> Vec<Way> {
+    /// as one of `own`. One of another level than the base has to match in
+    /// its materials too, all the way round.
+    pub(crate) fn joins(
+        &self,
+        luck: &mut Luck,
+        own: Vec<End>,
+        base: usize,
+        whole: Option<usize>,
+    ) -> Vec<Way> {
         let mut pairs: Vec<(End, usize, Transform, End)> = Vec::new();
         for here in luck.some(own, LOOKED) {
             let long = here.section.long;
@@ -463,7 +531,12 @@ impl Styled {
             };
             let moved = placed(&turn, axis, here.place.at - laid.at, by);
             let itself = whole == Some(s) && turn == Transform::default();
-            if meeting.material > CHANGES || (itself && length(moved.offset) < SIDE) {
+            let changes = if self.sources[base].is_beside(&self.sources[s]) {
+                CHANGES
+            } else {
+                FOREIGN
+            };
+            if meeting.material > changes || (itself && length(moved.offset) < SIDE) {
                 continue;
             }
             out.push(Way {
@@ -483,8 +556,10 @@ impl Styled {
         out
     }
 
-    /// Structures that are open where this one is, at a joint of its size.
-    fn attached(&self, joints: &[Joint]) -> Vec<Way> {
+    /// Structures of the base's level that are open where this one is, at a
+    /// joint of its size.
+    pub(crate) fn attached(&self, joints: &[Joint], base: usize) -> Vec<Way> {
+        let base = &self.sources[base];
         let mut out = Vec::new();
         for here in joints {
             let Some(axis) = Axis::ALL
@@ -493,7 +568,11 @@ impl Styled {
             else {
                 continue;
             };
-            for s in self.sources.iter().filter(|s| !s.backdrop) {
+            for s in self
+                .sources
+                .iter()
+                .filter(|s| !s.backdrop && s.is_beside(base))
+            {
                 for there in s.joints.iter().filter(|j| fits(here, j)) {
                     for turn in turns() {
                         if dot(turn.vector(there.out), here.out) > -0.999 {
@@ -533,7 +612,7 @@ impl Styled {
 
     /// The joints still open after a step that stood another structure
     /// against a building.
-    fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
+    pub(crate) fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
         let Step::Attach { with, moved, .. } = step else {
             // A cut moves or takes what a joint was at.
             return Vec::new();
@@ -553,31 +632,33 @@ impl Styled {
         all.filter(is_open).collect()
     }
 
-    /// The best `count` of what was tried, no two alike, spread over the
-    /// structures they began as.
+    /// The best `count` of what was tried, no two alike whatever they began
+    /// as. The best come first; no more than [`EACH`] are from one structure
+    /// while there are others.
     pub fn best(&self, mut made: Vec<Made>, count: usize) -> Vec<Made> {
-        made.sort_by(|a, b| a.score.total_cmp(&b.score).then(a.seed.cmp(&b.seed)));
-        let bases = (0..self.sources.len())
-            .filter(|i| made.iter().any(|m| m.base == *i))
-            .count();
-        let each = count.div_ceil(bases.max(1)).max(1);
+        let by_score = |a: &Made, b: &Made| a.score.total_cmp(&b.score).then(a.seed.cmp(&b.seed));
+        made.sort_by(by_score);
+        let sides = |m: &Made| {
+            let [x, y, z] = m.judged.size;
+            [x.min(y), x.max(y), z]
+        };
         let mut out: Vec<Made> = Vec::new();
-        // First a fair share of each base, then whatever is best.
-        for most in [each, count] {
+        for most in [EACH, count] {
             let mut left = Vec::new();
             for m in made {
+                if out.len() >= count {
+                    break;
+                }
+                let (own, area) = (sides(&m), m.mass.area());
                 let same = |o: &Made| {
-                    let near = |k: usize| (o.judged.size[k] - m.judged.size[k]).abs() <= 1.0;
-                    let area = o.mass.area();
-                    o.base == m.base
-                        && (0..3).all(near)
-                        && (area - m.mass.area()).abs() <= 0.08 * area
+                    let (theirs, a) = (sides(o), o.mass.area());
+                    (0..3).all(|k| (own[k] - theirs[k]).abs() <= ALIKE * (1.0 + own[k]))
+                        && (area - a).abs() <= ALIKE * area
                 };
                 if out.iter().any(same) {
                     continue;
                 }
-                let of = out.iter().filter(|o| o.base == m.base).count();
-                if out.len() < count && of < most {
+                if out.iter().filter(|o| o.base == m.base).count() < most {
                     out.push(m);
                 } else {
                     left.push(m);
@@ -585,7 +666,7 @@ impl Styled {
             }
             made = left;
         }
-        out.sort_by(|a, b| a.score.total_cmp(&b.score).then(a.seed.cmp(&b.seed)));
+        out.sort_by(by_score);
         out
     }
 
@@ -613,13 +694,13 @@ fn turns() -> impl Iterator<Item = Transform> {
 
 /// One side of a cut, or one wing there, that can come off or go on.
 #[derive(Copy, Clone, Debug)]
-struct End<'a> {
-    place: Place,
+pub(crate) struct End<'a> {
+    pub place: Place,
     section: &'a Section,
 }
 
 /// Every end of a building. Nothing goes under it.
-fn ends(cuts: &Cuts) -> Vec<End<'_>> {
+pub(crate) fn ends(cuts: &Cuts) -> Vec<End<'_>> {
     let across = cuts.across.iter().flatten().flat_map(|section| {
         [Side::Low, Side::High]
             .into_iter()
@@ -720,7 +801,7 @@ fn like(here: &End, there: &End, turn: &Transform) -> bool {
 
 /// Where a building can be mirrored: cuts that nearly nothing leans into,
 /// each side kept in turn, and neither side next to nothing.
-fn mirrors(cuts: &[Vec<Section>; 3]) -> Vec<Way> {
+pub(crate) fn mirrors(cuts: &[Vec<Section>; 3]) -> Vec<Way> {
     let mut out = Vec::new();
     for cuts in &cuts[..2] {
         let (Some(first), Some(last)) = (cuts.first(), cuts.last()) else {
@@ -790,6 +871,21 @@ mod tests {
     }
 
     #[test]
+    fn one_that_goes_on_from_another_begins_with_its_steps() {
+        let styled = halls();
+        let wish = Wish::default();
+        let one = &many(&styled, &wish)[0];
+        let more: Vec<Made> = (0..40)
+            .filter_map(|seed| styled.attempt_from(seed, &wish, one.base, &one.steps).ok())
+            .collect();
+        assert!(!more.is_empty());
+        for m in more {
+            assert_eq!(m.base, one.base);
+            assert!(m.steps.len() > one.steps.len() && m.steps.starts_with(&one.steps));
+        }
+    }
+
+    #[test]
     fn what_is_asked_for_comes_first() {
         let styled = halls();
         let wish = Wish {
@@ -809,11 +905,54 @@ mod tests {
         let mut luck = Luck::new(3);
         let mut sides = ends(&styled.studies[0].cuts);
         sides.retain(|e| e.place.axis != Axis::Z);
-        let ways = styled.joins(&mut luck, sides, Some(0));
+        let ways = styled.joins(&mut luck, sides, 0, Some(0));
         assert!(!ways.is_empty());
         for way in ways {
             let (_, seams) = apply(&styled.sources[0].mass, &way.step, &styled.sources).unwrap();
             assert!(seams[0].open <= CLOSED, "{:?}", way.step);
+        }
+    }
+
+    #[test]
+    fn another_levels_end_goes_on_only_in_the_same_materials() {
+        let materials = ["stone_wall", "metal_trim"].map(|n| Material::new(n, false));
+        let of = |level: &str, trim: bool| {
+            let mut other = hall(5);
+            for s in &mut other.skins {
+                // The pilasters' fronts and the wall between them.
+                let is_front = s.points().iter().all(|p| p[1] <= 0.0);
+                s.material = u16::from(trim && is_front && s.points()[0][2] == 0.0);
+            }
+            let sources = vec![
+                source("hall-1", hall(3)),
+                Source {
+                    levels: vec![level.into()],
+                    ..source("hall-2", other)
+                },
+            ];
+            let styled = Styled::new(sources, materials.to_vec());
+            let mut sides = ends(&styled.studies[0].cuts);
+            sides.retain(|e| e.place.axis != Axis::Z);
+            let ways = styled.joins(&mut Luck::new(3), sides, 0, Some(0));
+            let theirs = |w: &&Way| matches!(&w.step, Step::Join { with, .. } if with == "hall-2");
+            ways.iter().filter(theirs).count()
+        };
+        assert!(of("elsewhere", false) > 0);
+        assert_eq!(of("elsewhere", true), 0);
+    }
+
+    #[test]
+    fn the_best_are_never_the_same_twice() {
+        let styled = halls();
+        let made = many(&styled, &Wish::default());
+        let twice: Vec<Made> = made.iter().chain(&made).cloned().collect();
+        let best = styled.best(twice, 12);
+        assert!(best.len() > 1 && best.windows(2).all(|w| w[0].score <= w[1].score));
+        for (i, a) in best.iter().enumerate() {
+            for b in &best[i + 1..] {
+                let long = |m: &Made| m.judged.size[0].max(m.judged.size[1]);
+                assert!((long(a) - long(b)).abs() > 0.1 || a.mass.area() != b.mass.area());
+            }
         }
     }
 
@@ -865,7 +1004,7 @@ mod tests {
         assert!(styled.studies[0].judged.holes > 10.0);
 
         let joints = &styled.sources[0].joints;
-        let ways = styled.attached(joints);
+        let ways = styled.attached(joints, 0);
         assert!(!ways.is_empty());
         let (whole, seams) =
             apply(&styled.sources[0].mass, &ways[0].step, &styled.sources).unwrap();

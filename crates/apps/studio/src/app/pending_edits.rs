@@ -86,8 +86,6 @@ pub enum PendingEdit {
     /// The map's world edited over its source while the open map holds no
     /// `wrld` tag (`EnvState::world_source_draft`), as [`PendingEdit::Clouds`].
     World { map: String, package: String },
-    /// A water height typed and not yet entered.
-    WaterHeight { id: String },
     /// A tab's own edits, asked about as the tab closes ([`Scope::Doc`]).
     Doc(Doc),
 }
@@ -152,7 +150,6 @@ impl PendingEdit {
             Self::Environment { map } => format!("Time of day · {map}"),
             Self::Clouds { map, package } => format!("Clouds · {map} · {package}"),
             Self::World { map, package } => format!("World · {map} · {package}"),
-            Self::WaterHeight { id } => format!("Water height · {id}"),
             // The playlist file by name: what Save writes and Discard drops.
             Self::Doc(Doc::Playlists) => match app.hoppers.path().and_then(|p| p.file_name()) {
                 Some(file) => format!("{} · {}", app.doc_title(Doc::Playlists), file.to_string_lossy()),
@@ -402,9 +399,6 @@ impl App {
             if let Some(item) = env.world_source_draft() {
                 out.push(PendingEdit::World { map: map.clone(), package: item.package() });
             }
-        }
-        if let Some((id, _)) = &self.water.height_draft {
-            out.push(PendingEdit::WaterHeight { id: id.clone() });
         }
         if scope == Scope::Exit {
             out.extend(self.draft_rows());
@@ -737,20 +731,6 @@ impl App {
                     _ => super::world_tag::save(self).map(|_| ()),
                 }
             }
-            PendingEdit::WaterHeight { id } => match self.water.height_draft.take() {
-                Some((d, v)) if d == *id => {
-                    let done = self.desk_mut().water_set(id, None, Some(v), None);
-                    if done.is_err() {
-                        // Kept, so its row stays and says why.
-                        self.water.height_draft = Some((d, v));
-                    }
-                    done
-                }
-                other => {
-                    self.water.height_draft = other;
-                    Ok(())
-                }
-            },
         }
     }
 
@@ -875,7 +855,6 @@ impl App {
                     self.error(format!("The world draft was not put back: {why}"));
                 }
             }
-            PendingEdit::WaterHeight { .. } => self.water.height_draft = None,
             PendingEdit::Doc(doc) => self.discard_doc_edits(*doc),
         }
     }
@@ -934,7 +913,6 @@ impl App {
                 };
                 self.env_tab_show(tab)?;
             }
-            PendingEdit::WaterHeight { .. } => self.bring_tool_forward(ToolKind::Scenario),
             PendingEdit::Script(key) => return self.reveal_script_draft(key),
             PendingEdit::Draft(draft) => return self.review_draft(draft),
             PendingEdit::Doc(doc) => self.focus_tab(*doc),

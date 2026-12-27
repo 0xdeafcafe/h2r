@@ -238,6 +238,16 @@ error (`scenario: unknown field ...`) and every field is optional.
   `pickup` or `drop` of an objective sets or clears its carrier. A zone
   that living players of one team alone are inside is held by it, which
   is what `ticks_held(zone, team)` counts.
+- `expect` makes it a test: `{"scores": {"0": 3}, "teams": {"0": 3},
+  "ended": true, "calls": {"spawn_objective": 2}}`, each part optional.
+  A miss prints `FAIL <file>:<line>: player 0 scored 2, not 3` with the
+  line of the handler behind it, and the exit status is 1. With no
+  `expect`, a run with no script error passes (`rules::expect`).
+- Keep a script's scenarios in `scenarios/` beside it, named for it:
+  `my_mode_steal.json` is `my_mode.rules`'s. Studio's Game types screen
+  lists and runs those, the built-in's own for a built-in
+  (`rules::builtin::scenarios`), and compares a `.expected` printout
+  beside one.
 - Output: `tick N: K calls`, the final player rows (team, score, lives,
   alive), team scores, then `result:` one of `the round was still running`,
   `the script ended the round at tick T`, or `script error <kind> at tick
@@ -457,7 +467,7 @@ a game plays of it:
   `death`, `enter`, `leave`, `arrive`, `damage`, `pickup`, `drop`, `press` and `squad_dead`;
   reads only scores, kills, deaths, `alive`, `team_of`, `lives`,
   `round_time_left`, `is_objective`, `carrier_of`, the label reads,
-  `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and the three biped reads; makes only `place_squad`, `drop_squad` (by the class's drop ship, on a map whose kit parks it), `hunt` and `erase_squad` (on a map with a Firefight kit, 32 actors alive at most), `score`, `end_round`, `next_round`, `set_lives`,
+  `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive`, `level_squad` and the three biped reads; makes only `place_squad`, `drop_squad` (by the class's drop ship, on a map whose kit parks it), `hunt` and `erase_squad` (on a map with a Firefight kit, 32 actors alive at most), `spawn_squad` and `order_squad` (a squad and an order the level itself has, by name, with no kit), `score`, `end_round`, `next_round`, `set_lives`,
   `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `set_time_of_day` and `reset_time_of_day` (the sun's hour on every machine), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
   (a team's spawn rule, read at each spawn), `set_checkpoint` (each player

@@ -181,6 +181,7 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     let tag = Cargo::Tag { path: "objects\\rock".into(), class: "scen".into() };
     assert!(matches!(load(&tag), Some(Load::Tag(Payload::Tag(asset))) if asset == "tag:scen:objects\\rock"));
     assert!(matches!(load(&Cargo::Thing("place:weapons:2".into())), Some(Load::Copy(BlockKind::Weapons, 2))));
+    assert!(matches!(load(&Cargo::Structure("tower".into())), Some(Load::Structure(key)) if key == "tower"));
     assert!(load(&Cargo::Colour([0.0; 3])).is_none());
 }
 
@@ -191,4 +192,148 @@ fn every_tool_says_what_the_next_press_does() {
         assert!(hand.status(&app).hint.ends_with('.'), "{}", hand.name());
         assert!(!hand.does().is_empty() && !hand.does().ends_with('.'), "{}", hand.name());
     }
+}
+
+/// A thing the game says is under the pointer, with no tag behind it that
+/// the invented level holds.
+fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord {
+    let mut v = serde_json::json!({
+        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5],
+    });
+    v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn properties_is_the_level_until_something_is_picked() {
+    world("world-properties-level", |h, app| {
+        for part in ["###level-itself", "###level-size", "###level-faces", "###level-game-types", "###level-file"] {
+            assert!(h.scene.find(&format!("pane-world-properties>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-properties>###level-file");
+        assert!(h.scene.find("pane-world-properties>###level-scenario").is_ok(), "the file opens");
+        app.dispatch(Action::Select(Some((BlockKind::Scenery, 0))));
+        frames(h, app, 3);
+        assert!(h.scene.find("pane-world-properties>###level-itself").is_err());
+    });
+}
+
+#[test]
+fn a_picked_piece_says_what_it_is_its_material_and_what_is_under_it() {
+    world("world-properties-piece", |h, app| {
+        let light = drawn("light", serde_json::json!({"definition": "objects\\lamp", "source": "effect"}));
+        let decal = drawn("decal", serde_json::json!({"definition": "decals\\scorch"}));
+        app.select_world_pick(decal, vec![light]);
+        frames(h, app, 3);
+        for part in ["###piece", "###piece-kind", "###piece-tag", "###piece-go"] {
+            assert!(h.scene.find(&format!("pane-world-properties>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-properties>###piece-geometry").is_err(), "a decal has no shape to change");
+        press(h, app, "pane-world-properties>###piece-under-0");
+        let picked = app.world_picked().expect("the one under it is picked");
+        assert_eq!(picked.record.kind, "light");
+        assert_eq!(picked.under.len(), 1, "and the first is under it");
+        assert!(h.scene.find("pane-world-properties>###piece-made-by").is_ok());
+        press(h, app, "pane-world-properties>###piece-go");
+        assert_eq!(app.session.camera().target, [1.0, 2.0, 0.5]);
+    });
+}
+
+#[test]
+fn the_structure_is_worked_on_from_its_row_and_left_from_the_status_bar() {
+    world("world-structure", |h, app| {
+        press(h, app, "pane-world-level>###level-structure");
+        assert!(app.world.structure);
+        press(h, app, "##status-row>###world-structure");
+        assert!(!app.world.structure);
+        assert!(h.scene.find("##status-row>###world-structure").is_err());
+    });
+}
+
+#[test]
+fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
+    world("world-water", |h, app| {
+        press(h, app, "strip-world>##water");
+        assert!(h.scene.find("win:pane-world-water").is_ok());
+        assert!(h.scene.find("tools-world>###water-new-style").is_ok());
+        assert!(h.scene.find("pane-world-water>###water-look").is_ok(), "the next sheet's look");
+        app.desk_mut().water_add(None, [0.0, 0.0, 4.0, 2.0], 1.5, None, None).unwrap();
+        frames(h, app, 2);
+        press(h, app, "pane-world-water>###waters-water-1");
+        assert_eq!(app.water.selected.as_deref(), Some("water-1"));
+        for part in ["###water-height", "###water-go", "###water-remove"] {
+            assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-water>###water-remove");
+        assert!(app.water.doc().surfaces.is_empty());
+        press(h, app, "strip-world>##path");
+        assert!(h.scene.find("win:pane-world-path").is_ok());
+        assert!(h.scene.find("win:pane-world-water").is_err(), "the pane goes with its tool");
+    });
+}
+
+const PROPERTIES: &str = "pane-world-properties";
+
+/// Types `words` into the number `id` of Properties.
+fn type_in(h: &mut Headless, app: &mut App, id: &str, words: &str) {
+    h.step(app, &Step::Click(format!("{PROPERTIES}>{id}"), Button::Double)).unwrap();
+    h.step(app, &Step::Type(words.into())).unwrap();
+    h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+fn position(app: &App, kind: BlockKind, index: usize) -> [f32; 3] {
+    app.session.scenario().unwrap().get(kind, index, "position").unwrap().as_vec3().unwrap()
+}
+
+#[test]
+fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
+    world("world-placed", |h, app| {
+        app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
+        frames(h, app, 3);
+        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("win:##world-properties").is_err(), "the old inspector is not for a placement");
+        let was = position(app, BlockKind::NetgameFlags, 0);
+        type_in(h, app, "##placed-position-2", "7.5");
+        assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
+        press(h, app, &format!("{PROPERTIES}>##placed-position-mark"));
+        assert_eq!(position(app, BlockKind::NetgameFlags, 0), was);
+    });
+}
+
+#[test]
+fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
+    world("world-placed-many", |h, app| {
+        let two = [(BlockKind::Weapons, 0), (BlockKind::Weapons, 1)];
+        app.dispatch(Action::SelectMany(two.to_vec()));
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PROPERTIES}>##placed-next")).is_err(), "several have no next one");
+        let before = two.map(|(k, i)| position(app, k, i));
+        type_in(h, app, "##placed-position-2", "4");
+        let after = two.map(|(k, i)| position(app, k, i));
+        for (was, now) in before.iter().zip(&after) {
+            assert_eq!(*now, [was[0], was[1], 4.0], "the one axis, of each");
+        }
+        app.dispatch(Action::Undo);
+        assert_eq!(two.map(|(k, i)| position(app, k, i)), before, "one step of Undo");
+    });
+}
+
+#[test]
+fn a_volume_is_worked_on_in_the_same_pane() {
+    world("world-volume", |h, app| {
+        app.dispatch(Action::SelectVolume(Some(0)));
+        frames(h, app, 3);
+        assert_eq!(app.session.selected_volume(), Some(0));
+        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-uses"] {
+            assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
+        }
+        let size = |app: &App| app.session.volumes().unwrap().triggers[0].frame.size;
+        let was = size(app);
+        type_in(h, app, "##volume-size-2", "3");
+        let now = size(app);
+        assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
+    });
 }

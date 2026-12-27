@@ -29,7 +29,7 @@ change the list cannot show is refused.
 
 | Part | Choices |
 | --- | --- |
-| Trigger | enters or leaves an area (any player, a team, anything, one object); squad down; squad below n; switch pressed (by a team); object destroyed; timer; objective set; round start |
+| Trigger | enters or leaves an area (any player, a team, anything, one object); squad down; squad below n; switch pressed (by a team); object destroyed; timer; objective set; round start; another event starts it |
 | Conditions, all must hold | squad below or at least n; players in an area; object still standing; another event has or has not happened; a chance in a hundred; a test in the rules language |
 | Delay | a time; the trigger is not heard again while it runs |
 | How often | once, once a round, each time |
@@ -46,7 +46,7 @@ change the list cannot show is refused.
 | object destroyed | yes | yes | a poll of `object_health` in `on tick` |
 | objective set | yes | yes | a one-tick timer the setting action starts |
 | switch pressed | yes | yes | `on press` |
-| squad down, squad below, squad counts | yes | yes, on a map with a Firefight kit | `on squad_dead`, a poll of `squad_alive` |
+| squad down, squad below, squad counts | yes | yes, for the level's own squads and a Firefight kit's | `on squad_dead`, a poll of `squad_alive` |
 | open or close a door | yes | yes: the map's own door by its machine, any other object by putting it out of the way | `set_open` |
 | lock a door, take its lock off | yes | yes | `set_open`, `set_locked` and a flag each opening event reads |
 | send a lift part of the way, 0 to 100 in a hundred | yes | yes: the map's own machines | `set_position` |
@@ -55,13 +55,18 @@ change the list cannot show is refused.
 | music, a sound | yes | yes, when the map has the tag | `music`, `music_stop`, `sound_to_all`, `sound_at` |
 | set the time of day | yes | yes | `set_time_of_day`, `reset_time_of_day` |
 | remove an object | yes | yes | `delete` |
-| spawn a squad or a wave, remove a squad | yes | yes, on a map with a Firefight kit | `place_squad`, `erase_squad` |
+| spawn a squad of the level's own, with an order or without | yes | yes, when the level has the squad and the order | `spawn_squad`, `order_squad` |
+| give a squad an order of the level's | yes | yes, when the level has it | `order_squad` |
+| spawn a squad or a wave of the Firefight kit | yes | yes, on a map with a kit | `place_squad` |
+| remove a squad | yes | yes | `erase_squad` |
 | script lines | yes | what they call | themselves |
 | a squad by drop ship | yes | yes, on a map whose Firefight kit parks the class's ship | `drop_squad` |
 | title | yes | yes | `title` |
 | checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
 | damage an object | yes | yes | `damage` |
 | cinematic | yes | yes, when the map has it and it changes only the picture | `play_cinematic` |
+| start another event, at once or later | yes | yes | a timer of the started event, `gate_opens_start = 5s` |
+| wait, between two actions | yes | yes | a timer of the event, and a handler that goes on |
 
 Everything a list can hold runs in a match:
 `crates/extensions/game-rules/src/rules/runtime/tests/events.rs` holds the
@@ -98,6 +103,9 @@ on timer(gate_opens_wait) {
 - Names stay in comments: the kind, the word and the name the level or the
   list has. A word is the name's letters and digits, with a number when the
   script round the block has that word (`Words`).
+- A squad of the level's own has a comment alone,
+  `// own_squad hall_elites "hall_elites"`: each line that uses it has its
+  name, `level_squad("hall_elites")`.
 - `requires` lists only what the script does not ask for already, and a
   thing the script has its own label for uses that label.
 - Several events answer one trigger with a handler each, which run in the
@@ -106,6 +114,23 @@ on timer(gate_opens_wait) {
 - Script lines that would read as something else stand between
   `// script` and `// script end`. Indentation inside them is the
   writer's; line breaks and comments are kept.
+
+### One thing after another
+
+| To have | Use | Written as |
+| --- | --- | --- |
+| the actions under a point come later | `Wait` | `gate_opens_then1 = 3s`, and the rest in `on timer(gate_opens_then1)` |
+| another event happen next, with its own conditions and how often | `Start`, to an event whose trigger is `Started` | `reward_start = 5s`, heard by `on timer(reward_start)`; `1t` for at once |
+
+- An event is not heard again between its start and the last of its actions.
+- A `Start` of an event that is about to start waits from the later time.
+- An event starts itself again only with a time to wait.
+- The player who set an event off is known after its waits, and the rest of
+  the event does not happen when that player has left. A started event has
+  no player.
+- A new round forgets what is waiting. A started event's timer is declared
+  and reset over every event, so one that starts it as the round starts does
+  so after the reset.
 
 ### Names of the level
 
@@ -120,10 +145,23 @@ the one of an open scenario, below.
 | `Machine` | a door or a lift of the map | open, close, lock and send it part of the way; and what it may do with an object, but for Move |
 | `Object` | a switch, a crate, a vehicle | move, damage and remove it, and use it as a barrier with a door's actions |
 | `Area` | a trigger volume, or a netgame flag's area | hear who enters and leaves, and move or sound something there |
-| `Squad` | a squad, by its slot | spawn, count and remove it |
+| `LevelSquad` | a squad the level's maker placed, by its name | spawn it as the level has it, give it an order, count and remove it |
+| `Squad` | a squad of the Firefight kit, by its slot | spawn a class of the kit in it at a place, give it an order, count and remove it |
 | `SquadPlace` | many things of one label | place a squad at them, in turn by its slot |
 
-A squad is placed at an object, a machine or an area too.
+A squad of the kit is placed at an object, a machine or an area too. One of
+the level's own stands at its own starting locations, so a list says neither
+who comes nor where:
+
+```text
+{"spawn_squad": {"squad": "hall_elites", "order": "hold_hall"}}
+  spawn_squad(level_squad("hall_elites")); order_squad(level_squad("hall_elites"), "hold_hall")
+```
+
+With no order it goes by the one the squad has in the level. An order is
+found by its name too, and `Resolver::has_order` says whether the level has
+it. How the host brings the squad out is
+[rules-engine-host.md](rules-engine-host.md), "The host runtime", "Squads".
 
 A person picks "move" and names the thing. `Action::moving` then gives Go to
 for a machine, to the end of its way, and Move for the rest. A Move of a
@@ -146,7 +184,9 @@ with (`forge_doc::labelled`):
 | two things or more of one label | the same | `SquadPlace` |
 | a squad `ff_slot_00` to `ff_slot_15` of the Firefight kit | `ff_slot_00` | `Squad(0)` |
 | a trigger volume that moves with an object, switches the level's parts, has no size or has the name of another thing | not offered | none: `Resolver::why_not` says why |
-| another squad, a squad group, a device group, a name with a character no label has | not offered | the same |
+| any other squad with a starting location | its name | `LevelSquad` |
+| a squad with no starting location, one the kit keeps for itself (`ff_class_`), one with the name of a squad before it | not offered | `Resolver::why_not` says why |
+| a squad group, a device group, a name with a character no label has | not offered | the same |
 
 A thing with no name is not in the list. A name that is not offered is a
 finding that says what it is:
@@ -228,10 +268,12 @@ host alone, so it ends when the host leaves:
 - Damage is a part of a full body, 1 to 100 in a hundred, and leaves the
   shield. A player's health starts to come back, as after any wound. An
   object with no health is refused in the game's log.
-- Squads come from the map's Firefight kit: its classes, its 16 slots. A
-  map with no kit, or without a class the list names, does not start the
-  script and says which. A match holds 32 actors at once, so a wave is at
-  most 32 and one past what is alive is refused in the game's log.
+- A squad `ff_slot_` is of the map's Firefight kit, with its classes and its
+  16 slots. A map with no kit, or without a class the list names, does not
+  start the script and says which. A match holds 32 actors at once, so a wave
+  is at most 32 and one past what is alive is refused in the game's log.
+- A list names at most 16 of the level's own squads. One comes out with its
+  Normal count. A drop ship brings only the kit's.
 - A cinematic is named by its script: 1 to 31 letters, digits, `_` and `-`,
   a letter first. The match goes on under it. Players cannot move while it
   plays and can be hurt, and every shot in the air is gone as it starts.
@@ -249,7 +291,7 @@ host alone, so it ends when the host leaves:
 - The game holds no names of trigger volumes, so the host reads them from the
   map's file. A list that names one does not start where the file cannot be
   read.
-- A spawned squad guards where it stands and fights what it sees. A script
+- A squad of the kit guards where it stands and fights what it sees. A script
   line `hunt(squad(w))` sends it at the players.
 
 ## Not verified

@@ -148,31 +148,18 @@ The foot opens unnamed, reserved and padding rows.
 
 ### The tag document grid
 
-The page of a tag kind's own editor, and of its Live and Changes, stands on one
-grid; its form is the [Tag screen](design/tags.md) (`ui/tags/grid.rs`, its
-constants public for a tab's own content to fit to): three docked bands,
-one left edge, one row height, one gap scale, the Sheet row's label and
-value rules, and the aside's one width.
+The page of a tag kind's own editor (a sound, a picture, a level) stands on
+one grid; the other tags are the [Tag screen](design/tags.md)'s
+(`ui/tags/grid.rs`, its constants public for a tab's own content to fit to):
+three bands, one left edge, one row height, one gap scale, and the Sheet
+row's label and value rules.
 
 ```text
  EDGE 12                                                              EDGE 12
 A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
-B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
-D├──────────────────── the kind's editor ───────────────────┬1┬──── aside 320 ────┐  one top edge
- │                                                          │ │Preview ────────── ⟩│
- │                                                          │ │ well, Links        │
-```
-
-Folded, the aside is a rail 40 wide (`layout::RAIL`) at the right edge.
-
-```text
-├───────────────────────── the kind's editor ──────────────────────────┬1┬40┐
-│                                                                      │ │ ⟨│  unfold
-│                                                                      │ │ ◉│  preview (a sound: its player)
-│                                                                      │ │ ⋔│  Links
-│                                                                      │ │ ≡│  History
-└──────────────────────────────────────────────────────────────────────┴─┴──┘
+B│Wave   Tag data   Bytes   Live ●   Changes ● 3                                                 │ TABS_H 32
+D│ the kind's editor                                                                              │
 ```
 
 | Measure | Value | Name |
@@ -180,18 +167,14 @@ Folded, the aside is a rail 40 wide (`layout::RAIL`) at the right edge.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 572 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
 | Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
-| Aside gaps | 4 between rows, 8 below the head | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
-| Aside, folded | 320 (400 wide), rail 40 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
 |---|---|
 | Edge | The head's kind tile, first tab, and leftmost pane start at `grid::EDGE`. |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
-| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| D, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The editor takes what the aside leaves |
-| Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 40 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a 36 pt step between icons; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
+| B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). Changes is the tag's form with the [Changes pane](tag-fields.md#changes) in front |
+| D, body | The kind's editor, whole |
 | Rows | [Sheet rows](#the-sheet-row) are 20 apart in Tag data with fields 18 high |
 
 Section counts sit on the section head.
@@ -285,7 +268,7 @@ and right edges.
 | Part | Rule |
 |---|---|
 | Column | `dock::column` uses a 12 × 8 pt inset. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, the tag library's strip (`LibraryState::STRIP`) and the tag page's folded aside (`tags::layout::RAIL`) are it too |
+| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 36 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, and the tag library's strip (`LibraryState::STRIP`) are it too |
 | Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
 
 ## Scrub bar
@@ -338,7 +321,8 @@ same height on each page.
 
 ## Drawer panels
 
-Console, Problems, Output, Changes and Review use `ui/controls/drawer.rs`
+Pages that are not made from the [component kit](component-kit.md) yet
+(Changes, Imports, Extract, Games, Devices) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
@@ -348,7 +332,7 @@ under neighbouring heads and leave 8 pt before the body. The Imports
 page and [Level pane](frame.md#the-level-pane) share these rows.
 
 ```text
-⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
+⚠ Changes (3)  3 errors           [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
 ──────────────────────────────────────────────────────────────────────────────────────────
  Checks 1 ─────────────────────────────────────────────────────────────────────────────
 ▌⚠  Image missing                                                        UI · screen/0
@@ -380,18 +364,32 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 
 | Pattern | Rule | Examples |
 |---|---|---|
-| Two panes side by side | Both heads share a height, so their rules line up. A pane that shows one of several views heads them as its title (`drawer::head_tabs`): the glyph, then the views, the current one Medium with the accent underline, its first word where a title starts | Console's Log and Terminal |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Review and Jobs; Devices and Imports |
-| One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
-| Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
+| Two panes side by side | Both heads share a height, so their rules line up | Imports |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Devices and Imports |
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
-| A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
-A panel's tab and its word at the window's edge end in the head's count. Code:
-`ui/shell/window_panes.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
-`ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
-`ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
-(`log_window`).
+Code: `ui/controls/drawer.rs`, `ui/imports_page.rs`, `ui/changes_page.rs`.
+
+## Foot panes
+
+Problems, Output, Changes, Review, Console and Chat
+([what each holds](frame-content.md#the-panes-at-the-foot)) are made from
+the [component kit](component-kit.md). The dock draws the title and the tabs;
+a pane never repeats its name.
+
+| Part | Call | Rule |
+|---|---|---|
+| Tools | `bar::pane_tools` | One row, `PANE_TOOLS` high. What narrows the list and what acts on the picked row at the left, what acts on all of it at the right |
+| List | `Row::list`, `findings::Finding` | One row a line, its icon first. What it is about is at its right end |
+| A list and its item | two `touch::scroll`s, a 1 pt line between | The list at the left, a third of the pane at most. The item beside it scrolls alone |
+| Log | `lines::list`, `lines::line` | Lines touch, so a picked run is one band. The time has a column of its own. One Copy: **Copy 3 lines** while lines are picked, else **Copy all**. A click on the one line picked, or Escape, lets the pick go |
+| Empty | `states::pane`, `feedback::empty` | One state for the pane, in its middle: icon, words, what fills it and at most one button |
+| A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
+
+A pane's tab and its word at the window's edge end in its count
+(`drawer::mark`). Code: `ui/shell/window_panes.rs`, `ui/problems.rs`,
+`ui/review.rs`, `ui/console.rs`, `ui/console/output.rs`,
+`ui/console/log.rs`, `ui/console/events.rs`, `ui/play/waiting.rs`.
 
 ## Toolbar controls
 

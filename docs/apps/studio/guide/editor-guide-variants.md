@@ -270,7 +270,7 @@ from your computer: you publish it to your server. So the tool is for
 Live admins: sign in to Live as an admin account in **Tools >
 Live account**, which then shows **Playlists**. Signed out, or signed in as an
 account that isn't an admin, there is no such row and no
-`Open editor: Playlists` in the command bar, `--hopper` opens nothing,
+`Open editor: Playlists` in the command pane, `--hopper` opens nothing,
 and agents get `not_admin` from every `playlist.*` call and from opening
 the page.
 
@@ -335,7 +335,7 @@ the preset list, with **Open a disc or scenario...**.
 4. Reorder entries with the arrows, copy one, or remove one. A playlist
    has between 1 and 100 entries.
 5. Click **Save** (Cmd+S) in the document header to write a playlist
-   item. Use the command bar's **Export playlist file...** for a standalone
+   item. Use the command pane's **Export playlist file...** for a standalone
    copy.
 
 If something isn't valid (an empty title, say), it's listed in red under

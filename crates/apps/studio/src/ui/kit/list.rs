@@ -267,7 +267,7 @@ impl<'a> BlockList<'a> {
 
     fn rows(&self, ui: &Ui, picked: &mut Picked) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
-        let w = form::section_width(ui, form::depth());
+        let w = form::section_width(ui);
         if self.count == 0 {
             text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, w, t::DIM, "No entries");
             end_at(ui, [x, y + size::ROW]);

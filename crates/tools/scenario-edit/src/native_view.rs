@@ -24,7 +24,7 @@ use native_render::model::{Model, NodeMatrix};
 use native_render::model_gpu::GpuModels;
 use native_render::program::{GAME_VIEW_GIVEN, ViewFog, ViewInputs};
 use native_render::stage_images::{StageDecoder, StageImages};
-use native_render::world::{LightmapKey, Owner, World, keep_draws};
+use native_render::world::{LightmapKey, Owner, World, WorldDraw, WorldVertex, keep_draws};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -348,6 +348,57 @@ impl LevelLights {
     pub fn at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
         NativeLoad::level_light(&self.0, p)
     }
+
+    /// The highest floor under `p`, as the game samples it for an object.
+    pub fn sample(&self, p: [f32; 3]) -> Option<FloorSample> {
+        let floors = self.0.iter().filter_map(|load| load.floor_sample(p));
+        floors.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, floor)| floor)
+    }
+}
+
+/// A floor as the game samples it to light an object: colours as they are
+/// stored, 0 to 1, with no conversion to linear light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FloorSample {
+    /// The lightmap page's texel.
+    pub page: [f32; 3],
+    /// The base map's texel, as fine as the load holds it.
+    pub base: [f32; 3],
+    /// The lighting vector: toward the light, longer the more of the light
+    /// comes from one way.
+    pub way: [f32; 3],
+}
+
+/// Where a ray down from an object meets the level
+/// ([`NativeLoad::floor_under`]).
+struct Floor<'a> {
+    z: f32,
+    draw: &'a WorldDraw,
+    page: &'a Image,
+    corners: [&'a WorldVertex; 3],
+    /// How much of each corner is at the point.
+    shares: [f32; 3],
+}
+
+impl Floor<'_> {
+    fn mix<const N: usize>(&self, of: impl Fn(&WorldVertex) -> [f32; N]) -> [f32; N] {
+        let each = self.corners.map(of);
+        std::array::from_fn(|k| (0..3).map(|c| self.shares[c] * each[c][k]).sum())
+    }
+
+    /// The page's texel, as stored.
+    fn page_texel(&self) -> [u8; 3] {
+        nearest(self.page, self.mix(|v| v.lightmap_uv).map(|v| v.clamp(0.0, 1.0)))
+    }
+}
+
+/// The texel of `image` at `uv`, each 0 to 1. The image is not empty.
+fn nearest(image: &Image, uv: [f32; 2]) -> [u8; 3] {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let x = ((uv[0] * w as f32) as usize).min(w - 1);
+    let y = ((uv[1] * h as f32) as usize).min(h - 1);
+    let at = (y * w + x) * 4;
+    [0, 1, 2].map(|k| image.rgba[at + k])
 }
 
 /// A texel of a retail lightmap page ([`NativeLoad::page_at`]).
@@ -363,6 +414,12 @@ pub struct PageAt {
 }
 
 impl NativeLoad {
+    /// The screen fog's ramp ([`NativeLayers::fog_ramp`]); `ramp_unread` for a
+    /// load with no layers.
+    pub fn fog_ramp(&self) -> Result<&Image, String> {
+        self.layers.as_ref().ok_or("ramp_unread")?.fog_ramp()
+    }
+
     /// Load BSP `index` of the scenario with its base maps and pages.
     pub fn read<R: Read + Seek>(
         map: &mut Map<R>,
@@ -688,6 +745,7 @@ impl NativeLoad {
     fn floors(&self) -> Self {
         let world = self.drawn();
         let mut floors = Self::new(self.bsp, World::default(), HashMap::new(), self.pages.clone());
+        floors.base = self.base.clone();
         floors.world = World {
             vertices: world.vertices.clone(),
             indices: world.indices.clone(),
@@ -702,8 +760,31 @@ impl NativeLoad {
         loads.iter().filter_map(|l| l.floor_light(p)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, light)| light)
     }
 
+    /// The floor's height, its light as the surface is lit, and the way it
+    /// comes from.
     fn floor_light(&self, p: [f32; 3]) -> Option<(f32, ([f32; 3], [f32; 3]))> {
-        use crate::scene::{FLOOR_ABOVE, FLOOR_BELOW, barycentric_xy, lightmap_light, srgb_to_linear};
+        use crate::scene::{lightmap_light, srgb_to_linear};
+        let floor = self.floor_under(p)?;
+        let light = lightmap_light(floor.page_texel().map(srgb_to_linear));
+        Some((floor.z, (light, floor.mix(|v| v.lighting))))
+    }
+
+    /// The floor's height, and what the game samples of it. A base map that
+    /// was not read is the game's middle grey.
+    fn floor_sample(&self, p: [f32; 3]) -> Option<(f32, FloorSample)> {
+        let floor = self.floor_under(p)?;
+        let stored = |texel: [u8; 3]| texel.map(|v| f32::from(v) / 255.0);
+        let base = self
+            .base
+            .get(&floor.draw.material)
+            .filter(|i| i.width > 0 && i.height > 0 && i.rgba.len() >= i.width as usize * i.height as usize * 4)
+            .map_or([0.5; 3], |image| stored(nearest(image, floor.mix(|v| v.uv).map(|v| v.rem_euclid(1.0)))));
+        Some((floor.z, FloorSample { page: stored(floor.page_texel()), base, way: floor.mix(|v| v.lighting) }))
+    }
+
+    /// The highest lightmapped floor under `p`, or just above it.
+    fn floor_under(&self, p: [f32; 3]) -> Option<Floor<'_>> {
+        use crate::scene::{FLOOR_ABOVE, FLOOR_BELOW, barycentric_xy};
         let w = self.drawn();
         let floor = self.floor.get_or_init(|| {
             let mut grid = crate::scene::FloorGrid::default();
@@ -733,16 +814,10 @@ impl NativeLoad {
             }
             best = Some((z, draw, v, b));
         }
-        let (z, draw, v, b) = best?;
-        let page = self.pages.get(&w.draws[draw].lightmap?)?;
-        let (pw, ph) = (page.width as usize, page.height as usize);
-        let uv: [f32; 2] = std::array::from_fn(|k| b[0] * v[0].lightmap_uv[k] + b[1] * v[1].lightmap_uv[k] + b[2] * v[2].lightmap_uv[k]);
-        let x = ((uv[0].clamp(0.0, 1.0) * pw as f32) as usize).min(pw - 1);
-        let y = ((uv[1].clamp(0.0, 1.0) * ph as f32) as usize).min(ph - 1);
-        let at = (y * pw + x) * 4;
-        let texel = [0, 1, 2].map(|k| srgb_to_linear(page.rgba[at + k]));
-        let way = std::array::from_fn(|k| b[0] * v[0].lighting[k] + b[1] * v[1].lighting[k] + b[2] * v[2].lighting[k]);
-        Some((z, (lightmap_light(texel), way)))
+        let (z, draw, corners, shares) = best?;
+        let draw = &w.draws[draw];
+        let page = self.pages.get(&draw.lightmap?)?;
+        Some(Floor { z, draw, page, corners, shares })
     }
 }
 

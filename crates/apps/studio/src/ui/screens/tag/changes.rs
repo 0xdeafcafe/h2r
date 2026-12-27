@@ -1,0 +1,616 @@
+//! The Changes pane (docs/apps/studio/design/tags.md, "Beside the form"):
+//! each field that differs from the game's under the tag it is of, with the
+//! old and the new value. A click goes to the field and the arrow puts it
+//! back: an unsaved value to the saved one, a saved one to the disc's, a
+//! value of the open level alone to what it is everywhere. The rows are the
+//! Changes account's (`tags::changes::records`), which the bar and Save
+//! count too.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use dear_imgui_rs::{ListClipper, Ui};
+use map::TagId;
+use serde_json::Value;
+use ::tags::registry::{Field, Kind};
+
+use crate::app::level_values::{FieldValues, Reach};
+use crate::app::tag_api;
+use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
+use crate::app::tag_doc::TagDoc;
+use crate::app::{Action, App, NavAction, TagAction, disc_values, edit_lines};
+use crate::fields::row as field_row;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Change;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::{Row, legend};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
+use crate::ui::shell::Cx;
+use crate::ui::tags::{changes as account, class, go_to};
+
+const COPY: &str = "##tag-changes-copy-to";
+const FILTER: &str = "##tag-changes-show";
+
+/// The changes the pane keeps to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) enum Only {
+    Unsaved,
+    Saved,
+    Skipped,
+    NeedsExport,
+}
+
+impl Only {
+    const ALL: [Only; 4] = [Only::Unsaved, Only::Saved, Only::Skipped, Only::NeedsExport];
+
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Only::Unsaved => ("Not saved", "What no package holds yet"),
+            Only::Saved => ("Saved", "What a package holds"),
+            Only::Skipped => ("Left out here", "What a package holds and this level does not take"),
+            Only::NeedsExport => ("Only in an exported level", "What no package can hold"),
+        }
+    }
+
+    fn count(self, c: &Counts) -> usize {
+        match self {
+            Only::Unsaved => c.unsaved + c.failed,
+            Only::Saved => c.saved + c.off,
+            Only::Skipped => c.skipped,
+            Only::NeedsExport => c.needs_export,
+        }
+    }
+
+    fn keeps(self, s: &State) -> bool {
+        matches!(
+            (self, s),
+            (Only::Unsaved, State::Unsaved | State::Failed(_))
+                | (Only::Saved, State::Saved | State::Off)
+                | (Only::Skipped, State::Skipped(_))
+                | (Only::NeedsExport, State::NeedsExport(_))
+        )
+    }
+}
+
+/// What a change goes back to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Back {
+    Saved,
+    Disc,
+    /// The open level's own value goes: it is what it is everywhere.
+    Everywhere,
+}
+
+impl Back {
+    fn does(self) -> &'static str {
+        match self {
+            Back::Saved => "To the value that is saved",
+            Back::Disc => "To the value the game shipped with",
+            Back::Everywhere => "To the value it has in every other level",
+        }
+    }
+}
+
+/// One change as its row says it.
+#[derive(Clone, Debug, PartialEq)]
+struct Line {
+    tag: TagId,
+    path: String,
+    words: String,
+    /// The old and the new value.
+    values: String,
+    /// Where it stands and what a click does.
+    does: String,
+    unsaved: bool,
+    change: Change,
+    back: Option<Back>,
+    /// The package that holds it, its patch there, and whether that is on.
+    patch: Option<(String, String, bool)>,
+}
+
+/// The pane's own choices, and the rows it last made.
+#[derive(Default)]
+pub(in crate::ui) struct View {
+    /// Every tag's changes, not the shown one's.
+    pub all: bool,
+    pub only: Option<Only>,
+    /// The row last picked.
+    picked: Option<(TagId, String)>,
+    shut: BTreeSet<TagId>,
+    /// What **Copy to** last wrote, the package it copied from and the tag
+    /// (`<group>:<path>`), so that one can give them up.
+    copied: Option<(SaveReceipt, String, String)>,
+    /// The records the lines were made from, and what else they read.
+    made: Option<(Made, Vec<Line>)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Made {
+    rev: u64,
+    load: Option<u64>,
+    records: Vec<Record>,
+}
+
+/// A number as short as it reads whole: `1.0`, `0.21`.
+fn number(f: f64) -> String {
+    format!("{:?}", f as f32)
+}
+
+/// A value as a row says it. A tag is its name alone.
+fn words(v: &Value) -> String {
+    match v {
+        Value::Null => "none".to_owned(),
+        Value::String(s) => s.rsplit('\\').next().unwrap_or(s).to_owned(),
+        Value::Number(n) if n.is_f64() => n.as_f64().map_or_else(String::new, number),
+        Value::Array(items) if items.is_empty() => "none".to_owned(),
+        Value::Array(items) => items.iter().map(words).collect::<Vec<_>>().join(", "),
+        other => account::value_words(other),
+    }
+}
+
+/// The value `v` of the field at `path`, in the units its form shows.
+pub(super) fn said(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> String {
+    match tag_api::resolve(doc, tag, path) {
+        Ok((_, _, f)) if field_row::is_angle(&f) => words(&field_row::degrees_json(v)),
+        _ => words(v),
+    }
+}
+
+/// The value the bytes `b` of a field are.
+fn read(doc: &TagDoc, tag: TagId, at: u32, f: &Field, b: &[u8]) -> String {
+    if let Some((name, _)) = disc_values::reference_display(doc, &f.kind, b) {
+        return name;
+    }
+    let v = tag_api::value_of(doc, tag, at, f, b);
+    words(&if field_row::is_angle(f) { field_row::degrees_json(&v) } else { v })
+}
+
+/// The one field at `path`, when it has a value of its own: a list, its
+/// entries and data have none.
+fn plain(doc: &TagDoc, tag: TagId, path: &str) -> Option<(u32, Field)> {
+    let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
+    (!matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. })).then_some((at, f))
+}
+
+/// Where a change stands, in the tooltip's words.
+fn stands(r: &Record) -> String {
+    let of = r.package.as_deref().unwrap_or("a package");
+    match &r.state {
+        State::Unsaved => "Not saved yet".to_owned(),
+        State::Saved => format!("Saved in {of}"),
+        State::Off => format!("Turned off in {of}"),
+        State::Skipped(why) => format!("In {of}, and left out here: {why}"),
+        State::NeedsExport(why) => format!("Only an exported level can hold it: {why}"),
+        State::Failed(why) => format!("Not saved: {why}"),
+    }
+}
+
+/// The row of `r`; `own` is the level's own value there, if it has one.
+fn line(doc: &TagDoc, r: &Record, own: Option<&FieldValues>, locked: bool) -> Line {
+    let path = r.addr.path.as_str().to_owned();
+    let tag = r.addr.tag;
+    let unsaved = r.state.is_unsaved();
+    let change = if r.reach == Some(Reach::Level) { Change::Level } else { Change::Everywhere };
+    let own = own.filter(|_| change == Change::Level);
+    let field = plain(doc, tag, &path);
+    let was = |bytes: Option<Vec<u8>>, at: u32, f: &Field| bytes.map_or_else(|| "none".to_owned(), |b| read(doc, tag, at, f, &b));
+    let (old, new) = match &field {
+        Some((at, f)) => {
+            let old = match own.and_then(|v| v.everywhere.as_ref()) {
+                Some(v) => said(doc, tag, &path, v),
+                None if unsaved => was(field_row::saved_bytes(doc, tag, *at, f), *at, f),
+                None => was(field_row::disc_bytes(doc, tag, *at, f), *at, f),
+            };
+            (old, was(doc.read(tag, at + f.offset, f.kind.width()), *at, f))
+        }
+        None => (words(if unsaved { &r.saved } else { &r.disc }), words(&r.draft)),
+    };
+    // An entry is there or not: it has no value before.
+    let values = if r.draft.get("element").is_some() || old == new { new } else { format!("{old} \u{2192} {new}") };
+    let back = match (&field, &r.state) {
+        (None, _) | (_, State::Off) => None,
+        _ if locked => None,
+        _ if own.is_some_and(|v| v.why.is_none()) => Some(Back::Everywhere),
+        _ if unsaved => Some(Back::Saved),
+        _ => Some(Back::Disc),
+    };
+    let name = r.addr.path.words().replace(" \u{203a} ", ", ");
+    Line {
+        tag,
+        words: if name.is_empty() { "The tag".to_owned() } else { name },
+        values,
+        does: format!("{}. A click goes to the field", stands(r)),
+        unsaved,
+        change,
+        back,
+        patch: r.package.clone().zip(r.patch.clone()).map(|(package, id)| (package, id, r.state != State::Off)),
+        path,
+    }
+}
+
+fn lines(app: &mut App, records: &[Record], only: Option<TagId>) -> Vec<Line> {
+    let own: BTreeMap<(TagId, String), FieldValues> = if records.iter().any(|r| r.reach == Some(Reach::Level)) {
+        app.level_values(only).unwrap_or_default().into_iter().map(|v| ((v.tag, v.path.clone()), v)).collect()
+    } else {
+        BTreeMap::new()
+    };
+    let browsing = app.browsing().is_some();
+    let doc = app.shown_tags();
+    records
+        .iter()
+        .map(|r| {
+            let key = (r.addr.tag, r.addr.path.as_str().to_owned());
+            line(doc, r, own.get(&key), browsing || doc.refusal(r.addr.tag).is_some())
+        })
+        .collect()
+}
+
+/// Put `line` back.
+fn put_back(app: &mut App, line: &Line, actions: &mut Vec<Action>) {
+    let done = match line.back {
+        None => return,
+        Some(Back::Everywhere) => app.level_clear(line.tag, &line.path).map(drop),
+        Some(back) => tag_api::reset_to(app.shown_tags(), line.tag, &line.path, back == Back::Disc).map(|action| {
+            if let Some(action) = action {
+                actions.push(Action::Tag(action));
+                actions.push(Action::Tag(TagAction::Seal));
+            }
+        }),
+    };
+    if let Err(why) = done {
+        app.error(why);
+    }
+}
+
+/// Take the patch that holds a change in its package, or leave it out.
+fn turn(app: &mut App, (package, id, on): &(String, String, bool)) {
+    if let Err(why) = app.patches_edit(package, |list| ::workspace::patches::toggle(list, id, !on)) {
+        app.error(why);
+    }
+}
+
+/// What a row's menu was asked for.
+enum Did {
+    Go,
+    Back,
+    Turn,
+}
+
+fn row_menu(ui: &Ui, id: &str, at: &Touch, line: &Line) -> Option<Did> {
+    let _menu = menu::context(ui, id, at)?;
+    let mut asked = None;
+    if MenuRow::new("tag-change-go", "Go to the field").does("Shows it in the form").icon(Icon::Open).show(ui) {
+        asked = Some(Did::Go);
+    }
+    let off = line.back.is_none().then_some("Undo takes this one back, or its package does");
+    let does = line.back.map_or("Takes the change back", Back::does);
+    if MenuRow::new("tag-change-back", "Put it back").does(does).icon(Icon::Undo).off(off).show(ui) {
+        asked = Some(Did::Back);
+    }
+    if let Some((package, _, on)) = &line.patch {
+        menu::rule(ui);
+        let words = format!("On in {package}");
+        if MenuRow::new("tag-change-on", &words).does("Off, the package keeps it and no level takes it").check(*on).show(ui) {
+            asked = Some(Did::Turn);
+        }
+    }
+    asked
+}
+
+/// A row of the tree.
+enum Item<'a> {
+    Tag(TagId, usize),
+    Change(&'a Line),
+}
+
+fn tree<'a>(lines: &[&'a Line], shut: &BTreeSet<TagId>) -> Vec<Item<'a>> {
+    let mut by_tag: BTreeMap<TagId, Vec<&'a Line>> = BTreeMap::new();
+    for l in lines {
+        by_tag.entry(l.tag).or_default().push(l);
+    }
+    let mut out = Vec::new();
+    for (tag, own) in by_tag {
+        out.push(Item::Tag(tag, own.len()));
+        if !shut.contains(&tag) {
+            out.extend(own.into_iter().map(Item::Change));
+        }
+    }
+    out
+}
+
+/// How many changes the pane lists of the tag `id`.
+pub(super) fn count(cx: &mut Cx<'_, '_>, id: TagId) -> usize {
+    account::records(cx.app, &mut cx.studio.tags.changes, Some(id), true).len()
+}
+
+/// The pane, of the tag `id`.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
+    let ui = cx.ui;
+    let [w, h] = cx.room;
+    let [x, y] = ui.cursor_screen_pos();
+    let st = &mut cx.studio.tags;
+    let mine = account::records(cx.app, &mut st.changes, Some(id), true).to_vec();
+    let view = &mut st.changes_view;
+    let records = if view.all { account::records(cx.app, &mut st.changes, None, true).to_vec() } else { mine.clone() };
+    let counts = Counts::of(&records);
+    let made = Made { rev: cx.app.shown_tags().rev(), load: cx.app.shown_tags().for_rev, records };
+    if view.made.as_ref().is_none_or(|(of, _)| *of != made) {
+        let only = (!view.all).then_some(id);
+        let lines = lines(cx.app, &made.records, only);
+        view.made = Some((made, lines));
+    }
+    let (made, all) = view.made.take().unwrap_or_else(|| (Made { rev: 0, load: None, records: Vec::new() }, Vec::new()));
+    let only = view.only;
+    let shown: Vec<&Line> = all.iter().zip(&made.records).filter(|(_, r)| only.is_none_or(|o| o.keeps(&r.state))).map(|(l, _)| l).collect();
+
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    tools(ui, cx.app, view, id, &mine, &shown, &counts, cx.actions);
+    let mut top = y + size::PANE_TOOLS;
+    end_at(ui, [x, top]);
+    if view.copied.is_some() {
+        copied(ui, cx.app, view, w);
+        top = ui.cursor_screen_pos()[1];
+    }
+    if shown.is_empty() {
+        let (words, hint) = match (made.records.is_empty(), view.all) {
+            (true, false) => ("Nothing is changed", "What you change in the tag is listed here"),
+            (true, true) => ("No tag is changed", "What you change in a tag is listed here"),
+            (false, _) => ("Nothing of that kind", "The funnel lists every change again"),
+        };
+        feedback::empty(ui, "tag-changes-none", Icon::Undo, words, hint, None, [w, (y + h - top).max(1.0)]);
+    } else {
+        let level = cx.app.shown_map_name().map(str::to_owned);
+        let foot = if level.is_some() { 2.0 } else { 1.0 } * size::ROW + space::ICON;
+        let room = [w, (y + h - top - foot).max(size::ROW)];
+        rows(ui, cx.app, view, &shown, room, cx.focused, cx.actions);
+        end_at(ui, [x, top + room[1] + space::ICON]);
+        legend(ui, Change::Everywhere, "Changed for every level");
+        if let Some(level) = level {
+            legend(ui, Change::Level, &format!("Changed for {level} only"));
+        }
+    }
+    view.made = Some((made, all));
+}
+
+fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2], focused: bool, actions: &mut Vec<Action>) {
+    let items = tree(shown, &view.shut);
+    let mut fold = None;
+    let (mut back, mut turned) = (None, None);
+    scroll(ui, "##tag-changes-rows", room, || {
+        for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
+            match &items[i] {
+                Item::Tag(tag, n) => {
+                    let doc = app.shown_tags();
+                    let Some(t) = doc.tag(*tag) else { continue };
+                    let name = tag_api::display_name(doc, *tag);
+                    let open = !view.shut.contains(tag);
+                    let hit = Row::new(&format!("tag-changes-{:08x}", tag.0), &name)
+                        .icon(class::icon(t.group))
+                        .note(&n.to_string())
+                        .tree(0, Some(open))
+                        .does(&t.name)
+                        .show(ui);
+                    if hit.opened {
+                        actions.push(Action::Navigate(NavAction::Go { tag: *tag, path: None, element: None }));
+                    } else if hit.clicked || hit.fold.is_some() {
+                        fold = Some((*tag, hit.fold.unwrap_or(!open)));
+                    }
+                }
+                Item::Change(l) => {
+                    let id = format!("tag-change-{:08x}-{}", l.tag.0, l.path);
+                    let picked = view.picked.as_ref().is_some_and(|(tag, path)| *tag == l.tag && *path == l.path);
+                    let mut row = Row::new(&id, &l.words).note(&l.values).tree(1, None).does(&l.does);
+                    row = row.changed(l.unsaved).change(l.change).selected(picked, focused);
+                    if let Some(to) = l.back {
+                        row = row.trail_on_hover(Icon::Undo, "Put it back", to.does());
+                    }
+                    let hit = row.show(ui);
+                    let asked = row_menu(ui, &id, &hit.at, l);
+                    if hit.trail || matches!(asked, Some(Did::Back)) {
+                        back = Some(*l);
+                    } else if matches!(asked, Some(Did::Turn)) {
+                        turned = l.patch.clone();
+                    } else if hit.clicked || hit.opened || matches!(asked, Some(Did::Go)) {
+                        view.picked = Some((l.tag, l.path.clone()));
+                        go_to(app, l.tag, &l.path, actions);
+                    }
+                }
+            }
+        }
+    });
+    if let Some((tag, open)) = fold {
+        if open {
+            view.shut.remove(&tag);
+        } else {
+            view.shut.insert(tag);
+        }
+    }
+    if let Some(line) = back {
+        put_back(app, line, actions);
+    }
+    if let Some(patch) = turned {
+        turn(app, &patch);
+    }
+}
+
+/// The packages that hold a saved change of the tag, by id.
+fn holders(mine: &[Record]) -> Vec<String> {
+    let held = mine.iter().filter(|r| matches!(r.state, State::Saved | State::Skipped(_)) && r.patch.is_some());
+    held.filter_map(|r| r.package.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record], shown: &[&Line], counts: &Counts, actions: &mut Vec<Action>) {
+    let picked = view.picked.as_ref().and_then(|(tag, path)| shown.iter().find(|l| l.tag == *tag && l.path == *path));
+    let off = match picked {
+        None => Some("Pick a change first"),
+        Some(l) if l.back.is_none() => Some("Undo takes this one back, or its package does"),
+        Some(_) => None,
+    };
+    if Tool::new("tag-changes-back", Icon::Undo, "Put it back", "Takes the picked change back").off(off).show(ui)
+        && let Some(line) = picked
+    {
+        put_back(app, line, actions);
+    }
+    ui.same_line_with_spacing(0.0, 0.0);
+    let from = holders(mine);
+    let off = from.is_empty().then_some("No package holds a change of this tag");
+    if Tool::new("tag-changes-copy", Icon::Copy, "Copy to another package", "Writes this tag's saved changes there as well").off(off).show(ui) {
+        menu::open_below(ui, COPY, false);
+    }
+    if let Some(_list) = menu::popup(ui, COPY) {
+        copy_rows(ui, app, view, id, &from);
+    }
+    ui.same_line_with_spacing(0.0, 0.0);
+    let on = view.all || view.only.is_some();
+    if Tool::new("tag-changes-filter", Icon::Filter, "Show", "Lists this tag's changes or every tag's, and which of them").on(on).show(ui) {
+        menu::open_below(ui, FILTER, false);
+    }
+    if let Some(_list) = menu::popup(ui, FILTER) {
+        if MenuRow::new("tag-changes-this", "This tag").does("Lists what is changed in the tag in front").radio(!view.all).show(ui) {
+            view.all = false;
+        }
+        if MenuRow::new("tag-changes-every", "Every changed tag").does("Lists what is changed in any tag of the level").radio(view.all).show(ui) {
+            view.all = true;
+        }
+        menu::rule(ui);
+        if MenuRow::new("tag-changes-any", "Every change").does("Saved or not").radio(view.only.is_none()).show(ui) {
+            view.only = None;
+        }
+        for (n, only) in Only::ALL.into_iter().enumerate() {
+            let (words, does) = only.words();
+            let count = only.count(counts);
+            let none = (count == 0).then_some("There are none");
+            let shown = if count == 0 { words.to_owned() } else { format!("{words}, {count}") };
+            if MenuRow::new(&format!("tag-changes-only-{n}"), &shown).does(does).radio(view.only == Some(only)).off(none).show(ui) {
+                view.only = Some(only);
+            }
+        }
+    }
+}
+
+/// The packages this tag's saved changes can be copied to.
+fn copy_rows(ui: &Ui, app: &mut App, view: &mut View, id: TagId, from: &[String]) {
+    let packages = app.local_packages();
+    let Some(tag) = edit_lines::tag_ref(app.shown_tags(), id) else { return };
+    for f in from {
+        let name = packages.iter().find(|(p, _)| p == f).map_or(f.as_str(), |(_, name)| name.as_str());
+        menu::group(ui, &format!("From {name}, to"));
+        let others: Vec<_> = packages.iter().filter(|(p, _)| p != f).collect();
+        if others.is_empty() {
+            MenuRow::new(&format!("copy-{f}-none"), "No other package").off(Some("Make another package first")).show(ui);
+        }
+        for (to, name) in others {
+            let row = format!("copy-{f}-{to}");
+            if MenuRow::new(&row, name).does("Copies the changes there").icon(Icon::Package).show(ui) {
+                match app.copy_changes(&tag, f, to) {
+                    Ok(receipt) => view.copied = Some((receipt, f.clone(), tag.clone())),
+                    Err(why) => app.error(why),
+                }
+            }
+        }
+    }
+}
+
+/// What the last copy did, and the way to make it a move.
+fn copied(ui: &Ui, app: &mut App, view: &mut View, w: f32) {
+    let Some((receipt, from, tag)) = view.copied.clone() else { return };
+    let clean = receipt.clean();
+    let [x, _] = ui.cursor_screen_pos();
+    feedback::message(ui, if clean { Level::Done } else { Level::Warning }, &format!("Copied: {}", receipt.line()), w);
+    ui.set_cursor_screen_pos([x + space::EDGE, ui.cursor_screen_pos()[1]]);
+    let mut done = false;
+    if clean {
+        let words = format!("Take them out of {from}");
+        if Button::new("tag-changes-moved", &words, "Leaves this tag's changes in the other package alone").tone(Tone::Link).show(ui) {
+            let gone = app.patches_edit(&from, |list| {
+                list.retain(|p| !(p.tag == tag && p.on));
+                Ok(())
+            });
+            if let Err(why) = gone {
+                app.error(why);
+            }
+            done = true;
+        }
+        ui.same_line_with_spacing(0.0, space::WORD);
+    }
+    if Button::new("tag-changes-copied", "Dismiss", "Puts the message away").tone(Tone::Link).show(ui) || done {
+        view.copied = None;
+    }
+    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::ICON]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn change(path: &str, tag: u32) -> Line {
+        Line {
+            tag: TagId(tag),
+            path: path.to_owned(),
+            words: path.to_owned(),
+            values: String::new(),
+            does: String::new(),
+            unsaved: true,
+            change: Change::Everywhere,
+            back: None,
+            patch: None,
+        }
+    }
+
+    #[test]
+    fn a_value_reads_as_the_form_says_it() {
+        assert_eq!(words(&json!(1.0)), "1.0");
+        assert_eq!(words(&json!(f64::from(0.21f32))), "0.21");
+        assert_eq!(words(&json!(4)), "4");
+        assert_eq!(words(&json!("vehi:objects\\vehicles\\warthog\\warthog")), "warthog");
+        assert_eq!(words(&json!(["loud", "quiet"])), "loud, quiet");
+        assert_eq!(words(&json!([])), "none");
+        assert_eq!(words(&json!({"element": "added"})), "added");
+    }
+
+    #[test]
+    fn each_filter_keeps_its_states_and_counts_them() {
+        let c = Counts { unsaved: 2, saved: 1, skipped: 1, needs_export: 0, off: 1, failed: 1 };
+        assert_eq!(Only::Unsaved.count(&c), 3);
+        assert_eq!(Only::Saved.count(&c), 2);
+        assert!(Only::Skipped.keeps(&State::Skipped("map has 4".into())));
+        assert!(!Only::Unsaved.keeps(&State::Saved));
+        assert!(Only::NeedsExport.keeps(&State::NeedsExport("grown".into())));
+    }
+
+    #[test]
+    fn a_shut_tag_keeps_its_row_and_hides_its_changes() {
+        let all = [change("speed", 1), change("mode", 1), change("parts[0].value", 2)];
+        let lines: Vec<&Line> = all.iter().collect();
+        assert_eq!(tree(&lines, &BTreeSet::new()).len(), 5);
+        let shut = tree(&lines, &BTreeSet::from([TagId(1)]));
+        assert!(matches!(shut[..], [Item::Tag(TagId(1), 2), Item::Tag(TagId(2), 1), Item::Change(_)]));
+    }
+
+    /// What the pane says of a change, and that its arrow takes it back.
+    #[test]
+    fn a_change_says_both_values_and_goes_back() {
+        let dir = std::env::temp_dir().join(format!("h2-changes-pane-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        let weap = crate::app::tag_tests::weap_id();
+        let set = tag_api::set_field(app.shown_tags(), weap, "parts[1].value", &json!(12)).unwrap();
+        app.dispatch(Action::Tag(set));
+        let records = app.tag_records(Some(weap), true);
+        let made = lines(&mut app, &records, Some(weap));
+        let [line] = &made[..] else { panic!("one change: {made:?}") };
+        assert!(line.values.ends_with("\u{2192} 12") && line.unsaved, "{line:?}");
+        assert_eq!((line.change, line.back), (Change::Everywhere, Some(Back::Saved)));
+        let mut actions = Vec::new();
+        put_back(&mut app, line, &mut actions);
+        for action in actions {
+            app.dispatch(action);
+        }
+        assert!(app.tag_records(Some(weap), true).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

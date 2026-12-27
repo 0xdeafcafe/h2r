@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, modules, fitting, the disc report, chunks and making buildings of them are built. Studio's page is not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, `building_chunks::wing::tests`, `building_chunks::stairs::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting, the disc report, chunks, making buildings of them and Studio's `building.*` calls are built. Studio's page is not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-kit/src/picture.rs`, `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, `building_chunks::wing::tests`, `building_chunks::stairs::tests`, `building_chunks::hold::tests`, `level_read::chunks::tests`, `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, and each module's own.
 Switch: none.
 
 Buildings are made of chunks: a whole structure of the game, its bays,
@@ -49,6 +49,11 @@ disc map ─► structure-pack: find, cut out, close ─► Source: square to th
                                  1 to 4 steps ─► judged ─► kept, or thrown away
 ```
 
+The ground is at the height 90% of a structure's foot lies under, so that
+foundations stay in it. Where more than half of the structure's area would
+go under with them, its foot climbs a cliff: it is set down on its lowest
+point, and the foot above that counts as open.
+
 A `Section` is the line each face makes in the cut, with its normal,
 material and texture place. Two are the same when no more than 0.05 units of
 either has nothing of the other along it (`Section::meets`). What is under
@@ -65,8 +70,8 @@ the ground does not count.
 | `Repeat` | a chunk comes once or twice more, and what was beyond moves on |
 | `Drop` | a bay or storey is left out |
 | `Mirror` | one end is the other's mirror image, where nearly nothing leans into the cut |
-| `Join` | an end, a wing or a top is another structure's of the style, turned by quarters or mirrored |
-| `Attach` | another structure stands against this one where both are open at a joint |
+| `Join` | an end, a wing or a top is another structure's, turned by quarters or mirrored. Up to 20% of the cut may change material between structures of one level, and 1% between levels |
+| `Attach` | another structure of the same level stands against this one where both are open at a joint |
 
 A chunk keeps its thickness, trim, base and top, since the cut goes through
 all of it. A placed object under 2 units along the cut is not cut, and goes
@@ -106,7 +111,22 @@ stand on the same ground.
 `stairs` finds level faces up to 1 unit deep that climb one after the other
 by 0.04 to 0.45 units, three or more. A flight is measured by its climb, by
 its least step over its greatest, and by whether something level lies at its
-foot and its head.
+foot and its head. A ramp is a slope of 1.5 square units or more, between
+about one in one and a half and one in six, from the ground or something
+level to something level.
+
+#### One body
+
+`bodies` joins what touches: faces that share a corner, and faces that run
+through one cube of half a unit. A post on a floor is of the building, and
+two halls a street apart are two bodies.
+
+#### Glowing strips
+
+`unlit` finds lit patches up to 0.45 units wide and a unit or more long,
+and gives each the stone or metal it shares the most edge with. Lamps and
+lit panels stay. It runs on each structure as it comes off the level, so the
+pictures of the game's own show their strips unlit too.
 
 #### What is refused
 
@@ -115,7 +135,12 @@ sections said. A try is thrown away when:
 
 - a seam has over 0.05 units open, or an edge is open above the ground
 - some of its foot is over 0.3 units above the ground
-- more of what shows is the back of a face than on any closed structure of
+- over 1% of its area is in bodies that stand on nothing
+- more of it stands apart from its largest body than in the structure it
+  began as, by over 2%, or any over 2% where it is over 39.4 units long
+  (about 120 m): a stretch of a level
+- more than half of its area is under the ground
+- more of what shows is the back of a face than on any whole structure of
   the style: a wall with no body
 - a flight of stairs climbs higher than the style's highest, or 5 units
   where it has none; is further out of step than the style's worst; or leads
@@ -128,8 +153,13 @@ sections said. A try is thrown away when:
 #### Numbers
 
 `judge` measures the game's structures and the made ones the same way, seen
-from eight ways round. The best are those inside the style's own range
-(`Band`), with the fewest jumps in texture.
+from eight ways round. A `Band` holds the numbers of the style's whole
+structures: closed, one body, on the ground, with at most 15% backs. The
+best buildings are nearest to any one of those in depth, corners, ways,
+leaning and openings, each by how far apart the style's own lie, with the
+fewest jumps in texture. At most three begin as the same structure while
+others are left, and two within 8% in area and every side are the same one,
+whatever they began as.
 
 | Number | Is |
 |---|---|
@@ -137,20 +167,116 @@ from eight ways round. The best are those inside the style's own range
 | Corners | corners of the skyline in 10 m |
 | Ways | how many directions its outside faces |
 | Leaning | the share of its walls that lean |
-| Doors, evenly | openings at eye height on its four sides, and how evenly they are spaced |
-| Stairs | its flights, and the climb of the highest |
+| Doors, windows | openings on its four sides, 0.5 to 9 units wide and 0.75 to 7 high: 0.4 units or more behind the wall on both sides and above, lit, or glazed. Doors have their sill within 0.6 units of the ground |
+| Evenly | how evenly the longest row of them is spaced |
+| Stairs, ramps | its flights with the climb of the highest, and its ramps |
 | Backs | the share of what shows that is the back of a face |
 | Open, hanging | the length of its holes, and of its foot over the ground |
+| Sunk, apart | the share of its area under the ground, and outside its largest body |
+
+#### In a person's hand
+
+`Styled::hold` opens a building as a `Held`: the structure it began as, its
+steps, and what came of them. Every change is one more `Step`, so whatever
+a person does goes in the building's `Form`.
+
+`Styled::handles` lists what can be pulled. A handle has a name that stays
+the same as the building changes, a place on its outside, the way out, and
+a notch: how far one more or one less moves it.
+
+| Handle | Pulls |
+|---|---|
+| `x-low`, `x-high`, `y-low`, `y-high` | the shortest bay nearest that end that comes back the same; plain wall where there is no bay |
+| `up` | a storey |
+| `wing-1` to `wing-8` | a bay of one wing |
+| `joint-1` and on | nothing: it is open there, and another structure can close it |
+
+`Styled::pull` repeats or drops that stretch. The other end stays where it
+is. `Styled::fits` finds what else goes at a handle: another structure's
+end, top or wing whose cut is the same, this one's own far end mirrored, or
+a structure for a joint. `Styled::take` does any one step, or gives the
+reason it cannot be done as a sentence. `Styled::checks` says in words
+whether the building is closed, on the ground, one body, walls with bodies,
+sound stairs, and within the 32,767 triangles a level can hold.
+
+`Styled::attempt_from` tries buildings that go on from one, for "more like
+this". `Card` draws a building in its materials' average colours, from its
+front or from higher up. `outline` gives its longest folds and ends as
+lines, and `Styled::frame` where its own space lies once it stands.
+
+### In Studio
+
+`App::building` (`app/building.rs`) holds one building in hand, the cards
+offered last and the steps for Undo. Reading a style, making an offer,
+changing the building and looking for what fits all run on a thread of their
+own, one at a time (`building/work.rs`), so the window goes on. The status
+bar shows how far it is.
+
+| Call | Does |
+|---|---|
+| `building.styles` | the styles of the disc at hand (`level_read::chunks::styles`) |
+| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards; `like` goes on from a card; `stop` ends it |
+| `building.open {card}` or `{file}` | puts one in hand |
+| `building.handles` | what can be pulled, which way and how far |
+| `building.step {handle, times}` or `{handle, with}` | repeats or leaves out, or takes what fits; `{undo}` and `{redo}` step back and forth |
+| `building.fits {handle}` | what else goes there, with pictures |
+| `building.checks` | what is right and wrong with it, in sentences |
+| `building.place {at, turn?, id?}` | stands it in the open map |
+| `building.save {name?}` | writes its file |
+| `building.get {file?}` | the tool as it stands, and a file's document |
+
+A call that starts work waits up to five seconds for it. While it goes on,
+the answer has `working`, and `building.get` gives what came of it.
+
+A building's file is `sources/<map>/<name>.building.yaml` in the open
+package. It names the structures and the steps, and holds no geometry.
+
+#### Standing one in a map
+
+`building.place` is refused while any check fails. It then does the
+following as one undo step:
+
+1. writes the building's file
+2. makes the ground sheet level round the building, and joins the two
+3. builds the map again with the building in it, and opens it as it was seen
+
+`building_chunks::footing` says how the ground meets a building. Round a
+part with a floor of its own the ground stops, at a join
+([ground](ground.md#joins)). Where the ground is the floor, it is made level
+and runs through.
+
+The ground eases to the foot over 3 units. A map with no ground sheet keeps
+its own floor, and the call says so in `ground`.
+
+The building stands as a structure of the pack does
+([in a level](structure-pack.md#in-a-level)): `placed.toml` has its place and
+a `[[building]]` row, `structure.placed` lists it, and `structure.place`
+moves it or takes it away, with its joins. Its geometry is kept in
+`studio/buildings` of the data directory, marked as made from the disc.
+Another machine makes it again from the building's file.
+
+With `id` the building in hand takes the place of one that stands there.
+Others of the same file follow. The far end stays where it is while an end
+is pulled.
 
 ### Making from the disc
 
 `h2 building make --style KEY --out DIR` finds and closes the style's
 structures as `h2 structures` does, tries 1,500 buildings (`--tries`) and
-keeps 12 (`--count`).
+keeps 12 (`--count`). Of two structures with the same geometry one is kept,
+and backdrops are left out.
+
+`level_read::chunks::Ready` reads them, for this command and for Studio, and
+keeps them in the cache folder once they are cut out
+(`~/Library/Caches/h2recomp/buildings/<style>.<key>.chunks`), so a second
+run does not find them again. The key is made of the style's map headers,
+the recipes and `stock::CUTTER`; raise `CUTTER` when a structure would be
+found, cut out, closed or set down differently. `--fresh` reads the disc
+again. The file is the game's own geometry and stays in that folder.
 
 | File | Holds |
 |---|---|
-| `<style>-made.txt` | each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing; each building under the numbers of the structure it began as |
+| `<style>-made.txt` | how long each part took; each structure with its numbers, bays, storeys, wings and joints; why tries came to nothing; each building under the numbers of the structure it began as |
 | `<style>-game.png` | the game's own structures on level ground |
 | `<style>-made.png` | the buildings, drawn the same way |
 | `each/<style>-<seed>.png` | one building, large |
@@ -404,7 +530,8 @@ materials (`Style::of_level`).
 | `apply(mass, step, sources)` | the building after a step, with its seams measured |
 | `Styled::new(sources, materials)` | a style's structures cut and measured; `studied` takes that work done side by side |
 | `Styled::attempt(seed, wish)` | the `Made` building of a seed, or the `Miss` |
-| `Styled::best(made, count)` | the best, no two alike, spread over what they began as |
+| `Styled::best(made, count)` | the best, nearest the game's own numbers first, no two alike |
+| `Stock::to_bytes()`, `from_bytes(bytes)` | a style's structures for a cache, or `None` for another version's |
 | `Form::parse(yaml)`, `to_yaml`, `build(sources)` | a building's file, and the building from it |
 | `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
@@ -439,8 +566,9 @@ long."
 - Stairs that stand askew are not seen. Whether a person can walk through a
   made building is not checked.
 - Writing on a mirrored end reads backwards.
-- A structure keeps its own glowing strips in a made building. Only modules
-  have them built unlit.
+- A strip whose shader is drawn see-through is not known as a light, and
+  keeps its glow.
+- An opening is only seen from the four sides the walls are square to.
 - T-junctions cut patches apart in `03a_oldmombasa` and
   `03b_newmombasa` only. Edges are compared at their place in the level,
   within 0.005 units, across rooms.

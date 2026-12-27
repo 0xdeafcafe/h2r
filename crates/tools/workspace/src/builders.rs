@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 36] = [
+static REGISTRY: &[Builder] = &[
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -259,7 +259,7 @@ static REGISTRY: [Builder; 36] = [
 /// Every builder this build has, one per kind of "Contents". `data` changes
 /// no map: a game feature reads the file.
 pub fn registry() -> &'static [Builder] {
-    &REGISTRY
+    REGISTRY
 }
 
 /// The builder for `kind`.

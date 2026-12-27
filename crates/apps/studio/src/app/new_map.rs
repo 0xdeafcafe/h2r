@@ -119,6 +119,10 @@ impl App {
             }
         }
         let data = self.data_root();
+        // A map that is built again is built under the sky its package has,
+        // as it is now.
+        super::environment::level_docs::flush(self);
+        let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let disc = |stem: &str| -> Result<Vec<u8>, String> {
@@ -130,7 +134,8 @@ impl App {
                     .read_base()
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
-            let r = starter_map::build_with(&template, &req, &disc, mesh.as_ref())
+            let r = starter_map::sky::from_package(&sources, template.eye(kind))
+                .and_then(|worn| starter_map::build_with(&template.with_sky(worn), &req, &disc, mesh.as_ref()))
                 .and_then(|built| {
                     if again {
                         starter_map::write_again(&built, &data, &disc)
@@ -186,7 +191,7 @@ impl App {
     /// Start `work` on package `name` on its own thread, saying `doing`. It
     /// is given the data directory, the name and a reader of the open
     /// source's shared caches.
-    fn start_map_work(
+    pub(super) fn start_map_work(
         &mut self,
         name: &str,
         kind: Kind,
@@ -208,6 +213,7 @@ impl App {
             }
         }
         let data = self.data_root();
+        super::environment::level_docs::flush(self);
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -270,6 +276,9 @@ impl App {
 
     /// Pick up a finished new map (each frame).
     pub fn poll_new_map(&mut self) {
+        if let Err(why) = self.poll_rocks() {
+            self.error(why);
+        }
         let Some(r) = self.new_map.as_ref() else {
             return;
         };
@@ -309,6 +318,8 @@ impl App {
             return;
         };
         let secs = r.started.elapsed().as_secs_f32();
+        self.rocks_built(result.is_ok());
+        self.building_built(result.is_ok());
         match result {
             Ok(w) => {
                 self.info(format!(
@@ -318,6 +329,7 @@ impl App {
                     w.dir.display()
                 ));
                 self.refresh_packages();
+                super::environment::level_docs::read_again(self);
                 let key = w
                     .dir
                     .file_name()

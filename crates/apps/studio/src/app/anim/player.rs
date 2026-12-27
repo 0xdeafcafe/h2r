@@ -286,7 +286,7 @@ pub struct PortRequest<'a> {
     /// Report the node table only: no document, nothing written.
     pub preview: bool,
     /// The package the clips are saved to; `None` keeps them as session
-    /// documents (played in the Model tab, not built).
+    /// documents (played on the Model screen, not built).
     pub package: Option<&'a str>,
 }
 
@@ -334,7 +334,7 @@ fn refusal(e: CopyRefusal) -> AnimError {
 
 impl App {
     /// Ports `req.animations` from one graph onto another
-    /// (`anim.port`; the Model tab's **Port**). Every clip goes through
+    /// (`anim.port`; the Model screen's Bring clips). Every clip goes through
     /// [`App::anim_duplicate`], [`App::anim_retarget`] and, with a
     /// package, [`App::anim_save`]. A clip that fails stops the port with
     /// its name; the clips before it stay made.

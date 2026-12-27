@@ -328,8 +328,6 @@ pub struct PathTool {
     /// The piece picker, for piece `i` (one past the last adds a piece).
     pub picker: Option<usize>,
     pub query: String,
-    /// The panel's rectangle: a click on it draws nothing.
-    pub panel: Option<([f32; 2], [f32; 2])>,
     /// A new path set aside while a placed one is picked.
     draft: Option<PathDoc>,
     /// The path the one in hand was before an undo took its pieces.

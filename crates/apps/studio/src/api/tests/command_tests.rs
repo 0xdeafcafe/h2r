@@ -36,7 +36,7 @@ fn list_and_run_the_registered_method_with_typed_arguments() {
 }
 
 #[test]
-fn listed_navigation_is_bound_to_its_destination_and_mode() {
+fn listed_navigation_is_bound_to_its_destination_and_kind() {
     let dir = Temp::new("command-panel");
     let mut app = app(&dir);
     let mut api = Api::new();
@@ -44,7 +44,7 @@ fn listed_navigation_is_bound_to_its_destination_and_mode() {
         &mut api,
         &mut app,
         m::COMMAND_LIST,
-        json!({"query":":scene outliner"}),
+        json!({"query":">scene outliner"}),
     );
     let panel = rows["entries"]
         .as_array()
@@ -53,7 +53,7 @@ fn listed_navigation_is_bound_to_its_destination_and_mode() {
         .find(|r| r["kind"] == "panel")
         .unwrap();
     let mut request =
-        json!({"query":":scene outliner", "id":panel["id"], "params":{"panel":"log"}});
+        json!({"query":">scene outliner", "id":panel["id"], "params":{"panel":"log"}});
     assert_eq!(
         code_of(api.call(&mut app, m::COMMAND_RUN, request.clone())),
         code::INVALID_PARAMS
@@ -62,11 +62,29 @@ fn listed_navigation_is_bound_to_its_destination_and_mode() {
     let result = call(&mut api, &mut app, m::COMMAND_RUN, request.clone());
     assert_eq!(result["result"]["panel"], "outliner");
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Outliner));
-    request["query"] = json!(">scene outliner");
+    request["query"] = json!("#scene outliner");
     assert_eq!(
         code_of(api.call(&mut app, m::COMMAND_RUN, request)),
         code::INVALID_PARAMS
     );
+}
+
+/// `/` lists the switches with which way each stands, `?` the keys.
+#[test]
+fn settings_and_keys_are_listed_by_their_own_letter() {
+    let dir = Temp::new("command-settings");
+    let mut app = app(&dir);
+    let mut api = Api::new();
+    let list = |api: &mut Api, app: &mut App, q: &str| call(api, app, m::COMMAND_LIST, json!({"query": q}))["entries"].as_array().unwrap().clone();
+    let on = |rows: &[Value]| rows.iter().find(|r| r["id"] == "menu:allow-growth").unwrap()["on"].clone();
+    let rows = list(&mut api, &mut app, "/growing");
+    assert!(rows.iter().all(|r| r["kind"] == "setting"));
+    assert_eq!(on(&rows), app.session.allow_growth());
+    call(&mut api, &mut app, m::COMMAND_RUN, json!({"query": "/growing", "id": "menu:allow-growth"}));
+    let rows = list(&mut api, &mut app, "/growing");
+    assert_eq!(on(&rows), app.session.allow_growth());
+    let keys = list(&mut api, &mut app, "?undo");
+    assert!(!keys.is_empty() && keys.iter().all(|r| r["kind"] == "help"));
 }
 
 /// With a tag open, `command.list` puts its fields first, best match
@@ -137,6 +155,16 @@ fn the_open_tags_fields_lead_the_bar_and_running_one_focuses_it() {
     assert_eq!(paths(rows["entries"].as_array().unwrap()), ["flags"]);
     assert!(fields(&mut api, &mut app, "=speed").is_empty());
     assert_eq!(paths(&fields(&mut api, &mut app, "=9")), ["parts[1].value"]);
+    // `:` scopes to its fields, and lists them all with nothing typed; `in`
+    // names the tag, whichever is open.
+    let rows = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query": ":", "limit": 50}));
+    let every = paths(rows["entries"].as_array().unwrap());
+    assert!(every.len() > 5 && every.contains(&"speed".to_owned()), "{every:?}");
+    let within = json!({"query": "", "in": "weap:objects\\test\\blaster", "limit": 50});
+    let rows = call(&mut api, &mut app, m::COMMAND_LIST, within);
+    assert_eq!(paths(rows["entries"].as_array().unwrap()), every);
+    let missing = api.call(&mut app, m::COMMAND_LIST, json!({"query": "", "in": "weap:no\\such"}));
+    assert_eq!(code_of(missing), code::INVALID_PARAMS);
 
     // Running a row goes there: tag.view's field, the search cleared.
     let id = seven[0]["id"].clone();

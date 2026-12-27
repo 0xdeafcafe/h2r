@@ -94,7 +94,7 @@ impl Stack {
 
 /// What the window draws under the bar: the editor of the front document.
 /// The window has no tool tabs; this is read from the front tab and the
-/// panels it brings ([`App::surface`]), and Go to anything's editor
+/// panels it brings ([`App::surface`]), and the command pane's editor
 /// commands ask for one ([`Action::Show`]).
 ///
 /// [`Action::Show`]: super::Action::Show
@@ -839,12 +839,13 @@ impl App {
                 (g.can_undo(), g.can_redo())
             }
             Doc::Map => self.map_can(),
-            // The Presets lens has its own history (one step a form change);
-            // the Rules lens's text widget keeps the text's own undo.
+            // The Presets lens has its own history (one step a form change),
+            // and so have the script's options; the text widget keeps what
+            // is typed.
             Doc::Rules if self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Presets => {
                 self.game_setup.presets.can(&self.rules.text)
             }
-            Doc::Rules => (false, false),
+            Doc::Rules => self.rules.form.can(&self.rules.text),
             // A camera track's is its editor's (`app::assets::camera_track`).
             Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
                 Some(asset) => self.camera_track_can(&asset),
@@ -1636,7 +1637,10 @@ impl App {
                 }
                 return;
             }
-            return self.info("the script editor keeps its own undo: use it in the text");
+            if !self.rules.form_step(undo) {
+                self.info("What you typed is undone in the text: click in it and press Cmd+Z");
+            }
+            return;
         }
         if let Some(asset) = self.camera_track_tab(doc) {
             // The same step as the editor's own Undo and Redo buttons.
@@ -1765,9 +1769,9 @@ impl App {
         if let Doc::Tag(id) = doc {
             v["editor"] = json!(self.tag_editor(id).id());
             // The tab it opens on: Tag data when it was opened as Tag data,
-            // else its kind tab (`frame::default_tab`).
-            let kind = self.tags.tag(id).and_then(|t| super::frame::kind_tab(t.group));
-            v["tab"] = json!(if self.as_fields(id) { "data" } else { kind.map_or("data", |k| k.id) });
+            // else the one its kind opens on (`frame::default_tab`).
+            let opens = self.tag_address(id).map_or("data", |a| super::frame::default_tab(&a));
+            v["tab"] = json!(if self.as_fields(id) { "data" } else { opens });
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
             v["preview"] = json!(tab.preview);

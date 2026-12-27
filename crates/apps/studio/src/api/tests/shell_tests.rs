@@ -581,13 +581,13 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert_eq!(closed["open"], false, "{id}");
         assert!(!app.dialog_open(id), "{id}");
     }
-    let preset = json!({"id":"command-bar","fields":{"query":"warthog","mode":"open"}});
+    let preset = json!({"id":"command-bar","fields":{"query":"#warthog","mode":"all"}});
     let shown = call(&mut api, &mut app, m::SHELL_DIALOG, preset);
     assert_eq!(shown["open"], true);
-    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
-    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"command-bar","fields":{"mode":"run"}}));
+    assert_eq!(app.dialogs.command_query.as_deref(), Some("#warthog"));
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"command-bar","fields":{"mode":"open"}}));
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
-    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
+    assert_eq!(app.dialogs.command_query.as_deref(), Some("#warthog"));
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"command-bar","open":false}));
     assert!(!app.dialog_open("command-bar"));
     assert_eq!(app.dialogs.command_query, None);
@@ -1065,7 +1065,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
 /// `shell.command` is the bar's Enter (docs/apps/studio/studio-chat.md,
 /// "One bar"): a row that names the text runs and says which; anything
 /// else goes to the Chat's session, named first when there is none, and
-/// opens the Agent panel. The Chat's own socket may not use it.
+/// opens the Chat. The Chat's own socket may not use it.
 #[test]
 fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     use crate::app::chat_session::{ChatLink, SendState};
@@ -1073,7 +1073,7 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     let mut app = app(&dir);
     let mut api = Api::new();
     // A match runs, as command.run runs it.
-    let ran = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": ":scene outliner"}));
+    let ran = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": ">scene outliner"}));
     assert_eq!(ran["kind"], "panel", "{ran}");
     assert!(ran["ran"].as_str().is_some_and(|id| !id.is_empty()), "{ran}");
     assert_eq!(ran["result"]["panel"], "outliner");
@@ -1091,7 +1091,7 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     assert_eq!(sent["sent"]["panel"], "agent");
     assert!(sent.get("ran").is_none());
     assert_eq!(app.chat_session(), Some(session.as_str()));
-    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Agent panel opens");
+    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Chat opens");
     let last = app.chat_sent.clone().unwrap();
     assert_eq!((last.text.as_str(), last.state), (text, SendState::Queued));
     // The next goes to the same session, after the first.
