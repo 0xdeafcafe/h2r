@@ -8,7 +8,7 @@ use content_hash::Sha256;
 use hostfs as fs;
 
 use super::files::Refusal::{Failed, Params};
-use super::files::{Res, Wrote, commit, known};
+use super::files::{Known, Res, Wrote, commit, known};
 
 /// The files of a map's geometry edits in its package: the patch (the
 /// `map-patch` item's source) and the base file it names.
@@ -20,8 +20,18 @@ pub fn mesh_patch_files(map: &str) -> (String, String) {
 /// SHA-256 of the disc map they were made for, and the patch. None when it
 /// keeps none.
 pub fn kept_map_patch(data: &Path, id: &str, map: &str) -> Res<Option<(Sha256, Vec<u8>)>> {
-    let (patch_file, base_file) = mesh_patch_files(&map.to_ascii_lowercase());
+    kept_in(&known(data), id, map)
+}
+
+/// [`kept_map_patch`] of each of `ids` that keeps some, in their order.
+#[cfg(feature = "native")]
+pub fn kept_map_patches(data: &Path, ids: &[String], map: &str) -> Vec<(String, Res<(Sha256, Vec<u8>)>)> {
     let k = known(data);
+    ids.iter().filter_map(|id| Some((id.clone(), kept_in(&k, id, map).transpose()?))).collect()
+}
+
+fn kept_in(k: &Known, id: &str, map: &str) -> Res<Option<(Sha256, Vec<u8>)>> {
+    let (patch_file, base_file) = mesh_patch_files(&map.to_ascii_lowercase());
     let Ok((loaded, dir)) = k.local(id) else { return Ok(None) };
     let items = &loaded.package.manifest.items;
     if !items.iter().any(|i| i.kind == Kind::MapPatch && i.source.as_deref() == Some(patch_file.as_str())) {

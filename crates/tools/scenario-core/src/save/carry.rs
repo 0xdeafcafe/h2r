@@ -68,13 +68,16 @@ pub fn patch_between(base: &[u8], edited: &[u8], what: &str) -> (Sha256, Vec<u8>
 }
 
 /// The map `base` with `patch` laid over it: what [`patch_between`] was
-/// given. Refused unless `sum` is the SHA-256 of `base`.
+/// given. Refused unless `sum` is the SHA-256 of `base`, so a map that has
+/// the patch in it never gets it twice.
 pub fn lay_patch(base: Vec<u8>, sum: Sha256, patch: &[u8]) -> Result<Vec<u8>> {
     let bad = |e: content::patch::PatchError| Error::Declined(e.to_string());
+    let patch = Patch::parse(patch).map_err(bad)?;
     if Sha256::of(&base) != sum {
-        return Err(Error::Declined("it was made for another copy of the map".into()));
+        let why = if is_in(&base, &patch) { "this copy of the map has it already" } else { "it was made for another copy of the map" };
+        return Err(Error::Declined(why.into()));
     }
-    let runs = match Patch::parse(patch).map_err(bad)? {
+    let runs = match patch {
         Patch::Bps(bps) => return bps.apply(&base).map_err(bad),
         Patch::Ppf(ppf) => ppf.patch,
         Patch::Ips(ips) => ips,
@@ -82,6 +85,17 @@ pub fn lay_patch(base: Vec<u8>, sum: Sha256, patch: &[u8]) -> Result<Vec<u8>> {
     let mut over = Overlay::new(base.len() as u64);
     over.apply(&runs).map_err(bad)?;
     Ok(over.materialise(base))
+}
+
+/// Whether `map` is what `patch` makes.
+fn is_in(map: &[u8], patch: &Patch) -> bool {
+    let runs = match patch {
+        Patch::Bps(bps) => return content::patch::crc32(map) == bps.target_crc,
+        Patch::Ppf(ppf) => &ppf.patch,
+        Patch::Ips(ips) => ips,
+    };
+    let of = |r: &content::patch::Run| map.get(usize::try_from(r.offset).ok()?..usize::try_from(r.end()).ok()?);
+    runs.runs().iter().all(|r| of(r) == Some(&r.bytes[..]))
 }
 
 /// Stream `map` with the changes [`carry`] put in `bytes` into `out`: the

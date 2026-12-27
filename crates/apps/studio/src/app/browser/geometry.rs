@@ -85,6 +85,11 @@ impl App {
         }
     }
 
+    /// The package whose saved geometry the open level is shown with.
+    pub fn laid_geometry(&self) -> Option<&str> {
+        self.start.laid.then_some(super::patch_store::SCRATCH)
+    }
+
     /// The geometry that was saved of the map `file`, which the worker lays
     /// over the disc's own as it opens. One that does not read is said.
     pub(crate) fn saved_geometry(&mut self, file: &str) -> Option<Lay> {

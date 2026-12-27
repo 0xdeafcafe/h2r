@@ -498,7 +498,8 @@ impl App {
     #[cfg(feature = "native")]
     fn save_bsp_patch(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        if source.bytes.is_some() || self.session.is_derived() {
+        // One with a package's geometry laid over it is still the disc's.
+        if (source.bytes.is_some() && self.laid_geometry().is_none()) || self.session.is_derived() {
             return Err("the open scenario is a package's map, not the disc's: save it with its package".into());
         }
         let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();

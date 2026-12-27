@@ -130,6 +130,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
         Action::OpenSource(_)
         | Action::SelectMap(_)
+        | Action::OpenOwnShape
         | Action::SelectHalo1Map(_)
         | Action::SelectEvolvedMap { .. }
         | Action::OpenMapPack(_)

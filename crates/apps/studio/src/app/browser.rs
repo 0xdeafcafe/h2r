@@ -254,6 +254,8 @@ pub enum Action {
     SetAllowGrowth(bool),
     /// See `App::set_allow_unverified_geometry`.
     SetAllowUnverifiedGeometry(bool),
+    /// Open the level again as the disc has it, without its saved geometry.
+    OpenOwnShape,
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
@@ -704,6 +706,7 @@ impl App {
                 self.tags.allow_growth = allow;
             }
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
+            Action::OpenOwnShape => self.start.ask(crate::web::start::Ask::Bare),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {

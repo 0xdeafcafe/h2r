@@ -2049,6 +2049,7 @@ impl Studio {
                 Some(
                     Action::SelectMap(_)
                     | Action::OpenMapPack(_)
+                    | Action::OpenOwnShape
                     | Action::SelectHalo1Map(_)
                     | Action::SelectEvolvedMap { .. }
                     | Action::OpenAsset { .. }

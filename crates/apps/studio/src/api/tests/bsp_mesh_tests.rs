@@ -626,3 +626,71 @@ fn a_face_pulled_out_is_there_when_the_level_opens_with_its_saved_geometry() {
     let why = h2_web::scenario::lay(other, &sum.to_string(), &patch).unwrap_err();
     assert!(why.contains("another copy of the map"), "{why}");
 }
+
+/// h2studio does the same with the level it opens: the next start shows the
+/// saved shape, once, and the disc's own when it is asked for.
+#[test]
+fn a_level_opens_with_the_geometry_a_package_keeps_of_it() {
+    let t = Temp::new("bsp-mesh-again");
+    let (mut api, mut app, path) = level(&t);
+    let disc = std::fs::read(&path).unwrap();
+    let data = app.data_root();
+    // Studio started again over the same data folder.
+    let start = |api: &mut Api| {
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+        call(api, &mut app, m::SOURCE_OPEN, json!({"path": path.display().to_string()}));
+        app
+    };
+    let shape = |api: &mut Api, app: &mut App| {
+        down(api, app, 1.0, 1.0, false);
+        let mesh = app.modeling.session.mesh(floor()).unwrap();
+        let top = mesh.vert_ids().map(|v| mesh.position(v)[2]).fold(f32::MIN, f32::max);
+        (mesh.export().triangles.len(), (top * 100.0).round() as i32)
+    };
+    let said = |app: &App, what: &str| app.log().iter().any(|l| l.status.text().contains(what));
+
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let (flat, _) = shape(&mut api, &mut app);
+    assert_eq!(app.laid_geometry(), None);
+    call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"coplanar": true}));
+    call(&mut api, &mut app, m::BSP_MESH_OP, json!({"op": "extrude", "distance": 0.25}));
+    let (pulled, top) = shape(&mut api, &mut app);
+    assert!(pulled > flat && top == 25);
+    let saved = call(&mut api, &mut app, m::BSP_MESH_SAVE, json!({}));
+    assert_eq!(saved["to"], crate::app::patch_store::SCRATCH);
+    drop(app);
+
+    let mut again = start(&mut api);
+    assert_eq!(again.laid_geometry(), Some(crate::app::patch_store::SCRATCH));
+    assert!(said(&again, "shown with the geometry saved in Unsorted"));
+    assert!(!again.is_dirty(), "what is laid is no edit");
+    assert_eq!(shape(&mut api, &mut again), (pulled, 25));
+
+    // An edit of it is saved with the one before, from the disc's map.
+    again.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    lift(&mut api, &mut again, 0.25);
+    call(&mut api, &mut again, m::BSP_MESH_SAVE, json!({}));
+    let mut third = start(&mut api);
+    assert_eq!(shape(&mut api, &mut third), (pulled, 50));
+
+    // The disc's own shape, and the saved one still kept.
+    third.dispatch(Action::OpenOwnShape);
+    assert_eq!(third.laid_geometry(), None);
+    assert_eq!(shape(&mut api, &mut third), (flat, 0));
+
+    // A map that has it in it already does not get it twice, and one it was
+    // not made for stays as it is.
+    let (sum, patch) = package_doc::kept_map_patch(&data, crate::app::patch_store::SCRATCH, "textured").unwrap().unwrap();
+    let has = scenario_edit::save::carry::lay_patch(disc.clone(), sum, &patch).unwrap();
+    std::fs::write(&path, &has).unwrap();
+    let mut built = start(&mut api);
+    assert_eq!(built.laid_geometry(), None);
+    assert!(said(&built, "has it already"));
+    assert_eq!(shape(&mut api, &mut built), (pulled, 50));
+    std::fs::write(&path, [&disc[..], &[0; 512]].concat()).unwrap();
+    let mut other = start(&mut api);
+    assert!(said(&other, "made for another copy of the map"));
+    assert_eq!(shape(&mut api, &mut other), (flat, 0));
+}

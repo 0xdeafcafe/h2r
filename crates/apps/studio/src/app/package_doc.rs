@@ -37,7 +37,7 @@ use files::Refusal::{Failed, Params, Refused};
 use files::{Known, Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, root, safe_path, set_file, write_set_file};
 
 mod map_patch;
-pub use map_patch::{PatchPut, kept_map_patch, mesh_patch_files, put_map_patch};
+pub use map_patch::{PatchPut, kept_map_patch, kept_map_patches, mesh_patch_files, put_map_patch};
 
 mod field_patch;
 pub(crate) use field_patch::put_field_patch;

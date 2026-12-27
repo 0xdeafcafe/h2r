@@ -51,7 +51,9 @@ App::land -> Session::install / install_package / install_derived / open_referen
    750 ms the status bar offers **Cancel** on every bench.
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
-   the reason, when it does not resolve); for a new map,
+   the reason, when it does not resolve); for a map a package keeps
+   geometry of, that patch over the map
+   ([bsp-editing.md](bsp-editing.md#saving)); for a new map,
    `editor_core::packages::read_map` reads its file; then
    `session::read_map` reads the level, stage by stage
    (`ReadStage`). Each stage stores its index for the progress line and

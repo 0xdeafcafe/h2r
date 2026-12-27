@@ -401,6 +401,9 @@ pub enum Action {
     OpenSource(PathBuf),
     /// Open a map from the source's list.
     SelectMap(String),
+    /// Open the level again as the disc has it, without the geometry a
+    /// package keeps of it ([`App::laid_geometry`]), which stays there.
+    OpenOwnShape,
     /// Open a map of a disc folder source (Home's content cards): the
     /// source first when it is not the open one (`app::content_sources`).
     OpenContent {
@@ -976,6 +979,7 @@ impl Action {
             {
                 dirty_map()
             }
+            Action::OpenOwnShape => dirty_map(),
             Action::OpenPackageEntry(key) if app.opened_package.as_deref() != Some(key) => {
                 dirty_map()
             }
@@ -2123,6 +2127,13 @@ impl App {
                 }
                 self.select_map(&name)
             }
+            Action::OpenOwnShape => {
+                if self.laid_geometry().is_some()
+                    && let Some(name) = self.loaded.clone()
+                {
+                    self.select_map_with(&name, false);
+                }
+            }
             Action::Save => {
                 self.push_bitmap_changes();
                 // A browsed map's edits save with the open map's, to the
@@ -3085,6 +3096,12 @@ impl App {
     /// Open a map of the source (or the Map Pack) by name: read on a
     /// worker when opens run in the background ([`loading`]).
     fn select_map(&mut self, name: &str) {
+        self.select_map_with(name, true);
+    }
+
+    /// [`Self::select_map`], with the geometry a package keeps of it laid
+    /// over it when `saved`.
+    fn select_map_with(&mut self, name: &str, saved: bool) {
         let _scope = mem_watch::scope("studio.map");
         if self.select_shared_cache(name) {
             return;
@@ -3100,7 +3117,8 @@ impl App {
                 let archive = (matches!(self.source(), Some(MapSource::Disc(_)))
                     && !self.is_mappack_map(name))
                     .then(|| content::store::tags_root(&self.data_root()));
-                self.start_open(open, loading::Prep::Source { source, archive });
+                let saved = if saved { self.saved_geometry(name) } else { None };
+                self.start_open(open, loading::Prep::Source { source, archive, saved });
             }
             Err(e) => self.open_failed(open, e),
         }

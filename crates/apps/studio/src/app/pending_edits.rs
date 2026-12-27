@@ -274,7 +274,7 @@ fn plural(n: usize) -> &'static str {
 pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
     match action {
         Action::InLevelPanel(inner) => leaves_map(app, inner),
-        Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } => true,
+        Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } | Action::OpenOwnShape => true,
         Action::DropFile { file, .. } => super::assets::DropKind::of(file).is_none(),
         Action::SelectMap(name) if super::tag_browse::opens_as_tags(name) => false,
         Action::SelectMap(name) => app.loaded.as_deref() != Some(name.as_str()) || app.opened_package.is_some(),

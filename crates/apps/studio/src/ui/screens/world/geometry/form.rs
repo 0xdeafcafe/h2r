@@ -974,13 +974,13 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
             long(ui, Level::Info, hint);
         }
     }
-    #[cfg(not(feature = "native"))]
-    if cx.app.start.laid {
-        long(ui, Level::Info, "The level opened with the geometry you saved");
+    if let Some(package) = cx.app.laid_geometry() {
+        let package = crate::app::patch_store::package_label(package);
+        long(ui, Level::Info, &format!("The level is shown with the geometry saved in {package}"));
         land::acts(ui, |room| {
-            let does = "Opens the level again as the disc has it. What you saved stays kept";
-            if Button::new("geometry-bare", "Open the disc's own shape", does).width(room).show(ui) {
-                cx.app.start.ask(crate::web::start::Ask::Bare);
+            let does = format!("Opens the level again as the disc has it. What is saved stays in {package}");
+            if Button::new("geometry-bare", "Open the disc's own shape", &does).width(room).show(ui) {
+                cx.actions.push(Action::OpenOwnShape);
             }
         });
     }
