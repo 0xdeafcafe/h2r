@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ::tags::repo::TagKey;
+use ::workspace::GameSet;
 use ::workspace::edits::{key_text, parse_key};
-use ::workspace::game::GameSet;
 use ::workspace::journal::Note;
 use ::workspace::patches::Patch;
 use h1_store::key::Game;
