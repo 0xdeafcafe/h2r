@@ -202,7 +202,7 @@ impl MapTags {
             let group = FourCC(r.take(4)?.try_into().map_err(|_| "a class of four letters")?);
             let len = r.u32()? as usize;
             let path = std::str::from_utf8(r.take(len)?).map_err(|e| e.to_string())?.to_owned();
-            let uses = (0..r.u32()?).map(|_| r.u32().and_then(known)).collect::<Result<_, _>>()?;
+            let uses: Vec<u32> = (0..r.u32()?).map(|_| r.u32().and_then(known)).collect::<Result<_, _>>()?;
             let mut slots = Vec::new();
             for _ in 0..r.u32()? {
                 let (i, field, n) = (r.u32()?, r.u32()?, r.u32()?);

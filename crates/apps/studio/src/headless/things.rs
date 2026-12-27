@@ -22,7 +22,7 @@ fn library_by_thing_on_the_disc() -> Result<()> {
         let address = app.tag_address(id).unwrap();
         let mut h = Headless::new([1440.0, 900.0], 1.0)?;
         h.frames(&mut app, 1)?;
-        app.open_page("games").map_err(|why| anyhow!("{why}"))?;
+        super::tagdata_1::open_data(&mut h, &mut app, id, false)?;
         let mut api = crate::api::Api::new();
         api.call(&mut app, "chain.layout", json!({
             "library":{"open":true, "scope":"scenario", "width":360},

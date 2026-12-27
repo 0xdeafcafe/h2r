@@ -246,7 +246,7 @@ impl LibraryUi {
     pub(super) fn read_marks(&mut self, app: &mut App, held: bool) -> usize {
         let name = address_of;
         let level = level_rev(app);
-        if self.level_rev != Some(level) {
+        if self.level_rev != Some(level) || self.level_tags.len() != app.tags.tags().len() {
             app.sync_tags();
             self.level_tags = app.tags.tags().iter().map(|t| (name(t), t.id)).collect();
             self.level_rev = Some(level);
@@ -308,10 +308,15 @@ impl LibraryUi {
             match things::prepare(app, scope) {
                 Ok(Some(book)) => {
                     query["things"] = json!(app.things.generation);
+                    query["world"] = json!(self.level_rev);
                     Some(book)
                 }
                 Ok(None) => {
-                    self.read = Some((Value::Null, Ok(View::Reading)));
+                    crate::perf::keep_drawing("tag references");
+                    if !matches!(&self.read, Some((old, Ok(View::Things(_))))
+                        if old["scope"] == query["scope"] && old["world"] == json!(self.level_rev)) {
+                        self.read = Some((Value::Null, Ok(View::Reading)));
+                    }
                     return;
                 }
                 Err(why) => {
@@ -352,6 +357,14 @@ impl LibraryUi {
                 let mut tags: Vec<Tag> = self.level_tags.keys().cloned().filter_map(tag_at).collect();
                 tags.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.group.cmp(&b.group)));
                 own = Some(tags);
+            }
+            #[cfg(feature = "native")]
+            LibraryScope::Everything if book.is_some() => {
+                own = app.index_now().map(|ix| ix.thing_keys(query["origin"].as_str()).map(|key| Tag {
+                    address: Address::tag(key).to_string(),
+                    group: kinds::normalise_group(&tags::defs::fourcc_text(key.group)),
+                    path: key.path.clone(),
+                }).collect());
             }
             #[cfg(not(feature = "native"))]
             LibraryScope::Everything => own = index.map(every_map::listed),
@@ -878,6 +891,7 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
     }
     if MenuRow::new("library-by-thing", "By thing").does("Groups the parts of each weapon, vehicle and more").radio(home.by_thing).show(ui) {
         (home.by_thing, home.by_type) = (true, false);
+        st.reveal = st.selected.clone();
     }
     menu::rule(ui);
     menu::group(ui, "Classes");
@@ -924,6 +938,7 @@ fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
     if MenuRow::new("library-refresh", "Read the tags again").does("For tags changed outside the app").icon(Icon::Refresh).show(ui) {
         st.read = None;
         st.level_rev = None;
+        app.things = Default::default();
         #[cfg(feature = "native")]
         { st.package_marks = None; }
     }

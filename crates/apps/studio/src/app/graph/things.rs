@@ -80,7 +80,7 @@ impl Part {
             b"jmad" | b"trak" => Self::Animation,
             b"shad" | b"bitm" | b"stem" | b"vrtx" | b"spas" | b"colo" | b"pixl" => Self::Pictures,
             b"proj" | b"jpt!" | b"cdmg" => Self::Shots,
-            b"effe" | b"ligh" | b"lens" | b"deca" | b"prt3" | b"pmov" | b"foot" | b"cont"
+            b"effe" | b"ligh" | b"lens" | b"deca" | b"prt3" | b"prtm" | b"egor" | b"pmov" | b"foot" | b"cont"
             | b"tdtl" | b"mgs2" | b"pphy" => Self::Effects,
             b"snd!" | b"lsnd" | b"sncl" | b"snmx" | b"snde" | b"sfx+" | b"udlg" | b"adlg"
             | b"mdlg" | b"ugh!" => Self::Sounds,
@@ -149,16 +149,20 @@ impl Level {
                         let Some(&to) = links.get(i as usize) else { continue };
                         let player = players.entry(slot).or_default();
                         match offset {
-                            0 | 8 => player.1.push(to),
+                            0 => {
+                                hands.entry(in_hands::weapon_entry(slot as usize)).or_default().push(to);
+                                player.1.push(to);
+                            }
+                            8 => player.1.push(to),
                             0xb0 => player.0 = Some(to),
                             _ => {}
                         }
                     }
-                    for (slot, (unit, models)) in players {
+                    for (unit, models) in players.into_values() {
                         if let Some(unit) = unit {
                             extra.entry(unit).or_default().extend(models.iter().map(|&m| (m, Part::Hands)));
                         }
-                        hands.entry(in_hands::weapon_entry(slot as usize)).or_default().extend(models);
+
                     }
                 }
                 _ => {}
@@ -277,24 +281,51 @@ fn clean(path: &str) -> String {
 }
 
 impl Index {
-    fn gather(&self, except: Option<&str>) -> Gather {
-        let mut all = Gather {
+    /// The Library needs no per-variant hashes or copies to filter its rows.
+    #[cfg(feature = "native")]
+    pub(crate) fn thing_keys<'a>(&'a self, origin: Option<&'a str>) -> impl Iterator<Item = &'a TagKey> {
+        let mut previous = None;
+        self.reach.iter().filter_map(move |(&(key, _), maps)| {
+            if previous == Some(key) {
+                return None;
+            }
+            if let Some(origin) = origin && !maps.iter().any(|&i| {
+                let map = &self.maps[&self.names.maps[i as usize]];
+                (map.set == "mappack") == (origin == "map pack")
+            }) {
+                return None;
+            }
+            previous = Some(key);
+            Some(&self.names.keys[key as usize])
+        })
+    }
+
+    fn begin(&self) -> Gather {
+        Gather {
             keys: self.names.keys.clone(),
             incomplete: !self.problems.is_empty(),
             ..Default::default()
-        };
+        }
+    }
+
+    fn include_map(&self, all: &mut Gather, map: &super::MapEntry) {
+        let mut level = Level::default();
+        for &file in &map.tags {
+            let id = file.0 as usize;
+            let Some(edges) = self.files.get(&file) else { continue };
+            level.edges.insert(id, edges.uses.iter().map(|&i| i as usize).collect());
+            if let Some(slots) = self.slots.get(&file) {
+                level.slots.insert(id, slots.clone());
+            }
+        }
+        all.include(level);
+    }
+
+    fn gather(&self, except: Option<&str>) -> Gather {
+        let mut all = self.begin();
         for (name, map) in &self.maps {
             if except.is_some_and(|s| s.eq_ignore_ascii_case(name)) { continue }
-            let mut level = Level::default();
-            for &file in &map.tags {
-                let id = file.0 as usize;
-                let Some(edges) = self.files.get(&file) else { continue };
-                level.edges.insert(id, edges.uses.iter().map(|&i| i as usize).collect());
-                if let Some(slots) = self.slots.get(&file) {
-                    level.slots.insert(id, slots.clone());
-                }
-            }
-            all.include(level);
+            self.include_map(&mut all, map);
         }
         all
     }
@@ -354,7 +385,7 @@ pub(crate) fn fixture() -> Book {
     let tags = rows.into_iter().enumerate().map(|(i, (g, name, uses))| {
         let slots = match i {
             0 => vec![(0, 0, 1), (0, 8, 2)],
-            7 => vec![(2, 0, 0), (3, 0, 1)],
+            7 => vec![(2, 0, 0), (2, 8, 1), (3, 0, 1)],
             _ => Vec::new(),
         };
         (TagKey::new(FourCC(*g), name), uses, slots)

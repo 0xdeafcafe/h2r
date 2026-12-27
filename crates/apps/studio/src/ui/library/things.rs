@@ -22,7 +22,7 @@ pub(super) fn prepare(app: &mut App, scope: LibraryScope) -> Result<Option<Arc<B
 }
 
 pub(super) fn reading(ui: &Ui) {
-    crate::perf::keep_drawing("tag references");
+
     feedback::message(ui, Level::Info, "Finding the parts of each thing", ui.content_region_avail()[0]);
 }
 
@@ -346,6 +346,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> A
     }
     if let Some(i) = fold && let Some(b) = &out.rows[i].branch {
         st.folds.toggle(&b.path);
+        if st.folds.is_open(&b.path) && let Some(n) = out.rows[i].tag {
+            asked.picked = Some(out.tags[n].address.clone());
+        }
         cursor = Some(i);
     }
     if let Some(i) = cursor {

@@ -108,7 +108,9 @@ impl Address {
                     .ok_or_else(|| format!("{text:?}: tag: wants <group>:<path>"))?;
                 let group = parse_fourcc(group)
                     .ok_or_else(|| format!("{text:?}: {group:?} is not a tag group"))?;
-                let (tail, part) = match tail.split_once('#') {
+                // An unnamed level tag uses its index as its entire path.
+                let placeholder = tail.strip_prefix('#').is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
+                let (tail, part) = match tail.split_once('#').filter(|_| !placeholder) {
                     Some((t, p)) if !p.is_empty() => (t, Some(p.to_owned())),
                     Some(_) => return Err(format!("{text:?}: empty part after #")),
                     None => (tail, None),

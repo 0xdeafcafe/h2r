@@ -5,7 +5,7 @@ use crate::app::graph::things::Part;
 pub(super) const METHOD: MethodDef = def(
     m::LIBRARY_THING,
     "One Library thing by address or exact name, with its parts. Shared rows count their owners. Other things are links. The default scope is the open level, or all levels with none open.",
-    r#"{"address?":"tag address","name?":"string","scope?":"scenario|all"}"#,
+    r#"{"address?":"string","name?":"string","scope?":"scenario|all"}"#,
     r#"{"address":"string","name":"string","kind":"string","scope":"string","incomplete":"boolean","parts":"[{name,count,tags:[{address,owners,link}]}]"}"#,
     r#"{"address":"tag:weap:objects\\weapons\\rifle","scope":"all"}"#,
 );
