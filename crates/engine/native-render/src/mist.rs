@@ -387,6 +387,14 @@ fn sampled(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {
     wgpu::BindingType::Texture { sample_type, view_dimension, multisampled: false }
 }
 
+/// The sun's block, cascades and their sampler where [`shaders::psh::SUN_WGSL`]
+/// has them, without the direct page that comes first there. The programs' own
+/// layout is the fragment stage's.
+fn sun_layout() -> [wgpu::BindGroupLayoutEntry; 3] {
+    let [_, sun @ ..] = crate::sun_world::SunShared::layout_entries();
+    sun.map(|e| wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::COMPUTE, ..e })
+}
+
 impl Layouts {
     fn new(device: &wgpu::Device) -> Self {
         use wgpu::{BindingType as T, TextureViewDimension as D};
@@ -398,8 +406,6 @@ impl Layouts {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
         };
-        // The programs' own layout is the fragment stage's.
-        let sun = crate::sun_world::SunShared::receive_layout_entries().map(|e| wgpu::BindGroupLayoutEntry { visibility: c, ..e });
         Self {
             cells: layout(
                 "Mist cells",
@@ -413,7 +419,7 @@ impl Layouts {
                     entry(7, c, into),
                 ],
             ),
-            sun: layout("Mist sun", &sun),
+            sun: layout("Mist sun", &sun_layout()),
             scene: layout("Mist scene", &[entry(0, f, block), entry(1, f, filtering), entry(5, f, depth), entry(6, f, sampled(D::D3))]),
         }
     }
@@ -732,7 +738,8 @@ impl Mists {
         let sun = crate::sun_world::shared(device, queue);
         let layout = &self.layouts.sun;
         let sun_group = self.sun.get(sun.generation, || {
-            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("Mist sun"), layout, entries: &sun.receive_entries() })
+            let entries = &sun.entries(None)[1..];
+            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("Mist sun"), layout, entries })
         });
         let held = &mut self.views[at];
         let [share, lit] = &held.turns[held.next];
@@ -876,6 +883,16 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty())
             .validate(&module)
             .unwrap();
+    }
+
+    /// The sun's group has what the module reads there.
+    #[test]
+    fn the_suns_group_is_the_modules() {
+        let module = wgpu::naga::front::wgsl::parse_str(&source()).unwrap();
+        let bound = module.global_variables.iter().filter_map(|(_, g)| g.binding.as_ref());
+        let mut read: Vec<u32> = bound.filter(|b| b.group == 1).map(|b| b.binding).collect();
+        read.sort_unstable();
+        assert_eq!(read, sun_layout().map(|e| e.binding));
     }
 
     /// The block is the shader's, and its counts the shader's constants.
