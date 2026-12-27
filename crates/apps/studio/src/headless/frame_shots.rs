@@ -256,8 +256,14 @@ fn the_frame_screens_render_with_one_shape() {
             h.step(&mut app, &click("tools-world>###world-show")).unwrap();
             h.step(&mut app, &click("###menu-show-drawing")).unwrap();
             h.step(&mut app, &click(row)).unwrap();
-            // A tick leaves the list open.
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
+            // A tick leaves the list open. Escape is pressed only while it
+            // is: with nothing left to close it leaves Block-out.
+            for _ in 0..2 {
+                if h.scene.find("###menu-show-drawing").is_ok() {
+                    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+                }
+            }
+            assert!(app.blockout.on, "closing the list leaves Block-out on: {row}");
             assert_eq!((app.layers.blockout_edges, app.blockout.show_gauges), (edges, guides), "{row}");
         }
         app.filter = "ramp".into();
