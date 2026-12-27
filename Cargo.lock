@@ -3925,7 +3925,17 @@ dependencies = [
 name = "device-play"
 version = "0.1.0"
 dependencies = [
+ "agent-proto",
+ "anyhow",
+ "content-hash",
+ "device-link",
+ "flate2",
+ "host-dirs",
+ "host-shell",
+ "png 0.18.1",
  "serde",
+ "serde_json",
+ "xiso",
 ]
 
 [[package]]
